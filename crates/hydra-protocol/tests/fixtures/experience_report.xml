@@ -1,0 +1,14 @@
+<prompt time="1790821237">&gt;</prompt>
+<output class="mono"/>
+          Level: 100                         Fame: 140,102,815
+     Experience: 12,736,530             Field Exp: 0/990
+  Ascension Exp: 0                  Recent Deaths: 1
+      Total Exp: 12,736,530         Death's Sting: None
+  Long-Term Exp: 0                          Deeds: 6
+ Exp to next TP: 970
+      PTPs/MTPs: 428/0
+<output class=""/>
+
+Your mind is as clear as a bell.
+<prompt time="1790821237">&gt;</prompt>
+<dialogData id='encum'><progressBar id='encumlevel' value='0' text='None' top='5' left='-5' align='n' width='160' height='15'/><label id='encumblurb' value='You are not encumbered enough to notice.' top='10' left='0' align='n' width='160' height='50' justify='0' anchor_top='encumlevel'/></dialogData><prompt time="1790821237">&gt;</prompt>

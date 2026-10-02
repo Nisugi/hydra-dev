@@ -309,3 +309,17 @@ and what reads it:
 
 Each passes `fixtures_are_scrubbed.rs`, which reads every file in the
 directory.
+
+## `experience_report.xml` — cut 2026-10-02
+
+| Fixture | Source file | Lines | Bytes |
+|---|---|---|---|
+| `experience_report.xml` | `C:\Gemstone\lich-5\logs\GSIV-Dicate/2026/09/2026-09-30_21-19-36.xml` | 524-537 | 823 |
+
+One `experience` run between two prompts, then the `encum` dialog that followed.
+Read by `hydra-model/tests/experience.rs`. Scrubbed with `scrub_fixture`
+(unchanged: the report names no one); no Lich timestamp prefix, no `vellumImg`.
+
+What it found: at level 100 the report's last lines are `Exp to next TP: 970`
+and `PTPs/MTPs: 428/0`, not the `Exp until lvl:` line Cena's hand-typed test
+assumed. Both forms are read.

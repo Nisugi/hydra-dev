@@ -1,0 +1,18 @@
+[package]
+name = "hydra-model"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-protocol = { path = "../hydra-protocol" }
+# The crit-table matcher (`src/crit/match_index.rs`): ~2,394 crit patterns over
+# every line of every session. `regex` is the linear-time engine that makes
+# that affordable.
+regex = "1"
+# What the character store saves between sessions (`state/character/snapshot.rs`)
+# serializes the character's stats, skills, PSMs and standing.
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true
