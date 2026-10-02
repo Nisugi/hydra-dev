@@ -20,7 +20,15 @@ and are not carried over.
 | Crate | Layer | Ported from |
 |---|---|---|
 | `hydra-net` | eAccess login, game connection, recording | `cena-platform` (minus web-login, Eastern calendar) |
-| `hydra` | the binary: `hydra login <char>` | new |
+| `hydra-protocol` | bytes → `Frame` (stateful parser) | `cena-protocol` (unchanged) |
+| `hydra` | the binary: `hydra login`, `hydra replay` | new |
+
+## Known issues
+
+- Corpus test `no_line_is_left_open_at_a_prompt_on_real_traffic` fails on 2024 archive files
+  whose lines carry a `HH:MM:SS: ` log-timestamp prefix. Fails identically in Cena; not a
+  parser regression. Run: `HYDRA_CORPUS='E:\Gemstone\data\log archive' cargo test -p
+  hydra-protocol --test corpus_replay -- --include-ignored`.
 
 ## How work happens
 

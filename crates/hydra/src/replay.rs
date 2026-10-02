@@ -1,0 +1,62 @@
+//! `hydra replay <file>`: run a recording through the parser and print the frames.
+//!
+//! Step 2 of the rebuild: shows what the parser makes of real traffic. Takes a
+//! `.bytes` session log or a Lich `logxml` `.xml` file (the same framing).
+//! Prints one frame per line, then a summary of frame kinds and unknown tags.
+
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::Path;
+
+use hydra_protocol::{Frame, Parser};
+
+/// Replay `path`.
+///
+/// # Errors
+///
+/// When the file cannot be read.
+pub fn replay(path: &Path, summary_only: bool) -> Result<(), String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let mut parser = Parser::new();
+    let mut out = std::io::stdout().lock();
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
+
+    // Fixed-size chunks, so lines split across reads take the same path they do live.
+    for chunk in bytes.chunks(4096) {
+        for frame in parser.push_bytes(chunk) {
+            *kinds.entry(kind(&frame)).or_default() += 1;
+            if let Frame::UnknownTag { name, .. } = &frame {
+                *unknown.entry(name.clone()).or_default() += 1;
+            }
+            if !summary_only {
+                let _ = writeln!(out, "{frame:?}");
+            }
+        }
+    }
+
+    let total: usize = kinds.values().sum();
+    let _ = writeln!(out, "\n== {total} frames from {} bytes", bytes.len());
+    for (kind, count) in &kinds {
+        let _ = writeln!(out, "{count:>8}  {kind}");
+    }
+    if unknown.is_empty() {
+        let _ = writeln!(out, "== no unknown tags");
+    } else {
+        let _ = writeln!(out, "== unknown tags");
+        for (name, count) in &unknown {
+            let _ = writeln!(out, "{count:>8}  <{name}>");
+        }
+    }
+    Ok(())
+}
+
+/// A frame's variant name, from its `Debug` form.
+fn kind(frame: &Frame) -> String {
+    let debug = format!("{frame:?}");
+    debug
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
