@@ -1,21 +1,31 @@
 //! Hydra's command line.
 //!
 //! ```text
+//! hydra                                                             the hub
 //! hydra login <character> [--account <account>] [--game <code>]   raw stream
-//! hydra play  <character> [--account <account>] [--game <code>]   readable text
+//! hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
+//! hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
 //! hydra replay <file.bytes|file.xml> [--summary | --text]
 //! ```
 
 mod account;
 mod connect;
+mod connector;
+mod gui;
+mod play;
 mod render;
 mod replay;
+mod roster;
+mod status;
+mod table;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
+  hydra                                                             the hub
   hydra login <character> [--account <account>] [--game <code>]   raw stream
-  hydra play  <character> [--account <account>] [--game <code>]   readable text
+  hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
+  hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
@@ -28,17 +38,19 @@ fn main() -> ExitCode {
         }
     };
     let result = match args.first().map(String::as_str) {
-        Some(cmd @ ("login" | "play")) => {
-            let view = if cmd == "login" {
-                connect::View::Raw
-            } else {
-                connect::View::Text
-            };
-            match connect::Target::from_args(&args[1..]) {
-                Ok(target) => runtime.block_on(connect::run(target, view)),
-                Err(e) => Err(e),
-            }
-        }
+        Some("login") => match connect::Target::from_args(&args[1..]) {
+            Ok(target) => runtime.block_on(connect::run(target)),
+            Err(e) => Err(e),
+        },
+        Some("play") => match connect::Target::from_args(&args[1..]) {
+            Ok(target) => runtime.block_on(play::run(target)),
+            Err(e) => Err(e),
+        },
+        None => gui::run(&runtime, Vec::new()),
+        Some("gui") => match connect::Target::many(&args[1..]) {
+            Ok(targets) => gui::run(&runtime, targets),
+            Err(e) => Err(e),
+        },
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))

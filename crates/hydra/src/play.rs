@@ -1,0 +1,178 @@
+//! `hydra play`: one character in the terminal, on a supervised session.
+//!
+//! The session holds the connection, the parser and the game state, and
+//! reconnects when the connection drops. This shows its events as readable
+//! text, sends each typed line as a command, and answers `;status` from the
+//! game state without sending it. Ctrl-C quits; a second Ctrl-C drops the
+//! connection.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hydra_net::{PIN_FILENAME, Redactions, SessionSink};
+use hydra_protocol::Frame;
+use hydra_session::{Event, Origin, State, SupervisedSession};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::account::{self, Login};
+use crate::connect::Target;
+use crate::connector::LiveConnector;
+use crate::render::Renderer;
+
+/// How long a typed command waits for its round trip.
+const COMMAND_DEADLINE: Duration = Duration::from_secs(30);
+/// How long a quit waits for the game to close the connection.
+const QUIT_DEADLINE: Duration = Duration::from_secs(10);
+
+/// Log in and play until the session ends.
+///
+/// # Errors
+///
+/// What [`supervised`] says.
+pub async fn run(target: Target) -> Result<(), String> {
+    let (_, session) = supervised(target)?;
+    let handle = session.handle();
+    let cancel = session.cancel_token();
+    let mut events = handle.subscribe();
+    let mut running = tokio::spawn(session.run());
+
+    // Typed lines go to the session in order, one round trip at a time.
+    let (typed, mut lines) = tokio::sync::mpsc::unbounded_channel::<String>();
+    let sender = tokio::spawn({
+        let handle = handle.clone();
+        async move {
+            while let Some(line) = lines.recv().await {
+                let _ = handle.send(&line, Origin::Player, COMMAND_DEADLINE).await;
+            }
+        }
+    });
+
+    let mut stdout = tokio::io::stdout();
+    let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
+    let mut renderer = Renderer::default();
+    let mut last_prompt = Instant::now();
+    let mut typing = true;
+    let mut quitting = false;
+    let end = loop {
+        tokio::select! {
+            end = &mut running => break end,
+            event = events.recv() => match event {
+                Ok(Event::Frame(frame)) => {
+                    if matches!(*frame, Frame::Prompt { .. }) {
+                        last_prompt = Instant::now();
+                    }
+                    let text = renderer.frame(&frame);
+                    let _ = stdout.write_all(text.as_bytes()).await;
+                    let _ = stdout.flush().await;
+                }
+                Ok(Event::StateChanged(State::Reconnecting)) => {
+                    eprintln!("\n[hydra] the connection dropped; reconnecting");
+                }
+                Ok(Event::ConnectFailed { attempt, delay, detail }) => {
+                    eprintln!(
+                        "[hydra] {detail}; try {} in {:.1}s",
+                        attempt + 1,
+                        delay.as_secs_f64()
+                    );
+                }
+                Err(RecvError::Lagged(missed)) => {
+                    eprintln!("\n[hydra] the terminal fell behind; {missed} events not shown");
+                }
+                Ok(_) | Err(RecvError::Closed) => {}
+            },
+            line = stdin.next_line(), if typing => match line {
+                Ok(Some(line)) if line.trim() == ";status" => {
+                    let elapsed = u32::try_from(last_prompt.elapsed().as_secs()).unwrap_or(u32::MAX);
+                    let status = match handle.snapshot().await {
+                        Some(snapshot) => crate::status::line(&snapshot.state, elapsed),
+                        None => "[status] the session has ended".to_owned(),
+                    };
+                    let _ = stdout.write_all(format!("\n{status}\n").as_bytes()).await;
+                    let _ = stdout.flush().await;
+                }
+                Ok(Some(line)) => {
+                    let _ = typed.send(line.trim_end().to_owned());
+                }
+                // The terminal closed its input; keep showing the game.
+                Ok(None) | Err(_) => typing = false,
+            },
+            _ = tokio::signal::ctrl_c() => {
+                if quitting {
+                    eprintln!("\n[hydra] dropping the connection");
+                    cancel.cancel();
+                } else {
+                    quitting = true;
+                    eprintln!("\n[hydra] sending quit (Ctrl-C again to drop the connection)");
+                    let handle = handle.clone();
+                    tokio::spawn(async move { handle.quit(QUIT_DEADLINE).await });
+                }
+            }
+        }
+    };
+    sender.abort();
+    match end {
+        Ok(end) => eprintln!("\n[hydra] session ended: {:?}", end.stopped_because),
+        Err(e) => eprintln!("\n[hydra] the session task failed: {e}"),
+    }
+    Ok(())
+}
+
+/// The character's login and a supervised session for it, not yet running:
+/// its password read, its session log open, the crit tables loaded.
+///
+/// # Errors
+///
+/// A message naming what failed before the session could start: the
+/// arguments, the password, the data folder or the session log.
+pub fn supervised(target: Target) -> Result<(Login, SupervisedSession<LiveConnector>), String> {
+    let login = target.resolve()?;
+    let password = account::password(&login.account).map_err(|e| e.to_string())?;
+    let session = supervised_with(&login, password, crit_tables())?;
+    Ok((login, session))
+}
+
+/// A supervised session for `login` with `password`, not yet running: its
+/// session log open, and `crit` for the combat-line parser.
+///
+/// # Errors
+///
+/// The data folder or the session log could not be made.
+pub fn supervised_with(
+    login: &Login,
+    password: String,
+    crit: Option<Arc<hydra_model::crit::CritTables>>,
+) -> Result<SupervisedSession<LiveConnector>, String> {
+    let data = account::data_dir();
+    std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
+
+    let mut redactions = Redactions::new();
+    redactions.account(&login.account);
+    let dir = hydra_net::log_dir().join(hydra_net::date_dir());
+    let sink = SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)
+        .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
+    eprintln!("[hydra] logging {} on {}", login.character, login.game_code);
+
+    let mut session = SupervisedSession::new(LiveConnector::new(
+        login.clone(),
+        password,
+        data.join(PIN_FILENAME),
+    ))
+    .with_sink(sink);
+    if let Some(crit) = crit {
+        session = session.with_crit_tables(crit);
+    }
+    Ok(session)
+}
+
+/// The crit tables, for the combat-line parser: ~2,400 patterns, built once
+/// and shared; `None`, said, when they cannot be.
+pub fn crit_tables() -> Option<Arc<hydra_model::crit::CritTables>> {
+    match hydra_model::crit::CritTables::load() {
+        Ok(tables) => Some(Arc::new(tables)),
+        Err(e) => {
+            eprintln!("[hydra] crit tables DISABLED -- {e}");
+            None
+        }
+    }
+}

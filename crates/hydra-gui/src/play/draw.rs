@@ -1,0 +1,302 @@
+//! What a play window draws: its top bar, and what each of its windows
+//! holds -- one widget, framed by its window, or a custom window's widgets,
+//! bare in their cells (`plan/49` §2).
+
+use std::collections::{BTreeMap, HashMap};
+
+use egui::{Id, UiBuilder};
+
+use super::PlayView;
+use crate::layout::{Holds, Placed, tabs_and_body};
+use crate::theme::{self, T};
+use crate::widget::{Character, Seen};
+
+/// What a play window's widgets are drawn with, this frame.
+pub(super) struct Drawing<'a> {
+    /// The window's own character.
+    pub(super) seen: Seen<'a>,
+    /// The other characters running, which a widget may follow.
+    pub(super) others: &'a [Character],
+    /// Which widget follows which of them, by id (`Layout::follows`).
+    pub(super) follows: &'a BTreeMap<u32, String>,
+    /// How each bar widget draws its bar, by id (`Layout::looks`).
+    pub(super) looks: &'a BTreeMap<u32, crate::bar::Look>,
+    /// Which parts each Room widget shows, by id (`Layout::rooms`).
+    pub(super) rooms: &'a BTreeMap<u32, crate::widget::RoomParts>,
+    /// How each story or stream widget draws its lines, by id
+    /// (`Layout::lines`).
+    pub(super) lines: &'a BTreeMap<u32, crate::widget::Lines>,
+    /// Each Injuries widget's picture, by id (`Layout::dolls`).
+    pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
+    /// How each room list lays out its names, by id (`Layout::lists`).
+    pub(super) lists: &'a BTreeMap<u32, crate::widget::Listing>,
+    /// Each Quick widget's links and page picked, by id (`Layout::quicks`).
+    pub(super) quicks: &'a BTreeMap<u32, crate::widget::quick::QuickLook>,
+    /// Each Timers panel's lists, by id (`Layout::timers`).
+    pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// The window's character's tracked effects.
+    pub(super) tracked: &'a crate::tracked::TrackedEffects,
+    /// Which session: every id in the window is its own.
+    pub(super) session: u32,
+    /// How far each widget that counts what it says was read, by id.
+    pub(super) read: &'a mut HashMap<u32, u64>,
+    /// A line a widget asked to send this frame, as if typed.
+    pub(super) sent: Option<crate::widget::Clicked>,
+    /// A setting a widget changed on its own page this frame: the placed
+    /// id, the key, the value (`Clicked::Set`).
+    pub(super) set: Option<(u32, String, String)>,
+    /// Arrange is on: a window resized leaves its widgets their size (the
+    /// author, 2026-09-30).
+    pub(super) arranging: bool,
+}
+
+impl Drawing<'_> {
+    /// What the player chose for the widget placed as `placed` on its own
+    /// page.
+    fn chosen(&self, placed: &Placed) -> crate::widget::Chosen {
+        let (placed, widget) = (placed.id, &placed.widget);
+        crate::widget::Chosen {
+            look: self
+                .looks
+                .get(&placed)
+                .cloned()
+                .zip(widget.bar_token())
+                .map(|(look, token)| look.themed(token)),
+            room: self.rooms.get(&placed).copied(),
+            lines: self.lines.get(&placed).copied(),
+            doll: self.dolls.get(&placed).cloned(),
+            list: self.lists.get(&placed).copied(),
+            quick: self.quicks.get(&placed).cloned(),
+            // The window's own character's: another's are its window's.
+            tracked: (widget.is_effects() && !self.follows.contains_key(&placed))
+                .then(|| self.tracked.clone()),
+            timers: self.timers.get(&placed).cloned(),
+        }
+    }
+}
+
+/// What the top bar was asked this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Top {
+    /// The layout was to be fitted afresh.
+    Fit,
+    /// The grid's pitch was changed.
+    Grid,
+    /// A drawer was opened, shut, or changed.
+    Drawers,
+    /// A new custom window was asked for.
+    NewCustom,
+    /// The Add-a-widget list was asked for.
+    AddWidget,
+}
+
+/// The top bar: who, how connected, and the layout's controls: its menu,
+/// the drawers, Arrange and Lock. What the hands hold and the clocks are
+/// widgets, in the layout with the rest.
+pub(super) fn top(
+    ui: &mut egui::Ui,
+    view: &PlayView<'_>,
+    (grid, drawers): (&mut f32, &mut crate::layout::Drawers),
+    (arranging, locked): (&mut bool, &mut bool),
+    unsaved: Option<&str>,
+) -> Option<Top> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        ui.strong(view.name);
+        let (word, token) = crate::hub::connection(view.lifecycle);
+        ui.colored_label(theme::color(ui.ctx(), token), word);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button("Layout", |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Grid");
+                    let changed = ui
+                        .add(egui::DragValue::new(grid).range(0.0..=64.0).suffix(" pt"))
+                        .on_hover_text("What the windows' edges snap to; 0 for none. Shift while dragging snaps to nothing.")
+                        .changed();
+                    if changed {
+                        asked = Some(Top::Grid);
+                    }
+                });
+                if ui.button("Add a widget...").clicked() {
+                    asked = Some(Top::AddWidget);
+                    ui.close();
+                }
+                if ui.button("New custom window").clicked() {
+                    asked = Some(Top::NewCustom);
+                    ui.close();
+                }
+                if ui.button("Lay out afresh").clicked() {
+                    asked = Some(Top::Fit);
+                    ui.close();
+                }
+            });
+            ui.menu_button("Drawers", |ui| {
+                if super::drawers::menu(ui, drawers) {
+                    asked = Some(Top::Drawers);
+                }
+            });
+            // On the bar, lit while it is on, so the mode is seen and left in
+            // one click: a new custom window turns it on (the author,
+            // 2026-09-28, stuck in it with the switch in the Layout menu).
+            ui.add_enabled_ui(!*locked, |ui| {
+                ui.toggle_value(arranging, "Arrange")
+                    .on_hover_text("Move, resize and drag widgets in and out of custom windows");
+            });
+            ui.toggle_value(locked, "Lock")
+                .on_hover_text("Keep every window where it is: none is dragged or resized");
+            if let Some(why) = unsaved {
+                ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
+            }
+        });
+    });
+    asked
+}
+
+/// A widget's egui id: its own in every play window, whatever holds it.
+pub(super) fn widget_id(session: u32, placed: u32) -> Id {
+    Id::new(("play-widget", session, placed))
+}
+
+/// What a window holds, filling it: its window is the size its layout says,
+/// never its content's. One widget is given everything; a custom window's
+/// widgets are drawn bare in their cells, once the cells are kept to the
+/// inside it has now (`Custom::fit`). Nothing spills out of its cell: a
+/// one-line widget stays one line, and the rest scroll. A tab stack shows a
+/// tab for each of its widgets, a click on one showing it, each not showing
+/// with what it has said since it last showed. Its inside, where it drew.
+pub(super) fn holder(
+    ui: &mut egui::Ui,
+    holds: &mut Holds,
+    drawing: &mut Drawing<'_>,
+) -> egui::Rect {
+    let inside = ui.available_rect_before_wrap();
+    ui.set_min_size(inside.size());
+    match holds {
+        Holds::One(placed) => shown(ui, placed, drawing),
+        Holds::Custom(custom) => {
+            // Not to the pass egui lays a window out in at its narrowest as
+            // a resize begins, then discards: kept to it, a narrow cell came
+            // back from the scaling at its smallest, not its width.
+            // Resized with Arrange on, a window leaves its widgets their
+            // size, room made or taken for arranging them; with it off they
+            // scale with the window (the author, 2026-09-30).
+            if ui.is_sizing_pass() {
+            } else if drawing.arranging {
+                custom.keep(inside.size());
+            } else {
+                custom.fit(inside.size());
+            }
+            if custom.cells.is_empty() {
+                ui.new_child(UiBuilder::new().max_rect(inside.shrink(4.0)))
+                    .weak("Empty. With Arrange on, in the Layout menu, drop widgets here.");
+            }
+            for cell in &mut custom.cells {
+                let at = cell
+                    .rect()
+                    .translate(inside.min.to_vec2())
+                    .intersect(inside);
+                if !at.is_positive() {
+                    continue;
+                }
+                let (tabs, body) = tabs_and_body(at, cell.tabs.len());
+                for (index, (tab, rect)) in cell.tabs.iter().zip(tabs).enumerate() {
+                    let showing = index == cell.showing;
+                    let name = match unread(drawing.read, tab, &drawing.seen).filter(|_| !showing) {
+                        Some(unread) => format!("{} {unread}", tab.widget.name()),
+                        None => tab.widget.name().into_owned(),
+                    };
+                    let mut child =
+                        ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
+                    let button = egui::Button::selectable(showing, name)
+                        .wrap_mode(egui::TextWrapMode::Truncate);
+                    if child.add_sized(rect.size(), button).clicked() {
+                        cell.showing = index;
+                    }
+                }
+                let Some(placed) = cell.shown() else {
+                    continue;
+                };
+                let mut child =
+                    ui.new_child(UiBuilder::new().max_rect(body).id_salt(("cell", placed.id)));
+                shown(&mut child, placed, drawing);
+            }
+            ui.advance_cursor_after_rect(inside);
+        }
+    }
+    inside
+}
+
+/// `placed` drawn into `ui`, showing: so what it has said is read, up to
+/// now. The one way a widget is drawn, standalone, alone in a cell or a tab.
+/// One that follows another character draws from that character, named on
+/// it, or says that character is not running; a story never follows.
+fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
+    drawn(ui, placed, drawing);
+}
+
+/// `placed` drawn, as [`shown`] says.
+fn drawn(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
+    let id = widget_id(drawing.session, placed.id);
+    let follows = drawing
+        .follows
+        .get(&placed.id)
+        .filter(|_| !placed.widget.is_story());
+    let Some(who) = follows else {
+        if let Some(count) = placed.widget.count(&drawing.seen) {
+            drawing.read.insert(placed.id, count);
+        }
+        let chosen = drawing.chosen(placed);
+        match placed.widget.draw_with(ui, &drawing.seen, id, &chosen) {
+            Some(crate::widget::Clicked::Set { key, to }) => {
+                drawing.set = Some((placed.id, key, to));
+            }
+            Some(line) => drawing.sent = Some(line),
+            None => {}
+        }
+        return;
+    };
+    match drawing
+        .others
+        .iter()
+        .find(|other| other.name.eq_ignore_ascii_case(who))
+    {
+        Some(other) => {
+            let seen = Seen {
+                snapshot: other.snapshot.as_deref(),
+                who: Some(&other.name),
+                ..drawing.seen
+            };
+            // Another character's widget sends nothing on this one's.
+            let chosen = drawing.chosen(placed);
+            let _ = placed.widget.draw_with(ui, &seen, id, &chosen);
+        }
+        None => {
+            ui.weak(format!("{who} is not running."));
+        }
+    }
+}
+
+/// A window's title: its widget's name, and whose when it follows another
+/// character; or the custom window's own.
+pub(super) fn title(holds: &Holds, follows: &BTreeMap<u32, String>) -> String {
+    match holds {
+        Holds::One(placed) => match follows.get(&placed.id) {
+            Some(who) if !placed.widget.is_story() => format!("{} ({who})", placed.widget.name()),
+            _ => placed.widget.name().into_owned(),
+        },
+        Holds::Custom(custom) => custom.title.clone(),
+    }
+}
+
+/// What `placed` has said since it last showed, when it counts and that is
+/// something. A widget first seen here is read up to now, so a tab counts
+/// from when it was stacked.
+pub(super) fn unread(
+    read: &mut HashMap<u32, u64>,
+    placed: &Placed,
+    seen: &Seen<'_>,
+) -> Option<u64> {
+    let count = placed.widget.count(seen)?;
+    let last = *read.entry(placed.id).or_insert(count);
+    Some(count.saturating_sub(last)).filter(|unread| *unread > 0)
+}

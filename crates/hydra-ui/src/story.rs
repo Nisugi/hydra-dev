@@ -1,0 +1,503 @@
+//! One character's story as its window shows it: the game's lines, its
+//! prompts and what was sent; each stream's own lines, for a widget of that
+//! stream; and what Hydra says of the connection, for Hydra's own pane.
+//!
+//! Hydra's own news is never among the game's lines (the author, of Cena's
+//! pane: *"I thought it was like a debug or info window into what hydra is
+//! doing or errors"*).
+//!
+//! Blueprint: Cena's `cena-gui/src/story.rs`, `story/prompt.rs`,
+//! `story/said.rs` and `story/streams.rs`, and `cena-ui/src/lines.rs`.
+//!
+//! # Lines are assembled here, from the session's frames
+//!
+//! The parser gives one text frame per markup boundary and marks the last of
+//! each wire line with `ends_line`; the frames are gathered per stream until
+//! one ends the line, as the model gathers them (`hydra-model`'s `lines.rs`).
+//!
+//! # Where a stream's line goes
+//!
+//! Every line not on the main stream is kept on its own stream
+//! ([`Streams`]), for a widget of it: that widget is the stream's window,
+//! open. The story takes it too when the game sends it to the main window
+//! while that window is closed, as the game declared with
+//! `<streamWindow ifClosed= styleIfClosed=>`
+//! ([`Windows::route`](hydra_model::state::stream_windows::Windows::route)):
+//! into the story (`logons`, `death`), into the story in a style
+//! (`thoughts`, `familiar`), or nowhere (`room`, `inv`, `speech`: panels, or
+//! copies of what main already says). A story line of another stream is kept
+//! as [`Shown::From`], so a play window with that stream's widget open leaves
+//! it out of the story. The declarations are read off the frames as they
+//! come, so a line is routed by what was declared before it.
+//!
+//! # Prompts
+//!
+//! The game sends a prompt with every chunk, one of effects alone among them.
+//! A prompt is shown after the story has had a line with something to read,
+//! or when it changed (`R>` to `>`), never twice in a row for nothing; a
+//! blank line before anything to read since the prompt is left out. Cena's
+//! rule, after `VellumFE`'s. The live prompt drops its `R` once roundtime has
+//! run out ([`Story::settle`]): the game sends no prompt when it ends.
+
+mod stamp;
+mod streams;
+
+use std::collections::{BTreeMap, VecDeque};
+
+use hydra_model::GameState;
+use hydra_model::state::stream_windows::{Destination, MAIN, Windows};
+use hydra_protocol::Frame;
+use hydra_protocol::runs::Run;
+use hydra_session::{Event, State};
+
+pub use stamp::{Hours, Stamp};
+pub use streams::{Kept, MAX_STREAM, Streams};
+
+use crate::run::{StyledRun, styled};
+
+/// Lines a story keeps, newest last.
+pub const MAX_STORY: usize = 1000;
+/// Hydra's messages a story keeps for Hydra's own pane.
+pub const MAX_SAID: usize = 200;
+
+/// One line of the story.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Shown {
+    /// A line the game sent on the main stream.
+    Game(Vec<StyledRun>),
+    /// A line of another stream, which the game sends to the story while
+    /// that stream's window is closed: kept apart from the story's own, so
+    /// the story leaves it out while a widget of the stream is open.
+    From(String, Vec<StyledRun>),
+    /// A line written to the game, on the prompt it followed: `>look`.
+    Typed {
+        /// The prompt shown before it.
+        prompt: String,
+        /// What was sent.
+        line: String,
+    },
+    /// The game's prompt: the end of what it said.
+    Prompt(String),
+    /// Lines were lost here: the window fell behind the session.
+    Gap,
+}
+
+/// What a window shows of one character's story.
+#[derive(Debug, Default)]
+pub struct Story {
+    /// The story, oldest first, each line with when it arrived.
+    pub lines: VecDeque<(Stamp, Shown)>,
+    /// Lines dropped from the front, ever: the first kept line's number.
+    pub dropped: u64,
+    /// Hydra's messages, oldest first, for Hydra's own pane.
+    pub said: VecDeque<String>,
+    /// Lines of the game's heard, ever: a tab not showing counts how many
+    /// came since it last did.
+    pub heard: u64,
+    /// Hydra's messages told, ever, for the same.
+    pub told: u64,
+    /// Each stream's own lines, for a widget of it.
+    pub streams: Streams,
+    /// The game's last answer to a menu asked for on this connection, and
+    /// how many came before it, for a request to know one after it.
+    pub menu: Option<(u64, hydra_protocol::frame::Menu)>,
+    /// Each stream's line under way.
+    unfinished: BTreeMap<String, Vec<Run>>,
+    /// What each stream does while its window is closed, as declared.
+    windows: Windows,
+    /// The last prompt shown.
+    prompt: Option<String>,
+    /// The story has had a line with something to read since the last prompt.
+    since_prompt: bool,
+}
+
+impl Story {
+    /// Take in one event the session published.
+    pub fn hear(&mut self, event: &Event) {
+        match event {
+            Event::Frame(frame) => self.frame(frame),
+            Event::Prompt(text) => self.prompted(text),
+            // The client's own protocol commands (`_menu`, `_drag`) are not
+            // the player's words, and Wrayth does not echo them.
+            Event::Sent { line, .. } if !line.starts_with('_') => self.sent(line),
+            Event::Sent { .. } | Event::StateChanged(_) => {
+                if let Event::StateChanged(state) = event {
+                    self.changed(*state);
+                }
+            }
+            Event::ConnectFailed {
+                attempt,
+                delay,
+                detail,
+            } => self.tell(&format!(
+                "{detail}; try {} in {:.1}s.",
+                attempt + 1,
+                delay.as_secs_f64()
+            )),
+        }
+    }
+
+    fn changed(&mut self, state: State) {
+        match state {
+            State::Reconnecting => {
+                // A line under way never finishes on another connection, and
+                // a menu was this connection's.
+                self.unfinished.clear();
+                self.menu = None;
+                self.tell("The connection dropped; reconnecting.");
+            }
+            State::Closed => self.tell("The session has ended."),
+            State::Connecting | State::Syncing | State::Ready => {}
+        }
+    }
+
+    /// Events were lost: mark the place, once.
+    pub fn missed(&mut self) {
+        if self.lines.back().map(|(_, shown)| shown) != Some(&Shown::Gap) {
+            self.push(Shown::Gap);
+        }
+    }
+
+    /// The live prompt as the clock has it now: `R>` becomes `>` once
+    /// `state`'s roundtime has run out. Only `R`: the other letters end with
+    /// an action, and an action brings a prompt. The scrollback's prompts
+    /// stay as printed, each true when it was; an unknown clock changes
+    /// nothing.
+    pub fn settle(&mut self, state: &GameState) {
+        if state.in_roundtime() != Some(false) {
+            return;
+        }
+        let Some((_, Shown::Prompt(text))) = self.lines.back_mut() else {
+            return;
+        };
+        if !text.contains('R') {
+            return;
+        }
+        *text = text.replacen('R', "", 1);
+        self.prompt = Some(text.clone());
+    }
+
+    /// Hydra says `text`, in its own pane.
+    pub fn tell(&mut self, text: &str) {
+        self.said.push_back(text.to_owned());
+        self.told += 1;
+        while self.said.len() > MAX_SAID {
+            self.said.pop_front();
+        }
+    }
+
+    fn frame(&mut self, frame: &Frame) {
+        match frame {
+            Frame::Text(text) => {
+                let line = self.unfinished.entry(text.stream.clone()).or_default();
+                line.push(text.as_run());
+                if text.ends_line {
+                    let runs = std::mem::take(line);
+                    self.finished(&text.stream, &runs);
+                }
+            }
+            Frame::StreamWindow { id, attrs, .. } => self.windows.declare(id, attrs),
+            Frame::ClearStream { id, .. } => {
+                self.unfinished.remove(id);
+            }
+            Frame::MenuResponse(menu) => {
+                let count = self.menu.as_ref().map_or(0, |(count, _)| count + 1);
+                self.menu = Some((count, menu.clone()));
+            }
+            _ => {}
+        }
+    }
+
+    /// A whole line on `stream`: kept on its stream, and into the story as
+    /// its stream declared, one story line for each line of its text.
+    fn finished(&mut self, stream: &str, runs: &[Run]) {
+        let lines = split_lines(styled(runs));
+        let main = is_main(stream);
+        if !main {
+            self.streams.hear(stream, lines.iter().cloned());
+        }
+        let style = match self.windows.route(stream, &|_| false) {
+            Destination::Dropped => return,
+            Destination::MainStyled(style) => Some(style),
+            Destination::Main | Destination::Window(_) => None,
+        };
+        for mut runs in lines {
+            let visible = visible(&runs);
+            if main && !visible && !self.since_prompt {
+                continue;
+            }
+            self.since_prompt |= visible;
+            if let Some(style) = &style {
+                for run in runs.iter_mut().filter(|run| run.preset.is_none()) {
+                    run.preset = Some(style.clone());
+                }
+            }
+            self.push(if main {
+                Shown::Game(runs)
+            } else {
+                Shown::From(stream.to_owned(), runs)
+            });
+            self.heard += 1;
+        }
+    }
+
+    /// `line` was written to the game: on the prompt line it follows, as a
+    /// terminal shows it, or after the last prompt shown.
+    fn sent(&mut self, line: &str) {
+        let prompt = match self.lines.back() {
+            Some((_, Shown::Prompt(prompt))) => {
+                let prompt = prompt.clone();
+                self.lines.pop_back();
+                prompt
+            }
+            _ => self.prompt.clone().unwrap_or_else(|| ">".to_owned()),
+        };
+        self.push(Shown::Typed {
+            prompt,
+            line: line.to_owned(),
+        });
+    }
+
+    /// The game's prompt `text`: shown after a line with something to read,
+    /// or when it changed; an empty one never.
+    fn prompted(&mut self, text: &str) {
+        let changed = self.prompt.as_deref().unwrap_or(">").trim() != text.trim();
+        if (self.since_prompt || changed) && !text.trim().is_empty() {
+            self.prompt = Some(text.to_owned());
+            self.push(Shown::Prompt(text.to_owned()));
+        }
+        self.since_prompt = false;
+    }
+
+    /// Add `shown` to the story, now; a test stamps lines as it likes.
+    pub fn push(&mut self, shown: Shown) {
+        self.lines.push_back((Stamp::now(), shown));
+        while self.lines.len() > MAX_STORY {
+            self.lines.pop_front();
+            self.dropped += 1;
+        }
+    }
+}
+
+/// Whether a line is on the main stream: the wire writes main's text with an
+/// empty stream id and declares the window `main`.
+#[must_use]
+pub fn is_main(stream: &str) -> bool {
+    stream.is_empty() || stream == MAIN
+}
+
+/// Whether a line has anything to read: a blank one earns no prompt.
+#[must_use]
+pub fn visible(runs: &[StyledRun]) -> bool {
+    runs.iter().any(|run| !run.text.trim().is_empty())
+}
+
+/// `runs` cut at each newline in their text: a component's body can hold
+/// several lines.
+fn split_lines(runs: Vec<StyledRun>) -> Vec<Vec<StyledRun>> {
+    let mut lines = vec![Vec::new()];
+    for run in runs {
+        for (index, piece) in run.text.split('\n').enumerate() {
+            if index > 0 {
+                lines.push(Vec::new());
+            }
+            if !piece.is_empty()
+                && let Some(line) = lines.last_mut()
+            {
+                line.push(StyledRun {
+                    text: piece.to_owned(),
+                    ..run.clone()
+                });
+            }
+        }
+    }
+    lines
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use hydra_protocol::Parser;
+    use hydra_session::Origin;
+
+    use super::*;
+
+    /// The story after the session published `wire` as frames and prompts.
+    fn heard(story: &mut Story, wire: &str) {
+        let mut parser = Parser::new();
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            if let Frame::Prompt { text, .. } = &frame {
+                story.hear(&Event::Prompt(text.clone()));
+            }
+            story.hear(&Event::Frame(Box::new(frame)));
+        }
+    }
+
+    fn text(shown: &Shown) -> String {
+        match shown {
+            Shown::Game(runs) | Shown::From(_, runs) => {
+                runs.iter().map(|run| run.text.as_str()).collect()
+            }
+            Shown::Typed { prompt, line } => format!("{prompt}{line}"),
+            Shown::Prompt(prompt) => prompt.clone(),
+            Shown::Gap => "[gap]".to_owned(),
+        }
+    }
+
+    fn shown(story: &Story) -> Vec<String> {
+        story.lines.iter().map(|(_, shown)| text(shown)).collect()
+    }
+
+    const DECLARED: &str = "<streamWindow id='room' title='Room' ifClosed='' resident='true'/>\n\
+        <streamWindow id=\"speech\" title=\"Speech\" ifClosed=\"\" appearance=\"story\"/>\n\
+        <streamWindow id=\"thoughts\" title=\"Thoughts\" styleIfClosed=\"thought\"/>\n\
+        <streamWindow id=\"logons\" title=\"Arrivals\"/>\n\
+        <streamWindow id='voln' title='Voln' ifClosed='thoughts'/>\n";
+
+    #[test]
+    fn a_line_split_at_markup_is_one_line_with_its_styles() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            "You also see <pushBold/>a <a exist=\"1\" noun=\"kobold\">kobold</a><popBold/>.\n\
+             <prompt time=\"1\">&gt;</prompt>\n",
+        );
+        assert_eq!(shown(&story), ["You also see a kobold.", ">"]);
+        let Some((_, Shown::Game(runs))) = story.lines.front() else {
+            panic!("a game line");
+        };
+        assert!(runs.iter().any(|run| run.bold && run.text == "kobold"));
+    }
+
+    #[test]
+    fn each_stream_goes_where_it_was_declared() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            &format!(
+                "{DECLARED}<pushStream id='room'/>Room panel text\n<popStream/>\
+                 <pushStream id=\"speech\"/>You say, \"hi\"\n<popStream/>\
+                 You say, \"hi\"\n\
+                 <pushStream id=\"thoughts\"/>[General]-GSIV:Bob: \"hello\"\n<popStream/>\
+                 <pushStream id='voln'/>A Voln thought\n<popStream/>\
+                 <pushStream id=\"logons\"/> * Bob joins the adventure.\n<popStream/>\
+                 <prompt time=\"1\">&gt;</prompt>\n"
+            ),
+        );
+        assert_eq!(
+            shown(&story),
+            [
+                "You say, \"hi\"",
+                "[General]-GSIV:Bob: \"hello\"",
+                "A Voln thought",
+                " * Bob joins the adventure.",
+                ">"
+            ],
+            "the room panel and the speech copy are left out"
+        );
+        let styles: Vec<Option<&str>> = story
+            .lines
+            .iter()
+            .filter_map(|(_, shown)| match shown {
+                Shown::Game(runs) | Shown::From(_, runs) => {
+                    Some(runs.first().and_then(|run| run.preset.as_deref()))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            styles,
+            [None, Some("thought"), Some("thought"), None],
+            "thoughts in their style, and voln routed through thoughts"
+        );
+    }
+
+    #[test]
+    fn a_prompt_after_nothing_to_read_is_left_out_unless_it_changed() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            "Obvious paths: north\n<prompt time=\"1\">&gt;</prompt>\n\
+             <prompt time=\"2\">&gt;</prompt>\n\
+             <roundTime value='5'/><prompt time=\"3\">R&gt;</prompt>\n\
+             \n<prompt time=\"4\">R&gt;</prompt>\n",
+        );
+        assert_eq!(shown(&story), ["Obvious paths: north", ">", "R>"]);
+    }
+
+    #[test]
+    fn a_blank_line_inside_what_the_game_says_stays() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            "\nfirst\n\nsecond\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        assert_eq!(shown(&story), ["first", "", "second", ">"]);
+    }
+
+    #[test]
+    fn what_was_sent_goes_on_the_prompt_line() {
+        let mut story = Story::default();
+        let sent = |line: &str| Event::Sent {
+            line: line.to_owned(),
+            origin: Origin::Player,
+        };
+        heard(&mut story, "Hello.\n<prompt time=\"1\">R&gt;</prompt>\n");
+        story.hear(&sent("look"));
+        story.hear(&sent("north"));
+        assert_eq!(shown(&story), ["Hello.", "R>look", "R>north"]);
+    }
+
+    #[test]
+    fn the_connection_is_told_and_a_line_under_way_is_dropped() {
+        let mut story = Story::default();
+        heard(&mut story, "half a line");
+        story.hear(&Event::StateChanged(State::Reconnecting));
+        story.hear(&Event::ConnectFailed {
+            attempt: 1,
+            delay: Duration::from_secs(2),
+            detail: "connection refused".to_owned(),
+        });
+        heard(&mut story, " and a new one\n");
+        story.missed();
+        story.missed();
+        assert_eq!(shown(&story), [" and a new one", "[gap]"]);
+        assert_eq!(
+            story.said,
+            [
+                "The connection dropped; reconnecting.",
+                "connection refused; try 2 in 2.0s."
+            ],
+            "Hydra's own pane, not the game's lines"
+        );
+    }
+
+    #[test]
+    fn a_long_story_keeps_its_newest_lines() {
+        let mut story = Story::default();
+        let mut wire = String::new();
+        for n in 0..MAX_STORY + 5 {
+            wire.push_str("line ");
+            wire.push_str(&n.to_string());
+            wire.push('\n');
+        }
+        heard(&mut story, &wire);
+        assert_eq!(story.lines.len(), MAX_STORY);
+        assert_eq!(story.dropped, 5);
+        assert_eq!(
+            story.lines.front().map(|(_, shown)| text(shown)).as_deref(),
+            Some("line 5")
+        );
+    }
+
+    #[test]
+    fn an_embedded_newline_is_a_line_boundary() {
+        let lines = split_lines(vec![StyledRun::plain("one\n\nthree")]);
+        let texts: Vec<String> = lines
+            .iter()
+            .map(|runs| runs.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(texts, ["one", "", "three"]);
+    }
+}

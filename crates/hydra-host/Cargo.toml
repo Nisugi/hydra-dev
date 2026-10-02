@@ -1,0 +1,18 @@
+[package]
+name = "hydra-host"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-session = { path = "../hydra-session" }
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+# Scripted game connections for the table's tests; not in the shipped graph.
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

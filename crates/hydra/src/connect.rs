@@ -1,29 +1,18 @@
-//! Log one character in and play it from the terminal.
+//! `hydra login`: log one character in and show the raw game stream.
 //!
-//! `hydra login` shows the raw game stream (step 1: proves the login and the
-//! connection). `hydra play` parses it and shows readable text (step 3: the dumb
-//! client). Both send each line typed at the terminal as a command, and record
-//! everything to `logs/<date>/<char>-<stamp>.bytes`. Ctrl-C sends `quit` and waits
-//! for the game to close the connection; a second Ctrl-C drops it.
+//! Step 1's proof of the login and the connection: the bytes as received,
+//! tags and all, each typed line sent as a command, everything recorded to
+//! `logs/<date>/<char>-<stamp>.bytes`. Ctrl-C sends `quit` and waits for the
+//! game to close the connection; a second Ctrl-C drops it. `hydra play`
+//! (`play.rs`) is the readable client.
 
 use hydra_net::{
     ByteSource, Credentials, DEFAULT_GAME_CODE, LaunchPayload, LiveSource, PIN_FILENAME, Prefer,
     Redactions, SessionSink, authenticate_via, connect_game,
 };
-use hydra_protocol::Parser;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 use crate::account::{self, Login};
-use crate::render::Renderer;
-
-/// How the game stream is shown.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum View {
-    /// The bytes as received, tags and all.
-    Raw,
-    /// Parsed, as readable text.
-    Text,
-}
 
 /// Who to log in, from the command line.
 pub struct Target {
@@ -61,8 +50,33 @@ impl Target {
         })
     }
 
+    /// Parse `<character>... [--account <account>] [--game <code>]`: one
+    /// target per character, the flags only with one; none for none.
+    ///
+    /// # Errors
+    ///
+    /// A usage message when the arguments don't fit.
+    pub fn many(args: &[String]) -> Result<Vec<Self>, String> {
+        let flagged = args.iter().any(|arg| arg.starts_with("--"));
+        let names: Vec<&String> = args.iter().filter(|arg| !arg.starts_with("--")).collect();
+        if args.is_empty() {
+            return Ok(Vec::new());
+        }
+        if flagged || names.len() < 2 {
+            return Self::from_args(args).map(|target| vec![target]);
+        }
+        Ok(names
+            .into_iter()
+            .map(|character| Self {
+                character: character.clone(),
+                account: None,
+                game: None,
+            })
+            .collect())
+    }
+
     /// Fill in what the command line left out from the roster.
-    fn resolve(self) -> Result<Login, String> {
+    pub(crate) fn resolve(self) -> Result<Login, String> {
         let roster = account::from_roster(&self.character);
         let account = self
             .account
@@ -91,12 +105,12 @@ impl Target {
 /// # Errors
 ///
 /// A message naming what failed: credentials, the login, the connection or the log.
-pub async fn run(target: Target, view: View) -> Result<(), String> {
+pub async fn run(target: Target) -> Result<(), String> {
     let login = target.resolve()?;
     let (payload, mut sink) = authenticate_and_open_log(&login).await?;
     let mut game = connect_game(&payload).await.map_err(|e| e.to_string())?;
     eprintln!("[hydra] connected; type commands, Ctrl-C to quit");
-    stream(&mut game, &mut sink, view).await
+    stream(&mut game, &mut sink).await
 }
 
 /// The eAccess login, and the session log with every secret registered for
@@ -136,11 +150,9 @@ async fn authenticate_and_open_log(login: &Login) -> Result<(LaunchPayload, Sess
 
 /// Show and record everything the game sends, and send what is typed, until
 /// the game hangs up.
-async fn stream(game: &mut LiveSource, sink: &mut SessionSink, view: View) -> Result<(), String> {
+async fn stream(game: &mut LiveSource, sink: &mut SessionSink) -> Result<(), String> {
     let mut stdout = tokio::io::stdout();
     let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
-    let mut parser = Parser::new();
-    let mut renderer = Renderer::default();
     let mut buf = vec![0u8; 16 * 1024];
     let mut quitting = false;
     let mut typing = true;
@@ -156,16 +168,7 @@ async fn stream(game: &mut LiveSource, sink: &mut SessionSink, view: View) -> Re
                 if let Err(e) = sink.wire(true, bytes) {
                     eprintln!("[hydra] session log write failed: {e}");
                 }
-                match view {
-                    View::Raw => {
-                        let _ = stdout.write_all(bytes).await;
-                    }
-                    View::Text => {
-                        let text: String =
-                            parser.push_bytes(bytes).iter().map(|f| renderer.frame(f)).collect();
-                        let _ = stdout.write_all(text.as_bytes()).await;
-                    }
-                }
+                let _ = stdout.write_all(bytes).await;
                 let _ = stdout.flush().await;
             }
             line = stdin.next_line(), if typing => match line {
@@ -205,6 +208,18 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(ToString::to_string).collect()
+    }
+
+    #[test]
+    fn several_characters_are_several_targets_and_flags_take_one() {
+        let many = Target::many(&args(&["Nisugi", "Dicate", "Sugiin"])).unwrap();
+        let names: Vec<&str> = many.iter().map(|t| t.character.as_str()).collect();
+        assert_eq!(names, ["Nisugi", "Dicate", "Sugiin"]);
+        assert!(many.iter().all(|t| t.account.is_none() && t.game.is_none()));
+        let one = Target::many(&args(&["Nisugi", "--account", "acct"])).unwrap();
+        assert_eq!(one.len(), 1);
+        assert_eq!(one[0].account.as_deref(), Some("acct"));
+        assert!(Target::many(&args(&["Nisugi", "Dicate", "--game", "GS3"])).is_err());
     }
 
     #[test]

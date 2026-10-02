@@ -1,0 +1,636 @@
+//! The catalog's kinds: what each is called, which of the Add-a-widget
+//! list's groups it is in (`plan/49` §3, Saga's three and Hydra's own), and
+//! the size it would like. Kept apart from the facade so a kind added in
+//! Stage B is a variant and a line in each table here.
+
+use std::borrow::Cow;
+
+use egui::Vec2;
+use serde::{Deserialize, Serialize};
+
+use super::LINE;
+use super::status::{Category, Indicator};
+
+/// One kind of widget: what it shows.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Widget {
+    /// The game's text: the main stream, and the streams whose window is
+    /// closed, where the game declared they go.
+    Story,
+    /// Health, as a bar.
+    Health,
+    /// Mana, as a bar.
+    Mana,
+    /// Stamina, as a bar.
+    Stamina,
+    /// Spirit, as a bar.
+    Spirit,
+    /// What the right hand holds.
+    RightHand,
+    /// What the left hand holds.
+    LeftHand,
+    /// The roundtime left.
+    Roundtime,
+    /// The cast time left.
+    CastTime,
+    /// Field experience against its most, as a bar (the author,
+    /// 2026-09-30).
+    FieldExperience,
+    /// The betrayer's Blood Points, out of 100, as a bar (the author,
+    /// 2026-09-30).
+    BloodPoints,
+    /// The stun left, by the rounds the game gave (`plan/49`, the author,
+    /// 2026-09-30).
+    Stun,
+    /// Where the character aims: the right eye, the left leg.
+    Aim,
+    /// The room as the game describes it, joined: its name and number, its
+    /// description with what is here, who else is, and the ways out; its
+    /// parts chosen on its own page (the author, 2026-09-28).
+    Room,
+    /// The room's name.
+    RoomTitle,
+    /// The room's description.
+    RoomDescription,
+    /// The creatures in the room, each with its status.
+    Creatures,
+    /// The room's creatures that were not hostile when first seen.
+    Npcs,
+    /// What else is in the room.
+    Objects,
+    /// The players in the room, painted by the character's triggers.
+    Players,
+    /// The ways out.
+    Exits,
+    /// Hydra's own messages, never in the game's text.
+    Hydra,
+    /// What the hunt is doing, and why it waits (`plan/47` step 8).
+    Hunt,
+    /// The stance, as a bar.
+    Stance,
+    /// Encumbrance, as a bar.
+    Encumbrance,
+    /// Encumbrance, in the game's sentence.
+    EncumbranceDetail,
+    /// The mind's fill of experience, as a bar.
+    Mind,
+    /// How near the next level, as a bar.
+    NextLevel,
+    /// The level.
+    Level,
+    /// Physical and mental training points.
+    TrainingPoints,
+    /// The experience numbers: total, field, ascension, long-term, deeds.
+    ExperienceTotals,
+    /// The spell prepared.
+    Prepared,
+    /// The society and rank.
+    Society,
+    /// The profession's resource, and its kin.
+    Resources,
+    /// Quests and bounties the game lists.
+    Objectives,
+    /// One status indicator: stunned, hidden, poisoned, ...
+    Indicator(Indicator),
+    /// One of the game's lists of effects.
+    Effects(Category),
+    /// The room's ways out, as a compass rose.
+    Compass,
+    /// The injury doll: each hurt part, wound over scar (`plan/55`).
+    Injuries,
+    /// Who is fighting in the room: friends and foes.
+    Combat,
+    /// One of the game's streams, by its id: thoughts, speech, logons, ...
+    /// or any other the character has received (`plan/49` §3).
+    Stream(String),
+    /// The spells the model has learned. Not offered since 2026-10-02 (the
+    /// game's own Spells window replaces it); kept so layouts holding one load.
+    Spellbook,
+    /// What the character keeps in reserve.
+    Reserve,
+    /// The containers the game has shown, and what each holds.
+    Containers,
+    /// When the next pulse comes.
+    Pulse,
+    /// The world events under way.
+    WorldEvents,
+    /// One of the game's own dialogs, by its id: the Betrayer panel, the
+    /// combat panel, one an event adds; offered once the game has sent it.
+    Dialog(String),
+    /// The area the character is in, laid out, following it (`plan/53`).
+    Minimap,
+    /// The quick bar: the game's three bars and the player's own pages, one
+    /// at a time (`widget/quick.rs`).
+    Quick,
+    /// Every tracked effect not up, in every list (`widget/effects.rs`).
+    Missing,
+    /// Saga's Timers panel: the effect lists merged, or only the tracked
+    /// effects among them (`widget/effects.rs`).
+    Timers,
+    /// Everything the model holds for the character, as it prints itself:
+    /// for troubleshooting (the author, 2026-09-27).
+    GameState,
+}
+
+/// A category of the Add-a-widget list, in the author's order (2026-10-02).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Group {
+    /// The story and the streams read alongside it.
+    Streams,
+    /// Spells and effects on the character, by kind.
+    Effects,
+    /// Whole windows: the game's listing streams, containers, the compass,
+    /// the minimap, the quick bar, the room (and, folded under it, its parts).
+    Panels,
+    /// Vitals, hands, clocks, the injuries: the character at a glance.
+    Character,
+    /// The rest of what the game says about the character and its world.
+    Info,
+    /// What Hydra adds: its messages, the hunt, the game state.
+    Hydra,
+    /// The status indicators, one a widget.
+    Indicators,
+    /// Any other window the game sends: a stream or dialog not named above.
+    Other,
+}
+
+impl Group {
+    /// Every category, in the order the list shows them.
+    pub(crate) const ALL: [Group; 8] = [
+        Group::Streams,
+        Group::Effects,
+        Group::Panels,
+        Group::Character,
+        Group::Info,
+        Group::Hydra,
+        Group::Indicators,
+        Group::Other,
+    ];
+
+    /// Its heading in the list.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Group::Streams => "Streams",
+            Group::Effects => "Effects",
+            Group::Panels => "Panels",
+            Group::Character => "Character",
+            Group::Info => "Info",
+            Group::Hydra => "Hydra",
+            Group::Indicators => "Indicators",
+            Group::Other => "Other game windows",
+        }
+    }
+}
+
+impl Widget {
+    /// Every kind the list always offers, in its order. Streams and dialogs
+    /// the game sends besides are added by the list as they arrive.
+    pub(crate) fn all() -> Vec<Widget> {
+        let stream = |id: &str| Widget::Stream(id.to_owned());
+        let dialog = |id: &str| Widget::Dialog(id.to_owned());
+        let mut every = vec![Widget::Story];
+        every.extend(STREAMS.iter().map(|(id, _)| stream(id)));
+        every.extend(Category::ALL.map(Widget::Effects));
+        every.extend([Widget::Missing, Widget::Timers]);
+        every.extend(PANEL_STREAMS.iter().map(|(id, _)| stream(id)));
+        every.extend([
+            Widget::Containers,
+            Widget::Compass,
+            Widget::Quick,
+            Widget::Room,
+            Widget::RoomTitle,
+            Widget::RoomDescription,
+            Widget::Creatures,
+            Widget::Npcs,
+            Widget::Objects,
+            Widget::Players,
+            Widget::Exits,
+            // Character
+            Widget::Health,
+            Widget::Mana,
+            Widget::Stamina,
+            Widget::Spirit,
+            Widget::Stance,
+            Widget::Encumbrance,
+            Widget::BloodPoints,
+            Widget::FieldExperience,
+            Widget::RightHand,
+            Widget::LeftHand,
+            Widget::Prepared,
+            Widget::Reserve,
+            Widget::Aim,
+            Widget::Roundtime,
+            Widget::CastTime,
+            Widget::Stun,
+            Widget::Pulse,
+            Widget::Injuries,
+            // Info
+            Widget::Resources,
+            Widget::Objectives,
+            Widget::WorldEvents,
+            dialog("BetrayerPanel"),
+            dialog("befriend"),
+            Widget::Society,
+            Widget::EncumbranceDetail,
+            Widget::Mind,
+            Widget::NextLevel,
+            Widget::Level,
+            Widget::TrainingPoints,
+            Widget::ExperienceTotals,
+            dialog("combat"),
+            Widget::Combat,
+            // Hydra
+            Widget::Hydra,
+            Widget::GameState,
+        ]);
+        every.extend(Indicator::ALL.map(Widget::Indicator));
+        every
+    }
+
+    /// One of the effect widgets, which show the tracked effects.
+    pub(crate) fn is_effects(&self) -> bool {
+        matches!(self, Widget::Effects(_) | Widget::Missing | Widget::Timers)
+    }
+
+    /// One of the room's parts, which the list folds under the Room.
+    pub(crate) fn is_room_part(&self) -> bool {
+        matches!(
+            self,
+            Widget::RoomTitle
+                | Widget::RoomDescription
+                | Widget::Creatures
+                | Widget::Npcs
+                | Widget::Objects
+                | Widget::Players
+                | Widget::Exits
+        )
+    }
+
+    /// Not offered by the list at all: kept so a layout that holds one still
+    /// loads (Spellbook, removed 2026-10-02 for the game's Spells window; the
+    /// minimap and the hunt pane, which wait on the map and on Lich), or a
+    /// game dialog Hydra already shows better as its own widget.
+    pub(crate) fn is_hidden(&self) -> bool {
+        match self {
+            Widget::Spellbook | Widget::Minimap | Widget::Hunt => true,
+            // The quick bars are the Quick widget's pages.
+            Widget::Dialog(id) => HIDDEN_DIALOGS.contains(&id.as_str()) || id.starts_with("quick"),
+            _ => false,
+        }
+    }
+
+    /// What a player calls it: a standalone window's title, and its name in
+    /// a list.
+    pub(crate) fn name(&self) -> Cow<'static, str> {
+        Cow::Borrowed(match self {
+            Widget::Story => "Story",
+            Widget::Health => "Health",
+            Widget::Mana => "Mana",
+            Widget::Stamina => "Stamina",
+            Widget::Spirit => "Spirit",
+            Widget::RightHand => "Right hand",
+            Widget::LeftHand => "Left hand",
+            Widget::Roundtime => "Round time",
+            Widget::FieldExperience => "Field experience",
+            Widget::BloodPoints => "Blood points",
+            Widget::Stun => "Stun time",
+            Widget::CastTime => "Cast time",
+            Widget::Aim => "Aim",
+            Widget::Room => "Room",
+            Widget::RoomTitle => "Room name",
+            Widget::RoomDescription => "Room description",
+            Widget::Creatures => "Targets",
+            Widget::Npcs => "NPCs",
+            Widget::Objects => "Objects",
+            Widget::Players => "Players",
+            Widget::Exits => "Exits",
+            Widget::Hydra => "Hydra",
+            Widget::Hunt => "Hunt",
+            Widget::Minimap => "Minimap",
+            Widget::Quick => "Quick",
+            Widget::Missing => "Missing",
+            Widget::Timers => "Custom timers",
+            Widget::GameState => "Game state",
+            Widget::Stance => "Stance",
+            Widget::Encumbrance => "Encumbrance",
+            Widget::EncumbranceDetail => "Encumbrance, in words",
+            Widget::Mind => "Mind",
+            Widget::NextLevel => "Next level",
+            Widget::Level => "Level",
+            Widget::TrainingPoints => "Training points",
+            Widget::ExperienceTotals => "Experience",
+            Widget::Prepared => "Spell hand",
+            Widget::Society => "Society rank",
+            Widget::Resources => "Resources",
+            Widget::Objectives => "Objectives",
+            Widget::Compass => "Compass",
+            Widget::Injuries => "Injuries",
+            Widget::Combat => "Combat",
+            Widget::Spellbook => "Spellbook",
+            Widget::Reserve => "Reserve slots",
+            Widget::Containers => "Containers",
+            Widget::Pulse => "Pulse timer",
+            Widget::WorldEvents => "World events",
+            Widget::Indicator(indicator) => indicator.name(),
+            Widget::Effects(category) => category.name(),
+            Widget::Stream(id) => return stream_name(id),
+            Widget::Dialog(id) => return dialog_name(id),
+        })
+    }
+
+    /// Its category in the Add-a-widget list.
+    pub(crate) fn group(&self) -> Group {
+        match self {
+            Widget::Story => Group::Streams,
+            Widget::Stream(id) if STREAMS.iter().any(|(known, _)| known == id) => Group::Streams,
+            Widget::Stream(id) if PANEL_STREAMS.iter().any(|(known, _)| known == id) => {
+                Group::Panels
+            }
+            Widget::Effects(_) | Widget::Missing | Widget::Timers => Group::Effects,
+            Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
+            Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
+            Widget::Containers
+            | Widget::Compass
+            | Widget::Minimap
+            | Widget::Quick
+            | Widget::Room
+            | Widget::RoomTitle
+            | Widget::RoomDescription
+            | Widget::Creatures
+            | Widget::Npcs
+            | Widget::Objects
+            | Widget::Players
+            | Widget::Exits
+            | Widget::Spellbook => Group::Panels,
+            Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::Stance
+            | Widget::Encumbrance
+            | Widget::BloodPoints
+            | Widget::FieldExperience
+            | Widget::RightHand
+            | Widget::LeftHand
+            | Widget::Prepared
+            | Widget::Reserve
+            | Widget::Aim
+            | Widget::Roundtime
+            | Widget::CastTime
+            | Widget::Stun
+            | Widget::Pulse
+            | Widget::Injuries => Group::Character,
+            Widget::Resources
+            | Widget::Objectives
+            | Widget::WorldEvents
+            | Widget::Society
+            | Widget::EncumbranceDetail
+            | Widget::Mind
+            | Widget::NextLevel
+            | Widget::Level
+            | Widget::TrainingPoints
+            | Widget::ExperienceTotals
+            | Widget::Combat => Group::Info,
+            Widget::Hydra | Widget::Hunt | Widget::GameState => Group::Hydra,
+            Widget::Indicator(_) => Group::Indicators,
+        }
+    }
+
+    /// Which kinds may share a tab stack: text with text, lists and panels
+    /// with each other, bars and clocks with each other, indicators together.
+    /// Coarser than the list's categories, and unchanged by their reorder.
+    pub(crate) fn tab_group(&self) -> Group {
+        match self {
+            Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,
+            Widget::Indicator(_) => Group::Indicators,
+            Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::RightHand
+            | Widget::LeftHand
+            | Widget::Roundtime
+            | Widget::Stun
+            | Widget::FieldExperience
+            | Widget::BloodPoints
+            | Widget::CastTime
+            | Widget::Aim
+            | Widget::Mind
+            | Widget::NextLevel
+            | Widget::Level
+            | Widget::TrainingPoints
+            | Widget::ExperienceTotals
+            | Widget::Prepared
+            | Widget::Compass
+            | Widget::Injuries
+            | Widget::Combat
+            | Widget::Reserve
+            | Widget::Pulse => Group::Character,
+            _ => Group::Info,
+        }
+    }
+
+    /// How it draws its bar unless the player picks otherwise, when it is
+    /// one bar: a vital says its label, numbers and percent; the pulse its
+    /// words. `None` for a widget that is not a bar.
+    pub(crate) fn bar_look(&self) -> Option<crate::bar::Look> {
+        use crate::bar::{Fills, Look, Place, Says};
+        let vital = Says {
+            label: true,
+            numbers: true,
+            percent: true,
+            words: false,
+        };
+        let worded = Says {
+            label: true,
+            numbers: false,
+            percent: true,
+            words: true,
+        };
+        let says = match self {
+            Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::FieldExperience
+            | Widget::BloodPoints => vital,
+            // The game words these: the label, its word and the percent.
+            Widget::Stance | Widget::Encumbrance | Widget::Mind | Widget::NextLevel => worded,
+            Widget::Pulse => Says {
+                label: true,
+                numbers: false,
+                percent: false,
+                words: false,
+            },
+            _ => return None,
+        };
+        Some(Look {
+            fills: Fills::Right,
+            place: Place::Inside,
+            says,
+            color: None,
+            overlay: None,
+            background: None,
+            fill_image: None,
+            ring: Look::RING,
+            clock: false,
+        })
+    }
+
+    /// The palette's token its bar fills with, when it is one bar.
+    pub(crate) fn bar_token(&self) -> Option<crate::theme::T> {
+        use crate::theme::T;
+        Some(match self {
+            Widget::Health => T::Health,
+            Widget::Mana => T::Mana,
+            Widget::Stamina => T::Stamina,
+            Widget::Spirit => T::Spirit,
+            Widget::FieldExperience | Widget::Mind => T::Mind,
+            Widget::BloodPoints => T::Blood,
+            Widget::Stance => T::Stance,
+            Widget::Encumbrance => T::Encumbrance,
+            Widget::NextLevel => T::Level,
+            Widget::Pulse => T::Pulse,
+            _ => return None,
+        })
+    }
+
+    /// Whether it is one character's story, which never follows another
+    /// character (`plan/49` §1 row 7): no window mixes two characters'
+    /// story (`plan/29` §5a R2). Hydra's messages count as its story, and
+    /// so does each of its streams.
+    pub(crate) fn is_story(&self) -> bool {
+        matches!(self, Widget::Story | Widget::Hydra | Widget::Stream(_))
+    }
+
+    /// The size it would like, when nothing else says: a bar or a hand is
+    /// one line, a list a few, the story as much as it is given
+    /// (`plan/28` §7e: geometry is the widget's to say).
+    pub(crate) fn size(&self) -> Vec2 {
+        let (width, height) = match self {
+            Widget::Story => (480.0, 320.0),
+            Widget::Hydra | Widget::Stream(_) => (320.0, 120.0),
+            Widget::Hunt => (260.0, 90.0),
+            Widget::GameState => (380.0, 420.0),
+            Widget::Minimap => (260.0, 220.0),
+            Widget::Quick => (480.0, 26.0),
+            Widget::RoomDescription => (320.0, 80.0),
+            Widget::Room => (320.0, 160.0),
+            Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => (260.0, 40.0),
+            Widget::ExperienceTotals | Widget::Resources | Widget::Reserve => (260.0, 60.0),
+            Widget::Spellbook | Widget::Containers => (280.0, 200.0),
+            Widget::WorldEvents => (300.0, 80.0),
+            Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
+                (300.0, 100.0)
+            }
+            Widget::Indicator(_) => (100.0, LINE),
+            Widget::Compass => (160.0, 120.0),
+            Widget::Injuries => (180.0, 240.0),
+            Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
+            Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim => (110.0, LINE),
+            Widget::FieldExperience
+            | Widget::BloodPoints
+            | Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::RightHand
+            | Widget::LeftHand
+            | Widget::RoomTitle
+            | Widget::Exits
+            | Widget::Stance
+            | Widget::Encumbrance
+            | Widget::EncumbranceDetail
+            | Widget::Mind
+            | Widget::NextLevel
+            | Widget::Level
+            | Widget::TrainingPoints
+            | Widget::Prepared
+            | Widget::Society
+            | Widget::Pulse => (260.0, LINE),
+        };
+        Vec2::new(width, height)
+    }
+}
+
+/// The streams read alongside the story, in the list's order: id, name.
+pub(crate) const STREAMS: [(&str, &str); 8] = [
+    ("speech", "Speech"),
+    ("thoughts", "Thoughts"),
+    ("voln", "Voln"),
+    ("familiar", "Familiar"),
+    ("announcements", "Announcements"),
+    ("ambients", "Ambients"),
+    ("logons", "Arrivals"),
+    ("death", "Deaths"),
+];
+
+/// The game's listing streams, each a whole window: id, name.
+pub(crate) const PANEL_STREAMS: [(&str, &str); 5] = [
+    ("bounty", "Bounty"),
+    ("society", "Society"),
+    ("Spells", "Spells"),
+    ("inv", "Worn items"),
+    ("reserve", "Reserved items"),
+];
+
+/// Game dialogs listed under Info, beside Hydra's own.
+const INFO_DIALOGS: [&str; 3] = ["combat", "BetrayerPanel", "befriend"];
+
+/// Game dialogs the list never offers: Hydra's own widgets show them better.
+const HIDDEN_DIALOGS: [&str; 8] = [
+    "Active Spells",
+    "Buffs",
+    "Debuffs",
+    "Cooldowns",
+    "minivitals",
+    "expr",
+    "encum",
+    "stance",
+];
+
+/// A stream's name: the one it is known by, or its id with a capital.
+pub(crate) fn stream_name(id: &str) -> Cow<'static, str> {
+    if let Some((_, name)) = STREAMS
+        .iter()
+        .chain(PANEL_STREAMS.iter())
+        .find(|(known, _)| *known == id)
+    {
+        return Cow::Borrowed(name);
+    }
+    let mut chars = id.chars();
+    Cow::Owned(
+        chars
+            .next()
+            .map(|first| first.to_uppercase().chain(chars).collect())
+            .unwrap_or_default(),
+    )
+}
+
+/// A dialog's name, from its id: `BetrayerPanel` is "Betrayer panel",
+/// `combat` "Combat".
+pub(crate) fn dialog_name(id: &str) -> Cow<'static, str> {
+    match id {
+        "combat" => return Cow::Borrowed("Combat actions"),
+        "BetrayerPanel" => return Cow::Borrowed("Betrayer panel"),
+        "quick" => return Cow::Borrowed("Quick"),
+        "quick-combat" => return Cow::Borrowed("Quick: combat"),
+        "quick-simu" => return Cow::Borrowed("Quick: simu"),
+        _ => {}
+    }
+    let mut name = String::new();
+    let mut last_lower = false;
+    for c in id.chars() {
+        if c.is_uppercase() && last_lower {
+            name.push(' ');
+            name.extend(c.to_lowercase());
+        } else if name.is_empty() {
+            name.extend(c.to_uppercase());
+        } else {
+            name.push(c);
+        }
+        last_lower = c.is_lowercase();
+    }
+    Cow::Owned(name)
+}

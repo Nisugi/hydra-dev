@@ -1,0 +1,276 @@
+//! One character as its windows see it: what its feed heard and the last
+//! snapshot, and the way to send it a line.
+//!
+//! Blueprint: Cena's `cena-gui/src/sessions.rs` (the seat) and `feed.rs`.
+//!
+//! The window has the main thread; the feed runs on the binary's runtime,
+//! beside the session. It hears each event into the story, asks for a fresh
+//! snapshot at most every 100 ms while events come, and wakes the hub and the
+//! character's play window: each is its own native window, and a repaint of
+//! one does not repaint the other.
+//! Lines typed in the window go to the session in order, one round trip at a
+//! time, as the terminal client sends them.
+
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+
+use hydra_session::{Event, Origin, SessionHandle, Snapshot, State};
+use hydra_ui::Story;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc};
+
+/// How long a typed command waits for its round trip.
+const COMMAND_DEADLINE: Duration = Duration::from_secs(30);
+/// How often, at most, the feed asks for a fresh snapshot.
+const REFRESH: Duration = Duration::from_millis(100);
+
+/// The windows to wake when a feed has something new: set once they are
+/// open.
+#[derive(Clone, Debug, Default)]
+pub struct Wake(Arc<OnceLock<egui::Context>>);
+
+impl Wake {
+    /// The windows are open, drawn by `context`.
+    pub fn opened(&self, context: &egui::Context) {
+        let _ = self.0.set(context.clone());
+    }
+
+    /// Repaint the hub: the board changed.
+    pub(crate) fn hub(&self) {
+        if let Some(context) = self.0.get() {
+            context.request_repaint();
+        }
+    }
+
+    /// Repaint the hub and the play window `viewport`.
+    fn wake(&self, viewport: egui::ViewportId) {
+        if let Some(context) = self.0.get() {
+            context.request_repaint();
+            context.request_repaint_of(viewport);
+        }
+    }
+}
+
+/// One character, for its windows.
+#[derive(Debug)]
+pub struct Seat {
+    /// Its session's number in the host table.
+    pub id: u32,
+    /// The character's name.
+    pub name: String,
+    /// The game it plays on, by its code (`GS3`): with the name, which
+    /// character it is, since one name can be on two games.
+    pub game: String,
+    /// The instance that game calls itself (`Prime`), which its layout is
+    /// kept by; `None` for a game Hydra does not know.
+    pub instance: Option<String>,
+    story: Mutex<Story>,
+    snapshot: Mutex<Option<Arc<Snapshot>>>,
+    lifecycle: Mutex<State>,
+    typed: mpsc::UnboundedSender<String>,
+}
+
+impl Seat {
+    /// Follow session `id`, the character `name` on the game `game` (its
+    /// code), from `events` (taken from `handle` before the session ran, so
+    /// none is missed), on `runtime`, waking `wake` when something changed.
+    #[must_use]
+    pub fn start(
+        (id, name, game): (u32, &str, &str),
+        handle: &SessionHandle,
+        events: broadcast::Receiver<Event>,
+        runtime: &tokio::runtime::Handle,
+        wake: Wake,
+    ) -> Arc<Self> {
+        let (typed, lines) = mpsc::unbounded_channel();
+        let seat = Arc::new(Self {
+            id,
+            name: name.to_owned(),
+            game: game.to_owned(),
+            instance: hydra_net::instance(game).map(str::to_owned),
+            story: Mutex::new(Story::default()),
+            snapshot: Mutex::new(None),
+            lifecycle: Mutex::new(State::Connecting),
+            typed,
+        });
+        runtime.spawn(feed(Arc::clone(&seat), handle.clone(), events, wake));
+        runtime.spawn(send(handle.clone(), lines));
+        seat
+    }
+
+    /// Send `line` on the character, after whatever was typed before it.
+    pub fn send(&self, line: &str) {
+        let _ = self.typed.send(line.to_owned());
+    }
+
+    /// The story, held while the window draws it.
+    pub fn story(&self) -> MutexGuard<'_, Story> {
+        lock(&self.story)
+    }
+
+    /// The last snapshot, once there is one.
+    pub fn snapshot(&self) -> Option<Arc<Snapshot>> {
+        lock(&self.snapshot).clone()
+    }
+
+    /// How the session is connected, as last heard.
+    pub fn lifecycle(&self) -> State {
+        *lock(&self.lifecycle)
+    }
+
+    /// Its play window's own native window.
+    #[must_use]
+    pub fn viewport(&self) -> egui::ViewportId {
+        egui::ViewportId::from_hash_of(("play", self.id))
+    }
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Hear the session's events into `seat` until it ends, refreshing its
+/// snapshot while they come.
+async fn feed(
+    seat: Arc<Seat>,
+    handle: SessionHandle,
+    mut events: broadcast::Receiver<Event>,
+    wake: Wake,
+) {
+    let mut dirty = true;
+    let mut ended = false;
+    let mut tick = tokio::time::interval(REFRESH);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        tokio::select! {
+            event = events.recv(), if !ended => {
+                match event {
+                    Ok(event) => {
+                        if let Event::StateChanged(state) = &event {
+                            *lock(&seat.lifecycle) = *state;
+                        }
+                        seat.story().hear(&event);
+                    }
+                    Err(RecvError::Lagged(_)) => seat.story().missed(),
+                    Err(RecvError::Closed) => ended = true,
+                }
+                dirty = true;
+                wake.wake(seat.viewport());
+            }
+            _ = tick.tick(), if dirty => {
+                dirty = false;
+                if let Some(snapshot) = handle.snapshot().await {
+                    // The live prompt loses its `R` when roundtime ends,
+                    // which no event says: so a roundtime keeps it asking.
+                    seat.story().settle(&snapshot.state);
+                    dirty = snapshot.state.in_roundtime() == Some(true);
+                    *lock(&seat.lifecycle) = snapshot.lifecycle;
+                    *lock(&seat.snapshot) = Some(Arc::new(snapshot));
+                } else {
+                    // The session has ended; its last snapshot stays.
+                    *lock(&seat.lifecycle) = State::Closed;
+                    ended = true;
+                }
+                wake.wake(seat.viewport());
+            }
+            else => return,
+        }
+    }
+}
+
+/// Send each typed line in order, one round trip at a time.
+async fn send(handle: SessionHandle, mut lines: mpsc::UnboundedReceiver<String>) {
+    while let Some(line) = lines.recv().await {
+        let _ = handle.send(&line, Origin::Player, COMMAND_DEADLINE).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use hydra_net::AnsweringSource;
+    use hydra_session::Session;
+    use hydra_ui::Shown;
+
+    use super::*;
+
+    const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
+
+    fn said(seat: &Seat) -> Vec<String> {
+        seat.story()
+            .lines
+            .iter()
+            .map(|(_, shown)| match shown {
+                Shown::Game(runs) | Shown::From(_, runs) => {
+                    runs.iter().map(|run| run.text.as_str()).collect()
+                }
+                Shown::Typed { prompt, line } => format!("{prompt}{line}"),
+                Shown::Prompt(prompt) => prompt.clone(),
+                Shown::Gap => "[gap]".to_owned(),
+            })
+            .collect()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_typed_line_is_sent_and_the_story_and_snapshot_follow() {
+        let (source, game) = AnsweringSource::logged_in(PROMPT);
+        game.answer(
+            "look",
+            b"<nav rm='7'/>[Town Square]\n<prompt time=\"101\">&gt;</prompt>\n",
+        );
+        let session = Session::new(source);
+        let handle = session.handle();
+        let seat = Seat::start(
+            (0, "Tester", "GS3"),
+            &handle,
+            handle.subscribe(),
+            &tokio::runtime::Handle::current(),
+            Wake::default(),
+        );
+        let running = tokio::spawn(session.run());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        seat.send("look");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(game.lines(), ["look"]);
+        let story = said(&seat);
+        assert!(
+            story.ends_with(&[
+                ">look".to_owned(),
+                "[Town Square]".to_owned(),
+                ">".to_owned()
+            ]),
+            "{story:?}"
+        );
+        assert_eq!(seat.lifecycle(), State::Ready);
+        let room = seat.snapshot().and_then(|s| s.state.room.id.clone());
+        assert_eq!(room.as_deref(), Some("7"));
+        running.abort();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_session_that_ends_is_closed_and_keeps_its_last_snapshot() {
+        let (source, game) = AnsweringSource::logged_in(PROMPT);
+        let session = Session::new(source);
+        let handle = session.handle();
+        let seat = Seat::start(
+            (0, "Tester", "GS3"),
+            &handle,
+            handle.subscribe(),
+            &tokio::runtime::Handle::current(),
+            Wake::default(),
+        );
+        let running = tokio::spawn(session.run());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(seat.snapshot().is_some());
+        game.hang_up();
+        let _ = running.await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(seat.lifecycle(), State::Closed);
+        assert!(seat.snapshot().is_some(), "the last one stays");
+        assert_eq!(
+            seat.story().said.back().map(String::as_str),
+            Some("The session has ended."),
+            "in Hydra's own pane"
+        );
+    }
+}

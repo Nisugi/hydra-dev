@@ -1,0 +1,464 @@
+//! The session table behind the windows: every character this process runs,
+//! started on the host, seated in the windows, and the hub's requests
+//! answered.
+//!
+//! Blueprint: Cena's `play::serve`, as the aborted Hydra trimmed it
+//! (`serve.rs`, `launcher.rs`, `proven.rs`). It starts a character -- from
+//! the command line, the hub's roster, or the hub's login -- and seats it;
+//! keeps the hub's roster cards current; and answers quit, remove,
+//! reconnect, forget, star, remember, list an account's characters, and shut
+//! down.
+//!
+//! A login reaching `Ready` puts its character on the roster; a password
+//! typed in the hub with its box ticked is kept in the OS keyring then, once
+//! the service has proved it, and never before.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use hydra_gui::{Seat, Sessions};
+use hydra_host::{Host, SessionId, Who, stop_all};
+use hydra_session::{Event, SessionHandle, State};
+use hydra_ui::{Account, HubRequest, Listing, Saved};
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::account::{self, Login};
+use crate::roster;
+
+/// Every character this process runs, and the windows that show them.
+pub(crate) struct Table {
+    host: tokio::sync::Mutex<Host>,
+    sessions: Sessions,
+    runtime: tokio::runtime::Handle,
+    /// The data folder: the roster, the certificate pin.
+    dir: PathBuf,
+    /// Each character on the table, by session: what reconnecting it logs in.
+    started: Mutex<BTreeMap<SessionId, Login>>,
+    /// The crit tables every session shares.
+    crit: Option<Arc<hydra_model::crit::CritTables>>,
+    /// Shutting down: no character starts.
+    closing: AtomicBool,
+}
+
+impl Table {
+    /// A table over `sessions`, running on `runtime`.
+    pub(crate) fn new(sessions: Sessions, runtime: tokio::runtime::Handle) -> Arc<Self> {
+        Arc::new(Self {
+            host: tokio::sync::Mutex::new(Host::new()),
+            sessions,
+            runtime,
+            dir: account::data_dir(),
+            started: Mutex::default(),
+            crit: crate::play::crit_tables(),
+            closing: AtomicBool::new(false),
+        })
+    }
+
+    /// Start `login` with `password` and seat it; its password kept in the
+    /// keyring once proven when `keep`.
+    pub(crate) async fn start(
+        self: &Arc<Self>,
+        login: Login,
+        password: String,
+        keep: bool,
+    ) -> Result<SessionId, String> {
+        let character = login.character.clone();
+        if self.closing.load(Ordering::SeqCst) {
+            return Err(format!("{character} not started: Hydra is shutting down."));
+        }
+        // A character that ended earlier leaves the table before it starts
+        // again, so the table never holds a dead one beside the live one.
+        for id in self.ended(&login).await {
+            self.take_off(id).await;
+        }
+        let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
+        let handle = session.handle();
+        // Before it runs, so the window misses none of its events.
+        let events = handle.subscribe();
+        let who = Who {
+            account: login.account.clone(),
+            character: character.clone(),
+            game: login.game_code.clone(),
+        };
+        // Run on this task's runtime, the table's.
+        let id = self
+            .host
+            .lock()
+            .await
+            .add(who, session)
+            .map_err(|e| format!("{character} not started: {e}"))?;
+        let seat = Seat::start(
+            (id.0, &character, &login.game_code),
+            &handle,
+            events,
+            &self.runtime,
+            self.sessions.wake(),
+        );
+        self.sessions.attach(seat);
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, login.clone());
+        let table = Arc::clone(self);
+        self.runtime.spawn(async move {
+            table
+                .proven(&handle, &login, keep.then_some(password))
+                .await;
+        });
+        Ok(id)
+    }
+
+    /// Once `handle`'s login is `Ready`, so known right: `login` on the
+    /// roster, and `password` kept in the keyring when given.
+    async fn proven(&self, handle: &SessionHandle, login: &Login, password: Option<String>) {
+        if !until_ready(handle).await {
+            return;
+        }
+        if let Err(e) = roster::record(&self.dir, roster::Entry::of(login)) {
+            eprintln!("[{}] could not be put on the roster ({e})", login.character);
+        }
+        if let Some(password) = password {
+            match account::keep(&login.account, &password) {
+                Ok(()) => eprintln!("[login] kept in the OS keyring for {}", login.account),
+                Err(e) => eprintln!("[login] the OS keyring would not keep it ({e})"),
+            }
+        }
+        self.offer().await;
+    }
+
+    /// The sessions for `login`'s character that stopped on their own and
+    /// are still on the table.
+    async fn ended(&self, login: &Login) -> Vec<SessionId> {
+        self.host
+            .lock()
+            .await
+            .sessions()
+            .filter(|(_, hosted)| {
+                !hosted.is_running()
+                    && hosted.who.game.eq_ignore_ascii_case(&login.game_code)
+                    && hosted.who.character.eq_ignore_ascii_case(&login.character)
+            })
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// The hub asked for something; say what came of it.
+    pub(crate) async fn answer(self: &Arc<Self>, request: HubRequest) -> String {
+        let said = match request {
+            HubRequest::Add(name) => self.add(&name).await,
+            HubRequest::Login(login) => {
+                let typed = Login {
+                    character: login.character.trim().to_owned(),
+                    account: login.account.trim().to_owned(),
+                    game_code: login.game.trim().to_uppercase(),
+                };
+                let name = typed.character.clone();
+                match self
+                    .start(typed, login.password.expose().to_owned(), login.remember)
+                    .await
+                {
+                    Ok(_) => format!("Logging {name} in."),
+                    Err(e) => e,
+                }
+            }
+            HubRequest::Remove(id) => match self.take_off(SessionId(id)).await {
+                Some(login) => format!("{} has quit.", login.character),
+                None => "That character is no longer on the table.".to_owned(),
+            },
+            HubRequest::Reconnect(id) => self.reconnect(SessionId(id)).await,
+            HubRequest::Forget(name) => forget(&self.dir, &name),
+            HubRequest::ForgetPassword(account) => forget_password(&account),
+            HubRequest::Favourite(name, star) => favourite(&self.dir, &name, star),
+            HubRequest::Remember(saved) => remember(&self.dir, &saved),
+            HubRequest::Characters(account) => self.characters(account).await,
+            HubRequest::Shutdown => {
+                eprintln!("[hydra] shut down from the hub");
+                self.closing.store(true, Ordering::SeqCst);
+                self.sessions.close();
+                return "Hydra is shutting down: every character is quitting.".to_owned();
+            }
+        };
+        self.offer().await;
+        said
+    }
+
+    /// Start the roster character `name` means, with its kept password.
+    async fn add(self: &Arc<Self>, name: &str) -> String {
+        let entry = match roster::find(&self.dir, name) {
+            Ok(Some(entry)) => entry,
+            Ok(None) => return format!("{name} is not on the roster."),
+            Err(e) => return e.to_string(),
+        };
+        let Some(password) = account::kept(&entry.account) else {
+            return format!(
+                "No password is kept for {}; type it on its card.",
+                entry.account
+            );
+        };
+        let login = Login {
+            character: entry.character,
+            account: entry.account,
+            game_code: entry.game_code,
+        };
+        let character = login.character.clone();
+        match self.start(login, password, false).await {
+            Ok(_) => format!("Starting {character}."),
+            Err(e) => e,
+        }
+    }
+
+    /// Start a character whose connection has ended, again.
+    async fn reconnect(self: &Arc<Self>, id: SessionId) -> String {
+        let running = self
+            .host
+            .lock()
+            .await
+            .get(id)
+            .map(hydra_host::Hosted::is_running);
+        match running {
+            None => "That character is no longer on the table.".to_owned(),
+            Some(true) => "That character is still connected.".to_owned(),
+            Some(false) => {
+                let Some(login) = self.take_off(id).await else {
+                    return "That character is no longer on the table.".to_owned();
+                };
+                let Some(password) = account::kept(&login.account) else {
+                    return format!(
+                        "No password is kept for {}; log {} in from the Not launched tab.",
+                        login.account, login.character
+                    );
+                };
+                let character = login.character.clone();
+                match self.start(login, password, false).await {
+                    Ok(_) => format!("Reconnecting {character}."),
+                    Err(e) => e,
+                }
+            }
+        }
+    }
+
+    /// Take `id` off the table and stop it: its login, if it was there.
+    async fn take_off(&self, id: SessionId) -> Option<Login> {
+        let hosted = self.host.lock().await.take(id)?;
+        self.sessions.detach(id.0);
+        let character = hosted.who.character.clone();
+        match hosted.stop().await.map(|end| end.stopped_because) {
+            Some(because) => eprintln!("[{character}] stopped: {because:?}"),
+            None => eprintln!("[{character}] stopped"),
+        }
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&id)
+    }
+
+    /// Ask the login service which characters `account` has on its game,
+    /// and hand the hub the list. Its password goes to the OS keyring only
+    /// when the player ticked the box, and only now the service has proved
+    /// it.
+    async fn characters(&self, account: Account) -> String {
+        let (name, game) = (account.account.trim(), account.game.trim());
+        let credentials = hydra_net::Credentials {
+            account: name,
+            password: account.password.expose(),
+            character: "",
+            game_code: game,
+        };
+        let pin = self.dir.join(hydra_net::PIN_FILENAME);
+        let listed = hydra_net::list_characters(credentials, &pin, |line| {
+            eprintln!("[login] {line}");
+        })
+        .await;
+        let characters = match listed {
+            Ok(characters) => characters,
+            Err(e) => return format!("{name}'s characters could not be listed: {e}"),
+        };
+        let kept = if account.remember {
+            match account::keep(name, account.password.expose()) {
+                Ok(()) => " Its password is kept.".to_owned(),
+                Err(e) => format!(" The OS keyring would not keep its password ({e})."),
+            }
+        } else {
+            String::new()
+        };
+        let said = match characters.len() {
+            1 => format!("{name} has one character on {game}.{kept}"),
+            n => format!("{name} has {n} characters on {game}.{kept}"),
+        };
+        self.sessions.characters(Listing {
+            account: name.to_owned(),
+            game: game.to_owned(),
+            characters,
+        });
+        said
+    }
+
+    /// Tell the hub which characters it can start, and its roster cards.
+    pub(crate) async fn offer(&self) {
+        let running: Vec<(String, String)> = self
+            .host
+            .lock()
+            .await
+            .sessions()
+            .filter(|(_, hosted)| hosted.is_running())
+            .map(|(_, hosted)| (hosted.who.game.clone(), hosted.who.character.clone()))
+            .collect();
+        let roster = roster::all(&self.dir).unwrap_or_else(|why| {
+            eprintln!("[hydra] the roster could not be read: {why}");
+            Vec::new()
+        });
+        self.sessions
+            .offer(roster::available(&roster, &running, account::saved));
+        self.sessions.roster(
+            roster
+                .iter()
+                .map(|entry| entry.card(account::saved(&entry.account)))
+                .collect(),
+        );
+    }
+
+    /// Quit every character, in order.
+    pub(crate) async fn stop_everything(&self) {
+        self.closing.store(true, Ordering::SeqCst);
+        let all = {
+            let mut host = self.host.lock().await;
+            let ids: Vec<SessionId> = host.sessions().map(|(id, _)| id).collect();
+            for id in ids {
+                self.sessions.detach(id.0);
+            }
+            host.take_all()
+        };
+        for end in stop_all(all).await {
+            match end {
+                Some(end) => eprintln!("[hydra] session ended: {:?}", end.stopped_because),
+                None => eprintln!("[hydra] a session did not end cleanly"),
+            }
+        }
+    }
+}
+
+/// Resolves `true` once `handle`'s session is `Ready`; `false` if it ended
+/// first.
+async fn until_ready(handle: &SessionHandle) -> bool {
+    let mut events = handle.subscribe();
+    if handle
+        .snapshot()
+        .await
+        .is_some_and(|snapshot| snapshot.lifecycle == State::Ready)
+    {
+        return true;
+    }
+    loop {
+        match events.recv().await {
+            Ok(Event::StateChanged(State::Ready)) => return true,
+            Ok(Event::StateChanged(State::Closed)) | Err(RecvError::Closed) => return false,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+        }
+    }
+}
+
+/// Take the character `name` means off the roster.
+fn forget(dir: &std::path::Path, name: &str) -> String {
+    match roster::forget(dir, name) {
+        Ok(Some(entry)) => format!("{} is off the roster.", entry.character),
+        Ok(None) => format!("{name} is not on the roster."),
+        Err(e) => format!("The roster could not be changed: {e}"),
+    }
+}
+
+/// Forget the password the OS keyring keeps for `account`.
+fn forget_password(account: &str) -> String {
+    match account::forget(account) {
+        // The keyring's is gone; the account's variable is the player's own,
+        // and still answers.
+        Ok(()) if account::saved(account) => format!(
+            "The OS keyring keeps no password for {account}; {} still holds one.",
+            account::env_name(account)
+        ),
+        Ok(()) => format!("The password kept for {account} is forgotten."),
+        Err(e) => format!("The OS keyring would not forget it: {e}"),
+    }
+}
+
+/// Star the character `name` means, or unstar it.
+fn favourite(dir: &std::path::Path, name: &str, star: bool) -> String {
+    match roster::favourite(dir, name, star) {
+        Ok(Some(entry)) if star => format!("{} is a favourite.", entry.character),
+        Ok(Some(entry)) => format!("{} is no longer a favourite.", entry.character),
+        Ok(None) => format!("{name} is not on the roster."),
+        Err(e) => format!("The roster could not be changed: {e}"),
+    }
+}
+
+/// Put `saved` on the roster without playing it: a character an account's
+/// listing named, so its account and game are the service's.
+fn remember(dir: &std::path::Path, saved: &Saved) -> String {
+    let entry = roster::Entry {
+        character: saved.character.trim().to_owned(),
+        account: saved.account.trim().to_owned(),
+        game_code: saved.game.trim().to_owned(),
+        favourite: saved.favourite,
+    };
+    let character = entry.character.clone();
+    match roster::record(dir, entry) {
+        Ok(()) => format!("{character} is on the roster."),
+        Err(e) => format!("The roster could not be changed: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("hydra-table-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn saved(favourite: bool) -> Saved {
+        Saved {
+            character: " Newt ".to_owned(),
+            account: "newacct".to_owned(),
+            game: "GSF".to_owned(),
+            favourite,
+        }
+    }
+
+    /// A listed character added is on the roster with its account and game,
+    /// starred when added by its star; a later login keeps the star; and
+    /// each answer names the character, not the roster's key.
+    #[test]
+    fn a_listed_character_is_remembered_starred_and_forgotten() {
+        let dir = scratch("remember");
+        assert_eq!(remember(&dir, &saved(true)), "Newt is on the roster.");
+        let entry = roster::find(&dir, "GSF:Newt").ok().flatten();
+        assert_eq!(
+            entry.as_ref().map(|e| (e.account.as_str(), e.favourite)),
+            Some(("newacct", true))
+        );
+        assert_eq!(remember(&dir, &saved(false)), "Newt is on the roster.");
+        assert_eq!(
+            roster::find(&dir, "GSF:Newt")
+                .ok()
+                .flatten()
+                .map(|e| e.favourite),
+            Some(true),
+            "adding again does not unstar it"
+        );
+        assert_eq!(
+            favourite(&dir, "GSF:Newt", false),
+            "Newt is no longer a favourite."
+        );
+        assert_eq!(favourite(&dir, "GSF:Newt", true), "Newt is a favourite.");
+        assert_eq!(forget(&dir, "GSF:Newt"), "Newt is off the roster.");
+        assert_eq!(forget(&dir, "GSF:Newt"), "GSF:Newt is not on the roster.");
+        assert_eq!(
+            favourite(&dir, "GSF:Newt", true),
+            "GSF:Newt is not on the roster."
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

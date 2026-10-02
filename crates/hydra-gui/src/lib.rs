@@ -1,0 +1,36 @@
+//! Hydra's windows: egui, drawing each character from its session.
+//!
+//! Blueprint: Cena's `cena-gui`, as the aborted Hydra had it with the
+//! author's changes. Each character has a play window: one command input,
+//! and its widgets -- the story, the streams, the room, the vitals, the
+//! clocks, the injuries, the effects and the rest -- held by windows inside
+//! it that drag, resize, snap to a grid and sit in drawers, the layout kept
+//! by the character's name. The hub lists every character, brings each
+//! one's window up, and launches the roster's characters and new logins. What a window shows is `hydra-ui`'s, projected without a
+//! toolkit; this draws it.
+
+mod app;
+pub mod bar;
+mod calibration;
+mod carry;
+mod doll_art;
+#[cfg(test)]
+mod fixture;
+mod hub;
+mod launch;
+mod layout;
+mod menu;
+mod pictures;
+mod play;
+mod seat;
+mod sessions;
+mod snap;
+mod store;
+mod text;
+mod theme;
+mod tracked;
+mod widget;
+
+pub use app::{TITLE, run};
+pub use seat::{Seat, Wake};
+pub use sessions::Sessions;

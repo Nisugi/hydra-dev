@@ -1,0 +1,232 @@
+//! A styled line as egui lays it out: each run's colour and font, and a
+//! line with links in it drawn so a click on one is the link's.
+//!
+//! Blueprint: Cena's `cena-gui/src/text.rs`, less a trigger's paint:
+//! triggers are a later step.
+
+use egui::text::{LayoutJob, TextFormat};
+use egui::{Color32, Pos2, TextStyle};
+use hydra_ui::theme::{Palette, Token};
+use hydra_ui::{RunLink, StyledRun};
+
+use crate::theme::rgb;
+
+/// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
+/// own colour, else its preset's ([`preset`]), else a link's
+/// ([`Token::Link`]) where it is not bold (a creature keeps its own), else
+/// the strong colour for a bold run, else the text colour; monospace runs
+/// in the monospace font.
+pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
+    let body = crate::theme::story_font(style);
+    let mono = TextStyle::Monospace.resolve(style);
+    let mut job = LayoutJob::default();
+    for run in runs {
+        let plain = if run.bold {
+            style.visuals.strong_text_color()
+        } else {
+            style.visuals.text_color()
+        };
+        job.append(
+            &run.text,
+            0.0,
+            TextFormat {
+                font_id: if run.monospace {
+                    mono.clone()
+                } else {
+                    body.clone()
+                },
+                color: run
+                    .color
+                    .as_deref()
+                    .and_then(|hex| Color32::from_hex(hex).ok())
+                    .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
+                    .or_else(|| {
+                        (run.link.is_some() && !run.bold).then(|| rgb(palette.get(Token::Link)))
+                    })
+                    .unwrap_or(plain),
+                ..TextFormat::default()
+            },
+        );
+    }
+    job
+}
+
+/// The colour of a game preset in `palette`; `None` for one it does not
+/// colour.
+pub(crate) fn preset(name: &str, palette: &Palette) -> Option<Color32> {
+    let token = match name {
+        "roomName" => Token::RoomName,
+        "monsterbold" => Token::Creature,
+        "speech" => Token::Speech,
+        "whisper" => Token::Whisper,
+        "thought" => Token::Thought,
+        _ => return None,
+    };
+    Some(rgb(palette.get(token)))
+}
+
+/// What a line with links in it was asked this frame.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Acted {
+    /// A link clicked, and where.
+    Clicked(RunLink, Pos2),
+    /// A line to send without an echo: an object carried let go on another,
+    /// `_drag #<item> #<onto>` (`carry.rs`).
+    Quietly(String),
+}
+
+/// A line whose runs have links in it, `job` drawn as a label is: its words
+/// selected by a drag, as any line's; a link under the pointer shows the
+/// hand, and a click on one is the link's; with the drag key held an
+/// object's link is carried from it instead (`carry.rs`), and one carried let
+/// go on another object's link goes into it. The runs are the job's, in
+/// order, their text its text.
+///
+/// It was not selectable, so a line with a link in it could not be selected,
+/// and broke a selection across it (the author, 2026-09-28: *"links in the
+/// lines break text selection"*). A drag selects; a click, which is no drag,
+/// is still the link's.
+pub(crate) fn linked(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    let carrying = crate::carry::held(ui);
+    let sense = if carrying {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::click()
+    };
+    let (at, galley, response) = egui::Label::new(job)
+        .sense(sense)
+        .selectable(!carrying)
+        .layout_in_ui(ui);
+    let enabled = ui.is_enabled();
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, enabled, galley.text()));
+    if ui.is_rect_visible(response.rect) {
+        let color = ui.visuals().text_color();
+        if carrying {
+            ui.painter()
+                .galley(at, std::sync::Arc::clone(&galley), color);
+        } else {
+            egui::text_selection::LabelSelectionState::label_text_selection(
+                ui,
+                &response,
+                at,
+                std::sync::Arc::clone(&galley),
+                color,
+                egui::Stroke::NONE,
+            );
+        }
+    }
+    let run_at = |pointer: Pos2| {
+        // The nearest boundary between characters, and the character under
+        // the pointer the one before it when the pointer is left of it: on
+        // the right half of a link's last letter, the boundary is past it.
+        let cursor = galley.cursor_from_pos(pointer - at);
+        let mut char_at: usize = cursor.index.into();
+        if char_at > 0 && (pointer - at).x < galley.pos_from_cursor(cursor).min.x {
+            char_at -= 1;
+        }
+        let byte = galley
+            .text()
+            .char_indices()
+            .nth(char_at)
+            .map_or(galley.text().len(), |(byte, _)| byte);
+        let mut start = 0;
+        runs.iter().find(|run| {
+            let span = start..start + run.text.len();
+            start = span.end;
+            span.contains(&byte)
+        })
+    };
+    let link_at = |pointer: Pos2| run_at(pointer).and_then(|run| run.link.clone());
+    if response.hover_pos().and_then(link_at).is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if carrying
+        && response.drag_started()
+        && let Some(origin) = ui.input(|input| input.pointer.press_origin())
+        && let Some(run) = run_at(origin)
+        && let Some(RunLink::Object { exist, .. }) = &run.link
+    {
+        response.dnd_set_drag_payload(crate::carry::Carried {
+            exist: exist.clone(),
+            name: run.text.clone(),
+        });
+    }
+    if let Some(carried) = response.dnd_release_payload::<crate::carry::Carried>() {
+        let onto = ui
+            .input(|input| input.pointer.interact_pos())
+            .and_then(link_at);
+        if let Some(RunLink::Object { exist, .. }) = onto {
+            // Into another object; onto itself, nothing.
+            return (exist != carried.exist)
+                .then(|| Acted::Quietly(format!("_drag #{} #{exist}", carried.exist)));
+        }
+        // Let go on the line's words: the window's own place takes it, the
+        // story's floor.
+        egui::DragAndDrop::set_payload(ui.ctx(), (*carried).clone());
+    }
+    if !response.clicked() {
+        return None;
+    }
+    let pointer = response.interact_pointer_pos()?;
+    link_at(pointer).map(|link| Acted::Clicked(link, pointer))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(text: &str) -> StyledRun {
+        StyledRun::plain(text)
+    }
+
+    /// A plain run is the text colour, a bold one (a creature) the strong
+    /// colour, and a game preset its own.
+    #[test]
+    fn plain_bold_and_a_preset_each_take_their_colour() {
+        let style = egui::Style::default();
+        let bold = StyledRun {
+            bold: true,
+            ..run("a kobold")
+        };
+        let spoken = StyledRun {
+            preset: Some("speech".to_owned()),
+            ..run("hi")
+        };
+        let job = job(&[run("You see "), bold, spoken], &style, &Palette::bare());
+        assert_eq!(job.text, "You see a koboldhi");
+        let colors: Vec<Color32> = job.sections.iter().map(|s| s.format.color).collect();
+        assert_eq!(
+            colors,
+            [
+                style.visuals.text_color(),
+                style.visuals.strong_text_color(),
+                Color32::from_rgb(0xf0, 0xee, 0xe8)
+            ]
+        );
+    }
+
+    /// A link takes the link colour; a bold one (a creature) keeps the
+    /// strong colour.
+    #[test]
+    fn a_link_takes_the_link_colour() {
+        let style = egui::Style::default();
+        let link = Some(hydra_ui::RunLink::Command {
+            command: "go north".to_owned(),
+        });
+        let linked = |bold: bool| StyledRun {
+            bold,
+            link: link.clone(),
+            ..run("north")
+        };
+        let job = job(&[linked(false), linked(true)], &style, &Palette::bare());
+        let colors: Vec<Color32> = job.sections.iter().map(|s| s.format.color).collect();
+        assert_eq!(
+            colors,
+            [
+                rgb(Palette::bare().get(Token::Link)),
+                style.visuals.strong_text_color(),
+            ]
+        );
+    }
+}

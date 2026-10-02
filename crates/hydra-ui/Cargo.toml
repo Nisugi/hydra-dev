@@ -1,0 +1,18 @@
+[package]
+name = "hydra-ui"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-model = { path = "../hydra-model" }
+hydra-session = { path = "../hydra-session" }
+# A story's line stamped with the player's clock as it arrives: the version
+# hydra-net's log sink already builds.
+jiff = "0.2.37"
+# A widget's look is saved with the layout: how a time is said.
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

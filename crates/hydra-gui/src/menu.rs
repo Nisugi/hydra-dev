@@ -1,0 +1,487 @@
+//! A settings page, as a play window draws a widget's own: its rows, each
+//! edited as its kind is -- a toggle, a choice, a colour, a number, words, a
+//! table of rows.
+//!
+//! Blueprint: Cena's `cena-gui/src/menu.rs`, its page and row drawing alone:
+//! the settings menu around it, its character picker and its *Keys* and
+//! *Window* pages are a later step.
+//!
+//! A text setting is typed and committed on Enter, or when the field is
+//! left; a value that is not of its kind is refused here, before anything is
+//! sent. *Use default* is offered where the page sets a value.
+
+use std::collections::HashMap;
+
+use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+
+/// What a row asks for.
+enum Wanted {
+    /// This value, as the command would type it.
+    Set(String),
+    /// The setting's default: taken out of the file.
+    Default,
+}
+
+/// A table's rows, each its cells.
+type Rows = Vec<Vec<String>>;
+
+/// A table being edited.
+#[derive(Debug, Default)]
+struct TableEdit {
+    /// Its rows as last read from the page.
+    read: Rows,
+    /// The rows last sent, until the page shows them.
+    sent: Option<Rows>,
+    /// The rows as they are now, with any new row not yet filled in.
+    draft: Rows,
+}
+
+/// A page's state, which outlives a frame.
+#[derive(Debug, Default)]
+pub(crate) struct Menu {
+    /// What is typed into a field, by page and key, while it has the focus.
+    typed: HashMap<(String, String), String>,
+    /// A table being edited, by page and key.
+    tables: HashMap<(String, String), TableEdit>,
+    /// What the page last said: why a value was not sent.
+    note: Option<String>,
+}
+
+impl Menu {
+    /// Draw `page`, and what it last said; the change asked, if one was.
+    pub(crate) fn page(&mut self, ui: &mut egui::Ui, page: &Page) -> Option<Change> {
+        let change = self.page_drawn(ui, "", page);
+        if let Some(note) = &self.note {
+            ui.colored_label(ui.visuals().error_fg_color, note);
+        }
+        change
+    }
+
+    /// One page: where it is kept, when a change takes effect, and its rows.
+    fn page_drawn(&mut self, ui: &mut egui::Ui, character: &str, page: &Page) -> Option<Change> {
+        ui.strong(&page.title);
+        ui.weak(format!(
+            "Saved in {}; a change takes effect {}.",
+            page.file, page.takes
+        ));
+        if let Some(problem) = &page.problem {
+            ui.colored_label(ui.visuals().error_fg_color, problem);
+            return None;
+        }
+        let mut wanted = None;
+        let tables = page
+            .rows
+            .iter()
+            .filter_map(|row| row.key.split_once('.').map(|(table, _)| table))
+            .collect::<std::collections::BTreeSet<_>>()
+            .len();
+        egui::ScrollArea::vertical()
+            .id_salt(("settings-page", &page.id))
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                egui::Grid::new(("settings-rows", &page.id))
+                    .num_columns(3)
+                    .striped(true)
+                    .show(ui, |ui| {
+                        let mut table = None;
+                        for row in &page.rows {
+                            // A heading where a page's settings are in
+                            // several tables: a hunt profile's.
+                            let this = row.key.split_once('.').map(|(table, _)| table);
+                            if tables > 1 && this.is_some() && this != table {
+                                ui.strong(this.unwrap_or_default());
+                                ui.end_row();
+                            }
+                            table = this;
+                            if let Some(asked) = self.row(ui, page, row) {
+                                wanted = Some(Change {
+                                    character: character.to_owned(),
+                                    page: page.id.clone(),
+                                    key: row.key.clone(),
+                                    to: match asked {
+                                        Wanted::Set(value) => Some(value),
+                                        Wanted::Default => None,
+                                    },
+                                });
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+        wanted
+    }
+
+    /// One row: its name, its value to change, and *Use default* when the
+    /// file sets it. What it asks, when anything.
+    fn row(&mut self, ui: &mut egui::Ui, page: &Page, row: &Row) -> Option<Wanted> {
+        let label = ui.label(&row.label).on_hover_text(&row.help);
+        let mut wanted = None;
+        match (&row.kind, &row.value) {
+            (RowKind::Toggle, value) => {
+                let mut on = matches!(value, Value::On(true));
+                let toggled = ui.add(egui::Checkbox::without_text(&mut on));
+                // Its own label is empty; a screen reader hears the row's.
+                toggled.widget_info(|| {
+                    egui::WidgetInfo::selected(egui::WidgetType::Checkbox, true, on, &row.label)
+                });
+                if toggled.changed() {
+                    wanted = Some(Wanted::Set(if on { "on" } else { "off" }.to_owned()));
+                }
+            }
+            (RowKind::Choice(choices), value) => {
+                // A list that drops down: the choices side by side wrapped in
+                // the value's narrow column, a letter to a line (the author,
+                // 2026-09-28: *"vitals settings menu is busted looking"*).
+                let now = shown(value);
+                let called = choices
+                    .iter()
+                    .find(|(choice, _)| *choice == now)
+                    .map_or(now.as_str(), |(_, called)| called.as_str());
+                let dropped = egui::ComboBox::from_id_salt(("settings-choice", &page.id, &row.key))
+                    .selected_text(called)
+                    .show_ui(ui, |ui| {
+                        for (choice, called) in choices {
+                            if ui.selectable_label(now == *choice, called).clicked()
+                                && now != *choice
+                            {
+                                wanted = Some(Wanted::Set(choice.clone()));
+                            }
+                        }
+                    });
+                // It shows its choice; a screen reader hears the row's name.
+                dropped.response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ComboBox, true, &row.label)
+                });
+            }
+            (RowKind::Color, value) => {
+                let mut rgb = rgb(&shown(value)).unwrap_or([0x80, 0x80, 0x80]);
+                let picked = ui.color_edit_button_srgb(&mut rgb);
+                picked.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, &row.label)
+                });
+                if picked.changed() {
+                    wanted = Some(Wanted::Set(hex(rgb)));
+                }
+            }
+            (RowKind::Map, value) => {
+                // Read-only, whatever the value: a hunt page shows a
+                // character's own setting, or a table of targets, as words
+                // (`cena/src/hunt_pages.rs`). Only nothing is "none": a
+                // non-map value read as none hid the setting in effect (the
+                // crate review of 2026-09-28, R12).
+                let words = shown(value);
+                let words = if words.is_empty() {
+                    "none".to_owned()
+                } else {
+                    words
+                };
+                ui.label(words).on_hover_text(&row.help);
+            }
+            (RowKind::Table(headings), value) => {
+                wanted = self.table(ui, &(page.id.clone(), row.key.clone()), headings, value);
+            }
+            (kind, value) => {
+                let shown = shown(value);
+                let key = (page.id.clone(), row.key.clone());
+                let mut text = self
+                    .typed
+                    .get(&key)
+                    .cloned()
+                    .unwrap_or_else(|| shown.clone());
+                // Sized outright: a grid gives a field only its column's
+                // width from the last frame, which would never grow.
+                let size = egui::vec2(220.0, ui.spacing().interact_size.y);
+                let field = ui
+                    .add_sized(size, egui::TextEdit::singleline(&mut text))
+                    .labelled_by(label.id);
+                if field.has_focus() {
+                    self.typed.insert(key, text);
+                } else {
+                    self.typed.remove(&key);
+                    if field.lost_focus() && text != shown {
+                        match typed(kind, &text) {
+                            Ok(to) => {
+                                self.note = None;
+                                wanted = Some(Wanted::Set(to));
+                            }
+                            Err(why) => self.note = Some(format!("{}: {why}", row.label)),
+                        }
+                    }
+                }
+            }
+        }
+        if row.here {
+            if ui
+                .small_button("Use default")
+                .on_hover_text("Take this setting out of the file")
+                .clicked()
+            {
+                wanted = Some(Wanted::Default);
+            }
+        } else {
+            ui.weak(row.from.as_deref().unwrap_or("default"));
+        }
+        wanted
+    }
+
+    /// A table's rows to edit, a field to a cell, with a button to take a row
+    /// out and one to add a row. The rows to send when a cell is left changed
+    /// or a row taken out; a row with nothing in it is not sent.
+    fn table(
+        &mut self,
+        ui: &mut egui::Ui,
+        key: &(String, String),
+        headings: &[String],
+        value: &Value,
+    ) -> Option<Wanted> {
+        let rows = match value {
+            Value::Table(rows) => rows.clone(),
+            _ => Vec::new(),
+        };
+        let edit = self.tables.entry(key.clone()).or_insert_with(|| TableEdit {
+            read: rows.clone(),
+            sent: None,
+            draft: rows.clone(),
+        });
+        // The page changed: by this table's own edit coming back, which
+        // keeps the draft (and any row not yet filled in), or from elsewhere,
+        // which wins.
+        if edit.read != rows {
+            if edit.sent.as_ref() != Some(&rows) {
+                edit.draft.clone_from(&rows);
+            }
+            edit.sent = None;
+            edit.read = rows;
+        }
+        let draft = &mut edit.draft;
+        let mut edited = false;
+        let mut gone = None;
+        ui.vertical(|ui| {
+            egui::Grid::new(("settings-table", &key.0, &key.1))
+                .striped(true)
+                .show(ui, |ui| {
+                    for heading in headings {
+                        ui.strong(heading);
+                    }
+                    ui.end_row();
+                    for (at, cells) in draft.iter_mut().enumerate() {
+                        cells.resize(headings.len(), String::new());
+                        for (column, cell) in cells.iter_mut().enumerate() {
+                            let width = if column + 1 == headings.len() {
+                                180.0
+                            } else {
+                                100.0
+                            };
+                            let size = egui::vec2(width, ui.spacing().interact_size.y);
+                            let field = ui.add_sized(size, egui::TextEdit::singleline(cell));
+                            if field.lost_focus() {
+                                edited = true;
+                            }
+                        }
+                        if ui
+                            .small_button("✕")
+                            .on_hover_text("Take this row out")
+                            .clicked()
+                        {
+                            gone = Some(at);
+                        }
+                        ui.end_row();
+                    }
+                });
+            if ui.small_button("Add").clicked() {
+                draft.push(vec![String::new(); headings.len()]);
+            }
+        });
+        if let Some(at) = gone {
+            draft.remove(at);
+            edited = true;
+        }
+        let filled: Vec<Vec<String>> = draft
+            .iter()
+            .filter(|cells| cells.iter().any(|cell| !cell.trim().is_empty()))
+            .map(|cells| cells.iter().map(|cell| cell.trim().to_owned()).collect())
+            .collect();
+        let last = edit.sent.as_ref().unwrap_or(&edit.read);
+        if !edited || filled == *last {
+            return None;
+        }
+        edit.sent = Some(filled.clone());
+        serde_json::to_string(&filled).ok().map(Wanted::Set)
+    }
+}
+
+/// A value as a field shows it: a list's items joined by commas.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::Unset => String::new(),
+        Value::On(on) => on.to_string(),
+        Value::Text(text) => text.clone(),
+        Value::List(items) => items.join(", "),
+        Value::Map(pairs) => pairs
+            .iter()
+            .map(|(name, value)| format!("{name} = {value}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Table(rows) => rows
+            .iter()
+            .map(|cells| cells.join(" | "))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// What was typed for a setting of `kind`, written as it would be typed after
+/// `;heal set <key>`: a number as it is, words quoted, a list in brackets.
+///
+/// # Errors
+///
+/// What was typed is not of that kind, in words for the player.
+pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let items = || {
+        text.split([',', ' '])
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+    };
+    match kind {
+        RowKind::Whole { min, max } => match text.parse::<u32>() {
+            Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
+            _ => Err(format!("a whole number from {min} to {max}")),
+        },
+        RowKind::Number { min, max } => match text.parse::<f64>() {
+            Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
+            _ => Err(format!("a number from {min} to {max}")),
+        },
+        RowKind::Text => Ok(quoted(text)),
+        RowKind::Numbers => {
+            let numbers: Result<Vec<u32>, _> = items().map(str::parse::<u32>).collect();
+            numbers
+                .map(|numbers| {
+                    let listed: Vec<String> = numbers.iter().map(u32::to_string).collect();
+                    format!("[{}]", listed.join(", "))
+                })
+                .map_err(|_| "whole numbers, separated by commas".to_owned())
+        }
+        RowKind::Words => {
+            let words: Vec<String> = text
+                .split(',')
+                .map(str::trim)
+                .filter(|word| !word.is_empty())
+                .map(quoted)
+                .collect();
+            Ok(format!("[{}]", words.join(", ")))
+        }
+        RowKind::Toggle
+        | RowKind::Map
+        | RowKind::Choice(_)
+        | RowKind::Color
+        | RowKind::Table(_) => Err("changed another way".to_owned()),
+    }
+}
+
+/// A colour written `#rrggbb`, as a colour row holds it.
+#[must_use]
+pub(crate) fn rgb(written: &str) -> Option<[u8; 3]> {
+    let digits = written.trim().strip_prefix('#')?;
+    if digits.len() != 6 {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
+/// A colour as a colour row writes it: `#rrggbb`.
+#[must_use]
+pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
+    format!("#{red:02x}{green:02x}{blue:02x}")
+}
+
+/// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[cfg(test)]
+mod table_tests {
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use hydra_ui::settings::Value;
+
+    use super::{Menu, Wanted};
+
+    /// A table row as the menu draws it, and what it last asked for.
+    struct Table {
+        menu: Menu,
+        value: Value,
+        asked: Option<String>,
+    }
+
+    fn harness(value: Value) -> Harness<'static, Table> {
+        let headings = ["Page", "Name", "Command"].map(str::to_owned).to_vec();
+        Harness::builder().with_size((700.0, 300.0)).build_ui_state(
+            move |ui, table: &mut Table| {
+                let key = ("widget:1".to_owned(), "links".to_owned());
+                let value = table.value.clone();
+                if let Some(Wanted::Set(to)) = table.menu.table(ui, &key, &headings, &value) {
+                    table.asked = Some(to);
+                }
+            },
+            Table {
+                menu: Menu::default(),
+                value,
+                asked: None,
+            },
+        )
+    }
+
+    /// A row added and filled in is sent when its last cell is left; a row
+    /// left empty is not; a row taken out is sent without it.
+    #[test]
+    fn a_row_is_added_filled_in_and_taken_out() {
+        let mut harness = harness(Value::Table(Vec::new()));
+        harness.run();
+        harness.get_by_label("Add").click();
+        harness.run();
+        assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 3);
+        harness.get_by_label("Add").click();
+        harness.run();
+        for (at, words) in ["Hunt", "hide", "hide"].iter().enumerate() {
+            let field = harness
+                .query_all_by_role(Role::TextInput)
+                .nth(at)
+                .expect("a cell");
+            field.click();
+            harness.run();
+            harness
+                .query_all_by_role(Role::TextInput)
+                .nth(at)
+                .expect("a cell")
+                .type_text(words);
+            harness.run();
+        }
+        // Leaving the last cell sends the filled row, not the empty one.
+        harness
+            .query_all_by_role(Role::TextInput)
+            .nth(3)
+            .expect("the next row")
+            .click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked.as_deref(),
+            Some(r#"[["Hunt","hide","hide"]]"#)
+        );
+
+        let sent = harness.state().asked.clone().unwrap_or_default();
+        let rows: Vec<Vec<String>> = serde_json::from_str(&sent).unwrap_or_default();
+        harness.state_mut().value = Value::Table(rows);
+        harness.run();
+        harness
+            .get_all_by_label("✕")
+            .next()
+            .expect("a row's ✕")
+            .click();
+        harness.run();
+        assert_eq!(harness.state().asked.as_deref(), Some("[]"));
+    }
+}
