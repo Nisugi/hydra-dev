@@ -71,6 +71,12 @@ pub enum Action {
     PreviousTab,
     /// Show the first tab, anywhere in the play window, with lines unread.
     NextUnreadTab,
+    /// Open the Find bar over the window in use (`plan/52` step 6).
+    Find,
+    /// Go to the line found before.
+    FindNext,
+    /// Go to the line found after.
+    FindPrevious,
     /// Target the next creature the game lists as one to attack, round
     /// (`plan/52` step 7).
     TargetNext,
@@ -151,7 +157,7 @@ const SET_LABELS: [&str; 10] = [
 
 impl Action {
     /// Every action, in the order the Keys page lists them.
-    pub const ALL: [Self; 45] = [
+    pub const ALL: [Self; 48] = [
         Self::SendOrRepeat,
         Self::RepeatLast,
         Self::RepeatSecondLast,
@@ -169,6 +175,9 @@ impl Action {
         Self::NextTab,
         Self::PreviousTab,
         Self::NextUnreadTab,
+        Self::Find,
+        Self::FindNext,
+        Self::FindPrevious,
         Self::TargetNext,
         Self::TargetPrevious,
         Self::TargetClear,
@@ -221,6 +230,9 @@ impl Action {
             Self::NextTab => "next_tab",
             Self::PreviousTab => "previous_tab",
             Self::NextUnreadTab => "next_unread_tab",
+            Self::Find => "find",
+            Self::FindNext => "find_next",
+            Self::FindPrevious => "find_previous",
             Self::TargetNext => "target_next",
             Self::TargetPrevious => "target_previous",
             Self::TargetClear => "target_clear",
@@ -256,6 +268,9 @@ impl Action {
             Self::NextTab => "Show the next tab",
             Self::PreviousTab => "Show the tab before",
             Self::NextUnreadTab => "Show a tab with lines unread",
+            Self::Find => "Find in the window in use",
+            Self::FindNext => "Find the one before",
+            Self::FindPrevious => "Find the one after",
             Self::TargetNext => "Target the next creature",
             Self::TargetPrevious => "Target the creature before",
             Self::TargetClear => "Target nothing",

@@ -105,11 +105,11 @@ pub(super) fn scrolled(
     let mut split: Split = ui
         .data_mut(|data| data.get_temp(state_id))
         .unwrap_or_default();
-    let mut body = |ui: &mut egui::Ui| {
+    let mut body = |ui: &mut egui::Ui, player: bool| {
         if !wrap {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         }
-        let mut tops = Tops::at(ui);
+        let mut tops = Tops::at(ui, player);
         add(ui, &mut tops);
         tops.ys
     };
@@ -142,7 +142,7 @@ pub(super) fn scrolled(
                 let now = egui::style::ScrollAnimation::none();
                 ui.scroll_with_delta_animation(vec2(0.0, back), now);
             }
-            body(ui)
+            body(ui, true)
         });
         let newest = newest(&shown);
         split.height = shown.inner_rect.height();
@@ -169,7 +169,7 @@ fn both(
     id: Id,
     split: &mut Split,
     (first, wrap, scroll): (u64, bool, Option<Scroll>),
-    body: &mut impl FnMut(&mut egui::Ui) -> Vec<f32>,
+    body: &mut impl FnMut(&mut egui::Ui, bool) -> Vec<f32>,
 ) {
     let whole = ui.available_rect_before_wrap();
     let panes = (whole.height() - BAR).max(0.0);
@@ -221,7 +221,7 @@ fn both(
     }
     let shown = ui
         .scope_builder(egui::UiBuilder::new().max_rect(top_rect), |ui| {
-            top.show(ui, |ui| body(ui))
+            top.show(ui, |ui| body(ui, true))
         })
         .inner;
     let at_newest = shown.state.offset.y >= newest(&shown) - 1.0;
@@ -258,7 +258,7 @@ fn both(
             .id_salt(id.with(("bottom", split.turns)))
             .stick_to_bottom(true)
             .scroll_source(egui::scroll_area::ScrollSource::NONE)
-            .show(ui, |ui| body(ui));
+            .show(ui, |ui| body(ui, false));
     });
     ui.advance_cursor_after_rect(whole);
 

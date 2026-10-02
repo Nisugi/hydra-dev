@@ -1,8 +1,7 @@
 //! What the keys' actions do in a play window (`plan/52` steps 3 and 4):
 //! the command input's, and the window in use's.
 //!
-//! Blueprint: Cena's `cena-gui/src/play/keyed.rs`, less Find's actions,
-//! which come with the Find bar.
+//! Blueprint: Cena's `cena-gui/src/play/keyed.rs`.
 
 use super::{Play, draw};
 use crate::layout::Zone;
@@ -84,6 +83,18 @@ impl Play {
             Action::NextTab => self.turn_tab(true),
             Action::PreviousTab => self.turn_tab(false),
             Action::NextUnreadTab => self.unread_tab(),
+            Action::Find => {
+                self.open_find();
+                None
+            }
+            Action::FindNext => {
+                self.step_find(context, true);
+                None
+            }
+            Action::FindPrevious => {
+                self.step_find(context, false);
+                None
+            }
             Action::TargetNext | Action::TargetPrevious => {
                 // Tab keeps the keyboard on the input: with nothing holding
                 // it, egui gives it to the next widget.

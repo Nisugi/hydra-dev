@@ -22,6 +22,7 @@ pub(crate) mod doll;
 mod doll_text;
 mod draw;
 pub(crate) mod effects;
+pub(crate) mod find;
 #[cfg(feature = "doll-infinite")]
 pub(crate) mod infinite;
 mod kind;

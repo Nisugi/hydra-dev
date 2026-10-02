@@ -496,6 +496,12 @@ impl Widget {
         })
     }
 
+    /// Whether it draws lines the Find bar looks through: the story, or a
+    /// stream.
+    pub(crate) fn has_lines(&self) -> bool {
+        matches!(self, Self::Story | Self::Stream(_))
+    }
+
     /// Whether it is one character's story, which never follows another
     /// character (`plan/49` §1 row 7): no window mixes two characters'
     /// story (`plan/29` §5a R2). Hydra's messages count as its story, and

@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use hydra_ui::story::{Hours, Shown, Stamp, Story};
 
+use super::find::Seek;
 use super::{Clicked, Seen};
 use crate::text;
 use crate::theme::{self, T};
@@ -132,10 +133,24 @@ pub(super) fn story(
     let mut clicked = None;
     let first = (story.dropped, options.wrap);
     let scroll = super::split::asked(ui, id);
+    let mut finder = Seek::of(
+        ui,
+        id,
+        story
+            .lines
+            .iter()
+            .filter_map(|(_, shown)| said(shown, (open, hydra), options)),
+    );
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         let mut prompts = Prompts::default();
+        if let Some(finder) = &mut finder {
+            finder.start();
+        }
         for (index, (at, shown)) in story.lines.iter().enumerate() {
             tops.mark(ui);
+            let text = finder
+                .as_ref()
+                .and_then(|_| said(shown, (open, hydra), options));
             let line = |ui: &mut egui::Ui| match shown {
                 Shown::Game(runs) => {
                     prompts.line(runs);
@@ -165,6 +180,7 @@ pub(super) fn story(
                 }
                 Shown::Hydra(text) => {
                     if !hydra {
+                        prompts.said();
                         ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
                     }
                 }
@@ -177,14 +193,47 @@ pub(super) fn story(
             // Explicit, under the pane's own id: a child by salt still takes
             // its parent's count of children before it, which is the line's
             // place again, and `Ui::id` is the same for both panes.
-            let own = egui::UiBuilder::new().id(ui.unique_id().with(number));
-            ui.scope_builder(own, line);
+            let draw = |ui: &mut egui::Ui| {
+                let own = egui::UiBuilder::new().id(ui.unique_id().with(number));
+                ui.scope_builder(own, line);
+            };
+            match (&mut finder, text) {
+                (Some(finder), Some(text)) => finder.line(ui, (&text, tops.player()), draw),
+                _ => draw(ui),
+            }
         }
     });
     // Its blank space is the floor: an object carried and let go there, on
     // no other object, is dropped (the author, 2026-09-28).
     clicked
         .or_else(|| crate::carry::target(ui, id.with("story"), "drop", None).map(Clicked::Quietly))
+}
+
+/// The text of a line of the story that Find looks through: one drawn --
+/// the game's, an echo, Hydra's own while the story shows them -- never a
+/// prompt (`plan/52` step 6).
+fn said<'a>(
+    shown: &'a Shown,
+    (open, hydra): (&[String], bool),
+    options: Lines,
+) -> Option<Cow<'a, str>> {
+    match shown {
+        Shown::Game(runs) => Some(plain(runs)),
+        Shown::From(stream, runs) if !open.contains(stream) => Some(plain(runs)),
+        Shown::Hydra(text) if !hydra => Some(Cow::Owned(format!("[Hydra] {text}"))),
+        Shown::Typed { prompt, line } if options.echo => {
+            Some(Cow::Owned(format!("{prompt}{line}")))
+        }
+        _ => None,
+    }
+}
+
+/// A line's runs as the text they say.
+fn plain(runs: &[StyledRun]) -> Cow<'_, str> {
+    match runs {
+        [one] => Cow::Borrowed(one.text.as_str()),
+        _ => Cow::Owned(runs.iter().map(|run| run.text.as_str()).collect()),
+    }
 }
 
 /// Which of the story's prompts are drawn, walking it in order.
@@ -201,6 +250,11 @@ impl<'a> Prompts<'a> {
     /// read (`hydra_ui::story::visible`).
     fn line(&mut self, runs: &[StyledRun]) {
         self.since |= hydra_ui::story::visible(runs);
+    }
+
+    /// Hydra said something: that earns the next prompt as a line does.
+    fn said(&mut self) {
+        self.since = true;
     }
 
     /// Whether `prompt`, next, is drawn: after a line drawn, or changed.
@@ -231,6 +285,8 @@ pub(super) fn stream(
             .saturating_sub(u64::try_from(kept.lines.len()).unwrap_or(u64::MAX))
     });
     let scroll = super::split::asked(ui, id);
+    let lines = kept.into_iter().flat_map(|kept| kept.lines.iter());
+    let mut finder = Seek::of(ui, id, lines.map(|(_, runs)| plain(runs)));
     super::split::scrolled(
         ui,
         id.with("stream"),
@@ -238,9 +294,18 @@ pub(super) fn stream(
         scroll,
         |ui, tops| match kept {
             Some(kept) => {
+                if let Some(finder) = &mut finder {
+                    finder.start();
+                }
                 for (at, runs) in &kept.lines {
                     tops.mark(ui);
-                    clicked = clicked.take().or(options.label(ui, *at, runs));
+                    let mut draw = |ui: &mut egui::Ui| {
+                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                    };
+                    match &mut finder {
+                        Some(finder) => finder.line(ui, (&plain(runs), tops.player()), draw),
+                        None => draw(ui),
+                    }
                 }
             }
             None => {

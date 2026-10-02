@@ -76,15 +76,24 @@ pub(crate) struct Tops {
     origin: f32,
     /// Where each line kept starts, in order.
     pub(super) ys: Vec<f32>,
+    /// Its pane is the one the player scrolls: the one, or the top.
+    player: bool,
 }
 
 impl Tops {
-    /// Marks from the top of `ui`'s content.
-    pub(super) fn at(ui: &egui::Ui) -> Self {
+    /// Marks from the top of `ui`'s content, in the pane the player
+    /// scrolls (`player`) or the other.
+    pub(super) fn at(ui: &egui::Ui, player: bool) -> Self {
         Self {
             origin: ui.cursor().top(),
             ys: Vec::new(),
+            player,
         }
+    }
+
+    /// Whether its pane is the one the player scrolls.
+    pub(crate) fn player(&self) -> bool {
+        self.player
     }
 
     /// The next line kept starts here, drawn or not.

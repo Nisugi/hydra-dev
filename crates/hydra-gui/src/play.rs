@@ -6,9 +6,9 @@
 //! Blueprint: Cena's `cena-gui/src/play.rs` and `play/*`, as the aborted
 //! Hydra had it with the author's changes (the drag grid in the zone a
 //! window lands in, the widget list in the author's categories, the Quick
-//! widget, tracked effects), and the keys' actions (`keyed.rs`). Not here:
-//! the Find bar, the Lich switch, Stop, and the log, trigger and theme
-//! windows.
+//! widget, tracked effects), the keys' actions (`keyed.rs`) and the Find
+//! bar (`find.rs`). Not here: the Lich switch, Stop, and the log, trigger
+//! and theme windows.
 //!
 //! The author: *"in my head you have one command input period. sending a
 //! command in it sends a command on that character."* One window per
@@ -26,6 +26,7 @@ mod arrange;
 mod calibrator;
 mod draw;
 mod drawers;
+mod find;
 mod holders;
 mod keyed;
 mod links;
@@ -162,6 +163,11 @@ pub(crate) struct Play {
     /// The creatures the game lists to attack, and the one targeted: what
     /// Tab goes round.
     targets: (Vec<i64>, Option<i64>),
+    /// The Find bar, while it is open (`find.rs`).
+    find: Option<find::FindBar>,
+    /// Where each widget showing was drawn last frame, by placed id: where
+    /// the Find bar goes.
+    shown_rects: Vec<(u32, egui::Rect)>,
 }
 
 impl Play {
@@ -210,6 +216,8 @@ impl Play {
             in_use: None,
             unread_tabs: Vec::new(),
             targets: (Vec::new(), None),
+            find: None,
+            shown_rects: Vec::new(),
         }
     }
 
@@ -306,7 +314,9 @@ impl Play {
             let targeting = &snapshot.state.targeting;
             self.targets = (targeting.ids().to_vec(), targeting.current());
         }
+        self.ask_find(ui.ctx());
         changed |= self.arrange(ui, view);
+        self.find_bar(ui.ctx(), area);
         let received: Vec<Widget> = (view.story.streams.ids())
             .map(|id| Widget::Stream(id.to_owned()))
             .chain(view.snapshot.into_iter().flat_map(|snapshot| {
