@@ -116,3 +116,37 @@ fn walking_the_history_keeps_what_was_being_typed() {
     play.act(&context, Action::HistoryForward);
     assert_eq!(play.input, "", "a line cleared is not given back");
 }
+
+/// What was sent is kept by the character's game and name, and a window
+/// opened again, as after a restart, walks back through it; a repeat is
+/// kept once, and another character keeps its own.
+#[test]
+fn the_history_is_kept_across_a_restart() {
+    let dir = std::env::temp_dir().join(format!("hydra-history-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let prime = || Some("Prime".to_owned());
+    let context = egui::Context::default();
+    let mut play = Play::new(0, "Ashryn", prime(), Some(dir.clone()));
+    for line in ["look", "north", "north"] {
+        play.fill(line);
+        play.act(&context, Action::SendOrRepeat);
+    }
+    assert_eq!(play.history_unsaved, None);
+
+    let mut again = Play::new(1, "Ashryn", prime(), Some(dir.clone()));
+    let mut other = Play::new(2, "Brisa", prime(), Some(dir.clone()));
+    let mut walked = Vec::new();
+    for _ in 0..3 {
+        again.act(&context, Action::HistoryBack);
+        walked.push(again.input.clone());
+    }
+    assert_eq!(walked, ["north", "look", "look"], "a repeat kept once");
+    assert_eq!(
+        again.act(&context, Action::RepeatLast).as_deref(),
+        Some("north"),
+        "the repeating keys reach across the restart too"
+    );
+    other.act(&context, Action::HistoryBack);
+    assert_eq!(other.input, "", "another character's is its own");
+    let _ = std::fs::remove_dir_all(&dir);
+}

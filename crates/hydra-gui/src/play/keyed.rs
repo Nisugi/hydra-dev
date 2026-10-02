@@ -54,7 +54,7 @@ impl Play {
         let typed = |back: usize| self.history.ago(back);
         match action {
             Action::SendOrRepeat if self.input.trim().is_empty() => typed(1),
-            Action::SendOrRepeat => self.history.enter(&mut self.input),
+            Action::SendOrRepeat => self.enter(),
             Action::RepeatLast => typed(1),
             Action::RepeatSecondLast => typed(2),
             Action::HistoryBack => {

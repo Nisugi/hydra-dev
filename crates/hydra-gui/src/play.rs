@@ -27,6 +27,7 @@ mod calibrator;
 mod draw;
 mod drawers;
 mod find;
+mod history;
 mod holders;
 mod keyed;
 mod links;
@@ -168,6 +169,8 @@ pub(crate) struct Play {
     /// Where each widget showing was drawn last frame, by placed id: where
     /// the Find bar goes.
     shown_rects: Vec<(u32, egui::Rect)>,
+    /// Why the history could not be kept, until it can (`history.rs`).
+    history_unsaved: Option<String>,
 }
 
 impl Play {
@@ -183,6 +186,9 @@ impl Play {
         let layout = layouts
             .as_deref()
             .and_then(|dir| Layout::load(dir, instance.as_deref(), name));
+        let history = layouts.as_deref().map_or_else(History::default, |dir| {
+            history::load(dir, instance.as_deref(), name)
+        });
         let tracked = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::tracked::TrackedEffects::load(dir, instance.as_deref(), name)
         });
@@ -211,13 +217,14 @@ impl Play {
             out: None,
             unsaved: None,
             input: String::new(),
-            history: History::default(),
+            history,
             walked: false,
             in_use: None,
             unread_tabs: Vec::new(),
             targets: (Vec::new(), None),
             find: None,
             shown_rects: Vec::new(),
+            history_unsaved: None,
         }
     }
 
@@ -249,7 +256,10 @@ impl Play {
         let unsaved = self
             .unsaved
             .as_ref()
-            .map(|why| format!("Layout not saved: {why}"));
+            .map(|why| format!("Layout not saved: {why}"))
+            .or_else(|| {
+                (self.history_unsaved.as_ref()).map(|why| format!("History not saved: {why}"))
+            });
         let mut arranging = self.arranging;
         let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);
         let mut drawers = self
@@ -394,7 +404,7 @@ impl Play {
             return None;
         }
         response.request_focus();
-        self.history.enter(&mut self.input)
+        self.enter()
     }
 }
 

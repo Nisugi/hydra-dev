@@ -1,8 +1,9 @@
 //! What was typed, for up and down.
 //!
-//! Blueprint: Cena's `cena-gui/src/play/history.rs`, less the file it kept
-//! per character. Walking back keeps the line being typed, and walking
-//! forward past the newest line gives it back.
+//! Blueprint: Cena's `cena-gui/src/play/history.rs`; the file it is kept
+//! in is the window's (`hydra-gui`'s `play/history.rs`). Walking back keeps
+//! the line being typed, and walking forward past the newest line gives it
+//! back.
 
 /// Lines kept.
 pub const MAX_HISTORY: usize = 100;
@@ -18,6 +19,27 @@ pub struct History {
 }
 
 impl History {
+    /// A history of `lines`, oldest first, as kept: the newest
+    /// [`MAX_HISTORY`] of them, blank ones left out.
+    #[must_use]
+    pub fn of(lines: impl IntoIterator<Item = String>) -> Self {
+        let mut lines: Vec<String> = lines
+            .into_iter()
+            .filter(|line| !line.trim().is_empty())
+            .collect();
+        lines.drain(..lines.len().saturating_sub(MAX_HISTORY));
+        Self {
+            lines,
+            ..Self::default()
+        }
+    }
+
+    /// What was sent, oldest first.
+    #[must_use]
+    pub fn lines(&self) -> &[String] {
+        &self.lines
+    }
+
     /// What is typed in `input`, sent: taken from it and kept, unless it is
     /// the newest line again. `None` for an empty line.
     pub fn enter(&mut self, input: &mut String) -> Option<String> {
