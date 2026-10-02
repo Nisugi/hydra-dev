@@ -19,7 +19,8 @@ and are not carried over.
 
 | Crate | Layer | Ported from |
 |---|---|---|
-| `hydra` | the binary | new |
+| `hydra-net` | eAccess login, game connection, recording | `cena-platform` (minus web-login, Eastern calendar) |
+| `hydra` | the binary: `hydra login <char>` | new |
 
 ## How work happens
 

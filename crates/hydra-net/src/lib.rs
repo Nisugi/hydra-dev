@@ -1,0 +1,44 @@
+//! hydra-net: the bottom layer.
+//!
+//! The pipe a session's bytes come through, the eAccess login that opens it, and
+//! the record of what went through it. Nothing here knows what a `Frame` is.
+//!
+//! - [`eaccess`]: account login (`docs/eaccess-spec.md`), producing a [`LaunchPayload`].
+//! - [`live`]: the game connection ([`LiveSource`]), with keepalive and the WebSocket
+//!   shim fallback when the game port is unreachable.
+//! - [`bytes`]: the [`ByteSource`] trait every source implements.
+//! - [`replay`], [`record`]: replaying recorded bytes, and recording them.
+//! - [`sink`]: writes a session's raw wire to `<char>-<stamp>.bytes` plus a small `.log`.
+//! - [`answering`]: a stand-in game for tests in this and higher crates.
+//!
+//! Ported from Cena's `cena-platform`; the web-login fallback and the Eastern-time
+//! calendar (used only by Cena's loot reports) were left behind. Doc comments cite
+//! Cena's `plan/` documents; those live in `G:\dev\Cena\plan`.
+
+pub mod answering;
+pub mod bytes;
+pub mod eaccess;
+
+/// Game-specific data, under the namespace `plan/05` Rule 3.4 prescribes.
+///
+/// Crate-private: its one consumer is [`eaccess`], which re-exports what it
+/// needs. Public here would put a second path to the same item in the API.
+pub(crate) mod gemstone;
+pub use gemstone::endpoint::{DEFAULT_GAME_CODE, GAMES, INSTANCES, instance};
+pub mod live;
+pub mod record;
+pub mod replay;
+pub mod sink;
+
+pub use answering::{AnsweringSource, LOGIN_BURST, TranscriptHandle};
+pub use bytes::ByteSource;
+pub use eaccess::{
+    Credentials, EaccessError, LaunchPayload, PIN_FILENAME, authenticate, connect_game,
+    list_characters,
+};
+pub use live::{KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, LiveSource, UNACKED_SEND_TIMEOUT};
+pub use record::{MAX_RECORDED_BYTES, RecordedEvent, Recorder};
+pub use replay::ReplaySource;
+pub use sink::{
+    DEFAULT_LOG_DIR, Redactions, SessionSink, date_dir, file_stamp, line_time, log_dir, stamp_ago,
+};
