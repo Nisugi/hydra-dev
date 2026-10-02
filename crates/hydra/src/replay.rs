@@ -2,7 +2,8 @@
 //!
 //! Step 2 of the rebuild: shows what the parser makes of real traffic. Takes a
 //! `.bytes` session log or a Lich `logxml` `.xml` file (the same framing).
-//! Prints one frame per line, then a summary of frame kinds and unknown tags.
+//! Prints one frame per line (or, with `--text`, what `hydra play` would show),
+//! then a summary of frame kinds and unknown tags.
 
 use std::collections::BTreeMap;
 use std::io::Write;
@@ -10,14 +11,41 @@ use std::path::Path;
 
 use hydra_protocol::{Frame, Parser};
 
+use crate::render::Renderer;
+
+/// What to print for each frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Show {
+    /// The frame's `Debug` form.
+    Frames,
+    /// The terminal text the dumb client would show.
+    Text,
+    /// Nothing: only the summary.
+    Summary,
+}
+
+impl Show {
+    /// From the `--summary` / `--text` flags.
+    pub fn from_args(args: &[String]) -> Self {
+        if args.iter().any(|a| a == "--summary") {
+            Self::Summary
+        } else if args.iter().any(|a| a == "--text") {
+            Self::Text
+        } else {
+            Self::Frames
+        }
+    }
+}
+
 /// Replay `path`.
 ///
 /// # Errors
 ///
 /// When the file cannot be read.
-pub fn replay(path: &Path, summary_only: bool) -> Result<(), String> {
+pub fn replay(path: &Path, show: Show) -> Result<(), String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     let mut parser = Parser::new();
+    let mut renderer = Renderer::default();
     let mut out = std::io::stdout().lock();
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     let mut unknown: BTreeMap<String, usize> = BTreeMap::new();
@@ -29,8 +57,14 @@ pub fn replay(path: &Path, summary_only: bool) -> Result<(), String> {
             if let Frame::UnknownTag { name, .. } = &frame {
                 *unknown.entry(name.clone()).or_default() += 1;
             }
-            if !summary_only {
-                let _ = writeln!(out, "{frame:?}");
+            match show {
+                Show::Frames => {
+                    let _ = writeln!(out, "{frame:?}");
+                }
+                Show::Text => {
+                    let _ = write!(out, "{}", renderer.frame(&frame));
+                }
+                Show::Summary => {}
             }
         }
     }

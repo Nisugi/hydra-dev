@@ -21,7 +21,7 @@ and are not carried over.
 |---|---|---|
 | `hydra-net` | eAccess login, game connection, recording | `cena-platform` (minus web-login, Eastern calendar) |
 | `hydra-protocol` | bytes → `Frame` (stateful parser) | `cena-protocol` (unchanged) |
-| `hydra` | the binary: `hydra login`, `hydra replay` | new |
+| `hydra` | the binary: `hydra login` (raw), `hydra play` (text), `hydra replay` | new |
 
 ## Known issues
 

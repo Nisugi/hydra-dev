@@ -1,19 +1,22 @@
 //! Hydra's command line.
 //!
 //! ```text
-//! hydra login <character> [--account <account>] [--game <code>]
-//! hydra replay <file.bytes|file.xml> [--summary]
+//! hydra login <character> [--account <account>] [--game <code>]   raw stream
+//! hydra play  <character> [--account <account>] [--game <code>]   readable text
+//! hydra replay <file.bytes|file.xml> [--summary | --text]
 //! ```
 
 mod account;
 mod connect;
+mod render;
 mod replay;
 
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
-  hydra login <character> [--account <account>] [--game <code>]
-  hydra replay <file.bytes|file.xml> [--summary]";
+  hydra login <character> [--account <account>] [--game <code>]   raw stream
+  hydra play  <character> [--account <account>] [--game <code>]   readable text
+  hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -25,15 +28,21 @@ fn main() -> ExitCode {
         }
     };
     let result = match args.first().map(String::as_str) {
-        Some("login") => match connect::Target::from_args(&args[1..]) {
-            Ok(target) => runtime.block_on(connect::login(target)),
-            Err(e) => Err(e),
-        },
+        Some(cmd @ ("login" | "play")) => {
+            let view = if cmd == "login" {
+                connect::View::Raw
+            } else {
+                connect::View::Text
+            };
+            match connect::Target::from_args(&args[1..]) {
+                Ok(target) => runtime.block_on(connect::run(target, view)),
+                Err(e) => Err(e),
+            }
+        }
         Some("replay") => match args.get(1) {
-            Some(file) => replay::replay(
-                std::path::Path::new(file),
-                args.iter().any(|a| a == "--summary"),
-            ),
+            Some(file) => {
+                replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))
+            }
             None => Err(USAGE.to_string()),
         },
         _ => Err(USAGE.to_string()),
