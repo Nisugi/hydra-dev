@@ -22,6 +22,7 @@ mod keys;
 mod launch;
 mod layout;
 mod menu;
+mod own;
 mod pictures;
 mod play;
 mod seat;
@@ -34,5 +35,6 @@ mod tracked;
 mod widget;
 
 pub use app::{TITLE, run};
+pub use own::{RECORD_ENV, records_sessions};
 pub use seat::{Seat, Wake};
 pub use sessions::Sessions;

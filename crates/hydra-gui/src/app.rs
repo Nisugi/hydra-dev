@@ -92,6 +92,8 @@ struct App {
     clear_sends: bool,
     /// `NumLock` as the numpad's last press showed it.
     numlock: Option<bool>,
+    /// Hydra's own settings: the window's file.
+    own: crate::own::Own,
     /// The *Keys* page, while open.
     keys_page: Option<KeysWindow>,
     /// The Keys page waited for a key last frame.
@@ -124,10 +126,15 @@ impl App {
             catch_again: true,
             clear_sends: false,
             numlock: None,
+            own: crate::own::Own::load(data),
             keys_page: None,
             page_waits: false,
         };
         app.read_keys();
+        if let Some(why) = app.own.problem() {
+            app.hub
+                .tell(format!("{} is not used: {why}", crate::own::FILE));
+        }
         app
     }
 
@@ -158,6 +165,11 @@ impl App {
                 }
             }
             HubAction::Ask(request) => self.sessions.ask(request, &self.runtime),
+            HubAction::Record(on) => {
+                if let Err(why) = self.own.set_record_sessions(on) {
+                    self.hub.tell(why);
+                }
+            }
         }
     }
 
@@ -426,6 +438,7 @@ impl App {
             roster: &glance.roster,
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
+            recording: self.own.record_sessions(),
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))

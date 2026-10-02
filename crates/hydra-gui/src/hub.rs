@@ -41,6 +41,8 @@ pub(crate) enum HubAction {
     Ask(HubRequest),
     /// Bring this session's play window up: open it, or to the front.
     Show(u32),
+    /// Record the raw stream of each session started from now, or not.
+    Record(bool),
 }
 
 /// What the hub shows this frame.
@@ -56,6 +58,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
     pub(crate) said: Option<&'a str>,
+    /// Sessions started now record their raw stream.
+    pub(crate) recording: bool,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -70,6 +74,8 @@ pub(crate) struct Hub {
     launch: crate::launch::Launch,
     /// Every card's width, as the player last dragged it.
     pub(crate) card_width: CardWidth,
+    /// What the window itself last had to say: a setting not kept.
+    told: Option<String>,
 }
 
 /// A card's width inside its frame: its four bars and the gaps between
@@ -87,6 +93,14 @@ impl CardWidth {
 impl Default for CardWidth {
     fn default() -> Self {
         Self::FOUR_BARS
+    }
+}
+
+impl Hub {
+    /// Say `why` under the header until it is said again: a setting the
+    /// window could not keep.
+    pub(crate) fn tell(&mut self, why: String) {
+        self.told = Some(why);
     }
 }
 
@@ -127,6 +141,16 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
+                let mut recording = view.recording;
+                if ui
+                    .checkbox(&mut recording, "Record")
+                    .on_hover_text(
+                        "Write each session's raw game stream to a .bytes file in the logs                          folder, from its next login. On in a development build.",
+                    )
+                    .changed()
+                {
+                    asked = Some(HubAction::Record(recording));
+                }
             });
         });
         if self.confirming {
@@ -143,6 +167,9 @@ impl Hub {
         }
         if let Some(said) = view.said {
             ui.weak(said);
+        }
+        if let Some(told) = &self.told {
+            ui.colored_label(theme::color(ui.ctx(), T::Wrong), told);
         }
         ui.separator();
         // Below the header, an id of its own: a line appearing above -- the
@@ -407,6 +434,7 @@ mod tests {
                     roster: &scene.roster,
                     listing: scene.listing.as_ref(),
                     said: None,
+                    recording: false,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
                     scene.asked.push(asked);

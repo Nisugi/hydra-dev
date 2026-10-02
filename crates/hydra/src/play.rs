@@ -133,7 +133,9 @@ pub fn supervised(target: Target) -> Result<(Login, SupervisedSession<LiveConnec
 }
 
 /// A supervised session for `login` with `password`, not yet running: its
-/// session log open, and `crit` for the combat-line parser.
+/// session log open while sessions are recorded (`hydra_gui::
+/// records_sessions`: on in a development build, the hub's Record switch,
+/// or `HYDRA_RECORD`), and `crit` for the combat-line parser.
 ///
 /// # Errors
 ///
@@ -146,19 +148,26 @@ pub fn supervised_with(
     let data = account::data_dir();
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
 
-    let mut redactions = Redactions::new();
-    redactions.account(&login.account);
-    let dir = hydra_net::log_dir().join(hydra_net::date_dir());
-    let sink = SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)
-        .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
-    eprintln!("[hydra] logging {} on {}", login.character, login.game_code);
-
     let mut session = SupervisedSession::new(LiveConnector::new(
         login.clone(),
         password,
         data.join(PIN_FILENAME),
-    ))
-    .with_sink(sink);
+    ));
+    if hydra_gui::records_sessions(&data) {
+        let mut redactions = Redactions::new();
+        redactions.account(&login.account);
+        let dir = hydra_net::log_dir().join(hydra_net::date_dir());
+        let sink =
+            SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)
+                .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
+        eprintln!(
+            "[hydra] recording {} on {} in {}",
+            login.character,
+            login.game_code,
+            dir.display()
+        );
+        session = session.with_sink(sink);
+    }
     if let Some(crit) = crit {
         session = session.with_crit_tables(crit);
     }
