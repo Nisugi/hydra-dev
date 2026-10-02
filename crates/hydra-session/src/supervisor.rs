@@ -170,6 +170,8 @@ pub struct SupervisedSession<C: Connector> {
     state: GameState,
     recorder: Recorder,
     sink: Option<SessionSink>,
+    /// The player log, and what it captures: each connection feeds it.
+    player_log: Option<(crate::PlayerLog, crate::player_log::Capture)>,
     commands: mpsc::Receiver<Inbox>,
     events: broadcast::Sender<Event>,
     generation: GenerationCell,
@@ -191,6 +193,7 @@ impl<C: Connector> SupervisedSession<C> {
             state: GameState::default(),
             recorder: Recorder::new(),
             sink: None,
+            player_log: None,
             commands,
             events,
             generation,
@@ -205,6 +208,25 @@ impl<C: Connector> SupervisedSession<C> {
     pub fn with_sink(mut self, sink: SessionSink) -> Self {
         self.sink = Some(sink);
         self
+    }
+
+    /// Write what the player reads to `log`, as `capture` wants, across
+    /// every connection.
+    #[must_use]
+    pub fn with_player_log(
+        mut self,
+        log: crate::PlayerLog,
+        capture: crate::player_log::Capture,
+    ) -> Self {
+        self.player_log = Some((log, capture));
+        self
+    }
+
+    /// Its player log, when it has one: for a reader to flush before it
+    /// reads.
+    #[must_use]
+    pub fn player_log(&self) -> Option<crate::PlayerLog> {
+        self.player_log.as_ref().map(|(log, _)| log.clone())
     }
 
     /// Give the game state its crit tables, for the combat-line parser.
@@ -243,6 +265,9 @@ impl<C: Connector> SupervisedSession<C> {
                 if let Some(sink) = self.sink.as_mut() {
                     sink.redact_key(&secret);
                 }
+                if let Some((log, _)) = &self.player_log {
+                    log.redact(&secret, "[KEY]");
+                }
             }
             let source = match connected {
                 Ok(source) => source,
@@ -271,6 +296,14 @@ impl<C: Connector> SupervisedSession<C> {
                 self.sink.take(),
                 self.cancel.child_token(),
                 self.generation.get(),
+            )
+            .with_player_log(
+                self.player_log.as_ref().map(|(log, _)| log.clone()),
+                &self
+                    .player_log
+                    .as_ref()
+                    .map(|(_, capture)| capture.clone())
+                    .unwrap_or_default(),
             );
             let connected_at = tokio::time::Instant::now();
             let end = Box::pin(actor.run()).await;
@@ -342,6 +375,12 @@ impl<C: Connector> SupervisedSession<C> {
             delay,
             detail: detail.to_owned(),
         });
+        if let Some((log, _)) = &self.player_log {
+            log.notice(&format!(
+                "The connection is down ({detail}); trying again in {:.1}s.",
+                delay.as_secs_f64()
+            ));
+        }
         let until = tokio::time::Instant::now() + delay;
         loop {
             tokio::select! {
@@ -378,6 +417,9 @@ impl<C: Connector> SupervisedSession<C> {
     fn finish(mut self, stopped_because: StoppedBecause) -> SupervisedEnd {
         self.transition(State::Closed);
         self.log(&format!("session stopped: {stopped_because:?}"));
+        if let Some((log, _)) = &self.player_log {
+            log.notice("The session has ended.");
+        }
         if let Some(sink) = self.sink.as_mut() {
             let _ = sink.flush();
         }

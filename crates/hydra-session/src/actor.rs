@@ -98,6 +98,8 @@ pub struct SessionActor<S: ByteSource> {
     /// What a waiter is told when the connection is lost: `Disconnected` when
     /// a supervisor will reconnect, `Dead` when nothing will.
     on_disconnect: Outcome,
+    /// This connection's feed into the player log, if the session has one.
+    player_log: Option<crate::player_log::Feed>,
 }
 
 impl<S: ByteSource> SessionActor<S> {
@@ -131,7 +133,20 @@ impl<S: ByteSource> SessionActor<S> {
             quitting: None,
             attended: false,
             on_disconnect: Outcome::Disconnected,
+            player_log: None,
         }
+    }
+
+    /// Feed `log` this connection's lines, what is sent, and the combat
+    /// class of each chunk, as `capture` wants.
+    #[must_use]
+    pub(crate) fn with_player_log(
+        mut self,
+        log: Option<crate::PlayerLog>,
+        capture: &crate::player_log::Capture,
+    ) -> Self {
+        self.player_log = log.map(|log| crate::player_log::Feed::new(log, capture.clone()));
+        self
     }
 
     /// Run until the connection ends.
@@ -208,6 +223,9 @@ impl<S: ByteSource> SessionActor<S> {
             if self.queue.window_is_open() {
                 self.queue.offer(&frame);
             }
+            if let Some(feed) = &mut self.player_log {
+                feed.frame(&frame);
+            }
             let terminator = self.state.apply(&frame);
             let ready = self.lifecycle == State::Syncing
                 && matches!(frame, Frame::EndSetup | Frame::Prompt { .. });
@@ -221,6 +239,12 @@ impl<S: ByteSource> SessionActor<S> {
             }
             if terminator {
                 self.queue.close_window();
+                // The chunk is classified, so its lines can be tagged and
+                // written (`player_log/feed.rs`).
+                if let Some(feed) = &mut self.player_log {
+                    let combat = !self.state.combat_mut().take_facts().is_empty();
+                    feed.close(combat);
+                }
             }
             // The burst is over at `<endSetup/>`, or at the first prompt if
             // the game never says so.
@@ -315,6 +339,9 @@ impl<S: ByteSource> SessionActor<S> {
             Ok(Ok(())) => {
                 self.recorder.outbound(&message);
                 self.log_wire(false, &message);
+                if let Some(feed) = &mut self.player_log {
+                    feed.command(&String::from_utf8_lossy(&message));
+                }
                 Ok(())
             }
             Ok(Err(_)) | Err(_) => Err(EndReason::WriteFailed),
@@ -453,6 +480,17 @@ impl<S: ByteSource> Session<S> {
     #[must_use]
     pub fn with_sink(mut self, sink: SessionSink) -> Self {
         self.actor.sink = Some(sink);
+        self
+    }
+
+    /// Write what the player reads to `log`, as `capture` wants.
+    #[must_use]
+    pub fn with_player_log(
+        mut self,
+        log: crate::PlayerLog,
+        capture: &crate::player_log::Capture,
+    ) -> Self {
+        self.actor = self.actor.with_player_log(Some(log), capture);
         self
     }
 

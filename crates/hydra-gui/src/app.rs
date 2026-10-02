@@ -19,6 +19,7 @@
 //! character's keys are the data folder's `keybinds.toml` (`keyed.rs`).
 
 mod keyed;
+mod logs;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -94,6 +95,8 @@ struct App {
     numlock: Option<bool>,
     /// Hydra's own settings: the window's file.
     own: crate::own::Own,
+    /// Each character's log window, by session, once opened.
+    logs: BTreeMap<u32, crate::logs::Logs>,
     /// The *Keys* page, while open.
     keys_page: Option<KeysWindow>,
     /// The Keys page waited for a key last frame.
@@ -127,6 +130,7 @@ impl App {
             clear_sends: false,
             numlock: None,
             own: crate::own::Own::load(data),
+            logs: BTreeMap::new(),
             keys_page: None,
             page_waits: false,
         };
@@ -165,6 +169,16 @@ impl App {
                 }
             }
             HubAction::Ask(request) => self.sessions.ask(request, &self.runtime),
+            HubAction::Log(id) => {
+                if let Some(seat) = self.characters.get(&id).map(|c| Arc::clone(&c.seat)) {
+                    self.open_log(&seat);
+                }
+            }
+            HubAction::PlayerLog(on) => {
+                if let Err(why) = self.own.set_player_log(on) {
+                    self.hub.tell(why);
+                }
+            }
             HubAction::Record(on) => {
                 if let Err(why) = self.own.set_record_sessions(on) {
                     self.hub.tell(why);
@@ -205,6 +219,7 @@ impl App {
             Asked::Character(n) => self.bring(context, seats, n),
             Asked::Keys => self.keys_page = Some(KeysWindow::over(seat.id)),
             Asked::ReloadKeys => self.read_keys(),
+            Asked::Log => self.open_log(seat),
         }
     }
 
@@ -439,6 +454,7 @@ impl App {
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
             recording: self.own.record_sessions(),
+            logging: self.own.player_log(),
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))
@@ -451,6 +467,7 @@ impl App {
         }
         self.keyboard_now = None;
         self.play_windows(&context, &glance.seats);
+        self.log_windows(&context, &glance.seats);
         self.left_keyboard();
     }
 }

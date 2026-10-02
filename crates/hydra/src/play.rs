@@ -6,6 +6,8 @@
 //! game state without sending it. Ctrl-C quits; a second Ctrl-C drops the
 //! connection.
 
+use hydra_session::PlayerLog;
+use hydra_session::player_log::{Capture, archive, writer};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -171,7 +173,27 @@ pub fn supervised_with(
     if let Some(crit) = crit {
         session = session.with_crit_tables(crit);
     }
+    if hydra_gui::keeps_player_log(&data) {
+        session = session.with_player_log(player_log(&login.character), Capture::default());
+    }
     Ok(session)
+}
+
+/// `character`'s player log, its writer running on this runtime, under the
+/// log folder's `player`; its closed months archived first, off the
+/// runtime's workers. Must be called on the runtime.
+fn player_log(character: &str) -> PlayerLog {
+    let root = hydra_net::log_dir();
+    let (log, sink) = PlayerLog::new();
+    tokio::spawn(writer::PlayerWriter::new(&root, character).run(sink));
+    let character = character.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let now = hydra_net::eastern::now();
+        if let Err(e) = archive::sweep(&root, &character, archive::Archive::Monthly, now) {
+            eprintln!("[hydra] {character}'s player log was not archived: {e}");
+        }
+    });
+    log
 }
 
 /// The crit tables, for the combat-line parser: ~2,400 patterns, built once

@@ -75,6 +75,7 @@ impl Table {
         }
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
+        let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
         let who = Who {
@@ -96,6 +97,9 @@ impl Table {
             &self.runtime,
             self.sessions.wake(),
         );
+        if let Some(log) = log {
+            seat.keep_log(log);
+        }
         self.sessions.attach(seat);
         self.started
             .lock()

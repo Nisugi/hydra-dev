@@ -1579,9 +1579,12 @@ dependencies = [
 name = "hydra-session"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
+ "regex",
+ "serde",
  "tokio",
  "tokio-util",
 ]

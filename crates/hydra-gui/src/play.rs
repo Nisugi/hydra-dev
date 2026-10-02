@@ -67,6 +67,8 @@ pub(crate) enum Asked {
     Keys,
     /// Read the keybinds files again.
     ReloadKeys,
+    /// Open the character's log window.
+    Log,
 }
 
 /// What a play window shows this frame.
@@ -305,6 +307,7 @@ impl Play {
             Some(draw::Top::AddWidget) => self.adding = Some(menu::Adding::default()),
             Some(draw::Top::Keys) => asked = Some(Asked::Keys),
             Some(draw::Top::ReloadKeys) => asked = Some(Asked::ReloadKeys),
+            Some(draw::Top::Log) => asked = Some(Asked::Log),
             Some(draw::Top::NewCustom) => {
                 if let Some(layout) = &mut self.layout {
                     layout.new_custom();

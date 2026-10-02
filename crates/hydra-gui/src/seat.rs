@@ -68,6 +68,9 @@ pub struct Seat {
     snapshot: Mutex<Option<Arc<Snapshot>>>,
     lifecycle: Mutex<State>,
     typed: mpsc::UnboundedSender<String>,
+    /// Its session's player log, when it keeps one: the log window flushes
+    /// it before it reads.
+    log: std::sync::OnceLock<hydra_session::PlayerLog>,
 }
 
 impl Seat {
@@ -92,6 +95,7 @@ impl Seat {
             snapshot: Mutex::new(None),
             lifecycle: Mutex::new(State::Connecting),
             typed,
+            log: std::sync::OnceLock::new(),
         });
         runtime.spawn(feed(Arc::clone(&seat), handle.clone(), events, wake));
         runtime.spawn(send(handle.clone(), lines));
@@ -112,8 +116,20 @@ impl Seat {
             snapshot: Mutex::new(None),
             lifecycle: Mutex::new(State::Ready),
             typed,
+            log: std::sync::OnceLock::new(),
         });
         (seat, lines)
+    }
+
+    /// Its session keeps `log`: the log window flushes it before it reads.
+    /// Once; a second is ignored.
+    pub fn keep_log(&self, log: hydra_session::PlayerLog) {
+        let _ = self.log.set(log);
+    }
+
+    /// Its session's player log, when it keeps one.
+    pub(crate) fn log(&self) -> Option<&hydra_session::PlayerLog> {
+        self.log.get()
     }
 
     /// Send `line` on the character, after whatever was typed before it.

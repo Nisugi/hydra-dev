@@ -43,6 +43,10 @@ pub(crate) enum HubAction {
     Show(u32),
     /// Record the raw stream of each session started from now, or not.
     Record(bool),
+    /// Open this session's character's log window.
+    Log(u32),
+    /// Keep each session's player log from its next login, or not.
+    PlayerLog(bool),
 }
 
 /// What the hub shows this frame.
@@ -60,6 +64,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) said: Option<&'a str>,
     /// Sessions started now record their raw stream.
     pub(crate) recording: bool,
+    /// Sessions started now keep their player log.
+    pub(crate) logging: bool,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -140,6 +146,16 @@ impl Hub {
                     } else {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
+                }
+                let mut logging = view.logging;
+                if ui
+                    .checkbox(&mut logging, "Player log")
+                    .on_hover_text(
+                        "Keep what each character reads, a file a day, from its next login.",
+                    )
+                    .changed()
+                {
+                    asked = Some(HubAction::PlayerLog(logging));
                 }
                 let mut recording = view.recording;
                 if ui
@@ -346,10 +362,16 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth) -> Option<HubAction> {
                 if ui.button("Remove").clicked() {
                     asked = Some(HubAction::Ask(HubRequest::Remove(seat.id)));
                 }
+                if ui.button("Log").clicked() {
+                    asked = Some(HubAction::Log(seat.id));
+                }
                 return;
             }
             if ui.button("Window").clicked() {
                 asked = Some(HubAction::Show(seat.id));
+            }
+            if ui.button("Log").clicked() {
+                asked = Some(HubAction::Log(seat.id));
             }
             if ui.button("Quit").clicked() {
                 asked = Some(HubAction::Ask(HubRequest::Remove(seat.id)));
@@ -435,6 +457,7 @@ mod tests {
                     listing: scene.listing.as_ref(),
                     said: None,
                     recording: false,
+                    logging: true,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
                     scene.asked.push(asked);

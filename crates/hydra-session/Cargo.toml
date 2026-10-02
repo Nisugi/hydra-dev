@@ -11,6 +11,12 @@ hydra-model = { path = "../hydra-model" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # CancellationToken: one token stops a session and the connection under it.
 tokio-util = "0.7"
+# The player log: a closed month's days in one gzip file, and its search's
+# regular expressions, the engine hydra-model already builds.
+flate2 = "1"
+regex = "1"
+# The archive choice, as a character's settings will write it.
+serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }

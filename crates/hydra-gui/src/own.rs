@@ -10,6 +10,9 @@
 //!   toggle to turn it on."*): on in a development build, off in a release
 //!   one, until the hub's switch says otherwise. `HYDRA_RECORD=1` or `0`
 //!   overrides the file, for a run from the terminal.
+//! - **Keeping the player log** (the author, 2026-10-02: *"the player log can
+//!   be on by default, but should be able to be toggled"*): on unless the
+//!   hub's switch turns it off.
 
 use std::path::{Path, PathBuf};
 
@@ -25,6 +28,8 @@ pub const RECORD_ENV: &str = "HYDRA_RECORD";
 struct File {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     record_sessions: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    player_log: Option<bool>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -54,6 +59,12 @@ impl Own {
         self.file.record_sessions.unwrap_or(RECORD_BY_DEFAULT)
     }
 
+    /// Whether a session started now keeps its player log: on unless
+    /// switched off.
+    pub(crate) fn player_log(&self) -> bool {
+        self.file.player_log.unwrap_or(true)
+    }
+
     /// Why the file does not read, if it does not.
     pub(crate) fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
@@ -66,11 +77,27 @@ impl Own {
     /// Why it was not kept: the file does not read, so nothing is written
     /// over it, or it could not be written.
     pub(crate) fn set_record_sessions(&mut self, on: bool) -> Result<(), String> {
+        let mut file = self.file.clone();
+        file.record_sessions = (on != RECORD_BY_DEFAULT).then_some(on);
+        self.keep(file)
+    }
+
+    /// Keep each session's player log from now, or not, and keep that.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_record_sessions`].
+    pub(crate) fn set_player_log(&mut self, on: bool) -> Result<(), String> {
+        let mut file = self.file.clone();
+        file.player_log = (!on).then_some(false);
+        self.keep(file)
+    }
+
+    /// `file` written over the window's own, and in use.
+    fn keep(&mut self, file: File) -> Result<(), String> {
         if let Some(why) = &self.problem {
             return Err(format!("{FILE} was not changed: {why}"));
         }
-        let mut file = self.file.clone();
-        file.record_sessions = (on != RECORD_BY_DEFAULT).then_some(on);
         if let Some(data) = &self.data {
             let text = toml::to_string(&file).map_err(|why| why.to_string())?;
             crate::store::save_bytes(data, &data.join(FILE), text.as_bytes())
@@ -94,6 +121,13 @@ fn read(data: &Path) -> (File, Option<String>) {
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => (File::default(), None),
         Err(why) => (File::default(), Some(format!("it cannot be read: {why}"))),
     }
+}
+
+/// Whether a session started now with `data` as its data folder keeps its
+/// player log: on unless the hub's switch turned it off.
+#[must_use]
+pub fn keeps_player_log(data: &Path) -> bool {
+    Own::load(data).player_log()
 }
 
 /// Whether a session started now with `data` as its data folder records its
@@ -139,6 +173,25 @@ mod tests {
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some("record_sessions = maybe\n"),
             "left as it was"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// The player log is kept unless switched off; switched back on, the
+    /// file holds nothing of it.
+    #[test]
+    fn the_player_log_switch_is_kept() {
+        let data = std::env::temp_dir().join(format!("hydra-own-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert!(own.player_log(), "on by default");
+        assert_eq!(own.set_player_log(false), Ok(()));
+        assert!(!keeps_player_log(&data));
+        assert_eq!(own.set_player_log(true), Ok(()));
+        assert!(keeps_player_log(&data));
+        assert!(
+            std::fs::read_to_string(data.join(FILE)).is_ok_and(|text| !text.contains("player_log")),
+            "the default is written by leaving it out"
         );
         let _ = std::fs::remove_dir_all(&data);
     }

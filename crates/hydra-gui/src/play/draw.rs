@@ -101,6 +101,8 @@ pub(super) enum Top {
     Keys,
     /// The keybinds were to be read again.
     ReloadKeys,
+    /// The character's log window was asked for.
+    Log,
 }
 
 /// The top bar: who, how connected, the keys, and the layout's controls:
@@ -119,6 +121,13 @@ pub(super) fn top(
         let (word, token) = crate::hub::connection(view.lifecycle);
         ui.colored_label(theme::color(ui.ctx(), token), word);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .button("Log")
+                .on_hover_text("What this character read, kept a file a day")
+                .clicked()
+            {
+                asked = Some(Top::Log);
+            }
             ui.menu_button("Keys", |ui| {
                 for said in view.keys {
                     ui.label(said);
