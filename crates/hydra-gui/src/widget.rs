@@ -31,6 +31,7 @@ mod lists;
 pub(crate) mod quick;
 mod room;
 mod split;
+pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
 
@@ -59,6 +60,9 @@ pub(crate) struct Seen<'a> {
     /// The streams a widget in this window shows, whose lines the story
     /// then leaves out (`plan/49` Stage B step 4).
     pub(crate) open: &'a [String],
+    /// A Hydra widget in this window shows Hydra's messages, which the
+    /// story then leaves out; without one the story shows them.
+    pub(crate) hydra: bool,
     /// How long each creature's tag after its name is, when shown
     /// (`hydra_model::targetid`); `None` until the T commands that set it
     /// are built.

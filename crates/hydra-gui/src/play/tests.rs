@@ -45,6 +45,9 @@ impl Scene {
             others: &self.others,
             presets: &self.presets,
             pictures: &self.pictures,
+            numlock: None,
+            keys: &[],
+            set: 0,
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);
@@ -362,6 +365,7 @@ fn layout<'a>(harness: &'a Harness<'_, Scene>) -> &'a crate::layout::Layout {
 mod arrange;
 mod drag;
 mod drawers;
+mod in_use;
 mod input;
 mod links;
 mod menus;

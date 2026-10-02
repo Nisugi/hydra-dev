@@ -187,6 +187,7 @@ mod tests {
                     who: None,
                     open: &[],
                     tags: None,
+                    hydra: true,
                 };
                 let clicked = widget.draw(ui, &seen, Id::new("dialog"));
                 let line = match clicked {

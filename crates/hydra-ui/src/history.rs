@@ -36,6 +36,22 @@ impl History {
         Some(line)
     }
 
+    /// The line sent `back` lines ago, 1 being the newest: what the
+    /// repeating keys send.
+    #[must_use]
+    pub fn ago(&self, back: usize) -> Option<String> {
+        self.lines
+            .len()
+            .checked_sub(back)
+            .and_then(|at| self.lines.get(at).cloned())
+    }
+
+    /// Up and down start again from the line typed, which is kept as it is.
+    pub fn reset(&mut self) {
+        self.back = None;
+        self.draft.clear();
+    }
+
     /// One step back (`up`) or forward from `input`, which becomes the line
     /// reached. The first step back keeps what was typed, and the step
     /// forward past the newest line gives it back.
@@ -66,6 +82,17 @@ mod tests {
     fn sent(history: &mut History, line: &str) {
         let mut input = line.to_owned();
         history.enter(&mut input);
+    }
+
+    #[test]
+    fn the_repeating_keys_reach_back_by_count() {
+        let mut history = History::default();
+        sent(&mut history, "look");
+        sent(&mut history, "north");
+        assert_eq!(history.ago(1).as_deref(), Some("north"));
+        assert_eq!(history.ago(2).as_deref(), Some("look"));
+        assert_eq!(history.ago(3), None);
+        assert_eq!(history.ago(0), None, "nothing is sent zero lines ago");
     }
 
     #[test]

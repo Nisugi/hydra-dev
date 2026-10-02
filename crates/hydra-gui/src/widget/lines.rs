@@ -113,8 +113,8 @@ impl Lines {
     }
 }
 
-/// The story, a stream's lines left out while a widget of it is `open`,
-/// split when the player scrolls back (`split.rs`); the link clicked in it,
+/// The story, a stream's lines left out while a widget of it is `open`
+/// and Hydra's messages while a Hydra widget is (`hydra`), split when the player scrolls back (`split.rs`); the link clicked in it,
 /// if one was.
 ///
 /// A prompt is drawn only when a line was drawn since the last one drawn, or
@@ -126,12 +126,13 @@ impl Lines {
 pub(super) fn story(
     ui: &mut egui::Ui,
     story: &Story,
-    open: &[String],
+    (open, hydra): (&[String], bool),
     (id, options): (Id, Lines),
 ) -> Option<Clicked> {
     let mut clicked = None;
     let first = (story.dropped, options.wrap);
-    super::split::scrolled(ui, id.with("story"), first, |ui, tops| {
+    let scroll = super::split::asked(ui, id);
+    super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         let mut prompts = Prompts::default();
         for (index, (at, shown)) in story.lines.iter().enumerate() {
             tops.mark(ui);
@@ -161,6 +162,11 @@ pub(super) fn story(
                         theme::color(ui.ctx(), T::Wrong),
                         "Some lines were missed here.",
                     );
+                }
+                Shown::Hydra(text) => {
+                    if !hydra {
+                        ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
+                    }
                 }
             };
             // Each line by its own number, never its place: a selection is
@@ -224,10 +230,12 @@ pub(super) fn stream(
         kept.heard
             .saturating_sub(u64::try_from(kept.lines.len()).unwrap_or(u64::MAX))
     });
+    let scroll = super::split::asked(ui, id);
     super::split::scrolled(
         ui,
         id.with("stream"),
         (first, options.wrap),
+        scroll,
         |ui, tops| match kept {
             Some(kept) => {
                 for (at, runs) in &kept.lines {
@@ -279,6 +287,7 @@ mod tests {
                     who: None,
                     open: &[],
                     tags: None,
+                    hydra: true,
                 };
                 let chosen = Chosen {
                     lines: Some(lines),
@@ -345,6 +354,7 @@ mod tests {
                         who: None,
                         open: &[],
                         tags: None,
+                        hydra: true,
                     };
                     let chosen = Chosen {
                         lines: Some(Lines {
@@ -419,6 +429,7 @@ mod tests {
                         who: None,
                         open: &open,
                         tags: None,
+                        hydra: true,
                     };
                     let _ = Widget::Story.draw_with(ui, &seen, Id::new("p"), &Chosen::default());
                 });
@@ -453,6 +464,7 @@ mod tests {
                     who: None,
                     open: &[],
                     tags: None,
+                    hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, Id::new("b"), &Chosen::default());
             });

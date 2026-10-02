@@ -98,6 +98,24 @@ impl Seat {
         seat
     }
 
+    /// A seat over no session, the character `name` on GS3 as session
+    /// `id`, and what is sent on it, for a test of the windows.
+    #[cfg(test)]
+    pub(crate) fn idle(id: u32, name: &str) -> (Arc<Self>, mpsc::UnboundedReceiver<String>) {
+        let (typed, lines) = mpsc::unbounded_channel();
+        let seat = Arc::new(Self {
+            id,
+            name: name.to_owned(),
+            game: "GS3".to_owned(),
+            instance: hydra_net::instance("GS3").map(str::to_owned),
+            story: Mutex::new(Story::default()),
+            snapshot: Mutex::new(None),
+            lifecycle: Mutex::new(State::Ready),
+            typed,
+        });
+        (seat, lines)
+    }
+
     /// Send `line` on the character, after whatever was typed before it.
     pub fn send(&self, line: &str) {
         let _ = self.typed.send(line.to_owned());
@@ -206,6 +224,7 @@ mod tests {
                 Shown::Typed { prompt, line } => format!("{prompt}{line}"),
                 Shown::Prompt(prompt) => prompt.clone(),
                 Shown::Gap => "[gap]".to_owned(),
+                Shown::Hydra(text) => format!("[hydra] {text}"),
             })
             .collect()
     }

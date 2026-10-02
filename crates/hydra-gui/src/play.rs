@@ -6,8 +6,9 @@
 //! Blueprint: Cena's `cena-gui/src/play.rs` and `play/*`, as the aborted
 //! Hydra had it with the author's changes (the drag grid in the zone a
 //! window lands in, the widget list in the author's categories, the Quick
-//! widget, tracked effects). Not here: keybinds, the Find bar, the Lich
-//! switch, Stop, and the log, trigger and theme windows.
+//! widget, tracked effects), and the keys' actions (`keyed.rs`). Not here:
+//! the Find bar, the Lich switch, Stop, and the log, trigger and theme
+//! windows.
 //!
 //! The author: *"in my head you have one command input period. sending a
 //! command in it sends a command on that character."* One window per
@@ -26,6 +27,7 @@ mod calibrator;
 mod draw;
 mod drawers;
 mod holders;
+mod keyed;
 mod links;
 mod menu;
 mod options;
@@ -53,6 +55,16 @@ pub(crate) enum Asked {
     SavePreset(crate::layout::Preset),
     /// Forget the preset of this name.
     ForgetPreset(String),
+    /// Use this macro set over set 0, kept for the character: a key's
+    /// action (`plan/52` step 2).
+    UseSet(u8),
+    /// Bring up the play window of the hub's first to ninth character: a
+    /// key's action (`plan/52` step 8).
+    Character(u8),
+    /// Open the *Keys* page over this window.
+    Keys,
+    /// Read the keybinds files again.
+    ReloadKeys,
 }
 
 /// What a play window shows this frame.
@@ -71,6 +83,12 @@ pub(crate) struct PlayView<'a> {
     pub(crate) presets: &'a crate::layout::Library,
     /// The pictures the doll may draw over: the data folder's `dolls`.
     pub(crate) pictures: &'a Pictures,
+    /// `NumLock` as the numpad's last press showed it; `None` before one.
+    pub(crate) numlock: Option<bool>,
+    /// What the keybinds say: how many, from where, and what is wrong.
+    pub(crate) keys: &'a [String],
+    /// The macro set the character uses over set 0; 0 for set 0 alone.
+    pub(crate) set: u8,
 }
 
 /// A play window's own state, which outlives a frame.
@@ -132,8 +150,18 @@ pub(crate) struct Play {
     input: String,
     /// What was typed, for up and down.
     history: History,
-    /// Up or down filled the input: its cursor goes to the end.
+    /// Up or down filled the input, or a key did: its cursor goes to the
+    /// end.
     walked: bool,
+    /// The window in use, by its placed id: the widget last clicked in,
+    /// which the scrolling and tab keys act on (`keyed.rs`).
+    in_use: Option<u32>,
+    /// The tabs not showing that have lines unread, by placed id, in the
+    /// order drawn.
+    unread_tabs: Vec<u32>,
+    /// The creatures the game lists to attack, and the one targeted: what
+    /// Tab goes round.
+    targets: (Vec<i64>, Option<i64>),
 }
 
 impl Play {
@@ -179,7 +207,24 @@ impl Play {
             input: String::new(),
             history: History::default(),
             walked: false,
+            in_use: None,
+            unread_tabs: Vec::new(),
+            targets: (Vec::new(), None),
         }
+    }
+
+    /// Put `text` in the command input, not sent: a fill macro's key
+    /// (`plan/52` §2).
+    pub(crate) fn fill(&mut self, text: &str) {
+        text.clone_into(&mut self.input);
+        self.history.reset();
+        self.walked = true;
+    }
+
+    /// Whether its windows are locked; `None` before it is laid out.
+    #[cfg(test)]
+    pub(crate) fn locked(&self) -> Option<bool> {
+        self.layout.as_ref().map(|layout| layout.locked)
     }
 
     /// The command input's id.
@@ -240,6 +285,8 @@ impl Play {
                 }
             }
             Some(draw::Top::AddWidget) => self.adding = Some(menu::Adding::default()),
+            Some(draw::Top::Keys) => asked = Some(Asked::Keys),
+            Some(draw::Top::ReloadKeys) => asked = Some(Asked::ReloadKeys),
             Some(draw::Top::NewCustom) => {
                 if let Some(layout) = &mut self.layout {
                     layout.new_custom();
@@ -255,6 +302,10 @@ impl Play {
             }
         });
         let area = ui.available_rect_before_wrap();
+        if let Some(snapshot) = view.snapshot {
+            let targeting = &snapshot.state.targeting;
+            self.targets = (targeting.ids().to_vec(), targeting.current());
+        }
         changed |= self.arrange(ui, view);
         let received: Vec<Widget> = (view.story.streams.ids())
             .map(|id| Widget::Stream(id.to_owned()))
@@ -307,24 +358,15 @@ impl Play {
             .map(|why| why.to_string());
     }
 
-    /// The command input: Enter sends, up and down walk what was sent.
+    /// The command input: Enter sends. Up and down walk what was sent as
+    /// keys bind them (`keyed.rs`).
     fn input(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let id = self.input_id();
-        if ui.ctx().memory(|memory| memory.has_focus(id)) {
-            let (up, down) = ui.input_mut(|input| {
-                (
-                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
-                    input.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown),
-                )
-            });
-            if up || down {
-                self.history.walk(up, &mut self.input);
-                self.walked = true;
-            }
-        }
         let response = ui.add(
             egui::TextEdit::singleline(&mut self.input)
                 .id(id)
+                // Tab is the keys', never egui's to move the keyboard on.
+                .lock_focus(true)
                 .hint_text("Type a command")
                 .desired_width(f32::INFINITY),
         );

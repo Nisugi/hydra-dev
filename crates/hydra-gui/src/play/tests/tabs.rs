@@ -198,6 +198,7 @@ fn a_tab_first_seen_hidden_counts_from_then() {
         who: None,
         open: &[],
         tags: None,
+        hydra: true,
     };
     let hydra = crate::layout::Placed {
         id: 7,
@@ -434,4 +435,48 @@ fn hydra_is_a_tab_beside_a_stream() {
     assert!(beside.contains(&Widget::Hydra), "{beside:?}");
     assert!(!beside.contains(&Widget::Health), "{beside:?}");
     assert_eq!(Widget::Hydra.tab_group(), stream.tab_group());
+}
+
+/// The tab keys turn the stack of the window in use, round, and the one
+/// they show is in use; the unread key shows a tab not showing with lines
+/// unread (`plan/52` step 5).
+#[test]
+fn the_tab_keys_turn_the_stack_in_use() {
+    use crate::keys::Action;
+    let mut harness = stacked();
+    let tab = |harness: &Harness<'_, Scene>, widget: &Widget| {
+        let layout = harness.state().play.layout.as_ref()?;
+        layout
+            .placed()
+            .into_iter()
+            .find(|placed| placed.widget == *widget)
+            .map(|placed| placed.id)
+    };
+    let (hydra, injuries) = (
+        tab(&harness, &Widget::Hydra),
+        tab(&harness, &Widget::Injuries),
+    );
+    harness.state_mut().play.in_use = hydra;
+    let context = harness.ctx.clone();
+    let turn = |harness: &mut Harness<'_, Scene>, action| {
+        assert_eq!(harness.state_mut().play.act(&context, action), None);
+        harness.run();
+        harness.state().play.in_use()
+    };
+    assert_eq!(turn(&mut harness, Action::NextTab), injuries);
+    assert!(
+        harness.query_by_label(crate::fixture::TOLD).is_none(),
+        "turned"
+    );
+    assert_eq!(turn(&mut harness, Action::NextTab), hydra, "round");
+    assert_eq!(turn(&mut harness, Action::PreviousTab), injuries);
+    assert_eq!(
+        turn(&mut harness, Action::NextUnreadTab),
+        injuries,
+        "nothing unread: no change"
+    );
+    harness.state_mut().story.tell("Something new.");
+    harness.run();
+    assert_eq!(turn(&mut harness, Action::NextUnreadTab), hydra);
+    assert!(harness.query_by_label("Something new.").is_some());
 }

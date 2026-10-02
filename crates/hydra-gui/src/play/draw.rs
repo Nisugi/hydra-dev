@@ -45,9 +45,16 @@ pub(super) struct Drawing<'a> {
     /// A setting a widget changed on its own page this frame: the placed
     /// id, the key, the value (`Clicked::Set`).
     pub(super) set: Option<(u32, String, String)>,
+    /// The window in use, by placed id, which is marked (`plan/52` step 4).
+    pub(super) in_use: Option<u32>,
     /// Arrange is on: a window resized leaves its widgets their size (the
     /// author, 2026-09-30).
     pub(super) arranging: bool,
+    /// The widget pressed in this frame, by placed id: the window in use
+    /// from now.
+    pub(super) pressed: Option<u32>,
+    /// The tabs not showing that have lines unread, by placed id.
+    pub(super) unread: Vec<u32>,
 }
 
 impl Drawing<'_> {
@@ -88,10 +95,14 @@ pub(super) enum Top {
     NewCustom,
     /// The Add-a-widget list was asked for.
     AddWidget,
+    /// The *Keys* page was asked for.
+    Keys,
+    /// The keybinds were to be read again.
+    ReloadKeys,
 }
 
-/// The top bar: who, how connected, and the layout's controls: its menu,
-/// the drawers, Arrange and Lock. What the hands hold and the clocks are
+/// The top bar: who, how connected, the keys, and the layout's controls:
+/// its menu, the drawers, Arrange and Lock. What the hands hold and the clocks are
 /// widgets, in the layout with the rest.
 pub(super) fn top(
     ui: &mut egui::Ui,
@@ -106,6 +117,19 @@ pub(super) fn top(
         let (word, token) = crate::hub::connection(view.lifecycle);
         ui.colored_label(theme::color(ui.ctx(), token), word);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.menu_button("Keys", |ui| {
+                for said in view.keys {
+                    ui.label(said);
+                }
+                if ui.button("Read the keybinds again").clicked() {
+                    asked = Some(Top::ReloadKeys);
+                    ui.close();
+                }
+                if ui.button("Change the keys...").clicked() {
+                    asked = Some(Top::Keys);
+                    ui.close();
+                }
+            });
             ui.menu_button("Layout", |ui| {
                 ui.horizontal(|ui| {
                     ui.label("Grid");
@@ -146,6 +170,13 @@ pub(super) fn top(
                 .on_hover_text("Keep every window where it is: none is dragged or resized");
             if let Some(why) = unsaved {
                 ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
+            }
+            if let Some(on) = view.numlock {
+                ui.weak(if on { "NumLock on" } else { "NumLock off" });
+            }
+            if view.set != 0 {
+                ui.weak(format!("Set {}", view.set))
+                    .on_hover_text("The macro set in use over set 0; Alt+0 goes back to set 0 alone");
             }
         });
     });
@@ -202,7 +233,10 @@ pub(super) fn holder(
                 for (index, (tab, rect)) in cell.tabs.iter().zip(tabs).enumerate() {
                     let showing = index == cell.showing;
                     let name = match unread(drawing.read, tab, &drawing.seen).filter(|_| !showing) {
-                        Some(unread) => format!("{} {unread}", tab.widget.name()),
+                        Some(unread) => {
+                            drawing.unread.push(tab.id);
+                            format!("{} {unread}", tab.widget.name())
+                        }
                         None => tab.widget.name().into_owned(),
                     };
                     let mut child =
@@ -231,6 +265,20 @@ pub(super) fn holder(
 /// One that follows another character draws from that character, named on
 /// it, or says that character is not running; a story never follows.
 fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
+    let rect = ui.max_rect();
+    if ui.input(|input| input.pointer.primary_pressed()) && ui.rect_contains_pointer(rect) {
+        drawing.pressed = Some(placed.id);
+    }
+    if drawing.in_use == Some(placed.id) {
+        // The window in use, which a scrolling key acts on.
+        let stroke = egui::Stroke::new(1.0, theme::color(ui.ctx(), T::Accent).gamma_multiply(0.5));
+        ui.painter().rect_stroke(
+            rect,
+            theme::corner(ui.ctx()),
+            stroke,
+            egui::StrokeKind::Inside,
+        );
+    }
     drawn(ui, placed, drawing);
 }
 

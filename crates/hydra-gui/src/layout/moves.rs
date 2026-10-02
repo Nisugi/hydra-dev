@@ -316,6 +316,14 @@ impl Layout {
             .collect()
     }
 
+    /// Whether a Hydra widget is here, showing or a tab behind another: the
+    /// story leaves Hydra's messages to it.
+    pub(crate) fn tells(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Hydra)
+    }
+
     /// Where window `id` sits, if it is here, from its zone's top left.
     #[cfg(test)]
     pub(crate) fn rect(&self, id: u32) -> Option<Rect> {

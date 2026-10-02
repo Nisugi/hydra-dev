@@ -8,6 +8,7 @@
 //!   the game's own stream declarations, with its prompts and what was sent,
 //!   and each stream's own lines for a widget of it.
 //! - [`History`]: what was typed, for up and down.
+//! - [`validate_line`]: one command line, checked before it is sent.
 //! - [`HubRequest`]: what a hub asks of whoever runs the sessions.
 //! - [`PlayView`]: the room, the vitals, roundtime and cast time, and the
 //!   connection, projected from a snapshot.
@@ -16,6 +17,7 @@
 
 mod history;
 mod hub;
+mod input;
 mod object_menu;
 mod run;
 pub mod settings;
@@ -25,6 +27,7 @@ mod view;
 
 pub use history::{History, MAX_HISTORY};
 pub use hub::{Account, HubControl, HubRequest, Listing, Login, Password, RosterCard, Saved};
+pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
 pub use run::{RunLink, StyledRun, styled};
 pub use story::{Shown, Story};

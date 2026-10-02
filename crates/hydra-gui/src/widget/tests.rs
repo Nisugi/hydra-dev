@@ -20,6 +20,7 @@ fn drawn<'a>(snapshot: Option<Snapshot>) -> Harness<'a, ()> {
                 who: None,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             for widget in Widget::all() {
                 let height = widget.size().y.min(120.0);
@@ -137,6 +138,7 @@ fn a_one_line_widget_stays_one_line() {
                 who: None,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             let mut heights = seen_heights
                 .lock()
@@ -356,6 +358,7 @@ fn indicators_and_effects_as_drawn() {
                 who: None,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             ui.horizontal(|ui| {
                 for indicator in [
@@ -396,6 +399,7 @@ fn compass<'a>(
                 who,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             if let Some(super::Clicked::Send(line)) =
                 Widget::Compass.draw(ui, &seen, Id::new("compass"))
@@ -517,6 +521,7 @@ fn the_compass_and_combat_as_drawn() {
                 who: None,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             ui.horizontal(|ui| {
                 ui.allocate_ui(egui::vec2(160.0, 120.0), |ui| {
@@ -545,6 +550,7 @@ fn a_streams_widget_shows_its_lines() {
         who: None,
         open: &[],
         tags: None,
+        hydra: true,
     };
     assert_eq!(thoughts.count(&seen), Some(1));
     assert_eq!(speech.count(&seen), Some(0));
@@ -559,6 +565,7 @@ fn a_streams_widget_shows_its_lines() {
                 who: None,
                 open: &[],
                 tags: None,
+                hydra: true,
             };
             ui.allocate_ui(egui::vec2(280.0, 80.0), |ui| {
                 let _ = thoughts.draw(ui, &seen, Id::new("thoughts"));
@@ -569,6 +576,36 @@ fn a_streams_widget_shows_its_lines() {
         });
     assert!(harness.query_by_label("[General] hello").is_some());
     assert!(harness.query_by_label("Nothing yet.").is_some());
+}
+
+/// Hydra's messages are the Hydra widget's; in a window without one the
+/// story shows them where they were said.
+#[test]
+fn hydras_messages_fall_back_to_the_story() {
+    for hydra in [true, false] {
+        let mut story = story();
+        story.tell("The connection dropped; reconnecting.");
+        let harness = Harness::builder()
+            .with_size((300.0, 200.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: None,
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    hydra,
+                };
+                let _ = Widget::Story.draw(ui, &seen, Id::new("story"));
+            });
+        assert_eq!(
+            harness
+                .query_by_label("[Hydra] The connection dropped; reconnecting.")
+                .is_some(),
+            !hydra,
+            "with a Hydra widget: {hydra}"
+        );
+    }
 }
 
 /// The spellbook lists each spell under its circle, as the game's Spells

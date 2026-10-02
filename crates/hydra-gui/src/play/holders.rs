@@ -115,12 +115,14 @@ impl Play {
             .as_ref()
             .map(Layout::streams)
             .unwrap_or_default();
+        let hydra = self.layout.as_ref().is_some_and(Layout::tells);
         let seen = Seen {
             snapshot: view.snapshot,
             story: view.story,
             who: None,
             open: &open,
             tags: None,
+            hydra,
         };
         let ((drawn, insides), released) = self.draw_windows(&context, area, seen, view.others);
         if let (Some(out), Some(layout)) = (released, self.layout.as_mut()) {
@@ -177,6 +179,7 @@ impl Play {
         let (snapshot, story) = (seen.snapshot, seen.story);
         let (mut drawn, mut insides) = (Vec::new(), Vec::new());
         let mut released = None;
+        let in_use = self.in_use();
         let Some(layout) = self.layout.as_mut() else {
             return ((drawn, insides), released);
         };
@@ -197,7 +200,10 @@ impl Play {
             read: &mut self.read,
             sent: None,
             set: None,
+            in_use,
             arranging,
+            pressed: None,
+            unread: Vec::new(),
         };
         for holder in &mut layout.holders {
             let Some(at) = zones.fit(holder.rect(), holder.zone) else {
@@ -246,6 +252,10 @@ impl Play {
                 drawn.push((id, shown.response.rect.translate(-offset)));
             }
         }
+        if let Some(pressed) = drawing.pressed {
+            self.in_use = Some(pressed);
+        }
+        self.unread_tabs = std::mem::take(&mut drawing.unread);
         let set = drawing.set.take();
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),

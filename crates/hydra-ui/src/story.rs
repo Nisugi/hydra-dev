@@ -80,6 +80,9 @@ pub enum Shown {
     Prompt(String),
     /// Lines were lost here: the window fell behind the session.
     Gap,
+    /// One of Hydra's own messages: drawn in the story only while the
+    /// window has no Hydra widget to show it.
+    Hydra(String),
 }
 
 /// What a window shows of one character's story.
@@ -177,8 +180,10 @@ impl Story {
         self.prompt = Some(text.clone());
     }
 
-    /// Hydra says `text`, in its own pane.
+    /// Hydra says `text`: in its own pane, and in the story where it was
+    /// said, for a window without that pane.
     pub fn tell(&mut self, text: &str) {
+        self.push(Shown::Hydra(text.to_owned()));
         self.said.push_back(text.to_owned());
         self.told += 1;
         while self.said.len() > MAX_SAID {
@@ -342,6 +347,7 @@ mod tests {
             Shown::Typed { prompt, line } => format!("{prompt}{line}"),
             Shown::Prompt(prompt) => prompt.clone(),
             Shown::Gap => "[gap]".to_owned(),
+            Shown::Hydra(text) => format!("[hydra] {text}"),
         }
     }
 
@@ -462,14 +468,23 @@ mod tests {
         heard(&mut story, " and a new one\n");
         story.missed();
         story.missed();
-        assert_eq!(shown(&story), [" and a new one", "[gap]"]);
+        assert_eq!(
+            shown(&story),
+            [
+                "[hydra] The connection dropped; reconnecting.",
+                "[hydra] connection refused; try 2 in 2.0s.",
+                " and a new one",
+                "[gap]"
+            ],
+            "in the story where they were said, for a window without the pane"
+        );
         assert_eq!(
             story.said,
             [
                 "The connection dropped; reconnecting.",
                 "connection refused; try 2 in 2.0s."
             ],
-            "Hydra's own pane, not the game's lines"
+            "and in Hydra's own pane"
         );
     }
 

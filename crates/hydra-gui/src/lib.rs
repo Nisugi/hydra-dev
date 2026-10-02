@@ -5,9 +5,10 @@
 //! and its widgets -- the story, the streams, the room, the vitals, the
 //! clocks, the injuries, the effects and the rest -- held by windows inside
 //! it that drag, resize, snap to a grid and sit in drawers, the layout kept
-//! by the character's name. The hub lists every character, brings each
-//! one's window up, and launches the roster's characters and new logins. What a window shows is `hydra-ui`'s, projected without a
-//! toolkit; this draws it.
+//! by the character's name, and keys bound to what they do (`keys`). The hub
+//! lists every character, brings each one's window up, and launches the
+//! roster's characters and new logins. What a window shows is `hydra-ui`'s,
+//! projected without a toolkit; this draws it.
 
 mod app;
 pub mod bar;
@@ -17,6 +18,7 @@ mod doll_art;
 #[cfg(test)]
 mod fixture;
 mod hub;
+mod keys;
 mod launch;
 mod layout;
 mod menu;
