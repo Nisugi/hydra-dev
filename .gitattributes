@@ -1,0 +1,7 @@
+# Git stores LF, checks out native.
+* text=auto
+
+# Wire captures are bytes, not text: the game stream uses bare LF, and a CRLF
+# checkout on Windows breaks the golden tests.
+crates/*/tests/fixtures/** -text
+crates/*/data/*.tsv -text

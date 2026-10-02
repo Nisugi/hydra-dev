@@ -1,0 +1,556 @@
+Title: Wrayth protocol
+
+==Wrayth protocol==
+The Wrayth protocol is the XML protocol used to pass information between the GemStone IV game server and front-end clients. It is utilized by the official Wrayth client and unofficial frontends.
+
+==Protocol model==
+The feed is interleaved text and markup, not a document. Plain prose flows continuously, and tags either style the surrounding text, redirect it to a named stream, or carry structured state (vitals, room data, window declarations). A parser must handle text and tags on the same line.
+
+* Streams are named text channels. Text between <code>pushStream</code>/<code>popStream</code> (or inside a paired <code><stream></code>) belongs to that channel; everything else belongs to <code>main</code>. Examples: <code>thoughts</code>, <code>speech</code>, <code>bounty</code>, <code>loot</code>, <code>inv</code>.
+* Dialogs are declared control surfaces. <code>dialogData</code> ships positioned controls (bars, labels, buttons) that the client lays out with an anchor system. Updates are incremental — a re-sent <code>dialogData</code> carries only the controls that changed, merged by control <code>id</code>.
+* Ids are identity. Streams, dialogs, containers, creatures (<code>exist</code> numbers), and rooms (<code>nav rm</code>) are all keyed by id. Third-party tools (such as Lich scripts) may inject their own dialogs and streams through the same grammar, indistinguishable from Simutronics traffic.
+* Timers are absolute. <code>roundTime</code>/<code>castTime</code> <code>value</code> attributes are epoch end-times, not durations. The remaining span is computed as <code>value − prompt time</code> (see Character State).
+* Quoting is inconsistent by design. The same tag may arrive with single or double quotes depending on which server system emitted it, so parsers must accept both.
+
+==Core System Elements==
+mode | Description: Game mode indicator | Key Attributes: id (GAME, LOGIN, CMGR)
+playerID | Description: Player identifier | Key Attributes: id (numeric)
+settingsInfo | Description: Announces the server-stored client-settings blob | Key Attributes: client, major, crc, instance
+settings | Description: The settings download itself, chunked by major section number (requested by the FE when its cached copy's crc mismatches) | Key Attributes: client, major
+app | Description: Application metadata for window titling | Key Attributes: char, game, title
+endSetup | Description: Marks end of initial setup; game text follows | Key Attributes: (none)
+updateverbs | Description: Tells the FE to refresh its verb list for the game system | Key Attributes: default
+cmdtimestamp | Description: Version stamp for the cmdlist command dictionary | Key Attributes: data
+LaunchURL | Description: Asks the FE to open a play.net URL (payment, character manager, re-auth) | Key Attributes: src
+FEStart | Description: Front-end launch marker (written by the FE side) | Key Attributes: name, time
+
+===Command dictionary (cmdlist / cli)===
+At login the server sends the point-and-click command dictionary: <code><cmdlist></code> containing many <code><cli></code> entries. Each <code>cli</code> maps a coordinate id to a menu label and a command template. In the template, <code>@</code> substitutes the object's noun and <code>#</code> substitutes its exist id. Context menus (see Menu System) reference these coordinates later — the menu response itself carries no labels.
+
+cmdlist | Description: Command-dictionary envelope | Key Attributes: (none)
+cli | Description: One coordinate → label + command-template entry | Key Attributes: coord, menu, command, menu_cat
+
+===Examples===
+
+<mode id="GAME"/>
+
+<cmdlist>
+  <cli coord="2524,1703" menu="tackle @" command="tackle #" menu_cat="6"/>
+</cmdlist>
+<cmdtimestamp data='1767482628.1.1.1'/>
+<endSetup/><app char="Nisugi" game="Prime" title="GemStone IV: Nisugi [Prime]"/>
+
+==Stream Management==
+Streams route text output to specific UI windows.
+
+streamWindow | Description: UI window definition / re-title | Key Attributes: id, title, subtitle, location, target, ifClosed, styleIfClosed, resident, save, scroll, timestamp, nameFilterOption, appearance
+clearStream | Description: Clear stream contents | Key Attributes: id, ifClosed
+pushStream | Description: Push following text to stream | Key Attributes: id
+popStream | Description: Pop stream context (back to main) | Key Attributes: id
+stream | Description: Inline (paired) redirect: <stream id>…</stream> | Key Attributes: id
+exposeStream | Description: Bring a stream window to front on demand | Key Attributes: id
+
+The <code>streamWindow</code> tag fires on every room move for the <code>room</code>/<code>main</code> windows (carrying the room name as <code>subtitle</code>) and at login for feature windows. Notable attributes: <code>timestamp='on'</code> requests per-window timestamps, and <code>nameFilterOption</code> advertises a name filter (used by <code>logons</code>/<code>death</code>).
+
+===Stream Window IDs===
+main | Title: Story | Purpose: Main game output
+room | Title: Room | Purpose: Room description display
+inv | Title: My Inventory | Purpose: Worn items
+Spells | Purpose: Available spells list
+familiar | Title: Familiar | Purpose: Familiar messages
+thoughts | Title: Thoughts | Purpose: ESP/telepathy
+logons | Title: Arrivals | Purpose: Player arrivals
+death | Title: Deaths | Purpose: Death notices
+speech | Title: Speech | Purpose: Speech window
+ambients | Title: Ambients | Purpose: Ambient messages
+announcements | Title: Announcements | Purpose: Game announcements
+bounty | Title: Bounties | Purpose: Bounty task info
+society | Title: Society Tasks | Purpose: Society task info
+loot | Title: Loot | Purpose: Loot window
+charprofile | Title: Character's Profile | Purpose: Character profile
+charsheet | Title: Character Sheet | Purpose: Character sheet
+
+===Closed-window text routing (ifClosed / styleIfClosed)===
+Each stream declares what happens to its text when its window is closed, via two attributes on <code>streamWindow</code>: <code>ifClosed</code> (a destination) and <code>styleIfClosed</code> (a style applied to fallen-through text). Four behaviors result:
+
+Exclusive | Declaration: ifClosed absent, styleIfClosed set | Closed-window behavior: Text falls through to the main/story window, wrapped in the named style — the classic inline-thoughts look | Examples: thoughts ("thought"), familiar ("watching")
+Routed | Declaration: ifClosed='<window>' | Closed-window behavior: Text is sent to another window instead; chains if that one is closed too (e.g. voln → thoughts → main-as-"thought") | Examples: voln → thoughts
+Copy | Declaration: ifClosed= | Closed-window behavior: The stream is a duplicate — the server also sends the same line to main, so the closed window's copy drops harmlessly | Examples: speech; room-window content
+Unspecified | Declaration: neither attribute | Closed-window behavior: Falls through to main unstyled | Examples: logons, death
+
+===Examples===
+
+<clearStream id='inv' ifClosed=/>
+
+Your worn items are:
+
+<clearStream id="Spells"/>
+
+Stream content example (thoughts/ESP):
+
+You hear the faint thoughts of Nisugi echo in your mind:
+"Hello everyone!"
+
+==Component System==
+Components represent dynamic room/area content.
+
+compDef | Description: Component definition (full replacement of a named part) | Key Attributes: id
+component | Description: Component instance (incremental replacement) | Key Attributes: id
+
+Component IDs:
+* room desc - Room description
+* room objs - Room objects
+* room players - Players in room
+* room exits - Available exits
+* sprite - Player's familiar/sprite
+
+===Examples===
+
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious paths: <d>east</d>, <d>west</d></compDef>
+<compDef id='sprite'></compDef>
+
+<component id='room players'>Also here: Lord <a exist="-10939058" noun="Huras">Huras</a></component>
+<component id='room players'></component>
+<component id='room objs'>  You also see
+a <a exist="103330" noun="resident">disheveled resident</a>
+.</component>
+
+==Room and World==
+A room change is a fixed sequence: <code>nav</code> announces the room id, <code>compDef</code>/<code>component</code> replace the room's parts, <code>compass</code> lists exits, <code>streamWindow</code> re-titles the Room/Story windows with the room name as <code>subtitle</code>, and <code>resource</code> selects room art.
+
+nav | Description: Room change; rm is the room's unique id (the mapper's key) | Key Attributes: rm
+compass | Description: Available exits (contains dir elements) | Key Attributes: (none)
+dir | Description: Direction indicator | Key Attributes: value (n, s, e, w, ne, nw, se, sw, up, down, out)
+roommeta | Description: Room environment flags (per-room) | Key Attributes: weather, bonfire, inside, water, sanctuary, realm, climate, terrain
+resource | Description: Room artwork id for FEs that show room images | Key Attributes: picture ("0" = none)
+
+===Examples===
+
+<nav rm='12345'/>
+<compass><dir value="e"/><dir value="out"/></compass>
+<compass><dir value="n"/><dir value="s"/><dir value="e"/><dir value="w"/></compass>
+<roommeta weather='0' inside='0' water='0' sanctuary='0' terrain='forest'/>
+<resource picture="0"/>
+
+==Container/Inventory System==
+Containers are windows too, keyed by id. <code>stow</code> is a shortcut id for the character's default worn storage container.
+
+container | Description: Declares a container window | Key Attributes: id, title, location, target, resident, save
+exposeContainer | Description: Bring a container window to front (e.g. on OPEN) | Key Attributes: id
+clearContainer | Description: Clear container contents before a re-send | Key Attributes: id
+deleteContainer | Description: Remove a container window entirely (container destroyed / out of scope) | Key Attributes: id
+inv | Description: Inventory item line for a container's contents | Key Attributes: id
+
+===Examples===
+Looking in a container:
+
+<container id='393944944' title='Chest' target='#393944944' location='right'/>
+<clearContainer id="393944944"/>
+In the <a exist="393944944" noun="chest">chest</a>:
+ <a exist="393944946" noun="coins">some silver coins</a>
+ a <a exist="393944945" noun="garnet">dark red-violet garnet</a>
+
+Stow container (default storage):
+
+<exposeContainer id='stow'/>
+<container id='stow' title="My Cloak" target='#225766691' location='right' save= resident='true'/>
+<clearContainer id="stow"/>
+In the <a exist="225766691" noun="cloak">cloak</a>:
+ a <a exist="225766734" noun="feather">nacreous disir feather</a>
+
+==Dialog System==
+Dialogs are UI panels with controls and data. A dialog's life cycle: <code>openDialog</code> declares the frame (or a bare <code>dialogData</code> arrives for a well-known id) → <code>dialogData</code> ships/updates controls incrementally → <code>exposeDialog</code> shows it on demand → <code>closeDialog</code> dismisses it. Streams mirror this with <code>streamWindow</code>/<code>exposeStream</code>.
+
+openDialog | Description: Create dialog window; may embed initial dialogData | Key Attributes: id, type, title, location, target, height, width, resident, save, noResize, noDock
+dialogData | Description: Ship/update a dialog's controls, merged by control id | Key Attributes: id or name, clear
+closeDialog | Description: Close a dialog window | Key Attributes: id
+exposeDialog | Description: Show a hidden dialog now (user-action echo) | Key Attributes: id
+dynaStream | Description: Text-content feed for a streamBox control inside a dialog | Key Attributes: id
+clearDynaStream | Description: Clear a streamBox's content | Key Attributes: id
+
+Two quirks worth noting:
+* <code>dialogData</code> may key on either <code>id=</code> or <code>name=</code> depending on the emitter.
+* <code>clear='t'</code> on <code>dialogData</code> resets the dialog's controls before the new set is applied. Locations seen on <code>openDialog</code> include <code>right</code>, <code>center</code>, <code>quickBar</code>, <code>statBar</code>, and <code>detach</code>.
+
+===Dialog IDs===
+combat | Purpose: Combat controls (the most active dialog)
+injuries | Purpose: Injury display (player)
+minivitals | Purpose: Health/mana/stamina bars
+stance | Purpose: Stance indicator
+expr | Purpose: Experience/level info
+encum | Purpose: Encumbrance
+Active Spells | Purpose: Active spell list
+Buffs | Purpose: Active buffs
+Debuffs | Purpose: Active debuffs
+Cooldowns | Purpose: Ability cooldowns
+mapMaster | Purpose: Map controls
+mapViewMain | Purpose: Map view
+espMasterDialog / espMasterData | Purpose: ESP/telepathy thought-network panel
+quick | Purpose: Quick action bar (main)
+quick-combat | Purpose: Combat quick bar
+quick-simu | Purpose: Information quick bar
+BetrayerPanel | Purpose: Blood Points tracking
+befriend | Purpose: Friends & Enemies list
+bank | Purpose: Banking interface
+bugDialogBox | Purpose: Bug-report form
+dlgCustomize | Purpose: Customization dialog
+injuries-{existID} | Purpose: Target character injuries appraisal
+
+===Examples===
+Opening and populating a dialog:
+
+<openDialog type='dynamic' id='minivitals' title='Stats' location='statBar'>
+  <dialogData id='minivitals'></dialogData>
+</openDialog>
+
+<openDialog type='dynamic' id='stance' title='Stance' location='right' height='50' width='190' resident='true'>
+  <dialogData id='stance'>
+
+  </dialogData>
+</openDialog>
+
+Updating dialog data:
+
+<dialogData id='combat'>
+
+</dialogData>
+
+Banking dialog:
+
+<dialogData id='bank'>
+
+  <closeButton id='closeMe' value='Close' cmd= align='s' left='0' top='0' width='80'/>
+</dialogData>
+<exposeDialog id='bank'/>
+<closeDialog id="bank"/>
+
+===Target Injuries Appraisal Dialog===
+When you <code>appraise</code> another character, a dynamic injuries dialog opens showing their wounds:
+
+<openDialog type='dynamic' id='injuries-10070682' title='Dicate's Injuries' location='right'>
+  <dialogData id='injuries'>
+
+    <closeButton id='cancel' value='Close' cmd=/>
+  </dialogData>
+</openDialog>
+<dialogData id="injuries-10070682">
+
+  ...
+</dialogData>
+
+Key Elements:
+* Dialog ID: injuries-{existID} where existID is the target's object ID
+* Body part images with injury levels: Injury1 (minor), Injury2 (moderate), Injury3 (severe)
+* Clickable cmd attributes for tending wounds
+* Body parts tracked: head, neck, rightArm, leftArm, rightLeg, leftLeg, rightHand, leftHand, chest, abdomen, back, rightEye, leftEye, rightFoot, leftFoot, nsys
+
+==UI Control Elements==
+Controls appear inside <code>dialogData</code>. Every control shares the layout attributes <code>top left width height</code> (pixels; negatives allowed, and percentages are used in vitals bars) plus positioning:
+* <code>align</code> — a compass value (<code>nw n ne w c e sw s se</code>) placing the control relative to the dialog edge.
+* Sibling anchors <code>anchor_top</code> / <code>anchor_left</code> / <code>anchor_right</code> — position relative to another control by id. Supplying both <code>anchor_left</code> and <code>anchor_right</code> stretches the control between them.
+
+progressBar | Description: Value bar with optional custom text | Key Attributes: id, value, text, customText, top, left, height, width
+cmdButton | Description: Command button | Key Attributes: id, value, cmd, echo, tooltip
+closeButton | Description: Button that also dismisses the dialog | Key Attributes: id, value, cmd
+radio | Description: Toggle-group button | Key Attributes: id, value, text, cmd, group
+dropDownBox | Description: Dropdown selector; %id% in cmd substitutes the selection | Key Attributes: id, value, cmd, content_text, content_value, tooltip
+label | Description: Text label; see justify note below | Key Attributes: id, value, justify
+link | Description: Inline command hyperlink | Key Attributes: id, value, cmd, echo, URL
+menuLink | Description: Entity-bound link row (keyed by exist) | Key Attributes: id, value, name, exist, noun, tooltip
+menuImage | Description: Entity-bound image row (keyed by exist) | Key Attributes: id, name, exist, noun, tooltip
+image | Description: Named image / button (also used as an anchor target) | Key Attributes: id, name, cmd, tooltip
+skin | Description: Named art layer painted behind sibling controls | Key Attributes: id, name, controls
+editBox | Description: Text input | Key Attributes: id, value, maxChars, enterButton, focus
+upDownEditBox | Description: Numeric spinner input | Key Attributes: id, value, maxChars, enterButton, focus
+streamBox | Description: Scrolling text region inside a dialog, fed by dynaStream | Key Attributes: id, height, width, save
+sep | Description: Separator row (quickbars, menus) | Key Attributes: (none)
+
+Text alignment (<code>justify</code>): <code>justify</code> is the only text-alignment mechanism on the wire. It decodes as low-two-bits alignment (0 = left, 1 = center, 2 = right) plus a bit-4 flag, so values 4/5/6 are "flagged" left/center/right. Text-input controls (<code>editBox</code>/<code>upDownEditBox</code>) and dropdowns support <code>%id%</code> substitution: the token is replaced with the control's current value in the submitting button's <code>cmd</code>.
+
+===Progress Bar IDs===
+health | Dialog: minivitals | Purpose: Health bar (main)
+health2 | Dialog: injuries | Purpose: Health bar (injuries)
+mana | Dialog: minivitals | Purpose: Mana bar
+spirit | Dialog: minivitals | Purpose: Spirit bar
+stamina | Dialog: minivitals | Purpose: Stamina bar
+pbarStance | Dialog: combat/stance | Purpose: Stance indicator
+encumlevel | Dialog: encum | Purpose: Encumbrance level
+mindState | Dialog: expr | Purpose: Mind state (experience absorption)
+nextLvlPB | Dialog: expr | Purpose: Progress to next level
+
+===Examples===
+Progress bars (vitals):
+
+Command buttons:
+
+<cmdButton id='cmdDefStance' value='defense' cmd='_stance defensive' tooltip='Assume a Defensive Stance' echo='stance defensive' height='20' width='55' top='70' left='0' align='nw'/>
+<cmdButton id='cmdTarget' value='target' cmd='target random' tooltip='Select a Random Target' height='20' width='55' top='93' left='0' align='nw'/>
+<cmdButton id='cmdAttack' value='attack' cmd='attack' height='20' width='50' left='0' top='93' tooltip='Attack Current Target' align='ne'/>
+
+Dropdown box:
+
+<dropDownBox id='dDBStance' value="defensive" cmd='_stance %dDBStance%' content_text='offensive,advance,forward,neutral,guarded,defensive' content_value='offensive,advance,forward,neutral,guarded,defensive' align='n' top='70' left='0' height='20' width='80' tooltip='Stance Selection'/>
+
+Labels:
+
+<label id='encumblurb' value='You are not encumbered enough to notice.' top='10' left='0' align='n' width='160' height='50' justify='0'/>
+
+Streaming text into a dialog (bug-report box):
+
+<dialogData id='bugDialogBox'>
+
+</dialogData>
+<dynaStream id='bugStream'>Please describe the problem in detail...</dynaStream>
+<clearDynaStream id='bugStream'/>
+
+==Navigation Elements==
+See Room and World for the <code>nav</code>, <code>compass</code>, and <code>dir</code> elements, which drive room changes and exits.
+
+==Interactive/Link Elements==
+===Hyperlink Element (<code><a></code>)===
+Creates clickable links for objects, players, and coordinates. This is the single most common tag on the wire.
+
+exist | Description: Game object ID (numeric, can be negative)
+noun | Description: Object noun/type
+coord | Description: Click coordinates (x,y format)
+char | Description: Character name (for player links)
+game | Description: Game code (GSIV, GST)
+
+===Examples===
+
+<a exist="225766824" noun="bandolier">leather bandolier</a>
+<a exist="-11225598" noun="Ludge">Ludge</a>
+<a exist="103330" noun="resident">disheveled resident</a>
+<a exist="-10939058" noun="Huras">Huras</a>
+
+===Direct Command Link Element (<code><d></code>)===
+Creates clickable command links in text. When clicked, executes the command specified in the <code>cmd</code> attribute (or the tag contents if <code>cmd</code> is omitted). Commonly used for compass directions but works for any command. A <code><d></code> may be nested inside an <code><a></code>; the outer command wins.
+
+cmd | Description: Command to execute (optional - if omitted, executes tag contents as the command)
+
+===Examples===
+Compass directions (no cmd attribute - executes tag contents):
+
+<compDef id='room exits'>Obvious paths: <d>east</d>, <d>west</d></compDef>
+<compDef id='room exits'>Obvious exits: <d>northeast</d>, <d>out</d></compDef>
+
+Movement message (with cmd attribute):
+
+Lord <a exist="-10939058" noun="Huras">Huras</a> just went <d cmd='go west'>west</d>.
+
+Store commands:
+
+  shield: <d cmd="store SHIELD clear">an <a exist="412277454" noun="buckler">old krodera buckler</a></d> (<d cmd='store set'>put in sheath</d>)
+  weapon: <d cmd="store WEAPON clear">a <a exist="412277485" noun="baselard">sleek gleaming steel baselard</a></d> (<d cmd='store set'>put in sheath</d>)
+
+==Character State Elements==
+indicator | Description: Boolean status icon | Key Attributes: id, visible (y/n)
+spell | Description: Current prepared spell | Key Attributes: (text content)
+left | Description: Left hand item | Key Attributes: exist, noun
+right | Description: Right hand item | Key Attributes: exist, noun
+prompt | Description: Command prompt; its epoch time is the client's clock reference for RT/CT math | Key Attributes: time (epoch seconds)
+roundTime | Description: Action round time; value is the epoch end time | Key Attributes: value (epoch seconds)
+castTime | Description: Spell cast time; value is the epoch end time | Key Attributes: value (epoch seconds)
+pulse | Description: Mana pulse tick marker | Key Attributes: mana (0/1)
+crtrStatus | Description: Creature status snapshot keyed by exist id | Key Attributes: exist, plus flags below
+objectives / group | Description: Task/bounty system: full-refresh / delete-group actions over typed groups | Key Attributes: id, type, action
+
+Timers are absolute. <code>roundTime</code> and <code>castTime</code> report an epoch end time, not a duration. Compute the remaining span as <code>value − prompt time</code>, using the most recent <code><prompt time></code> as the clock reference.
+
+Creature status flags (<code>crtrStatus</code>): the snapshot is keyed by <code>exist</code> id (which may be negative); a missing flag or a value of "0" means inactive. Observed flags: <code>inferior</code>, <code>flying</code>, <code>hostile</code>, <code>hovering</code>, <code>ascended</code>, <code>challenging</code>, <code>sleeping</code>, <code>kneeling</code>, <code>sitting</code>, <code>prone</code>, <code>dead</code>.
+
+===Indicator IDs===
+IconKNEELING | Status: Kneeling
+IconPRONE | Status: Prone
+IconSITTING | Status: Sitting
+IconSTANDING | Status: Standing
+IconSTUNNED | Status: Stunned
+IconHIDDEN | Status: Hidden
+IconINVISIBLE | Status: Invisible
+IconDEAD | Status: Dead
+IconWEBBED | Status: Webbed
+IconJOINED | Status: Joined group
+
+===Examples===
+Character state elements:
+
+None
+Fire Spirit (111)
+
+<left exist="394466807" noun="bow">ghezyte long bow</left>
+<left exist="" noun=""/>
+<right exist="417169523" noun="arrows">glowbark arrows</right>
+
+>
+
+<roundTime value='1767333503'/>
+<castTime value='1767250287'/>
+
+<crtrStatus exist="194485" hostile="1" inferior="1"/>
+
+==Text Formatting Elements==
+pushBold | Description: Start bold text (monster highlighting) | Key Attributes: (none)
+popBold | Description: End bold text | Key Attributes: (none)
+b | Description: Bold wrapper | Key Attributes: (none)
+output | Description: Output formatting/font switch | Key Attributes: class
+style | Description: Opens/closes a named text style; empty id closes | Key Attributes: id (roomName, roomDesc, etc.)
+preset | Description: Wraps text in a user-configurable color preset | Key Attributes: id (speech, whisper, thought)
+
+===Output Class Values===
+* <code><output class="mono"/></code> - Switch to monospace font (tables/ASCII art)
+* <code><output class=""/></code> - Switch back to normal font
+
+===Examples===
+Bold text (monster highlighting):
+
+a <a exist="103330" noun="resident">disheveled resident</a>
+
+Room styling:
+
+<resource picture="0"/>[Cobblestone Path]
+The narrow cobblestone path winds between aged buildings...
+
+Speech/whisper preset:
+
+(OOC) You whisper, "Rallying at 0d7d2dc1." to your group.
+(OOC) <a exist="-10070682" noun="Dicate">Dicate's</a> player whispers to the group, "Joined cluster group 0d7d2dc1."
+Nisugi says, "Hello!"
+
+Font switching:
+
+<output class="mono"/>
+   Name                            Mana     Known/Cast
+   Minor Elemental Edge (902)        1          Yes
+   Elemental Defense I (401)         1          Yes
+<output class=""/>
+
+==Menu System==
+Right-click context menus are coordinate lookups against the <code>cli</code> dictionary sent at login (see Command dictionary). When the user requests a menu (e.g. <code>_menu #exist</code>), the server answers with a <code><menu></code> containing <code><mi coord="…"/></code> items. Each <code>coord</code> is a key into the dictionary — the menu carries no labels; the client resolves coord → label + command template, substituting the object's noun/exist. <code><nomenu/></code> means nothing is available for that object.
+
+menu | Description: Context-menu response envelope | Key Attributes: id, path, cat_list (category ordering)
+mi | Description: One menu item, by cli coordinate | Key Attributes: coord
+nomenu | Description: No menu exists for the requested object | Key Attributes: (none)
+menuImage | Description: Image in a menu (e.g. quick-bar menus) | Key Attributes: (see UI Controls)
+
+===Examples===
+
+<menu id='objectMenu' path=" in #103330" cat_list="1 2 3 6">
+  <mi coord="2524,1703"/>
+  <mi coord="1180,904"/>
+</menu>
+<nomenu/>
+
+==Settings/Flags System==
+flag | Description: Player setting flag | Key Attributes: id, status (on/off), desc
+
+Example flags:
+* Player Log On, Player Log Off, Player Disconnect
+* Room Names, Room Descriptions, Brief Room Description
+* Monster Bold, Default Group Open
+
+===Examples===
+
+<flag id="Player Log On" status='off' desc="Show logon messages."/>
+<flag id="Player Log Off" status='off' desc="Show logoff messages."/>
+<flag id="Player Disconnect" status='off' desc="Show disconnection messages."/>
+<flag id="Room Names" status='on' desc="Display the name of the room in which you are located."/>
+<flag id="Room Descriptions" status='on' desc="Display room descriptions."/>
+<flag id="Brief Room Description" status='off' desc="Display room descriptions in shortened form."/>
+<flag id="Monster Bold" status='on' desc="Highlight monster names."/>
+<flag id="Default Group Open" status='on' desc="Allow others to join your group."/>
+<flag id="Automatically Activate ESP Amulets" status='on' desc="Activate items for THINKing automatically."/>
+<flag id="Automatically Gather Coins" status='on' desc="Gather coins when searching your kills."/>
+
+==Client Settings (stgupd)==
+The official Wrayth client uploads its own window-state to the server so that layout survives across sessions. These blocks appear inside <code><!-- CLIENT --></code> / <code><!-- ENDCLIENT --></code> markers and travel from client to server. Unofficial frontends generally manage their own layout and need not emit or parse these, but they document Wrayth's internal window model precisely: every window is id + kind (dialog | stream | builtin) + zone/panel + frame + rect + open/vis + detach.
+
+...
+
+...
+
+<w id="combat" vis="t" frame="panel|float" location="center"
+   panel="Left" open="t" height="323" width="200" x="auto" y="905"
+   detach="f" ts="20663"/>
+
+<group id='Left' open='t'>
+  <dialog id='UberBar'/>
+</group>
+
+===Nested Elements in stgupd===
+panels | Description: Panel layout configuration
+group | Description: Group container (id: Left, Right)
+stream | Description: Stream window settings
+dialog | Description: Dialog window reference
+builtin | Description: Built-in window reference
+w | Description: Window configuration (id, vis, frame, location, panel, open, rect, detach)
+detach | Description: Torn-off window geometry (x, y, width, height)
+font / columnFont | Description: Per-window font settings
+misc | Description: Miscellaneous settings
+toggles | Description: Toggle settings
+m | Description: Setting value
+s | Description: Toggle state
+
+==UI State Control==
+===Monopolize Element===
+monopolize | Description: Game takes exclusive control of a stream
+
+When <code>monopolize id="main"</code> is set, the game blocks all other text/streams until released with <code>monopolize id=""</code>.
+
+===Examples===
+
+<monopolize id="main"/>You get a room key from the innkeeper and wander off to your room...
+... (inn rest sequence) ...
+<monopolize id=""/><output class=""/>
+
+===Input State===
+pushInputState | Description: Push an input-mode change | Key Attributes: state
+popInputState | Description: Restore the previous input mode | Key Attributes: (none)
+switchQuickBar | Description: Switch the active quick bar | Key Attributes: id
+
+===Examples===
+
+==Special Behaviors==
+===Newline Suppression===
+Tags followed by newlines suppress newline output except for:
+* <code><a></code> (hyperlinks)
+* <code>
+</code> (bold start)
+
+===Mixed Content===
+Output contains both XML tags and plain text on the same lines. Parsers must handle interleaved content.
+
+===Negative Exist IDs===
+Room/NPC objects often have negative exist values (e.g., -11225598).
+
+===Inconsistent Quoting===
+The same tag may arrive with single or double quotes depending on which server system emitted it. Parsers must accept both.
+
+==Third-party client extensions==
+Because dialogs and streams are keyed only by id, third-party tools can inject their own windows through the ordinary <code>openDialog</code>/<code>dialogData</code>/<code>streamWindow</code> grammar — this traffic is indistinguishable from Simutronics traffic by design. A frontend that sees an unknown dialog id should fall back to a generic dialog renderer rather than assume the id is unknown-bad.
+
+Examples of locally-injected dialog ids seen from the Lich scripting environment include <code>UberBar</code>, <code>UberBounty</code>, <code>FlareLog</code>, <code>InfoCenter</code>, <code>TargetWindow</code>, and <code>Missing Spells</code>. In addition, Lich 5 exposes a native WebUI bridge via a <code><LichWebUI/></code> tag. Individual frontends may also define their own private extension tags; these are not part of the Simutronics wire protocol.
+
+==Common Attributes Reference==
+Layout | Attributes: top, left, height, width, align, anchor_top, anchor_left, anchor_right, justify, location
+Identity | Attributes: id, exist, noun
+Behavioral | Attributes: cmd, echo, value, visible, resident, save, ifClosed, styleIfClosed
+Content | Attributes: title, subtitle, text, tooltip, content_text, content_value
+
+==Complete Element Summary==
+Core / setup | Elements: mode, playerID, settingsInfo, settings, app, endSetup, updateverbs, cmdtimestamp, LaunchURL, FEStart
+Command dictionary | Elements: cmdlist, cli
+Streams | Elements: streamWindow, clearStream, pushStream, popStream, stream, exposeStream
+Components | Elements: compDef, component
+Room / world | Elements: nav, compass, dir, roommeta, resource
+Containers | Elements: container, exposeContainer, clearContainer, deleteContainer, inv
+Dialogs | Elements: openDialog, dialogData, closeDialog, exposeDialog, dynaStream, clearDynaStream
+Controls | Elements: progressBar, cmdButton, closeButton, radio, dropDownBox, label, link, menuLink, menuImage, image, skin, editBox, upDownEditBox, streamBox, sep
+Interactive | Elements: a, d
+Character state | Elements: indicator, spell, left, right, prompt, roundTime, castTime, pulse, crtrStatus, objectives, group
+Formatting | Elements: pushBold, popBold, b, output, style, preset
+Menu | Elements: menu, mi, nomenu, menuImage
+Settings | Elements: flag
+Client settings | Elements: stgupd, panels, group, w, dialog, stream, builtin, detach, font, columnFont
+UI state | Elements: monopolize, pushInputState, popInputState, switchQuickBar
+Extensions | Elements: LichWebUI (third-party / client-specific)

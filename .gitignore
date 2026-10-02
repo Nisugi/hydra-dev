@@ -1,0 +1,7 @@
+target/
+
+# What a run writes: session recordings and logs hold character names and
+# private play. Never committed; scrubbed excerpts go in tests/fixtures.
+/logs/
+/data/
+*.bytes
