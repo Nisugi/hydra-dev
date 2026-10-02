@@ -1,0 +1,198 @@
+//! A session that outlives its connections: reconnect with backoff, and what
+//! stops it.
+//!
+//! The connector hands out `AnsweringSource`s, stand-ins for the game; no
+//! test here reaches a live service. Time is paused, so the backoff ladder
+//! runs in no time.
+
+use std::collections::VecDeque;
+use std::time::Duration;
+
+use hydra_net::{AnsweringSource, TranscriptHandle};
+use hydra_session::{
+    ConnectError, Connector, Event, Farewell, Origin, Outcome, State, StoppedBecause,
+    SupervisedSession,
+};
+
+const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
+const WAIT: Duration = Duration::from_secs(5);
+
+/// What each connect returns, in order; a connect past the end is refused
+/// as fatal, so a test never loops.
+struct Scripted {
+    next: VecDeque<Result<AnsweringSource, ConnectError>>,
+}
+
+impl Connector for Scripted {
+    type Source = AnsweringSource;
+
+    async fn connect(&mut self) -> Result<AnsweringSource, ConnectError> {
+        self.next
+            .pop_front()
+            .unwrap_or_else(|| Err(ConnectError::fatal("test", "no more connections")))
+    }
+}
+
+fn games(n: usize) -> (Scripted, Vec<TranscriptHandle>) {
+    let mut next = VecDeque::new();
+    let mut handles = Vec::new();
+    for _ in 0..n {
+        let (source, game) = AnsweringSource::logged_in(PROMPT);
+        next.push_back(Ok(source));
+        handles.push(game);
+    }
+    (Scripted { next }, handles)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_connection_is_reopened() {
+    let (connector, games) = games(2);
+    let session = SupervisedSession::new(connector);
+    let handle = session.handle();
+    let mut events = handle.subscribe();
+    let running = tokio::spawn(session.run());
+
+    // Someone is playing: the drop is worth reconnecting.
+    assert_ne!(
+        handle.send("look", Origin::Player, WAIT).await,
+        Outcome::Dead
+    );
+    games[0].hang_up();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+
+    assert_eq!(
+        handle.send("look", Origin::Player, WAIT).await,
+        Outcome::Timeout
+    );
+    assert_eq!(
+        games[1].lines(),
+        ["look"],
+        "the second connection carries it"
+    );
+    let snapshot = handle.snapshot().await;
+    assert_eq!(snapshot.as_ref().map(|s| s.generation.0), Some(1));
+    assert_eq!(snapshot.map(|s| s.lifecycle), Some(State::Ready));
+
+    let mut reconnecting = false;
+    let mut failed = false;
+    while let Ok(event) = events.try_recv() {
+        reconnecting |= event == Event::StateChanged(State::Reconnecting);
+        failed |= matches!(event, Event::ConnectFailed { attempt: 1, .. });
+    }
+    assert!(reconnecting && failed);
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_command_meant_for_the_old_connection_is_not_sent_on_the_new() {
+    let (connector, games) = games(2);
+    games[0].hold_replies();
+    let session = SupervisedSession::new(connector);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let waiting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.send("look", Origin::Player, WAIT).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    games[0].hang_up();
+    assert_eq!(waiting.await.ok(), Some(Outcome::Disconnected));
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(games[1].lines().is_empty(), "nothing is re-sent unasked");
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_idle_session_that_keeps_dropping_stops() {
+    let (connector, games) = games(3);
+    let session = SupervisedSession::new(connector);
+    let running = tokio::spawn(session.run());
+
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    games[0].hang_up();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    games[1].hang_up();
+    let end = running.await.ok();
+    assert_eq!(
+        end.map(|e| e.stopped_because),
+        Some(StoppedBecause::Unattended)
+    );
+    assert!(
+        games[2].lines().is_empty(),
+        "the third connection was never opened"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_fatal_connect_error_stops_it_at_once() {
+    let connector = Scripted {
+        next: VecDeque::from([Err(ConnectError::fatal("login", "bad password"))]),
+    };
+    let end = SupervisedSession::new(connector).run().await;
+    assert_eq!(
+        end.stopped_because,
+        StoppedBecause::Fatal(ConnectError::fatal("login", "bad password"))
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_transient_connect_error_is_retried() {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let connector = Scripted {
+        next: VecDeque::from([
+            Err(ConnectError::transient("connect", "timed out")),
+            Ok(source),
+        ]),
+    };
+    let session = SupervisedSession::new(connector);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(
+        handle.send("look", Origin::Player, WAIT).await,
+        Outcome::Timeout
+    );
+    assert_eq!(game.lines(), ["look"]);
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_while_waiting_to_reconnect_stops_it() {
+    let (connector, games) = games(2);
+    let session = SupervisedSession::new(connector);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let _ = handle.send("look", Origin::Player, WAIT).await;
+    games[0].hang_up();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(handle.quit(WAIT).await, Farewell::Unsent);
+    let end = running.await.ok();
+    assert_eq!(
+        end.map(|e| e.stopped_because),
+        Some(StoppedBecause::Cancelled)
+    );
+    assert!(games[1].lines().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_quit_stops_it_without_reconnecting() {
+    let (connector, games) = games(2);
+    let session = SupervisedSession::new(connector);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let quitting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.quit(Duration::from_secs(10)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    games[0].hang_up();
+    assert_eq!(quitting.await.ok(), Some(Farewell::Acknowledged));
+    let end = running.await.ok();
+    assert_eq!(
+        end.map(|e| e.stopped_because),
+        Some(StoppedBecause::Cancelled)
+    );
+}

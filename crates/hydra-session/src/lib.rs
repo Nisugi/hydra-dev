@@ -1,0 +1,21 @@
+//! One character as a supervised actor: its connection, parser and game
+//! state, a command queue, events for frontends, and reconnect with backoff.
+//!
+//! Step 5 of the plan. Blueprint: Cena's `cena-session`, its actor, queue,
+//! handle and supervisor.
+
+pub mod actor;
+pub mod command;
+pub mod event;
+pub mod lifecycle;
+mod queue;
+pub mod supervisor;
+
+pub use actor::{EndReason, Session, SessionActor, SessionEnd};
+pub use command::{Farewell, Origin, Outcome, SessionHandle, Snapshot};
+pub use event::Event;
+pub use lifecycle::{Generation, State};
+pub use supervisor::{
+    ConnectError, Connector, LONG_LIVED, MAX_UNATTENDED_LOSSES, Retryability, STABLE_CONNECTION,
+    StoppedBecause, SupervisedEnd, SupervisedSession, backoff,
+};

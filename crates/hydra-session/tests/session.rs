@@ -1,0 +1,197 @@
+//! One connection: the round trip, events, the game state, the quit, and a
+//! replay twice over.
+//!
+//! No test here reaches a live service. A session's connection is an
+//! `AnsweringSource` (a stand-in for the game that answers what is written to
+//! it) or a `ReplaySource` over a real capture, and time is paused.
+
+use std::time::Duration;
+
+use hydra_net::{AnsweringSource, ReplaySource};
+use hydra_protocol::Frame;
+use hydra_session::{EndReason, Event, Farewell, Origin, Outcome, Session, State};
+
+const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
+const WAIT: Duration = Duration::from_secs(5);
+
+#[tokio::test(start_paused = true)]
+async fn a_command_is_written_and_its_round_trip_ends_at_the_prompt() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.answer(
+        "look",
+        b"Obvious exits: none\n<prompt time=\"101\">&gt;</prompt>\n",
+    );
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let outcome = handle.send("look", Origin::Player, WAIT).await;
+    assert!(
+        matches!(&outcome, Outcome::Confirmed(frame) if matches!(**frame, Frame::Text(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(game.lines(), ["look"]);
+
+    let snapshot = handle.snapshot().await;
+    assert_eq!(snapshot.and_then(|s| s.state.prompt), Some(">".to_owned()));
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_a_prompt_back_is_a_timeout_not_a_failure() {
+    let (source, _game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    assert_eq!(
+        handle.send("stance", Origin::Player, WAIT).await,
+        Outcome::Timeout
+    );
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_caller_that_stops_waiting_does_not_hold_up_the_next_command() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.hold_replies();
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    assert_eq!(
+        handle
+            .send("first", Origin::Player, Duration::from_secs(1))
+            .await,
+        Outcome::Timeout
+    );
+    game.release_replies();
+    let second = handle.send("second", Origin::Player, WAIT).await;
+    assert_eq!(game.lines(), ["first", "second"]);
+    assert_ne!(second, Outcome::Dead);
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn events_come_in_wire_order_with_the_sent_line() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.answer(
+        "look",
+        b"You see nothing.\n<prompt time=\"101\">&gt;</prompt>\n",
+    );
+    let session = Session::new(source);
+    let handle = session.handle();
+    let mut events = handle.subscribe();
+    let running = tokio::spawn(session.run());
+
+    let _ = handle.send("look", Origin::Player, WAIT).await;
+    let mut seen = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        seen.push(event);
+    }
+    let sent = seen
+        .iter()
+        .position(|e| matches!(e, Event::Sent { line, origin: Origin::Player } if line == "look"));
+    let prompt = seen
+        .iter()
+        .position(|e| matches!(e, Event::Prompt(text) if text == ">"));
+    assert!(
+        sent.is_some() && prompt.is_some() && sent < prompt,
+        "{seen:?}"
+    );
+    assert!(seen.contains(&Event::StateChanged(State::Syncing)));
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_login_burst_makes_the_session_ready() {
+    let (source, _game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let mut events = handle.subscribe();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let snapshot = handle.snapshot().await;
+    assert_eq!(snapshot.map(|s| s.lifecycle), Some(State::Ready));
+    let mut ready = false;
+    while let Ok(event) = events.try_recv() {
+        ready |= event == Event::StateChanged(State::Ready);
+    }
+    assert!(ready);
+    running.abort();
+}
+
+#[tokio::test(start_paused = true)]
+async fn quit_waits_for_the_game_to_close() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let quitting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.quit(Duration::from_secs(10)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(game.lines(), ["quit"]);
+    game.hang_up();
+    assert_eq!(quitting.await.ok(), Some(Farewell::Acknowledged));
+    let end = running.await.ok();
+    assert_eq!(end.map(|e| e.reason), Some(EndReason::Cancelled));
+    assert!(game.is_shutdown(), "the connection is closed, not leaked");
+}
+
+#[tokio::test(start_paused = true)]
+async fn quit_typed_as_a_command_is_a_quit() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let typed = handle.send("QUIT", Origin::Player, WAIT).await;
+    assert_eq!(typed, Outcome::Disconnected);
+    game.hang_up();
+    let end = running.await.ok();
+    assert_eq!(
+        end.map(|e| e.reason),
+        Some(EndReason::Cancelled),
+        "the game closing after a quit is not a lost connection"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_lost_connection_ends_an_unsupervised_session_and_its_waiters_hear() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.hold_replies();
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let waiting = tokio::spawn({
+        let handle = handle.clone();
+        async move { handle.send("look", Origin::Player, WAIT).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    game.hang_up();
+    assert_eq!(waiting.await.ok(), Some(Outcome::Dead));
+    let end = running.await.ok();
+    assert_eq!(end.map(|e| e.reason), Some(EndReason::PeerClosed));
+    assert_eq!(handle.snapshot().await.map(|s| s.lifecycle), None);
+}
+
+/// Criterion 7: the same recording, replayed twice, gives the same state.
+#[tokio::test(start_paused = true)]
+async fn a_replay_is_deterministic() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../hydra-protocol/tests/fixtures/m2_model.xml");
+    let bytes = std::fs::read(path).unwrap_or_default();
+    assert!(!bytes.is_empty(), "the fixture");
+
+    let mut states = Vec::new();
+    for _ in 0..2 {
+        let end = Box::pin(Session::new(ReplaySource::from_bytes(&bytes)).run()).await;
+        assert_eq!(end.reason, EndReason::PeerClosed, "a recording ends");
+        states.push(end.state);
+    }
+    assert_eq!(states[0], states[1]);
+    assert_eq!(states[0].room.id.as_deref(), Some("7503251"));
+}

@@ -1,0 +1,19 @@
+[package]
+name = "hydra-session"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-net = { path = "../hydra-net" }
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-model = { path = "../hydra-model" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+# CancellationToken: one token stops a session and the connection under it.
+tokio-util = "0.7"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }
+
+[lints]
+workspace = true
