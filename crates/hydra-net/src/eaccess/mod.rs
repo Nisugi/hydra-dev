@@ -66,6 +66,7 @@
 //! stored pin before `handshake` may send anything on it -- trust on first
 //! use, and a FATAL refusal on change, unlike Lich's silent re-pin.
 
+mod fallback;
 mod game;
 mod handshake;
 mod pin;
@@ -74,6 +75,7 @@ mod reject;
 mod wire;
 
 pub use crate::gemstone::endpoint::other_spelling;
+pub use fallback::{Prefer, Provider, authenticate_via};
 pub use game::connect_game;
 pub use handshake::{authenticate, list_characters};
 pub use pin::PIN_FILENAME;

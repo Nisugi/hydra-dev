@@ -11,8 +11,8 @@
 //! - [`sink`]: writes a session's raw wire to `<char>-<stamp>.bytes` plus a small `.log`.
 //! - [`answering`]: a stand-in game for tests in this and higher crates.
 //!
-//! Ported from Cena's `cena-platform`; the web-login fallback and the Eastern-time
-//! calendar (used only by Cena's loot reports) were left behind. Doc comments cite
+//! Ported from Cena's `cena-platform`; the Eastern-time
+//! calendar (used only by Cena's loot reports) was left behind. Doc comments cite
 //! Cena's `plan/` documents; those live in `G:\dev\Cena\plan`.
 
 pub mod answering;
@@ -33,8 +33,8 @@ pub mod sink;
 pub use answering::{AnsweringSource, LOGIN_BURST, TranscriptHandle};
 pub use bytes::ByteSource;
 pub use eaccess::{
-    Credentials, EaccessError, LaunchPayload, PIN_FILENAME, authenticate, connect_game,
-    list_characters,
+    Credentials, EaccessError, LaunchPayload, PIN_FILENAME, Prefer, Provider, authenticate,
+    authenticate_via, connect_game, list_characters,
 };
 pub use live::{KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, LiveSource, UNACKED_SEND_TIMEOUT};
 pub use record::{MAX_RECORDED_BYTES, RecordedEvent, Recorder};

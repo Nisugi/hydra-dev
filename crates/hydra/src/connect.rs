@@ -7,8 +7,8 @@
 //! for the game to close the connection; a second Ctrl-C drops it.
 
 use hydra_net::{
-    ByteSource, Credentials, DEFAULT_GAME_CODE, LaunchPayload, LiveSource, PIN_FILENAME,
-    Redactions, SessionSink, authenticate, connect_game,
+    ByteSource, Credentials, DEFAULT_GAME_CODE, LaunchPayload, LiveSource, PIN_FILENAME, Prefer,
+    Redactions, SessionSink, authenticate_via, connect_game,
 };
 use hydra_protocol::Parser;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -115,11 +115,14 @@ async fn authenticate_and_open_log(login: &Login) -> Result<(LaunchPayload, Sess
     );
     let data = account::data_dir();
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
-    let payload = authenticate(creds, &data.join(PIN_FILENAME), |stage| {
-        eprintln!("[eaccess] {stage}");
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    // eAccess first; the play.net web login only when eAccess can't be reached.
+    let (payload, provider) =
+        authenticate_via(creds, Prefer::Eaccess, &data.join(PIN_FILENAME), |stage| {
+            eprintln!("[login] {stage}");
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    eprintln!("[hydra] logged in via {provider:?}");
 
     let mut redactions = Redactions::new();
     redactions.account(&login.account);
