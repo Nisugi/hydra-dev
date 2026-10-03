@@ -383,6 +383,7 @@ mod tests {
                     who: None,
                     open: &[],
                     tags: None,
+                    minimap: None,
                     hydra: true,
                 };
                 let chosen = Chosen {
@@ -450,6 +451,7 @@ mod tests {
                         who: None,
                         open: &[],
                         tags: None,
+                        minimap: None,
                         hydra: true,
                     };
                     let chosen = Chosen {
@@ -525,6 +527,7 @@ mod tests {
                         who: None,
                         open: &open,
                         tags: None,
+                        minimap: None,
                         hydra: true,
                     };
                     let _ = Widget::Story.draw_with(ui, &seen, Id::new("p"), &Chosen::default());
@@ -560,6 +563,7 @@ mod tests {
                     who: None,
                     open: &[],
                     tags: None,
+                    minimap: None,
                     hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, Id::new("b"), &Chosen::default());

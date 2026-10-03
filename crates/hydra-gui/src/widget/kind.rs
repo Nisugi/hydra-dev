@@ -269,11 +269,11 @@ impl Widget {
 
     /// Not offered by the list at all: kept so a layout that holds one still
     /// loads (Spellbook, removed 2026-10-02 for the game's Spells window; the
-    /// minimap and the hunt pane, which wait on the map and on Lich), or a
+    /// hunt pane, which waits on Lich), or a
     /// game dialog Hydra already shows better as its own widget.
     pub(crate) fn is_hidden(&self) -> bool {
         match self {
-            Widget::Spellbook | Widget::Minimap | Widget::Hunt => true,
+            Widget::Spellbook | Widget::Hunt => true,
             // The quick bars are the Quick widget's pages.
             Widget::Dialog(id) => HIDDEN_DIALOGS.contains(&id.as_str()) || id.starts_with("quick"),
             _ => false,

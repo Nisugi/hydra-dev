@@ -122,6 +122,7 @@ impl Play {
             who: None,
             open: &open,
             tags: None,
+            minimap: view.minimap,
             hydra,
         };
         let ((drawn, insides), released) = self.draw_windows(&context, area, seen, view.others);
@@ -266,6 +267,7 @@ impl Play {
             Some(Clicked::Quietly(line)) => self.out = Some(super::Asked::Quietly(line)),
             Some(Clicked::Link(link, at)) => self.clicked(context, (link, at), (snapshot, story)),
             Some(Clicked::Track(change)) => self.track(change),
+            Some(Clicked::Room { id, brief }) => self.out = Some(super::Asked::Room { id, brief }),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}
         }

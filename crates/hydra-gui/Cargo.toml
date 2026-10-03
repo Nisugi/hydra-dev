@@ -11,6 +11,8 @@ hydra-model = { path = "../hydra-model" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }
+# The minimap: the map built in, its areas laid out, each character followed.
+hydra-map = { path = "../hydra-map" }
 # A theme's fonts: the computer's installed ones, found by family, and a
 # font file checked before egui is given it (egui stops on one it cannot
 # read). fontdb is pure Rust and reads the font folders itself.

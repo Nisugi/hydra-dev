@@ -70,6 +70,14 @@ pub(crate) enum Asked {
     ReloadKeys,
     /// Open the character's log window.
     Log,
+    /// Say a room of the map in the character's story, from its minimap:
+    /// its number and title alone when `brief`.
+    Room {
+        /// The map's room number.
+        id: u32,
+        /// Only its number and title.
+        brief: bool,
+    },
 }
 
 /// What a play window shows this frame.
@@ -92,6 +100,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) keys: &'a [String],
     /// The macro set the character uses over set 0; 0 for set 0 alone.
     pub(crate) set: u8,
+    /// Where it is on the map, as its minimap draws it; `None` with no map.
+    pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
 }
 
 /// A play window's own state, which outlives a frame.
@@ -364,6 +374,11 @@ impl Play {
             ui.ctx().memory_mut(|memory| memory.request_focus(id));
         }
         asked
+    }
+
+    /// Whether its layout holds a minimap.
+    pub(crate) fn maps(&self) -> bool {
+        self.layout.as_ref().is_some_and(Layout::maps)
     }
 
     /// Change the tracked effects, and keep them, when the change changed

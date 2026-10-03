@@ -29,6 +29,7 @@ mod kind;
 mod lines;
 mod listed;
 mod lists;
+mod minimap;
 pub(crate) mod quick;
 mod room;
 mod split;
@@ -68,6 +69,8 @@ pub(crate) struct Seen<'a> {
     /// (`hydra_model::targetid`); `None` until the T commands that set it
     /// are built.
     pub(crate) tags: Option<hydra_model::targetid::Style>,
+    /// Where it is on the map, as its minimap draws it; `None` with no map.
+    pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
 }
 
 /// Another character running in this Hydra, as a widget that follows it
@@ -79,6 +82,8 @@ pub(crate) struct Character {
     pub(crate) name: String,
     /// What it knows, once its feed has seen anything.
     pub(crate) snapshot: Option<Arc<Snapshot>>,
+    /// Where it is on the map, as a minimap draws it.
+    pub(crate) minimap: Option<hydra_map::MinimapView>,
 }
 
 impl Widget {
@@ -138,6 +143,14 @@ pub(crate) enum Clicked {
     /// A change to the character's tracked effects, from an effect row's
     /// menu (`crate::tracked`).
     Track(crate::tracked::Change),
+    /// A room of the map said in the story, from the minimap: its number
+    /// and title alone when `brief`.
+    Room {
+        /// The map's room number.
+        id: u32,
+        /// Only its number and title.
+        brief: bool,
+    },
 }
 
 impl From<crate::text::Acted> for Clicked {

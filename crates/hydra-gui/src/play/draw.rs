@@ -389,6 +389,7 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
             let seen = Seen {
                 snapshot: other.snapshot.as_deref(),
                 who: Some(&other.name),
+                minimap: other.minimap.as_ref(),
                 ..drawing.seen
             };
             // Another character's widget sends nothing on this one's.

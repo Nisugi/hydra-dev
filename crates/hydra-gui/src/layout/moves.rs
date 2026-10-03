@@ -325,6 +325,14 @@ impl Layout {
             .any(|placed| placed.widget == Widget::Hydra)
     }
 
+    /// Whether a minimap is here, showing or a tab behind another: the map
+    /// is loaded once one is.
+    pub(crate) fn maps(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Minimap)
+    }
+
     /// Where window `id` sits, if it is here, from its zone's top left.
     #[cfg(test)]
     pub(crate) fn rect(&self, id: u32) -> Option<Rect> {

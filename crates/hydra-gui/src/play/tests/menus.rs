@@ -14,6 +14,7 @@ fn with_baelor<'a>() -> Harness<'a, Scene> {
     scene.others = vec![Character {
         name: "Baelor".to_owned(),
         snapshot: Some(Arc::new(crate::fixture::snapshot())),
+        minimap: None,
     }];
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))

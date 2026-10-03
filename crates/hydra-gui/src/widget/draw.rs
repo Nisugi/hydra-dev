@@ -70,9 +70,12 @@ pub(super) fn draw(
                 super::doll::doll(ui, injuries, chosen.doll.as_ref());
             }
         }
-        // Kept so a layout holding one loads; the minimap waits on the map,
-        // the hunt pane on Lich.
-        Widget::Minimap | Widget::Hunt => {
+        // Another character's minimap only shows.
+        Widget::Minimap => {
+            return super::minimap::minimap(ui, seen.minimap, id, seen.who.is_none());
+        }
+        // Kept so a layout holding one loads; the hunt pane waits on Lich.
+        Widget::Hunt => {
             ui.weak("Not in Hydra yet.");
         }
         // Another character's room only shows: its ids are not this

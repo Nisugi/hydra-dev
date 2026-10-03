@@ -399,6 +399,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "cena-gs-map"
+version = "0.1.0"
+source = "git+https://github.com/Nisugi/hydra-mapper?branch=main#defeb84295793499655226a885bd83d87fbb2461"
+
+[[package]]
+name = "cena-map"
+version = "0.1.0"
+source = "git+https://github.com/Nisugi/cena?branch=main#522a42488c101332b80ac26eb52e96200b443e5c"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "cena-map-layout"
+version = "0.1.0"
+source = "git+https://github.com/Nisugi/hydra-mapper?branch=main#defeb84295793499655226a885bd83d87fbb2461"
+dependencies = [
+ "cena-map",
+ "serde",
+]
+
+[[package]]
 name = "cesu8"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1765,6 +1788,7 @@ dependencies = [
  "fontdb",
  "gs_field",
  "gs_field_egui",
+ "hydra-map",
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
@@ -1789,6 +1813,19 @@ dependencies = [
  "hydra-session",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hydra-map"
+version = "0.1.0"
+dependencies = [
+ "cena-gs-map",
+ "cena-map",
+ "cena-map-layout",
+ "hydra-model",
+ "hydra-protocol",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -25,6 +25,7 @@ mod highlights;
 mod keyed;
 mod logs;
 mod looks;
+mod map;
 mod settings;
 mod theme;
 
@@ -148,6 +149,8 @@ struct App {
     highlights: crate::highlights::Watched,
     /// The highlights editor.
     highlighter: crate::highlight_editor::Editor,
+    /// The map, for the minimaps, and each character followed on it.
+    mapped: map::Mapped,
 }
 
 impl App {
@@ -195,6 +198,7 @@ impl App {
             themes_checked: None,
             highlights: crate::highlights::Watched::default(),
             highlighter: crate::highlight_editor::Editor::default(),
+            mapped: map::Mapped::default(),
         };
         app.sessions.highlights().start_desk(data);
         app.read_keys();
@@ -279,6 +283,14 @@ impl App {
             }
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
+            Asked::Room { id, brief } => {
+                let lines = self
+                    .mapped
+                    .described(id, brief)
+                    .unwrap_or_else(|| vec![format!("The map has no room {id}.")]);
+                let said = hydra_session::Notice::prose(hydra_session::NoticeKind::Info, lines);
+                seat.story().push(hydra_ui::Shown::Said(said.answering()));
+            }
         }
     }
 
@@ -301,12 +313,32 @@ impl App {
         reason = "one window's frame in order: its keys, its view, what it asked"
     )]
     fn play_windows(&mut self, context: &egui::Context, seats: &[Arc<Seat>]) {
+        // Where each is on the map, once a window has a minimap.
+        let wanted = self
+            .characters
+            .values()
+            .any(|character| character.play.maps());
+        let seen: Vec<(u32, Option<Arc<hydra_session::Snapshot>>)> = self
+            .characters
+            .values()
+            .map(|character| (character.seat.id, character.seat.snapshot()))
+            .collect();
+        let maps = self.mapped.views(&self.data, wanted, &seen);
+        if maps
+            .values()
+            .any(|view| matches!(view, hydra_map::MinimapView::Waiting(_)))
+        {
+            // The map loads and its areas are laid out with no event to
+            // say so.
+            context.request_repaint_after(Duration::from_millis(500));
+        }
         let everyone: Vec<Other> = self
             .characters
             .values()
             .map(|character| Other {
                 name: character.seat.name.clone(),
                 snapshot: character.seat.snapshot(),
+                minimap: maps.get(&character.seat.id).cloned(),
             })
             .collect();
         // Each character's own keys, read before the windows borrow the app.
@@ -395,6 +427,7 @@ impl App {
                     numlock,
                     keys: keys_said,
                     set: chosen,
+                    minimap: maps.get(&seat.id),
                 };
                 asked.extend(
                     egui::CentralPanel::default()

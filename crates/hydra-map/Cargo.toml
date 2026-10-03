@@ -1,0 +1,23 @@
+[package]
+name = "hydra-map"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-model = { path = "../hydra-model" }
+hydra-protocol = { path = "../hydra-protocol" }
+# The map and the engine that lays it out, from hydra-mapper's main, as
+# Cena takes them (the author, 2026-10-03: "use them as they are"): gs.map
+# built in, and the layout engine at the same commit, so the two cannot
+# drift; `cargo update -p cena-gs-map` takes the latest. The engine reads
+# Cena's map crate, which Hydra reads the map through.
+cena-map = { git = "https://github.com/Nisugi/cena", branch = "main" }
+cena-map-layout = { git = "https://github.com/Nisugi/hydra-mapper", branch = "main" }
+cena-gs-map = { git = "https://github.com/Nisugi/hydra-mapper", branch = "main" }
+# The scenes, kept laid out in the data folder.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints]
+workspace = true

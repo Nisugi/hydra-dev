@@ -200,6 +200,7 @@ fn another_characters_hand_takes_nothing() {
     harness.state_mut().others = vec![Character {
         name: "Baelor".to_owned(),
         snapshot: Some(Arc::new(crate::fixture::snapshot())),
+        minimap: None,
     }];
     let theirs = beside_the_story(&mut harness, Widget::RightHand, Some("Baelor"));
     let hand = harness.get_by_label("Baelor Right: empty").rect().center();
@@ -344,6 +345,7 @@ fn another_characters_hand_is_no_source() {
     harness.state_mut().others = vec![Character {
         name: "Baelor".to_owned(),
         snapshot: Some(Arc::new(theirs)),
+        minimap: None,
     }];
     beside_the_story(&mut harness, Widget::LeftHand, Some("Baelor"));
     let mace = harness

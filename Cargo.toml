@@ -23,6 +23,11 @@ panic = "deny"
 todo = "deny"
 dbg_macro = "deny"
 
+# The map's layout engine optimised in every profile, the debug build included:
+# Cena measured a whole map's layout at 104 s in a release build (plan/53 §7a).
+[profile.dev.package.cena-map-layout]
+opt-level = 3
+
 # panic = "abort" would turn one session's panic into every session's death.
 [profile.release]
 panic = "unwind"
