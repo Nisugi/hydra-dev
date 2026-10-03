@@ -46,6 +46,7 @@ impl Scene {
             keys: &[],
             set: 0,
             minimap: None,
+            tags: None,
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);

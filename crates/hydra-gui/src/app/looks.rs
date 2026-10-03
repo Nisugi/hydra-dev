@@ -1,6 +1,8 @@
 //! A character's own theme and accent, read from its settings file: the
 //! `theme` section the binary's *Theme* page and `.theme` write
-//! ([`Chosen`]), which its play window wears in place of Hydra's.
+//! ([`Chosen`]), which its play window wears in place of Hydra's; and
+//! whether its creatures' tags are shown (`.targetid`, [`Shown`]), read
+//! with it.
 //!
 //! Blueprint: Cena's `cena-gui/src/app/looks.rs`. The file is the binary's
 //! to write; this reads it, once a second at most and only when its
@@ -11,6 +13,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
+use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
@@ -28,6 +31,8 @@ struct Looked {
     /// The outfit its window wears; `None` when it chose nothing, or what
     /// it chose cannot be worn, so the window wears Hydra's.
     outfit: Option<Outfit>,
+    /// How its creatures' tags look, while shown.
+    tags: Option<Style>,
 }
 
 /// The characters' looks, by settings file.
@@ -64,16 +69,28 @@ impl Looks {
             let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
             if first || modified != looked.modified {
                 looked.modified = modified;
-                let chosen: Chosen = settings_store::load(dir, instance, name)
-                    .ok()
+                let read = settings_store::load(dir, instance, name).ok();
+                let chosen: Chosen = read
+                    .as_ref()
                     .and_then(|file| file.section(Chosen::SECTION).ok())
                     .unwrap_or_default();
+                looked.tags = read
+                    .as_ref()
+                    .and_then(|file| file.section::<Shown>(Shown::SECTION).ok())
+                    .and_then(|shown| shown.style());
                 looked.outfit = (chosen != Chosen::default())
                     .then(|| themes.outfit_for(hydras, &chosen).ok())
                     .flatten();
             }
         }
         looked.outfit.clone()
+    }
+
+    /// How the character `name` on `instance` shows its creatures' tags, as
+    /// its file said when [`Looks::outfit`] last read it; `None`, not shown.
+    pub(super) fn tags(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Style> {
+        let file = settings_store::settings_path(dir, instance, name)?;
+        self.looked.get(&file).and_then(|looked| looked.tags)
     }
 
     /// Every outfit a character wears now.
@@ -125,6 +142,32 @@ mod tests {
                 .get(Token::Canvas)
         );
         assert_eq!(looks.outfits().count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Creature tags off until the file says on; read with the look.
+    #[test]
+    fn creature_tags_are_read_from_the_file() {
+        let dir = std::env::temp_dir().join(format!("hydra-looks-tags-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("made");
+        let (themes, who) = (Themes::built_in(), ("Prime", "Ashryn"));
+        let mut looks = Looks::default();
+        let _ = looks.outfit(&dir, who, &themes, Theme::DEFAULT);
+        assert_eq!(looks.tags(&dir, who), None, "off until asked");
+        let mut settings = settings_store::SettingsFile::new(who.0, who.1);
+        settings
+            .set_section(
+                Shown::SECTION,
+                &Shown {
+                    enabled: Some(true),
+                },
+            )
+            .expect("set");
+        settings_store::save(&dir, &settings).expect("saved");
+        looks.wear_again();
+        let _ = looks.outfit(&dir, who, &themes, Theme::DEFAULT);
+        assert_eq!(looks.tags(&dir, who), Some(Style::default()));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

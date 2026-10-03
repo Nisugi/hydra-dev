@@ -11,8 +11,8 @@
 //! the first family that knows its word, and a word nobody knows is answered
 //! "I do not know" by the session. It never reaches the game either way.
 //!
-//! The families so far: `help`, `history`, `theme`, `highlight`, and `to` and
-//! `all` (`relay`). `.stop` comes with the first
+//! The families so far: `help`, `history`, `theme`, `targetid`, `highlight`,
+//! and `to` and `all` (`relay`). `.stop` comes with the first
 //! thing that runs on its own, as each of Cena's actions came with what it
 //! did.
 
@@ -30,6 +30,7 @@ pub(crate) const HELP: &[&str] = &[
     "highlight help   highlights: importing Wrayth's highlights, names and ignores",
     "to <name> <line>     send a line on another character, as if typed there",
     "all <line>           on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
+    "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
 ];
 
@@ -50,7 +51,8 @@ pub(crate) fn install(
     let families: Vec<Handler> = vec![
         help(handle.clone()),
         crate::history::family(handle.clone(), &login.character, roster_name.clone()),
-        crate::theme_command::family(handle.clone(), roster_name),
+        crate::theme_command::family(handle.clone(), roster_name.clone()),
+        crate::targetid_command::family(handle.clone(), roster_name),
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), characters),
     ];

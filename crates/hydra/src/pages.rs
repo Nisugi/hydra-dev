@@ -1,5 +1,6 @@
 //! A character's own pages in the settings menu, from its settings file
-//! (`hydra_session::settings_store`): *General*, the command symbol;
+//! (`hydra_session::settings_store`): *General*, the command symbol and
+//! whether creatures' tags are shown (`.targetid`);
 //! *Player log*, which feeds are written and how old days are kept; and
 //! *Theme*, the theme its window wears and its own accent.
 //!
@@ -13,6 +14,7 @@
 
 use std::path::Path;
 
+use hydra_model::targetid::Shown;
 use hydra_session::claimant;
 use hydra_session::player_log::archive::{self, Archive};
 use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTION};
@@ -87,7 +89,10 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
         .map_err(|why| why.to_string())
         .and_then(|file| {
             Ok((
-                general_rows(&section(&file, claimant::SECTION)?),
+                general_rows(
+                    &section(&file, claimant::SECTION)?,
+                    &section(&file, Shown::SECTION)?,
+                ),
                 log_rows(&section(&file, LOG_SECTION)?, name),
                 theme_rows(
                     &section(&file, Chosen::SECTION)?,
@@ -139,6 +144,11 @@ pub(crate) fn chosen(dir: &Path, character: &str) -> Chosen {
     read(dir, character, Chosen::SECTION)
 }
 
+/// Whether `character`'s creatures' tags are shown.
+pub(crate) fn targetid(dir: &Path, character: &str) -> Shown {
+    read(dir, character, Shown::SECTION)
+}
+
 /// `character`'s command symbol.
 pub(crate) fn symbol(dir: &Path, character: &str) -> char {
     read::<claimant::Settings>(dir, character, claimant::SECTION).symbol()
@@ -157,8 +167,8 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
     }
 }
 
-fn general_rows(commands: &claimant::Settings) -> Vec<Row> {
-    vec![Row {
+fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
+    let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
         help: "What begins a line that is Hydra's, not the game's: . unless chosen. ; is Lich's."
@@ -167,7 +177,16 @@ fn general_rows(commands: &claimant::Settings) -> Vec<Row> {
         value: Value::Text(commands.symbol().to_string()),
         here: commands.symbol.is_some(),
         from: None,
-    }]
+    };
+    let tags = toggle(
+        "targetid",
+        "Creature tags",
+        "A short tag after each creature's name in the room, to tell creatures of one name \
+         apart: its first letter is no other creature's here. .targetid switches it.",
+        tags.enabled,
+        false,
+    );
+    vec![symbol, tags]
 }
 
 fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
@@ -391,6 +410,16 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             put(&mut file, claimant::SECTION, &commands)?;
             symbol = Some(commands.symbol());
             format!("The command symbol is {}.", commands.symbol())
+        }
+        (GENERAL, "targetid") => {
+            let mut tags: Shown = section(&file, Shown::SECTION)?;
+            tags.enabled = switch("targetid", to)?;
+            put(&mut file, Shown::SECTION, &tags)?;
+            if tags.enabled.unwrap_or(false) {
+                "Creature tags are shown.".to_owned()
+            } else {
+                "Creature tags are not shown.".to_owned()
+            }
         }
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;

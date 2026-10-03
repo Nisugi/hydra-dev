@@ -23,6 +23,7 @@ mod replay;
 mod roster;
 mod status;
 mod table;
+mod targetid_command;
 mod theme_command;
 
 use std::process::ExitCode;

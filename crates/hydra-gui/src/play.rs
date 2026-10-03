@@ -102,6 +102,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) set: u8,
     /// Where it is on the map, as its minimap draws it; `None` with no map.
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
+    /// How its creatures' tags look, while `.targetid` shows them.
+    pub(crate) tags: Option<hydra_model::targetid::Style>,
 }
 
 /// A play window's own state, which outlives a frame.

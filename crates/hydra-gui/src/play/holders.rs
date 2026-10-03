@@ -121,7 +121,7 @@ impl Play {
             story: view.story,
             who: None,
             open: &open,
-            tags: None,
+            tags: view.tags,
             minimap: view.minimap,
             hydra,
         };

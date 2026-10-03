@@ -382,6 +382,16 @@ impl App {
                 (seat.id, outfit)
             })
             .collect();
+        let tags: BTreeMap<u32, hydra_model::targetid::Style> = self
+            .characters
+            .values()
+            .filter_map(|character| {
+                let seat = &character.seat;
+                let instance = seat.instance.as_deref()?;
+                let style = self.looks.tags(&self.data, (instance, &seat.name))?;
+                Some((seat.id, style))
+            })
+            .collect();
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
         let (keybinds, mine) = (&self.keys, &self.mine);
@@ -434,6 +444,7 @@ impl App {
                     keys: keys_said,
                     set: chosen,
                     minimap: maps.get(&seat.id),
+                    tags: tags.get(&seat.id).copied(),
                 };
                 asked.extend(
                     egui::CentralPanel::default()

@@ -118,6 +118,28 @@ impl Health {
     }
 }
 
+/// A character's settings file's `targetid` section: whether its creatures'
+/// tags are shown (`.targetid`, the General page). Only the switch so far
+/// (the author, 2026-10-02: *"targetid, just the switch for now"*); the
+/// look is [`Style`]'s default.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Shown {
+    /// Shown; off when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl Shown {
+    /// The section's name in the settings file.
+    pub const SECTION: &str = "targetid";
+
+    /// How tags look while shown; `None` while off.
+    #[must_use]
+    pub fn style(&self) -> Option<Style> {
+        self.enabled.unwrap_or(false).then(Style::default)
+    }
+}
+
 /// How a tag looks: its three slots and its health.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Style {
