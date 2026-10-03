@@ -590,3 +590,51 @@ fn a_letter_nothing_binds_is_still_typed() {
 }
 
 mod settings;
+
+/// `.keys import` of the author's Wrayth set: its keys into Ashryn's own
+/// file, bound at once, the story answering; the line never sent to the
+/// game; a line that is not `.keys` sent as ever.
+#[test]
+fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
+    let data = data("import");
+    std::fs::create_dir_all(data.join("layouts")).expect("a folder");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wrayth_macros.xml");
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    app.asked(
+        &egui::Context::default(),
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::Send(format!(".keys import {}", fixture.display())),
+    );
+    assert!(sent(&mut lines).is_empty(), "never the game's");
+    let mine = std::fs::read_to_string(app.mine_path(&seat)).expect("written");
+    assert!(mine.contains("[set1]"), "{mine}");
+    assert!(mine.contains("prep 111"), "{mine}");
+    let answered: Vec<String> = seat
+        .story()
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            hydra_ui::Shown::Said(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        answered
+            .iter()
+            .any(|said| said.contains("imported from wrayth_macros.xml into Ashryn's keys")),
+        "{answered:?}"
+    );
+    assert!(
+        answered.iter().any(|said| said.contains("{ToggleMusic}")),
+        "{answered:?}"
+    );
+    app.asked(
+        &egui::Context::default(),
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::Send("look".to_owned()),
+    );
+    assert_eq!(sent(&mut lines), ["look"]);
+    let _ = std::fs::remove_dir_all(&data);
+}

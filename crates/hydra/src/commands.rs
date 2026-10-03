@@ -27,6 +27,7 @@ pub(crate) const HELP: &[&str] = &[
     "history help     read back what you saw: history tail, history last 15m, history search <text>",
     "theme help       this window's theme and accent, and importing Wrayth's colours",
     "highlight help   highlights: importing Wrayth's highlights, names and ignores",
+    "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the

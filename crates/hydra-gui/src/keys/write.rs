@@ -45,6 +45,45 @@ pub(crate) fn apply(
     Ok(format!("{said}: {done}."))
 }
 
+/// Make each of `changes` to the keys file at `path`, `whose` it is, read
+/// once and saved once: an import's many keys. A change that cannot be made
+/// is left out, and said, a line each, after `said`. How many were made.
+///
+/// # Errors
+///
+/// The file does not read, or was not saved: nothing was changed.
+pub(crate) fn apply_all(
+    (path, whose): (&Path, Whose),
+    changes: &[KeyChange],
+    (keys, said): (&Keybinds, &str),
+) -> Result<(usize, Vec<String>), String> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let mut text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(why) => return Err(format!("{said}: nothing was changed: {name}: {why}")),
+    };
+    if let Err(why) = toml::from_str::<toml::Table>(&text) {
+        return Err(format!(
+            "{said}: nothing was changed while {name} does not read: {why}"
+        ));
+    }
+    let (mut made, mut refused) = (0, Vec::new());
+    for change in changes {
+        match changed(&text, whose, change, keys) {
+            Ok((next, _)) => {
+                text = next;
+                made += 1;
+            }
+            Err(why) => refused.push(why),
+        }
+    }
+    save(path, &text).map_err(|why| format!("{said}: nothing was changed: {name}: {why}"))?;
+    Ok((made, refused))
+}
+
 /// Move a key between the two files: `bound` made to the file at `to`,
 /// `taken` to the one at `from`, both read and both changes made before
 /// either is saved. Should the second save fail, the first is put back as
@@ -611,6 +650,30 @@ Numpad8 = \"north\"
             Some(before),
             "put back"
         );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Many changes at once: each made, one that cannot be refused and the
+    /// rest kept, the file saved once.
+    #[test]
+    fn many_changes_are_made_at_once() {
+        let data = std::env::temp_dir().join(format!("hydra-keys-all-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let path = super::super::path(&data);
+        let changes = [
+            bound("F5", "look", None),
+            bound("KeyA", "types", None),
+            bound("F6", "hide", None),
+        ];
+        let (made, refused) = apply_all(
+            (&path, Whose::Every),
+            &changes,
+            (&Keybinds::default(), "Keys"),
+        )
+        .expect("saved");
+        assert_eq!((made, refused.len()), (2, 1), "{refused:?}");
+        let text = std::fs::read_to_string(&path).expect("saved");
+        assert_eq!(does(&text, "F6"), Some(Macro::Send("hide".to_owned())));
         let _ = std::fs::remove_dir_all(&data);
     }
 

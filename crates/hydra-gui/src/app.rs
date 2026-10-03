@@ -22,6 +22,7 @@
 //! `windows.json` ([`crate::placement`]).
 
 mod highlights;
+mod import;
 mod keyed;
 mod logs;
 mod looks;
@@ -266,7 +267,12 @@ impl App {
     /// What a play window asked for, done.
     fn asked(&mut self, context: &egui::Context, seats: &[Arc<Seat>], seat: &Seat, asked: Asked) {
         match asked {
-            Asked::Send(line) | Asked::Quietly(line) => seat.send(&line),
+            Asked::Send(line) => {
+                if !self.keys_command(seat, &line) {
+                    seat.send(&line);
+                }
+            }
+            Asked::Quietly(line) => seat.send(&line),
             Asked::SavePreset(preset) => self.presets.keep(preset),
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {
