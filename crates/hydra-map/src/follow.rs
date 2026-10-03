@@ -22,6 +22,11 @@ use hydra_model::GameState;
 use hydra_protocol::runs::Runs;
 
 use crate::atlas::{Atlas, Waiting};
+
+/// How many maps out from the one a character is on are worked out: the
+/// most the minimap's page offers, each tagged with its ring for the widget
+/// to draw as many as it is set to.
+const AREAS_OUT: usize = 2;
 use crate::scene::MinimapView;
 
 /// The room `state` says the character is in, on `map`, with what memory
@@ -68,6 +73,7 @@ impl Follower {
         };
         match atlas.scene_of(room.0) {
             Ok(scene) => MinimapView::Here {
+                next_door: atlas.next_door(map, &scene.area, AREAS_OUT),
                 scene: Arc::clone(&scene),
                 room: room.0,
             },

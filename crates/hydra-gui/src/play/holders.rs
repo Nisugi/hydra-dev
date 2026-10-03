@@ -196,6 +196,7 @@ impl Play {
             lists: &layout.lists,
             quicks: &layout.quicks,
             timers: &layout.timers,
+            minimaps: &layout.minimaps,
             faces: &layout.faces,
             tracked: &self.tracked,
             session,

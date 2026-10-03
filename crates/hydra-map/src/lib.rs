@@ -12,6 +12,7 @@
 mod atlas;
 mod follow;
 mod lay;
+mod next_door;
 mod room;
 mod scene;
 
@@ -22,7 +23,9 @@ pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
 pub use follow::{Follower, room_of};
 pub use room::described;
-pub use scene::{EdgeKind, MapScene, MinimapView, SceneDoor, SceneEdge, SceneLabel, SceneRoom};
+pub use scene::{
+    EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
+};
 
 /// The variable naming a map file to use in place of the one built in: a
 /// map being curated in the mapper.

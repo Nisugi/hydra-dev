@@ -88,7 +88,13 @@ fn drawn(view: MinimapView) -> Harness<'static, ()> {
     Harness::builder()
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
-            minimap(ui, Some(&view), Id::new("minimap"), true);
+            minimap(
+                ui,
+                Some(&view),
+                Id::new("minimap"),
+                true,
+                MinimapLook::default(),
+            );
         })
 }
 
@@ -97,7 +103,114 @@ fn here(room: u32) -> MinimapView {
     MinimapView::Here {
         scene: Arc::new(town()),
         room,
+        next_door: Vec::new(),
     }
+}
+
+/// A farm next door, two rooms, joined east of room 3 at (8, 0): drawn
+/// from (12, 0).
+fn farm() -> NextDoor {
+    NextDoor {
+        scene: Arc::new(MapScene {
+            area: "test-farm".to_owned(),
+            rooms: vec![
+                SceneRoom {
+                    id: 90,
+                    cell: (0, 0),
+                    title: "[Farm, Gate]".to_owned(),
+                    building: None,
+                    paths: String::new(),
+                    marks: Vec::new(),
+                },
+                SceneRoom {
+                    id: 91,
+                    cell: (4, 0),
+                    title: "[Farm, Barn]".to_owned(),
+                    building: None,
+                    paths: String::new(),
+                    marks: Vec::new(),
+                },
+            ],
+            edges: vec![SceneEdge {
+                a: 90,
+                b: 91,
+                kind: EdgeKind::Directional,
+                path: vec![(0.0, 0.0), (4.0, 0.0)],
+                label: None,
+                building: None,
+            }],
+            ..MapScene::default()
+        }),
+        offset: (12.0, 0.0),
+        ring: 1,
+    }
+}
+
+/// The town with the farm next door, you at `room` of `scene`.
+fn with_farm(room: u32) -> MinimapView {
+    MinimapView::Here {
+        scene: Arc::new(town()),
+        room,
+        next_door: vec![farm()],
+    }
+}
+
+/// The farm next door is drawn dimmed beside the town, and a room of it
+/// is clicked like one of the town's.
+#[test]
+fn a_map_next_door_is_drawn_dimmed_and_clicked() {
+    let mut harness = drawn(with_farm(3));
+    harness.run();
+    harness.snapshot("minimap_next_door");
+    let (town, farm) = (town(), farm());
+    let layers = [(&town, Vec2::ZERO), (farm.scene.as_ref(), vec2(12.0, 0.0))];
+    assert_eq!(hit(&layers, vec2(16.1, 0.0), 0.5), Some(91));
+}
+
+/// Walking from the town into the farm: the farm is now the sheet, the
+/// town next door to it, and the view moves by where the farm was drawn,
+/// so it does not jump.
+#[test]
+fn crossing_into_a_map_next_door_does_not_jump() {
+    let view = Arc::new(std::sync::Mutex::new(with_farm(3)));
+    let shown = Arc::clone(&view);
+    let mut harness = Harness::builder()
+        .with_size((260.0, 200.0))
+        .build_ui(move |ui| {
+            let view = shown.lock().expect("unpoisoned").clone();
+            minimap(
+                ui,
+                Some(&view),
+                Id::new("minimap"),
+                true,
+                MinimapLook::default(),
+            );
+        });
+    harness.run();
+    let camera = |harness: &Harness<'_, ()>| {
+        harness
+            .ctx
+            .data(|d| d.get_temp::<Camera>(Id::new("minimap")))
+            .expect("kept")
+    };
+    let before = camera(&harness).centre;
+    // On the farm's own sheet the town is drawn at (-12, 0).
+    let town = NextDoor {
+        scene: Arc::new(town()),
+        offset: (-12.0, 0.0),
+        ring: 1,
+    };
+    *view.lock().expect("unpoisoned") = MinimapView::Here {
+        scene: Arc::clone(&farm().scene),
+        room: 90,
+        next_door: vec![town],
+    };
+    harness.run();
+    assert_eq!(
+        camera(&harness).centre,
+        before + vec2(-12.0, 0.0),
+        "the view moved with the sheet"
+    );
 }
 
 /// The town, you at its middle room.
@@ -127,7 +240,13 @@ fn a_door_crossed_zooms_to_that_sides_default() {
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
             let view = shown.lock().expect("unpoisoned").clone();
-            minimap(ui, Some(&view), Id::new("minimap"), true);
+            minimap(
+                ui,
+                Some(&view),
+                Id::new("minimap"),
+                true,
+                MinimapLook::default(),
+            );
         });
     let camera = |harness: &Harness<'_, ()>| {
         harness
@@ -177,7 +296,13 @@ fn click(
     let mut harness = Harness::builder()
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
-            if let Some(clicked) = minimap(ui, Some(&view), Id::new("minimap"), own) {
+            if let Some(clicked) = minimap(
+                ui,
+                Some(&view),
+                Id::new("minimap"),
+                own,
+                MinimapLook::default(),
+            ) {
                 *out.lock().expect("unpoisoned") = Some(clicked);
             }
         });
@@ -279,6 +404,67 @@ fn the_camera_moves_only_past_the_dead_zone() {
         vec2(4.0, 0.0),
         "moved past what brings you back"
     );
+}
+
+/// The page's settings take: with no maps next door the farm is not there
+/// to click, and a door goes to the page's inside zoom.
+#[test]
+fn the_page_sets_the_zooms_and_the_maps_next_door() {
+    let run = |view: MinimapView, look: MinimapLook, at: Option<Pos2>| {
+        let asked = Arc::new(std::sync::Mutex::new(None));
+        let out = Arc::clone(&asked);
+        let mut harness = Harness::builder()
+            .with_size((260.0, 200.0))
+            .build_ui(move |ui| {
+                if let Some(clicked) = minimap(ui, Some(&view), Id::new("minimap"), true, look) {
+                    *out.lock().expect("unpoisoned") = Some(clicked);
+                }
+            });
+        harness.run();
+        if let Some(at) = at {
+            for pressed in [true, false] {
+                harness
+                    .input_mut()
+                    .events
+                    .push(egui::Event::PointerMoved(at));
+                harness.input_mut().events.push(egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::SHIFT,
+                });
+                harness.input_mut().modifiers = egui::Modifiers::SHIFT;
+                harness.run();
+            }
+        }
+        let zoom = harness
+            .ctx
+            .data(|d| d.get_temp::<Camera>(Id::new("minimap")))
+            .expect("kept")
+            .zoom;
+        let asked = asked.lock().expect("unpoisoned").clone();
+        (asked, zoom)
+    };
+    // You at room 3 (8, 0), the view's middle; the barn at (16, 0).
+    let barn = Pos2::new(8.0f32.mul_add(ZOOM, 130.0), 100.0);
+    let one = MinimapLook::default();
+    let none = MinimapLook {
+        maps_out: 0,
+        ..MinimapLook::default()
+    };
+    assert_eq!(
+        run(with_farm(3), one, Some(barn)).0,
+        Some(Clicked::Room {
+            id: 91,
+            brief: false
+        })
+    );
+    assert_eq!(run(with_farm(3), none, Some(barn)).0, None);
+    let inside = MinimapLook {
+        inside: 24.0,
+        ..MinimapLook::default()
+    };
+    assert!((run(here(5), inside, None).1 - 24.0).abs() < 1e-3);
 }
 
 /// Hovering room 3 shows its card: its title, its number and map, its ways

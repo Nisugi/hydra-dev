@@ -72,7 +72,8 @@ pub(super) fn draw(
         }
         // Another character's minimap only shows.
         Widget::Minimap => {
-            return super::minimap::minimap(ui, seen.minimap, id, seen.who.is_none());
+            let look = chosen.minimap.unwrap_or_default();
+            return super::minimap::minimap(ui, seen.minimap, id, seen.who.is_none(), look);
         }
         // Kept so a layout holding one loads; the hunt pane waits on Lich.
         Widget::Hunt => {

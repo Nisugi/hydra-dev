@@ -34,6 +34,8 @@ pub(super) struct Drawing<'a> {
     pub(super) quicks: &'a BTreeMap<u32, crate::widget::quick::QuickLook>,
     /// Each Timers panel's lists, by id (`Layout::timers`).
     pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each minimap's zooms and maps next door, by id (`Layout::minimaps`).
+    pub(super) minimaps: &'a BTreeMap<u32, crate::widget::minimap::MinimapLook>,
     /// Each widget's own font or size, by id (`Layout::faces`).
     pub(super) faces: &'a BTreeMap<u32, hydra_ui::theme::Face>,
     /// The window's character's tracked effects.
@@ -82,6 +84,7 @@ impl Drawing<'_> {
             tracked: (widget.is_effects() && !self.follows.contains_key(&placed))
                 .then(|| self.tracked.clone()),
             timers: self.timers.get(&placed).cloned(),
+            minimap: self.minimaps.get(&placed).copied(),
         }
     }
 }

@@ -1,9 +1,9 @@
 //! The minimap: the area the character is in, laid out by hydra-mapper's
 //! engine (`hydra_map`), drawn in the theme's map colours and following
-//! you.
+//! you, with the maps next door drawn dimmed beside it.
 //!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, less the route and
-//! the maps next door (step 18b).
+//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, less the route
+//! (travel waits until the front end is done).
 //!
 //! A pure painter over a [`MapScene`] and a camera kept in egui's memory
 //! for the widget. The camera follows you, moving only when you leave the
@@ -13,14 +13,16 @@
 //! sheet where its door was, the rest dimmed, and the camera zooms in: two
 //! zooms, outside and in, each back to its default at a door, and a glide
 //! between (the author, of Cena: *"I think it resetting to the default is a
-//! better design"*).
+//! better design"*). Walking into a map drawn next door, the view moves by
+//! where that map was drawn, so nothing jumps.
 //!
 //! Under the pointer, a room's card: its title, number, building and ways
 //! out. Shift+click says the room in the story as Lich's `;map` does, and
 //! Ctrl+click its number and title. A way-in dot stands for the place
-//! behind it.
+//! behind it. The zooms and how many maps out are the widget's own page's
+//! ([`look`]).
 
-use hydra_map::{EdgeKind, MapScene, MinimapView, SceneEdge};
+use hydra_map::{EdgeKind, MapScene, MinimapView, NextDoor, SceneEdge};
 
 use super::Clicked;
 use crate::theme::{self, T};
@@ -88,13 +90,19 @@ pub(super) fn minimap(
     view: Option<&MinimapView>,
     id: Id,
     own: bool,
+    look: MinimapLook,
 ) -> Option<Clicked> {
     let size = ui.available_size().max(vec2(80.0, 60.0));
     let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     let ground = theme::color(ui.ctx(), T::MapBackground);
     painter.rect_filled(rect, theme::corner(ui.ctx()), ground);
-    let Some(MinimapView::Here { scene, room: you }) = view else {
+    let Some(MinimapView::Here {
+        scene,
+        room: you,
+        next_door,
+    }) = view
+    else {
         let why = match view {
             Some(MinimapView::Waiting(why)) => why.as_str(),
             _ => "No map.",
@@ -107,13 +115,24 @@ pub(super) fn minimap(
         waiting(&painter, rect, "You are not on this area's map.");
         return None;
     };
-    let default = if inside.is_some() { ZOOM_INSIDE } else { ZOOM };
+    // The maps next door as many out as its page says.
+    let next_door: Vec<NextDoor> = next_door
+        .iter()
+        .filter(|n| n.ring <= look.maps_out)
+        .cloned()
+        .collect();
+    let next_door = next_door.as_slice();
+    let default = if inside.is_some() {
+        look.inside
+    } else {
+        look.outside
+    };
     let camera = aimed(
         ui,
         id,
         &response,
         rect,
-        scene,
+        (scene, next_door),
         here_cell,
         (inside.is_some(), default),
     );
@@ -124,8 +143,20 @@ pub(super) fn minimap(
     }
 
     let to_screen = |p: Vec2| rect.center() + (p - centre) * zoom;
-    let layers: Vec<(&MapScene, Vec2)> = vec![(scene, Vec2::ZERO)];
+    // The maps next door first, dimmed, under this one.
+    let mut layers: Vec<(&MapScene, Vec2)> = vec![(scene, Vec2::ZERO)];
+    layers.extend(
+        next_door
+            .iter()
+            .map(|n| (n.scene.as_ref(), vec2(n.offset.0, n.offset.1))),
+    );
     let square = (zoom * 0.7).clamp(3.0, 10.0);
+    for &(next, offset) in &layers[1..] {
+        let moved = |p: Vec2| to_screen(p + offset);
+        draw_lines(&painter, next, &moved, zoom, &|_| FADED);
+        draw_rooms(&painter, rect, next, &moved, zoom, &|_| FADED);
+        marks::draw_marks(&painter, next, &moved, zoom, &|_| FADED);
+    }
     // In a place, the rest of the sheet dimmed; outdoors, everything.
     let fade = |building: Option<usize>| {
         if inside.is_none() || building == inside {
@@ -174,7 +205,7 @@ fn draw_lines(
     }
 }
 
-/// One sheet's rooms and way-in dots, over its lines and any route.
+/// One sheet's rooms and way-in dots, over its lines.
 fn draw_rooms(
     painter: &egui::Painter,
     rect: Rect,
@@ -211,7 +242,7 @@ fn aimed(
     id: Id,
     response: &egui::Response,
     rect: Rect,
-    scene: &MapScene,
+    (scene, next_door): (&MapScene, &[NextDoor]),
     here: Vec2,
     (inside, default): (bool, f32),
 ) -> Camera {
@@ -230,8 +261,23 @@ fn aimed(
         glide: None,
     };
     let mut camera = ui.data(|d| d.get_temp::<Camera>(id)).unwrap_or(fresh);
+    // Into a map that was drawn next door: the view moves by where that
+    // map was drawn, so nothing jumps.
+    let crossed = next_door
+        .iter()
+        .find(|n| area_of(&n.scene) == camera.area)
+        .map(|n| vec2(n.offset.0, n.offset.1));
     if camera.area != area {
-        camera = fresh;
+        match crossed {
+            Some(shift) => {
+                camera.area = area;
+                camera.centre += shift;
+                camera.glide = camera
+                    .glide
+                    .map(|(from, zoom, start)| (from + shift, zoom, start));
+            }
+            None => camera = fresh,
+        }
     }
     if camera.inside != inside {
         let was = camera.drawn(now);
@@ -419,6 +465,9 @@ fn cell((x, y): (i32, i32)) -> Vec2 {
     vec2(x as f32, y as f32)
 }
 
+pub(crate) mod look;
 mod marks;
 #[cfg(test)]
 mod tests;
+
+pub(crate) use look::MinimapLook;

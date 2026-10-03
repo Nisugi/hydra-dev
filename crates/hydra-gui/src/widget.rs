@@ -29,7 +29,7 @@ mod kind;
 mod lines;
 mod listed;
 mod lists;
-mod minimap;
+pub(crate) mod minimap;
 pub(crate) mod quick;
 mod room;
 mod split;
@@ -183,6 +183,8 @@ pub(crate) struct Chosen {
     pub(crate) tracked: Option<crate::tracked::TrackedEffects>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
+    /// The minimap's zooms and how many maps out it draws.
+    pub(crate) minimap: Option<minimap::MinimapLook>,
 }
 
 /// One line of text, or a bar: what a one-line widget asks for.

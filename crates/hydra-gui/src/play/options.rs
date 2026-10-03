@@ -272,6 +272,9 @@ impl Play {
                         vec![crate::tracked::table(&self.tracked)]
                     }
                     (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
+                    (Widget::Minimap, None) => {
+                        crate::widget::minimap::look::rows(layout.minimaps.get(&one.id))
+                    }
                     (
                         Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players,
                         None,
@@ -366,6 +369,12 @@ impl Play {
                 placed,
                 &crate::widget::quick::QuickLook::default(),
                 |look| crate::widget::quick::set(look, key, to),
+            )?,
+            Widget::Minimap => keep(
+                &mut layout.minimaps,
+                placed,
+                &crate::widget::minimap::MinimapLook::default(),
+                |look| crate::widget::minimap::look::set(look, key, to),
             )?,
             Widget::Story | Widget::Stream(_) => {
                 let story = widget == Widget::Story;

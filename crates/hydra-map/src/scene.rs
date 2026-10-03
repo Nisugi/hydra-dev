@@ -22,9 +22,23 @@ pub enum MinimapView {
         scene: Arc<MapScene>,
         /// The room's number.
         room: u32,
+        /// The maps next door, each placed beside this one where a walk
+        /// joins them.
+        next_door: Vec<NextDoor>,
     },
     /// Nothing to draw yet, and why, to say where the map would be.
     Waiting(String),
+}
+
+/// A map next door: its sheet, and where its cells sit on this one's.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NextDoor {
+    /// The map, laid out.
+    pub scene: Arc<MapScene>,
+    /// Added to each of its cells and points to draw it beside this one.
+    pub offset: (f32, f32),
+    /// How many maps out it is: 1 beside this one, 2 beside one of those.
+    pub ring: u8,
 }
 
 /// One laid-out area.

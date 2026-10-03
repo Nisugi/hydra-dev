@@ -99,6 +99,9 @@ pub(crate) struct Layout {
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each minimap's zooms and maps next door, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) minimaps: BTreeMap<u32, crate::widget::minimap::MinimapLook>,
     /// A font or size of a widget's own, by id, over its kind's in the
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -214,6 +217,7 @@ impl Layout {
             dolls: BTreeMap::new(),
             quicks: BTreeMap::new(),
             timers: BTreeMap::new(),
+            minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
             drawers: Drawers::default(),
         };

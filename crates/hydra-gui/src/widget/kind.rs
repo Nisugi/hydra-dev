@@ -206,6 +206,7 @@ impl Widget {
             Widget::Objects,
             Widget::Players,
             Widget::Exits,
+            Widget::Minimap,
             // Character
             Widget::Health,
             Widget::Mana,
