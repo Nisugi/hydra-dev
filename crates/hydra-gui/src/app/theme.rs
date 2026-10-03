@@ -1,16 +1,33 @@
-//! The theme Hydra wears, as its own settings choose it.
+//! The theme Hydra wears, as its own settings choose it, and the theme
+//! editor's window.
 //!
-//! Blueprint: Cena's `cena-gui/src/app/theme_window.rs`, its `wear_theme`;
-//! the editor's draft comes with the editor (step 6d).
+//! Blueprint: Cena's `cena-gui/src/app/theme_window.rs`.
 
-use super::App;
+use hydra_ui::theme::{Theme, Themes};
+
+use super::{App, TITLE};
+use crate::theme_editor::Asked;
+
+/// The editor's key among the windows' places.
+const THEME: &str = "theme";
+
+/// What `worn` holds while the editor's draft is worn: no theme's name.
+const PREVIEW: &str = "\u{1}preview";
 
 impl App {
     /// Wear the theme Hydra's own settings choose, once, and again after a
     /// change: the one chosen, or the light one while the computer is in
-    /// light mode and the setting follows it. A theme that cannot be worn
-    /// is said on the Window page, and Despana is worn.
+    /// light mode and the setting follows it; the editor's draft over
+    /// either while it is worn. A theme that cannot be worn is said on the
+    /// Window page, and Despana is worn.
     pub(super) fn wear_theme(&mut self, context: &egui::Context) {
+        if let Some(outfit) = &self.preview {
+            if self.worn.as_deref() != Some(PREVIEW) {
+                crate::theme::wear(context, outfit);
+                self.worn = Some(PREVIEW.to_owned());
+            }
+            return;
+        }
         let light =
             self.own.follow_computer() && context.system_theme() == Some(egui::Theme::Light);
         let wanted = if light {
@@ -28,12 +45,89 @@ impl App {
             }
             Err(why) => {
                 self.theme_problem = Some(format!("{wanted} is not worn: {why}"));
-                self.themes
-                    .outfit(hydra_ui::theme::Theme::DEFAULT)
-                    .unwrap_or_default()
+                self.themes.outfit(Theme::DEFAULT).unwrap_or_default()
             }
         };
         crate::theme::wear(context, &outfit);
         self.worn = Some(wanted.to_owned());
+    }
+
+    /// Open the theme editor, its draft starting from the theme worn.
+    pub(super) fn open_theme_editor(&mut self) {
+        if self.themer.open() {
+            let worn = self
+                .worn
+                .clone()
+                .filter(|worn| worn != PREVIEW)
+                .unwrap_or_else(|| self.own.theme().to_owned());
+            self.themer.start_from(&self.themes, &worn);
+        }
+    }
+
+    /// The theme editor, in a window of its own, while it is open.
+    pub(super) fn theme_window(&mut self, context: &egui::Context) {
+        if !self.themer.open {
+            if self.preview.take().is_some() {
+                self.worn = None;
+            }
+            return;
+        }
+        let editor = &mut self.themer;
+        let themes = &self.themes;
+        let mut asked = Vec::new();
+        let closed = self.placements.show(
+            context,
+            THEME,
+            egui::ViewportId::from_hash_of(THEME),
+            ([1000.0, 700.0], format!("Theme — {TITLE}")),
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| asked.extend(editor.show(ui, themes)));
+            },
+        );
+        if closed {
+            self.themer.open = false;
+            asked.push(Asked::Preview(None));
+        }
+        for ask in asked {
+            match ask {
+                Asked::Save(theme) => {
+                    let said = self.save_theme(&theme);
+                    self.themer.said(said);
+                }
+                Asked::Preview(outfit) => {
+                    self.preview = outfit;
+                    self.worn = None;
+                }
+            }
+        }
+    }
+
+    /// Write `theme` to the themes folder and read the themes again; what
+    /// was done, for the editor.
+    fn save_theme(&mut self, theme: &Theme) -> String {
+        let folder = self.data.join("themes");
+        let stem: String = theme
+            .name
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let path = folder.join(format!("{stem}.toml"));
+        match crate::store::save_bytes(&folder, &path, theme.to_toml().as_bytes()) {
+            Ok(()) => {
+                self.themes = Themes::load(&folder);
+                self.worn = None;
+                format!(
+                    "{} written. Choose it on Settings' Window page.",
+                    path.display()
+                )
+            }
+            Err(why) => format!("{} was not written: {why}.", path.display()),
+        }
     }
 }

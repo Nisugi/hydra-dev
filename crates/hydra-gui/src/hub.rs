@@ -5,8 +5,8 @@
 //! and *New login*, a login by account (`launch.rs`).
 //!
 //! Blueprint: Cena's `cena-gui/src/hub.rs`, as the aborted Hydra had it,
-//! less the merged feed and the Triggers, Theme, Log and Lich buttons,
-//! which come with what they open. A card is drawn from its seat:
+//! less the merged feed and the Triggers, Log and Lich buttons, which come
+//! with what they open. A card is drawn from its seat:
 //! who, how it is connected, its four gauges, and what else a player glances
 //! at -- roundtime, the room, the group. Cards tile across the tab, each as
 //! wide as its four bars until a side is dragged, which sets every card's
@@ -45,6 +45,8 @@ pub(crate) enum HubAction {
     Log(u32),
     /// Open the settings menu on Hydra's own pages.
     Settings,
+    /// Open the theme editor.
+    Theme,
 }
 
 /// What the hub shows this frame.
@@ -140,6 +142,13 @@ impl Hub {
                     } else {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
+                }
+                if ui
+                    .button("Theme")
+                    .on_hover_text("Make a theme: its colours and its shape")
+                    .clicked()
+                {
+                    asked = Some(HubAction::Theme);
                 }
                 if ui
                     .button("Settings")

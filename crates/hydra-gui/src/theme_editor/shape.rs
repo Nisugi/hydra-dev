@@ -1,0 +1,62 @@
+//! The editor's *Shape*: each kind of thing's corners, the edges, the
+//! density, the scrollbar, the shadows, the panes' gap and padding, the
+//! bars' thickness, the title bars' height and the buttons.
+//!
+//! Blueprint: Cena's `cena-gui/src/theme_editor/look.rs`, its `shape`,
+//! with the author's additions (2026-10-02).
+
+use hydra_ui::theme::{Buttons, Density, Shape};
+
+/// Draw the shape's controls into `ui`, changing `shape` as the player
+/// does.
+pub(super) fn show(ui: &mut egui::Ui, shape: &mut Shape) {
+    ui.strong("Corners");
+    let corners = &mut shape.corners;
+    for (value, label, help) in [
+        (
+            &mut corners.controls,
+            "Controls",
+            "Buttons, fields, checkboxes, dropdowns, tabs",
+        ),
+        (&mut corners.windows, "Windows", "Windows, menus and popups"),
+        (&mut corners.bars, "Bars", "The vitals and every other bar"),
+        (
+            &mut corners.panes,
+            "In panes",
+            "Indicators, compass cells, a find's hits, the window in use's outline",
+        ),
+    ] {
+        ui.add(egui::Slider::new(value, 0..=32).text(label))
+            .on_hover_text(help);
+    }
+    ui.separator();
+    ui.add(egui::Slider::new(&mut shape.stroke, 0.0..=8.0).text("Edges"))
+        .on_hover_text("An edge's width, on controls and windows");
+    ui.horizontal(|ui| {
+        ui.label("Density");
+        for density in Density::ALL {
+            ui.selectable_value(&mut shape.density, density, density.name());
+        }
+    })
+    .response
+    .on_hover_text("The gaps between controls and the padding in them");
+    ui.horizontal(|ui| {
+        ui.label("Buttons");
+        for buttons in Buttons::ALL {
+            ui.selectable_value(&mut shape.buttons, buttons, buttons.name());
+        }
+    })
+    .response
+    .on_hover_text("How a button is drawn at rest; every style fills under the pointer");
+    ui.add(egui::Slider::new(&mut shape.scrollbar, 2.0..=32.0).text("Scrollbar"));
+    ui.checkbox(&mut shape.shadows, "Windows and menus cast shadows");
+    ui.separator();
+    ui.add(egui::Slider::new(&mut shape.pane_gap, 0.0..=32.0).text("Gap between cells"))
+        .on_hover_text("Between the cells of a custom window");
+    ui.add(egui::Slider::new(&mut shape.pane_padding, 0.0..=32.0).text("Room inside a pane"))
+        .on_hover_text("Round each widget, inside its pane");
+    ui.add(egui::Slider::new(&mut shape.bar_thickness, 0.0..=200.0).text("Bar thickness"))
+        .on_hover_text("The most a bar is thick, centred in its pane; 0 fills the pane");
+    ui.add(egui::Slider::new(&mut shape.title_height, 0.0..=64.0).text("Title bars"))
+        .on_hover_text("A window's title bar and a cell's tabs; 0 is the usual height");
+}

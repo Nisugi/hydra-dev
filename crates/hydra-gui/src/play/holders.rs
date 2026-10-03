@@ -230,7 +230,8 @@ impl Play {
             } else {
                 Order::Foreground
             };
-            let window = holder_window(title, id, at, held, within, session)
+            let title_height = crate::theme::shape(context).title_height;
+            let window = holder_window(title, id, at, held, within, session, title_height)
                 .order(order)
                 .movable(!locked)
                 .resizable(!locked);
@@ -426,6 +427,7 @@ fn holder_window(
     held: bool,
     area: Rect,
     session: u32,
+    title_height: f32,
 ) -> egui::Window<'static> {
     // Dragged from anywhere, as `VellumFE`'s are: dragged by its title in
     // `TitleBar` mode the fork hands the move over apart from the area, and
@@ -438,7 +440,9 @@ fn holder_window(
         .resizable(true)
         .constrain_to(area)
         .default_pos(at.min)
-        .default_size(at.size());
+        .default_size(at.size())
+        // The theme's height, or egui's own (`None`).
+        .title_bar_height((title_height > 0.0).then_some(title_height));
     if held {
         window.min_size(SMALLEST)
     } else {

@@ -7,29 +7,33 @@
 //! and **Light**, generated from a light background. A file in the `themes`
 //! folder adds one more, holding only what it says.
 //!
-//! Blueprint: Cena's `cena-ui/src/theme/file.rs`, less a theme's shape and
-//! type (step 6b) and a character's own choice (step 6c).
+//! Blueprint: Cena's `cena-ui/src/theme/file.rs`, less a theme's type
+//! (step 6c) and a character's own choice (step 6d).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::shape::{Shape, ShapeFile};
 use super::{Palette, Recipe, Rgb, Scheme, Token, generate, hex, parse_hex};
 
-/// What a theme resolves to when it is worn: its palette, and, with step
-/// 6b, its shape and type.
+/// What a theme resolves to when it is worn: its palette and its shape,
+/// and, with step 6c, its type.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Outfit {
     /// Every token's colour.
     pub palette: Palette,
+    /// Each kind of thing's corners, the edges, the spacing and the rest.
+    pub shape: Shape,
 }
 
 impl Default for Outfit {
-    /// Hydra before it had themes: the bare palette.
+    /// Hydra before it had themes: the bare palette, the shape it drew.
     fn default() -> Self {
         Self {
             palette: Palette::bare(),
+            shape: Shape::default(),
         }
     }
 }
@@ -45,6 +49,8 @@ pub struct Theme {
     pub recipe: RecipeFile,
     /// Tokens kept as written.
     pub pins: BTreeMap<Token, Rgb>,
+    /// The parts of the shape it sets.
+    pub shape: ShapeFile,
 }
 
 /// The recipe as a file writes it: a dial left out is the base's.
@@ -86,6 +92,8 @@ struct File {
     recipe: RecipeFile,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pins: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "ShapeFile::is_empty")]
+    shape: ShapeFile,
 }
 
 impl RecipeFile {
@@ -170,6 +178,7 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins,
+            shape: ShapeFile::default(),
         }
     }
 
@@ -186,6 +195,7 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins: BTreeMap::new(),
+            shape: ShapeFile::default(),
         }
     }
 
@@ -210,6 +220,7 @@ impl Theme {
             base: file.base,
             recipe: file.recipe,
             pins,
+            shape: file.shape,
         })
     }
 
@@ -225,6 +236,7 @@ impl Theme {
                 .iter()
                 .map(|(token, rgb)| (token.name().to_owned(), hex(*rgb)))
                 .collect(),
+            shape: self.shape.clone(),
         };
         toml::to_string(&file).unwrap_or_default()
     }
@@ -300,13 +312,14 @@ impl Themes {
             .find(|t| t.name.eq_ignore_ascii_case(name))
     }
 
-    /// The recipe and pins of the theme named `name`, its base's under it.
+    /// The recipe and pins of the theme named `name`, its base's under it,
+    /// and its shape the same way.
     ///
     /// # Errors
     ///
     /// No theme of that name, a base that is missing or circular, or a
     /// value that does not read.
-    pub fn resolve(&self, name: &str) -> Result<Recipe, String> {
+    pub fn resolve(&self, name: &str) -> Result<(Recipe, Shape), String> {
         let mut chain: Vec<&Theme> = Vec::new();
         let mut next = Some(name);
         while let Some(name) = next {
@@ -320,14 +333,16 @@ impl Themes {
             chain.push(theme);
         }
         let mut recipe = Recipe::default();
+        let mut shape = Shape::default();
         for theme in chain.iter().rev() {
             recipe = theme
                 .recipe
                 .over(recipe)
                 .map_err(|why| format!("{}: {why}", theme.name))?;
             recipe.pins.extend(theme.pins.iter().map(|(t, c)| (*t, *c)));
+            shape = theme.shape.over(shape);
         }
-        Ok(recipe)
+        Ok((recipe, shape))
     }
 
     /// What the theme named `name` is worn as.
@@ -336,9 +351,10 @@ impl Themes {
     ///
     /// As [`Themes::resolve`].
     pub fn outfit(&self, name: &str) -> Result<Outfit, String> {
-        let recipe = self.resolve(name)?;
+        let (recipe, shape) = self.resolve(name)?;
         Ok(Outfit {
             palette: generate(&recipe),
+            shape,
         })
     }
 }
@@ -369,14 +385,17 @@ mod tests {
     #[test]
     fn a_file_says_only_what_it_changes_over_its_base() {
         let theme = Theme::parse(
-            "base = \"Despana\"\n[recipe]\nseed = \"#c9733a\"\n[pins]\nhealth = \"#112233\"\n",
+            "base = \"Despana\"\n[recipe]\nseed = \"#c9733a\"\n[pins]\nhealth = \"#112233\"\n[shape]\nbar_thickness = 14\n[shape.corners]\nbars = 0\n",
             "ember",
         )
         .unwrap();
         assert_eq!(theme.name, "ember");
         let mut themes = Themes::built_in();
         themes.add(theme.clone());
-        let recipe = themes.resolve("Ember").unwrap();
+        let (recipe, shape) = themes.resolve("Ember").unwrap();
+        assert_eq!(shape.corners.bars, 0);
+        assert_eq!(shape.corners.windows, 6, "the default");
+        assert!((shape.bar_thickness - 14.0).abs() < f32::EPSILON);
         assert_eq!(recipe.seed, [0xc9, 0x73, 0x3a]);
         assert_eq!(recipe.background, [0x0d, 0x11, 0x15], "the base's");
         assert_eq!(recipe.scheme, Scheme::Compound, "the base's");
@@ -411,12 +430,14 @@ mod tests {
             base: Some("b".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            shape: ShapeFile::default(),
         });
         themes.add(Theme {
             name: "b".to_owned(),
             base: Some("a".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            shape: ShapeFile::default(),
         });
         assert!(themes.resolve("a").unwrap_err().contains("circle"));
     }

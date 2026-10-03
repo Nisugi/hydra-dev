@@ -1,0 +1,344 @@
+//! The theme editor: a window of its own, opened by the hub's *Theme*,
+//! where a theme is made. Generate first: a seed and a background, a
+//! scheme, the dials, and the whole palette shown as it comes out with a
+//! sample of story text; then each token with its pin; then the shape.
+//! *Wear while editing* puts the draft on every window as it changes.
+//! *Save* writes the theme to the `themes` folder, holding only what
+//! differs from its base; a built-in is never written over.
+//!
+//! Blueprint: Cena's `cena-gui/src/theme_editor.rs` and `theme_editor/`,
+//! less its *Type*, which comes with a theme's type. Brought ahead of type
+//! and a character's own theme (the author, 2026-10-02: *"I'm not editing
+//! toml's"*), so a theme's shape is tried here rather than in a file.
+//!
+//! The editor holds the draft whole, resolved: the recipe with its pins
+//! and the shape, over the base it names. What is saved is the difference
+//! ([`Editor::draft`]), so a file says only what it changes.
+
+use hydra_ui::theme::{Outfit, Recipe, RecipeFile, Shape, ShapeFile, Theme, Themes};
+
+mod generate;
+mod pins;
+mod preview;
+mod shape;
+#[cfg(test)]
+mod tests;
+
+/// What the editor asks of the app.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Asked {
+    /// Write this theme to the themes folder.
+    Save(Theme),
+    /// Wear this outfit on every window while editing; `None`, Hydra's own
+    /// again.
+    Preview(Option<Outfit>),
+}
+
+/// The theme editor.
+#[derive(Debug)]
+pub(crate) struct Editor {
+    /// Whether it is showing.
+    pub(crate) open: bool,
+    /// The theme the draft began as, for the *Start from* choice.
+    from: String,
+    /// The draft's name.
+    name: String,
+    /// The theme the draft takes what it does not say from.
+    base: Option<String>,
+    /// The draft's recipe, whole, its own pins in it.
+    recipe: Recipe,
+    /// The draft's shape, whole.
+    shape: Shape,
+    /// Whether the draft is worn on every window as it changes.
+    wearing: bool,
+    /// What the editor has to say: why a save did nothing, or that it did.
+    notice: Option<String>,
+    /// The outfit last sent to be worn, so it is sent again only when the
+    /// draft changed.
+    sent: Option<Outfit>,
+}
+
+impl Default for Editor {
+    /// A draft over Despana, named for it.
+    fn default() -> Self {
+        let mut editor = Self {
+            open: false,
+            from: Theme::DEFAULT.to_owned(),
+            name: String::new(),
+            base: None,
+            recipe: Recipe::default(),
+            shape: Shape::default(),
+            wearing: false,
+            notice: None,
+            sent: None,
+        };
+        editor.start_from(&Themes::built_in(), Theme::DEFAULT);
+        editor
+    }
+}
+
+impl Editor {
+    /// Open it; whether it was closed before.
+    pub(crate) fn open(&mut self) -> bool {
+        let was_closed = !self.open;
+        self.open = true;
+        was_closed
+    }
+
+    /// Begin a draft from the theme named `name`: a built-in becomes the
+    /// base of a new theme named after it; a file's theme is edited as it
+    /// is, over its own base.
+    pub(crate) fn start_from(&mut self, themes: &Themes, name: &str) {
+        let Some(theme) = themes.get(name) else {
+            return;
+        };
+        let built_in = Themes::built_in().get(name).is_some();
+        let (base, own_name) = if built_in {
+            (Some(theme.name.clone()), format!("My {}", theme.name))
+        } else {
+            (theme.base.clone(), theme.name.clone())
+        };
+        let Ok((mut recipe, shape)) = themes.resolve(name) else {
+            return;
+        };
+        if built_in {
+            // Its pins are the base's; the draft starts with none of its own.
+            recipe.pins.clear();
+        } else {
+            recipe.pins = theme.pins.clone();
+        }
+        self.from.clone_from(&theme.name);
+        self.name = own_name;
+        self.base = base;
+        self.recipe = recipe;
+        self.shape = shape;
+        self.notice = None;
+        self.sent = None;
+    }
+
+    /// What is said under the top bar.
+    pub(crate) fn said(&mut self, notice: String) {
+        self.notice = Some(notice);
+    }
+
+    /// The draft as a theme: over its base, saying only what differs.
+    pub(crate) fn draft(&self, themes: &Themes) -> Theme {
+        let (base_recipe, base_shape) = self
+            .base
+            .as_deref()
+            .and_then(|base| themes.resolve(base).ok())
+            .unwrap_or_default();
+        Theme {
+            name: self.name.trim().to_owned(),
+            base: self.base.clone(),
+            recipe: RecipeFile::differing(&self.recipe, &base_recipe),
+            pins: self.recipe.pins.clone(),
+            shape: ShapeFile::differing(&self.shape, &base_shape),
+        }
+    }
+
+    /// The draft worn: its palette and shape, over its base.
+    ///
+    /// # Errors
+    ///
+    /// The base cannot be resolved.
+    pub(crate) fn outfit(&self, themes: &Themes) -> Result<Outfit, String> {
+        let mut draft = self.draft(themes);
+        if draft.name.is_empty() {
+            "\u{1}draft".clone_into(&mut draft.name);
+        }
+        let name = draft.name.clone();
+        let mut themes = themes.clone();
+        themes.add(draft);
+        themes.outfit(&name)
+    }
+
+    /// Draw the editor into `ui`. What it asks of the app.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, themes: &Themes) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        let names = themes.names();
+        ui.horizontal(|ui| {
+            ui.label("Start from");
+            let mut from = self.from.clone();
+            egui::ComboBox::from_id_salt("theme-from")
+                .selected_text(&from)
+                .show_ui(ui, |ui| {
+                    for name in &names {
+                        ui.selectable_value(&mut from, name.clone(), name);
+                    }
+                });
+            if from != self.from {
+                self.start_from(themes, &from);
+            }
+            ui.separator();
+            ui.label("Name");
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(160.0));
+            ui.label("over");
+            let shown = self.base.clone().unwrap_or_else(|| "nothing".to_owned());
+            egui::ComboBox::from_id_salt("theme-base")
+                .selected_text(shown)
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.base, None, "nothing");
+                    for name in names.iter().filter(|n| !n.eq_ignore_ascii_case(&self.name)) {
+                        ui.selectable_value(&mut self.base, Some(name.clone()), name);
+                    }
+                });
+            ui.separator();
+            if ui
+                .checkbox(&mut self.wearing, "Wear while editing")
+                .on_hover_text("Every window in the draft as it changes")
+                .changed()
+                && !self.wearing
+            {
+                self.sent = None;
+                asked.push(Asked::Preview(None));
+            }
+            if ui.button("Save").clicked() {
+                match self.savable(themes) {
+                    Ok(theme) => asked.push(Asked::Save(theme)),
+                    Err(why) => self.notice = Some(why),
+                }
+            }
+        });
+        if let Some(notice) = &self.notice {
+            ui.label(notice.as_str());
+        }
+        ui.separator();
+        let outfit = self.outfit(themes);
+        let height = (ui.available_height() - 8.0).max(200.0);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(430.0);
+                egui::ScrollArea::vertical()
+                    .id_salt("theme-controls")
+                    .max_height(height)
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        egui::CollapsingHeader::new("How to")
+                            .default_open(false)
+                            .show(ui, how_to);
+                        egui::CollapsingHeader::new("Generate")
+                            .default_open(true)
+                            .show(ui, |ui| {
+                                generate::show(ui, &mut self.recipe, themes, &self.from);
+                            });
+                        if let Ok(outfit) = &outfit {
+                            egui::CollapsingHeader::new("Pins")
+                                .show(ui, |ui| pins::show(ui, &mut self.recipe, &outfit.palette));
+                        }
+                        egui::CollapsingHeader::new("Shape")
+                            .show(ui, |ui| shape::show(ui, &mut self.shape));
+                    });
+            });
+            ui.separator();
+            ui.vertical(|ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("theme-preview")
+                    .max_height(height)
+                    .auto_shrink(false)
+                    .show(ui, |ui| match &outfit {
+                        Ok(outfit) => preview::show(ui, outfit),
+                        Err(why) => {
+                            ui.colored_label(
+                                ui.visuals().warn_fg_color,
+                                format!("Not worn: {why}"),
+                            );
+                        }
+                    });
+            });
+        });
+        if self.wearing
+            && let Ok(outfit) = outfit
+            && self.sent.as_ref() != Some(&outfit)
+        {
+            self.sent = Some(outfit.clone());
+            asked.push(Asked::Preview(Some(outfit)));
+        }
+        asked
+    }
+
+    /// The draft as it would be saved, or why it cannot be: no name, a
+    /// built-in's name, or a base that is itself.
+    fn savable(&self, themes: &Themes) -> Result<Theme, String> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return Err("Give the theme a name first.".to_owned());
+        }
+        if Themes::built_in().get(name).is_some() {
+            return Err(format!("{name} is built in; save it under another name."));
+        }
+        if self
+            .base
+            .as_deref()
+            .is_some_and(|base| base.eq_ignore_ascii_case(name))
+        {
+            return Err("A theme cannot be its own base.".to_owned());
+        }
+        self.outfit(themes)?;
+        Ok(self.draft(themes))
+    }
+}
+
+/// What the editor does, and how to make a theme with it (the author,
+/// 2026-10-02: *"a How to section that's collapsible, that explains what's
+/// going on"*).
+fn how_to(ui: &mut egui::Ui) {
+    for (heading, lines) in HOW_TO {
+        ui.strong(*heading);
+        for line in *lines {
+            ui.label(*line);
+        }
+        ui.add_space(4.0);
+    }
+}
+
+/// The *How to*, a heading and its lines each.
+const HOW_TO: &[(&str, &[&str])] = &[
+    (
+        "What a theme is",
+        &[
+            "Every colour Hydra draws has a name by what it means: health, a creature, speech, a link. A theme gives each one a colour, and gives windows, bars and buttons their shape.",
+            "A theme is built over another, its base: it says only what it changes, and takes the rest from the base.",
+        ],
+    ),
+    (
+        "Start",
+        &[
+            "Start from: the theme to begin with. A built-in (Despana, Light) becomes the base of a new theme called My ...; a theme of your own is edited as it is.",
+            "Name: what the theme is called. Over: its base, or nothing to build every colour from the generator alone.",
+            "Wear while editing: every window in the draft as you change it. Turn it off, or close the editor, to go back.",
+        ],
+    ),
+    (
+        "Generate",
+        &[
+            "The generator makes every colour from two: the seed and the background.",
+            "Seed: its hue sets the theme's colours; its lightness and strength set how bright they are. The swatches under it are seeds taken from the theme you started from.",
+            "Background: what everything must read against. A light one makes a light theme.",
+            "Scheme: how the colours spread round the colour wheel from the seed: close together, opposite, in threes.",
+            "Spread: how far the scheme's colours sit from the seed's. Contrast: how readable every colour must be on the background (4.5 is the usual floor, 7 is high). Separation: how different two colours of one kind must be. Room plate: the room name's contrast on its plate.",
+            "Colours that mean something by their hue keep it whatever the seed: health stays red, mana blue, a warning amber. The generator moves only their lightness.",
+        ],
+    ),
+    (
+        "Pins",
+        &[
+            "A pin keeps a colour exactly as you set it; the rest are generated round it. Tick a colour's box to pin it as it is now, or click its swatch to choose one.",
+            "The small swatches beside a colour are other hues the generator could give it: a click pins it to one.",
+            "Despana pins every colour, so over Despana the generator's dials change nothing until you unpin one, or set Over to nothing, or start from Light.",
+        ],
+    ),
+    (
+        "Shape",
+        &[
+            "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), and how buttons are drawn.",
+        ],
+    ),
+    (
+        "Save and wear",
+        &[
+            "Save writes the theme to the themes folder in Hydra's data folder, saying only what differs from its base. A built-in is never written over: save under another name.",
+            "To wear it, choose it on Settings, Window: Theme. A light one can be worn while the computer is in light mode.",
+        ],
+    ),
+];

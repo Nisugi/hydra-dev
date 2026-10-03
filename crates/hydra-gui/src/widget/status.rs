@@ -247,7 +247,7 @@ pub(super) fn indicator(
         Some(false) => {
             painter.rect_stroke(
                 rect,
-                4.0,
+                theme::corner(ui.ctx()),
                 Stroke::new(1.0, ui.visuals().weak_text_color()),
                 StrokeKind::Inside,
             );

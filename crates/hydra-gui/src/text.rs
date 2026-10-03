@@ -41,7 +41,11 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .and_then(|hex| Color32::from_hex(hex).ok())
                     .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
                     .or_else(|| {
-                        (run.link.is_some() && !run.bold).then(|| rgb(palette.get(Token::Link)))
+                        let token = match &run.link {
+                            Some(RunLink::Command { .. }) => Token::Command,
+                            _ => Token::Link,
+                        };
+                        (run.link.is_some() && !run.bold).then(|| rgb(palette.get(token)))
                     })
                     .unwrap_or(plain),
                 ..TextFormat::default()
@@ -54,12 +58,19 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
 /// The colour of a game preset in `palette`; `None` for one it does not
 /// colour.
 pub(crate) fn preset(name: &str, palette: &Palette) -> Option<Color32> {
+    // Wrayth's presets, and the `roomDesc` style; `bold` is Wrayth's name
+    // for what the wire calls `monsterbold`.
     let token = match name {
         "roomName" => Token::RoomName,
-        "monsterbold" => Token::Creature,
+        "roomDesc" => Token::RoomDesc,
+        "monsterbold" | "bold" => Token::Creature,
         "speech" => Token::Speech,
         "whisper" => Token::Whisper,
         "thought" => Token::Thought,
+        "watching" => Token::Watching,
+        "command" => Token::Command,
+        "link" | "links" => Token::Link,
+        "selectedLink" => Token::SelectedLink,
         _ => return None,
     };
     Some(rgb(palette.get(token)))
@@ -86,7 +97,14 @@ pub(crate) enum Acted {
 /// and broke a selection across it (the author, 2026-09-28: *"links in the
 /// lines break text selection"*). A drag selects; a click, which is no drag,
 /// is still the link's.
-pub(crate) fn linked(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    // The link under the pointer last frame is drawn in the `selectedLink`
+    // colour: the job's sections are its runs, one each.
+    let hovered_id = ui.next_auto_id().with("hovered-link");
+    let hovered: Option<usize> = ui.data(|data| data.get_temp(hovered_id)).flatten();
+    if let Some(section) = hovered.and_then(|at| job.sections.get_mut(at)) {
+        section.format.color = crate::theme::color(ui.ctx(), Token::SelectedLink);
+    }
     let carrying = crate::carry::held(ui);
     let sense = if carrying {
         egui::Sense::click_and_drag()
@@ -131,20 +149,30 @@ pub(crate) fn linked(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> O
             .nth(char_at)
             .map_or(galley.text().len(), |(byte, _)| byte);
         let mut start = 0;
-        runs.iter().find(|run| {
+        runs.iter().position(|run| {
             let span = start..start + run.text.len();
             start = span.end;
             span.contains(&byte)
         })
     };
-    let link_at = |pointer: Pos2| run_at(pointer).and_then(|run| run.link.clone());
-    if response.hover_pos().and_then(link_at).is_some() {
+    let run_at = |pointer: Pos2| run_at(pointer).map(|at| (at, &runs[at]));
+    let link_at = |pointer: Pos2| run_at(pointer).and_then(|(_, run)| run.link.clone());
+    let now = response
+        .hover_pos()
+        .and_then(run_at)
+        .filter(|(_, run)| run.link.is_some())
+        .map(|(at, _)| at);
+    if now.is_some() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if now != hovered {
+        ui.data_mut(|data| data.insert_temp(hovered_id, now));
+        ui.ctx().request_repaint();
     }
     if carrying
         && response.drag_started()
         && let Some(origin) = ui.input(|input| input.pointer.press_origin())
-        && let Some(run) = run_at(origin)
+        && let Some((_, run)) = run_at(origin)
         && let Some(RunLink::Object { exist, .. }) = &run.link
     {
         response.dnd_set_drag_payload(crate::carry::Carried {

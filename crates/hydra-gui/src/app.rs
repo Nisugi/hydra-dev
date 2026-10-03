@@ -120,6 +120,10 @@ struct App {
     worn: Option<String>,
     /// Why the theme chosen is not worn, when it is not.
     theme_problem: Option<String>,
+    /// The theme editor.
+    themer: crate::theme_editor::Editor,
+    /// The editor's draft, worn on every window while it is being edited.
+    preview: Option<hydra_ui::theme::Outfit>,
 }
 
 impl App {
@@ -156,6 +160,8 @@ impl App {
             themes: hydra_ui::theme::Themes::load(&data.join("themes")),
             worn: None,
             theme_problem: None,
+            themer: crate::theme_editor::Editor::default(),
+            preview: None,
         };
         app.read_keys();
         if let Some(why) = app.own.problem() {
@@ -201,6 +207,7 @@ impl App {
                 }
             }
             HubAction::Settings => self.settings.open_at(None, None),
+            HubAction::Theme => self.open_theme_editor(),
         }
     }
 
@@ -439,6 +446,7 @@ impl App {
         self.play_windows(&context, &glance.seats);
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
+        self.theme_window(&context);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());

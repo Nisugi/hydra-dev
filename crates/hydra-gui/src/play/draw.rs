@@ -241,15 +241,19 @@ pub(super) fn holder(
                 ui.new_child(UiBuilder::new().max_rect(inside.shrink(4.0)))
                     .weak("Empty. With Arrange on, in the Layout menu, drop widgets here.");
             }
+            let shape = theme::shape(ui.ctx());
+            let strip = theme::tab_height(ui.ctx(), crate::widget::LINE);
             for cell in &mut custom.cells {
+                // Half the theme's gap off each side: the gap between two.
                 let at = cell
                     .rect()
                     .translate(inside.min.to_vec2())
-                    .intersect(inside);
+                    .intersect(inside)
+                    .shrink(shape.pane_gap / 2.0);
                 if !at.is_positive() {
                     continue;
                 }
-                let (tabs, body) = tabs_and_body(at, cell.tabs.len());
+                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip);
                 for (index, (tab, rect)) in cell.tabs.iter().zip(tabs).enumerate() {
                     let showing = index == cell.showing;
                     let name = match unread(drawing.read, tab, &drawing.seen).filter(|_| !showing) {
@@ -300,7 +304,15 @@ fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
             egui::StrokeKind::Inside,
         );
     }
-    drawn(ui, placed, drawing);
+    // The theme's room round the widget, inside its pane.
+    let padding = theme::shape(ui.ctx()).pane_padding;
+    if padding > 0.0 && rect.shrink(padding).is_positive() {
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect.shrink(padding)));
+        drawn(&mut inner, placed, drawing);
+        ui.advance_cursor_after_rect(rect);
+    } else {
+        drawn(ui, placed, drawing);
+    }
 }
 
 /// `placed` drawn, as [`shown`] says.

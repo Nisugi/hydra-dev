@@ -1,8 +1,8 @@
 //! The palette as egui draws it: a token's colour, the theme worn, and the
 //! one place in this crate a colour is made from a palette.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette and wearing: a
-//! theme's shape and type are step 6b, a character's own theme step 6c.
+//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette, shape and
+//! wearing: a theme's type is step 6c, a character's own theme step 6d.
 //! Every widget asks here for a colour by its meaning ([`color`]) and never
 //! writes one. The app [`wear`]s a theme: its outfit is kept in egui's own
 //! data, where [`palette`] reads it, and egui's visuals are set from its
@@ -10,13 +10,10 @@
 //! [`palette`] answers with the colours Hydra drew before it had themes
 //! ([`Palette::bare`]).
 
-use egui::{Color32, FontId, Stroke, TextStyle, Visuals};
-use hydra_ui::theme::{Outfit, Palette, Rgb};
+use egui::{Color32, CornerRadius, FontId, Stroke, TextStyle, Visuals};
+use hydra_ui::theme::{Buttons, Outfit, Palette, Rgb, Shape};
 
 pub(crate) use hydra_ui::theme::Token as T;
-
-/// A control's corner radius, in points: Hydra's before it had themes.
-pub(crate) const CORNER: u8 = 3;
 
 /// Where the outfit worn is kept in egui's data.
 fn key() -> egui::Id {
@@ -39,9 +36,27 @@ pub(crate) fn story_font(style: &egui::Style) -> FontId {
     TextStyle::Body.resolve(style)
 }
 
-/// A control's corner radius, as a painter takes it.
-pub(crate) fn corner(_ctx: &egui::Context) -> f32 {
-    f32::from(CORNER)
+/// The shape in force for what `ctx` is drawing.
+pub(crate) fn shape(ctx: &egui::Context) -> Shape {
+    outfit(ctx).shape
+}
+
+/// The corner radius of what Hydra draws in a pane -- an indicator, a
+/// compass cell, a find's hit, the window in use's outline -- as a painter
+/// takes it.
+pub(crate) fn corner(ctx: &egui::Context) -> f32 {
+    f32::from(shape(ctx).corners.panes)
+}
+
+/// A bar's corner radius.
+pub(crate) fn bar_corner(ctx: &egui::Context) -> CornerRadius {
+    CornerRadius::same(shape(ctx).corners.bars)
+}
+
+/// The height of a cell's tab strip: the theme's title height, or `line`.
+pub(crate) fn tab_height(ctx: &egui::Context, line: f32) -> f32 {
+    let height = shape(ctx).title_height;
+    if height > 0.0 { height } else { line }
 }
 
 /// `token`'s colour, in the palette in force for `ctx`.
@@ -49,12 +64,15 @@ pub(crate) fn color(ctx: &egui::Context, token: T) -> Color32 {
     rgb(palette(ctx).get(token))
 }
 
-/// Wear `outfit`: every token answers from its palette, and egui's
-/// visuals are set from it, so every stock control follows.
+/// Wear `outfit`: every token answers from its palette, and egui's style
+/// is set from it -- the visuals from its surfaces and text, the corners,
+/// edges, spacing and buttons from its shape -- so every stock control
+/// follows.
 pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
     ctx.data_mut(|data| data.insert_temp(key(), outfit.clone()));
     let mut style = (*ctx.global_style()).clone();
     style.visuals = visuals(&outfit.palette);
+    shaped(&mut style, &outfit.shape);
     // egui keeps a style for dark and one for light and picks by its own
     // theme; ours decides which, so the computer's mode changing does not
     // swap the visuals out from under the palette.
@@ -65,6 +83,49 @@ pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
     };
     ctx.set_theme(theme);
     ctx.set_style_of(theme, style);
+}
+
+/// `style`, from egui's own spacing, given `shape`: each kind's corners,
+/// the edges' width, the density, the scrollbar, the shadows, and how a
+/// button is drawn at rest.
+pub(crate) fn shaped(style: &mut egui::Style, shape: &Shape) {
+    let factor = shape.density.factor();
+    let plain = egui::style::Spacing::default();
+    let spacing = &mut style.spacing;
+    spacing.item_spacing = plain.item_spacing * factor;
+    spacing.button_padding = plain.button_padding * factor;
+    spacing.scroll.bar_width = shape.scrollbar;
+    let visuals = &mut style.visuals;
+    let windows = CornerRadius::same(shape.corners.windows);
+    visuals.window_corner_radius = windows;
+    visuals.menu_corner_radius = windows;
+    visuals.window_stroke.width = shape.stroke;
+    if !shape.shadows {
+        visuals.window_shadow = egui::Shadow::NONE;
+        visuals.popup_shadow = egui::Shadow::NONE;
+    }
+    let controls = CornerRadius::same(shape.corners.controls);
+    for state in [
+        &mut visuals.widgets.noninteractive,
+        &mut visuals.widgets.inactive,
+        &mut visuals.widgets.hovered,
+        &mut visuals.widgets.active,
+        &mut visuals.widgets.open,
+    ] {
+        state.corner_radius = controls;
+        state.bg_stroke.width = shape.stroke;
+    }
+    // A button's ground at rest is egui's weak fill; under the pointer it
+    // fills in every style.
+    let rest = &mut visuals.widgets.inactive;
+    match shape.buttons {
+        Buttons::Filled => {}
+        Buttons::Outlined => rest.weak_bg_fill = Color32::TRANSPARENT,
+        Buttons::Flat => {
+            rest.weak_bg_fill = Color32::TRANSPARENT;
+            rest.bg_stroke = Stroke::NONE;
+        }
+    }
 }
 
 /// egui's visuals from `palette`: dark or light by its canvas, the
@@ -160,6 +221,44 @@ mod tests {
         assert_eq!(palette(&ctx), light.palette);
         assert!(!ctx.global_style().visuals.dark_mode);
         assert_eq!(ctx.theme(), egui::Theme::Light);
+    }
+
+    /// The shape reaches egui's style and Hydra's own corners; its defaults
+    /// are what Hydra drew before.
+    #[test]
+    fn the_shape_reaches_egui_and_hydras_corners() {
+        let ctx = egui::Context::default();
+        assert!((corner(&ctx) - 3.0).abs() < f32::EPSILON, "as before");
+        let mut style = egui::Style::default();
+        let before = style.clone();
+        shaped(&mut style, &Shape::default());
+        assert_eq!(
+            style.visuals.window_corner_radius,
+            before.visuals.window_corner_radius
+        );
+        assert_eq!(
+            style.visuals.widgets.inactive.corner_radius,
+            before.visuals.widgets.inactive.corner_radius
+        );
+        assert_eq!(style.spacing.item_spacing, before.spacing.item_spacing);
+
+        let mut outfit = Outfit::default();
+        outfit.shape.corners.panes = 0;
+        outfit.shape.corners.windows = 12;
+        outfit.shape.density = hydra_ui::theme::Density::Roomy;
+        outfit.shape.shadows = false;
+        outfit.shape.buttons = Buttons::Flat;
+        wear(&ctx, &outfit);
+        assert!(corner(&ctx).abs() < f32::EPSILON);
+        let style = ctx.global_style();
+        assert_eq!(style.visuals.window_corner_radius, CornerRadius::same(12));
+        assert_eq!(style.visuals.popup_shadow, egui::Shadow::NONE);
+        assert_eq!(
+            style.visuals.widgets.inactive.weak_bg_fill,
+            Color32::TRANSPARENT
+        );
+        assert_eq!(style.visuals.widgets.inactive.bg_stroke, Stroke::NONE);
+        assert!(style.spacing.item_spacing.y > before.spacing.item_spacing.y);
     }
 
     #[test]

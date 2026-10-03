@@ -34,6 +34,7 @@ mod snap;
 mod store;
 mod text;
 mod theme;
+mod theme_editor;
 mod tracked;
 mod widget;
 

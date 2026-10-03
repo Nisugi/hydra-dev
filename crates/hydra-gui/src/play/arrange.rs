@@ -190,7 +190,8 @@ pub(super) fn cells(
     let mut landing = None;
     for (index, cell) in custom.cells.iter_mut().enumerate() {
         let rect = rects[index].translate(inside.min.to_vec2());
-        let (tabs, body) = tabs_and_body(rect, cell.tabs.len());
+        let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
+        let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip);
         let mut clicked = None;
         let stack = cell.tabs.clone();
         for (at, (tab, tab_rect)) in stack.iter().zip(tabs).enumerate() {

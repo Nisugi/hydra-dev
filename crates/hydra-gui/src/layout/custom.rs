@@ -276,16 +276,16 @@ pub(crate) fn stacks_at(rect: Rect, at: Pos2) -> bool {
 /// A cell drawn at `at` holding `tabs` widgets: a rect for each tab, side by
 /// side in a strip one line tall across its top, when it is a tab stack; and
 /// the rest, which the widget shown fills.
-pub(crate) fn tabs_and_body(at: Rect, tabs: usize) -> (Vec<Rect>, Rect) {
+pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32) -> (Vec<Rect>, Rect) {
     if tabs < 2 {
         return (Vec::new(), at);
     }
-    let (strip, body) = at.split_top_bottom_at_y(at.min.y + LINE);
+    let (strip, body) = at.split_top_bottom_at_y(at.min.y + height);
     let width = strip.width() / f32::from(u16::try_from(tabs).unwrap_or(u16::MAX));
     let mut x = strip.min.x;
     let rects = (0..tabs)
         .map(|_| {
-            let tab = Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(width, LINE));
+            let tab = Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(width, height));
             x += width;
             tab
         })

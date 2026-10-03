@@ -14,7 +14,7 @@
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
-use egui::{Color32, CornerRadius, Painter, Pos2, Rect, TextureId, Vec2, pos2};
+use egui::{Color32, Painter, Pos2, Rect, TextureId, Vec2, pos2};
 
 use super::Fills;
 
@@ -78,7 +78,7 @@ pub(super) fn paint(
 
 /// A rectangle filled from the edge `fills` says.
 fn across(painter: &Painter, fills: Fills, frame: Rect, share: f32, paint: &Paint) -> bool {
-    let corners = CornerRadius::same(crate::theme::CORNER);
+    let corners = crate::theme::bar_corner(painter.ctx());
     match paint.background {
         Some(image) => painter.image(image, frame, WHOLE, Color32::WHITE),
         None => painter.rect_filled(frame, corners, paint.trough),

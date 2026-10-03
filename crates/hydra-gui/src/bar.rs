@@ -194,6 +194,21 @@ pub struct Bar<'a> {
 /// The gap between a bar and text outside it.
 const GAP: f32 = 4.0;
 
+/// `bar` no thicker than `thickness` across the way it fills, centred where
+/// it was; a `thickness` of 0 leaves it as it is, and so does an orb's or a
+/// ring's, which are as thick as they are wide.
+fn thinned(bar: egui::Rect, fills: Fills, thickness: f32) -> egui::Rect {
+    if thickness <= 0.0 {
+        return bar;
+    }
+    let size = match fills {
+        Fills::Right | Fills::Left => Vec2::new(bar.width(), bar.height().min(thickness)),
+        Fills::Up | Fills::Down => Vec2::new(bar.width().min(thickness), bar.height()),
+        Fills::Orb | Fills::Ring => return bar,
+    };
+    egui::Rect::from_center_size(bar.center(), size)
+}
+
 impl<'a> Bar<'a> {
     /// A bar labelled `label` at `value`; `None` is unknown, drawn empty
     /// with `?` for its numbers and percent, never as a guess.
@@ -389,6 +404,11 @@ impl egui::Widget for Bar<'_> {
             Place::Right if outside => Align2::LEFT_CENTER.align_size_within_rect(bar, rect),
             _ => rect,
         };
+        let bar_rect = thinned(
+            bar_rect,
+            self.fills,
+            crate::theme::shape(ui.ctx()).bar_thickness,
+        );
         let enabled = ui.is_enabled();
         response.widget_info(|| {
             WidgetInfo::labeled(WidgetType::ProgressIndicator, enabled, words.clone())

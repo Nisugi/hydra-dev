@@ -63,7 +63,7 @@ pub(super) fn compass(ui: &mut egui::Ui, state: Option<&GameState>, goes: bool) 
         } else {
             painter.rect_stroke(
                 rect,
-                4.0,
+                theme::corner(ui.ctx()),
                 Stroke::new(1.0, ui.visuals().weak_text_color()),
                 StrokeKind::Inside,
             );

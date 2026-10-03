@@ -11,17 +11,19 @@
 //! be a theme"*).
 //!
 //! Blueprint: Cena's `cena-ui/src/theme.rs`, with its harmony generator
-//! (`harmony.rs`, `oklch.rs`) and its theme files (`file.rs`). A theme's
-//! shape and type, a character's own theme, the Wrayth import and the
-//! editor are later steps.
+//! (`harmony.rs`, `oklch.rs`), its theme files (`file.rs`) and a theme's
+//! shape (`shape.rs`). Its type, a character's own theme, the Wrayth import
+//! and the editor are later steps.
 
 mod file;
 mod harmony;
 mod oklch;
+mod shape;
 
 pub use file::{Outfit, RecipeFile, Theme, Themes};
 pub use harmony::{Group, Recipe, Role, Scheme, generate, hue_variants, seed_swatches};
 pub use oklch::{contrast, delta_e, hue_distance};
+pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile};
 
 /// A colour: red, green, blue, as a bar's look and the settings pages
 /// already write one.
@@ -102,6 +104,15 @@ pub enum Token {
     Whisper,
     /// The `thought` preset.
     Thought,
+    /// A room's description, the `roomDesc` style.
+    RoomDesc,
+    /// The `watching` preset: what is seen of another through `watch`.
+    Watching,
+    /// A link that sends a command, the `command` preset: Lich's and the
+    /// game's `<d cmd=>`.
+    Command,
+    /// A link under the pointer, the `selectedLink` preset.
+    SelectedLink,
     // Vitals: each bar's fill.
     /// Health.
     Health,
@@ -209,7 +220,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 71] = [
+    pub const ALL: [Token; 75] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -232,6 +243,10 @@ impl Token {
         Token::Speech,
         Token::Whisper,
         Token::Thought,
+        Token::RoomDesc,
+        Token::Watching,
+        Token::Command,
+        Token::SelectedLink,
         Token::Health,
         Token::Mana,
         Token::Stamina,
@@ -309,6 +324,10 @@ impl Token {
             Token::Speech => "speech",
             Token::Whisper => "whisper",
             Token::Thought => "thought",
+            Token::RoomDesc => "room_desc",
+            Token::Watching => "watching",
+            Token::Command => "command",
+            Token::SelectedLink => "selected_link",
             Token::Health => "health",
             Token::Mana => "mana",
             Token::Stamina => "stamina",
@@ -409,6 +428,10 @@ impl Token {
             Token::Speech => free(1, 0.04, 0.0),
             Token::Whisper => free(1, -0.08, -0.03),
             Token::Thought => free(2, 0.06, 0.0),
+            Token::RoomDesc => Role::Onto { dl: 0.7, dc: -0.28 },
+            Token::Watching => free(2, -0.06, -0.02),
+            Token::Command => free(0, -0.1, 0.02),
+            Token::SelectedLink => free(0, 0.08, 0.04),
             // A warning is amber and a wrong is red always; the vitals keep
             // their hues, blood darker than health; the pulse and a wrong a
             // little lighter; the map's door and route, and the marks, a
@@ -493,7 +516,11 @@ impl Token {
             | Token::Object
             | Token::Speech
             | Token::Whisper
-            | Token::Thought => Group::Text,
+            | Token::Thought
+            | Token::RoomDesc
+            | Token::Watching
+            | Token::Command
+            | Token::SelectedLink => Group::Text,
             Token::Health
             | Token::Mana
             | Token::Stamina
@@ -556,11 +583,14 @@ impl Token {
             Token::Raised => [0x46, 0x46, 0x46],
             Token::Inset => [0x0a, 0x0a, 0x0a],
             Token::LineStrong => [0x96, 0x96, 0x96],
-            Token::Text => [0xb4, 0xb4, 0xb4],
+            // Drawn as plain text before they had their own.
+            Token::Text | Token::RoomDesc | Token::Watching => [0xb4, 0xb4, 0xb4],
             Token::Muted => [0x8c, 0x8c, 0x8c],
             Token::Selection => [0x00, 0x5c, 0x80],
             Token::Accent | Token::Warning | Token::RoomName => [0xd7, 0xad, 0x63],
-            Token::Link => [0x47, 0x7a, 0xb3],
+            // A command's link was drawn as any link's.
+            Token::Link | Token::Command => [0x47, 0x7a, 0xb3],
+            Token::SelectedLink => [0x7a, 0xa8, 0xe0],
             Token::Hydra => [0x8f, 0xc9, 0xa8],
             Token::Wrong => [0xf0, 0x96, 0x8c],
             Token::Creature => [0xbd, 0x8c, 0xff],
