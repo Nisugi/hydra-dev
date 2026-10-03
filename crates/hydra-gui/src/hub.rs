@@ -364,8 +364,13 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth, perf: bool) -> Option<
         }
         ui.label(facts.join(" · "));
         if perf {
-            let perf = seat.story().perf.clone();
-            stages(ui, seat.id, &perf);
+            let (perf, lichs_text) = {
+                let story = seat.story();
+                let lichs_text =
+                    story.lich_running() && story.view() == hydra_session::lich::View::Lich;
+                (story.perf.clone(), lichs_text)
+            };
+            stages(ui, seat.id, &perf, lichs_text);
         }
         if lifecycle == State::Closed {
             // Why it closed: Hydra's last word on it, a refused login, say.
@@ -403,7 +408,7 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth, perf: bool) -> Option<
 /// How quick a character's window is: each stage's median and slow end
 /// over its last samples, coloured by how they read, and how often it fell
 /// behind. A stage's name says, under the pointer, what it measures.
-fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf) {
+fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf, lichs_text: bool) {
     use hydra_ui::perf::Grade;
     let colour = |ui: &egui::Ui, grade: Grade| {
         theme::color(
@@ -424,7 +429,7 @@ fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf) {
             ui.weak("95%");
             ui.weak("of");
             ui.end_row();
-            for (stage, samples) in perf.stages() {
+            for (stage, samples) in perf.stages(lichs_text) {
                 ui.label(stage.name).on_hover_text(stage.help);
                 if let Some((median, slow)) = samples.spread() {
                     for time in [median, slow] {

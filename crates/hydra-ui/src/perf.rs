@@ -140,16 +140,20 @@ const fn ms(ms: u64) -> Duration {
     Duration::from_millis(ms)
 }
 
-/// Each stage, in the table's order. Its marks are what a person feels:
-/// under 50 ms reads as at once, past 150 ms as a lag; a frame is due every
-/// 16 ms at 60 a second.
+/// Each stage, in the table's order. Its marks are what a person feels, and
+/// what Hydra should do (the author, 2026-10-03, on the first marks: *"Are
+/// they right?"*): a line on the screen within 30 ms of its bytes reads as at
+/// once, and Hydra alone takes 10-20; past 100 ms it is a lag. A frame is due
+/// every 16 ms at 60 a second. The game's answer is lag as players mean it,
+/// the network's and the game's, coloured all the same (*"I think that would
+/// be wanted to be colored"*).
 pub const STAGES: [Stage; 9] = [
     Stage {
         name: "Line",
         key: "line",
         help: "The game's text arriving, to it on the screen.",
-        quick: ms(50),
-        slow: ms(150),
+        quick: ms(30),
+        slow: ms(100),
     },
     Stage {
         name: "  Feed",
@@ -176,22 +180,22 @@ pub const STAGES: [Stage; 9] = [
         name: "Enter -> sent",
         key: "sent",
         help: "You press Enter, to the line written to the game (through Lich, when it runs).",
-        quick: ms(10),
-        slow: ms(50),
+        quick: ms(5),
+        slow: ms(20),
     },
     Stage {
         name: "Sent -> reply",
         key: "reply",
-        help: "The line written, to the game's answer arriving: the game and the network, not Hydra.",
-        quick: ms(250),
-        slow: ms(600),
+        help: "Lag: the line written, to the game's answer arriving. The network and the game, not Hydra.",
+        quick: ms(200),
+        slow: ms(400),
     },
     Stage {
         name: "Reply -> screen",
         key: "screen",
         help: "The game's answer arriving, to it on the screen.",
-        quick: ms(50),
-        slow: ms(150),
+        quick: ms(30),
+        slow: ms(100),
     },
     Stage {
         name: "Paint",
@@ -291,9 +295,11 @@ impl Perf {
         cells.join(",")
     }
 
-    /// Each stage, with its samples, for a table: [`STAGES`]' order.
+    /// Each stage, with its samples, for a table: [`STAGES`]' order. While
+    /// Lich's text is shown (`lichs_text`), a line's feed is Lich's hop, and
+    /// is marked as Lich's is.
     #[must_use]
-    pub fn stages(&self) -> [(Stage, &Samples); 9] {
+    pub fn stages(&self, lichs_text: bool) -> [(Stage, &Samples); 9] {
         let samples = [
             &self.line,
             &self.feed,
@@ -307,7 +313,10 @@ impl Perf {
         ];
         let mut at = 0;
         samples.map(|samples| {
-            let stage = STAGES[at];
+            let mut stage = STAGES[at];
+            if lichs_text && stage.key == "feed" {
+                (stage.quick, stage.slow) = (STAGES[3].quick, STAGES[3].slow);
+            }
             at += 1;
             (stage, samples)
         })
@@ -323,8 +332,14 @@ mod tests {
         let line = STAGES[0];
         assert_eq!(line.grade(ms(24)), Grade::Quick);
         assert_eq!(line.grade(ms(80)), Grade::Noticeable);
-        assert_eq!(line.grade(ms(150)), Grade::Slow);
-        assert_eq!(Perf::default().stages()[5].0.name, "Sent -> reply");
+        assert_eq!(line.grade(ms(100)), Grade::Slow);
+        let perf = Perf::default();
+        assert_eq!(perf.stages(false)[5].0.name, "Sent -> reply");
+        assert_eq!(perf.stages(false)[5].0.grade(ms(152)), Grade::Quick);
+        assert_eq!(perf.stages(false)[5].0.grade(ms(268)), Grade::Noticeable);
+        let feed = |lichs_text| perf.stages(lichs_text)[1].0.grade(ms(14));
+        assert_eq!(feed(false), Grade::Noticeable);
+        assert_eq!(feed(true), Grade::Quick, "Lich's hop, marked as Lich's");
     }
 
     /// A row says what happened since the last, and its columns match the

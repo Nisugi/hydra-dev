@@ -231,7 +231,10 @@ impl LichShowing {
     /// author's Lich read 620 ms until restarted, and 14 ms after).
     fn forwarded(&mut self, text: &str) -> Option<Instant> {
         let at = self.recent.iter().position(|(seen, _)| seen == text)?;
-        self.recent.drain(..=at).next_back().map(|(_, arrived)| arrived)
+        self.recent
+            .drain(..=at)
+            .next_back()
+            .map(|(_, arrived)| arrived)
     }
 }
 
