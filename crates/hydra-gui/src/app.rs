@@ -17,6 +17,9 @@
 //! data folder's `layouts`, by game and name; the presets every character
 //! adds from are kept there too, and so are the character's own keys. Every
 //! character's keys are the data folder's `keybinds.toml` (`keyed.rs`).
+//!
+//! Every window opens where it was last left: the data folder's
+//! `windows.json` ([`crate::placement`]).
 
 mod keyed;
 mod logs;
@@ -32,6 +35,7 @@ use crate::hub::{Hub, HubAction, HubView};
 use crate::keys::page::{KeyChange, KeysView};
 use crate::keys::{self, KeyFile, Keybinds, Macro};
 use crate::layout::Library;
+use crate::placement::{self, Placements};
 use crate::play::{Asked, Pictures, Play, PlayView};
 use crate::seat::Seat;
 use crate::sessions::Sessions;
@@ -40,6 +44,9 @@ use keyed::{KeysWindow, Later};
 
 /// The windows' title: the product's name.
 pub const TITLE: &str = "Hydra";
+
+/// The hub's key among the windows' places.
+const HUB: &str = "hub";
 
 /// How long a listing of the picture folders is good for: the doll and the
 /// bars' settings ask each frame.
@@ -101,6 +108,8 @@ struct App {
     keys_page: Option<KeysWindow>,
     /// The Keys page waited for a key last frame.
     page_waits: bool,
+    /// Where each window was left, kept.
+    placements: Placements,
 }
 
 impl App {
@@ -133,6 +142,7 @@ impl App {
             logs: BTreeMap::new(),
             keys_page: None,
             page_waits: false,
+            placements: Placements::load(data),
         };
         app.read_keys();
         if let Some(why) = app.own.problem() {
@@ -231,6 +241,7 @@ impl App {
             self.hub.confirm_shutdown();
             return false;
         }
+        self.placements.save();
         true
     }
 
@@ -290,13 +301,16 @@ impl App {
                 .filter(|other| other.name != seat.name)
                 .cloned()
                 .collect();
-            let builder = egui::ViewportBuilder::default()
-                .with_title(format!("{} — {TITLE}", seat.name))
-                .with_inner_size([980.0, 680.0]);
+            let place = placement::key("play", &seat.game, &seat.name);
+            let builder = self
+                .placements
+                .builder(&place, [980.0, 680.0])
+                .with_title(format!("{} — {TITLE}", seat.name));
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
-            let mut change = None;
+            let (mut change, mut seen) = (None, None);
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
+                seen = Some(ui.input(|input| input.viewport().clone()));
                 let (pressed, focus) = keyed::pressed(ui, keys, play, caught);
                 has |= focus;
                 for made in pressed {
@@ -352,9 +366,13 @@ impl App {
                 }
                 ui.ctx().input(|input| input.viewport().close_requested())
             });
+            if let Some(seen) = &seen {
+                self.placements.note(&place, seen, Instant::now());
+            }
             // Closing a play window leaves its character running.
             if closed {
                 character.open = false;
+                self.placements.closed(&place);
             }
             if has && let Some(file) = file {
                 focused.push((seat.id, file.clone()));
@@ -437,6 +455,7 @@ impl App {
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         if self.sessions.closing() {
+            self.placements.save();
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if context.input(|input| input.viewport().close_requested())
             && !self.close_asked(&glance.seats)
@@ -469,6 +488,11 @@ impl App {
         self.play_windows(&context, &glance.seats);
         self.log_windows(&context, &glance.seats);
         self.left_keyboard();
+        let seen = context.input(|input| input.viewport().clone());
+        self.placements.note(HUB, &seen, Instant::now());
+        if let Some(after) = self.placements.save_due(Instant::now()) {
+            context.request_repaint_after(after);
+        }
     }
 }
 
@@ -486,9 +510,9 @@ mod tests;
 /// The window could not be opened: no display, or no graphics adapter.
 pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title(TITLE)
-            .with_inner_size([660.0, 520.0]),
+        viewport: Placements::load(data)
+            .builder(HUB, [660.0, 520.0])
+            .with_title(TITLE),
         ..Default::default()
     };
     let data = data.to_path_buf();

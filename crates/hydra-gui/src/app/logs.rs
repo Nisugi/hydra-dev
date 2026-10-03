@@ -32,13 +32,15 @@ impl App {
                 continue;
             };
             let viewport = egui::ViewportId::from_hash_of(("log", seat.id));
-            let builder = egui::ViewportBuilder::default()
-                .with_title(format!("Log — {} — {TITLE}", seat.name))
-                .with_inner_size([1000.0, 640.0]);
-            let closed = context.show_viewport_immediate(viewport, builder, |ui, _| {
-                egui::CentralPanel::default().show(ui, |ui| logs.show(ui));
-                ui.ctx().input(|input| input.viewport().close_requested())
-            });
+            let closed = self.placements.show(
+                context,
+                &crate::placement::key("log", &seat.game, &seat.name),
+                viewport,
+                ([1000.0, 640.0], format!("Log — {} — {TITLE}", seat.name)),
+                |ui| {
+                    egui::CentralPanel::default().show(ui, |ui| logs.show(ui));
+                },
+            );
             if closed {
                 logs.open = false;
             }

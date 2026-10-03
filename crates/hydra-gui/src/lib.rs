@@ -25,6 +25,7 @@ mod logs;
 mod menu;
 mod own;
 mod pictures;
+mod placement;
 mod play;
 mod seat;
 mod sessions;
