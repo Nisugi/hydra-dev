@@ -36,7 +36,8 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 pub async fn run(target: Target) -> Result<(), String> {
     let (login, session) = supervised(target)?;
     let handle = session.handle();
-    crate::commands::install(&handle, &login);
+    let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
+    crate::commands::install(&handle, &login, alone);
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());

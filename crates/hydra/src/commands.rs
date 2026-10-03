@@ -11,7 +11,8 @@
 //! the first family that knows its word, and a word nobody knows is answered
 //! "I do not know" by the session. It never reaches the game either way.
 //!
-//! The families so far: `help`, `history`, `theme` and `highlight`. `.stop` comes with the first
+//! The families so far: `help`, `history`, `theme`, `highlight`, and `to` and
+//! `all` (`relay`). `.stop` comes with the first
 //! thing that runs on its own, as each of Cena's actions came with what it
 //! did.
 
@@ -27,6 +28,8 @@ pub(crate) const HELP: &[&str] = &[
     "history help     read back what you saw: history tail, history last 15m, history search <text>",
     "theme help       this window's theme and accent, and importing Wrayth's colours",
     "highlight help   highlights: importing Wrayth's highlights, names and ignores",
+    "to <name> <line>     send a line on another character, as if typed there",
+    "all <line>           on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
 ];
 
@@ -35,8 +38,13 @@ pub(crate) const HELP: &[&str] = &[
 pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
 
 /// Install the command line on `handle`, for `login`'s character, with the
-/// symbol its settings choose.
-pub(crate) fn install(handle: &SessionHandle, login: &crate::account::Login) {
+/// symbol its settings choose; `.to` and `.all` reach the characters
+/// `characters` lists.
+pub(crate) fn install(
+    handle: &SessionHandle,
+    login: &crate::account::Login,
+    characters: crate::relay::Characters,
+) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
     let symbol = crate::pages::symbol(&crate::account::data_dir(), &roster_name);
     let families: Vec<Handler> = vec![
@@ -44,6 +52,7 @@ pub(crate) fn install(handle: &SessionHandle, login: &crate::account::Login) {
         crate::history::family(handle.clone(), &login.character, roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name),
         crate::highlight_command::family(handle.clone()),
+        crate::relay::family(handle.clone(), characters),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
@@ -89,7 +98,8 @@ mod tests {
             account: "a".to_owned(),
             game_code: "GSX".to_owned(),
         };
-        install(&handle, &login);
+        let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
+        install(&handle, &login, alone);
         let mut events = handle.subscribe();
         let deadline = Duration::from_secs(1);
         assert_eq!(

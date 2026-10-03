@@ -58,6 +58,30 @@ impl Table {
 
     /// Start `login` with `password` and seat it; its password kept in the
     /// keyring once proven when `keep`.
+    /// Every character running, for `.to` and `.all`: a closure over the
+    /// table, held weakly, so a session's command line does not keep the
+    /// table alive.
+    fn running(self: &Arc<Self>) -> crate::relay::Characters {
+        let table = Arc::downgrade(self);
+        Arc::new(move || {
+            let table = table.clone();
+            Box::pin(async move {
+                let Some(table) = table.upgrade() else {
+                    return Vec::new();
+                };
+                let host = table.host.lock().await;
+                host.sessions()
+                    .filter(|(_, hosted)| hosted.is_running())
+                    .map(|(_, hosted)| crate::relay::Running {
+                        game: hosted.who.game.clone(),
+                        name: hosted.who.character.clone(),
+                        handle: hosted.handle.clone(),
+                    })
+                    .collect()
+            })
+        })
+    }
+
     pub(crate) async fn start(
         self: &Arc<Self>,
         login: Login,
@@ -75,7 +99,7 @@ impl Table {
         }
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
-        crate::commands::install(&handle, &login);
+        crate::commands::install(&handle, &login, self.running());
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
