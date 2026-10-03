@@ -195,3 +195,40 @@ async fn a_replay_is_deterministic() {
     assert_eq!(states[0], states[1]);
     assert_eq!(states[0].room.id.as_deref(), Some("7503251"));
 }
+
+/// What a person types is written at once, in order, without waiting for
+/// the last line's answer: a key held on `look` sends each press as it
+/// comes, as Wrayth does (the author, 2026-10-03). Hydra's own lines still
+/// wait their turn.
+#[tokio::test(start_paused = true)]
+async fn a_typed_line_is_written_at_once_not_queued() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.hold_replies();
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    for _ in 0..3 {
+        assert_eq!(handle.send_typed("look").await, Outcome::Sent);
+    }
+    assert_eq!(
+        game.lines(),
+        ["look", "look", "look"],
+        "no answer waited for"
+    );
+    let queued = {
+        let handle = handle.clone();
+        tokio::spawn(async move { handle.send("exp", Origin::Player, WAIT).await })
+    };
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(game.lines(), ["look", "look", "look", "exp"]);
+    let second = {
+        let handle = handle.clone();
+        tokio::spawn(async move { handle.send("info", Origin::Player, WAIT).await })
+    };
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert_eq!(game.lines().len(), 4, "Hydra's own line waits its turn");
+    game.release_replies();
+    let _ = (queued.await, second.await);
+    assert_eq!(game.lines().last().map(String::as_str), Some("info"));
+    running.abort();
+}

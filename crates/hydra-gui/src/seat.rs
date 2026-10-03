@@ -8,8 +8,8 @@
 //! snapshot at most every 100 ms while events come, and wakes the hub and the
 //! character's play window: each is its own native window, and a repaint of
 //! one does not repaint the other.
-//! Lines typed in the window go to the session in order, one round trip at a
-//! time, as the terminal client sends them.
+//! Lines typed in the window go to the session in order, each written at
+//! once (`SessionHandle::send_typed`), as the terminal client sends them.
 
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -21,8 +21,6 @@ use crate::highlights::Highlights;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 
-/// How long a typed command waits for its round trip.
-const COMMAND_DEADLINE: Duration = Duration::from_secs(30);
 /// How often, at most, the feed asks for a fresh snapshot.
 const REFRESH: Duration = Duration::from_millis(100);
 
@@ -234,10 +232,10 @@ async fn feed(
     }
 }
 
-/// Send each typed line in order, one round trip at a time.
+/// Send each typed line in order, each written as it comes.
 async fn send(handle: SessionHandle, mut lines: mpsc::UnboundedReceiver<String>) {
     while let Some(line) = lines.recv().await {
-        let _ = handle.send_typed(&line, COMMAND_DEADLINE).await;
+        let _ = handle.send_typed(&line).await;
     }
 }
 

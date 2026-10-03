@@ -47,6 +47,9 @@ pub enum Outcome {
     /// Still waiting to be sent when the player stopped everything, and
     /// dropped: never sent.
     Stopped,
+    /// Written to the game at once, as typed, its answer not waited for
+    /// ([`SessionHandle::send_typed`]).
+    Sent,
 }
 
 /// Whether a line Lich sent was written.
@@ -277,15 +280,46 @@ impl SessionHandle {
         self.to_the_game(line, origin, deadline).await
     }
 
-    /// What the player typed at a window: as [`Self::send`], but while the
-    /// player's Lich runs a line Hydra does not take is Lich's, for its
-    /// aliases and hooks, and Lich sends what it makes of it.
-    pub async fn send_typed(&self, line: &str, deadline: Duration) -> Outcome {
-        let marked = self.desk.get().is_some_and(|desk| desk.marks(line));
-        if !marked && !self.lichs(line) && self.lich_running() {
+    /// What the player typed at a window. Hydra's, by its symbol; then
+    /// Lich's, by Lich's symbol, or, while the player's Lich runs, any line,
+    /// for its aliases and hooks, and Lich sends what it makes of it. The rest
+    /// is **written to the game at once**, in the order typed, without waiting
+    /// for the last line's answer (the author, 2026-10-03: *"human typed
+    /// lines go straight through!"*), as Cena, Wrayth and Lich write what a
+    /// person types, and the game paces what it is sent. Waiting for each
+    /// answer, a key held on `look` was still being sent seconds after it was
+    /// let go. Only Hydra's own lines ([`Self::send`]) wait in the queue.
+    pub async fn send_typed(&self, line: &str) -> Outcome {
+        if self.claim(line, Origin::Player).is_some() {
+            return Outcome::Claimed;
+        }
+        if self.lichs(line) {
+            let _ = self.events.send(Event::Claimed(line.to_owned()));
             return self.hand_to_lich(line);
         }
-        self.send(line, Origin::Player, deadline).await
+        if self.lich_running() {
+            return self.hand_to_lich(line);
+        }
+        match self.write_now(line, Origin::Player).await {
+            Written::Yes => Outcome::Sent,
+            Written::No => Outcome::Disconnected,
+        }
+    }
+
+    /// Write `line` to the game at once, past the queue, as `origin` sent
+    /// it: whether it was.
+    pub(crate) async fn write_now(&self, line: &str, origin: Origin) -> Written {
+        let (reply, written) = oneshot::channel();
+        let now = Inbox::Now {
+            line: line.to_owned(),
+            origin,
+            generation: self.generation(),
+            reply,
+        };
+        if !self.inbox(now).await {
+            return Written::No;
+        }
+        written.await.unwrap_or(Written::No)
     }
 
     /// Run `line` on Hydra's command line when its symbol marks it as

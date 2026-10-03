@@ -72,10 +72,10 @@ mod text;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc};
 
 use crate::claimant::{Claimed, DEFAULT_SYMBOL};
-use crate::command::{Inbox, Written};
+use crate::command::Written;
 use crate::{Event, Notice, Origin, SessionHandle};
 
 use text::LichText;
@@ -402,19 +402,9 @@ impl LichDoor {
             LineFrom::Lich => Origin::Lich,
             LineFrom::Player => Origin::Player,
         };
-        let (reply, written) = oneshot::channel();
-        let now = Inbox::Now {
-            line: line.to_owned(),
-            origin,
-            generation: self.handle.generation(),
-            reply,
-        };
-        if !self.handle.inbox(now).await {
-            return Sending::Lost;
-        }
-        match written.await {
-            Ok(Written::Yes) => Sending::Sent,
-            Ok(Written::No) | Err(_) => Sending::Lost,
+        match self.handle.write_now(line, origin).await {
+            Written::Yes => Sending::Sent,
+            Written::No => Sending::Lost,
         }
     }
 

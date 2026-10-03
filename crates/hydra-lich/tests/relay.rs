@@ -101,7 +101,7 @@ impl Character {
 
     /// The player types `line` at a window.
     async fn types(&self, line: &str) -> Outcome {
-        self.handle.send_typed(line, DEADLINE).await
+        self.handle.send_typed(line).await
     }
 
     /// The first event `wanted` finds something in, from here on.

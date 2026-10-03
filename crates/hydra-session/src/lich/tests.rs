@@ -50,6 +50,15 @@ impl Around {
     }
 }
 
+/// `line` typed, when it goes to the game: written at once and answered by
+/// the actor, which there is none of here; so typed on a task of its own,
+/// and given the time to reach the actor's inbox.
+async fn typed_to_the_game(handle: &SessionHandle, line: &'static str) {
+    let handle = handle.clone();
+    drop(tokio::spawn(async move { handle.send_typed(line).await }));
+    tokio::time::sleep(Duration::from_millis(5)).await;
+}
+
 /// The desk of a character whose Hydra commands are `.`, remembering what
 /// it ran and who sent it.
 fn desk(handle: &SessionHandle) -> Arc<Mutex<Vec<(String, Origin)>>> {
@@ -131,17 +140,14 @@ async fn the_symbol_and_the_typist_say_whose_a_line_is() {
     let ran = desk(&handle);
     let mut lich = handle.lich_door().attach().expect("the first Lich");
 
-    assert_eq!(
-        handle.send_typed(".go2 bank", DEADLINE).await,
-        Outcome::Claimed
-    );
+    assert_eq!(handle.send_typed(".go2 bank").await, Outcome::Claimed);
     assert_eq!(
         *ran.lock().unwrap(),
         [("go2 bank".to_owned(), Origin::Player)],
         "Hydra's"
     );
     for line in [";e echo 1", "gg"] {
-        assert_eq!(handle.send_typed(line, DEADLINE).await, Outcome::Lich);
+        assert_eq!(handle.send_typed(line).await, Outcome::Lich);
         assert_eq!(lich.typing.next().await.as_deref(), Some(line));
     }
     assert_eq!(around.for_the_game(), None, "both Lich's");
@@ -156,17 +162,14 @@ async fn the_symbol_and_the_typist_say_whose_a_line_is() {
     assert_eq!(around.for_the_game().as_deref(), Some("look"));
 
     drop(lich);
-    assert_eq!(
-        handle.send_typed(";e echo 2", DEADLINE).await,
-        Outcome::Claimed
-    );
+    assert_eq!(handle.send_typed(";e echo 2").await, Outcome::Claimed);
     assert_eq!(around.for_the_game(), None, "never the game's");
     assert!(
         around
             .told()
             .is_some_and(|told| told.contains("Lich is not running")),
     );
-    handle.send_typed("exp", DEADLINE).await;
+    typed_to_the_game(&handle, "exp").await;
     assert_eq!(around.for_the_game().as_deref(), Some("exp"), "no Lich");
 }
 
@@ -207,11 +210,11 @@ async fn a_chosen_lich_symbol_marks_lichs_lines() {
     assert_eq!(lich.typing.next().await.as_deref(), Some(",go2 bank"));
     drop(lich);
     assert_eq!(
-        handle.send_typed(",go2 bank", DEADLINE).await,
+        handle.send_typed(",go2 bank").await,
         Outcome::Claimed,
         "never the game's"
     );
     assert_eq!(around.for_the_game(), None);
-    handle.send_typed(";wave", DEADLINE).await;
+    typed_to_the_game(&handle, ";wave").await;
     assert_eq!(around.for_the_game().as_deref(), Some(";wave"));
 }

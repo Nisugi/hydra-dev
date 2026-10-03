@@ -23,8 +23,6 @@ use crate::connect::Target;
 use crate::connector::LiveConnector;
 use crate::render::Renderer;
 
-/// How long a typed command waits for its round trip.
-const COMMAND_DEADLINE: Duration = Duration::from_secs(30);
 /// How long a quit waits for the game to close the connection.
 const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 
@@ -50,7 +48,7 @@ pub async fn run(target: Target) -> Result<(), String> {
         let handle = handle.clone();
         async move {
             while let Some(line) = lines.recv().await {
-                let _ = handle.send_typed(&line, COMMAND_DEADLINE).await;
+                let _ = handle.send_typed(&line).await;
             }
         }
     });
