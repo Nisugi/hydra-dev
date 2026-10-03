@@ -329,6 +329,7 @@ impl Play {
         }
         let (mut changed, top_asked) = self.top_done(top, grid, drawers);
         asked = asked.or(top_asked);
+        draw::alerts(ui, session, view.story);
         egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
             if let Some(line) = self.input(ui) {
                 asked = Some(Asked::Send(line));

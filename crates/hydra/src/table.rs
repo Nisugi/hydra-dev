@@ -96,7 +96,7 @@ impl Table {
             &handle,
             events,
             &self.runtime,
-            self.sessions.wake(),
+            (self.sessions.wake(), self.sessions.highlights()),
         );
         if let Some(log) = log {
             seat.keep_log(log);

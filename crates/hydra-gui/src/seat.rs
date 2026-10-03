@@ -16,6 +16,8 @@ use std::time::Duration;
 
 use hydra_session::{Event, Origin, SessionHandle, Snapshot, State};
 use hydra_ui::Story;
+
+use crate::highlights::Highlights;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc};
 
@@ -76,14 +78,15 @@ pub struct Seat {
 impl Seat {
     /// Follow session `id`, the character `name` on the game `game` (its
     /// code), from `events` (taken from `handle` before the session ran, so
-    /// none is missed), on `runtime`, waking `wake` when something changed.
+    /// none is missed), on `runtime`, waking `wake` when something changed;
+    /// its story looks through `highlights`.
     #[must_use]
     pub fn start(
         (id, name, game): (u32, &str, &str),
         handle: &SessionHandle,
         events: broadcast::Receiver<Event>,
         runtime: &tokio::runtime::Handle,
-        wake: Wake,
+        (wake, highlights): (Wake, Highlights),
     ) -> Arc<Self> {
         let (typed, lines) = mpsc::unbounded_channel();
         let seat = Arc::new(Self {
@@ -97,7 +100,12 @@ impl Seat {
             typed,
             log: std::sync::OnceLock::new(),
         });
-        runtime.spawn(feed(Arc::clone(&seat), handle.clone(), events, wake));
+        runtime.spawn(feed(
+            Arc::clone(&seat),
+            handle.clone(),
+            events,
+            (wake, highlights),
+        ));
         runtime.spawn(send(handle.clone(), lines));
         seat
     }
@@ -164,13 +172,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Hear the session's events into `seat` until it ends, refreshing its
-/// snapshot while they come.
+/// snapshot while they come; its story looks through `highlights`, built
+/// again when they change, and what they call for goes to their desk.
 async fn feed(
     seat: Arc<Seat>,
     handle: SessionHandle,
     mut events: broadcast::Receiver<Event>,
-    wake: Wake,
+    (wake, highlights): (Wake, Highlights),
 ) {
+    let character = format!("{}:{}", seat.game, seat.name);
+    let mut built = 0;
     let mut dirty = true;
     let mut ended = false;
     let mut tick = tokio::time::interval(REFRESH);
@@ -183,7 +194,18 @@ async fn feed(
                         if let Event::StateChanged(state) = &event {
                             *lock(&seat.lifecycle) = *state;
                         }
-                        seat.story().hear(&event);
+                        if highlights.generation() != built {
+                            let (generation, matcher) = highlights.for_character(&character);
+                            built = generation;
+                            seat.story().highlight_with(Some(matcher));
+                        }
+                        let mut story = seat.story();
+                        story.hear(&event);
+                        let calls = story.calls();
+                        drop(story);
+                        for call in calls {
+                            highlights.call(&seat.name, call);
+                        }
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
                     Err(RecvError::Closed) => ended = true,
@@ -263,7 +285,7 @@ mod tests {
             &handle,
             handle.subscribe(),
             &tokio::runtime::Handle::current(),
-            Wake::default(),
+            (Wake::default(), Highlights::default()),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -296,7 +318,7 @@ mod tests {
             &handle,
             handle.subscribe(),
             &tokio::runtime::Handle::current(),
-            Wake::default(),
+            (Wake::default(), Highlights::default()),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_secs(1)).await;

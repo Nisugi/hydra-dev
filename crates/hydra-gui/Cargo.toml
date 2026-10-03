@@ -43,6 +43,12 @@ winit = { version = "0.30", default-features = false }
 # A bar's overlay and a doll's picture, images the player puts in the data
 # folder: the version and the one format eframe already builds.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# A highlight's sound and notification, played on a thread of their own:
+# Cena's choices (its crates/cena/Cargo.toml). rodio is VellumFE's, with the
+# four formats VellumFE plays; notify-rust on tokio for Linux's D-Bus, where
+# its default would bring a second executor.
+rodio = { version = "0.22", default-features = false, features = ["playback", "wav", "mp3", "vorbis", "flac"] }
+notify-rust = { version = "4.18", default-features = false, features = ["z-with-tokio"] }
 # Each character's feed runs on the binary's runtime, beside its session:
 # the window has the main thread.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

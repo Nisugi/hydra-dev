@@ -1,0 +1,234 @@
+//! A highlight's sound and notification, played on a thread of its own: the
+//! audio device is opened, and lives, on one thread.
+//!
+//! Blueprint: Cena's `crates/cena/src/attention.rs`.
+//!
+//! **One occurrence, several characters.** Three characters in one room hear
+//! one shout. A call another character made within a second -- the same
+//! highlight, sound and words -- is that occurrence again, and passes
+//! silently. The same character calling twice is two occurrences, which its
+//! cooldown has already let through.
+//!
+//! **The sound** is found by its file name in the sounds folder,
+//! `<data>/sounds`, as written or with `.wav`, `.mp3`, `.ogg` or `.flac`
+//! after it, as `VellumFE` finds one. A path is never followed
+//! ([`hydra_ui::highlight::sound`]). The audio device is opened at the first
+//! sound, not before: `VellumFE` found opening it can take ten seconds on a
+//! machine with none.
+
+use std::collections::VecDeque;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+use hydra_ui::highlight::sound;
+use hydra_ui::story::Call;
+
+/// How long one thing seen by several characters counts as one.
+const SAME: Duration = Duration::from_secs(1);
+
+/// The extensions a sound named without one is tried with, `VellumFE`'s.
+const EXTENSIONS: [&str; 4] = ["wav", "mp3", "ogg", "flac"];
+
+/// One call for attention, and whose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Called {
+    /// The character whose highlight called.
+    pub(crate) character: String,
+    /// What it called for.
+    pub(crate) call: Call,
+}
+
+/// Where the sound `named` is: the file of that name in `sounds`, as
+/// written or with one of [`EXTENSIONS`]. `None` when it is nowhere, and,
+/// before anything is looked for, when `named` is not a file name.
+pub(crate) fn found(sounds: &Path, named: &str) -> Option<PathBuf> {
+    if sound::refused(named).is_some() {
+        return None;
+    }
+    let file = named.trim();
+    let here = sounds.join(file);
+    if here.is_file() {
+        return Some(here);
+    }
+    if Path::new(file).extension().is_some() {
+        return None;
+    }
+    EXTENSIONS
+        .iter()
+        .map(|extension| sounds.join(format!("{file}.{extension}")))
+        .find(|path| path.is_file())
+}
+
+/// Start the desk on a thread of its own, for the sounds under the data
+/// folder `dir`. It stops when every sender is gone.
+pub(crate) fn start(dir: &Path) -> Sender<Called> {
+    let (desk, calls) = channel();
+    let sounds = dir.join("sounds");
+    let started = std::thread::Builder::new()
+        .name("attention".into())
+        .spawn(move || run(&calls, &sounds));
+    if let Err(e) = started {
+        eprintln!("[attention] no sounds or notifications: {e}");
+    }
+    desk
+}
+
+/// The desk: each call that passes is played and shown.
+fn run(calls: &Receiver<Called>, sounds: &Path) {
+    let mut once = Once::default();
+    let mut speaker = Speaker::default();
+    for called in calls {
+        if !once.admit(&called, Instant::now()) {
+            continue;
+        }
+        if let Some(sound) = &called.call.sound {
+            speaker.play(sounds, sound);
+        }
+        if let Some(words) = &called.call.notify {
+            notify(&called.character, words);
+        }
+    }
+}
+
+/// What passes the desk: a call, unless another character made the same
+/// call within [`SAME`].
+#[derive(Debug, Default)]
+pub(crate) struct Once {
+    recent: VecDeque<(Instant, Called)>,
+}
+
+impl Once {
+    /// Whether `called` at `now` passes.
+    pub(crate) fn admit(&mut self, called: &Called, now: Instant) -> bool {
+        while self
+            .recent
+            .front()
+            .is_some_and(|(at, _)| now.saturating_duration_since(*at) >= SAME)
+        {
+            self.recent.pop_front();
+        }
+        let seen = self.recent.iter().any(|(_, earlier)| {
+            earlier.character != called.character && earlier.call == called.call
+        });
+        if !seen {
+            self.recent.push_back((now, called.clone()));
+        }
+        !seen
+    }
+}
+
+/// The audio device, opened at the first sound, and what has been said
+/// about it, so each trouble is said once.
+#[derive(Default)]
+struct Speaker {
+    sink: Option<rodio::MixerDeviceSink>,
+    /// The device would not open; no sound is tried again.
+    broken: bool,
+    /// Sounds found nowhere, already said.
+    missing: Vec<String>,
+}
+
+impl Speaker {
+    fn play(&mut self, sounds: &Path, named: &str) {
+        let Some(path) = found(sounds, named) else {
+            if !self.missing.iter().any(|said| said == named) {
+                match sound::refused(named) {
+                    Some(why) => eprintln!("[attention] sound `{named}` not played: it {why}"),
+                    None => eprintln!(
+                        "[attention] no sound `{named}`: put it in {}",
+                        sounds.display()
+                    ),
+                }
+                self.missing.push(named.to_owned());
+            }
+            return;
+        };
+        if self.broken {
+            return;
+        }
+        if self.sink.is_none() {
+            match rodio::DeviceSinkBuilder::open_default_sink() {
+                Ok(mut sink) => {
+                    sink.log_on_drop(false);
+                    self.sink = Some(sink);
+                }
+                Err(e) => {
+                    eprintln!("[attention] no sound: the audio device would not open: {e}");
+                    self.broken = true;
+                    return;
+                }
+            }
+        }
+        let Some(sink) = &self.sink else {
+            return;
+        };
+        let started = File::open(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|file| {
+                rodio::play(sink.mixer(), BufReader::new(file)).map_err(|e| e.to_string())
+            });
+        match started {
+            Ok(sounding) => sounding.detach(),
+            Err(e) => eprintln!("[attention] {}: {e}", path.display()),
+        }
+    }
+}
+
+/// Show `words` as a notification from the computer, for `character`.
+fn notify(character: &str, words: &str) {
+    let shown = notify_rust::Notification::new()
+        .appname("Hydra")
+        .summary(&format!("Hydra: {character}"))
+        .body(words)
+        .show();
+    if let Err(e) = shown {
+        eprintln!("[attention] notification not shown: {e}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn called(character: &str, sound: &str) -> Called {
+        Called {
+            character: character.to_owned(),
+            call: Call {
+                name: "shout".to_owned(),
+                sound: Some(sound.to_owned()),
+                notify: None,
+            },
+        }
+    }
+
+    #[test]
+    fn one_shout_heard_by_three_sounds_once() {
+        let mut once = Once::default();
+        let now = Instant::now();
+        assert!(once.admit(&called("Ashryn", "ding"), now));
+        assert!(!once.admit(&called("Dicate", "ding"), now + Duration::from_millis(300)));
+        assert!(
+            once.admit(&called("Ashryn", "ding"), now + Duration::from_millis(400)),
+            "its own again"
+        );
+        assert!(once.admit(&called("Dicate", "chime"), now), "another sound");
+        assert!(once.admit(&called("Nisugi", "ding"), now + Duration::from_secs(2)));
+    }
+
+    #[test]
+    fn a_sound_is_found_by_its_name_in_the_folder_and_never_by_a_path() {
+        let dir = std::env::temp_dir().join(format!("hydra-sounds-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("ding.wav"), b"RIFF").unwrap();
+        assert_eq!(found(&dir, "ding.wav"), Some(dir.join("ding.wav")));
+        assert_eq!(found(&dir, "ding"), Some(dir.join("ding.wav")));
+        assert_eq!(found(&dir, "ding.mp3"), None);
+        let path = dir.join("ding.wav").display().to_string();
+        assert_eq!(found(&dir, &path), None, "a path, though it is there");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

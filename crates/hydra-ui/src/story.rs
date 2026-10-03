@@ -30,6 +30,15 @@
 //! it out of the story. The declarations are read off the frames as they
 //! come, so a line is routed by what was declared before it.
 //!
+//! # Highlights
+//!
+//! Each line the game finishes, the story's and every stream's, is looked at
+//! once by the character's highlights ([`Story::highlight_with`]) before
+//! anything else takes it: painted, hidden, or calling for attention. A
+//! banner is kept here for the window to show ([`Story::alerts_at`]); a
+//! sound or a notification waits for whoever plays them
+//! ([`Story::calls`]). Each highlight calls at most once in its cooldown.
+//!
 //! # Prompts
 //!
 //! The game sends a prompt with every chunk, one of effects alone among them.
@@ -42,7 +51,9 @@
 mod stamp;
 mod streams;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use hydra_model::GameState;
 use hydra_model::state::stream_windows::{Destination, MAIN, Windows};
@@ -59,6 +70,21 @@ use crate::run::{StyledRun, styled};
 pub const MAX_STORY: usize = 1000;
 /// Hydra's messages a story keeps for Hydra's own pane.
 pub const MAX_SAID: usize = 200;
+/// Banners shown at once, newest kept.
+pub const MAX_ALERTS: usize = 5;
+/// How long a banner is shown.
+pub const ALERT_FOR: Duration = Duration::from_secs(10);
+
+/// A highlight's sound or notification, for whoever plays them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// The highlight's name.
+    pub name: String,
+    /// The sound to play: a file name in the sounds folder.
+    pub sound: Option<String>,
+    /// What the notification says.
+    pub notify: Option<String>,
+}
 
 /// One line of the story.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -116,9 +142,66 @@ pub struct Story {
     prompt: Option<String>,
     /// The story has had a line with something to read since the last prompt.
     since_prompt: bool,
+    /// The character's highlights.
+    highlights: Option<Arc<crate::highlight::Matcher>>,
+    /// When each highlight last called.
+    called: HashMap<String, Instant>,
+    /// The banners raised, oldest first, each with when.
+    alerts: VecDeque<(Instant, String)>,
+    /// Sounds and notifications not yet taken.
+    calls: Vec<Call>,
 }
 
 impl Story {
+    /// Look at each line from now with `highlights`; `None`, none.
+    pub fn highlight_with(&mut self, highlights: Option<Arc<crate::highlight::Matcher>>) {
+        self.highlights = highlights.filter(|matcher| !matcher.is_empty());
+    }
+
+    /// The banners still shown at `now`, oldest first.
+    #[must_use]
+    pub fn alerts_at(&self, now: Instant) -> Vec<(Instant, &str)> {
+        self.alerts
+            .iter()
+            .filter(|(at, _)| now.saturating_duration_since(*at) < ALERT_FOR)
+            .map(|(at, text)| (*at, text.as_str()))
+            .collect()
+    }
+
+    /// The sounds and notifications called for since last taken.
+    pub fn calls(&mut self) -> Vec<Call> {
+        std::mem::take(&mut self.calls)
+    }
+
+    /// What highlights that found something call for, each once in its
+    /// cooldown.
+    fn attend(&mut self, fired: Vec<crate::highlight::Fired>) {
+        let now = Instant::now();
+        for fired in fired {
+            let waiting = self
+                .called
+                .get(&fired.name)
+                .is_some_and(|at| now.saturating_duration_since(*at) < fired.cooldown);
+            if waiting {
+                continue;
+            }
+            self.called.insert(fired.name.clone(), now);
+            if let Some(alert) = fired.alert {
+                self.alerts.push_back((now, alert));
+                while self.alerts.len() > MAX_ALERTS {
+                    self.alerts.pop_front();
+                }
+            }
+            if fired.sound.is_some() || fired.notify.is_some() {
+                self.calls.push(Call {
+                    name: fired.name,
+                    sound: fired.sound,
+                    notify: fired.notify,
+                });
+            }
+        }
+    }
+
     /// Take in one event the session published.
     pub fn hear(&mut self, event: &Event) {
         match event {
@@ -237,7 +320,18 @@ impl Story {
     /// A whole line on `stream`: kept on its stream, and into the story as
     /// its stream declared, one story line for each line of its text.
     fn finished(&mut self, stream: &str, runs: &[Run]) {
-        let lines = split_lines(styled(runs));
+        let mut lines = split_lines(styled(runs));
+        if let Some(highlights) = self.highlights.clone() {
+            let mut kept = Vec::with_capacity(lines.len());
+            for line in lines {
+                let response = highlights.respond(&line);
+                self.attend(response.fired);
+                if !response.squelched {
+                    kept.push(response.runs);
+                }
+            }
+            lines = kept;
+        }
         let main = is_main(stream);
         if !main {
             self.streams.hear(stream, lines.iter().cloned());
@@ -385,6 +479,70 @@ mod tests {
         <streamWindow id=\"thoughts\" title=\"Thoughts\" styleIfClosed=\"thought\"/>\n\
         <streamWindow id=\"logons\" title=\"Arrivals\"/>\n\
         <streamWindow id='voln' title='Voln' ifClosed='thoughts'/>\n";
+
+    /// The highlights look at the story's lines and every stream's once:
+    /// painted, hidden from both, and a banner and a sound once in each
+    /// highlight's cooldown.
+    #[test]
+    fn highlights_paint_hide_and_call_in_the_story_and_its_streams() {
+        use crate::highlight::{HighlightFile, Matcher, Rule};
+        let file = HighlightFile::parse(
+            "[highlight.bob]\ntext = \"Bob\"\ncolor = \"#ecc013\"\nalert = true\nsound = \"ding\"\n\
+             [highlight.hide]\ntext = \"erratically\"\nsquelch = true\n",
+        )
+        .unwrap();
+        assert_eq!(
+            file.rules["hide"],
+            Rule {
+                text: Some("erratically".to_owned()),
+                squelch: true,
+                ..Rule::default()
+            }
+        );
+        let (matcher, _) = Matcher::new(&file, "GS3:Ashryn");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            &format!(
+                "{DECLARED}<pushStream id=\"thoughts\"/>[General]-GSIV:Bob: \"hello\"\n<popStream/>\
+                 Bob waves.\nThe kobold is moving too erratically for that.\n\
+                 <prompt time=\"1\">&gt;</prompt>\n"
+            ),
+        );
+        assert_eq!(
+            shown(&story),
+            ["[General]-GSIV:Bob: \"hello\"", "Bob waves.", ">"]
+        );
+        let Some((_, Shown::Game(runs))) = story.lines.get(1) else {
+            panic!("{:?}", story.lines);
+        };
+        assert_eq!(runs[0].color.as_deref(), Some("#ecc013"));
+        let thoughts = &story.streams.get("thoughts").expect("kept").lines;
+        assert!(
+            thoughts[0]
+                .1
+                .iter()
+                .any(|run| run.text == "Bob" && run.color.is_some())
+        );
+        let now = Instant::now();
+        let alerts: Vec<&str> = story
+            .alerts_at(now)
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(
+            alerts,
+            ["[General]-GSIV:Bob: \"hello\""],
+            "once in its cooldown"
+        );
+        assert_eq!(story.calls().len(), 1);
+        assert!(story.calls().is_empty(), "taken");
+        assert!(
+            story.alerts_at(now + ALERT_FOR).is_empty(),
+            "gone after its time"
+        );
+    }
 
     #[test]
     fn a_line_split_at_markup_is_one_line_with_its_styles() {

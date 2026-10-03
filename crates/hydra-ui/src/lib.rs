@@ -15,6 +15,7 @@
 //! - [`object_menu`]: an object's menu, labelled from the game's dictionary.
 //! - [`theme`]: every colour by its meaning, and the palette Hydra draws in.
 
+pub mod highlight;
 mod history;
 mod hub;
 mod input;
@@ -24,6 +25,7 @@ pub mod settings;
 pub mod story;
 pub mod theme;
 mod view;
+mod wrayth_xml;
 
 pub use history::{History, MAX_HISTORY};
 pub use hub::{Account, HubControl, HubRequest, Listing, Login, Password, RosterCard, Saved};

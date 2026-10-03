@@ -1,0 +1,49 @@
+//! Highlights: words or a pattern in what the game says, and what Hydra does
+//! when they come -- colour them or their whole line, hide the line, play a
+//! sound, raise a banner, show a notification.
+//!
+//! Blueprint: Cena's triggers (`cena-model/src/trigger.rs`,
+//! `cena-behavior/src/triggers.rs`, `plan/45`), their display and attention
+//! alone: conditions, sends, substitutions, redirects and flags are
+//! automation, and automation is Lich's (the author, 2026-10-02).
+//!
+//! # The file
+//!
+//! One file in the data folder, `highlights.toml`: a `[highlight."name"]`
+//! table for each, and `[categories]` switching a category off whole.
+//!
+//! ```toml
+//! [categories]
+//! "Wrayth ignores" = false
+//!
+//! [highlight."Nisugi"]
+//! category = "Friends"
+//! text = "Nisugi"
+//! color = "#ecc013"
+//! background = "#311c1c"
+//! case_sensitive = true
+//! whole_word = true
+//! line = false          # the whole line, not only the words
+//! sound = "ding.wav"    # a file name in the data folder's sounds folder
+//! alert = true          # a banner of the line; or alert = "words to show"
+//! notify = "Nisugi!"    # a notification from the computer; or true
+//! squelch = false       # hide the line (an alert still comes)
+//! characters = ["GS3:Ashryn"]   # whose; none, everyone's
+//! ```
+//!
+//! # Where it is applied
+//!
+//! Once, as each line of the game's is finished in a character's story
+//! ([`crate::Story`]), before any window draws it: the story's lines and
+//! every stream's. The player log keeps what the game said.
+
+mod edit;
+mod file;
+mod matcher;
+pub mod sound;
+mod wrayth;
+
+pub use edit::change;
+pub use file::{FILE, HighlightFile, Rule, Say};
+pub use matcher::{Fired, Matcher, Response};
+pub use wrayth::{Imported, import_wrayth};

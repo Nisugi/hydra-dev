@@ -1,8 +1,9 @@
 //! A styled line as egui lays it out: each run's colour and font, and a
 //! line with links in it drawn so a click on one is the link's.
 //!
-//! Blueprint: Cena's `cena-gui/src/text.rs`, less a trigger's paint:
-//! triggers are a later step.
+//! Blueprint: Cena's `cena-gui/src/text.rs`. A highlight's paint is laid on
+//! the runs before they come here (`hydra_ui::highlight`): its colour as a
+//! run's own, its ground as the run's background.
 
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, Pos2, TextStyle};
@@ -48,6 +49,11 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                         (run.link.is_some() && !run.bold).then(|| rgb(palette.get(token)))
                     })
                     .unwrap_or(plain),
+                background: run
+                    .background
+                    .as_deref()
+                    .and_then(|hex| Color32::from_hex(hex).ok())
+                    .unwrap_or(Color32::TRANSPARENT),
                 ..TextFormat::default()
             },
         );

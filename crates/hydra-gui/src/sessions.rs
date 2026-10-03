@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use hydra_ui::settings::Page;
 use hydra_ui::{HubControl, HubRequest, Listing, RosterCard};
 
+use crate::highlights::Highlights;
 use crate::seat::{Seat, Wake};
 
 /// How long the hub shows the binary's answer to a request.
@@ -24,6 +25,7 @@ const SAID_FOR: Duration = Duration::from_secs(8);
 pub struct Sessions {
     board: Arc<Mutex<Board>>,
     wake: Wake,
+    highlights: Highlights,
 }
 
 #[derive(Default)]
@@ -69,7 +71,14 @@ impl Sessions {
         Self {
             board: Arc::default(),
             wake,
+            highlights: Highlights::default(),
         }
+    }
+
+    /// The highlights every character's feed looks through.
+    #[must_use]
+    pub fn highlights(&self) -> Highlights {
+        self.highlights.clone()
     }
 
     /// The window to wake, for a seat's feed.

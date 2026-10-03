@@ -11,6 +11,7 @@
 //! projected without a toolkit; this draws it.
 
 mod app;
+mod attention;
 pub mod bar;
 mod calibration;
 mod carry;
@@ -18,6 +19,8 @@ mod doll_art;
 #[cfg(test)]
 mod fixture;
 mod fonts;
+mod highlight_editor;
+mod highlights;
 mod hub;
 mod keys;
 mod launch;
@@ -40,6 +43,7 @@ mod tracked;
 mod widget;
 
 pub use app::{TITLE, run};
+pub use highlights::Highlights;
 pub use own::{RECORD_ENV, keeps_player_log, records_sessions};
 pub use seat::{Seat, Wake};
 pub use sessions::Sessions;

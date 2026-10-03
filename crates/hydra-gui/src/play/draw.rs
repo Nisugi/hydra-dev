@@ -112,6 +112,33 @@ pub(super) enum Top {
 /// The top bar: who, how connected, the keys, and the layout's controls:
 /// its menu, the drawers, Arrange and Lock. What the hands hold and the clocks are
 /// widgets, in the layout with the rest.
+/// The story's banners, a highlight's alerts, each in a strip of the
+/// warning colour under the top bar while it lasts: newest last, gone after
+/// [`ALERT_FOR`](hydra_ui::story::ALERT_FOR). The window is drawn again when
+/// the oldest is due to go.
+pub(super) fn alerts(ui: &mut egui::Ui, session: u32, story: &hydra_ui::Story) {
+    let now = std::time::Instant::now();
+    let alerts = story.alerts_at(now);
+    let Some(oldest) = alerts.first().map(|(at, _)| *at) else {
+        return;
+    };
+    egui::Panel::top(egui::Id::new(("play-alerts", session))).show(ui, |ui| {
+        let ground = theme::color(ui.ctx(), T::Warning);
+        for (_, text) in &alerts {
+            egui::Frame::new()
+                .fill(ground)
+                .inner_margin(4.0)
+                .corner_radius(theme::corner(ui.ctx()))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.colored_label(theme::readable_on(ground), *text);
+                });
+        }
+    });
+    let left = hydra_ui::story::ALERT_FOR.saturating_sub(now.saturating_duration_since(oldest));
+    ui.ctx().request_repaint_after(left);
+}
+
 pub(super) fn top(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,

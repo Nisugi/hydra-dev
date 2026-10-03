@@ -47,6 +47,8 @@ pub(crate) enum HubAction {
     Settings,
     /// Open the theme editor.
     Theme,
+    /// Open the highlights editor.
+    Highlights,
 }
 
 /// What the hub shows this frame.
@@ -142,6 +144,13 @@ impl Hub {
                     } else {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
+                }
+                if ui
+                    .button("Highlights")
+                    .on_hover_text("Colour, hide or sound on what the game says")
+                    .clicked()
+                {
+                    asked = Some(HubAction::Highlights);
                 }
                 if ui
                     .button("Theme")

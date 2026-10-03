@@ -21,9 +21,11 @@ pub struct StyledRun {
     /// The innermost `<preset id=>` or `<style id=>`.
     pub preset: Option<String>,
     /// A colour of its own, `#rrggbb`, over its preset's: one a widget
-    /// gives a name it lists (a creature, a player). A trigger's paint will
-    /// be laid here too.
+    /// gives a name it lists (a creature, a player), or a highlight's paint
+    /// ([`crate::highlight`]).
     pub color: Option<String>,
+    /// A ground of its own, `#rrggbb`: a highlight's.
+    pub background: Option<String>,
     /// What a click on it does, when the game made it a link.
     pub link: Option<RunLink>,
 }
@@ -101,6 +103,7 @@ pub fn styled(runs: &[Run]) -> Vec<StyledRun> {
             monospace: run.style.mono,
             preset: run.style.preset.clone(),
             color: None,
+            background: None,
             link: run.link.as_ref().and_then(RunLink::of),
         })
         .collect()

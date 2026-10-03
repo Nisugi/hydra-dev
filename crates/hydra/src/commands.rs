@@ -11,7 +11,7 @@
 //! the first family that knows its word, and a word nobody knows is answered
 //! "I do not know" by the session. It never reaches the game either way.
 //!
-//! The families so far: `help`, `history` and `theme`. `.stop` comes with the first
+//! The families so far: `help`, `history`, `theme` and `highlight`. `.stop` comes with the first
 //! thing that runs on its own, as each of Cena's actions came with what it
 //! did.
 
@@ -26,6 +26,7 @@ pub(crate) const HELP: &[&str] = &[
     "help             this list",
     "history help     read back what you saw: history tail, history last 15m, history search <text>",
     "theme help       this window's theme and accent, and importing Wrayth's colours",
+    "highlight help   highlights: importing Wrayth's highlights, names and ignores",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the
@@ -41,6 +42,7 @@ pub(crate) fn install(handle: &SessionHandle, login: &crate::account::Login) {
         help(handle.clone()),
         crate::history::family(handle.clone(), &login.character, roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name),
+        crate::highlight_command::family(handle.clone()),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families

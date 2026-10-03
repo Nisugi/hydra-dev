@@ -13,6 +13,7 @@ mod commands;
 mod connect;
 mod connector;
 mod gui;
+mod highlight_command;
 mod history;
 mod pages;
 mod play;

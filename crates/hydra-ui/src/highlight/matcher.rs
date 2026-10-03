@@ -1,0 +1,317 @@
+//! The highlights one character has, ready to look at a line: each one's
+//! pattern built once, in one order, and one way of painting.
+//!
+//! **One order.** Highlights are taken by category, then by name, so the
+//! same file paints the same line the same way every time (Cena's `VellumFE`
+//! lesson: paint that hung on a map's order). Where two paint the same
+//! letters, the first in that order keeps them; and the words a highlight
+//! found keep their paint over a highlight of the whole line, so a name is
+//! still a name in a line coloured as a channel's.
+//!
+//! **What a hidden line still does.** A line one highlight hides is still
+//! looked at by the rest: its sound, banner and notification still come
+//! ("hide this, but tell me"). `VellumFE` hid first, and a hidden line could
+//! never call.
+
+use std::time::Duration;
+
+use regex::{Regex, RegexBuilder};
+
+use super::file::{HighlightFile, Rule};
+use crate::run::StyledRun;
+use crate::theme::{hex, parse_hex};
+
+/// How long a highlight waits before it calls again, unless it says.
+const COOLDOWN: Duration = Duration::from_secs(3);
+
+/// A pattern's most compiled size: a pasted wall of text is refused, not
+/// built.
+const SIZE_LIMIT: usize = 1 << 20;
+
+/// One highlight, built.
+#[derive(Debug)]
+struct Built {
+    name: String,
+    pattern: Regex,
+    color: Option<String>,
+    background: Option<String>,
+    line: bool,
+    squelch: bool,
+    sound: Option<String>,
+    alert: Option<super::Say>,
+    notify: Option<super::Say>,
+    cooldown: Duration,
+}
+
+/// What a highlight that found something calls for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fired {
+    /// The highlight's name.
+    pub name: String,
+    /// The sound it plays.
+    pub sound: Option<String>,
+    /// The banner it raises.
+    pub alert: Option<String>,
+    /// The notification it shows.
+    pub notify: Option<String>,
+    /// How long before it calls again.
+    pub cooldown: Duration,
+}
+
+/// What the highlights made of one line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Response {
+    /// The line, painted.
+    pub runs: Vec<StyledRun>,
+    /// A highlight hides it.
+    pub squelched: bool,
+    /// Each highlight that found something and calls for attention.
+    pub fired: Vec<Fired>,
+}
+
+/// The highlights of one character, built.
+#[derive(Debug, Default)]
+pub struct Matcher {
+    built: Vec<Built>,
+}
+
+impl Matcher {
+    /// The highlights of `file` that are `character`'s (`GAME:Name`) and
+    /// switched on, built; and why each that could not be, by name.
+    #[must_use]
+    pub fn new(file: &HighlightFile, character: &str) -> (Self, Vec<String>) {
+        let mut rules: Vec<(&String, &Rule)> = file
+            .rules
+            .iter()
+            .filter(|(_, rule)| !rule.off && file.category_on(&rule.category))
+            .filter(|(_, rule)| whose(rule, character))
+            .collect();
+        rules.sort_by(|a, b| (&a.1.category, a.0).cmp(&(&b.1.category, b.0)));
+        let mut problems = Vec::new();
+        let built = rules
+            .into_iter()
+            .filter_map(|(name, rule)| match build(name, rule) {
+                Ok(built) => Some(built),
+                Err(why) => {
+                    problems.push(format!("{name}: {why}"));
+                    None
+                }
+            })
+            .collect();
+        (Self { built }, problems)
+    }
+
+    /// Why each highlight of `file` that is switched on cannot be built,
+    /// whosever it is: what a reload of the file says.
+    #[must_use]
+    pub fn check(file: &HighlightFile) -> Vec<String> {
+        file.rules
+            .iter()
+            .filter(|(_, rule)| !rule.off)
+            .filter_map(|(name, rule)| build(name, rule).err().map(|why| format!("{name}: {why}")))
+            .collect()
+    }
+
+    /// Why `rule`, named `name`, cannot be built, if it cannot.
+    ///
+    /// # Errors
+    ///
+    /// Why.
+    pub fn check_rule(name: &str, rule: &Rule) -> Result<(), String> {
+        build(name, rule).map(|_| ())
+    }
+
+    /// Whether it has no highlights.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.built.is_empty()
+    }
+
+    /// What the highlights make of the line `runs`.
+    #[must_use]
+    pub fn respond(&self, runs: &[StyledRun]) -> Response {
+        let text: String = runs.iter().map(|run| run.text.as_str()).collect();
+        let mut color: Vec<Option<&str>> = vec![None; text.len()];
+        let mut background: Vec<Option<&str>> = vec![None; text.len()];
+        let mut squelched = false;
+        let mut fired = Vec::new();
+        let mut whole_lines = Vec::new();
+        for built in &self.built {
+            let mut found = built
+                .pattern
+                .find_iter(&text)
+                .filter(|found| !found.is_empty())
+                .peekable();
+            if found.peek().is_none() {
+                continue;
+            }
+            squelched |= built.squelch;
+            if built.line {
+                whole_lines.push(built);
+            } else {
+                for found in found {
+                    paint(&mut color, found.range(), built.color.as_deref());
+                    paint(&mut background, found.range(), built.background.as_deref());
+                }
+            }
+            let calls = Fired {
+                name: built.name.clone(),
+                sound: built.sound.clone(),
+                alert: built.alert.as_ref().and_then(|say| say.of(&text)),
+                notify: built.notify.as_ref().and_then(|say| say.of(&text)),
+                cooldown: built.cooldown,
+            };
+            if calls.sound.is_some() || calls.alert.is_some() || calls.notify.is_some() {
+                fired.push(calls);
+            }
+        }
+        for built in whole_lines {
+            paint(&mut color, 0..text.len(), built.color.as_deref());
+            paint(&mut background, 0..text.len(), built.background.as_deref());
+        }
+        let runs = if color.iter().chain(&background).any(Option::is_some) {
+            painted(runs, &color, &background)
+        } else {
+            runs.to_vec()
+        };
+        Response {
+            runs,
+            squelched,
+            fired,
+        }
+    }
+}
+
+/// Whether `rule` is `character`'s (`GAME:Name`): it names none, or names
+/// it, by name or whole.
+fn whose(rule: &Rule, character: &str) -> bool {
+    let name = character
+        .split_once(':')
+        .map_or(character, |(_, name)| name);
+    rule.characters.is_empty()
+        || rule.characters.iter().any(|named| {
+            let named = named.trim();
+            named.eq_ignore_ascii_case(name) || named.eq_ignore_ascii_case(character)
+        })
+}
+
+/// `rule`, named `name`, built; or why not.
+fn build(name: &str, rule: &Rule) -> Result<Built, String> {
+    let body = match (&rule.text, &rule.regex) {
+        (Some(text), None) if !text.trim().is_empty() => {
+            let mut body = regex::escape(text);
+            // A boundary only where the words' own edge is a letter, digit
+            // or `_`: `[LNet]` matches at the start of `[LNet]-`.
+            if rule.whole_word {
+                if text.chars().next().is_some_and(word) {
+                    body.insert_str(0, r"\b");
+                }
+                if text.chars().next_back().is_some_and(word) {
+                    body.push_str(r"\b");
+                }
+            }
+            body
+        }
+        (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
+        (Some(_), Some(_)) => return Err("says both text and regex: say one".to_owned()),
+        _ => return Err("says no text to look for".to_owned()),
+    };
+    let pattern = RegexBuilder::new(&body)
+        .case_insensitive(!rule.case_sensitive)
+        .size_limit(SIZE_LIMIT)
+        .build()
+        .map_err(|why| format!("its pattern does not read: {why}"))?;
+    let colour = |written: &Option<String>, what: &str| -> Result<Option<String>, String> {
+        written
+            .as_deref()
+            .map(|written| {
+                parse_hex(written)
+                    .map(hex)
+                    .ok_or_else(|| format!("its {what} `{written}` is not #rrggbb"))
+            })
+            .transpose()
+    };
+    let sound = match rule.sound.as_deref().map(str::trim) {
+        Some(sound) if !sound.is_empty() => {
+            if let Some(why) = super::sound::refused(sound) {
+                return Err(format!("its sound `{sound}` {why}"));
+            }
+            Some(sound.to_owned())
+        }
+        _ => None,
+    };
+    let cooldown = match rule.cooldown {
+        Some(seconds) if seconds.is_finite() && seconds >= 0.0 => {
+            Duration::from_secs_f64(seconds.min(86_400.0))
+        }
+        Some(seconds) => return Err(format!("its cooldown {seconds} is not a number of seconds")),
+        None => COOLDOWN,
+    };
+    Ok(Built {
+        name: name.to_owned(),
+        pattern,
+        color: colour(&rule.color, "colour")?,
+        background: colour(&rule.background, "background")?,
+        line: rule.line,
+        squelch: rule.squelch,
+        sound,
+        alert: rule.alert.clone(),
+        notify: rule.notify.clone(),
+        cooldown,
+    })
+}
+
+/// Whether `c` is a word's: a letter, a digit or `_`.
+fn word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// `with` over `range` of `slots`, where nothing has painted yet.
+fn paint<'a>(slots: &mut [Option<&'a str>], range: std::ops::Range<usize>, with: Option<&'a str>) {
+    let Some(with) = with else {
+        return;
+    };
+    for slot in slots.get_mut(range).into_iter().flatten() {
+        slot.get_or_insert(with);
+    }
+}
+
+/// `runs` cut where the paint changes, each piece in its paint.
+fn painted(
+    runs: &[StyledRun],
+    color: &[Option<&str>],
+    background: &[Option<&str>],
+) -> Vec<StyledRun> {
+    let mut out = Vec::with_capacity(runs.len());
+    let mut at = 0;
+    for run in runs {
+        let end = at + run.text.len();
+        let mut start = at;
+        while start < end {
+            let paint = (color[start], background[start]);
+            let mut stop = start + 1;
+            while stop < end && (color[stop], background[stop]) == paint {
+                stop += 1;
+            }
+            // The paint changes only where a match or a run begins or ends,
+            // which is always between characters.
+            let mut piece = StyledRun {
+                text: run.text[start - at..stop - at].to_owned(),
+                ..run.clone()
+            };
+            if let Some(color) = paint.0 {
+                piece.color = Some(color.to_owned());
+            }
+            if let Some(background) = paint.1 {
+                piece.background = Some(background.to_owned());
+            }
+            out.push(piece);
+            start = stop;
+        }
+        at = end;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests;

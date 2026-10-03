@@ -1,0 +1,218 @@
+//! The highlights file, `highlights.toml` in the data folder.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+/// The file's name in the data folder.
+pub const FILE: &str = "highlights.toml";
+
+/// What an alert or a notification says: the line itself, or words of its
+/// own. `false` says nothing, as if it were not there.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Say {
+    /// `true`: the line.
+    Line(bool),
+    /// Its own words.
+    Words(String),
+}
+
+impl Say {
+    /// What it says of `line`; `None` for `false`.
+    #[must_use]
+    pub fn of(&self, line: &str) -> Option<String> {
+        match self {
+            Self::Line(true) => Some(line.trim().to_owned()),
+            Self::Line(false) => None,
+            Self::Words(words) => Some(words.clone()),
+        }
+    }
+}
+
+/// One highlight.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one key of the file, as the player writes it"
+)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    /// The group it is listed in, and switched off with.
+    #[serde(default = "general", skip_serializing_if = "is_general")]
+    pub category: String,
+    /// The words it looks for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    /// A pattern it looks for instead (Rust's `regex`: no look-around).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regex: Option<String>,
+    /// Capitals count.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub case_sensitive: bool,
+    /// The words only where they stand alone, not inside another word.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub whole_word: bool,
+    /// The colour it paints, `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// The ground it paints under, `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// It paints the whole line, not only what it found.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub line: bool,
+    /// The line is hidden.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub squelch: bool,
+    /// A sound to play: a file name in the sounds folder.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
+    /// A banner over the story.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alert: Option<Say>,
+    /// A notification from the computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notify: Option<Say>,
+    /// Seconds before its sound, banner or notification comes again; 3
+    /// unless said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cooldown: Option<f64>,
+    /// Whose it is, by name or `GAME:Name`; none, everyone's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub characters: Vec<String>,
+    /// Where it came from, when an import brought it: importing that file
+    /// again replaces what it brought.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+    /// Switched off.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub off: bool,
+}
+
+impl Default for Rule {
+    fn default() -> Self {
+        Self {
+            category: general(),
+            text: None,
+            regex: None,
+            case_sensitive: false,
+            whole_word: false,
+            color: None,
+            background: None,
+            line: false,
+            squelch: false,
+            sound: None,
+            alert: None,
+            notify: None,
+            cooldown: None,
+            characters: Vec::new(),
+            origin: None,
+            off: false,
+        }
+    }
+}
+
+fn general() -> String {
+    "General".to_owned()
+}
+
+fn is_general(category: &String) -> bool {
+    *category == general()
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Every highlight, by name, and the categories switched.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct HighlightFile {
+    /// A category switched off is `false`; one not here is on.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub categories: BTreeMap<String, bool>,
+    /// Each highlight, by its name.
+    #[serde(
+        default,
+        rename = "highlight",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub rules: BTreeMap<String, Rule>,
+}
+
+impl HighlightFile {
+    /// Read from `text`.
+    ///
+    /// # Errors
+    ///
+    /// Why it does not read.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|why| why.to_string())
+    }
+
+    /// As the file writes it.
+    #[must_use]
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).unwrap_or_default()
+    }
+
+    /// The file in the data folder `dir`; none there, no highlights.
+    ///
+    /// # Errors
+    ///
+    /// It is there and does not read.
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(dir.join(FILE)) {
+            Ok(text) => Self::parse(&text).map_err(|why| format!("{FILE}: {why}")),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(why) => Err(format!("{FILE} cannot be read: {why}")),
+        }
+    }
+
+    /// Write it to the data folder `dir`, whole.
+    ///
+    /// # Errors
+    ///
+    /// Why it was not written.
+    pub fn save(&self, dir: &Path) -> Result<(), String> {
+        hydra_session::store::save_bytes(dir, &dir.join(FILE), self.to_toml().as_bytes())
+            .map_err(|why| format!("{FILE} was not written: {why}"))
+    }
+
+    /// Whether `category` is switched on.
+    #[must_use]
+    pub fn category_on(&self, category: &str) -> bool {
+        self.categories.get(category).copied().unwrap_or(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_reads_and_writes_back_what_it_says() {
+        let text = "[categories]\n\"Wrayth ignores\" = false\n\n\
+                    [highlight.Nisugi]\ncategory = \"Friends\"\ntext = \"Nisugi\"\n\
+                    color = \"#ecc013\"\ncase_sensitive = true\nalert = true\nnotify = \"Nisugi!\"\n\n\
+                    [highlight.lnet]\nregex = '^\\[LNet\\]'\nline = true\n";
+        let file = HighlightFile::parse(text).unwrap();
+        let nisugi = &file.rules["Nisugi"];
+        assert_eq!(nisugi.category, "Friends");
+        assert_eq!(nisugi.alert, Some(Say::Line(true)));
+        assert_eq!(nisugi.notify, Some(Say::Words("Nisugi!".to_owned())));
+        assert!(!nisugi.whole_word && nisugi.case_sensitive);
+        assert_eq!(file.rules["lnet"].category, "General");
+        assert!(!file.category_on("Wrayth ignores") && file.category_on("Friends"));
+        assert_eq!(HighlightFile::parse(&file.to_toml()).unwrap(), file);
+        assert!(HighlightFile::parse("[highlight.x]\nlook = 3\n").is_err());
+        assert_eq!(Say::Line(true).of("  a line "), Some("a line".to_owned()));
+        assert_eq!(Say::Line(false).of("a line"), None);
+    }
+}

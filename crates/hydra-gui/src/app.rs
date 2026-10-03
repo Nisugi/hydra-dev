@@ -21,6 +21,7 @@
 //! Every window opens where it was last left: the data folder's
 //! `windows.json` ([`crate::placement`]).
 
+mod highlights;
 mod keyed;
 mod logs;
 mod looks;
@@ -143,6 +144,10 @@ struct App {
     /// at, and when: read again when they change.
     theme_files: Vec<(PathBuf, Option<std::time::SystemTime>)>,
     themes_checked: Option<Instant>,
+    /// The highlights file as last read.
+    highlights: crate::highlights::Watched,
+    /// The highlights editor.
+    highlighter: crate::highlight_editor::Editor,
 }
 
 impl App {
@@ -188,7 +193,10 @@ impl App {
             looks: looks::Looks::default(),
             theme_files: Vec::new(),
             themes_checked: None,
+            highlights: crate::highlights::Watched::default(),
+            highlighter: crate::highlight_editor::Editor::default(),
         };
+        app.sessions.highlights().start_desk(data);
         app.read_keys();
         if let Some(why) = app.own.problem() {
             app.hub
@@ -234,6 +242,7 @@ impl App {
             }
             HubAction::Settings => self.settings.open_at(None, None),
             HubAction::Theme => self.open_theme_editor(),
+            HubAction::Highlights => self.highlighter.open = true,
         }
     }
 
@@ -456,6 +465,12 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let context = ui.ctx().clone();
         self.wear_theme(&context);
+        if let Some(said) = self
+            .highlights
+            .read_again(&self.data, &self.sessions.highlights())
+        {
+            self.hub.tell(said);
+        }
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         if self.sessions.closing() {
@@ -491,6 +506,7 @@ impl App {
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
         self.theme_window(&context);
+        self.highlight_window(&context);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());
