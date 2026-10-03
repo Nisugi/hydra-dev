@@ -24,6 +24,7 @@
 mod keyed;
 mod logs;
 mod settings;
+mod theme;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -112,6 +113,13 @@ struct App {
     page_waits: bool,
     /// Where each window was left, kept.
     placements: Placements,
+    /// The themes there are: the built-ins and the `themes` folder's.
+    themes: hydra_ui::theme::Themes,
+    /// The name of the theme worn; `None` until one is, or when it is to be
+    /// worn again.
+    worn: Option<String>,
+    /// Why the theme chosen is not worn, when it is not.
+    theme_problem: Option<String>,
 }
 
 impl App {
@@ -145,11 +153,17 @@ impl App {
             settings: crate::settings_menu::SettingsMenu::default(),
             page_waits: false,
             placements: Placements::load(data),
+            themes: hydra_ui::theme::Themes::load(&data.join("themes")),
+            worn: None,
+            theme_problem: None,
         };
         app.read_keys();
         if let Some(why) = app.own.problem() {
             app.hub
                 .tell(format!("{} is not used: {why}", crate::own::FILE));
+        }
+        for why in app.themes.problems.clone() {
+            app.hub.tell(format!("A theme was not read: {why}"));
         }
         app
     }
@@ -390,6 +404,7 @@ impl App {
     /// done: all of a frame but the fork's keys, which come through eframe.
     fn draw(&mut self, ui: &mut egui::Ui) {
         let context = ui.ctx().clone();
+        self.wear_theme(&context);
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         if self.sessions.closing() {
@@ -458,7 +473,6 @@ pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> 
         options,
         Box::new(move |creation| {
             sessions.wake().opened(&creation.egui_ctx);
-            crate::theme::wear(&creation.egui_ctx);
             #[cfg(feature = "doll-infinite")]
             crate::widget::infinite::open(creation, &data);
             Ok(Box::new(App::new(sessions, runtime, &data)))

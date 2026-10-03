@@ -109,3 +109,38 @@ fn a_characters_own_key_change_needs_a_character() {
     );
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Despana is worn unless chosen; a theme chosen on the Window page is worn
+/// at the next frame, a file in the themes folder among them; one that
+/// cannot be worn is said, and Despana worn.
+#[test]
+fn the_theme_chosen_is_worn() {
+    use hydra_ui::theme::{Theme, Themes, Token};
+    let data = data("settings-theme");
+    std::fs::create_dir_all(data.join("themes")).expect("made");
+    std::fs::write(
+        data.join("themes").join("ember.toml"),
+        "base = \"Despana\"\n[pins]\naccent = \"#c9733a\"\n",
+    )
+    .expect("written");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    let despana = Themes::built_in().outfit(Theme::DEFAULT).expect("built in");
+    assert_eq!(crate::theme::palette(&harness.ctx), despana.palette);
+
+    let said = harness.state_mut().own.change("theme", Some("ember"));
+    assert!(said.is_ok(), "{said:?}");
+    harness.state_mut().worn = None;
+    harness.run();
+    assert_eq!(
+        crate::theme::palette(&harness.ctx).get(Token::Accent),
+        [0xc9, 0x73, 0x3a]
+    );
+
+    let _ = harness.state_mut().own.change("theme", Some("Nope"));
+    harness.state_mut().worn = None;
+    harness.run();
+    assert_eq!(crate::theme::palette(&harness.ctx), despana.palette);
+    assert!(harness.state().theme_problem.is_some());
+    let _ = std::fs::remove_dir_all(&data);
+}

@@ -1,22 +1,37 @@
-//! The palette as egui draws it: a token's colour, and the one place in this
-//! crate a colour is made from a palette.
+//! The palette as egui draws it: a token's colour, the theme worn, and the
+//! one place in this crate a colour is made from a palette.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme.rs`, the bare palette alone:
-//! wearing a theme, its shape and type, and the theme editor are a later
-//! step. Every widget asks here for a colour by its meaning ([`color`]) and
-//! never writes one, so that step changes this file and not the widgets.
+//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette and wearing: a
+//! theme's shape and type are step 6b, a character's own theme step 6c.
+//! Every widget asks here for a colour by its meaning ([`color`]) and never
+//! writes one. The app [`wear`]s a theme: its outfit is kept in egui's own
+//! data, where [`palette`] reads it, and egui's visuals are set from its
+//! surfaces and text, so every stock control follows. Until one is worn,
+//! [`palette`] answers with the colours Hydra drew before it had themes
+//! ([`Palette::bare`]).
 
 use egui::{Color32, FontId, Stroke, TextStyle, Visuals};
-use hydra_ui::theme::{Palette, Rgb};
+use hydra_ui::theme::{Outfit, Palette, Rgb};
 
 pub(crate) use hydra_ui::theme::Token as T;
 
 /// A control's corner radius, in points: Hydra's before it had themes.
 pub(crate) const CORNER: u8 = 3;
 
-/// The palette in force: the bare one, until themes come.
-pub(crate) fn palette(_ctx: &egui::Context) -> Palette {
-    Palette::bare()
+/// Where the outfit worn is kept in egui's data.
+fn key() -> egui::Id {
+    egui::Id::new("theme")
+}
+
+/// The outfit worn, or Hydra's before it had themes.
+pub(crate) fn outfit(ctx: &egui::Context) -> Outfit {
+    ctx.data(|data| data.get_temp::<Outfit>(key()))
+        .unwrap_or_default()
+}
+
+/// The palette in force for what `ctx` is drawing.
+pub(crate) fn palette(ctx: &egui::Context) -> Palette {
+    outfit(ctx).palette
 }
 
 /// The story's font, as `style` has it.
@@ -34,11 +49,22 @@ pub(crate) fn color(ctx: &egui::Context, token: T) -> Color32 {
     rgb(palette(ctx).get(token))
 }
 
-/// Set egui's visuals from the palette, so every stock control follows it.
-pub(crate) fn wear(ctx: &egui::Context) {
+/// Wear `outfit`: every token answers from its palette, and egui's
+/// visuals are set from it, so every stock control follows.
+pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
+    ctx.data_mut(|data| data.insert_temp(key(), outfit.clone()));
     let mut style = (*ctx.global_style()).clone();
-    style.visuals = visuals(&palette(ctx));
-    ctx.set_global_style(style);
+    style.visuals = visuals(&outfit.palette);
+    // egui keeps a style for dark and one for light and picks by its own
+    // theme; ours decides which, so the computer's mode changing does not
+    // swap the visuals out from under the palette.
+    let theme = if style.visuals.dark_mode {
+        egui::Theme::Dark
+    } else {
+        egui::Theme::Light
+    };
+    ctx.set_theme(theme);
+    ctx.set_style_of(theme, style);
 }
 
 /// egui's visuals from `palette`: dark or light by its canvas, the
@@ -119,6 +145,21 @@ mod tests {
         assert!(visuals.dark_mode);
         assert_eq!(visuals.panel_fill, rgb(T::Canvas.bare()));
         assert_eq!(visuals.override_text_color, Some(rgb(T::Text.bare())));
+    }
+
+    /// A theme worn answers every token, and sets egui's visuals light or
+    /// dark by its canvas.
+    #[test]
+    fn a_theme_worn_is_the_palette_in_force() {
+        let ctx = egui::Context::default();
+        let themes = hydra_ui::theme::Themes::built_in();
+        let light = themes
+            .outfit(hydra_ui::theme::Theme::LIGHT)
+            .expect("built in");
+        wear(&ctx, &light);
+        assert_eq!(palette(&ctx), light.palette);
+        assert!(!ctx.global_style().visuals.dark_mode);
+        assert_eq!(ctx.theme(), egui::Theme::Light);
     }
 
     #[test]

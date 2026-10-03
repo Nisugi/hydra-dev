@@ -14,6 +14,10 @@
 //!   be on by default, but should be able to be toggled"*): on unless
 //!   switched off.
 //!
+//! - **The theme** (`plan/57` step 2): the one worn, Despana unless chosen;
+//!   and, with *Follow the computer* on, a light one worn while the
+//!   computer is in light mode.
+//!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
 //! itself ([`Own::change`]). They were the hub's two switches until the menu
@@ -22,6 +26,7 @@
 use std::path::{Path, PathBuf};
 
 use hydra_ui::settings::{Page, Row, RowKind, Value};
+use hydra_ui::theme::Theme;
 
 /// The window's own file, in the data folder.
 pub const FILE: &str = "window.toml";
@@ -40,6 +45,12 @@ struct File {
     record_sessions: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     player_log: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    light_theme: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    follow_computer: Option<bool>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -75,6 +86,22 @@ impl Own {
         self.file.player_log.unwrap_or(true)
     }
 
+    /// The theme worn: Despana unless chosen.
+    pub(crate) fn theme(&self) -> &str {
+        self.file.theme.as_deref().unwrap_or(Theme::DEFAULT)
+    }
+
+    /// The theme worn while the computer is in light mode, when following
+    /// it: Light unless chosen.
+    pub(crate) fn light_theme(&self) -> &str {
+        self.file.light_theme.as_deref().unwrap_or(Theme::LIGHT)
+    }
+
+    /// Whether the theme follows the computer's dark or light mode.
+    pub(crate) fn follow_computer(&self) -> bool {
+        self.file.follow_computer.unwrap_or(false)
+    }
+
     /// Why the file does not read, if it does not.
     pub(crate) fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
@@ -103,8 +130,18 @@ impl Own {
         self.keep(file)
     }
 
-    /// The *Window* page, as the menu draws it.
-    pub(crate) fn page(&self) -> Page {
+    /// The *Window* page, as the menu draws it: `themes` are the names to
+    /// choose from, and `theme_problem` why the theme chosen is not worn.
+    pub(crate) fn page(&self, themes: &[String], theme_problem: Option<&str>) -> Page {
+        let choice = |key: &str, label: &str, help: String, value: &str, set: bool| Row {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            help,
+            kind: RowKind::Choice(themes.iter().map(|t| (t.clone(), t.clone())).collect()),
+            value: Value::Text(value.to_owned()),
+            here: set,
+            from: None,
+        };
         let toggle = |key: &str, label: &str, help: &str, on: bool, set: Option<bool>| Row {
             key: key.to_owned(),
             label: label.to_owned(),
@@ -138,6 +175,33 @@ impl Own {
                     self.record_sessions(),
                     self.file.record_sessions,
                 ),
+                choice(
+                    "theme",
+                    "Theme",
+                    theme_problem.map_or_else(
+                        || {
+                            "The colours Hydra wears. A file in the themes folder adds one."
+                                .to_owned()
+                        },
+                        str::to_owned,
+                    ),
+                    self.theme(),
+                    self.file.theme.is_some(),
+                ),
+                toggle(
+                    "follow_computer",
+                    "Follow the computer's dark or light mode",
+                    "On, the light theme is worn while the computer is in light mode.",
+                    self.follow_computer(),
+                    self.file.follow_computer,
+                ),
+                choice(
+                    "light_theme",
+                    "Light theme",
+                    "Worn while the computer is in light mode, when following it.".to_owned(),
+                    self.light_theme(),
+                    self.file.light_theme.is_some(),
+                ),
             ],
         }
     }
@@ -149,6 +213,22 @@ impl Own {
     ///
     /// Why nothing was changed.
     pub(crate) fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
+        let named = to.map(str::trim).filter(|name| !name.is_empty());
+        match key {
+            "theme" => {
+                let mut file = self.file.clone();
+                file.theme = named.map(str::to_owned);
+                self.keep(file)?;
+                return Ok(format!("The theme is {}.", self.theme()));
+            }
+            "light_theme" => {
+                let mut file = self.file.clone();
+                file.light_theme = named.map(str::to_owned);
+                self.keep(file)?;
+                return Ok(format!("The light theme is {}.", self.light_theme()));
+            }
+            _ => {}
+        }
         let on = match to {
             None => None,
             Some("on") => Some(true),
@@ -156,6 +236,19 @@ impl Own {
             Some(other) => return Err(format!("{key} is on or off, not {other}.")),
         };
         match key {
+            "follow_computer" => {
+                let mut file = self.file.clone();
+                file.follow_computer = on.filter(|on| *on);
+                self.keep(file)?;
+                Ok(format!(
+                    "The theme {} the computer's dark or light mode.",
+                    if self.follow_computer() {
+                        "follows"
+                    } else {
+                        "does not follow"
+                    }
+                ))
+            }
             "player_log" => {
                 self.set_player_log(on.unwrap_or(true))?;
                 Ok(format!(

@@ -10,8 +10,18 @@
 //! 2026-09-30: *"There is no theme applied. I'm not sure all black should
 //! be a theme"*).
 //!
-//! Blueprint: Cena's `cena-ui/src/theme.rs`, its tokens and bare palette
-//! alone: the harmony recipe, theme files and the editor are a later step.
+//! Blueprint: Cena's `cena-ui/src/theme.rs`, with its harmony generator
+//! (`harmony.rs`, `oklch.rs`) and its theme files (`file.rs`). A theme's
+//! shape and type, a character's own theme, the Wrayth import and the
+//! editor are later steps.
+
+mod file;
+mod harmony;
+mod oklch;
+
+pub use file::{Outfit, RecipeFile, Theme, Themes};
+pub use harmony::{Group, Recipe, Role, Scheme, generate, hue_variants, seed_swatches};
+pub use oklch::{contrast, delta_e, hue_distance};
 
 /// A colour: red, green, blue, as a bar's look and the settings pages
 /// already write one.
@@ -355,6 +365,183 @@ impl Token {
     #[must_use]
     pub fn named(name: &str) -> Option<Token> {
         Token::ALL.into_iter().find(|token| token.name() == name)
+    }
+
+    /// How the harmony gives it a colour (`plan/57` §3a): a slot in the
+    /// scheme where the hue is free, its own hue where the hue carries its
+    /// meaning, and the rest as the role says.
+    #[must_use]
+    pub const fn role(self) -> Role {
+        const fn free(slot: usize, dl: f64, dc: f64) -> Role {
+            Role::Free { slot, dl, dc }
+        }
+        const fn anchored(dl: f64, dc: f64) -> Role {
+            Role::Anchored { dl, dc }
+        }
+        match self {
+            // Surfaces step up from the background; the text on them is the
+            // seed's hue nearly greyed, lifted to read.
+            Token::Canvas => Role::Surface { dl: 0.0 },
+            Token::Surface => Role::Surface { dl: 0.05 },
+            Token::Raised => Role::Surface { dl: 0.09 },
+            Token::Inset => Role::Surface { dl: -0.02 },
+            Token::Line => Role::Surface { dl: 0.14 },
+            Token::LineStrong => free(0, -0.3, -0.05),
+            Token::Text => Role::Onto {
+                dl: 0.75,
+                dc: -0.28,
+            },
+            Token::Muted => Role::Onto {
+                dl: 0.55,
+                dc: -0.28,
+            },
+            Token::Selection => free(0, -0.2, 0.0),
+            // Accents and Hydra's own text: the seed's own hue, and the next.
+            Token::Accent => free(0, 0.0, 0.0),
+            Token::Link => free(0, -0.06, 0.02),
+            Token::Hydra => free(1, 0.06, -0.02),
+            // The game's text, as VellumFE's roles had them.
+            Token::RoomName => free(4, -0.04, -0.06),
+            Token::RoomPlate => Role::Plate,
+            Token::Creature => free(3, 0.02, 0.02),
+            Token::Player => free(2, -0.04, 0.0),
+            Token::Object => free(4, 0.08, -0.2),
+            Token::Speech => free(1, 0.04, 0.0),
+            Token::Whisper => free(1, -0.08, -0.03),
+            Token::Thought => free(2, 0.06, 0.0),
+            // A warning is amber and a wrong is red always; the vitals keep
+            // their hues, blood darker than health; the pulse and a wrong a
+            // little lighter; the map's door and route, and the marks, a
+            // legend, keep their colours.
+            Token::Warning
+            | Token::Stunned
+            | Token::Health
+            | Token::Mana
+            | Token::Stamina
+            | Token::Spirit
+            | Token::Stance
+            | Token::Encumbrance
+            | Token::Mind
+            | Token::Level
+            | Token::Poisoned
+            | Token::ActiveSpells
+            | Token::MapDoor
+            | Token::MapRoute
+            | Token::MarkBank
+            | Token::MarkFurrier
+            | Token::MarkGemshop
+            | Token::MarkPawnshop
+            | Token::MarkGuild
+            | Token::MarkLocksmith
+            | Token::MarkHealer
+            | Token::MarkHerbalist
+            | Token::MarkAlchemist => anchored(0.0, 0.0),
+            Token::Wrong | Token::Pulse => anchored(0.06, 0.0),
+            Token::Blood => anchored(-0.15, 0.0),
+            // Injuries: a wound's ramp is in its hues (brown, orange, red),
+            // a scar's in lightness alone, greys.
+            Token::Unhurt => anchored(-0.3, -0.3),
+            Token::Wound1 => anchored(-0.08, 0.0),
+            Token::Wound2 => anchored(0.0, 0.04),
+            Token::Wound3 => anchored(0.0, 0.08),
+            Token::Scar1 => anchored(0.12, -0.3),
+            Token::Scar2 => anchored(0.0, -0.3),
+            Token::Scar3 => anchored(-0.12, -0.3),
+            Token::Body => Role::Surface { dl: 0.18 },
+            // Status: each echoes the signal or the vital it means.
+            Token::Bleeding | Token::Debuffs => anchored(-0.06, 0.0),
+            Token::Hidden | Token::Cooldowns => anchored(0.0, -0.08),
+            Token::Silenced => anchored(0.0, -0.02),
+            Token::Posture => anchored(0.0, -0.04),
+            Token::Buffs => anchored(0.04, 0.0),
+            // The map: from the background and the seed; the route and a
+            // door keep their colours.
+            Token::MapBackground => Role::Surface { dl: 0.02 },
+            Token::MapRoom => free(0, -0.1, 0.0),
+            Token::MapRoomEdge => free(0, 0.15, -0.05),
+            Token::MapLine => free(0, 0.0, -0.1),
+            Token::MapConnector => free(0, -0.25, -0.1),
+            Token::MapYou => Role::Onto { dl: 0.75, dc: -0.3 },
+            Token::MapMuted => Role::Onto { dl: 0.5, dc: -0.3 },
+            // Chrome is not a colour.
+            Token::Veil | Token::Grid | Token::Mark => Role::Fixed,
+        }
+    }
+
+    /// The group it keeps its distance within.
+    #[must_use]
+    pub const fn group(self) -> Group {
+        match self {
+            Token::Canvas
+            | Token::Surface
+            | Token::Raised
+            | Token::Inset
+            | Token::Line
+            | Token::LineStrong
+            | Token::Text
+            | Token::Muted
+            | Token::Selection => Group::Surfaces,
+            Token::Accent
+            | Token::Link
+            | Token::Hydra
+            | Token::Warning
+            | Token::Wrong
+            | Token::RoomName
+            | Token::RoomPlate
+            | Token::Creature
+            | Token::Player
+            | Token::Object
+            | Token::Speech
+            | Token::Whisper
+            | Token::Thought => Group::Text,
+            Token::Health
+            | Token::Mana
+            | Token::Stamina
+            | Token::Spirit
+            | Token::Blood
+            | Token::Stance
+            | Token::Encumbrance
+            | Token::Mind
+            | Token::Level => Group::Vitals,
+            Token::Unhurt
+            | Token::Wound1
+            | Token::Wound2
+            | Token::Wound3
+            | Token::Scar1
+            | Token::Scar2
+            | Token::Scar3
+            | Token::Body => Group::Injuries,
+            Token::Stunned
+            | Token::Bleeding
+            | Token::Poisoned
+            | Token::Hidden
+            | Token::Silenced
+            | Token::Posture
+            | Token::ActiveSpells
+            | Token::Buffs
+            | Token::Debuffs
+            | Token::Cooldowns
+            | Token::Pulse => Group::Status,
+            Token::MapBackground
+            | Token::MapRoom
+            | Token::MapRoomEdge
+            | Token::MapLine
+            | Token::MapConnector
+            | Token::MapDoor
+            | Token::MapYou
+            | Token::MapMuted
+            | Token::MapRoute => Group::Map,
+            Token::MarkBank
+            | Token::MarkFurrier
+            | Token::MarkGemshop
+            | Token::MarkPawnshop
+            | Token::MarkGuild
+            | Token::MarkLocksmith
+            | Token::MarkHealer
+            | Token::MarkHerbalist
+            | Token::MarkAlchemist => Group::Marks,
+            Token::Veil | Token::Grid | Token::Mark => Group::Chrome,
+        }
     }
 
     /// The colour Hydra drew for it before it had themes

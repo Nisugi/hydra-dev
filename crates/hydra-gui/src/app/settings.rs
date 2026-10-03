@@ -23,7 +23,9 @@ impl App {
         if !self.settings.open {
             return;
         }
-        let own = [self.own.page()];
+        let own = [self
+            .own
+            .page(&self.themes.names(), self.theme_problem.as_deref())];
         let whose = self.menu_whose();
         let file = whose
             .as_ref()
@@ -86,7 +88,12 @@ impl App {
     pub(super) fn menu_asked(&mut self, asked: MenuAsked) {
         let said = match asked {
             MenuAsked::Binary(request) => return self.sessions.ask(request, &self.runtime),
-            MenuAsked::Own { key, to } => self.own.change(&key, to.as_deref()),
+            MenuAsked::Own { key, to } => {
+                let said = self.own.change(&key, to.as_deref());
+                // Worn again at the next frame, as the change says.
+                self.worn = None;
+                said
+            }
             MenuAsked::Key { character, change } => {
                 let mine = character
                     .as_deref()
