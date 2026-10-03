@@ -38,6 +38,14 @@ pub(crate) enum Asked {
     /// Wear this outfit on every window while editing; `None`, Hydra's own
     /// again.
     Preview(Option<Outfit>),
+    /// Import the preset colours of this Wrayth settings file or skin as a
+    /// theme, called this unless it is empty.
+    Import {
+        /// The file.
+        file: std::path::PathBuf,
+        /// What to call it; empty, for the file.
+        name: String,
+    },
 }
 
 /// The theme editor.
@@ -64,6 +72,10 @@ pub(crate) struct Editor {
     /// The outfit last sent to be worn, so it is sent again only when the
     /// draft changed.
     sent: Option<Outfit>,
+    /// The Wrayth file to import, as typed or pasted.
+    import_file: String,
+    /// What to call the imported theme; empty, for the file.
+    import_name: String,
 }
 
 impl Default for Editor {
@@ -80,6 +92,8 @@ impl Default for Editor {
             wearing: false,
             notice: None,
             sent: None,
+            import_file: String::new(),
+            import_name: String::new(),
         };
         editor.start_from(&Themes::built_in(), Theme::DEFAULT);
         editor
@@ -249,6 +263,8 @@ impl Editor {
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
                         egui::CollapsingHeader::new("Type")
                             .show(ui, |ui| typeface::show(ui, &mut self.kind, names));
+                        egui::CollapsingHeader::new("Import from Wrayth")
+                            .show(ui, |ui| asked.extend(self.import(ui)));
                     });
             });
             ui.separator();
@@ -276,6 +292,40 @@ impl Editor {
             asked.push(Asked::Preview(Some(outfit)));
         }
         asked
+    }
+
+    /// The *Import from Wrayth* section: a file and a name, and the button.
+    fn import(&mut self, ui: &mut egui::Ui) -> Option<Asked> {
+        ui.label(
+            "A Wrayth skin (.skn) or settings file (.xml): its preset colours -- room names, \
+             creatures, speech, whispers, thoughts, watching, links -- become a theme over Despana.",
+        );
+        egui::Grid::new("theme-import")
+            .num_columns(2)
+            .show(ui, |ui| {
+                ui.label("File");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.import_file)
+                        .hint_text(r"E:\Wrayth Skins\storm.skn")
+                        .desired_width(300.0),
+                );
+                ui.end_row();
+                ui.label("Name");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.import_name)
+                        .hint_text("the file's")
+                        .desired_width(160.0),
+                );
+                ui.end_row();
+            });
+        let file = self.import_file.trim().trim_matches('"');
+        let clicked = ui
+            .add_enabled(!file.is_empty(), egui::Button::new("Import"))
+            .clicked();
+        clicked.then(|| Asked::Import {
+            file: std::path::PathBuf::from(file),
+            name: self.import_name.trim().to_owned(),
+        })
     }
 
     /// The draft as it would be saved, or why it cannot be: no name, a
@@ -370,6 +420,14 @@ const HOW_TO: &[(&str, &[&str])] = &[
         &[
             "Save writes the theme to the themes folder in Hydra's data folder, saying only what differs from its base. A built-in is never written over: save under another name.",
             "To wear it, choose it on Settings, Window: Theme. A light one can be worn while the computer is in light mode.",
+            "One character's window can wear a theme of its own, and an accent of its own over it: Settings, that character's Theme page, or .theme mine and .theme accent.",
+        ],
+    ),
+    (
+        "Import from Wrayth",
+        &[
+            "Paste the path of a Wrayth skin (.skn) or settings file (.xml) and press Import: its preset colours become a theme over Despana, named for the file unless you name it. A skin's pictures and fonts are not brought, only its colours.",
+            "The same from the command line: .theme import <file> [as <name>].",
         ],
     ),
 ];

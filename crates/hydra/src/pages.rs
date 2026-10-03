@@ -1,9 +1,10 @@
 //! A character's own pages in the settings menu, from its settings file
-//! (`hydra_session::settings_store`): *General*, the command symbol, and
-//! *Player log*, which feeds are written and how old days are kept.
+//! (`hydra_session::settings_store`): *General*, the command symbol;
+//! *Player log*, which feeds are written and how old days are kept; and
+//! *Theme*, the theme its window wears and its own accent.
 //!
-//! Blueprint: Cena's `crates/cena/src/general.rs` and `pages.rs`, their
-//! *General* and *Player log* pages; the sorter, `.targetid` and recording
+//! Blueprint: Cena's `crates/cena/src/general.rs`, `pages.rs` and
+//! `theme_page.rs`, their *General*, *Player log* and *Theme* pages; the sorter, `.targetid` and recording
 //! come with what they switch.
 //!
 //! A character is named as the roster names it, `GAME:Name`, running or not:
@@ -18,11 +19,14 @@ use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTI
 use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
 pub(crate) const GENERAL: &str = "general";
 /// The *Player log* page's id.
 pub(crate) const LOG: &str = "log";
+/// The *Theme* page's id.
+pub(crate) const THEME: &str = "theme";
 
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
@@ -78,26 +82,32 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     };
     let mut general = page(GENERAL, "General", "at once");
     let mut log = page(LOG, "Player log", "the next time the character logs in");
+    let mut theme = page(THEME, "Theme", "at once");
     let rows = settings_store::load(dir, instance, name)
         .map_err(|why| why.to_string())
         .and_then(|file| {
             Ok((
                 general_rows(&section(&file, claimant::SECTION)?),
                 log_rows(&section(&file, LOG_SECTION)?, name),
+                theme_rows(
+                    &section(&file, Chosen::SECTION)?,
+                    &Themes::load(&dir.join("themes")).names(),
+                ),
             ))
         });
     match rows {
-        Ok((general_rows, log_rows)) => {
+        Ok((general_rows, log_rows, theme_rows)) => {
             general.rows = general_rows;
             log.rows = log_rows;
+            theme.rows = theme_rows;
         }
         Err(why) => {
-            for page in [&mut general, &mut log] {
+            for page in [&mut general, &mut log, &mut theme] {
                 page.problem = Some(format!("Nothing here is changed while {why}"));
             }
         }
     }
-    Ok(vec![general, log])
+    Ok(vec![general, log, theme])
 }
 
 /// One section of `file`, or why it does not read.
@@ -122,6 +132,11 @@ fn read<T: serde::de::DeserializeOwned + Default>(dir: &Path, character: &str, n
 /// `character`'s player log settings.
 pub(crate) fn log_settings(dir: &Path, character: &str) -> LogSettings {
     read(dir, character, LOG_SECTION)
+}
+
+/// `character`'s own theme and accent.
+pub(crate) fn chosen(dir: &Path, character: &str) -> Chosen {
+    read(dir, character, Chosen::SECTION)
 }
 
 /// `character`'s command symbol.
@@ -238,6 +253,67 @@ fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
         .collect()
 }
 
+/// The *Theme* page's rows: the theme, Hydra's own unless chosen, and the
+/// accent.
+fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
+    let mut choice = vec![(String::new(), "Hydra's".to_owned())];
+    choice.extend(themes.iter().map(|t| (t.clone(), t.clone())));
+    vec![
+        Row {
+            key: "theme".to_owned(),
+            label: "Theme".to_owned(),
+            help: "The theme this character's window wears; Hydra's, chosen on the Window page, \
+                   unless one is chosen here."
+                .to_owned(),
+            kind: RowKind::Choice(choice),
+            value: Value::Text(chosen.theme.clone().unwrap_or_default()),
+            here: chosen.theme.is_some(),
+            from: None,
+        },
+        Row {
+            key: "accent".to_owned(),
+            label: "Accent".to_owned(),
+            help: "This character's own accent, over whichever theme its window wears: what is \
+                   chosen, a guide, a find's hit."
+                .to_owned(),
+            kind: RowKind::Color,
+            value: Value::Text(chosen.accent.clone().unwrap_or_default()),
+            here: chosen.accent.is_some(),
+            from: None,
+        },
+    ]
+}
+
+/// A change on the *Theme* page, made to `chosen`. What was done.
+fn theme_change(
+    chosen: &mut Chosen,
+    name: &str,
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    Ok(match (key, to.map(str::trim)) {
+        ("theme", Some("") | None) => {
+            chosen.theme = None;
+            format!("{name}'s window wears Hydra's theme.")
+        }
+        ("theme", Some(to)) => {
+            chosen.theme = Some(to.to_owned());
+            format!("{name}'s window wears {to}.")
+        }
+        ("accent", Some("") | None) => {
+            chosen.accent = None;
+            format!("{name} has no accent of its own.")
+        }
+        ("accent", Some(to)) => {
+            let rgb = hydra_ui::theme::parse_hex(to)
+                .ok_or_else(|| format!("`{to}` is not a colour: say #rrggbb."))?;
+            chosen.accent = Some(hydra_ui::theme::hex(rgb));
+            format!("{name}'s accent is {}.", hydra_ui::theme::hex(rgb))
+        }
+        (key, _) => return Err(format!("The theme page has no setting {key}.")),
+    })
+}
+
 /// What `name`'s player log takes on disk, as the page says it.
 fn disk_used(name: &str) -> String {
     use hydra_ui::settings::size;
@@ -320,6 +396,12 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
             put(&mut file, LOG_SECTION, &log)?;
+            said
+        }
+        (THEME, key) => {
+            let mut chosen: Chosen = section(&file, Chosen::SECTION)?;
+            let said = theme_change(&mut chosen, name, key, to)?;
+            put(&mut file, Chosen::SECTION, &chosen)?;
             said
         }
         (page, key) => return Err(format!("The {page} page has no setting {key}.")),
@@ -463,6 +545,38 @@ mod tests {
         assert_eq!(
             row(&pages, LOG, "room").map(|row| &row.value),
             Some(&Value::On(true))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_theme_and_an_accent_are_kept_and_put_back() {
+        let dir = scratch("theme");
+        let shown_pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&shown_pages, THEME, "theme").expect("row");
+        assert!(!shown.here);
+        assert!(
+            matches!(&shown.kind, RowKind::Choice(choices) if choices.iter().any(|(c, _)| c == "Light"))
+        );
+        let done = apply(&dir, &change(THEME, "theme", Some("Light")));
+        assert_eq!(done.said, "Ashryn's window wears Light.");
+        let done = apply(&dir, &change(THEME, "accent", Some("#C9733A")));
+        assert_eq!(done.said, "Ashryn's accent is #c9733a.");
+        let shown_pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        assert_eq!(
+            row(&shown_pages, THEME, "accent").map(|row| (&row.value, row.here)),
+            Some((&Value::Text("#c9733a".to_owned()), true))
+        );
+        assert!(
+            apply(&dir, &change(THEME, "accent", Some("orange")))
+                .said
+                .contains("not a colour")
+        );
+        apply(&dir, &change(THEME, "theme", None));
+        apply(&dir, &change(THEME, "accent", Some("")));
+        assert_eq!(
+            read::<Chosen>(&dir, "GS3:Ashryn", Chosen::SECTION),
+            Chosen::default()
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

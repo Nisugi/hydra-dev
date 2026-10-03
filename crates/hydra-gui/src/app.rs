@@ -23,6 +23,7 @@
 
 mod keyed;
 mod logs;
+mod looks;
 mod settings;
 mod theme;
 
@@ -32,6 +33,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hydra_session::State;
+use hydra_ui::theme::Outfit;
 
 use crate::hub::{Hub, HubAction, HubView};
 use crate::keys::page::KeyChange;
@@ -132,6 +134,15 @@ struct App {
     /// The fonts a theme may name, for the editor: looked for when it
     /// first opens.
     font_names: Option<crate::theme_editor::Names>,
+    /// The type of the theme Hydra wears: its fonts are given to egui with
+    /// each character's own.
+    hub_kind: hydra_ui::theme::Type,
+    /// Each character's own theme and accent, as its file says.
+    looks: looks::Looks,
+    /// The themes folder's files and their modified times, as last looked
+    /// at, and when: read again when they change.
+    theme_files: Vec<(PathBuf, Option<std::time::SystemTime>)>,
+    themes_checked: Option<Instant>,
 }
 
 impl App {
@@ -173,6 +184,10 @@ impl App {
             fonts: crate::fonts::Fonts::new(data),
             worn_fonts: std::collections::BTreeSet::new(),
             font_names: None,
+            hub_kind: hydra_ui::theme::Type::default(),
+            looks: looks::Looks::default(),
+            theme_files: Vec::new(),
+            themes_checked: None,
         };
         app.read_keys();
         if let Some(why) = app.own.problem() {
@@ -306,6 +321,21 @@ impl App {
                 (character.seat.id, (said, chosen))
             })
             .collect();
+        // Each character's own look, and the fonts it names given.
+        let hydras = self.hydras_theme();
+        let outfits: BTreeMap<u32, Option<Outfit>> = self
+            .characters
+            .values()
+            .map(|character| {
+                let seat = &character.seat;
+                let outfit = seat.instance.as_deref().and_then(|instance| {
+                    self.looks
+                        .outfit(&self.data, (instance, &seat.name), &self.themes, &hydras)
+                });
+                (seat.id, outfit)
+            })
+            .collect();
+        self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
         let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
@@ -331,7 +361,9 @@ impl App {
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
             let mut seen = None;
+            let outfit = outfits.get(&seat.id).and_then(Option::as_ref);
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
+                let worn = crate::theme::wearing(ui.ctx(), outfit);
                 seen = Some(ui.input(|input| input.viewport().clone()));
                 let (pressed, focus) = keyed::pressed(ui, keys, play, caught);
                 has |= focus;
@@ -369,6 +401,7 @@ impl App {
                 {
                     ui.ctx().request_repaint_after(Duration::from_millis(200));
                 }
+                drop(worn);
                 ui.ctx().input(|input| input.viewport().close_requested())
             });
             if let Some(seen) = &seen {

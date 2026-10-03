@@ -13,6 +13,8 @@ hydra-session = { path = "../hydra-session" }
 jiff = "0.2.37"
 # A widget's look is saved with the layout: how a time is said.
 serde = { version = "1", features = ["derive"] }
+# A Wrayth skin is an OLE compound file; its colours are imported.
+cfb = "0.7"
 # Theme files.
 toml = "1"
 

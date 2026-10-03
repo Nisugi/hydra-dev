@@ -2,7 +2,7 @@
 //! one place in this crate a colour is made from a palette.
 //!
 //! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette, shape, type and
-//! wearing; a character's own theme is step 6d.
+//! wearing, Hydra's and a character's own.
 //! Every widget asks here for a colour by its meaning ([`color`]) and never
 //! writes one. The app [`wear`]s a theme: its outfit is kept in egui's own
 //! data, where [`palette`] reads it, and egui's visuals are set from its
@@ -22,10 +22,15 @@ fn key() -> egui::Id {
     egui::Id::new("theme")
 }
 
-/// The outfit worn, or Hydra's before it had themes.
+/// The outfit worn for the window `ctx` is drawing: its character's own
+/// ([`wearing`]), else Hydra's, else Hydra's before it had themes.
 pub(crate) fn outfit(ctx: &egui::Context) -> Outfit {
-    ctx.data(|data| data.get_temp::<Outfit>(key()))
-        .unwrap_or_default()
+    let viewport = ctx.viewport_id();
+    ctx.data(|data| {
+        data.get_temp::<Outfit>(key().with(viewport))
+            .or_else(|| data.get_temp::<Outfit>(key()))
+    })
+    .unwrap_or_default()
 }
 
 /// The palette in force for what `ctx` is drawing.
@@ -144,10 +149,7 @@ pub(crate) fn color(ctx: &egui::Context, token: T) -> Color32 {
 /// follows.
 pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
     ctx.data_mut(|data| data.insert_temp(key(), outfit.clone()));
-    let mut style = (*ctx.global_style()).clone();
-    style.visuals = visuals(&outfit.palette);
-    shaped(&mut style, &outfit.shape);
-    typed(&mut style, &outfit.kind, &crate::fonts::loaded(ctx));
+    let style = style(ctx, outfit);
     // egui keeps a style for dark and one for light and picks by its own
     // theme; ours decides which, so the computer's mode changing does not
     // swap the visuals out from under the palette.
@@ -158,6 +160,53 @@ pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
     };
     ctx.set_theme(theme);
     ctx.set_style_of(theme, style);
+}
+
+/// egui's style for `outfit`: its visuals from the palette, its shape and
+/// its type, in the fonts egui has now.
+fn style(ctx: &egui::Context, outfit: &Outfit) -> egui::Style {
+    let mut style = (*ctx.global_style()).clone();
+    style.visuals = visuals(&outfit.palette);
+    shaped(&mut style, &outfit.shape);
+    typed(&mut style, &outfit.kind, &crate::fonts::loaded(ctx));
+    style
+}
+
+/// `outfit` worn by the window `ctx` is drawing until the [`Worn`] is
+/// dropped: the outfit answers for that window, and egui's style is the
+/// outfit's meanwhile and put back after, so a play window wears its
+/// character's own theme while the rest wear Hydra's. With no outfit,
+/// nothing changes.
+pub(crate) fn wearing(ctx: &egui::Context, outfit: Option<&Outfit>) -> Option<Worn> {
+    let outfit = outfit?;
+    let viewport = ctx.viewport_id();
+    let theme = ctx.theme();
+    let before = ctx.global_style();
+    let style = style(ctx, outfit);
+    ctx.data_mut(|data| data.insert_temp(key().with(viewport), outfit.clone()));
+    ctx.set_style_of(theme, style);
+    Some(Worn {
+        ctx: ctx.clone(),
+        viewport,
+        theme,
+        before,
+    })
+}
+
+/// An outfit worn by one window, put off when dropped.
+pub(crate) struct Worn {
+    ctx: egui::Context,
+    viewport: egui::ViewportId,
+    theme: egui::Theme,
+    before: std::sync::Arc<egui::Style>,
+}
+
+impl Drop for Worn {
+    fn drop(&mut self) {
+        self.ctx.set_style_of(self.theme, (*self.before).clone());
+        self.ctx
+            .data_mut(|data| data.remove::<Outfit>(key().with(self.viewport)));
+    }
 }
 
 /// `style`, from egui's own spacing, given `shape`: each kind's corners,

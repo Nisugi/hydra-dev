@@ -43,6 +43,24 @@ impl Default for Outfit {
     }
 }
 
+/// A character's own look, its settings file's `theme` section: the theme
+/// its play window wears in place of Hydra's, and its own accent over
+/// whichever that is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct Chosen {
+    /// The theme's name; none, Hydra's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
+    /// The accent, `#rrggbb`; none, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<String>,
+}
+
+impl Chosen {
+    /// The section's name in the settings file.
+    pub const SECTION: &str = "theme";
+}
+
 /// One theme: what it says, over its base.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Theme {
@@ -373,6 +391,42 @@ impl Themes {
             kind,
         })
     }
+
+    /// What a character's window wears: `chosen`'s theme, or `hydras`, with
+    /// `chosen`'s accent pinned over it.
+    ///
+    /// # Errors
+    ///
+    /// As [`Themes::resolve`], or an accent that is not a colour.
+    pub fn outfit_for(&self, hydras: &str, chosen: &Chosen) -> Result<Outfit, String> {
+        let (mut recipe, shape, kind) = self.resolve(chosen.theme.as_deref().unwrap_or(hydras))?;
+        if let Some(accent) = &chosen.accent {
+            let rgb =
+                parse_hex(accent).ok_or_else(|| format!("accent `{accent}` is not a colour"))?;
+            recipe.pins.insert(Token::Accent, rgb);
+        }
+        Ok(Outfit {
+            palette: generate(&recipe),
+            shape,
+            kind,
+        })
+    }
+}
+
+/// The file a theme named `name` is written to in the themes folder: its
+/// name in lower case, each character not a letter or digit a `-`.
+#[must_use]
+pub fn file_stem(name: &str) -> String {
+    name.trim()
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -476,5 +530,48 @@ mod tests {
         assert!(themes.problems[0].contains("bad.toml"));
         assert!(Themes::load(&dir.join("missing")).get("Light").is_some());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_characters_own_theme_and_accent_are_worn_over_hydras() {
+        let themes = Themes::built_in();
+        let accent = Some("#c9733a".to_owned());
+        let light = themes
+            .outfit_for(
+                Theme::DEFAULT,
+                &Chosen {
+                    theme: Some(Theme::LIGHT.to_owned()),
+                    accent: accent.clone(),
+                },
+            )
+            .unwrap()
+            .palette;
+        assert_eq!(light.get(Token::Accent), [0xc9, 0x73, 0x3a]);
+        assert_eq!(
+            light.get(Token::Canvas),
+            themes
+                .outfit(Theme::LIGHT)
+                .unwrap()
+                .palette
+                .get(Token::Canvas)
+        );
+        let own = themes
+            .outfit_for(
+                Theme::DEFAULT,
+                &Chosen {
+                    theme: None,
+                    accent,
+                },
+            )
+            .unwrap()
+            .palette;
+        assert_eq!(own.get(Token::Accent), [0xc9, 0x73, 0x3a]);
+        assert_eq!(own.get(Token::Canvas), [0x0d, 0x11, 0x15], "Hydra's");
+        let bad = Chosen {
+            theme: None,
+            accent: Some("orange".to_owned()),
+        };
+        assert!(themes.outfit_for(Theme::DEFAULT, &bad).is_err());
+        assert_eq!(file_stem(" Nishi Front 21 "), "nishi-front-21");
     }
 }

@@ -169,10 +169,20 @@ impl Fonts {
         })
     }
 
-    /// Give egui the fonts `kind` names, when they differ from those given
-    /// last. Whether anything was given: it takes effect at the next frame.
-    pub(crate) fn give(&mut self, ctx: &egui::Context, kind: &Type) -> bool {
-        let wanted = (kind.fonts(), kind.fallbacks.clone());
+    /// Give egui the fonts `kinds` name -- Hydra's theme's and each
+    /// character's own -- when they differ from those given last. Whether
+    /// anything was given: it takes effect at the next frame.
+    pub(crate) fn give(&mut self, ctx: &egui::Context, kinds: &[&Type]) -> bool {
+        let mut names: Vec<String> = kinds.iter().flat_map(|kind| kind.fonts()).collect();
+        names.sort();
+        names.dedup();
+        let mut fallbacks: Vec<String> = Vec::new();
+        for name in kinds.iter().flat_map(|kind| &kind.fallbacks) {
+            if !fallbacks.contains(name) {
+                fallbacks.push(name.clone());
+            }
+        }
+        let wanted = (names, fallbacks);
         if self.given.as_ref() == Some(&wanted) {
             return false;
         }
@@ -299,9 +309,9 @@ mod tests {
             story_font: Some("No Such Font Anywhere".to_owned()),
             ..Type::default()
         };
-        assert!(fonts.give(&ctx, &kind));
+        assert!(fonts.give(&ctx, &[&kind]));
         assert_eq!(fonts.missing, ["Broken", "No Such Font Anywhere"]);
-        assert!(!fonts.give(&ctx, &kind), "given once");
+        assert!(!fonts.give(&ctx, &[&kind]), "given once");
         assert!(loaded(&ctx).is_empty());
         let _ = std::fs::remove_dir_all(&data);
     }
@@ -329,7 +339,7 @@ mod tests {
         };
         // Given in a pass, as the app gives them.
         let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
-            assert!(fonts.give(ui.ctx(), &kind));
+            assert!(fonts.give(ui.ctx(), &[&kind]));
             assert!(loaded(ui.ctx()).is_empty(), "not this pass");
         });
         assert!(fonts.missing.is_empty(), "{:?}", fonts.missing);

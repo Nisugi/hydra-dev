@@ -3,6 +3,9 @@
 //!
 //! Blueprint: Cena's `cena-gui/src/app/theme_window.rs`.
 
+use std::path::PathBuf;
+use std::time::{Duration, Instant, SystemTime};
+
 use hydra_ui::theme::{Theme, Themes};
 
 use super::{App, TITLE};
@@ -21,6 +24,7 @@ impl App {
     /// either while it is worn. A theme that cannot be worn is said on the
     /// Window page, and Despana is worn.
     pub(super) fn wear_theme(&mut self, context: &egui::Context) {
+        self.read_themes_again();
         // Fonts given last frame are egui's now: worn again, in them.
         let fonts = crate::fonts::loaded(context);
         if fonts != self.worn_fonts {
@@ -59,18 +63,74 @@ impl App {
     }
 
     /// Wear `outfit`, its fonts given to egui first: those new to it are
-    /// drawn from the next frame, when it is worn again.
+    /// drawn from the next frame, when it is worn again. Each character's
+    /// own look is worked out again over it.
     fn put_on(&mut self, context: &egui::Context, outfit: &hydra_ui::theme::Outfit) {
-        if self.fonts.give(context, &outfit.kind) {
-            context.request_repaint();
-        }
-        if !self.fonts.missing.is_empty() && self.preview.is_none() {
-            self.theme_problem = Some(format!(
-                "Not found, drawn in egui's own: {}",
-                self.fonts.missing.join(", ")
-            ));
-        }
+        self.hub_kind = outfit.kind.clone();
+        self.looks.wear_again();
+        self.give_fonts(context);
         crate::theme::wear(context, outfit);
+    }
+
+    /// Give egui the fonts Hydra's theme and each character's own name.
+    pub(super) fn give_fonts(&mut self, context: &egui::Context) {
+        let kinds: Vec<&hydra_ui::theme::Type> = std::iter::once(&self.hub_kind)
+            .chain(self.looks.outfits().map(|outfit| &outfit.kind))
+            .collect();
+        if self.fonts.give(context, &kinds) {
+            context.request_repaint();
+            if !self.fonts.missing.is_empty() && self.preview.is_none() {
+                self.theme_problem = Some(format!(
+                    "Not found, drawn in egui's own: {}",
+                    self.fonts.missing.join(", ")
+                ));
+            }
+        }
+    }
+
+    /// The theme Hydra wears, by name, for a character's own accent to go
+    /// over: the one chosen while the editor's draft is worn.
+    pub(super) fn hydras_theme(&self) -> String {
+        self.worn
+            .clone()
+            .filter(|worn| worn != PREVIEW)
+            .unwrap_or_else(|| self.own.theme().to_owned())
+    }
+
+    /// Read the themes folder again when a file in it has come, gone or
+    /// changed, once a second at most: a theme `.theme import` wrote, or
+    /// one edited by hand, can be worn at once.
+    fn read_themes_again(&mut self) {
+        let now = Instant::now();
+        if self
+            .themes_checked
+            .is_some_and(|checked| now.duration_since(checked) < Duration::from_secs(1))
+        {
+            return;
+        }
+        self.themes_checked = Some(now);
+        let folder = self.data.join("themes");
+        let mut files: Vec<(PathBuf, Option<SystemTime>)> = std::fs::read_dir(&folder)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| {
+                        let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                        (entry.path(), modified)
+                    })
+                    .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "toml"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        if files != self.theme_files {
+            let first = self.theme_files.is_empty() && self.worn.is_none();
+            self.theme_files = files;
+            if !first {
+                self.themes = Themes::load(&folder);
+                self.worn = None;
+            }
+        }
     }
 
     /// Open the theme editor, its draft starting from the theme worn.
@@ -125,6 +185,22 @@ impl App {
                     self.preview = outfit;
                     self.worn = None;
                 }
+                Asked::Import { file, name } => {
+                    let folder = self.data.join("themes");
+                    let name = (!name.is_empty()).then_some(name);
+                    let said = hydra_ui::theme::import_wrayth(&folder, &file, name.as_deref());
+                    let said = match said {
+                        Ok((made, said)) => {
+                            self.themes = Themes::load(&folder);
+                            self.themes_checked = None;
+                            // Opened in the editor, to see and change.
+                            self.themer.start_from(&self.themes, &made);
+                            said
+                        }
+                        Err(why) => why,
+                    };
+                    self.themer.said(said);
+                }
             }
         }
     }
@@ -133,21 +209,12 @@ impl App {
     /// was done, for the editor.
     fn save_theme(&mut self, theme: &Theme) -> String {
         let folder = self.data.join("themes");
-        let stem: String = theme
-            .name
-            .chars()
-            .map(|c| {
-                if c.is_alphanumeric() {
-                    c.to_ascii_lowercase()
-                } else {
-                    '-'
-                }
-            })
-            .collect();
+        let stem = hydra_ui::theme::file_stem(&theme.name);
         let path = folder.join(format!("{stem}.toml"));
         match crate::store::save_bytes(&folder, &path, theme.to_toml().as_bytes()) {
             Ok(()) => {
                 self.themes = Themes::load(&folder);
+                self.themes_checked = None;
                 self.worn = None;
                 format!(
                     "{} written. Choose it on Settings' Window page.",
