@@ -14,7 +14,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use hydra_session::{Event, Origin, SessionHandle, Snapshot, State};
+use hydra_session::{Event, SessionHandle, Snapshot, State};
 use hydra_ui::Story;
 
 use crate::highlights::Highlights;
@@ -237,7 +237,7 @@ async fn feed(
 /// Send each typed line in order, one round trip at a time.
 async fn send(handle: SessionHandle, mut lines: mpsc::UnboundedReceiver<String>) {
     while let Some(line) = lines.recv().await {
-        let _ = handle.send(&line, Origin::Player, COMMAND_DEADLINE).await;
+        let _ = handle.send_typed(&line, COMMAND_DEADLINE).await;
     }
 }
 

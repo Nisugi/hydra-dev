@@ -25,6 +25,7 @@ use tokio_util::sync::CancellationToken;
 use crate::character_store::Persistence;
 use crate::command::{
     COMMAND_CHANNEL_BOUND, Envelope, Farewell, Inbox, Origin, Outcome, SessionHandle, Snapshot,
+    Written,
 };
 use crate::event::{EVENT_CHANNEL_BOUND, Event};
 use crate::lifecycle::{Generation, GenerationCell, State};
@@ -115,6 +116,9 @@ pub struct SessionActor<S: ByteSource> {
     persistence: Box<Persistence>,
     /// The writes made off this task.
     saves: Saves,
+    /// The player's Lich, the session's and not this connection's
+    /// (`crate::lich`).
+    lich: crate::lich::Shared,
 }
 
 impl<S: ByteSource> SessionActor<S> {
@@ -151,7 +155,15 @@ impl<S: ByteSource> SessionActor<S> {
             player_log: None,
             persistence: Box::default(),
             saves: Saves::default(),
+            lich: crate::lich::Shared::default(),
         }
+    }
+
+    /// Copy the game's bytes to the player's Lich in `slot`, the session's.
+    #[must_use]
+    pub(crate) fn with_lich(mut self, slot: crate::lich::Shared) -> Self {
+        self.lich = slot;
+        self
     }
 
     /// Keep what the character learns in `dir`; `facts_read` when this
@@ -184,6 +196,7 @@ impl<S: ByteSource> SessionActor<S> {
             if let Some(failed) = self.pump().await {
                 break failed;
             }
+            self.begin_lich();
             tokio::select! {
                 biased;
                 () = self.cancel.cancelled() => {
@@ -248,6 +261,7 @@ impl<S: ByteSource> SessionActor<S> {
     /// the state, and publish it.
     fn ingest(&mut self, bytes: &[u8]) {
         self.recorder.inbound(bytes);
+        crate::lich::lock(&self.lich).wire(bytes);
         self.log_wire(true, bytes);
         for frame in self.parser.push_bytes(bytes) {
             if self.queue.window_is_open() {
@@ -323,6 +337,12 @@ impl<S: ByteSource> SessionActor<S> {
                     self.queue.admit(envelope);
                 }
             }
+            Inbox::Now {
+                line,
+                origin,
+                generation,
+                reply,
+            } => return self.write_now(line, origin, generation, reply).await,
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
@@ -332,6 +352,49 @@ impl<S: ByteSource> SessionActor<S> {
                 }
             }
         }
+        None
+    }
+
+    /// A Lich attached since the last turn is handed a login built from the
+    /// model as it stands, before the next chunk is read, so it misses
+    /// nothing and is told nothing twice: nothing, before the game has named
+    /// the character, when the login itself is still to come.
+    fn begin_lich(&mut self) {
+        let mut slot = crate::lich::lock(&self.lich);
+        if slot.waits() {
+            slot.begin(self.state.login().as_bytes());
+        }
+    }
+
+    /// Write a line Lich sent, at once. `Some` when the write failed.
+    async fn write_now(
+        &mut self,
+        line: String,
+        origin: Origin,
+        generation: Generation,
+        reply: oneshot::Sender<Written>,
+    ) -> Option<EndReason> {
+        // Meant for a connection that has since dropped, or after a quit.
+        if generation != self.generation || self.quitting.is_some() {
+            let _ = reply.send(Written::No);
+            return None;
+        }
+        // The player's `quit`, passed on by Lich: a quit, not a loss.
+        if is_exit_intent(&line) {
+            let (tx, _rx) = oneshot::channel();
+            let sent = self.begin_quit(QUIT_EOF_DEADLINE, tx).await;
+            let _ = reply.send(if sent { Written::Yes } else { Written::No });
+            return (!sent).then_some(EndReason::Cancelled);
+        }
+        if let Err(reason) = self.write_line(&line).await {
+            let _ = reply.send(Written::No);
+            return Some(reason);
+        }
+        if origin == Origin::Player {
+            self.attended = true;
+        }
+        let _ = self.events.send(Event::Sent { line, origin });
+        let _ = reply.send(Written::Yes);
         None
     }
 
@@ -448,6 +511,8 @@ impl<S: ByteSource> SessionActor<S> {
         self.log_saves();
         // A loss a supervisor will reconnect is not the end of the session.
         if !(reason.warrants_reconnect() && self.on_disconnect == Outcome::Disconnected) {
+            // The session is over, and the player's Lich's copy with it.
+            crate::lich::lock(&self.lich).close();
             self.transition(State::Closed);
         }
         if let Some(sink) = self.sink.as_mut() {
@@ -624,6 +689,7 @@ impl<S: ByteSource> Session<S> {
         );
         // Nothing reconnects it: a loss ends it.
         actor.on_disconnect = Outcome::Dead;
+        actor.lich = handle.lich.clone();
         Self { actor, handle }
     }
 

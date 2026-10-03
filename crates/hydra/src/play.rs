@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use hydra_net::{PIN_FILENAME, Redactions, SessionSink};
 use hydra_protocol::Frame;
-use hydra_session::{Event, Origin, State, SupervisedSession};
+use hydra_session::{Event, State, SupervisedSession};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -37,7 +37,9 @@ pub async fn run(target: Target) -> Result<(), String> {
     let (login, session) = supervised(target)?;
     let handle = session.handle();
     let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
-    crate::commands::install(&handle, &login, alone);
+    let lichs = crate::lich_command::Lichs::default();
+    crate::commands::install(&handle, &login, alone, &lichs);
+    lichs.at_start(&handle, &format!("{}:{}", login.game_code, login.character));
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());
@@ -48,7 +50,7 @@ pub async fn run(target: Target) -> Result<(), String> {
         let handle = handle.clone();
         async move {
             while let Some(line) = lines.recv().await {
-                let _ = handle.send(&line, Origin::Player, COMMAND_DEADLINE).await;
+                let _ = handle.send_typed(&line, COMMAND_DEADLINE).await;
             }
         }
     });

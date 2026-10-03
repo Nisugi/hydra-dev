@@ -12,9 +12,8 @@
 //! "I do not know" by the session. It never reaches the game either way.
 //!
 //! The families so far: `help`, `history`, `theme`, `targetid`, `highlight`,
-//! and `to` and `all` (`relay`). `.stop` comes with the first
-//! thing that runs on its own, as each of Cena's actions came with what it
-//! did.
+//! `to` and `all` (`relay`), and `lich`. `.stop` comes with step 8b, where it
+//! stops Lich's scripts.
 
 use std::sync::Arc;
 
@@ -33,6 +32,7 @@ pub(crate) const HELP: &[&str] = &[
     "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
     "doll face <deg>      turn this window's doll; doll import <folder>, your VellumFE dolls into Hydra's",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
+    "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the
@@ -41,11 +41,12 @@ pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + S
 
 /// Install the command line on `handle`, for `login`'s character, with the
 /// symbol its settings choose; `.to` and `.all` reach the characters
-/// `characters` lists.
+/// `characters` lists, and `.lich` runs its Lich among `lichs`.
 pub(crate) fn install(
     handle: &SessionHandle,
     login: &crate::account::Login,
     characters: crate::relay::Characters,
+    lichs: &crate::lich_command::Lichs,
 ) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
     let symbol = crate::pages::symbol(&crate::account::data_dir(), &roster_name);
@@ -53,9 +54,10 @@ pub(crate) fn install(
         help(handle.clone()),
         crate::history::family(handle.clone(), &login.character, roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
-        crate::targetid_command::family(handle.clone(), roster_name),
+        crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), characters),
+        crate::lich_command::family(handle.clone(), roster_name, lichs.clone()),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
@@ -102,7 +104,12 @@ mod tests {
             game_code: "GSX".to_owned(),
         };
         let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
-        install(&handle, &login, alone);
+        install(
+            &handle,
+            &login,
+            alone,
+            &crate::lich_command::Lichs::default(),
+        );
         let mut events = handle.subscribe();
         let deadline = Duration::from_secs(1);
         assert_eq!(

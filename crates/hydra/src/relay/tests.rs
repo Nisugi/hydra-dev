@@ -172,7 +172,12 @@ async fn a_relay_sends_on_the_character_it_names() {
         account: "a".to_owned(),
         game_code: "GSX".to_owned(),
     };
-    crate::commands::install(&a, &login, characters);
+    crate::commands::install(
+        &a,
+        &login,
+        characters,
+        &crate::lich_command::Lichs::default(),
+    );
     tokio::spawn(ashryn.run());
     tokio::spawn(baelor.run());
     tokio::time::sleep(Duration::from_secs(1)).await;

@@ -320,7 +320,8 @@ impl<C: Connector> SupervisedSession<C> {
                     .map(|(_, capture)| capture.clone())
                     .unwrap_or_default(),
             )
-            .with_store(self.store.clone(), self.facts_read);
+            .with_store(self.store.clone(), self.facts_read)
+            .with_lich(self.handle.lich.clone());
             let connected_at = tokio::time::Instant::now();
             let end = Box::pin(actor.run()).await;
             self.commands = end.commands;
@@ -409,6 +410,10 @@ impl<C: Connector> SupervisedSession<C> {
                     None => return true,
                     Some(Inbox::Command(envelope)) => {
                         let _ = envelope.reply.send(Outcome::Disconnected);
+                    }
+                    // Lich's line: no connection to write it on.
+                    Some(Inbox::Now { reply, .. }) => {
+                        let _ = reply.send(crate::command::Written::No);
                     }
                     Some(Inbox::Snapshot(reply)) => {
                         let _ = reply.send(self.snapshot());

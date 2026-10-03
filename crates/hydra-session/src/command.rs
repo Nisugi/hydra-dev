@@ -11,12 +11,14 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 use crate::event::Event;
 use crate::lifecycle::{Generation, GenerationCell, State};
 
-/// Who sent a command. The player only, for now; Lich and a companion
-/// character come with the steps that bring them.
+/// Who sent a command. A companion character comes with the step that
+/// brings it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
-    /// Typed by the person playing.
+    /// Typed by the person playing, at a window or through their Lich.
     Player,
+    /// Put by one of the player's Lich scripts (`lich`).
+    Lich,
 }
 
 /// How a command's round trip ended.
@@ -39,6 +41,18 @@ pub enum Outcome {
     /// Hydra's command line took it (`claimant`): run or answered, and
     /// never sent to the game.
     Claimed,
+    /// Handed to the player's Lich (`lich`), which sends what it makes of
+    /// it.
+    Lich,
+}
+
+/// Whether a line Lich sent was written.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Written {
+    /// It was.
+    Yes,
+    /// There was no connection for it, or the session is quitting.
+    No,
 }
 
 /// How a quit ended.
@@ -77,6 +91,14 @@ pub(crate) struct Envelope {
 pub(crate) enum Inbox {
     /// Send a line.
     Command(Envelope),
+    /// Write a line Lich sent, at once, past the queue: Lich keeps its own
+    /// pace, as it writes straight to its socket.
+    Now {
+        line: String,
+        origin: Origin,
+        generation: Generation,
+        reply: oneshot::Sender<Written>,
+    },
     /// Hand back what the session holds.
     Snapshot(oneshot::Sender<Snapshot>),
     /// Send `quit`, and wait up to `timeout` for the game to close.
@@ -101,6 +123,8 @@ pub struct SessionHandle {
     /// The session's player log, when it keeps one: what Hydra says is
     /// written there too.
     log: std::sync::Arc<std::sync::OnceLock<crate::PlayerLog>>,
+    /// The player's Lich, while one is attached (`lich`).
+    pub(crate) lich: crate::lich::Shared,
 }
 
 impl SessionHandle {
@@ -115,7 +139,18 @@ impl SessionHandle {
             generation,
             desk: crate::claimant::Slot::default(),
             log: std::sync::Arc::default(),
+            lich: crate::lich::Shared::default(),
         }
+    }
+
+    /// Which connection the session is on now.
+    pub(crate) fn generation(&self) -> Generation {
+        self.generation.get()
+    }
+
+    /// Hand the session `message`: `false` once it has ended.
+    pub(crate) async fn inbox(&self, message: Inbox) -> bool {
+        self.commands.send(message).await.is_ok()
     }
 
     /// Run the lines marked with the command symbol through `desk`, never
@@ -181,31 +216,59 @@ impl SessionHandle {
     /// not taken for a dropped one.
     ///
     /// A line marked with the command symbol is Hydra's (`claimant`): echoed,
-    /// run or answered, and never written to the game.
+    /// run or answered, and never written to the game. Then one marked with
+    /// Lich's `;` is the player's Lich's ([`crate::lich`]), and never the
+    /// game's either; the rest goes to the game, past Lich.
     pub async fn send(&self, line: &str, origin: Origin, deadline: Duration) -> Outcome {
-        if let Some(desk) = self.desk.get()
-            && desk.marks(line)
-        {
-            // Echoed before it runs: its answer comes after it in the story.
-            let _ = self.events.send(Event::Claimed(line.to_owned()));
-            let claimed = desk
-                .claim(line, origin)
-                .unwrap_or(crate::claimant::Claimed::Unknown);
-            if claimed == crate::claimant::Claimed::Unknown {
-                let symbol = desk.symbol();
-                let word = line.trim_start().trim_start_matches(symbol).trim();
-                self.say(
-                    crate::Notice::line(
-                        crate::NoticeKind::Error,
-                        format!(
-                            "I do not know {symbol}{word}. {symbol}help lists Hydra's commands."
-                        ),
-                    )
-                    .answering(),
-                );
-            }
+        if self.claim(line, origin).is_some() {
             return Outcome::Claimed;
         }
+        if line.trim_start().starts_with(crate::lich::LICH_SYMBOL) {
+            let _ = self.events.send(Event::Claimed(line.to_owned()));
+            return self.hand_to_lich(line);
+        }
+        self.to_the_game(line, origin, deadline).await
+    }
+
+    /// What the player typed at a window: as [`Self::send`], but while the
+    /// player's Lich runs a line Hydra does not take is Lich's, for its
+    /// aliases and hooks, and Lich sends what it makes of it.
+    pub async fn send_typed(&self, line: &str, deadline: Duration) -> Outcome {
+        let marked = self.desk.get().is_some_and(|desk| desk.marks(line));
+        let lichs = line.trim_start().starts_with(crate::lich::LICH_SYMBOL);
+        if !marked && !lichs && self.lich_running() {
+            return self.hand_to_lich(line);
+        }
+        self.send(line, Origin::Player, deadline).await
+    }
+
+    /// Run `line` on Hydra's command line when its symbol marks it as
+    /// Hydra's, as `origin` sent it: echoed first, and answered when nothing
+    /// knows it. `None`: it is not Hydra's.
+    pub(crate) fn claim(&self, line: &str, origin: Origin) -> Option<crate::claimant::Claimed> {
+        let desk = self.desk.get().filter(|desk| desk.marks(line))?;
+        // Echoed before it runs: its answer comes after it in the story.
+        let _ = self.events.send(Event::Claimed(line.to_owned()));
+        let claimed = desk
+            .claim(line, origin)
+            .unwrap_or(crate::claimant::Claimed::Unknown);
+        if claimed == crate::claimant::Claimed::Unknown {
+            let symbol = desk.symbol();
+            let word = line.trim_start().trim_start_matches(symbol).trim();
+            self.say(
+                crate::Notice::line(
+                    crate::NoticeKind::Error,
+                    format!("I do not know {symbol}{word}. {symbol}help lists Hydra's commands."),
+                )
+                .answering(),
+            );
+        }
+        Some(claimed)
+    }
+
+    /// Queue `line` for the game, and wait up to `deadline` for its round
+    /// trip.
+    async fn to_the_game(&self, line: &str, origin: Origin, deadline: Duration) -> Outcome {
         let (reply, answer) = oneshot::channel();
         let envelope = Envelope {
             line: line.to_owned(),

@@ -40,6 +40,8 @@ pub(crate) struct Table {
     crit: Option<Arc<hydra_model::crit::CritTables>>,
     /// Shutting down: no character starts.
     closing: AtomicBool,
+    /// Each character's own Lich, while one runs.
+    lichs: crate::lich_command::Lichs,
 }
 
 impl Table {
@@ -53,6 +55,7 @@ impl Table {
             started: Mutex::default(),
             crit: crate::play::crit_tables(),
             closing: AtomicBool::new(false),
+            lichs: crate::lich_command::Lichs::default(),
         })
     }
 
@@ -99,7 +102,10 @@ impl Table {
         }
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
-        crate::commands::install(&handle, &login, self.running());
+        crate::commands::install(&handle, &login, self.running(), &self.lichs);
+        // Before it runs, so its Lich sees the login as it comes.
+        self.lichs
+            .at_start(&handle, &format!("{}:{}", login.game_code, character));
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
@@ -311,6 +317,9 @@ impl Table {
         let hosted = self.host.lock().await.take(id)?;
         self.sessions.detach(id.0);
         let character = hosted.who.character.clone();
+        self.lichs
+            .close(&format!("{}:{character}", hosted.who.game))
+            .await;
         match hosted.stop().await.map(|end| end.stopped_because) {
             Some(because) => eprintln!("[{character}] stopped: {because:?}"),
             None => eprintln!("[{character}] stopped"),
@@ -403,6 +412,7 @@ impl Table {
                 None => eprintln!("[hydra] a session did not end cleanly"),
             }
         }
+        self.lichs.shutdown().await;
     }
 }
 

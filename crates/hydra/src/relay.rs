@@ -236,7 +236,7 @@ async fn relay_on(told: &SessionHandle, relay: &Relay, running: &[Running]) {
 /// Why a relayed line may not have gone, or `None` when it did.
 fn unsent(outcome: &Outcome) -> Option<&'static str> {
     match outcome {
-        Outcome::Confirmed(_) | Outcome::Claimed => None,
+        Outcome::Confirmed(_) | Outcome::Claimed | Outcome::Lich => None,
         Outcome::Timeout => Some("no answer yet; it may have reached the game."),
         Outcome::Dead => Some("that character's session has ended."),
         Outcome::Disconnected => {

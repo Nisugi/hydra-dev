@@ -1,0 +1,86 @@
+//! Blueprint: Cena's `crates/cena/src/lich.rs` tests.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use hydra_net::AnsweringSource;
+use hydra_session::{Session, SessionHandle};
+
+use super::{Lichs, Seat, folder, keep_folder, keep_switch, switch};
+
+const DEADLINE: Duration = Duration::from_secs(90);
+
+/// A data folder of its own, with a Lich in it: the relay's stand-in, as
+/// `lich.rbw`.
+fn data_with_lich(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("hydra-lich-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let lich = dir.join("Lich5");
+    std::fs::create_dir_all(&lich).unwrap();
+    let standin =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../hydra-lich/tests/fixtures/standin_lich.rb");
+    std::fs::copy(standin, lich.join("lich.rbw")).unwrap();
+    keep_folder(&dir, &lich.display().to_string()).unwrap();
+    dir
+}
+
+/// Whether `handle`'s Lich runs, once it has settled to `running`.
+async fn settles(handle: &SessionHandle, running: bool) -> bool {
+    tokio::time::timeout(DEADLINE, async {
+        while handle.lich_running() != running {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .is_ok()
+}
+
+/// `.lich on` starts the character's Lich and keeps it on; `.lich off`
+/// stops it and keeps it off; a character kept on starts its Lich when it
+/// starts again.
+#[tokio::test(flavor = "multi_thread")]
+async fn lich_on_and_off_are_kept_for_the_character() {
+    let dir = data_with_lich("switch");
+    let (source, _game) = AnsweringSource::logged_in(b"<prompt time=\"1\">&gt;</prompt>\n");
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    let seat = Seat {
+        character: "GS3:Tester".to_owned(),
+        dir: dir.clone(),
+    };
+    let lichs = Lichs::default();
+    lichs.kept_on(&handle, &seat);
+    assert!(!handle.lich_running(), "off until asked");
+    assert_eq!(switch(&seat), Ok(false));
+
+    lichs.answer(&handle, &seat, &["on"], "");
+    assert!(settles(&handle, true).await, "started");
+    assert_eq!(switch(&seat), Ok(true), "kept on");
+    lichs.answer(&handle, &seat, &["off"], "");
+    assert!(settles(&handle, false).await, "stopped");
+    assert_eq!(switch(&seat), Ok(false), "kept off");
+
+    keep_switch(&seat, true).unwrap();
+    lichs.kept_on(&handle, &seat);
+    assert!(settles(&handle, true).await, "started with the character");
+    lichs.shutdown().await;
+    assert!(!handle.lich_running());
+    running.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Where Lich is is kept once it holds `lich.rbw`, and read back.
+#[test]
+fn the_folder_is_kept_once_it_holds_lich() {
+    let dir = std::env::temp_dir().join(format!("hydra-lich-folder-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let lich = dir.join("Lich5");
+    std::fs::create_dir_all(&lich).unwrap();
+    assert_eq!(folder(&dir), Ok(None));
+    assert!(keep_folder(&dir, &lich.display().to_string()).is_err());
+    std::fs::write(lich.join("lich.rbw"), "").unwrap();
+    assert!(keep_folder(&dir, &format!("\"{}\"", lich.display())).is_ok());
+    assert_eq!(folder(&dir), Ok(Some(lich)));
+    let _ = std::fs::remove_dir_all(&dir);
+}

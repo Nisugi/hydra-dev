@@ -1,0 +1,20 @@
+[package]
+name = "hydra-lich"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-session = { path = "../hydra-session" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "net", "process", "io-util"] }
+tokio-util = "0.7"
+# The key a Lich must say first on the relay's port.
+getrandom = "0.3"
+
+[dev-dependencies]
+# Scripted game connections for the relay's tests; not in the shipped graph.
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time", "net", "process", "io-util"] }
+
+[lints]
+workspace = true

@@ -9,6 +9,7 @@ pub mod character_store;
 pub mod claimant;
 pub mod command;
 pub mod event;
+pub mod lich;
 pub mod lifecycle;
 pub mod menu_store;
 pub mod notice;

@@ -36,6 +36,7 @@ pub mod inventory_snapshot;
 pub mod kit;
 pub mod known_spells;
 pub mod lines;
+mod login;
 pub mod maneuvers;
 pub mod menu;
 pub mod message;

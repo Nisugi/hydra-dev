@@ -15,6 +15,7 @@ mod connector;
 mod gui;
 mod highlight_command;
 mod history;
+mod lich_command;
 mod pages;
 mod play;
 mod relay;
