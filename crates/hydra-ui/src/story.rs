@@ -83,6 +83,10 @@ pub enum Shown {
     /// One of Hydra's own messages: drawn in the story only while the
     /// window has no Hydra widget to show it.
     Hydra(String),
+    /// Hydra's answer to something the player did -- a command typed --
+    /// among the game's lines, as Lich's `respond` puts a script's words in
+    /// the main window (the author, 2026-09-29).
+    Said(hydra_session::Notice),
 }
 
 /// What a window shows of one character's story.
@@ -123,6 +127,8 @@ impl Story {
             // The client's own protocol commands (`_menu`, `_drag`) are not
             // the player's words, and Wrayth does not echo them.
             Event::Sent { line, .. } if !line.starts_with('_') => self.sent(line),
+            Event::Claimed(line) => self.sent(line),
+            Event::Notice(notice) => self.said(notice),
             Event::Sent { .. } | Event::StateChanged(_) => {
                 if let Event::StateChanged(state) = event {
                     self.changed(*state);
@@ -188,6 +194,21 @@ impl Story {
         self.told += 1;
         while self.said.len() > MAX_SAID {
             self.said.pop_front();
+        }
+    }
+
+    /// Hydra said `notice`: an answer among the game's lines, its own news
+    /// in its pane; one for whoever chases a fault, nowhere.
+    fn said(&mut self, notice: &hydra_session::Notice) {
+        if notice.kind == hydra_session::NoticeKind::Debug {
+            return;
+        }
+        if notice.answer {
+            self.push(Shown::Said(notice.clone()));
+            return;
+        }
+        for line in notice.lines() {
+            self.tell(line);
         }
     }
 
@@ -348,6 +369,10 @@ mod tests {
             Shown::Prompt(prompt) => prompt.clone(),
             Shown::Gap => "[gap]".to_owned(),
             Shown::Hydra(text) => format!("[hydra] {text}"),
+            Shown::Said(notice) => notice.lines().join(
+                "
+",
+            ),
         }
     }
 
@@ -486,6 +511,45 @@ mod tests {
             ],
             "and in Hydra's own pane"
         );
+    }
+
+    #[test]
+    fn a_command_for_hydra_is_echoed_and_its_answer_shown_in_the_story() {
+        use hydra_session::{Notice, NoticeKind};
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            "Hello.
+<prompt time=\"1\">&gt;</prompt>
+",
+        );
+        story.hear(&Event::Claimed(".history tail".to_owned()));
+        story.hear(&Event::Notice(
+            Notice::prose(
+                NoticeKind::Info,
+                vec!["History, the last 1 lines:".to_owned()],
+            )
+            .answering(),
+        ));
+        story.hear(&Event::Notice(Notice::line(
+            NoticeKind::Info,
+            "Not an answer: Hydra's own news.",
+        )));
+        story.hear(&Event::Notice(Notice::line(
+            NoticeKind::Debug,
+            "for a fault",
+        )));
+        assert_eq!(
+            shown(&story),
+            [
+                "Hello.",
+                ">.history tail",
+                "History, the last 1 lines:",
+                "[hydra] Not an answer: Hydra's own news."
+            ],
+            "echoed on the prompt, the answer among the lines, the news in the pane's fallback"
+        );
+        assert_eq!(story.said, ["Not an answer: Hydra's own news."]);
     }
 
     #[test]

@@ -1,0 +1,183 @@
+//! Lines the player types **for Hydra, not for the game** (author,
+//! 2026-09-21: *"there should be a command symbol that indicates it's a
+//! command and don't send it to the game"*).
+//!
+//! Blueprint: Cena's `cena-session/src/command/claimant.rs`, less its taker
+//! of bare lines (`sc`'s typed spell numbers), which waits for a family that
+//! takes one.
+//!
+//! # The symbol decides, not the word
+//!
+//! A line that begins with the symbol is Hydra's, **whether or not anything
+//! knows the word**. `.go22 bank` is a mistyped `.go2`, and sending it to the
+//! game says `.go22 bank` in the room. So an unrecognised command is answered
+//! with "I do not know that", and the game never hears it.
+//!
+//! The symbol is **`.`** (the author, 2026-09-29: *"hydra's default command
+//! key should be changed from ; to ."*): `;` is Lich's, and stays Lich's.
+//! It is the character's to change, once the settings menu can.
+//!
+//! # This crate knows nothing about commands
+//!
+//! It holds the symbol, splits the line, and asks whoever registered, with
+//! who sent the line. What `.history` *means* is the binary's.
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+
+use crate::Origin;
+
+/// Hydra's command symbol until a character's settings say otherwise.
+pub const DEFAULT_SYMBOL: char = '.';
+
+/// What a runner did with a line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Claimed {
+    /// It was run, or answered. The game never sees it.
+    Done,
+    /// Nothing knows this one. **Still not the game's**: the session says so.
+    Unknown,
+}
+
+/// Whoever runs the player's commands, registered by the binary: called with
+/// the line **less its symbol**, and who sent it.
+pub type Runner = Arc<dyn Fn(&str, Origin) -> Claimed + Send + Sync>;
+
+/// The symbol and who runs what it marks, shared by a handle and all its
+/// clones, filled once the binary has registered.
+pub(crate) type Slot = Arc<OnceLock<Desk>>;
+
+/// What a session does with typed lines.
+#[derive(Clone)]
+pub struct Desk {
+    /// A `char` as its `u32`, so it can change after the desk is installed:
+    /// the character's own symbol is known only once the login says who it is.
+    symbol: Arc<AtomicU32>,
+    runner: Runner,
+}
+
+impl std::fmt::Debug for Desk {
+    /// By hand: a [`Runner`] is a closure and has no `Debug`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Desk")
+            .field("symbol", &self.symbol())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Desk {
+    /// `symbol` is what marks a command; `None` is [`DEFAULT_SYMBOL`].
+    #[must_use]
+    pub fn new(symbol: Option<char>, runner: Runner) -> Desk {
+        Desk {
+            symbol: Arc::new(AtomicU32::new(u32::from(symbol.unwrap_or(DEFAULT_SYMBOL)))),
+            runner,
+        }
+    }
+
+    /// The symbol this session marks commands with.
+    #[must_use]
+    pub fn symbol(&self) -> char {
+        char::from_u32(self.symbol.load(Ordering::Relaxed)).unwrap_or(DEFAULT_SYMBOL)
+    }
+
+    /// Mark commands with `symbol` from now on.
+    pub fn set_symbol(&self, symbol: char) {
+        self.symbol.store(u32::from(symbol), Ordering::Relaxed);
+    }
+
+    /// Whether `line` is marked as Hydra's: its symbol after any leading
+    /// whitespace.
+    #[must_use]
+    pub fn marks(&self, line: &str) -> bool {
+        line.trim_start().starts_with(self.symbol())
+    }
+
+    /// What to do with a line `origin` sent as if typed. `None`: it is the
+    /// game's. **Leading whitespace is allowed before the symbol** and
+    /// nothing else is: `  .history` is a command, `say .history` is speech.
+    #[must_use]
+    pub fn claim(&self, line: &str, origin: Origin) -> Option<Claimed> {
+        let rest = line.trim_start().strip_prefix(self.symbol())?;
+        // The symbol alone is not a command, and is not the game's either.
+        if rest.trim().is_empty() {
+            return Some(Claimed::Unknown);
+        }
+        Some((self.runner)(rest, origin))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    /// A desk that remembers what it was given and knows only `history`.
+    fn desk(symbol: Option<char>) -> (Desk, Arc<Mutex<Vec<String>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&seen);
+        let runner: Runner = Arc::new(move |line: &str, _: Origin| {
+            kept.lock().map(|mut seen| seen.push(line.to_owned())).ok();
+            if line.split_whitespace().next() == Some("history") {
+                Claimed::Done
+            } else {
+                Claimed::Unknown
+            }
+        });
+        (Desk::new(symbol, runner), seen)
+    }
+
+    fn seen(seen: &Arc<Mutex<Vec<String>>>) -> Vec<String> {
+        seen.lock().map(|seen| seen.clone()).unwrap_or_default()
+    }
+
+    /// The author's rule: `.historyy tail` must never reach the game.
+    #[test]
+    fn a_line_with_the_symbol_is_hydras_known_or_not() {
+        let (desk, lines) = desk(None);
+        assert_eq!(
+            desk.claim(".history tail", Origin::Player),
+            Some(Claimed::Done)
+        );
+        assert_eq!(
+            desk.claim(".historyy tail", Origin::Player),
+            Some(Claimed::Unknown)
+        );
+        assert_eq!(desk.claim(".", Origin::Player), Some(Claimed::Unknown));
+        assert_eq!(desk.claim(".   ", Origin::Player), Some(Claimed::Unknown));
+        assert_eq!(seen(&lines), ["history tail", "historyy tail"]);
+    }
+
+    #[test]
+    fn a_line_without_it_is_the_games_and_is_not_even_looked_at() {
+        let (desk, lines) = desk(None);
+        for line in ["north", "say .history", "", "  ", "history", ";go2 bank"] {
+            assert_eq!(desk.claim(line, Origin::Player), None, "{line:?}");
+        }
+        assert!(seen(&lines).is_empty());
+    }
+
+    /// Leading space is a typo, not speech.
+    #[test]
+    fn the_symbol_may_be_led_up_to_by_whitespace() {
+        let (desk, _) = desk(None);
+        assert_eq!(
+            desk.claim("  .history", Origin::Player),
+            Some(Claimed::Done)
+        );
+        assert_eq!(
+            desk.claim("\t.history", Origin::Player),
+            Some(Claimed::Done)
+        );
+    }
+
+    #[test]
+    fn the_symbol_is_the_players_to_choose() {
+        let (desk, _) = desk(Some('/'));
+        assert_eq!(desk.claim("/history", Origin::Player), Some(Claimed::Done));
+        assert_eq!(desk.claim(".history", Origin::Player), None);
+        desk.set_symbol('.');
+        assert_eq!(desk.claim(".history", Origin::Player), Some(Claimed::Done));
+    }
+}

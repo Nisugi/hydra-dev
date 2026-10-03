@@ -33,8 +33,9 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 ///
 /// What [`supervised`] says.
 pub async fn run(target: Target) -> Result<(), String> {
-    let (_, session) = supervised(target)?;
+    let (login, session) = supervised(target)?;
     let handle = session.handle();
+    crate::commands::install(&handle, &login.character);
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());
@@ -77,6 +78,14 @@ pub async fn run(target: Target) -> Result<(), String> {
                         attempt + 1,
                         delay.as_secs_f64()
                     );
+                }
+                Ok(Event::Notice(notice)) => {
+                    let text = format!("
+{}
+", notice.lines().join("
+"));
+                    let _ = stdout.write_all(text.as_bytes()).await;
+                    let _ = stdout.flush().await;
                 }
                 Err(RecvError::Lagged(missed)) => {
                     eprintln!("\n[hydra] the terminal fell behind; {missed} events not shown");

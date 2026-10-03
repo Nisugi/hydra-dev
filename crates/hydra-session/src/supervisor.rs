@@ -218,6 +218,7 @@ impl<C: Connector> SupervisedSession<C> {
         log: crate::PlayerLog,
         capture: crate::player_log::Capture,
     ) -> Self {
+        self.handle.keep_log(log.clone());
         self.player_log = Some((log, capture));
         self
     }

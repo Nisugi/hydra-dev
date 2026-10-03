@@ -5,9 +5,11 @@
 //! handle and supervisor.
 
 pub mod actor;
+pub mod claimant;
 pub mod command;
 pub mod event;
 pub mod lifecycle;
+pub mod notice;
 pub mod player_log;
 mod queue;
 pub mod supervisor;
@@ -16,6 +18,7 @@ pub use actor::{EndReason, Session, SessionActor, SessionEnd};
 pub use command::{Farewell, Origin, Outcome, SessionHandle, Snapshot};
 pub use event::Event;
 pub use lifecycle::{Generation, State};
+pub use notice::{Notice, NoticeKind};
 pub use player_log::{LogLine, PlayerLog};
 pub use supervisor::{
     ConnectError, Connector, LONG_LIVED, MAX_UNATTENDED_LOSSES, Retryability, STABLE_CONNECTION,

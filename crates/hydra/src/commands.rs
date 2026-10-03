@@ -1,0 +1,113 @@
+//! Hydra's own command line: every line that starts with the command symbol,
+//! `.` (`hydra_session::claimant`).
+//!
+//! Blueprint: Cena's `crates/cena/src/commands.rs`, its routing alone: the
+//! starters, stoppers and batches it carried come with the families that
+//! start something (`.multi`, travel). **Installed when the session is
+//! built, before it connects** (the author, 2026-09-23: the command line is
+//! *"something loaded on startup by default"*).
+//!
+//! The symbol decides and the word routes: a line marked as Hydra's goes to
+//! the first family that knows its word, and a word nobody knows is answered
+//! "I do not know" by the session. It never reaches the game either way.
+//!
+//! The families so far: `help` and `history`. `.stop` comes with the first
+//! thing that runs on its own, as each of Cena's actions came with what it
+//! did.
+
+use std::sync::Arc;
+
+use hydra_session::claimant::{Claimed, Desk, Runner};
+use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
+
+/// What `.help` says: a line for each family, its word first.
+pub(crate) const HELP: &[&str] = &[
+    "Hydra's commands start with . and none of them reaches the game.",
+    "help             this list",
+    "history help     read back what you saw: history tail, history last 15m, history search <text>",
+];
+
+/// A family of commands: `Some` when the line was its own, `None` when the
+/// word is not one it knows.
+pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
+
+/// Install the command line on `handle`, for `character`.
+pub(crate) fn install(handle: &SessionHandle, character: &str) {
+    let families: Vec<Handler> = vec![
+        help(handle.clone()),
+        crate::history::family(handle.clone(), character),
+    ];
+    let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
+        families
+            .iter()
+            .find_map(|family| family(line, origin))
+            .unwrap_or(Claimed::Unknown)
+    });
+    // Once, as the session is built: nothing else installs one.
+    let _ = handle.set_desk(Desk::new(None, runner));
+}
+
+/// `.help` and `.?`: the families, a line each.
+fn help(handle: SessionHandle) -> Handler {
+    Arc::new(move |line: &str, _| {
+        let line = line.trim();
+        if !(line.eq_ignore_ascii_case("help") || line == "?") {
+            return None;
+        }
+        let lines = HELP.iter().map(|&line| line.to_owned()).collect();
+        handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());
+        Some(Claimed::Done)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use hydra_net::ReplaySource;
+    use hydra_session::{Event, Outcome, Session};
+
+    use super::*;
+
+    /// A command typed is echoed and answered, and never written to the
+    /// game; a word nobody knows is answered too; a line without the symbol
+    /// is the game's.
+    #[tokio::test(start_paused = true)]
+    async fn the_symbol_keeps_a_line_from_the_game() {
+        let session = Session::new(ReplaySource::from_bytes(b""));
+        let handle = session.handle();
+        install(&handle, "Ashryn");
+        let mut events = handle.subscribe();
+        let deadline = Duration::from_secs(1);
+        assert_eq!(
+            handle.send(".help", Origin::Player, deadline).await,
+            Outcome::Claimed
+        );
+        assert_eq!(
+            handle.send(".hepl", Origin::Player, deadline).await,
+            Outcome::Claimed
+        );
+        let heard: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+            .map(|event| match event {
+                Event::Claimed(line) => format!("typed {line}"),
+                Event::Notice(notice) => notice.lines()[0].clone(),
+                other => format!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            heard,
+            [
+                "typed .help",
+                HELP[0],
+                "typed .hepl",
+                "I do not know .hepl. .help lists Hydra's commands."
+            ]
+        );
+        drop(session);
+        assert_eq!(
+            handle.send("look", Origin::Player, deadline).await,
+            Outcome::Dead,
+            "a line without the symbol goes to the session as ever"
+        );
+    }
+}

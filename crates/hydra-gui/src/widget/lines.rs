@@ -184,6 +184,10 @@ pub(super) fn story(
                         ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
                     }
                 }
+                Shown::Said(notice) => {
+                    prompts.said();
+                    notice_lines(ui, notice);
+                }
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's
@@ -221,10 +225,37 @@ fn said<'a>(
         Shown::Game(runs) => Some(plain(runs)),
         Shown::From(stream, runs) if !open.contains(stream) => Some(plain(runs)),
         Shown::Hydra(text) if !hydra => Some(Cow::Owned(format!("[Hydra] {text}"))),
+        Shown::Said(notice) => Some(Cow::Owned(notice.lines().join(
+            "
+",
+        ))),
         Shown::Typed { prompt, line } if options.echo => {
             Some(Cow::Owned(format!("{prompt}{line}")))
         }
         _ => None,
+    }
+}
+
+/// Hydra's answer, coloured by what it is about, a table in fixed width.
+fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) {
+    use hydra_session::NoticeKind;
+    use hydra_session::notice::Body;
+    let color = match notice.kind {
+        NoticeKind::Error => theme::color(ui.ctx(), T::Wrong),
+        NoticeKind::Warn => theme::color(ui.ctx(), T::Warning),
+        NoticeKind::Info | NoticeKind::Debug => theme::color(ui.ctx(), T::Hydra),
+    };
+    match &notice.body {
+        Body::Lines(lines) => {
+            for line in lines {
+                ui.colored_label(color, line);
+            }
+        }
+        Body::Mono(lines) => {
+            for line in lines {
+                ui.label(egui::RichText::new(line).monospace().color(color));
+            }
+        }
     }
 }
 

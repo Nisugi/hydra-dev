@@ -490,6 +490,7 @@ impl<S: ByteSource> Session<S> {
         log: crate::PlayerLog,
         capture: &crate::player_log::Capture,
     ) -> Self {
+        self.handle.keep_log(log.clone());
         self.actor = self.actor.with_player_log(Some(log), capture);
         self
     }

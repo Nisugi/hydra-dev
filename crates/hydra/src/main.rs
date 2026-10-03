@@ -9,9 +9,11 @@
 //! ```
 
 mod account;
+mod commands;
 mod connect;
 mod connector;
 mod gui;
+mod history;
 mod play;
 mod render;
 mod replay;

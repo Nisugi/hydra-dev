@@ -75,6 +75,7 @@ impl Table {
         }
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
+        crate::commands::install(&handle, &login.character);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();

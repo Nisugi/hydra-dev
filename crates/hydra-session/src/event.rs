@@ -29,6 +29,11 @@ pub enum Event {
     },
     /// The session moved to a new state.
     StateChanged(State),
+    /// A line typed for Hydra's own command line (`claimant`): echoed where
+    /// it was typed, and never sent to the game.
+    Claimed(String),
+    /// Hydra says something to the player (`notice`).
+    Notice(crate::notice::Notice),
     /// A connection failed or dropped; the next try is after `delay`.
     ConnectFailed {
         /// How many tries in a row.
