@@ -799,3 +799,41 @@ fn the_pulse_clock_counts_below_zero() {
     };
     assert_eq!(super::status::pulse_clock(&unclocked, 1_049), None);
 }
+
+/// Lag says the median of the last ten answers to what was typed, and a
+/// dash before anything was typed.
+#[test]
+fn lag_says_the_games_answers_median() {
+    let draw_lag = |story: hydra_ui::Story| {
+        let mut harness = Harness::builder()
+            .with_size((200.0, 40.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: None,
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    minimap: None,
+                    hydra: true,
+                };
+                Widget::Lag.draw(ui, &seen, Id::new("lag"));
+            });
+        harness.run();
+        harness
+    };
+    assert!(
+        draw_lag(hydra_ui::Story::default())
+            .query_by_label("Lag —")
+            .is_some()
+    );
+    let mut story = hydra_ui::Story::default();
+    // Old answers fall out of the last ten.
+    for ms in [900, 900, 120, 130, 140, 150, 160, 152, 170, 180, 190, 200] {
+        story.perf.reply.push(std::time::Duration::from_millis(ms));
+    }
+    assert!(
+        draw_lag(story).query_by_label("Lag 160 ms").is_some(),
+        "the median of the last ten"
+    );
+}

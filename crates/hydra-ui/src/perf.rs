@@ -79,7 +79,14 @@ impl Samples {
     /// The median and the 95th percentile, once there is a sample.
     #[must_use]
     pub fn spread(&self) -> Option<(Duration, Duration)> {
-        let mut sorted: Vec<Duration> = self.0.iter().copied().collect();
+        self.last_spread(KEPT)
+    }
+
+    /// [`Self::spread`] of the newest `n` samples alone.
+    #[must_use]
+    pub fn last_spread(&self, n: usize) -> Option<(Duration, Duration)> {
+        let skip = self.0.len().saturating_sub(n);
+        let mut sorted: Vec<Duration> = self.0.iter().skip(skip).copied().collect();
         sorted.sort_unstable();
         let at = |fraction: f64| {
             #[expect(
@@ -212,6 +219,23 @@ pub const STAGES: [Stage; 9] = [
         slow: ms(33),
     },
 ];
+
+/// A time as a person reads it: `0.4 ms`, `12 ms`, `1.25 s`.
+#[must_use]
+pub fn took(time: Duration) -> String {
+    let ms = time.as_secs_f64() * 1000.0;
+    if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else if ms < 1000.0 {
+        format!("{ms:.0} ms")
+    } else {
+        format!("{:.2} s", ms / 1000.0)
+    }
+}
+
+/// Lag as players mean it: [`STAGES`]' sent-to-reply stage, the network's
+/// and the game's.
+pub const LAG: Stage = STAGES[5];
 
 /// One character's stages.
 #[derive(Clone, Debug, Default)]
@@ -365,6 +389,23 @@ mod tests {
         let second = perf.log_row(false, "lich");
         assert!(second.starts_with("off,lich,5,0,0,0,0,,,"), "{second}");
         assert_eq!(perf.line.len(), 2, "the table keeps its own");
+    }
+
+    #[test]
+    fn a_time_is_read_as_a_person_reads_it() {
+        assert_eq!(took(Duration::from_micros(400)), "0.4 ms");
+        assert_eq!(took(ms(12)), "12 ms");
+        assert_eq!(took(ms(1250)), "1.25 s");
+        assert_eq!(LAG.key, "reply");
+    }
+
+    #[test]
+    fn the_last_few_alone() {
+        let mut samples = Samples::default();
+        for ms_ in [500, 500, 500, 100, 120, 140] {
+            samples.push(ms(ms_));
+        }
+        assert_eq!(samples.last_spread(3), Some((ms(120), ms(140))));
     }
 
     #[test]

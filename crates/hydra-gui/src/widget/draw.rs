@@ -124,6 +124,7 @@ pub(super) fn draw(
         }
         Widget::Hydra => hydra(ui, &seen.story.said, id),
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
+        Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Health => vital(
             ui,
             &named("HP"),
@@ -284,6 +285,31 @@ pub(super) fn draw(
 /// One line of a one-line widget: never wrapped onto a second, which its
 /// cell has no room for, but cut short with an ellipsis, the whole of it
 /// shown when the pointer rests on it.
+/// How many of the newest answers the Lag widget says the median of.
+const LAG_OF: usize = 10;
+
+/// The game's lag, as its last [`LAG_OF`] answers to what was typed had it,
+/// in the colour its time reads in; under the pointer, the slow end, and
+/// what it measures. A dash before anything is typed.
+fn lag(ui: &mut egui::Ui, story: &hydra_ui::Story, label: &str) {
+    use hydra_ui::perf::{LAG, took};
+    let samples = &story.perf.reply;
+    let Some((median, slow)) = samples.last_spread(LAG_OF) else {
+        ui.add(egui::Label::new(RichText::new(format!("{label} —")).weak()).truncate())
+            .on_hover_text("Lag: how long the game takes to answer what you type. Type something.");
+        return;
+    };
+    let colour = crate::hub::graded(ui.ctx(), LAG.grade(median));
+    let of = samples.len().min(LAG_OF);
+    let said = RichText::new(format!("{label} {}", took(median))).color(colour);
+    ui.add(egui::Label::new(said).truncate())
+        .on_hover_text(format!(
+            "Lag: the median of your last {of} commands, from sent to the game's answer -- \
+         the network and the game, not Hydra. The slowest of them: {}.",
+            took(slow)
+        ));
+}
+
 pub(super) fn line(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
     ui.add(egui::Label::new(text).truncate());
 }

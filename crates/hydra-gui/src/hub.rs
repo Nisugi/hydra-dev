@@ -409,17 +409,8 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth, perf: bool) -> Option<
 /// over its last samples, coloured by how they read, and how often it fell
 /// behind. A stage's name says, under the pointer, what it measures.
 fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf, lichs_text: bool) {
-    use hydra_ui::perf::Grade;
-    let colour = |ui: &egui::Ui, grade: Grade| {
-        theme::color(
-            ui.ctx(),
-            match grade {
-                Grade::Quick => T::Stamina,
-                Grade::Noticeable => T::Warning,
-                Grade::Slow => T::Wrong,
-            },
-        )
-    };
+    use hydra_ui::perf::{Grade, took};
+    let colour = |ui: &egui::Ui, grade: Grade| graded(ui.ctx(), grade);
     egui::Grid::new(("perf", id))
         .num_columns(4)
         .spacing([10.0, 2.0])
@@ -460,16 +451,18 @@ fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf, lichs_text: b
     }
 }
 
-/// A time as a person reads it: `0.4 ms`, `12 ms`, `1.25 s`.
-fn took(time: std::time::Duration) -> String {
-    let ms = time.as_secs_f64() * 1000.0;
-    if ms < 10.0 {
-        format!("{ms:.1} ms")
-    } else if ms < 1000.0 {
-        format!("{ms:.0} ms")
-    } else {
-        format!("{:.2} s", ms / 1000.0)
-    }
+/// The colour a time is said in, as it reads: the green a connection is
+/// said in, the warning's, the error's.
+pub(crate) fn graded(context: &egui::Context, grade: hydra_ui::perf::Grade) -> egui::Color32 {
+    use hydra_ui::perf::Grade;
+    theme::color(
+        context,
+        match grade {
+            Grade::Quick => T::Stamina,
+            Grade::Noticeable => T::Warning,
+            Grade::Slow => T::Wrong,
+        },
+    )
 }
 
 /// Who a character leads or follows; nothing alone, or while nobody has
@@ -556,14 +549,6 @@ mod tests {
         );
         harness.run();
         harness
-    }
-
-    #[test]
-    fn a_time_is_read_as_a_person_reads_it() {
-        use std::time::Duration;
-        assert_eq!(super::took(Duration::from_micros(400)), "0.4 ms");
-        assert_eq!(super::took(Duration::from_millis(12)), "12 ms");
-        assert_eq!(super::took(Duration::from_millis(1250)), "1.25 s");
     }
 
     /// Performance, switched on, puts each live card's stages on it; off,

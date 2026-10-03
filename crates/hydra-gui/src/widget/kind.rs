@@ -131,6 +131,10 @@ pub(crate) enum Widget {
     /// Everything the model holds for the character, as it prints itself:
     /// for troubleshooting (the author, 2026-09-27).
     GameState,
+    /// Lag: how long the game takes to answer what is typed, the network's
+    /// time and its own (the author, 2026-10-03: *"I could even see that
+    /// being one people might want to be a widget of it's own"*).
+    Lag,
 }
 
 /// A category of the Add-a-widget list, in the author's order (2026-10-02).
@@ -243,6 +247,7 @@ impl Widget {
             Widget::Combat,
             // Hydra
             Widget::Hydra,
+            Widget::Lag,
             Widget::GameState,
         ]);
         every.extend(Indicator::ALL.map(Widget::Indicator));
@@ -328,6 +333,7 @@ impl Widget {
             Widget::Missing => "Missing",
             Widget::Timers => "Custom timers",
             Widget::GameState => "Game state",
+            Widget::Lag => "Lag",
             Widget::Stance => "Stance",
             Widget::Encumbrance => "Encumbrance",
             Widget::EncumbranceDetail => "Encumbrance, in words",
@@ -408,7 +414,7 @@ impl Widget {
             | Widget::TrainingPoints
             | Widget::ExperienceTotals
             | Widget::Combat => Group::Info,
-            Widget::Hydra | Widget::Hunt | Widget::GameState => Group::Hydra,
+            Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag => Group::Hydra,
             Widget::Indicator(_) => Group::Indicators,
         }
     }
@@ -442,7 +448,8 @@ impl Widget {
             | Widget::Injuries
             | Widget::Combat
             | Widget::Reserve
-            | Widget::Pulse => Group::Character,
+            | Widget::Pulse
+            | Widget::Lag => Group::Character,
             _ => Group::Info,
         }
     }
@@ -550,7 +557,9 @@ impl Widget {
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
             Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
-            Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim => (110.0, LINE),
+            Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim | Widget::Lag => {
+                (110.0, LINE)
+            }
             Widget::FieldExperience
             | Widget::BloodPoints
             | Widget::Health
