@@ -1,9 +1,13 @@
-//! `.keys import`: a Wrayth key set into this character's keys, or every
-//! character's. Typed in a play window and done there, since the keys are
-//! the window's; answered in the story, as a command is.
+//! The commands a play window does itself, since what they change is the
+//! window's: `.keys import`, a Wrayth key set into this character's keys or
+//! every character's; and `.doll`, its Injuries widgets turned, or
+//! `VellumFE`'s dolls brought into Hydra's `dolls` folder. Answered in the
+//! story, as a command is.
 //!
-//! Blueprint: Cena's `cena-gui/src/app/import.rs`.
+//! Blueprint: Cena's `cena-gui/src/app/import.rs` and
+//! `crates/cena/src/doll.rs`.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use hydra_session::claimant;
@@ -14,14 +18,21 @@ use crate::keys::page::{KeyChange, Place};
 use crate::keys::{Whose, wrayth, write};
 use crate::seat::Seat;
 
+/// What `.doll` says when it is not given a word it knows.
+const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (0 faces you, 90 \
+                         turns its front to the right, -90 to the left, 180 away); doll import \
+                         <folder>: your VellumFE dolls into Hydra's dolls folder, each picture's \
+                         calibration written into it (<folder> is VellumFE's own, or its dolls \
+                         folder). Pick a picture on the Injuries widget's page.";
+
 /// What `.keys` says when it is not given `import` and a file.
 const USAGE: &str = "keys import <Wrayth settings file>: its key sets into this character's \
                      keys; keys import global <file>: into every character's.";
 
 impl App {
-    /// `line`, typed on `seat`'s window, done here when it is `.keys` with
-    /// the character's own command symbol: whether it was.
-    pub(super) fn keys_command(&mut self, seat: &Seat, line: &str) -> bool {
+    /// `line`, typed on `seat`'s window, done here when it is `.keys` or
+    /// `.doll` with the character's own command symbol: whether it was.
+    pub(super) fn window_command(&mut self, seat: &Seat, line: &str) -> bool {
         let line = line.trim();
         let Some(rest) = line.strip_prefix(self.symbol_of(seat)) else {
             return false;
@@ -30,20 +41,13 @@ impl App {
             .trim_start()
             .split_once(char::is_whitespace)
             .unwrap_or((rest.trim_start(), ""));
-        if !word.eq_ignore_ascii_case("keys") {
-            return false;
-        }
         let rest = rest.trim();
-        let said = match rest.strip_prefix("import") {
-            Some(file) if !file.trim().is_empty() => {
-                let file = file.trim();
-                let (every, file) = match file.strip_prefix("global") {
-                    Some(after) if after.starts_with(char::is_whitespace) => (true, after.trim()),
-                    _ => (false, file),
-                };
-                self.import(seat, Path::new(file.trim_matches('"')), every)
-            }
-            _ => vec![USAGE.to_owned()],
+        let said = if word.eq_ignore_ascii_case("keys") {
+            self.keys_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("doll") {
+            self.doll_command(seat, rest)
+        } else {
+            return false;
         };
         let kind = if said.len() > 1 {
             NoticeKind::Warn
@@ -54,6 +58,62 @@ impl App {
         story.hear(&Event::Claimed(line.to_owned()));
         story.push(hydra_ui::Shown::Said(Notice::prose(kind, said).answering()));
         true
+    }
+
+    /// `.keys`, its words after it `rest`: what was done.
+    fn keys_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
+        match rest.strip_prefix("import") {
+            Some(file) if !file.trim().is_empty() => {
+                let file = file.trim();
+                let (every, file) = match file.strip_prefix("global") {
+                    Some(after) if after.starts_with(char::is_whitespace) => (true, after.trim()),
+                    _ => (false, file),
+                };
+                self.import(seat, Path::new(file.trim_matches('"')), every)
+            }
+            _ => vec![USAGE.to_owned()],
+        }
+    }
+
+    /// `.doll`, its words after it `rest`: what was done.
+    fn doll_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
+        let (verb, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let after = after.trim();
+        match verb.to_ascii_lowercase().as_str() {
+            "face" => {
+                let Some(deg) = after
+                    .trim_end_matches('\u{b0}')
+                    .parse::<f32>()
+                    .ok()
+                    .filter(|deg| deg.is_finite())
+                else {
+                    return vec![format!(
+                        "Doll: `{after}` is not a facing in degrees. {DOLL_HELP}"
+                    )];
+                };
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "wrapped to -180..180 first"
+                )]
+                let deg = ((deg + 180.0).rem_euclid(360.0) - 180.0).round() as i16;
+                let turned = self
+                    .characters
+                    .get_mut(&seat.id)
+                    .map_or(0, |character| character.play.turn_dolls(deg));
+                vec![match turned {
+                    0 => "Doll: this window has no Injuries widget to turn.".to_owned(),
+                    _ => format!("Doll: turned to {deg}\u{b0}."),
+                }]
+            }
+            "import" if !after.is_empty() => {
+                let folder = Path::new(after.trim_matches('"'));
+                match crate::doll_import::import_dolls(folder, &self.data.join("dolls")) {
+                    Ok(brought) => vec![doll_said(&brought)],
+                    Err(why) => vec![format!("Doll: {why}")],
+                }
+            }
+            _ => vec![DOLL_HELP.to_owned()],
+        }
     }
 
     /// `seat`'s character's command symbol, as its settings file says.
@@ -134,4 +194,24 @@ impl App {
         }
         lines
     }
+}
+
+/// What a doll import says it brought.
+fn doll_said(brought: &crate::doll_import::DollsImported) -> String {
+    let mut said = format!(
+        "Doll: from {}, {} picture(s) and {} overlay(s) into Hydra's dolls folder; {} \
+         calibrated from the file beside it. Pick one on the Injuries widget's page.",
+        brought.from.display(),
+        brought.pictures,
+        brought.overlays,
+        brought.calibrated
+    );
+    if !brought.kept.is_empty() {
+        let _ = write!(
+            said,
+            " Already there, so left as they are: {}.",
+            brought.kept.join(", ")
+        );
+    }
+    said
 }

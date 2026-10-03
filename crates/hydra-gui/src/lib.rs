@@ -16,6 +16,7 @@ pub mod bar;
 mod calibration;
 mod carry;
 mod doll_art;
+mod doll_import;
 #[cfg(test)]
 mod fixture;
 mod fonts;

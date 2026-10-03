@@ -268,7 +268,7 @@ impl App {
     fn asked(&mut self, context: &egui::Context, seats: &[Arc<Seat>], seat: &Seat, asked: Asked) {
         match asked {
             Asked::Send(line) => {
-                if !self.keys_command(seat, &line) {
+                if !self.window_command(seat, &line) {
                     seat.send(&line);
                 }
             }

@@ -31,6 +31,7 @@ pub(crate) const HELP: &[&str] = &[
     "to <name> <line>     send a line on another character, as if typed there",
     "all <line>           on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
+    "doll face <deg>      turn this window's doll; doll import <folder>, your VellumFE dolls into Hydra's",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
 ];
 

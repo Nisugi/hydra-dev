@@ -307,6 +307,27 @@ impl Play {
     /// # Errors
     ///
     /// Why nothing was: no such widget, or not a value it takes.
+    /// Turn every Injuries widget in the window to `deg` (`.doll face`).
+    /// How many there were.
+    pub(crate) fn turn_dolls(&mut self, deg: i16) -> usize {
+        let dolls: Vec<u32> = self
+            .layout
+            .as_ref()
+            .map(|layout| {
+                layout
+                    .placed()
+                    .into_iter()
+                    .filter(|one| one.widget == Widget::Injuries)
+                    .map(|one| one.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        for &placed in &dolls {
+            let _ = self.widget_change(&page_id(placed), "facing", Some(&deg.to_string()));
+        }
+        dolls.len()
+    }
+
     pub(crate) fn widget_change(
         &mut self,
         page: &str,

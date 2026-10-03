@@ -638,3 +638,42 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     assert_eq!(sent(&mut lines), ["look"]);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// `.doll`: its help, a facing that is not one refused, and an import of
+/// `VellumFE`'s dolls into the data folder's; none of it sent to the game.
+#[test]
+fn doll_turns_and_imports_in_the_window() {
+    let data = data("doll");
+    std::fs::create_dir_all(data.join("layouts")).expect("a folder");
+    let vellum = data.join("vellum");
+    std::fs::create_dir_all(&vellum).expect("a folder");
+    image::RgbaImage::new(2, 2)
+        .save(vellum.join("ranger.png"))
+        .expect("a picture");
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    let context = egui::Context::default();
+    for line in [
+        ".doll".to_owned(),
+        ".doll face north".to_owned(),
+        ".doll face 90".to_owned(),
+        format!(".doll import {}", vellum.display()),
+    ] {
+        app.asked(&context, &[Arc::clone(&seat)], &seat, Asked::Send(line));
+    }
+    assert!(sent(&mut lines).is_empty(), "never the game's");
+    let answered: Vec<String> = seat
+        .story()
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            hydra_ui::Shown::Said(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(answered.len(), 4, "{answered:?}");
+    assert!(answered[0].starts_with("doll face"), "{answered:?}");
+    assert!(answered[1].contains("not a facing"), "{answered:?}");
+    assert!(answered[3].contains("1 picture(s)"), "{answered:?}");
+    assert!(data.join("dolls").join("ranger.png").exists());
+    let _ = std::fs::remove_dir_all(&data);
+}
