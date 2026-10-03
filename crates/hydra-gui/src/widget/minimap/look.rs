@@ -1,8 +1,11 @@
 //! The minimap's own page: its two default zooms, outside and in a place,
 //! each the one a door resets to (the author, of Cena: *"Maybe have a
 //! setting where they can set the default zoom levels for each"*), and how
-//! many maps out it draws next door (*"Maybe make it a setting?"*). Kept
-//! with the layout, by the widget.
+//! many maps out it draws next door (*"Maybe make it a setting?"*), and
+//! whether it keeps you centred (the author, 2026-10-03: *"a setting to
+//! follow, which keeps the room you're in the center of the window, instead
+//! of waiting for you to get to the edge to move the map"*). Kept with the
+//! layout, by the widget.
 //!
 //! Blueprint: Cena's `cena-gui/src/widget/minimap/look.rs`.
 
@@ -18,6 +21,10 @@ pub(crate) struct MinimapLook {
     pub(crate) inside: f32,
     /// How many maps out from yours are drawn next door: 0, 1 or 2.
     pub(crate) maps_out: u8,
+    /// Keep your room in the middle as you move, rather than moving only
+    /// once you near the edge. Off in a layout kept before it was a setting.
+    #[serde(default)]
+    pub(crate) centred: bool,
 }
 
 impl Default for MinimapLook {
@@ -26,6 +33,7 @@ impl Default for MinimapLook {
             outside: super::ZOOM,
             inside: super::ZOOM_INSIDE,
             maps_out: 1,
+            centred: false,
         }
     }
 }
@@ -82,6 +90,17 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
             here: now.maps_out != default.maps_out,
             from: None,
         },
+        Row {
+            key: "centred".to_owned(),
+            label: "Keep you centred".to_owned(),
+            help: "On, the map moves with every step, so the room you are in stays in the \
+                   middle. Off, it moves only once you near its edge."
+                .to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(now.centred),
+            here: now.centred != default.centred,
+            from: None,
+        },
     ]
 }
 
@@ -109,6 +128,14 @@ pub(crate) fn set(look: &mut MinimapLook, key: &str, to: Option<&str>) -> Result
                     .ok()
                     .filter(|n| *n <= MOST_MAPS_OUT)
                     .ok_or_else(|| format!("Maps next door is 0 to {MOST_MAPS_OUT}."))?,
+            };
+        }
+        "centred" => {
+            look.centred = match to.map(str::trim) {
+                None => default.centred,
+                Some("on" | "true") => true,
+                Some("off" | "false") => false,
+                Some(_) => return Err("Keep you centred is on or off.".to_owned()),
             };
         }
         _ => return Err(format!("The minimap has no setting {key}.")),

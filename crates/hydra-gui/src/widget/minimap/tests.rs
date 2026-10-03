@@ -396,14 +396,40 @@ fn the_camera_moves_only_past_the_dead_zone() {
     // A view 180 by 180 pixels at 9 a cell is 20 cells; the dead zone
     // 6 either way.
     let size = vec2(180.0, 180.0);
-    keep_in_view(&mut camera, vec2(5.0, -5.0), size);
+    keep_in_view(&mut camera, vec2(5.0, -5.0), size, DEAD_ZONE);
     assert_eq!(camera.centre, vec2(0.0, 0.0), "moved inside the dead zone");
-    keep_in_view(&mut camera, vec2(10.0, 0.0), size);
+    keep_in_view(&mut camera, vec2(10.0, 0.0), size, DEAD_ZONE);
     assert_eq!(
         camera.centre,
         vec2(4.0, 0.0),
         "moved past what brings you back"
     );
+}
+
+/// Kept centred, the camera puts you in the middle with every step.
+#[test]
+fn kept_centred_the_camera_moves_with_every_step() {
+    let mut camera = Camera {
+        centre: vec2(0.0, 0.0),
+        zoom: 9.0,
+        follow: true,
+        area: 0,
+        inside: false,
+        glide: None,
+    };
+    let size = vec2(180.0, 180.0);
+    keep_in_view(&mut camera, vec2(1.0, -2.0), size, 0.0);
+    assert_eq!(camera.centre, vec2(1.0, -2.0));
+    let mut look = MinimapLook::default();
+    assert!(!look.centred, "off until chosen");
+    look::set(&mut look, "centred", Some("on")).unwrap();
+    assert!(look.centred);
+    assert!(look::set(&mut look, "centred", Some("maybe")).is_err());
+    look::set(&mut look, "centred", None).unwrap();
+    assert!(!look.centred, "back to its default");
+    let kept: MinimapLook =
+        serde_json::from_str(r#"{"outside":7.0,"inside":16.0,"maps_out":1}"#).unwrap();
+    assert!(!kept.centred, "a layout kept before it was a setting");
 }
 
 /// The page's settings take: with no maps next door the farm is not there

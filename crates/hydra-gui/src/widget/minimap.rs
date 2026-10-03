@@ -7,7 +7,8 @@
 //!
 //! A pure painter over a [`MapScene`] and a camera kept in egui's memory
 //! for the widget. The camera follows you, moving only when you leave the
-//! middle of the view (Despana's dead zone); the wheel zooms about the
+//! middle of the view (Despana's dead zone), or, kept centred on its page,
+//! with every step; the wheel zooms about the
 //! pointer, a drag pans and stops the following, and a double-click comes
 //! back to you. In a building, the building is drawn opened on its area's
 //! sheet where its door was, the rest dimmed, and the camera zooms in: two
@@ -134,7 +135,7 @@ pub(super) fn minimap(
         rect,
         (scene, next_door),
         here_cell,
-        (inside.is_some(), default),
+        (inside.is_some(), default, look.centred),
     );
     let now = ui.input(|i| i.time);
     let (centre, zoom) = camera.drawn(now);
@@ -236,7 +237,8 @@ fn draw_rooms(
 
 /// The camera for this frame, kept for the next: a new area recentres at
 /// once; a door crossed, into a place or out, glides to that side's default
-/// zoom; following you glides along; the wheel and a drag steer it.
+/// zoom; following you glides along, keeping you `centred` or within the
+/// dead zone; the wheel and a drag steer it.
 fn aimed(
     ui: &egui::Ui,
     id: Id,
@@ -244,7 +246,7 @@ fn aimed(
     rect: Rect,
     (scene, next_door): (&MapScene, &[NextDoor]),
     here: Vec2,
-    (inside, default): (bool, f32),
+    (inside, default, centred): (bool, f32, bool),
 ) -> Camera {
     let now = ui.input(|i| i.time);
     // A place is opened on its area's sheet: its sheet is named for the
@@ -294,7 +296,8 @@ fn aimed(
         camera.glide = None;
     } else if camera.follow {
         let was = camera.drawn(now);
-        keep_in_view(&mut camera, here, rect.size());
+        let dead_zone = if centred { 0.0 } else { DEAD_ZONE };
+        keep_in_view(&mut camera, here, rect.size(), dead_zone);
         if camera.centre != before.0 {
             camera.glide_from(was, now);
         }
@@ -373,8 +376,8 @@ fn steer(ui: &egui::Ui, response: &egui::Response, rect: Rect, camera: &mut Came
 
 /// Move the camera only as far as keeps `you` within the middle of a view
 /// of `size`.
-fn keep_in_view(camera: &mut Camera, you: Vec2, size: Vec2) {
-    let half = size / camera.zoom * DEAD_ZONE;
+fn keep_in_view(camera: &mut Camera, you: Vec2, size: Vec2, dead_zone: f32) {
+    let half = size / camera.zoom * dead_zone;
     let off = you - camera.centre;
     if off.x.abs() > half.x {
         camera.centre.x += off.x - half.x * off.x.signum();
