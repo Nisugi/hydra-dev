@@ -20,6 +20,7 @@ mod history;
 mod hub;
 mod input;
 mod object_menu;
+pub mod perf;
 mod run;
 pub mod settings;
 pub mod story;

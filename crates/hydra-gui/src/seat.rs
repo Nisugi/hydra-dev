@@ -138,8 +138,10 @@ impl Seat {
         self.log.get()
     }
 
-    /// Send `line` on the character, after whatever was typed before it.
+    /// Send `line` on the character, after whatever was typed before it:
+    /// timed from now to its writing (`hydra_ui::perf`).
     pub fn send(&self, line: &str) {
+        self.story().typing(std::time::Instant::now());
         let _ = self.typed.send(line.to_owned());
     }
 

@@ -74,6 +74,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::perf::Perf;
+
 use hydra_model::GameState;
 use hydra_model::state::stream_windows::{Destination, MAIN, Windows};
 use hydra_protocol::Frame;
@@ -94,9 +96,15 @@ pub const MAX_SAID: usize = 200;
 pub const MAX_ALERTS: usize = 5;
 /// How long a banner is shown.
 pub const ALERT_FOR: Duration = Duration::from_secs(10);
-/// The game's lines kept to tell a Lich's forwarded copy by, while it marks
-/// nothing.
+/// The game's lines kept to tell a Lich's copy by: to leave it out while it
+/// marks nothing, and to time it.
 const RECENT: usize = 200;
+/// Lines shown and not yet painted, kept for timing: a story no window
+/// paints keeps no more.
+const UNPAINTED: usize = 2_000;
+/// How long a typed line waits to be matched to its writing: one Lich
+/// swallowed is let go.
+const TYPED_FOR: Duration = Duration::from_secs(10);
 
 /// A highlight's sound or notification, for whoever plays them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -180,6 +188,19 @@ pub struct Story {
     lich: Option<LichShowing>,
     /// Which text is shown while it runs.
     view: View,
+    /// How quick the window is, stage by stage.
+    pub perf: Perf,
+    /// When what the session publishes next happened (`Event::Clock`).
+    clock: Option<Instant>,
+    /// The lines shown and not yet painted, each with when its bytes
+    /// arrived, when it was shown, and whether it is a reply's.
+    unpainted: Vec<(Instant, Instant, bool)>,
+    /// When each line typed and not yet written was typed, oldest first.
+    typed: VecDeque<Instant>,
+    /// When the player's last line was written, until the game answers.
+    sent_at: Option<Instant>,
+    /// When the game's answer arrived, until a line is shown after it.
+    reply_at: Option<Instant>,
 }
 
 /// The player's Lich, as the story keeps it.
@@ -187,26 +208,30 @@ pub struct Story {
 struct LichShowing {
     /// What it shows is the login it was handed, up to its prompt.
     skip: bool,
-    /// The game's latest lines, as text, newest last.
-    recent: VecDeque<String>,
+    /// The game's latest lines, as text, with when their bytes arrived,
+    /// newest last.
+    recent: VecDeque<(String, Instant)>,
 }
 
 impl LichShowing {
-    /// The game said `text`.
-    fn heard(&mut self, text: String) {
-        self.recent.push_back(text);
+    /// The game said `text`, its bytes arriving `at`.
+    fn heard(&mut self, text: String, at: Instant) {
+        self.recent.push_back((text, at));
         while self.recent.len() > RECENT {
             self.recent.pop_front();
         }
     }
 
-    /// Whether Lich's line `text` is a copy of one the game said: once each.
-    fn forwarded(&mut self, text: &str) -> bool {
-        let Some(at) = self.recent.iter().position(|seen| seen == text) else {
-            return false;
-        };
-        self.recent.remove(at);
-        true
+    /// Whether Lich's line `text` is a copy of one the game said, and when
+    /// that arrived: once each.
+    ///
+    /// Lich passes the game's lines on in the order they came, so those
+    /// older than the one matched, still unmatched, are lines it hid or
+    /// changed: let go, so a later copy of one is not timed from it (the
+    /// author's Lich read 620 ms until restarted, and 14 ms after).
+    fn forwarded(&mut self, text: &str) -> Option<Instant> {
+        let at = self.recent.iter().position(|(seen, _)| seen == text)?;
+        self.recent.drain(..=at).next_back().map(|(_, arrived)| arrived)
     }
 }
 
@@ -308,10 +333,68 @@ impl Story {
         self.lich.is_some() && self.view == View::Lich
     }
 
+    /// Whether the player's Lich runs, as the story last heard.
+    #[must_use]
+    pub const fn lich_running(&self) -> bool {
+        self.lich.is_some()
+    }
+
+    /// A line was typed at `at`, to be timed to its writing.
+    pub fn typing(&mut self, at: Instant) {
+        self.perf.typed += 1;
+        self.typed
+            .retain(|typed| at.saturating_duration_since(*typed) < TYPED_FOR);
+        self.typed.push_back(at);
+    }
+
+    /// A window painted the story in a frame that began at `began`, done
+    /// `now`: each line shown since is timed.
+    pub fn painted(&mut self, began: Instant, now: Instant) {
+        for (arrived, shown, reply) in self.unpainted.drain(..) {
+            let took = now.saturating_duration_since(arrived);
+            if reply {
+                self.perf.screen.push(took);
+            } else {
+                self.perf.line.push(took);
+                self.perf
+                    .feed
+                    .push(shown.saturating_duration_since(arrived));
+                self.perf.wait.push(began.saturating_duration_since(shown));
+            }
+        }
+    }
+
+    /// A line is shown whose bytes arrived `arrived`: timed once painted.
+    fn paint_later(&mut self, arrived: Option<Instant>) {
+        if self.unpainted.len() >= UNPAINTED {
+            return;
+        }
+        let now = Instant::now();
+        // The reply's own line, or a later one: in Lich's view, Lich's copy
+        // of it, never of a line older than the reply.
+        if let Some(reply) = self.reply_at
+            && arrived.is_some_and(|arrived| arrived >= reply)
+        {
+            self.reply_at = None;
+            self.unpainted.push((reply, now, true));
+        }
+        if let Some(arrived) = arrived {
+            self.unpainted.push((arrived, now, false));
+        }
+    }
+
     /// Take in one event the session published.
     pub fn hear(&mut self, event: &Event) {
         match event {
+            Event::Clock(at) => self.clock = Some(*at),
             Event::Frame(frame) => {
+                if let (Some(sent), Some(at)) = (self.sent_at, self.clock)
+                    && at > sent
+                {
+                    self.sent_at = None;
+                    self.perf.reply.push(at - sent);
+                    self.reply_at = Some(at);
+                }
                 let role = if self.lichs_view() {
                     Role::Calls
                 } else {
@@ -349,8 +432,19 @@ impl Story {
             } => {}
             // The client's own protocol commands (`_menu`, `_drag`) are not
             // the player's words, and Wrayth does not echo them.
-            Event::Sent { line, .. } if !line.starts_with('_') => self.sent(line),
-            Event::Claimed(line) => self.sent(line),
+            Event::Sent { line, .. } if !line.starts_with('_') => {
+                if let Some(typed) = self.typed.pop_front() {
+                    let at = self.clock.unwrap_or_else(Instant::now);
+                    self.perf.sent.push(at.saturating_duration_since(typed));
+                    self.sent_at = Some(at);
+                }
+                self.sent(line);
+            }
+            Event::Claimed(line) => {
+                // Typed, and never written: not timed.
+                self.typed.pop_front();
+                self.sent(line);
+            }
             Event::Notice(notice) => self.said(notice),
             Event::Sent { .. } | Event::StateChanged(_) => {
                 if let Event::StateChanged(state) = event {
@@ -420,6 +514,7 @@ impl Story {
 
     /// Events were lost: mark the place, once.
     pub fn missed(&mut self) {
+        self.perf.gaps += 1;
         if self.lines.back().map(|(_, shown)| shown) != Some(&Shown::Gap) {
             self.push(Shown::Gap);
         }
@@ -510,6 +605,34 @@ impl Story {
     /// as `role` says, only called for, or left out.
     fn finished(&mut self, stream: &str, runs: &[Run], role: Role) {
         let mut lines = split_lines(styled(runs));
+        // When the bytes of what is shown arrived: the game's own, or, for
+        // Lich's copy of a game line, the game's that it copies.
+        let mut arrived = role.games().then_some(self.clock).flatten();
+        if let Some(lich) = self.lich.as_mut() {
+            match role {
+                Role::Shown | Role::Calls => {
+                    for line in &lines {
+                        lich.heard(plain(line), self.clock.unwrap_or_else(Instant::now));
+                    }
+                }
+                Role::Guess => lines.retain(|line| lich.forwarded(&plain(line)).is_none()),
+                Role::Look => {
+                    if let Some(line) = lines.first()
+                        && let Some(at) = lich.forwarded(&plain(line))
+                    {
+                        self.perf.lich.push(at.elapsed());
+                        arrived = Some(at);
+                    }
+                }
+                Role::Own => {}
+            }
+        }
+        let heard = lines.len() as u64;
+        if role.games() {
+            self.perf.game_lines += heard;
+        } else {
+            self.perf.lich_lines += heard;
+        }
         if role == Role::Calls {
             if let Some(highlights) = self.highlights.clone() {
                 for line in &lines {
@@ -517,13 +640,6 @@ impl Story {
                 }
             }
             return;
-        }
-        if let Some(lich) = self.lich.as_mut() {
-            match role {
-                Role::Shown => lines.iter().for_each(|line| lich.heard(plain(line))),
-                Role::Guess => lines.retain(|line| !lich.forwarded(&plain(line))),
-                Role::Calls | Role::Look | Role::Own => {}
-            }
         }
         if matches!(role, Role::Own | Role::Guess) {
             lines.retain(|line| visible(line));
@@ -550,11 +666,13 @@ impl Story {
             Destination::MainStyled(style) => Some(style),
             Destination::Main | Destination::Window(_) => None,
         };
+        let mut shown = false;
         for mut runs in lines {
             let visible = visible(&runs);
             if main && !visible && !self.since_prompt {
                 continue;
             }
+            shown = true;
             self.since_prompt |= visible;
             if let Some(style) = &style {
                 for run in runs.iter_mut().filter(|run| run.preset.is_none()) {
@@ -567,6 +685,9 @@ impl Story {
                 Shown::From(stream.to_owned(), runs)
             });
             self.heard += 1;
+        }
+        if shown {
+            self.paint_later(arrived);
         }
     }
 
@@ -950,3 +1071,6 @@ mod tests {
 
 #[cfg(test)]
 mod lich_tests;
+
+#[cfg(test)]
+mod perf_tests;

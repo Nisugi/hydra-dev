@@ -363,3 +363,179 @@ async fn the_real_lich() {
     assert_eq!(character.stop().await, Some(Ended::Stopped));
     let _ = std::fs::remove_dir_all(&home);
 }
+
+/// The real Lich at `lich`, started once the character is logged in,
+/// offline, from a fresh home named by `tag`; once it has read its login and
+/// loaded its game's modules. `None` when it cannot start.
+async fn real_lich_late(lich: &Path, tag: &str) -> Option<Character> {
+    let home = std::env::temp_dir().join(format!("hydra-lich-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let mut args = vec![OsString::from(format!(
+        "--lib={}",
+        lich.join("lib").display()
+    ))];
+    for name in ["home", "data", "temp", "scripts", "maps", "logs", "backup"] {
+        let folder = if name == "home" {
+            home.clone()
+        } else {
+            home.join(name)
+        };
+        std::fs::create_dir_all(&folder).ok()?;
+        args.push(OsString::from(format!("--{name}={}", folder.display())));
+    }
+    let refuse = OsString::from("http://127.0.0.1:9");
+    let mut character = Character::start_late(Launch {
+        ruby: find_ruby()?,
+        lich: lich.join("lich.rbw"),
+        args,
+        env: vec![
+            ("https_proxy".into(), refuse.clone()),
+            ("http_proxy".into(), refuse),
+        ],
+    })
+    .await?;
+    assert_eq!(
+        character.sent("_flag Display Inventory Boxes 1").await,
+        Some(Origin::Lich)
+    );
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    Some(character)
+}
+
+/// How long a line the game says takes to come back through Lich, shown:
+/// printed, for a person to read. Run with `--ignored --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, not a test"]
+async fn measure_the_round_trip_through_lich() {
+    let ruby = find_ruby().expect("Ruby");
+    // The real Lich when `HYDRA_TEST_LICH` names one, else the stand-in.
+    let mut character = if let Some(lich) = std::env::var_os("HYDRA_TEST_LICH") {
+        real_lich_late(Path::new(&lich), "measure")
+            .await
+            .expect("the real Lich")
+    } else {
+        let mut character = Character::start(standin(ruby), &[]);
+        assert_eq!(character.sent("look").await, Some(Origin::Lich));
+        character
+    };
+    let mut took = Vec::new();
+    for n in 0..40 {
+        let line = format!("Line {n} of the game.");
+        let said = std::time::Instant::now();
+        character
+            .transcript
+            .say(format!("{line}\r\n<prompt time=\"3\">&gt;</prompt>\r\n").as_bytes());
+        character.shown_until(&line).await;
+        took.push(said.elapsed());
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    took.sort();
+    println!(
+        "round trip through Lich: median {:?}, slowest {:?}",
+        took[took.len() / 2],
+        took[took.len() - 1]
+    );
+    let mut typed = Vec::new();
+    for n in 0..20 {
+        let line = format!("say typed {n}");
+        let at = std::time::Instant::now();
+        character.types(&line).await;
+        assert_eq!(character.sent(&line).await, Some(Origin::Player));
+        typed.push(at.elapsed());
+        tokio::time::sleep(Duration::from_millis(30)).await;
+    }
+    typed.sort();
+    println!(
+        "typed through Lich to the game: median {:?}, slowest {:?}",
+        typed[typed.len() / 2],
+        typed[typed.len() - 1]
+    );
+    assert_eq!(character.stop().await, Some(Ended::Stopped));
+}
+
+/// The author's test: `look` held down on key repeat, ~30 a second, each
+/// answered with a whole room. How long after the last key the last room is
+/// shown: through the real Lich when `HYDRA_TEST_LICH` names one (offline,
+/// from a fresh home), else through Hydra alone. Run with `--ignored
+/// --nocapture`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "a measurement, not a test"]
+async fn measure_looks_on_key_repeat() {
+    const LOOKS: usize = 30;
+    let room = include_str!("../../hydra-protocol/tests/fixtures/room_populated.xml");
+    let answer = |n: usize| format!("{room}\nLook number {n}.\n<prompt time=\"5\">&gt;</prompt>\n");
+    let lich = std::env::var_os("HYDRA_TEST_LICH").map(PathBuf::from);
+    let (handle, transcript, mut events) = if let Some(lich) = &lich {
+        let character = real_lich_late(lich, "flood").await.expect("the real Lich");
+        let events = character.handle.subscribe();
+        let kept = (character.handle.clone(), character.transcript.clone());
+        // Its Lich runs on until the test ends.
+        std::mem::forget(character);
+        (kept.0, kept.1, events)
+    } else {
+        let (source, transcript) = AnsweringSource::logged_in(
+            b"<prompt time=\"1\">&gt;</prompt>
+",
+        );
+        let session = Session::new(source);
+        let handle = session.handle();
+        let events = handle.subscribe();
+        tokio::spawn(session.run());
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        (handle, transcript, events)
+    };
+    for n in 0..LOOKS {
+        transcript.answer("look", answer(n).as_bytes());
+    }
+    // The window's sender: one line after another, as `Seat` sends them.
+    let (typed, mut lines) = tokio::sync::mpsc::unbounded_channel::<&str>();
+    let sender = handle.clone();
+    tokio::spawn(async move {
+        while let Some(line) = lines.recv().await {
+            sender.send_typed(line).await;
+        }
+    });
+    let start = std::time::Instant::now();
+    for _ in 0..LOOKS {
+        typed.send("look").unwrap();
+        tokio::time::sleep(Duration::from_millis(33)).await;
+    }
+    let released = std::time::Instant::now();
+    let last = format!("Look number {}.", LOOKS - 1);
+    let through_lich = lich.is_some();
+    tokio::time::timeout(Duration::from_mins(1), async {
+        loop {
+            match events.recv().await {
+                Ok(Event::LichShown { frame, .. }) if through_lich => {
+                    if let Frame::Text(text) = *frame
+                        && text.content.contains(&last)
+                    {
+                        return;
+                    }
+                }
+                Ok(Event::Frame(frame)) if !through_lich => {
+                    if let Frame::Text(text) = *frame
+                        && text.content.contains(&last)
+                    {
+                        return;
+                    }
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("the last room shown");
+    println!(
+        "{} looks over {:?}: the last shown {:?} after the last key ({})",
+        LOOKS,
+        released - start,
+        released.elapsed(),
+        if through_lich {
+            "through Lich"
+        } else {
+            "Hydra alone"
+        }
+    );
+}

@@ -15,6 +15,10 @@ pub(crate) const EVENT_CHANNEL_BOUND: usize = 4096;
 /// One thing that happened, in the order it happened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
+    /// When what follows happened: before each chunk of the game's bytes,
+    /// the moment it arrived, and before each line written, the moment it
+    /// was. For a window to time itself by (`hydra_ui::perf`).
+    Clock(std::time::Instant),
     /// A frame the game sent, after the game state has taken it.
     Frame(Box<Frame>),
     /// A prompt: its text. Also sent as a frame; this is the one a frontend

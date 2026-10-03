@@ -70,6 +70,8 @@ struct App {
     sessions: Sessions,
     runtime: tokio::runtime::Handle,
     hub: Hub,
+    /// The performance log, while the hub's Performance is on.
+    perf_log: crate::perf_log::PerfLog,
     /// Each seated character's play window, by session.
     characters: BTreeMap<u32, Character>,
     /// Where layouts are kept, and each character's own keys.
@@ -163,6 +165,7 @@ impl App {
             sessions,
             runtime,
             hub: Hub::default(),
+            perf_log: crate::perf_log::PerfLog::default(),
             characters: BTreeMap::new(),
             presets: Library::load(Some(layouts.clone())),
             layouts,
@@ -318,7 +321,7 @@ impl App {
         clippy::too_many_lines,
         reason = "one window's frame in order: its keys, its view, what it asked"
     )]
-    fn play_windows(&mut self, context: &egui::Context, seats: &[Arc<Seat>]) {
+    fn play_windows(&mut self, context: &egui::Context, seats: &[Arc<Seat>], began: Instant) {
         // Where each is on the map, once a window has a minimap.
         let wanted = self
             .characters
@@ -420,6 +423,7 @@ impl App {
             let mut seen = None;
             let outfit = outfits.get(&seat.id).and_then(Option::as_ref);
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
+                let drawing = Instant::now();
                 let worn = crate::theme::wearing(ui.ctx(), outfit);
                 seen = Some(ui.input(|input| input.viewport().clone()));
                 let (pressed, focus) = keyed::pressed(ui, keys, play, caught);
@@ -452,6 +456,13 @@ impl App {
                         .show(ui, |ui| play.show(ui, &view))
                         .inner,
                 );
+                drop(story);
+                // Its lines drawn: each shown since the last frame is timed,
+                // and the frame itself (`hydra_ui::perf`).
+                let done = Instant::now();
+                let mut story = seat.story();
+                story.painted(began, done);
+                story.perf.paint.push(done - drawing);
                 drop(story);
                 // Counted down between events: a clock widget's seconds.
                 if snapshot
@@ -513,6 +524,7 @@ impl App {
     /// The hub, and each play window over it, with the keys pressed in them
     /// done: all of a frame but the fork's keys, which come through eframe.
     fn draw(&mut self, ui: &mut egui::Ui) {
+        let began = Instant::now();
         let context = ui.ctx().clone();
         self.wear_theme(&context);
         if let Some(said) = self
@@ -552,7 +564,7 @@ impl App {
             context.request_repaint_after(next);
         }
         self.keyboard_now = None;
-        self.play_windows(&context, &glance.seats);
+        self.play_windows(&context, &glance.seats, began);
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
         self.theme_window(&context);
@@ -562,6 +574,19 @@ impl App {
         self.placements.note(HUB, &seen, Instant::now());
         if let Some(after) = self.placements.save_due(Instant::now()) {
             context.request_repaint_after(after);
+        }
+        // The whole frame, every window of it, for each character's
+        // performance (`hydra_ui::perf`), and its log while it is shown.
+        let took = began.elapsed();
+        for seat in &glance.seats {
+            seat.story().perf.frame.push(took);
+        }
+        let on = self.hub.perf;
+        if let Some(next) = self
+            .perf_log
+            .tick(on, &self.data, &glance.seats, Instant::now())
+        {
+            context.request_repaint_after(next);
         }
     }
 }

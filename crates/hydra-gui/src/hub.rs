@@ -11,6 +11,10 @@
 //! at -- roundtime, the room, the group. Cards tile across the tab, each as
 //! wide as its four bars until a side is dragged, which sets every card's
 //! width.
+//!
+//! *Performance*, in the header, adds to each live card how quick its window
+//! is, stage by stage (`hydra_ui::perf`; the author, 2026-10-03: *"toggled
+//! visible on the hub. Showing each active character when toggled on"*).
 
 use hydra_model::state::group::Leader;
 use hydra_session::State;
@@ -80,6 +84,8 @@ pub(crate) struct Hub {
     pub(crate) card_width: CardWidth,
     /// What the window itself last had to say: a setting not kept.
     told: Option<String>,
+    /// Each live card shows how quick its window is.
+    pub(crate) perf: bool,
 }
 
 /// A card's width inside its frame: its four bars and the gaps between
@@ -145,6 +151,9 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
+                ui.toggle_value(&mut self.perf, "Performance").on_hover_text(
+                    "How quick each character's window is, stage by stage;                      logged every 10 seconds while on, in the data folder's perf folder",
+                );
                 if ui
                     .button("Highlights")
                     .on_hover_text("Colour, hide or sound on what the game says")
@@ -193,12 +202,19 @@ impl Hub {
         let body = egui::UiBuilder::new().id(ui.id().with("hub-body"));
         ui.scope_builder(body, |ui| {
             let width = &mut self.card_width;
+            let perf = self.perf;
             match self.tab {
-                Tab::Live => list(ui, &live, "No character is running.", width, &mut asked),
+                Tab::Live => list(
+                    ui,
+                    &live,
+                    ("No character is running.", perf),
+                    width,
+                    &mut asked,
+                ),
                 Tab::Closed => list(
                     ui,
                     &closed,
-                    "No character has closed this run.",
+                    ("No character has closed this run.", false),
                     width,
                     &mut asked,
                 ),
@@ -218,11 +234,11 @@ impl Hub {
 }
 
 /// The cards of one tab, tiled as many to a row as fit, or what an empty
-/// one says.
+/// one says; each with how quick its window is, when `perf`.
 fn list(
     ui: &mut egui::Ui,
     seats: &[&Seat],
-    none: &str,
+    (none, perf): (&str, bool),
     width: &mut CardWidth,
     asked: &mut Option<HubAction>,
 ) {
@@ -238,7 +254,7 @@ fn list(
                 // Each card keyed by its session, not its place, so a card
                 // keeps its widgets' state as others come and go.
                 let id = egui::Id::new(("hub-card", seat.id));
-                let drawn = card_scope(ui, id, |ui| draw(ui, seat, *width));
+                let drawn = card_scope(ui, id, |ui| draw(ui, seat, *width, perf));
                 if let Some(action) = drawn.inner {
                     *asked = Some(action);
                 }
@@ -299,7 +315,7 @@ pub(crate) fn side(ui: &egui::Ui, card: egui::Rect, id: egui::Id, width: &mut Ca
 
 /// One card: who, how it is connected, its four gauges, a line of what else
 /// a player glances at, and what can be done with it.
-fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth) -> Option<HubAction> {
+fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth, perf: bool) -> Option<HubAction> {
     let mut asked = None;
     let lifecycle = seat.lifecycle();
     let snapshot = seat.snapshot();
@@ -347,6 +363,10 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth) -> Option<HubAction> {
             facts.push(group);
         }
         ui.label(facts.join(" · "));
+        if perf {
+            let perf = seat.story().perf.clone();
+            stages(ui, seat.id, &perf);
+        }
         if lifecycle == State::Closed {
             // Why it closed: Hydra's last word on it, a refused login, say.
             if let Some(why) = seat.story().said.back() {
@@ -378,6 +398,73 @@ fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth) -> Option<HubAction> {
         });
     });
     asked
+}
+
+/// How quick a character's window is: each stage's median and slow end
+/// over its last samples, coloured by how they read, and how often it fell
+/// behind. A stage's name says, under the pointer, what it measures.
+fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf) {
+    use hydra_ui::perf::Grade;
+    let colour = |ui: &egui::Ui, grade: Grade| {
+        theme::color(
+            ui.ctx(),
+            match grade {
+                Grade::Quick => T::Stamina,
+                Grade::Noticeable => T::Warning,
+                Grade::Slow => T::Wrong,
+            },
+        )
+    };
+    egui::Grid::new(("perf", id))
+        .num_columns(4)
+        .spacing([10.0, 2.0])
+        .show(ui, |ui| {
+            ui.weak("Stage");
+            ui.weak("median");
+            ui.weak("95%");
+            ui.weak("of");
+            ui.end_row();
+            for (stage, samples) in perf.stages() {
+                ui.label(stage.name).on_hover_text(stage.help);
+                if let Some((median, slow)) = samples.spread() {
+                    for time in [median, slow] {
+                        let text = egui::RichText::new(took(time))
+                            .monospace()
+                            .color(colour(ui, stage.grade(time)));
+                        ui.label(text);
+                    }
+                } else {
+                    ui.weak("—");
+                    ui.weak("—");
+                }
+                ui.weak(samples.len().to_string());
+                ui.end_row();
+            }
+        });
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new("quick").color(colour(ui, Grade::Quick)));
+        ui.label(egui::RichText::new("noticeable").color(colour(ui, Grade::Noticeable)));
+        ui.label(egui::RichText::new("slow").color(colour(ui, Grade::Slow)));
+        ui.weak("· a stage's name says what it measures");
+    });
+    if perf.gaps > 0 {
+        ui.colored_label(
+            theme::color(ui.ctx(), T::Wrong),
+            format!("Fell behind {} times", perf.gaps),
+        );
+    }
+}
+
+/// A time as a person reads it: `0.4 ms`, `12 ms`, `1.25 s`.
+fn took(time: std::time::Duration) -> String {
+    let ms = time.as_secs_f64() * 1000.0;
+    if ms < 10.0 {
+        format!("{ms:.1} ms")
+    } else if ms < 1000.0 {
+        format!("{ms:.0} ms")
+    } else {
+        format!("{:.2} s", ms / 1000.0)
+    }
 }
 
 /// Who a character leads or follows; nothing alone, or while nobody has
@@ -464,6 +551,49 @@ mod tests {
         );
         harness.run();
         harness
+    }
+
+    #[test]
+    fn a_time_is_read_as_a_person_reads_it() {
+        use std::time::Duration;
+        assert_eq!(super::took(Duration::from_micros(400)), "0.4 ms");
+        assert_eq!(super::took(Duration::from_millis(12)), "12 ms");
+        assert_eq!(super::took(Duration::from_millis(1250)), "1.25 s");
+    }
+
+    /// Performance, switched on, puts each live card's stages on it; off,
+    /// none.
+    #[test]
+    fn performance_shows_each_live_cards_stages() {
+        let (seat, _lines) = crate::seat::Seat::idle(1, "Ashryn");
+        seat.story()
+            .perf
+            .reply
+            .push(std::time::Duration::from_millis(120));
+        let seats = vec![seat];
+        let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
+            |ui, hub: &mut Hub| {
+                let view = HubView {
+                    seats: &seats,
+                    offered: &[],
+                    roster: &[],
+                    listing: None,
+                    said: None,
+                };
+                hub.show(ui, &view);
+            },
+            Hub::default(),
+        );
+        harness.run();
+        assert!(harness.query_by_label("Sent -> reply").is_none(), "off");
+        harness.get_by_label("Performance").click();
+        harness.run();
+        assert!(harness.query_by_label("Sent -> reply").is_some());
+        assert_eq!(
+            harness.query_all_by_label("120 ms").count(),
+            2,
+            "one sample: its median and its slow end"
+        );
     }
 
     /// The roster's characters not running, starred first: one with its

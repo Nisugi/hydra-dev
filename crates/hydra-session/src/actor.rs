@@ -260,6 +260,7 @@ impl<S: ByteSource> SessionActor<S> {
     /// Bytes from the game: record them, parse them, fold each frame into
     /// the state, and publish it.
     fn ingest(&mut self, bytes: &[u8]) {
+        let _ = self.events.send(Event::Clock(std::time::Instant::now()));
         self.recorder.inbound(bytes);
         crate::lich::lock(&self.lich).wire(bytes);
         self.log_wire(true, bytes);
@@ -400,6 +401,7 @@ impl<S: ByteSource> SessionActor<S> {
         if origin == Origin::Player {
             self.attended = true;
         }
+        let _ = self.events.send(Event::Clock(std::time::Instant::now()));
         let _ = self.events.send(Event::Sent { line, origin });
         let _ = reply.send(Written::Yes);
         None
@@ -428,6 +430,7 @@ impl<S: ByteSource> SessionActor<S> {
             if origin == Origin::Player {
                 self.attended = true;
             }
+            let _ = self.events.send(Event::Clock(std::time::Instant::now()));
             let _ = self.events.send(Event::Sent { line, origin });
             self.queue.open_window(reply);
         }

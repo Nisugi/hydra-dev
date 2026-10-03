@@ -29,6 +29,7 @@ mod layout;
 mod logs;
 mod menu;
 mod own;
+mod perf_log;
 mod pictures;
 mod placement;
 mod play;
