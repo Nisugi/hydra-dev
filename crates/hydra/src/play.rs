@@ -163,7 +163,10 @@ pub fn supervised_with(
         login.clone(),
         password,
         data.join(PIN_FILENAME),
-    ));
+    ))
+    // The character's facts and the learned menu dictionary, kept across
+    // restarts.
+    .with_store(data.clone());
     if hydra_gui::records_sessions(&data) {
         let mut redactions = Redactions::new();
         redactions.account(&login.account);

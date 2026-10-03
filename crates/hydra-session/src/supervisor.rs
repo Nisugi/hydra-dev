@@ -172,6 +172,10 @@ pub struct SupervisedSession<C: Connector> {
     sink: Option<SessionSink>,
     /// The player log, and what it captures: each connection feeds it.
     player_log: Option<(crate::PlayerLog, crate::player_log::Capture)>,
+    /// The data folder the character's learning is kept in.
+    store: Option<std::path::PathBuf>,
+    /// Whether a connection has read the stored facts: once a session.
+    facts_read: bool,
     commands: mpsc::Receiver<Inbox>,
     events: broadcast::Sender<Event>,
     generation: GenerationCell,
@@ -194,6 +198,8 @@ impl<C: Connector> SupervisedSession<C> {
             recorder: Recorder::new(),
             sink: None,
             player_log: None,
+            store: None,
+            facts_read: false,
             commands,
             events,
             generation,
@@ -220,6 +226,14 @@ impl<C: Connector> SupervisedSession<C> {
     ) -> Self {
         self.handle.keep_log(log.clone());
         self.player_log = Some((log, capture));
+        self
+    }
+
+    /// Keep what the character learns in `dir`, the data folder, across
+    /// every connection: its facts and the learned menu dictionary.
+    #[must_use]
+    pub fn with_store(mut self, dir: std::path::PathBuf) -> Self {
+        self.store = Some(dir);
         self
     }
 
@@ -305,7 +319,8 @@ impl<C: Connector> SupervisedSession<C> {
                     .as_ref()
                     .map(|(_, capture)| capture.clone())
                     .unwrap_or_default(),
-            );
+            )
+            .with_store(self.store.clone(), self.facts_read);
             let connected_at = tokio::time::Instant::now();
             let end = Box::pin(actor.run()).await;
             self.commands = end.commands;
@@ -313,6 +328,7 @@ impl<C: Connector> SupervisedSession<C> {
             self.sink = end.sink;
             self.state = end.state;
             self.lifecycle = end.lifecycle;
+            self.facts_read = end.facts_read;
             if !end.reason.warrants_reconnect() || self.cancel.is_cancelled() {
                 break StoppedBecause::Cancelled;
             }

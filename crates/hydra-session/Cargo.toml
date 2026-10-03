@@ -17,6 +17,8 @@ flate2 = "1"
 regex = "1"
 # The archive choice, as a character's settings will write it.
 serde = { version = "1", features = ["derive"] }
+# A character's facts, kept as JSON a person can open.
+serde_json = "1"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt", "test-util", "time"] }

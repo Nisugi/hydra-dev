@@ -300,14 +300,6 @@ fn scrubbed(sink: &LogSink, line: LogLine) -> LogLine {
     }
 }
 
-/// A name as a path component: its ASCII letters and digits, lowercased.
-fn safe_component(name: &str) -> String {
-    name.chars()
-        .filter(char::is_ascii_alphanumeric)
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
 impl Drop for PlayerWriter {
     /// Flush on drop, so a writer that is simply dropped still leaves a
     /// complete file. `sink/writer.rs:213` does the same, for the same reason,
@@ -320,7 +312,7 @@ impl Drop for PlayerWriter {
 /// The character's name as a path component: ASCII alphanumerics, lowercased.
 ///
 /// **The same rule as every other per-character file**
-/// ([`safe_component`]), and it was not always. This stripped
+/// ([`crate::store::safe_component`]), and it was not always. This stripped
 /// only the characters Windows forbids, which left three defects (review
 /// finding 12):
 ///
@@ -339,7 +331,7 @@ impl Drop for PlayerWriter {
 /// its names always carry an `<instance>_` prefix. Game names are alphabetic,
 /// so no real character loses anything here.
 fn safe_name(character: &str) -> String {
-    let cleaned = safe_component(character);
+    let cleaned = crate::store::safe_component(character);
     // Windows reserves these as device names in any case and with any
     // extension. `com1`-`com9` and `lpt1`-`lpt9` are the same family.
     let reserved = matches!(cleaned.as_str(), "con" | "aux" | "nul" | "prn")

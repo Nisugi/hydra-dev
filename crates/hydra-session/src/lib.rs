@@ -5,13 +5,17 @@
 //! handle and supervisor.
 
 pub mod actor;
+pub mod character_store;
 pub mod claimant;
 pub mod command;
 pub mod event;
 pub mod lifecycle;
+pub mod menu_store;
 pub mod notice;
 pub mod player_log;
 mod queue;
+mod saves;
+pub mod store;
 pub mod supervisor;
 
 pub use actor::{EndReason, Session, SessionActor, SessionEnd};

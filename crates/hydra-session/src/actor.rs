@@ -8,6 +8,11 @@
 //! reconnect is a new actor over a new connection, with the durable parts --
 //! the game state, the recorder, the log, the command channel -- carried
 //! across by the supervisor.
+//!
+//! It also keeps what the character learns: its facts
+//! ([`crate::character_store`]) and the learned menu dictionary
+//! ([`crate::menu_store`]), read when the game names the character and
+//! written off its task (`saves.rs`).
 
 use std::time::Duration;
 
@@ -17,12 +22,14 @@ use hydra_protocol::{Frame, Parser};
 use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
+use crate::character_store::Persistence;
 use crate::command::{
     COMMAND_CHANNEL_BOUND, Envelope, Farewell, Inbox, Origin, Outcome, SessionHandle, Snapshot,
 };
 use crate::event::{EVENT_CHANNEL_BOUND, Event};
 use crate::lifecycle::{Generation, GenerationCell, State};
 use crate::queue::CommandQueue;
+use crate::saves::Saves;
 
 /// How long a read waits before the loop looks at everything else again.
 const READ_DEADLINE: Duration = Duration::from_millis(500);
@@ -70,6 +77,9 @@ pub struct SessionEnd {
     /// Whether the player sent anything on this connection.
     pub attended: bool,
     pub(crate) commands: mpsc::Receiver<Inbox>,
+    /// Whether the stored facts have been read: once a session, not once a
+    /// connection.
+    pub(crate) facts_read: bool,
 }
 
 /// A quit under way: the replies waiting for the game to close.
@@ -100,6 +110,11 @@ pub struct SessionActor<S: ByteSource> {
     on_disconnect: Outcome,
     /// This connection's feed into the player log, if the session has one.
     player_log: Option<crate::player_log::Feed>,
+    /// What is kept of the character, and when. Boxed: the actor's future
+    /// is near clippy's `large_futures` limit.
+    persistence: Box<Persistence>,
+    /// The writes made off this task.
+    saves: Saves,
 }
 
 impl<S: ByteSource> SessionActor<S> {
@@ -134,7 +149,18 @@ impl<S: ByteSource> SessionActor<S> {
             attended: false,
             on_disconnect: Outcome::Disconnected,
             player_log: None,
+            persistence: Box::default(),
+            saves: Saves::default(),
         }
+    }
+
+    /// Keep what the character learns in `dir`; `facts_read` when this
+    /// session has already read them on an earlier connection.
+    #[must_use]
+    pub(crate) fn with_store(mut self, dir: Option<std::path::PathBuf>, facts_read: bool) -> Self {
+        self.persistence.dir = dir;
+        self.persistence.loaded = facts_read;
+        self
     }
 
     /// Feed `log` this connection's lines, what is sent, and the combat
@@ -163,6 +189,9 @@ impl<S: ByteSource> SessionActor<S> {
                 () = self.cancel.cancelled() => {
                     self.finish_quit(Farewell::TimedOut);
                     break EndReason::Cancelled;
+                }
+                () = tokio::time::sleep_until(self.save_deadline()), if self.persistence.deadline.is_some() => {
+                    self.save_character();
                 }
                 () = tokio::time::sleep_until(self.quit_deadline()), if self.quitting.is_some() => {
                     self.log("quit: the game did not close in time");
@@ -196,6 +225,7 @@ impl<S: ByteSource> SessionActor<S> {
             sink: self.sink,
             attended: self.attended,
             commands: self.commands,
+            facts_read: self.persistence.loaded,
         }
     }
 
@@ -227,6 +257,17 @@ impl<S: ByteSource> SessionActor<S> {
                 feed.frame(&frame);
             }
             let terminator = self.state.apply(&frame);
+            // The game has named the character: there is a file to read.
+            if matches!(frame, Frame::AppInfo { .. }) {
+                self.read_stored();
+            }
+            let taught = self.state.character.take_taught();
+            self.persistence.mark(taught);
+            // A `<cmdlist>` push, or its `<cmdtimestamp>`: the game
+            // correcting the dictionary, kept the moment it arrives.
+            if matches!(frame, Frame::CmdListUpdate(_) | Frame::CmdTimestamp { .. }) {
+                self.keep_learned_commands();
+            }
             let ready = self.lifecycle == State::Syncing
                 && matches!(frame, Frame::EndSetup | Frame::Prompt { .. });
             let prompt = match &frame {
@@ -400,6 +441,11 @@ impl<S: ByteSource> SessionActor<S> {
             Outcome::Dead
         };
         self.queue.answer_all(&outcome);
+        // What the character learned is on disk before the connection says
+        // it has ended.
+        self.save_character();
+        self.saves.finish().await;
+        self.log_saves();
         // A loss a supervisor will reconnect is not the end of the session.
         if !(reason.warrants_reconnect() && self.on_disconnect == Outcome::Disconnected) {
             self.transition(State::Closed);
@@ -414,6 +460,111 @@ impl<S: ByteSource> SessionActor<S> {
             state: self.state.clone(),
             lifecycle: self.lifecycle,
             generation: self.generation,
+        }
+    }
+
+    /// Read the character's stored facts and the learned dictionary, once a
+    /// session, now the game has said who the character is. Read here, on
+    /// the task: once, small, and before anything could be shown from them.
+    fn read_stored(&mut self) {
+        if self.persistence.loaded {
+            return;
+        }
+        let (Some(dir), Some(name), Some(instance)) = (
+            self.persistence.dir.clone(),
+            self.state.character.name.clone(),
+            self.state.character.instance.clone(),
+        ) else {
+            return;
+        };
+        self.persistence.loaded = true;
+        let said = match crate::character_store::load(&dir, &instance, &name) {
+            Ok(snapshot) if snapshot.restore_into(&mut self.state.character) => {
+                format!("character store: read {instance}_{name}")
+            }
+            Ok(_) => "character store: refused, another schema".to_owned(),
+            Err(why) => format!("character store: {why}"),
+        };
+        self.log(&said);
+        if let Err(why) = crate::menu_store::underlay(&dir, &mut self.state.learned_commands) {
+            self.log(&format!("learned menu commands not read: {why}"));
+        }
+    }
+
+    /// The learned dictionary, merged into the file, off the task.
+    fn keep_learned_commands(&mut self) {
+        let Some(dir) = self.persistence.dir.clone() else {
+            return;
+        };
+        let learned = self.state.learned_commands.clone();
+        self.saves.queue(
+            move || match crate::menu_store::merge_and_save(&dir, &learned) {
+                Ok(None) => None,
+                Ok(Some(path)) => Some(format!(
+                    "learned menu commands written to {}",
+                    path.display()
+                )),
+                Err(why) => Some(format!("learned menu commands not written: {why}")),
+            },
+        );
+        self.log_saves();
+    }
+
+    /// When the waiting groups are written: far off when none wait.
+    fn save_deadline(&self) -> tokio::time::Instant {
+        self.persistence
+            .deadline
+            .unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_hours(1))
+    }
+
+    /// Write the groups taught since the last write, merged over what is
+    /// stored, off the task. A failure is logged: the facts are in the model
+    /// either way.
+    fn save_character(&mut self) {
+        let Some(dir) = self.persistence.dir.clone() else {
+            // Nowhere to keep them: not held forever either.
+            self.persistence.take();
+            return;
+        };
+        if self.persistence.groups.is_empty() {
+            self.persistence.deadline = None;
+            return;
+        }
+        let (Some(name), Some(instance)) = (
+            self.state.character.name.clone(),
+            self.state.character.instance.clone(),
+        ) else {
+            // No filename yet; the marks wait for the next write.
+            self.persistence.deadline = None;
+            return;
+        };
+        let groups = self.persistence.take();
+        let snapshot = hydra_model::state::character::snapshot::CharacterSnapshot::of(
+            &name,
+            &instance,
+            &self.state.character,
+            std::collections::BTreeMap::new(),
+        );
+        self.saves.queue(move || {
+            let now = std::time::SystemTime::now();
+            Some(
+                match crate::character_store::merge_and_save(&dir, snapshot, &groups, now) {
+                    Ok(path) => format!(
+                        "character store: wrote {} group(s) to {}",
+                        groups.len(),
+                        path.display()
+                    ),
+                    Err(why) => format!("character store: not written: {why}"),
+                },
+            )
+        });
+        self.log_saves();
+    }
+
+    /// Log what the saves made so far said.
+    fn log_saves(&mut self) {
+        for line in self.saves.heard() {
+            self.log(&line);
         }
     }
 
@@ -492,6 +643,14 @@ impl<S: ByteSource> Session<S> {
     ) -> Self {
         self.handle.keep_log(log.clone());
         self.actor = self.actor.with_player_log(Some(log), capture);
+        self
+    }
+
+    /// Keep what the character learns in `dir`, the data folder: its facts
+    /// and the learned menu dictionary.
+    #[must_use]
+    pub fn with_store(mut self, dir: std::path::PathBuf) -> Self {
+        self.actor = self.actor.with_store(Some(dir), false);
         self
     }
 
