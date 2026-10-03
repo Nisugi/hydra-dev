@@ -9,6 +9,11 @@
 //! character plays is handed a login built from what the session knows
 //! (`hydra_session::lich`), so it knows who and where the character is.
 //!
+//! `.lich view lich` or `.lich view game` chooses which text the window
+//! shows while it runs (`hydra_ui::story`): what Lich shows, its squelches
+//! held, or the game's own text with Lich's own lines beside it. Kept with
+//! the switch.
+//!
 //! Lich is the player's own install: `.lich folder <folder>` says where, the
 //! folder with `lich.rbw` in it, once for every character (`lich.json` in
 //! Hydra's data folder). It runs on the Ruby Lich's installer put in
@@ -20,6 +25,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use hydra_lich::{Launch, find_ruby, run};
 use hydra_session::claimant::Claimed;
+use hydra_session::lich::View;
 use hydra_session::{Notice, NoticeKind, Origin, SessionHandle, settings_store};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -36,15 +42,20 @@ const HELP: &[&str] = &[
     "lich on              start it, and start it whenever this character starts",
     "lich off             stop it, and leave it off",
     "lich folder <folder> where your Lich is: the folder with lich.rbw in it, for every character",
-    "With Lich on, a line you type goes to Lich, and one starting with ; is Lich's own command; \
-     one starting with . is Hydra's.",
+    "lich view lich       while it runs, show what Lich shows: its squelches hold, its scripts' words show",
+    "lich view game       while it runs, show the game's own text, and Lich's own lines beside it",
+    "With Lich on, a line you type goes to Lich, and one starting with Lich's command symbol (; \
+     unless chosen) is Lich's own command; one starting with Hydra's (.) is Hydra's.",
 ];
 
-/// The character's switch, in its settings file.
+/// The character's switch, and which text it shows while Lich runs, in
+/// its settings file.
 #[derive(Debug, Default, Deserialize, Serialize)]
 struct Switch {
     #[serde(default)]
     on: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    view: Option<View>,
 }
 
 /// Where Lich is, for every character.
@@ -115,11 +126,16 @@ impl Lichs {
         );
     }
 
-    /// `seat`'s Lich started if it is kept on.
+    /// `seat`'s Lich started if it is kept on, and the window told which
+    /// text to show while it runs.
     fn kept_on(&self, handle: &SessionHandle, seat: &Seat) {
         match switch(seat) {
-            Ok(true) => self.start(handle, seat, false),
-            Ok(false) => {}
+            Ok(switch) => {
+                handle.set_lich_view(switch.view.unwrap_or_default());
+                if switch.on {
+                    self.start(handle, seat, false);
+                }
+            }
             Err(why) => handle.say(Notice::line(
                 NoticeKind::Warn,
                 format!("Lich: {why} -- Lich stays off."),
@@ -158,11 +174,11 @@ impl Lichs {
                 handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
                 return;
             }
-            Some("on") => keep_switch(seat, true).map(|()| {
+            Some("on") => keep_switch(seat, |switch| switch.on = true).map(|()| {
                 self.start(handle, seat, true);
                 String::new()
             }),
-            Some("off") => keep_switch(seat, false).map(|()| {
+            Some("off") => keep_switch(seat, |switch| switch.on = false).map(|()| {
                 if self.stop(&seat.character) {
                     "Lich is stopping, and stays off for this character.".to_owned()
                 } else {
@@ -170,7 +186,15 @@ impl Lichs {
                 }
             }),
             Some("folder") if words.len() > 1 => keep_folder(&seat.dir, after_two),
-            Some(_) => Err("say lich on, lich off, lich folder <folder>, or lich help".to_owned()),
+            Some("view") => match lower.get(1).map(String::as_str) {
+                Some("lich") => keep_view(handle, seat, View::Lich),
+                Some("game") => keep_view(handle, seat, View::Game),
+                _ => Err("say lich view lich, or lich view game".to_owned()),
+            },
+            Some(_) => Err(
+                "say lich on, lich off, lich folder <folder>, lich view lich|game, or lich help"
+                    .to_owned(),
+            ),
         };
         match said {
             Ok(said) if said.is_empty() => {}
@@ -249,8 +273,8 @@ fn status(handle: &SessionHandle, seat: &Seat) -> String {
         "Lich is not running for this character"
     };
     let kept = match switch(seat) {
-        Ok(true) => ", and starts with it",
-        Ok(false) => ", and is off",
+        Ok(switch) if switch.on => ", and starts with it",
+        Ok(_) => ", and is off",
         Err(_) => "",
     };
     let place = match folder(&seat.dir) {
@@ -261,27 +285,44 @@ fn status(handle: &SessionHandle, seat: &Seat) -> String {
     format!("{runs}{kept}. {place}")
 }
 
-/// Whether the character's Lich is kept on.
-fn switch(seat: &Seat) -> Result<bool, String> {
+/// Whether the character's Lich is kept on, and which text it shows.
+fn switch(seat: &Seat) -> Result<Switch, String> {
     let (instance, name) = crate::pages::who(&seat.character)?;
     settings_store::load(&seat.dir, instance, name)
         .map_err(|e| e.to_string())?
         .section::<Switch>(SECTION)
-        .map(|switch| switch.on)
         .map_err(|e| format!("the {SECTION} section is malformed: {e}"))
 }
 
-/// Keep the character's Lich `on`, or off. A settings file that cannot be
-/// read is never overwritten (`settings_store`). Under the file's lock, as
-/// every writer of it is (`store::changing`).
-fn keep_switch(seat: &Seat, on: bool) -> Result<(), String> {
+/// Show `view` while the character's Lich runs, now and from now on.
+fn keep_view(handle: &SessionHandle, seat: &Seat, view: View) -> Result<String, String> {
+    keep_switch(seat, |switch| switch.view = Some(view))?;
+    handle.set_lich_view(view);
+    Ok(match view {
+        View::Lich => "While Lich runs, this window shows what Lich shows.".to_owned(),
+        View::Game => {
+            "While Lich runs, this window shows the game's own text, and Lich's own lines \
+             beside it."
+                .to_owned()
+        }
+    })
+}
+
+/// Change the character's switch as `change` says. A settings file that
+/// cannot be read is never overwritten (`settings_store`). Under the file's
+/// lock, as every writer of it is (`store::changing`).
+fn keep_switch(seat: &Seat, change: impl FnOnce(&mut Switch)) -> Result<(), String> {
     let (instance, name) = crate::pages::who(&seat.character)?;
     let path = settings_store::settings_path(&seat.dir, instance, name)
         .ok_or_else(|| format!("{name} is not a name a file can have."))?;
     hydra_session::store::changing(&path, || {
         let mut file =
             settings_store::load(&seat.dir, instance, name).map_err(|e| e.to_string())?;
-        file.set_section(SECTION, &Switch { on })
+        let mut switch: Switch = file
+            .section(SECTION)
+            .map_err(|e| format!("the {SECTION} section is malformed: {e}"))?;
+        change(&mut switch);
+        file.set_section(SECTION, &switch)
             .map_err(|e| e.to_string())?;
         settings_store::save(&seat.dir, &file)
             .map(drop)

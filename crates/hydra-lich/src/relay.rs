@@ -27,8 +27,11 @@
 //!   input, as a frontend's typing does, and Hydra's own lines that start
 //!   with Lich's `;` (`hydra_session::lich`);
 //! - what it would show a frontend comes out of its standard output, always
-//!   read, so Lich never waits to write it. Showing it is step 8b's; until
-//!   then it is let go.
+//!   read, so Lich never waits to write it, and is shown
+//!   ([`LichDoor::show`]). Lich is asked to mark the lines it forwards from
+//!   the game (`--sentinel`, the author's pull request of 2026-10-03), so a
+//!   window can tell them from its own; a Lich without that flag ignores it,
+//!   as it ignores any flag it does not know.
 //!
 //! Closing its standard input stops it.
 //!
@@ -259,7 +262,7 @@ async fn relay(
     else {
         return Ended::Failed("its standard streams were not piped".to_owned());
     };
-    drain(stdout);
+    show(stdout, door.clone());
     let errors = keep_errors(stderr);
     if let Err(why) = stdin
         .write_all(format!("{key}\n{VERSION}\n").as_bytes())
@@ -373,7 +376,7 @@ fn spawn(launch: &Launch, port: u16) -> std::io::Result<Child> {
         .arg("-e")
         .arg(LOAD)
         .arg(&launch.lich)
-        .args(["--pipe", "--stormfront", "-g"])
+        .args(["--pipe", "--stormfront", "--sentinel", "-g"])
         .arg(format!("127.0.0.1:{port}"))
         .args(&launch.args)
         .envs(launch.env.iter().map(|(name, value)| (name, value)))
@@ -396,6 +399,9 @@ async fn accept_keyed(
 ) -> std::io::Result<(BufReader<OwnedReadHalf>, OwnedWriteHalf)> {
     loop {
         let (stream, _) = listener.accept().await?;
+        // Each chunk of the game goes to Lich as it came, not held back for
+        // the next (Nagle's algorithm, which waits on Lich's acknowledgement).
+        stream.set_nodelay(true)?;
         let (read, write) = stream.into_split();
         let mut reader = BufReader::new(read);
         if let Ok(Ok(true)) = tokio::time::timeout(KEY_DEADLINE, said_key(&mut reader, key)).await {
@@ -457,12 +463,14 @@ async fn pass_on(door: &LichDoor, line: &str) {
     ));
 }
 
-/// Reads what Lich writes to its standard output until it ends, so Lich
-/// never waits to write it. Shown with step 8b; let go until then.
-fn drain(mut stdout: ChildStdout) {
+/// Shows what Lich writes to its standard output, as it writes it, until
+/// it ends: read always, so Lich never waits to write it.
+fn show(mut stdout: ChildStdout, door: LichDoor) {
     tokio::spawn(async move {
         let mut buf = vec![0; 8 * 1024];
-        while let Ok(1..) = stdout.read(&mut buf).await {}
+        while let Ok(n @ 1..) = stdout.read(&mut buf).await {
+            door.show(&buf[..n]);
+        }
     });
 }
 

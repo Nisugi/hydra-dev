@@ -346,6 +346,9 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
+            Inbox::Clear(reply) => {
+                let _ = reply.send(self.queue.clear_waiting());
+            }
             Inbox::Quit { timeout, reply } => {
                 if !self.begin_quit(timeout, reply).await {
                     return Some(EndReason::Cancelled);
@@ -362,7 +365,11 @@ impl<S: ByteSource> SessionActor<S> {
     fn begin_lich(&mut self) {
         let mut slot = crate::lich::lock(&self.lich);
         if slot.waits() {
-            slot.begin(self.state.login().as_bytes());
+            let login = self.state.login();
+            slot.begin(login.as_bytes());
+            let _ = self.events.send(Event::LichBegun {
+                login: !login.is_empty(),
+            });
         }
     }
 

@@ -88,6 +88,15 @@ impl CommandQueue {
         }
     }
 
+    /// Drop every command waiting, told it was stopped: how many.
+    pub(crate) fn clear_waiting(&mut self) -> usize {
+        let dropped = self.waiting.len();
+        for envelope in self.waiting.drain(..) {
+            let _ = envelope.reply.send(Outcome::Stopped);
+        }
+        dropped
+    }
+
     /// The connection is gone: every waiter is told how.
     pub(crate) fn answer_all(&mut self, outcome: &Outcome) {
         if let Some(flight) = self.in_flight.take() {

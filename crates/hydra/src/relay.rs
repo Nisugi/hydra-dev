@@ -238,6 +238,7 @@ fn unsent(outcome: &Outcome) -> Option<&'static str> {
     match outcome {
         Outcome::Confirmed(_) | Outcome::Claimed | Outcome::Lich => None,
         Outcome::Timeout => Some("no answer yet; it may have reached the game."),
+        Outcome::Stopped => Some("stopped before it was sent."),
         Outcome::Dead => Some("that character's session has ended."),
         Outcome::Disconnected => {
             Some("the connection was interrupted; it may not have reached the game.")

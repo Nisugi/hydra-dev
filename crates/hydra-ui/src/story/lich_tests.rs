@@ -1,0 +1,162 @@
+//! The story while the player's Lich runs: Lich's text or the game's, and
+//! the highlights' calls on the game's lines in either.
+
+use std::sync::Arc;
+
+use hydra_protocol::{Frame, Parser};
+use hydra_session::lich::{Mark, View};
+use hydra_session::{Event, Origin};
+
+use super::{Shown, Story};
+use crate::highlight::{HighlightFile, Matcher};
+
+/// The game's `wire`, as the session publishes it.
+fn game(story: &mut Story, wire: &str) {
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(wire.as_bytes()) {
+        let prompt = match &frame {
+            Frame::Prompt { text, .. } => Some(text.clone()),
+            _ => None,
+        };
+        story.hear(&Event::Frame(Box::new(frame)));
+        if let Some(prompt) = prompt {
+            story.hear(&Event::Prompt(prompt));
+        }
+    }
+}
+
+/// What Lich showed, `wire`, each line of it marked `mark`.
+fn lich(story: &mut Story, wire: &str, mark: Mark) {
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(wire.as_bytes()) {
+        story.hear(&Event::LichShown {
+            frame: Box::new(frame),
+            mark,
+        });
+    }
+}
+
+/// The story's lines, as text.
+fn shown(story: &Story) -> Vec<String> {
+    story
+        .lines
+        .iter()
+        .map(|(_, shown)| match shown {
+            Shown::Game(runs) | Shown::From(_, runs) => {
+                runs.iter().map(|run| run.text.as_str()).collect()
+            }
+            Shown::Typed { prompt, line } => format!("{prompt}{line}"),
+            Shown::Prompt(prompt) => prompt.clone(),
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+/// A story that calls for a sound when a kobold growls.
+fn with_highlights() -> Story {
+    let file =
+        HighlightFile::parse("[highlight.kobold]\ntext = \"growls\"\nsound = \"ding\"\n").unwrap();
+    let (matcher, _) = Matcher::new(&file, "GS3:Ashryn");
+    let mut story = Story::default();
+    story.highlight_with(Some(Arc::new(matcher)));
+    story
+}
+
+const PROMPT: &str = "<prompt time=\"1\">&gt;</prompt>\n";
+
+/// Lich's view: what Lich shows, its squelch held and its script's words
+/// shown, and not the game's copy. The highlight calls once, on the game's
+/// line, though Lich hid it.
+#[test]
+fn lichs_view_shows_lichs_text_and_calls_on_the_games() {
+    let mut story = with_highlights();
+    story.hear(&Event::LichBegun { login: false });
+    assert_eq!(story.view(), View::Lich, "the default");
+    game(
+        &mut story,
+        &format!("A kobold growls.\nThe room.\n{PROMPT}"),
+    );
+    lich(&mut story, "The room.\n", Mark::Game);
+    lich(&mut story, "[go2]>north\n", Mark::Lich);
+    lich(&mut story, PROMPT, Mark::Game);
+    assert_eq!(shown(&story), ["The room.", "[go2]>north", ">"]);
+    assert_eq!(story.calls().len(), 1, "the game's line, which Lich hid");
+}
+
+/// The game's view: the game's own text, and Lich's own lines beside it;
+/// what Lich forwards, marked, is not shown again.
+#[test]
+fn the_games_view_shows_the_game_and_lichs_own_lines() {
+    let mut story = with_highlights();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    game(&mut story, &format!("A kobold growls.\n{PROMPT}"));
+    lich(&mut story, "The room.\n", Mark::Game);
+    lich(&mut story, "Hello from Lich.\n", Mark::Lich);
+    lich(&mut story, PROMPT, Mark::Game);
+    assert_eq!(shown(&story), ["A kobold growls.", ">", "Hello from Lich."]);
+    assert_eq!(story.calls().len(), 1, "once, on the game's");
+}
+
+/// A Lich that marks nothing: a line the game said lately is its copy, once,
+/// and the rest is Lich's own.
+#[test]
+fn the_games_view_guesses_when_lich_marks_nothing() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    game(&mut story, &format!("The room.\n{PROMPT}"));
+    lich(
+        &mut story,
+        &format!("The room.\nThe room.\n[go2]>north\n{PROMPT}"),
+        Mark::Unsure,
+    );
+    assert_eq!(
+        shown(&story),
+        ["The room.", ">", "The room.", "[go2]>north"],
+        "the game said it once: its second copy is Lich's"
+    );
+}
+
+/// A Lich started late shows the login it was handed again: left out, up to
+/// and with its prompt.
+#[test]
+fn a_late_lichs_login_is_not_shown_twice() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: true });
+    lich(
+        &mut story,
+        &format!("Your worn items are:\n{PROMPT}"),
+        Mark::Game,
+    );
+    lich(&mut story, "Hello from Lich.\n", Mark::Lich);
+    assert_eq!(shown(&story), ["Hello from Lich."]);
+}
+
+/// A script's command is shown by Lich, as `[go2]>north`: not echoed again.
+/// The player's own typing, passed on by Lich, is.
+#[test]
+fn lichs_commands_are_not_echoed_twice() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::Sent {
+        line: "north".to_owned(),
+        origin: Origin::Lich,
+    });
+    story.hear(&Event::Sent {
+        line: "look".to_owned(),
+        origin: Origin::Player,
+    });
+    assert_eq!(shown(&story), [">look"]);
+}
+
+/// Once Lich has gone, the game's text is shown again.
+#[test]
+fn once_lich_is_gone_the_games_text_is_shown() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, "Not shown.\n");
+    story.hear(&Event::LichEnded);
+    game(&mut story, &format!("The room.\n{PROMPT}"));
+    assert_eq!(shown(&story), ["The room.", ">"]);
+}

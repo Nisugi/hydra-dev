@@ -1,8 +1,7 @@
 //! The player's own Lich, through the relay: what it may do to the character
 //! it runs for, through [`LichDoor`], which `hydra-lich` holds.
 //!
-//! Blueprint: Cena's `cena-session/src/script/lich.rs` (`plan/51` there),
-//! less what Lich shows (step 8b brings it).
+//! Blueprint: Cena's `cena-session/src/script/lich.rs` (`plan/51` there).
 //!
 //! Hydra keeps the game's connection. Lich, started in pipe mode and pointed
 //! at a port the relay holds, takes the relay as its game. Once
@@ -48,6 +47,19 @@
 //! own rule for its own queue (`lib/games.rb` in lich-5): *"Dropping records
 //! or blocking the socket reader would both make recovery unsafe."*
 //!
+//! # What it shows
+//!
+//! What Lich would show a frontend, its standard output, is handed back
+//! ([`LichDoor::show`]), parsed by a parser of its own (`text.rs`), and
+//! published as [`Event::LichShown`], each frame marked with whose line it
+//! was. A window shows it in place of the game's text while Lich runs
+//! ([`View::Lich`], the author, of Cena: Lich's squelches hold and its
+//! scripts' messages show), or the game's own text and Lich's own lines
+//! beside it ([`View::Game`], the author, 2026-10-03: *"we could technically
+//! make it like a toggle to show game line vs show lich line"*). The
+//! session's own parse of the game is everything else, as it was: the model,
+//! the panels, the log.
+//!
 //! # Started late
 //!
 //! A Lich attached after the login is handed a login first, built from what
@@ -55,14 +67,30 @@
 //! stream. The session's actor builds it, from its model, between one chunk
 //! and the next, so the Lich misses nothing and is told nothing twice.
 
+mod text;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 
 use crate::claimant::{Claimed, DEFAULT_SYMBOL};
 use crate::command::{Inbox, Written};
-use crate::{Notice, Origin, SessionHandle};
+use crate::{Event, Notice, Origin, SessionHandle};
+
+use text::LichText;
+pub use text::Mark;
+
+/// Which text a window shows of a character whose Lich runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum View {
+    /// What Lich shows: its squelches hold, its scripts' words show.
+    #[default]
+    Lich,
+    /// The game's own text, and Lich's own lines beside it.
+    Game,
+}
 
 /// How many chunks of the game's bytes wait for a Lich that has not read
 /// them, as many records as Lich's own queue holds. They also hold the login
@@ -106,11 +134,19 @@ pub struct Attached {
     pub typing: Typing,
 }
 
-/// The game's bytes, copied for a Lich as they arrive.
+/// The game's bytes, copied for a Lich as they arrive. Dropped, the Lich
+/// is gone, and the windows are told.
 #[derive(Debug)]
 pub struct Wire {
     bytes: mpsc::Receiver<Vec<u8>>,
     behind: Arc<AtomicBool>,
+    events: broadcast::Sender<Event>,
+}
+
+impl Drop for Wire {
+    fn drop(&mut self) {
+        let _ = self.events.send(Event::LichEnded);
+    }
 }
 
 /// The lines for a Lich's standard input, one at a time.
@@ -151,6 +187,8 @@ impl Tap {
 pub(crate) struct Slot {
     tap: Option<Tap>,
     pending: Option<Tap>,
+    /// What the Lich attached shows, read as it comes.
+    text: LichText,
 }
 
 /// The slot, shared by a session's handles and each connection's actor.
@@ -169,6 +207,7 @@ impl Slot {
             return false;
         }
         self.pending = Some(tap);
+        self.text = LichText::default();
         true
     }
 
@@ -266,6 +305,13 @@ impl SessionHandle {
         lock(&self.lich).attached()
     }
 
+    /// Hand `line` to the player's Lich, as if typed for it: whether one
+    /// runs and took it.
+    #[must_use]
+    pub fn to_lich(&self, line: &str) -> bool {
+        lock(&self.lich).hand(line) == Some(true)
+    }
+
     /// Hand `line` to the player's Lich, telling the player when it could
     /// not be: [`crate::Outcome::Lich`] when it was.
     pub(crate) fn hand_to_lich(&self, line: &str) -> crate::Outcome {
@@ -295,6 +341,7 @@ impl LichDoor {
         let (bytes, wire) = mpsc::channel(WIRE_CHUNKS);
         let (typing, typed) = mpsc::channel(TYPED_LINES);
         let behind = Arc::new(AtomicBool::new(false));
+        let events = self.handle.events.clone();
         let tap = Tap {
             bytes,
             typing,
@@ -304,9 +351,22 @@ impl LichDoor {
             wire: Wire {
                 bytes: wire,
                 behind,
+                events,
             },
             typing: Typing(typed),
         })
+    }
+
+    /// Show what Lich wrote to its standard output: each frame, marked with
+    /// whose line it was, to the windows.
+    pub fn show(&self, chunk: &[u8]) {
+        let frames = lock(&self.handle.lich).text.read(chunk);
+        for (frame, mark) in frames {
+            let _ = self.handle.events.send(Event::LichShown {
+                frame: Box::new(frame),
+                mark,
+            });
+        }
     }
 
     /// What marks a line as Hydra's.

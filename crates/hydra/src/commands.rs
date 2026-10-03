@@ -12,8 +12,7 @@
 //! "I do not know" by the session. It never reaches the game either way.
 //!
 //! The families so far: `help`, `history`, `theme`, `targetid`, `highlight`,
-//! `to` and `all` (`relay`), and `lich`. `.stop` comes with step 8b, where it
-//! stops Lich's scripts.
+//! `to` and `all` (`relay`), `lich`, and `stop`.
 
 use std::sync::Arc;
 
@@ -32,7 +31,8 @@ pub(crate) const HELP: &[&str] = &[
     "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
     "doll face <deg>      turn this window's doll; doll import <folder>, your VellumFE dolls into Hydra's",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
-    "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>",
+    "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
+    "stop             stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the
@@ -58,6 +58,7 @@ pub(crate) fn install(
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), characters),
         crate::lich_command::family(handle.clone(), roster_name, lichs.clone()),
+        stop(handle.clone()),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
@@ -80,6 +81,38 @@ fn help(handle: SessionHandle) -> Handler {
         }
         let lines = HELP.iter().map(|&line| line.to_owned()).collect();
         handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());
+        Some(Claimed::Done)
+    })
+}
+
+/// `.stop`: everything on this character stops (the author, 2026-10-03:
+/// *"Kill scripts + clear queue"*). Its Lich is handed its own kill-all,
+/// `ka`, which spares the scripts Lich protects; the commands still waiting
+/// to be sent are dropped. The one already written waits for its answer.
+fn stop(handle: SessionHandle) -> Handler {
+    Arc::new(move |line: &str, _| {
+        if !line.trim().eq_ignore_ascii_case("stop") {
+            return None;
+        }
+        let kill = format!("{}ka", handle.lich_symbol());
+        let killed = handle.to_lich(&kill);
+        let handle = handle.clone();
+        tokio::spawn(async move {
+            let dropped = handle.clear_queue().await;
+            let lich = if killed {
+                format!("Lich's scripts are stopped ({kill})")
+            } else {
+                "No Lich runs".to_owned()
+            };
+            let waiting = match dropped {
+                0 => "nothing was waiting to be sent".to_owned(),
+                1 => "1 command waiting to be sent is dropped".to_owned(),
+                n => format!("{n} commands waiting to be sent are dropped"),
+            };
+            handle.say(
+                Notice::line(NoticeKind::Info, format!("Stopped. {lich}; {waiting}.")).answering(),
+            );
+        });
         Some(Claimed::Done)
     })
 }
@@ -143,6 +176,78 @@ mod tests {
             handle.send("look", Origin::Player, deadline).await,
             Outcome::Dead,
             "a line without the symbol goes to the session as ever"
+        );
+    }
+}
+
+#[cfg(test)]
+mod stop_tests {
+    use std::time::Duration;
+
+    use hydra_net::AnsweringSource;
+    use hydra_session::{Event, Outcome, Session};
+
+    use super::*;
+
+    /// `.stop` hands the character's Lich its kill-all and drops what waits
+    /// to be sent; the command already written still has its answer.
+    #[tokio::test(start_paused = true)]
+    async fn stop_kills_lichs_scripts_and_drops_what_waits() {
+        let (source, game) = AnsweringSource::new(b"<prompt time=\"1\">&gt;</prompt>\n");
+        game.hold_replies();
+        let session = Session::new(source);
+        let handle = session.handle();
+        let login = crate::account::Login {
+            character: "Ashryn".to_owned(),
+            account: "a".to_owned(),
+            game_code: "GSX".to_owned(),
+        };
+        let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
+        install(
+            &handle,
+            &login,
+            alone,
+            &crate::lich_command::Lichs::default(),
+        );
+        let mut lich = handle.lich_door().attach().expect("a Lich");
+        let mut events = handle.subscribe();
+        tokio::spawn(session.run());
+
+        let wait = Duration::from_secs(30);
+        let sent: Vec<_> = ["look", "north", "south"]
+            .into_iter()
+            .map(|line| {
+                let handle = handle.clone();
+                tokio::spawn(async move { handle.send(line, Origin::Player, wait).await })
+            })
+            .collect();
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(game.lines(), ["look"], "one at a time");
+
+        handle.send(".stop", Origin::Player, wait).await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(lich.typing.next().await.as_deref(), Some(";ka"));
+        let mut outcomes = Vec::new();
+        game.release_replies();
+        for one in sent {
+            outcomes.push(one.await.unwrap());
+        }
+        assert!(
+            matches!(outcomes[0], Outcome::Confirmed(_) | Outcome::Timeout),
+            "{outcomes:?}"
+        );
+        assert_eq!(outcomes[1..], [Outcome::Stopped, Outcome::Stopped]);
+        assert_eq!(game.lines(), ["look"], "never sent");
+        let said: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match event {
+                Event::Notice(notice) => Some(notice.lines().join(" ")),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            said.iter().any(|said| said
+                == "Stopped. Lich's scripts are stopped (;ka); 2 commands waiting to be sent are dropped."),
+            "{said:?}"
         );
     }
 }

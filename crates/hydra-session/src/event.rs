@@ -34,6 +34,25 @@ pub enum Event {
     Claimed(String),
     /// Hydra says something to the player (`notice`).
     Notice(crate::notice::Notice),
+    /// A frame of what the player's Lich shows, and whose line it came from
+    /// (`crate::lich`).
+    LichShown {
+        /// The frame.
+        frame: Box<Frame>,
+        /// Whose line it was.
+        mark: crate::lich::Mark,
+    },
+    /// The player's Lich is handed the game from here on: after a `login`
+    /// built from the model when it started late, which it shows again up to
+    /// that login's prompt.
+    LichBegun {
+        /// Whether it was handed a built login.
+        login: bool,
+    },
+    /// The player's Lich has gone.
+    LichEnded,
+    /// Which text a window shows while the player's Lich runs.
+    LichView(crate::lich::View),
     /// A connection failed or dropped; the next try is after `delay`.
     ConnectFailed {
         /// How many tries in a row.

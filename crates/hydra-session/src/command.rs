@@ -44,6 +44,9 @@ pub enum Outcome {
     /// Handed to the player's Lich (`lich`), which sends what it makes of
     /// it.
     Lich,
+    /// Still waiting to be sent when the player stopped everything, and
+    /// dropped: never sent.
+    Stopped,
 }
 
 /// Whether a line Lich sent was written.
@@ -101,6 +104,8 @@ pub(crate) enum Inbox {
     },
     /// Hand back what the session holds.
     Snapshot(oneshot::Sender<Snapshot>),
+    /// Drop every command still waiting to be sent, saying how many.
+    Clear(oneshot::Sender<usize>),
     /// Send `quit`, and wait up to `timeout` for the game to close.
     Quit {
         timeout: Duration,
@@ -116,7 +121,7 @@ pub(crate) const COMMAND_CHANNEL_BOUND: usize = 64;
 #[derive(Clone, Debug)]
 pub struct SessionHandle {
     commands: mpsc::Sender<Inbox>,
-    events: broadcast::Sender<Event>,
+    pub(crate) events: broadcast::Sender<Event>,
     generation: GenerationCell,
     /// Who runs the lines marked as Hydra's, once the binary has said.
     desk: crate::claimant::Slot,
@@ -195,6 +200,21 @@ impl SessionHandle {
             .get()
             .map(|desk| desk.set_lich_symbol(symbol))
             .is_some()
+    }
+
+    /// Show the player's Lich's text in `view` from now on.
+    pub fn set_lich_view(&self, view: crate::lich::View) {
+        let _ = self.events.send(Event::LichView(view));
+    }
+
+    /// Drop every command still waiting to be sent: how many. The one in
+    /// flight, already written, waits for its answer as ever.
+    pub async fn clear_queue(&self) -> usize {
+        let (reply, answer) = oneshot::channel();
+        if !self.inbox(Inbox::Clear(reply)).await {
+            return 0;
+        }
+        answer.await.unwrap_or(0)
     }
 
     /// Whether `line` is marked as the player's Lich's.

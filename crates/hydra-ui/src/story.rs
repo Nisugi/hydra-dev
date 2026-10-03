@@ -39,6 +39,25 @@
 //! sound or a notification waits for whoever plays them
 //! ([`Story::calls`]). Each highlight calls at most once in its cooldown.
 //!
+//! # The player's Lich
+//!
+//! While the player's Lich runs, the story shows one of two texts
+//! ([`View`], the author, 2026-10-03: *"make it like a toggle to show game
+//! line vs show lich line"*):
+//!
+//! - **Lich's** ([`View::Lich`], the default): what Lich shows a frontend,
+//!   so its squelches hold and its scripts' words show. The game's own lines
+//!   are still looked at, for the highlights' sounds, banners and
+//!   notifications alone, so those answer the game whatever Lich hid.
+//! - **The game's** ([`View::Game`]): the game's own text, and Lich's own
+//!   lines beside it. A Lich that marks what it forwards (`--sentinel`) says
+//!   which are its own; one that does not is guessed at: a line the game
+//!   itself said lately is the game's, and is not shown twice.
+//!
+//! A Lich started late shows again the login it was handed; that is left
+//! out, up to its prompt. Lich echoes its scripts' commands itself
+//! (`[go2]>north`), so the story does not.
+//!
 //! # Prompts
 //!
 //! The game sends a prompt with every chunk, one of effects alone among them.
@@ -59,7 +78,8 @@ use hydra_model::GameState;
 use hydra_model::state::stream_windows::{Destination, MAIN, Windows};
 use hydra_protocol::Frame;
 use hydra_protocol::runs::Run;
-use hydra_session::{Event, State};
+use hydra_session::lich::{Mark, View};
+use hydra_session::{Event, Origin, State};
 
 pub use stamp::{Hours, Stamp};
 pub use streams::{Kept, MAX_STREAM, Streams};
@@ -74,6 +94,9 @@ pub const MAX_SAID: usize = 200;
 pub const MAX_ALERTS: usize = 5;
 /// How long a banner is shown.
 pub const ALERT_FOR: Duration = Duration::from_secs(10);
+/// The game's lines kept to tell a Lich's forwarded copy by, while it marks
+/// nothing.
+const RECENT: usize = 200;
 
 /// A highlight's sound or notification, for whoever plays them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -150,6 +173,78 @@ pub struct Story {
     alerts: VecDeque<(Instant, String)>,
     /// Sounds and notifications not yet taken.
     calls: Vec<Call>,
+    /// The lines under way of the text not shown: the game's, in Lich's
+    /// view, for the highlights' calls; Lich's own, in the game's.
+    beside: BTreeMap<String, Vec<Run>>,
+    /// The player's Lich, while it runs.
+    lich: Option<LichShowing>,
+    /// Which text is shown while it runs.
+    view: View,
+}
+
+/// The player's Lich, as the story keeps it.
+#[derive(Debug, Default)]
+struct LichShowing {
+    /// What it shows is the login it was handed, up to its prompt.
+    skip: bool,
+    /// The game's latest lines, as text, newest last.
+    recent: VecDeque<String>,
+}
+
+impl LichShowing {
+    /// The game said `text`.
+    fn heard(&mut self, text: String) {
+        self.recent.push_back(text);
+        while self.recent.len() > RECENT {
+            self.recent.pop_front();
+        }
+    }
+
+    /// Whether Lich's line `text` is a copy of one the game said: once each.
+    fn forwarded(&mut self, text: &str) -> bool {
+        let Some(at) = self.recent.iter().position(|seen| seen == text) else {
+            return false;
+        };
+        self.recent.remove(at);
+        true
+    }
+}
+
+/// What the story does with a frame, by whose it is and what is shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Role {
+    /// The game's, shown: looked at and called for.
+    Shown,
+    /// The game's, while Lich's text is shown: called for, never shown.
+    Calls,
+    /// Lich's, while its text is shown: looked at, never called for.
+    Look,
+    /// Lich's own line beside the game's: shown, never called for.
+    Own,
+    /// A line of Lich's that may be its own or the game's: shown unless the
+    /// game said it lately.
+    Guess,
+}
+
+impl Role {
+    /// Whether its lines are the ones shown, rather than [`Story::beside`].
+    const fn shown(self) -> bool {
+        matches!(self, Self::Shown | Self::Look)
+    }
+
+    /// Whether it is the game's own frame.
+    const fn games(self) -> bool {
+        matches!(self, Self::Shown | Self::Calls)
+    }
+}
+
+/// A line's text, as its runs spell it.
+fn plain(runs: &[StyledRun]) -> String {
+    runs.iter()
+        .map(|run| run.text.as_str())
+        .collect::<String>()
+        .trim()
+        .to_owned()
 }
 
 impl Story {
@@ -202,11 +297,56 @@ impl Story {
         }
     }
 
+    /// Which text is shown while the player's Lich runs.
+    #[must_use]
+    pub const fn view(&self) -> View {
+        self.view
+    }
+
+    /// Whether Lich's text is the one shown.
+    fn lichs_view(&self) -> bool {
+        self.lich.is_some() && self.view == View::Lich
+    }
+
     /// Take in one event the session published.
     pub fn hear(&mut self, event: &Event) {
         match event {
-            Event::Frame(frame) => self.frame(frame),
-            Event::Prompt(text) => self.prompted(text),
+            Event::Frame(frame) => {
+                let role = if self.lichs_view() {
+                    Role::Calls
+                } else {
+                    Role::Shown
+                };
+                self.take(frame, role);
+            }
+            Event::Prompt(text) => {
+                if !self.lichs_view() {
+                    self.prompted(text);
+                }
+            }
+            Event::LichShown { frame, mark } => self.lich_shown(frame, *mark),
+            Event::LichBegun { login } => {
+                self.lich = Some(LichShowing {
+                    skip: *login,
+                    ..LichShowing::default()
+                });
+                self.switched();
+            }
+            Event::LichEnded => {
+                self.lich = None;
+                self.switched();
+            }
+            Event::LichView(view) => {
+                if *view != self.view {
+                    self.view = *view;
+                    self.switched();
+                }
+            }
+            // Lich echoes its scripts' commands itself: `[go2]>north`.
+            Event::Sent {
+                origin: Origin::Lich,
+                ..
+            } => {}
             // The client's own protocol commands (`_menu`, `_drag`) are not
             // the player's words, and Wrayth does not echo them.
             Event::Sent { line, .. } if !line.starts_with('_') => self.sent(line),
@@ -226,6 +366,41 @@ impl Story {
                 attempt + 1,
                 delay.as_secs_f64()
             )),
+        }
+    }
+
+    /// What is shown changed: a line under way of either text is dropped,
+    /// never finished by the other's.
+    fn switched(&mut self) {
+        self.unfinished.clear();
+        self.beside.clear();
+    }
+
+    /// A frame of what the player's Lich shows, and whose line it was.
+    fn lich_shown(&mut self, frame: &Frame, mark: Mark) {
+        let lich = self.lich.get_or_insert_with(LichShowing::default);
+        if lich.skip {
+            // The login it was handed, which the story showed once already.
+            lich.skip = !matches!(frame, Frame::Prompt { .. });
+            return;
+        }
+        match self.view {
+            View::Lich => {
+                self.take(frame, Role::Look);
+                if let Frame::Prompt { text, .. } = frame {
+                    self.prompted(text);
+                }
+            }
+            View::Game => {
+                let role = match mark {
+                    Mark::Game => return,
+                    Mark::Lich => Role::Own,
+                    Mark::Unsure => Role::Guess,
+                };
+                if matches!(frame, Frame::Text(_) | Frame::ClearStream { .. }) {
+                    self.take(frame, role);
+                }
+            }
         }
     }
 
@@ -295,21 +470,34 @@ impl Story {
         }
     }
 
-    fn frame(&mut self, frame: &Frame) {
+    /// A frame of either text, as `role` says.
+    fn take(&mut self, frame: &Frame, role: Role) {
         match frame {
             Frame::Text(text) => {
-                let line = self.unfinished.entry(text.stream.clone()).or_default();
+                let lines = if role.shown() {
+                    &mut self.unfinished
+                } else {
+                    &mut self.beside
+                };
+                let line = lines.entry(text.stream.clone()).or_default();
                 line.push(text.as_run());
                 if text.ends_line {
                     let runs = std::mem::take(line);
-                    self.finished(&text.stream, &runs);
+                    self.finished(&text.stream, &runs, role);
                 }
             }
-            Frame::StreamWindow { id, attrs, .. } => self.windows.declare(id, attrs),
-            Frame::ClearStream { id, .. } => {
-                self.unfinished.remove(id);
+            Frame::StreamWindow { id, attrs, .. } if role.shown() => {
+                self.windows.declare(id, attrs);
             }
-            Frame::MenuResponse(menu) => {
+            Frame::ClearStream { id, .. } => {
+                if role.shown() {
+                    self.unfinished.remove(id);
+                } else {
+                    self.beside.remove(id);
+                }
+            }
+            // The answer to Hydra's own request, which only the game gives.
+            Frame::MenuResponse(menu) if role.games() => {
                 let count = self.menu.as_ref().map_or(0, |(count, _)| count + 1);
                 self.menu = Some((count, menu.clone()));
             }
@@ -318,14 +506,35 @@ impl Story {
     }
 
     /// A whole line on `stream`: kept on its stream, and into the story as
-    /// its stream declared, one story line for each line of its text.
-    fn finished(&mut self, stream: &str, runs: &[Run]) {
+    /// its stream declared, one story line for each line of its text; or,
+    /// as `role` says, only called for, or left out.
+    fn finished(&mut self, stream: &str, runs: &[Run], role: Role) {
         let mut lines = split_lines(styled(runs));
+        if role == Role::Calls {
+            if let Some(highlights) = self.highlights.clone() {
+                for line in &lines {
+                    self.attend(highlights.respond(line).fired);
+                }
+            }
+            return;
+        }
+        if let Some(lich) = self.lich.as_mut() {
+            match role {
+                Role::Shown => lines.iter().for_each(|line| lich.heard(plain(line))),
+                Role::Guess => lines.retain(|line| !lich.forwarded(&plain(line))),
+                Role::Calls | Role::Look | Role::Own => {}
+            }
+        }
+        if matches!(role, Role::Own | Role::Guess) {
+            lines.retain(|line| visible(line));
+        }
         if let Some(highlights) = self.highlights.clone() {
             let mut kept = Vec::with_capacity(lines.len());
             for line in lines {
                 let response = highlights.respond(&line);
-                self.attend(response.fired);
+                if role == Role::Shown {
+                    self.attend(response.fired);
+                }
                 if !response.squelched {
                     kept.push(response.runs);
                 }
@@ -738,3 +947,6 @@ mod tests {
         assert_eq!(texts, ["one", "", "three"]);
     }
 }
+
+#[cfg(test)]
+mod lich_tests;

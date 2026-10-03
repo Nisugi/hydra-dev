@@ -418,6 +418,10 @@ impl<C: Connector> SupervisedSession<C> {
                     Some(Inbox::Snapshot(reply)) => {
                         let _ = reply.send(self.snapshot());
                     }
+                    // Nothing waits between connections: each is told so.
+                    Some(Inbox::Clear(reply)) => {
+                        let _ = reply.send(0);
+                    }
                     // Nothing to send `quit` on: the session just stops.
                     Some(Inbox::Quit { reply, .. }) => {
                         let _ = reply.send(Farewell::Unsent);

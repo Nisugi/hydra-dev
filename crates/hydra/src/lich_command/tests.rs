@@ -6,6 +6,8 @@ use std::time::Duration;
 use hydra_net::AnsweringSource;
 use hydra_session::{Session, SessionHandle};
 
+use hydra_session::lich::View;
+
 use super::{Lichs, Seat, folder, keep_folder, keep_switch, switch};
 
 const DEADLINE: Duration = Duration::from_secs(90);
@@ -52,21 +54,50 @@ async fn lich_on_and_off_are_kept_for_the_character() {
     let lichs = Lichs::default();
     lichs.kept_on(&handle, &seat);
     assert!(!handle.lich_running(), "off until asked");
-    assert_eq!(switch(&seat), Ok(false));
+    assert!(!switch(&seat).unwrap().on);
 
     lichs.answer(&handle, &seat, &["on"], "");
     assert!(settles(&handle, true).await, "started");
-    assert_eq!(switch(&seat), Ok(true), "kept on");
+    assert!(switch(&seat).unwrap().on, "kept on");
     lichs.answer(&handle, &seat, &["off"], "");
     assert!(settles(&handle, false).await, "stopped");
-    assert_eq!(switch(&seat), Ok(false), "kept off");
+    assert!(!switch(&seat).unwrap().on, "kept off");
 
-    keep_switch(&seat, true).unwrap();
+    keep_switch(&seat, |switch| switch.on = true).unwrap();
     lichs.kept_on(&handle, &seat);
     assert!(settles(&handle, true).await, "started with the character");
     lichs.shutdown().await;
     assert!(!handle.lich_running());
     running.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The view is kept beside the switch, changing neither, and told to the
+/// window at once and as the character starts.
+#[tokio::test]
+async fn the_view_is_kept_and_told() {
+    let dir = std::env::temp_dir().join(format!("hydra-lich-view-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let session = Session::new(hydra_net::ReplaySource::from_bytes(b""));
+    let handle = session.handle();
+    let mut events = handle.subscribe();
+    let seat = Seat {
+        character: "GS3:Tester".to_owned(),
+        dir: dir.clone(),
+    };
+    keep_switch(&seat, |switch| switch.on = false).unwrap();
+    let lichs = Lichs::default();
+    lichs.answer(&handle, &seat, &["view", "game"], "");
+    let kept = switch(&seat).unwrap();
+    assert_eq!((kept.on, kept.view), (false, Some(View::Game)));
+    lichs.kept_on(&handle, &seat);
+    let views: Vec<View> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            hydra_session::Event::LichView(view) => Some(view),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(views, [View::Game, View::Game], "at once, and at the start");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

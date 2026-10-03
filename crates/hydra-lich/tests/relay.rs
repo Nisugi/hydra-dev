@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use hydra_lich::{Ended, Launch, find_ruby, run};
 use hydra_net::{AnsweringSource, TranscriptHandle};
+use hydra_protocol::Frame;
+use hydra_session::lich::Mark;
 use hydra_session::{Event, Origin, Outcome, Session, SessionHandle, State};
 use tokio::sync::broadcast;
 use tokio_util::sync::CancellationToken;
@@ -133,6 +135,24 @@ impl Character {
         .await
     }
 
+    /// The text lines Lich shows, from here on until one says `words`.
+    async fn shown_until(&mut self, words: &str) -> Vec<(String, Mark)> {
+        let mut shown = Vec::new();
+        self.next(|event| match event {
+            Event::LichShown { frame, mark } => match *frame {
+                Frame::Text(text) if !text.content.trim().is_empty() => {
+                    let found = text.content.contains(words);
+                    shown.push((text.content, mark));
+                    found.then_some(())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .await;
+        shown
+    }
+
     async fn stop(self) -> Option<Ended> {
         self.stop.cancel();
         tokio::time::timeout(DEADLINE, self.relay).await.ok()?.ok()
@@ -176,6 +196,29 @@ async fn lich_takes_hydra_as_its_game() {
     assert_eq!(
         character.transcript.lines(),
         ["look", "frontend stormfront", "look around", "get gem"]
+    );
+    assert_eq!(character.stop().await, Some(Ended::Stopped));
+}
+
+/// What Lich shows reaches the windows: the game's text, less the line it
+/// hid, and what its script says. The stand-in marks nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_lich_shows_reaches_the_windows() {
+    let ruby = find_ruby().expect("Ruby, which the CI runners have");
+    let look = b"The room.
+A line to hide me.
+<prompt time=\"2\">&gt;</prompt>
+";
+    // Its script looks once it has seen the login's prompt.
+    let mut character = Character::start(standin(ruby), &[("look", look)]);
+    let shown = character.shown_until("The room").await;
+    assert_eq!(shown.last(), Some(&("The room.".to_owned(), Mark::Unsure)));
+    character.types(";echo Hello from Lich.").await;
+    let shown = character.shown_until("Hello").await;
+    assert_eq!(
+        shown,
+        [("Hello from Lich.".to_owned(), Mark::Unsure)],
+        "the hidden line never"
     );
     assert_eq!(character.stop().await, Some(Ended::Stopped));
 }
@@ -308,6 +351,15 @@ async fn the_real_lich() {
         tokio::time::sleep(Duration::from_secs(2)).await;
     }
     assert_eq!(said.as_deref(), Some("is Tester GSIV 7 gem"));
+    // What its script shows reaches the windows.
+    character.types(r#";e respond "Hello from Lich.""#).await;
+    let shown = character.shown_until("Hello from Lich.").await;
+    assert!(
+        shown
+            .last()
+            .is_some_and(|(line, _)| line.contains("Hello from Lich.")),
+        "{shown:?}"
+    );
     assert_eq!(character.stop().await, Some(Ended::Stopped));
     let _ = std::fs::remove_dir_all(&home);
 }

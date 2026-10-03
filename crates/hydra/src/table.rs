@@ -103,12 +103,13 @@ impl Table {
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
-        // Before it runs, so its Lich sees the login as it comes.
-        self.lichs
-            .at_start(&handle, &format!("{}:{}", login.game_code, character));
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
+        // Before it runs, so its Lich sees the login as it comes; and after
+        // the window listens, so it hears which text to show.
+        self.lichs
+            .at_start(&handle, &format!("{}:{}", login.game_code, character));
         let who = Who {
             account: login.account.clone(),
             character: character.clone(),
