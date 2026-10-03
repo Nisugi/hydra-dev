@@ -21,7 +21,7 @@ fn a_draft_over_a_built_in_saves_only_what_differs() {
     // Nothing changed: the file says nothing but its name and base.
     let draft = editor.draft(&themes);
     assert!(draft.recipe == hydra_ui::theme::RecipeFile::default());
-    assert!(draft.pins.is_empty() && draft.shape.is_empty());
+    assert!(draft.pins.is_empty() && draft.shape.is_empty() && draft.kind.is_empty());
     // A change: the seed and one pin, and the corners.
     editor.recipe.seed = [0xc9, 0x73, 0x3a];
     editor.recipe.scheme = Scheme::Split;
@@ -104,7 +104,10 @@ fn worn_while_editing_the_draft_is_sent_once_per_change() {
         let sent = std::cell::RefCell::new(Vec::new());
         let mut harness = Harness::builder()
             .with_size((1000.0, 700.0))
-            .build_ui(|ui| sent.borrow_mut().extend(editor.show(ui, &themes)));
+            .build_ui(|ui| {
+                sent.borrow_mut()
+                    .extend(editor.show(ui, &themes, &super::Names::default()));
+            });
         for _ in 0..frames {
             harness.run();
         }
@@ -129,7 +132,7 @@ fn worn_while_editing_the_draft_is_sent_once_per_change() {
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
         .build_ui(|ui| {
-            let _ = editor.show(ui, &themes);
+            let _ = editor.show(ui, &themes, &super::Names::default());
         });
     harness.run();
     harness.snapshot("theme_editor");

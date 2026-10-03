@@ -195,6 +195,7 @@ impl Play {
             lists: &layout.lists,
             quicks: &layout.quicks,
             timers: &layout.timers,
+            faces: &layout.faces,
             tracked: &self.tracked,
             session,
             read: &mut self.read,
@@ -230,8 +231,8 @@ impl Play {
             } else {
                 Order::Foreground
             };
-            let title_height = crate::theme::shape(context).title_height;
-            let window = holder_window(title, id, at, held, within, session, title_height)
+            let shape = crate::theme::shape(context);
+            let window = holder_window(title, id, at, held, within, session, &shape)
                 .order(order)
                 .movable(!locked)
                 .resizable(!locked);
@@ -427,8 +428,14 @@ fn holder_window(
     held: bool,
     area: Rect,
     session: u32,
-    title_height: f32,
+    shape: &hydra_ui::theme::Shape,
 ) -> egui::Window<'static> {
+    let title_height = shape.title_height;
+    let align = match shape.title_align {
+        hydra_ui::theme::TitleAlign::Left => egui::Align::Min,
+        hydra_ui::theme::TitleAlign::Center => egui::Align::Center,
+        hydra_ui::theme::TitleAlign::Right => egui::Align::Max,
+    };
     // Dragged from anywhere, as `VellumFE`'s are: dragged by its title in
     // `TitleBar` mode the fork hands the move over apart from the area, and
     // the rect the window reports stays where the press began, so nothing
@@ -442,7 +449,8 @@ fn holder_window(
         .default_pos(at.min)
         .default_size(at.size())
         // The theme's height, or egui's own (`None`).
-        .title_bar_height((title_height > 0.0).then_some(title_height));
+        .title_bar_height((title_height > 0.0).then_some(title_height))
+        .title_align(align);
     if held {
         window.min_size(SMALLEST)
     } else {

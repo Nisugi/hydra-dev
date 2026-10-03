@@ -40,6 +40,11 @@ impl App {
         };
         let chosen = mine.map_or(0, |mine| mine.chosen);
         let pictures = self.pictures();
+        if self.font_names.is_none() {
+            self.font_names = Some(self.fonts.names());
+        }
+        let none = crate::fonts::Names::default();
+        let fonts = self.font_names.as_ref().unwrap_or(&none);
         let widgets = self
             .shown_play()
             .and_then(|session| self.characters.get(&session))
@@ -62,6 +67,7 @@ impl App {
                 chosen,
             },
             widgets: &widgets,
+            fonts,
         };
         let menu = &mut self.settings;
         // What every pass asks, kept: a click is in the first pass alone.

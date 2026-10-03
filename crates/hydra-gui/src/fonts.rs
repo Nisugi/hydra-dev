@@ -1,0 +1,345 @@
+//! The fonts a theme names, loaded into egui beside its own: a file in the
+//! data folder's `fonts`, named by its stem (`Iosevka-Regular`), or a font
+//! installed on the computer, named by its family (`Consolas`), the folder
+//! first. Each is a family of its own in egui, named as the theme names it,
+//! with the theme's fallbacks after it and egui's own after those.
+//!
+//! Blueprint: Cena's `cena-gui/src/fonts.rs` (the folder), widened by the
+//! author (2026-10-02) with installed fonts, through `fontdb`, and
+//! fallbacks.
+//!
+//! **Only what the theme names is loaded**, not the folder whole nor the
+//! computer's hundreds; and a file that does not parse as a font is refused
+//! before egui sees it, since egui stops on one it cannot read.
+//!
+//! **A family is used only once egui has it**: fonts given now take effect
+//! at the next frame, and a style naming a family egui does not have yet
+//! stops it. So [`loaded`] answers from the fonts in force, and the app
+//! wears a theme again when they change.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use egui::{FontData, FontDefinitions, FontFamily};
+use hydra_ui::theme::Type;
+
+/// The families in force in `ctx`: the fonts a theme names that egui has
+/// now. Fonts given take effect at the start of the next pass, so those
+/// given in this one are not yet.
+pub(crate) fn loaded(ctx: &egui::Context) -> BTreeSet<String> {
+    let Some(given) = ctx.data(|data| data.get_temp::<Given>(given_id())) else {
+        return BTreeSet::new();
+    };
+    if ctx.cumulative_pass_nr() > given.at {
+        given.now
+    } else {
+        given.before
+    }
+}
+
+/// What was given to egui, and when, in its data: the families before and
+/// after, and the pass they were given in.
+#[derive(Clone, Debug, Default)]
+struct Given {
+    before: BTreeSet<String>,
+    now: BTreeSet<String>,
+    at: u64,
+}
+
+/// Where [`Given`] is kept in egui's data.
+fn given_id() -> egui::Id {
+    egui::Id::new("theme-fonts-given")
+}
+
+/// The fonts a theme may name: the folder's, by stem, and the computer's,
+/// by family.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Names {
+    /// The data folder's `fonts`, by stem.
+    pub(crate) folder: Vec<String>,
+    /// The computer's, by family.
+    pub(crate) system: Vec<String>,
+}
+
+impl Names {
+    /// Whether `name` is one of them, exactly.
+    pub(crate) fn knows(&self, name: &str) -> bool {
+        self.folder
+            .iter()
+            .chain(&self.system)
+            .any(|known| known == name)
+    }
+}
+
+/// A font chosen from a list that drops down, found by typing part of its
+/// name: `none` for no font of its own, then the folder's, then the
+/// computer's. Picking is the only way in, so a name is always one that
+/// exists, exactly. Whether the choice changed.
+pub(crate) fn picker(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    chosen: &mut Option<String>,
+    names: &Names,
+    none: &str,
+) -> bool {
+    let before = chosen.clone();
+    let shown = chosen.clone().unwrap_or_else(|| none.to_owned());
+    let filter_id = id.with("filter");
+    egui::ComboBox::from_id_salt(id)
+        .selected_text(shown)
+        .width(220.0)
+        .height(320.0)
+        .show_ui(ui, |ui| {
+            let mut filter: String = ui.data(|data| data.get_temp(filter_id)).unwrap_or_default();
+            let field = ui.add(egui::TextEdit::singleline(&mut filter).hint_text("Type to find"));
+            // Typed into as the list opens, without taking the keys from
+            // anything else that has them.
+            if ui.memory(|memory| memory.focused().is_none()) {
+                field.request_focus();
+            }
+            ui.data_mut(|data| data.insert_temp(filter_id, filter.clone()));
+            let wanted = filter.to_lowercase();
+            let fits = |name: &&String| name.to_lowercase().contains(&wanted);
+            ui.selectable_value(chosen, None, none);
+            for name in names.folder.iter().filter(fits) {
+                ui.selectable_value(chosen, Some(name.clone()), format!("{name} (fonts folder)"));
+            }
+            for name in names.system.iter().filter(fits).take(200) {
+                ui.selectable_value(chosen, Some(name.clone()), name);
+            }
+        });
+    *chosen != before
+}
+
+/// Where fonts are found, and what was last given to egui.
+#[derive(Default)]
+pub(crate) struct Fonts {
+    /// The data folder's `fonts`.
+    folder: PathBuf,
+    /// The computer's fonts, once looked for.
+    system: Option<fontdb::Database>,
+    /// The fonts and the fallbacks last given to egui.
+    given: Option<(Vec<String>, Vec<String>)>,
+    /// What was not found or did not parse, the last time.
+    pub(crate) missing: Vec<String>,
+}
+
+impl std::fmt::Debug for Fonts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Fonts")
+            .field("folder", &self.folder)
+            .field("missing", &self.missing)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Fonts {
+    /// Fonts found in `data`'s `fonts`, and on the computer.
+    pub(crate) fn new(data: &Path) -> Self {
+        Self {
+            folder: data.join("fonts"),
+            ..Self::default()
+        }
+    }
+
+    /// The fonts in the folder, by stem, and the computer's, by family:
+    /// what a theme may name.
+    pub(crate) fn names(&mut self) -> Names {
+        let folder = files(&self.folder).into_keys().collect();
+        let mut families: Vec<String> = self
+            .system()
+            .faces()
+            .filter_map(|face| face.families.first().map(|(name, _)| name.clone()))
+            .collect();
+        families.sort_by_key(|name| name.to_lowercase());
+        families.dedup();
+        Names {
+            folder,
+            system: families,
+        }
+    }
+
+    /// The computer's fonts, looked for the first time they are wanted.
+    fn system(&mut self) -> &fontdb::Database {
+        self.system.get_or_insert_with(|| {
+            let mut database = fontdb::Database::new();
+            database.load_system_fonts();
+            database
+        })
+    }
+
+    /// Give egui the fonts `kind` names, when they differ from those given
+    /// last. Whether anything was given: it takes effect at the next frame.
+    pub(crate) fn give(&mut self, ctx: &egui::Context, kind: &Type) -> bool {
+        let wanted = (kind.fonts(), kind.fallbacks.clone());
+        if self.given.as_ref() == Some(&wanted) {
+            return false;
+        }
+        let (names, fallbacks) = &wanted;
+        let mut definitions = FontDefinitions::default();
+        let on_disk = files(&self.folder);
+        self.missing.clear();
+        let mut found = BTreeSet::new();
+        for name in names {
+            match self.read(name, &on_disk) {
+                Some((bytes, index)) => {
+                    let mut data = FontData::from_owned(bytes);
+                    data.index = index;
+                    definitions.font_data.insert(name.clone(), Arc::new(data));
+                    found.insert(name.clone());
+                }
+                None => self.missing.push(name.clone()),
+            }
+        }
+        let fallbacks: Vec<String> = fallbacks
+            .iter()
+            .filter(|name| found.contains(*name))
+            .cloned()
+            .collect();
+        let proportional = definitions
+            .families
+            .get(&FontFamily::Proportional)
+            .cloned()
+            .unwrap_or_default();
+        for name in &found {
+            let mut chain = vec![name.clone()];
+            chain.extend(fallbacks.iter().filter(|f| *f != name).cloned());
+            chain.extend(proportional.iter().cloned());
+            definitions
+                .families
+                .insert(FontFamily::Name(name.as_str().into()), chain);
+        }
+        // egui's own families try the fallbacks too, after their own.
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            if let Some(chain) = definitions.families.get_mut(&family) {
+                chain.extend(fallbacks.iter().cloned());
+            }
+        }
+        // Read before egui's data is held: a call back into the context
+        // while it is would wait on itself.
+        let given = Given {
+            before: loaded(ctx),
+            now: found,
+            at: ctx.cumulative_pass_nr(),
+        };
+        ctx.set_fonts(definitions);
+        ctx.data_mut(|data| data.insert_temp(given_id(), given));
+        self.given = Some(wanted);
+        true
+    }
+
+    /// The bytes of the font `name` and the face in them: the folder's
+    /// file of that stem, else the computer's font of that family; `None`
+    /// when neither has one that parses.
+    fn read(&mut self, name: &str, on_disk: &BTreeMap<String, PathBuf>) -> Option<(Vec<u8>, u32)> {
+        if let Some(path) = on_disk.get(name)
+            && let Ok(bytes) = std::fs::read(path)
+            && parses(&bytes, 0)
+        {
+            return Some((bytes, 0));
+        }
+        let database = self.system();
+        let id = database.query(&fontdb::Query {
+            families: &[fontdb::Family::Name(name)],
+            ..fontdb::Query::default()
+        })?;
+        database
+            .with_face_data(id, |bytes, index| (bytes.to_vec(), index))
+            .filter(|(bytes, index)| parses(bytes, *index))
+    }
+}
+
+/// Whether `bytes` hold a font whose face `index` can be read.
+fn parses(bytes: &[u8], index: u32) -> bool {
+    ttf_parser::Face::parse(bytes, index).is_ok()
+}
+
+/// Each `.ttf`, `.otf`, `.ttc` and `.otc` in `folder`, by its stem.
+fn files(folder: &Path) -> BTreeMap<String, PathBuf> {
+    std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| {
+                    ["ttf", "otf", "ttc", "otc"]
+                        .iter()
+                        .any(|known| ext.eq_ignore_ascii_case(known))
+                })
+        })
+        .filter_map(|path| {
+            let stem = path.file_stem()?.to_str()?.to_owned();
+            Some((stem, path))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file that is not a font is refused, and a name nothing knows is
+    /// said missing; egui keeps its own, and nothing is in force until the
+    /// next frame.
+    #[test]
+    fn what_is_not_a_font_is_refused_and_said() {
+        let data = std::env::temp_dir().join(format!("hydra-fonts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("fonts")).expect("made");
+        std::fs::write(data.join("fonts").join("Broken.ttf"), b"not a font").expect("written");
+        let ctx = egui::Context::default();
+        let mut fonts = Fonts::new(&data);
+        assert_eq!(fonts.names().folder, ["Broken"]);
+        let kind = Type {
+            ui_font: Some("Broken".to_owned()),
+            story_font: Some("No Such Font Anywhere".to_owned()),
+            ..Type::default()
+        };
+        assert!(fonts.give(&ctx, &kind));
+        assert_eq!(fonts.missing, ["Broken", "No Such Font Anywhere"]);
+        assert!(!fonts.give(&ctx, &kind), "given once");
+        assert!(loaded(&ctx).is_empty());
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A font in the folder is given to egui, and is in force from the next
+    /// pass, not this one: a style naming it before then would stop egui.
+    #[test]
+    fn a_folder_font_is_in_force_from_the_next_pass() {
+        let data = std::env::temp_dir().join(format!("hydra-fonts-in-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(data.join("fonts")).expect("made");
+        // egui's own fixed-width font, as a file of the player's.
+        let hack = FontDefinitions::default()
+            .font_data
+            .get("Hack")
+            .map(|data| data.font.to_vec())
+            .expect("egui bundles Hack");
+        std::fs::write(data.join("fonts").join("MyMono.ttf"), hack).expect("written");
+        let ctx = egui::Context::default();
+        let mut fonts = Fonts::new(&data);
+        let kind = Type {
+            mono_font: Some("MyMono".to_owned()),
+            fallbacks: vec!["MyMono".to_owned()],
+            ..Type::default()
+        };
+        // Given in a pass, as the app gives them.
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            assert!(fonts.give(ui.ctx(), &kind));
+            assert!(loaded(ui.ctx()).is_empty(), "not this pass");
+        });
+        assert!(fonts.missing.is_empty(), "{:?}", fonts.missing);
+        let _ = ctx.run_ui(egui::RawInput::default(), |ui| {
+            assert!(loaded(ui.ctx()).contains("MyMono"), "the next");
+            let mut style = (*ui.ctx().global_style()).clone();
+            crate::theme::typed(&mut style, &kind, &loaded(ui.ctx()));
+            ui.set_style(style);
+            ui.monospace("drawn in it, and egui does not stop");
+        });
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}

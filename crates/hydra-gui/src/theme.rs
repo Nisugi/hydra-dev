@@ -1,8 +1,8 @@
 //! The palette as egui draws it: a token's colour, the theme worn, and the
 //! one place in this crate a colour is made from a palette.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette, shape and
-//! wearing: a theme's type is step 6c, a character's own theme step 6d.
+//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette, shape, type and
+//! wearing; a character's own theme is step 6d.
 //! Every widget asks here for a colour by its meaning ([`color`]) and never
 //! writes one. The app [`wear`]s a theme: its outfit is kept in egui's own
 //! data, where [`palette`] reads it, and egui's visuals are set from its
@@ -10,8 +10,10 @@
 //! [`palette`] answers with the colours Hydra drew before it had themes
 //! ([`Palette::bare`]).
 
-use egui::{Color32, CornerRadius, FontId, Stroke, TextStyle, Visuals};
-use hydra_ui::theme::{Buttons, Outfit, Palette, Rgb, Shape};
+use std::collections::BTreeSet;
+
+use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
+use hydra_ui::theme::{Buttons, Face, Outfit, Palette, Rgb, Shape, Type};
 
 pub(crate) use hydra_ui::theme::Token as T;
 
@@ -31,9 +33,81 @@ pub(crate) fn palette(ctx: &egui::Context) -> Palette {
     outfit(ctx).palette
 }
 
-/// The story's font, as `style` has it.
+/// The story's text style: the theme's story font at its story size.
+pub(crate) fn story_style() -> TextStyle {
+    TextStyle::Name("story".into())
+}
+
+/// The story's font, as `style` has it; the body's where no theme set it.
 pub(crate) fn story_font(style: &egui::Style) -> FontId {
-    TextStyle::Body.resolve(style)
+    style
+        .text_styles
+        .get(&story_style())
+        .cloned()
+        .unwrap_or_else(|| TextStyle::Body.resolve(style))
+}
+
+/// The family a theme's font `named` is drawn in: its own once egui has it
+/// (`families`, [`crate::fonts::loaded`]), else `or`.
+fn family(named: Option<&String>, or: FontFamily, families: &BTreeSet<String>) -> FontFamily {
+    match named {
+        Some(name) if families.contains(name) => FontFamily::Name(name.as_str().into()),
+        _ => or,
+    }
+}
+
+/// `style`'s text styles from `kind`: the UI's font at its size for the
+/// body, the buttons and, scaled, the small and the headings; the fixed
+/// width font at its size; and the story's ([`story_style`]). A font egui
+/// does not have yet (`families`) is its own.
+pub(crate) fn typed(style: &mut egui::Style, kind: &Type, families: &BTreeSet<String>) {
+    let ui = family(kind.ui_font.as_ref(), FontFamily::Proportional, families);
+    let story = family(
+        kind.story_font.as_ref().or(kind.ui_font.as_ref()),
+        FontFamily::Proportional,
+        families,
+    );
+    let mono = family(kind.mono_font.as_ref(), FontFamily::Monospace, families);
+    let scale = kind.ui_size / 13.0;
+    style.text_styles = [
+        (TextStyle::Small, FontId::new(9.0 * scale, ui.clone())),
+        (TextStyle::Body, FontId::new(kind.ui_size, ui.clone())),
+        (TextStyle::Button, FontId::new(kind.ui_size, ui.clone())),
+        (TextStyle::Heading, FontId::new(18.0 * scale, ui)),
+        (TextStyle::Monospace, FontId::new(kind.mono_size, mono)),
+        (story_style(), FontId::new(kind.story_size, story)),
+    ]
+    .into();
+}
+
+/// The face a widget of kind `key` draws its words in: the theme's for the
+/// kind, with `own`, the widget's own page's, over it; `None` when neither
+/// says anything.
+pub(crate) fn face(ctx: &egui::Context, key: &str, own: Option<&Face>) -> Option<Face> {
+    let kind = outfit(ctx).kind;
+    let theirs = kind.widgets.get(key).cloned().unwrap_or_default();
+    let face = own.map_or_else(|| theirs.clone(), |own| theirs.under(own));
+    (!face.is_empty()).then_some(face)
+}
+
+/// `style` with `face` worn for one widget: its body, buttons and story in
+/// the face's font and size, where it sets them.
+pub(crate) fn faced(style: &mut egui::Style, face: &Face, families: &BTreeSet<String>) {
+    for text in [TextStyle::Body, TextStyle::Button, story_style()] {
+        let mut font = text.resolve(style);
+        if let Some(size) = face.size {
+            font.size = size;
+        }
+        if face.font.is_some() {
+            font.family = family(face.font.as_ref(), font.family.clone(), families);
+        }
+        style.text_styles.insert(text, font);
+    }
+}
+
+/// Points added between two lines of the story and its streams.
+pub(crate) fn line_spacing(ctx: &egui::Context) -> f32 {
+    outfit(ctx).kind.line_spacing
 }
 
 /// The shape in force for what `ctx` is drawing.
@@ -73,6 +147,7 @@ pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
     let mut style = (*ctx.global_style()).clone();
     style.visuals = visuals(&outfit.palette);
     shaped(&mut style, &outfit.shape);
+    typed(&mut style, &outfit.kind, &crate::fonts::loaded(ctx));
     // egui keeps a style for dark and one for light and picks by its own
     // theme; ours decides which, so the computer's mode changing does not
     // swap the visuals out from under the palette.
@@ -259,6 +334,55 @@ mod tests {
         );
         assert_eq!(style.visuals.widgets.inactive.bg_stroke, Stroke::NONE);
         assert!(style.spacing.item_spacing.y > before.spacing.item_spacing.y);
+    }
+
+    /// The type sets the text styles, naming only a font egui has; a
+    /// widget's face lays its font and size over its kind's.
+    #[test]
+    fn the_type_sets_the_text_styles_and_a_face_is_laid_over() {
+        let mut kind = Type::default();
+        let mut plain = egui::Style::default();
+        let before = plain.text_styles.clone();
+        typed(&mut plain, &kind, &BTreeSet::new());
+        assert_eq!(
+            plain.text_styles.get(&TextStyle::Body),
+            before.get(&TextStyle::Body)
+        );
+        assert_eq!(
+            story_font(&plain),
+            TextStyle::Body.resolve(&plain),
+            "as before"
+        );
+
+        kind.story_font = Some("Hack2".to_owned());
+        kind.story_size = 15.0;
+        kind.mono_font = Some("Gone".to_owned());
+        let families: BTreeSet<String> = ["Hack2".to_owned()].into();
+        let mut style = egui::Style::default();
+        typed(&mut style, &kind, &families);
+        assert_eq!(
+            story_font(&style),
+            FontId::new(15.0, FontFamily::Name("Hack2".into()))
+        );
+        assert_eq!(
+            TextStyle::Monospace.resolve(&style).family,
+            FontFamily::Monospace,
+            "a font egui does not have is its own"
+        );
+        faced(
+            &mut style,
+            &Face {
+                font: None,
+                size: Some(10.0),
+            },
+            &families,
+        );
+        assert_eq!(
+            story_font(&style),
+            FontId::new(10.0, FontFamily::Name("Hack2".into())),
+            "its size, the story's font"
+        );
+        assert!((TextStyle::Body.resolve(&style).size - 10.0).abs() < f32::EPSILON);
     }
 
     #[test]

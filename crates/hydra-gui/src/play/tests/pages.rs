@@ -53,7 +53,14 @@ fn a_bars_page_takes_a_ring_and_its_images() {
         [true; 3]
     );
     let play = &mut harness.state_mut().play;
-    for key in ["ring", "fill_image", "background", "overlay"] {
+    for key in [
+        "ring",
+        "fill_image",
+        "background",
+        "overlay",
+        "font",
+        "text_size",
+    ] {
         play.widget_change(&page, key, None).expect("put back");
     }
     assert!(
@@ -95,7 +102,9 @@ fn a_bar_is_drawn_as_its_page_says() {
             "color",
             "fill_image",
             "background",
-            "overlay"
+            "overlay",
+            "font",
+            "text_size"
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "the kind's own");
@@ -281,6 +290,8 @@ fn the_rooms_right_click_opens_its_page() {
             ("players", &Value::On(true)),
             ("exits", &Value::On(true)),
             ("apart", &Value::On(false)),
+            ("font", &Value::Unset),
+            ("text_size", &Value::Unset),
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "as it comes");
@@ -409,7 +420,16 @@ fn the_story_draws_its_lines_as_its_page_says() {
     );
     assert_eq!(
         keys(&harness, &page),
-        ["stamps", "seconds", "hours", "wrap", "prompts", "echo"]
+        [
+            "stamps",
+            "seconds",
+            "hours",
+            "wrap",
+            "prompts",
+            "echo",
+            "font",
+            "text_size"
+        ]
     );
 
     let play = &mut harness.state_mut().play;
@@ -448,7 +468,7 @@ fn the_story_draws_its_lines_as_its_page_says() {
     harness.run();
     assert_eq!(
         keys(&harness, &stream),
-        ["stamps", "seconds", "hours", "wrap"]
+        ["stamps", "seconds", "hours", "wrap", "font", "text_size"]
     );
     let play = &mut harness.state_mut().play;
     assert!(

@@ -124,6 +124,14 @@ struct App {
     themer: crate::theme_editor::Editor,
     /// The editor's draft, worn on every window while it is being edited.
     preview: Option<hydra_ui::theme::Outfit>,
+    /// The fonts a theme names, loaded into egui.
+    fonts: crate::fonts::Fonts,
+    /// The fonts egui had when the theme was last worn: worn again when
+    /// they change, the frame after fonts are given.
+    worn_fonts: std::collections::BTreeSet<String>,
+    /// The fonts a theme may name, for the editor: looked for when it
+    /// first opens.
+    font_names: Option<crate::theme_editor::Names>,
 }
 
 impl App {
@@ -162,6 +170,9 @@ impl App {
             theme_problem: None,
             themer: crate::theme_editor::Editor::default(),
             preview: None,
+            fonts: crate::fonts::Fonts::new(data),
+            worn_fonts: std::collections::BTreeSet::new(),
+            font_names: None,
         };
         app.read_keys();
         if let Some(why) = app.own.problem() {

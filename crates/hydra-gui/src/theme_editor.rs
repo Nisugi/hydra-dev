@@ -1,21 +1,26 @@
 //! The theme editor: a window of its own, opened by the hub's *Theme*,
 //! where a theme is made. Generate first: a seed and a background, a
 //! scheme, the dials, and the whole palette shown as it comes out with a
-//! sample of story text; then each token with its pin; then the shape.
+//! sample of story text; then each token with its pin; then the shape and
+//! the type.
 //! *Wear while editing* puts the draft on every window as it changes.
 //! *Save* writes the theme to the `themes` folder, holding only what
 //! differs from its base; a built-in is never written over.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme_editor.rs` and `theme_editor/`,
-//! less its *Type*, which comes with a theme's type. Brought ahead of type
-//! and a character's own theme (the author, 2026-10-02: *"I'm not editing
-//! toml's"*), so a theme's shape is tried here rather than in a file.
+//! Blueprint: Cena's `cena-gui/src/theme_editor.rs` and `theme_editor/`.
+//! Brought ahead of a character's own theme (the author, 2026-10-02: *"I'm
+//! not editing toml's"*), so a theme's shape and type are tried here rather
+//! than in a file.
 //!
-//! The editor holds the draft whole, resolved: the recipe with its pins
-//! and the shape, over the base it names. What is saved is the difference
+//! The editor holds the draft whole, resolved: the recipe with its pins,
+//! the shape and the type, over the base it names. What is saved is the difference
 //! ([`Editor::draft`]), so a file says only what it changes.
 
-use hydra_ui::theme::{Outfit, Recipe, RecipeFile, Shape, ShapeFile, Theme, Themes};
+use hydra_ui::theme::{
+    Outfit, Recipe, RecipeFile, Shape, ShapeFile, Theme, Themes, Type, TypeFile,
+};
+
+pub(crate) use typeface::Names;
 
 mod generate;
 mod pins;
@@ -23,6 +28,7 @@ mod preview;
 mod shape;
 #[cfg(test)]
 mod tests;
+mod typeface;
 
 /// What the editor asks of the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -49,6 +55,8 @@ pub(crate) struct Editor {
     recipe: Recipe,
     /// The draft's shape, whole.
     shape: Shape,
+    /// The draft's type, whole.
+    kind: Type,
     /// Whether the draft is worn on every window as it changes.
     wearing: bool,
     /// What the editor has to say: why a save did nothing, or that it did.
@@ -68,6 +76,7 @@ impl Default for Editor {
             base: None,
             recipe: Recipe::default(),
             shape: Shape::default(),
+            kind: Type::default(),
             wearing: false,
             notice: None,
             sent: None,
@@ -98,7 +107,7 @@ impl Editor {
         } else {
             (theme.base.clone(), theme.name.clone())
         };
-        let Ok((mut recipe, shape)) = themes.resolve(name) else {
+        let Ok((mut recipe, shape, kind)) = themes.resolve(name) else {
             return;
         };
         if built_in {
@@ -112,6 +121,7 @@ impl Editor {
         self.base = base;
         self.recipe = recipe;
         self.shape = shape;
+        self.kind = kind;
         self.notice = None;
         self.sent = None;
     }
@@ -123,7 +133,7 @@ impl Editor {
 
     /// The draft as a theme: over its base, saying only what differs.
     pub(crate) fn draft(&self, themes: &Themes) -> Theme {
-        let (base_recipe, base_shape) = self
+        let (base_recipe, base_shape, base_kind) = self
             .base
             .as_deref()
             .and_then(|base| themes.resolve(base).ok())
@@ -134,10 +144,11 @@ impl Editor {
             recipe: RecipeFile::differing(&self.recipe, &base_recipe),
             pins: self.recipe.pins.clone(),
             shape: ShapeFile::differing(&self.shape, &base_shape),
+            kind: TypeFile::differing(&self.kind, &base_kind),
         }
     }
 
-    /// The draft worn: its palette and shape, over its base.
+    /// The draft worn: its palette, shape and type, over its base.
     ///
     /// # Errors
     ///
@@ -153,17 +164,22 @@ impl Editor {
         themes.outfit(&name)
     }
 
-    /// Draw the editor into `ui`. What it asks of the app.
-    pub(crate) fn show(&mut self, ui: &mut egui::Ui, themes: &Themes) -> Vec<Asked> {
+    /// Draw the editor into `ui`; `names` are the fonts a theme may name.
+    /// What it asks of the app.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "the editor in order: its top row, its sections, its preview, what it asks"
+    )]
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, themes: &Themes, names: &Names) -> Vec<Asked> {
         let mut asked = Vec::new();
-        let names = themes.names();
+        let theme_names = themes.names();
         ui.horizontal(|ui| {
             ui.label("Start from");
             let mut from = self.from.clone();
             egui::ComboBox::from_id_salt("theme-from")
                 .selected_text(&from)
                 .show_ui(ui, |ui| {
-                    for name in &names {
+                    for name in &theme_names {
                         ui.selectable_value(&mut from, name.clone(), name);
                     }
                 });
@@ -179,7 +195,10 @@ impl Editor {
                 .selected_text(shown)
                 .show_ui(ui, |ui| {
                     ui.selectable_value(&mut self.base, None, "nothing");
-                    for name in names.iter().filter(|n| !n.eq_ignore_ascii_case(&self.name)) {
+                    for name in theme_names
+                        .iter()
+                        .filter(|n| !n.eq_ignore_ascii_case(&self.name))
+                    {
                         ui.selectable_value(&mut self.base, Some(name.clone()), name);
                     }
                 });
@@ -228,6 +247,8 @@ impl Editor {
                         }
                         egui::CollapsingHeader::new("Shape")
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
+                        egui::CollapsingHeader::new("Type")
+                            .show(ui, |ui| typeface::show(ui, &mut self.kind, names));
                     });
             });
             ui.separator();
@@ -332,6 +353,16 @@ const HOW_TO: &[(&str, &[&str])] = &[
         "Shape",
         &[
             "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), and how buttons are drawn.",
+        ],
+    ),
+    (
+        "Type",
+        &[
+            "Three fonts: the UI's, for everything but the game's words; the story's, for the story, its streams and the room; and a fixed-width one, for tables and the log window. Each has its size.",
+            "A font is one in the fonts folder of Hydra's data folder (a .ttf or .otf put there), or any font installed on the computer: open the list and type part of its name.",
+            "Story line spacing adds room between the story's lines. Fallbacks are fonts tried in turn for a character the font lacks: a symbol, an accented letter.",
+            "A kind of widget can have a font or size of its own: Thoughts smaller, the Room in another font. One widget can have its own too, on its page in Settings.",
+            "A font chosen takes a moment to load the first time: the window redraws once it has.",
         ],
     ),
     (

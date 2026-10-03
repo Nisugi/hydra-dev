@@ -133,6 +133,7 @@ impl Layout {
         self.rooms.remove(&id);
         self.quicks.remove(&id);
         self.timers.remove(&id);
+        self.faces.remove(&id);
         self.lines.remove(&id);
         self.dolls.remove(&id);
         self.lists.remove(&id);

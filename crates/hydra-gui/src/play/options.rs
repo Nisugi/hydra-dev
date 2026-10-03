@@ -37,14 +37,72 @@ pub(crate) fn page_id(placed: u32) -> String {
     format!("{PREFIX}{placed}")
 }
 
-/// Whether `widget` has a page of its own.
-pub(crate) fn has_page(widget: &Widget) -> bool {
-    widget.bar_look().is_some()
-        || matches!(
-            widget,
-            Widget::Room | Widget::Story | Widget::Stream(_) | Widget::Injuries | Widget::Quick
-        )
-        || widget.is_effects()
+/// Whether `widget` has a page of its own: every widget has, for its font
+/// and its text's size at least.
+pub(crate) fn has_page(_widget: &Widget) -> bool {
+    true
+}
+
+/// The page's keys for a widget's own font and size.
+const FONT: &str = "font";
+/// See [`FONT`].
+const TEXT_SIZE: &str = "text_size";
+
+/// A widget's own font and size, as its page shows them: none, the theme's
+/// for its kind.
+fn face_rows(face: Option<&hydra_ui::theme::Face>) -> Vec<Row> {
+    vec![
+        Row {
+            key: FONT.to_owned(),
+            label: "Font".to_owned(),
+            help: "This widget's own font, from the fonts folder or the computer's; none, its kind's in the theme.".to_owned(),
+            kind: RowKind::Font,
+            value: face
+                .and_then(|face| face.font.clone())
+                .map_or(Value::Unset, Value::Text),
+            here: face.is_some_and(|face| face.font.is_some()),
+            from: None,
+        },
+        Row {
+            key: TEXT_SIZE.to_owned(),
+            label: "Text size".to_owned(),
+            help: "This widget's own text size, in points; 0, its kind's in the theme.".to_owned(),
+            kind: RowKind::Number {
+                min: 0.0,
+                max: 48.0,
+            },
+            value: face
+                .and_then(|face| face.size)
+                .map_or(Value::Unset, |size| Value::Text(format!("{size}"))),
+            here: face.is_some_and(|face| face.size.is_some()),
+            from: None,
+        },
+    ]
+}
+
+/// `face` with the page's `key` set `to`, as the page writes it, or back to
+/// the theme's (`None`).
+fn face_set(face: &mut hydra_ui::theme::Face, key: &str, to: Option<&str>) -> Result<(), String> {
+    match key {
+        FONT => {
+            face.font = to
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .map(str::to_owned);
+        }
+        _ => {
+            face.size = match to.map(str::trim) {
+                None => None,
+                Some(written) => {
+                    let size: f32 = written
+                        .parse()
+                        .map_err(|_| format!("`{written}` is not a size."))?;
+                    (size >= 6.0).then(|| size.min(48.0))
+                }
+            };
+        }
+    }
+    Ok(())
 }
 
 /// The pictures a widget's page offers, from the data folder: a bar's
@@ -221,8 +279,10 @@ impl Play {
                     (Widget::Story | Widget::Stream(_), None) => {
                         lines_rows(layout.lines.get(&one.id), one.widget == Widget::Story)
                     }
-                    _ => continue,
+                    _ => Vec::new(),
                 };
+                let mut rows = rows;
+                rows.extend(face_rows(layout.faces.get(&one.id)));
                 let name = one.widget.name();
                 pages.push(Page {
                     id: page_id(one.id),
@@ -273,6 +333,16 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        if key == FONT || key == TEXT_SIZE {
+            keep(
+                &mut layout.faces,
+                placed,
+                &hydra_ui::theme::Face::default(),
+                |face| face_set(face, key, to),
+            )?;
+            self.save();
+            return Ok(format!("{}: changed.", widget.name()));
+        }
         match &widget {
             Widget::Room => keep(&mut layout.rooms, placed, &RoomParts::default(), |parts| {
                 room_set(parts, key, to)

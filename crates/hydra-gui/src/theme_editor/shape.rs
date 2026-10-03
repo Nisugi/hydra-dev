@@ -5,7 +5,7 @@
 //! Blueprint: Cena's `cena-gui/src/theme_editor/look.rs`, its `shape`,
 //! with the author's additions (2026-10-02).
 
-use hydra_ui::theme::{Buttons, Density, Shape};
+use hydra_ui::theme::{Buttons, Density, Shape, TitleAlign};
 
 /// Draw the shape's controls into `ui`, changing `shape` as the player
 /// does.
@@ -59,4 +59,12 @@ pub(super) fn show(ui: &mut egui::Ui, shape: &mut Shape) {
         .on_hover_text("The most a bar is thick, centred in its pane; 0 fills the pane");
     ui.add(egui::Slider::new(&mut shape.title_height, 0.0..=64.0).text("Title bars"))
         .on_hover_text("A window's title bar and a cell's tabs; 0 is the usual height");
+    ui.horizontal(|ui| {
+        ui.label("Title text");
+        for align in TitleAlign::ALL {
+            ui.selectable_value(&mut shape.title_align, align, align.name());
+        }
+    })
+    .response
+    .on_hover_text("Where a window's title sits in its title bar");
 }

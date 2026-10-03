@@ -99,6 +99,10 @@ pub(crate) struct Layout {
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// A font or size of a widget's own, by id, over its kind's in the
+    /// theme: chosen on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) faces: BTreeMap<u32, hydra_ui::theme::Face>,
     /// Its four drawers (`plan/49` Stage E, `drawers.rs`).
     #[serde(default, skip_serializing_if = "Drawers::is_default")]
     pub(crate) drawers: Drawers,
@@ -210,6 +214,7 @@ impl Layout {
             dolls: BTreeMap::new(),
             quicks: BTreeMap::new(),
             timers: BTreeMap::new(),
+            faces: BTreeMap::new(),
             drawers: Drawers::default(),
         };
         let story = layout.place(Widget::Story);

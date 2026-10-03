@@ -4,8 +4,8 @@
 //!
 //! Blueprint: Cena's `cena-ui/src/theme/shape.rs` (corner, edge, density,
 //! scrollbar, shadows), widened by the author (2026-10-02) with corners per
-//! kind of thing, pane spacing, bar thickness and title-bar height as theme
-//! values, and a button style.
+//! kind of thing, pane spacing, bar thickness, the title bars' height and
+//! where their words sit as theme values, and a button style.
 //!
 //! **Every default is what Hydra drew before**, so a theme that says
 //! nothing of its shape changes nothing: egui's own corners for controls
@@ -81,6 +81,34 @@ impl Buttons {
     }
 }
 
+/// Where a window's title sits in its title bar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TitleAlign {
+    /// At its left.
+    Left,
+    /// In its middle: egui's.
+    #[default]
+    Center,
+    /// At its right.
+    Right,
+}
+
+impl TitleAlign {
+    /// Every place, in order.
+    pub const ALL: [TitleAlign; 3] = [TitleAlign::Left, TitleAlign::Center, TitleAlign::Right];
+
+    /// Its name, as a theme file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            TitleAlign::Left => "left",
+            TitleAlign::Center => "center",
+            TitleAlign::Right => "right",
+        }
+    }
+}
+
 /// The corner radius of each kind of thing, in points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Corners {
@@ -129,6 +157,8 @@ pub struct Shape {
     /// A window's title bar's and a cell's tab strip's height, in points;
     /// 0 is egui's title bar and Hydra's strip.
     pub title_height: f32,
+    /// Where a window's title sits in its title bar.
+    pub title_align: TitleAlign,
     /// How a button is drawn at rest.
     pub buttons: Buttons,
 }
@@ -145,6 +175,7 @@ impl Default for Shape {
             pane_padding: 0.0,
             bar_thickness: 0.0,
             title_height: 0.0,
+            title_align: TitleAlign::Center,
             buttons: Buttons::Filled,
         }
     }
@@ -207,6 +238,9 @@ pub struct ShapeFile {
     /// The title bars' height; 0 is egui's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title_height: Option<f32>,
+    /// Where a title sits, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title_align: Option<TitleAlign>,
     /// The button style, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buttons: Option<Buttons>,
@@ -240,6 +274,7 @@ impl ShapeFile {
             pane_padding: differs(shape.pane_padding, base.pane_padding),
             bar_thickness: differs(shape.bar_thickness, base.bar_thickness),
             title_height: differs(shape.title_height, base.title_height),
+            title_align: (shape.title_align != base.title_align).then_some(shape.title_align),
             buttons: (shape.buttons != base.buttons).then_some(shape.buttons),
         }
     }
@@ -274,6 +309,7 @@ impl ShapeFile {
                 .title_height
                 .unwrap_or(shape.title_height)
                 .clamp(0.0, 64.0),
+            title_align: self.title_align.unwrap_or(shape.title_align),
             buttons: self.buttons.unwrap_or(shape.buttons),
         }
     }
@@ -286,7 +322,7 @@ mod tests {
     #[test]
     fn a_file_sets_what_it_says_and_keeps_the_rest_within_bounds() {
         let file: ShapeFile = toml::from_str(
-            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\npane_gap = 99\n[corners]\nbars = 0\nwindows = 40\n",
+            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\ntitle_align = \"left\"\npane_gap = 99\n[corners]\nbars = 0\nwindows = 40\n",
         )
         .expect("reads");
         let shape = file.over(Shape::default());
@@ -295,6 +331,7 @@ mod tests {
         assert_eq!(shape.corners.controls, 2, "the base's");
         assert_eq!(shape.density, Density::Roomy);
         assert_eq!(shape.buttons, Buttons::Outlined);
+        assert_eq!(shape.title_align, TitleAlign::Left);
         assert!((shape.scrollbar - 2.0).abs() < f32::EPSILON, "at least");
         assert!((shape.pane_gap - 32.0).abs() < f32::EPSILON, "at most");
         assert!((shape.stroke - 1.0).abs() < f32::EPSILON, "the base's");

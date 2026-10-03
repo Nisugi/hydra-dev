@@ -280,6 +280,21 @@ impl Widget {
         }
     }
 
+    /// The key a theme gives a kind of widget its own face by: its name,
+    /// lowercase, words joined by `_` -- `story`, `room`, `thoughts`,
+    /// `round_time`.
+    pub(crate) fn type_key(&self) -> String {
+        let mut key = String::new();
+        for c in self.name().chars() {
+            if c.is_alphanumeric() {
+                key.extend(c.to_lowercase());
+            } else if !key.is_empty() && !key.ends_with('_') {
+                key.push('_');
+            }
+        }
+        key.trim_end_matches('_').to_owned()
+    }
+
     /// What a player calls it: a standalone window's title, and its name in
     /// a list.
     pub(crate) fn name(&self) -> Cow<'static, str> {

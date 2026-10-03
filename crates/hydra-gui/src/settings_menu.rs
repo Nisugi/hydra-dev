@@ -55,7 +55,7 @@ pub(crate) enum MenuAsked {
 }
 
 /// What the menu draws from this frame.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct MenuView<'a> {
     /// Every character on the roster.
     pub(crate) roster: &'a [RosterCard],
@@ -69,6 +69,8 @@ pub(crate) struct MenuView<'a> {
     pub(crate) keys: KeysView<'a>,
     /// The widgets' own pages, when the character shown has a play window.
     pub(crate) widgets: &'a [Page],
+    /// The fonts a font's row offers.
+    pub(crate) fonts: &'a crate::fonts::Names,
 }
 
 /// A roster character's name for the binary: `GAME:Name`.
@@ -191,7 +193,7 @@ impl SettingsMenu {
                     .chain(view.widgets)
                     .find(|page| self.page.as_deref() == Some(page.id.as_str()));
                 if let Some(page) = page
-                    && let Some(mut change) = self.rows.page(ui, page)
+                    && let Some(mut change) = self.rows.page(ui, page, view.fonts)
                 {
                     self.note = None;
                     change.character.clone_from(&character);
@@ -309,7 +311,7 @@ impl SettingsMenu {
                     .iter()
                     .find(|page| self.page.as_deref() == Some(page.id.as_str()));
                 if let Some(page) = page
-                    && let Some(change) = self.rows.page(ui, page)
+                    && let Some(change) = self.rows.page(ui, page, view.fonts)
                 {
                     self.note = None;
                     asked = Some(MenuAsked::Own {

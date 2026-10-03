@@ -109,6 +109,8 @@ pub(super) fn scrolled(
         if !wrap {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         }
+        // The theme's room between two lines.
+        ui.spacing_mut().item_spacing.y += crate::theme::line_spacing(ui.ctx());
         let mut tops = Tops::at(ui, player);
         add(ui, &mut tops);
         tops.ys

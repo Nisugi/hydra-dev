@@ -17,6 +17,7 @@ mod carry;
 mod doll_art;
 #[cfg(test)]
 mod fixture;
+mod fonts;
 mod hub;
 mod keys;
 mod launch;

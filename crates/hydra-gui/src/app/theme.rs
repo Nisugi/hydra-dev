@@ -21,9 +21,15 @@ impl App {
     /// either while it is worn. A theme that cannot be worn is said on the
     /// Window page, and Despana is worn.
     pub(super) fn wear_theme(&mut self, context: &egui::Context) {
-        if let Some(outfit) = &self.preview {
+        // Fonts given last frame are egui's now: worn again, in them.
+        let fonts = crate::fonts::loaded(context);
+        if fonts != self.worn_fonts {
+            self.worn_fonts = fonts;
+            self.worn = None;
+        }
+        if let Some(outfit) = self.preview.clone() {
             if self.worn.as_deref() != Some(PREVIEW) {
-                crate::theme::wear(context, outfit);
+                self.put_on(context, &outfit);
                 self.worn = Some(PREVIEW.to_owned());
             }
             return;
@@ -48,12 +54,30 @@ impl App {
                 self.themes.outfit(Theme::DEFAULT).unwrap_or_default()
             }
         };
-        crate::theme::wear(context, &outfit);
         self.worn = Some(wanted.to_owned());
+        self.put_on(context, &outfit);
+    }
+
+    /// Wear `outfit`, its fonts given to egui first: those new to it are
+    /// drawn from the next frame, when it is worn again.
+    fn put_on(&mut self, context: &egui::Context, outfit: &hydra_ui::theme::Outfit) {
+        if self.fonts.give(context, &outfit.kind) {
+            context.request_repaint();
+        }
+        if !self.fonts.missing.is_empty() && self.preview.is_none() {
+            self.theme_problem = Some(format!(
+                "Not found, drawn in egui's own: {}",
+                self.fonts.missing.join(", ")
+            ));
+        }
+        crate::theme::wear(context, outfit);
     }
 
     /// Open the theme editor, its draft starting from the theme worn.
     pub(super) fn open_theme_editor(&mut self) {
+        if self.font_names.is_none() {
+            self.font_names = Some(self.fonts.names());
+        }
         if self.themer.open() {
             let worn = self
                 .worn
@@ -74,6 +98,8 @@ impl App {
         }
         let editor = &mut self.themer;
         let themes = &self.themes;
+        let none = crate::theme_editor::Names::default();
+        let names = self.font_names.as_ref().unwrap_or(&none);
         let mut asked = Vec::new();
         let closed = self.placements.show(
             context,
@@ -81,7 +107,8 @@ impl App {
             egui::ViewportId::from_hash_of(THEME),
             ([1000.0, 700.0], format!("Theme — {TITLE}")),
             |ui| {
-                egui::CentralPanel::default().show(ui, |ui| asked.extend(editor.show(ui, themes)));
+                egui::CentralPanel::default()
+                    .show(ui, |ui| asked.extend(editor.show(ui, themes, names)));
             },
         );
         if closed {

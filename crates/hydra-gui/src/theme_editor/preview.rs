@@ -50,11 +50,13 @@ fn sample() -> Vec<Vec<StyledRun>> {
     ]
 }
 
-/// Draw the preview into `ui`.
+/// Draw the preview into `ui`. Its fonts are those egui has now: one the
+/// draft names is drawn once the draft is worn.
 pub(super) fn show(ui: &mut egui::Ui, outfit: &Outfit) {
     let mut style = (*ui.ctx().global_style()).clone();
     style.visuals = crate::theme::visuals(&outfit.palette);
     crate::theme::shaped(&mut style, &outfit.shape);
+    crate::theme::typed(&mut style, &outfit.kind, &crate::fonts::loaded(ui.ctx()));
     let of = |token| crate::theme::rgb(outfit.palette.get(token));
     egui::Frame::new()
         .fill(of(Token::Canvas))

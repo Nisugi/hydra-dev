@@ -11,19 +11,21 @@
 //! be a theme"*).
 //!
 //! Blueprint: Cena's `cena-ui/src/theme.rs`, with its harmony generator
-//! (`harmony.rs`, `oklch.rs`), its theme files (`file.rs`) and a theme's
-//! shape (`shape.rs`). Its type, a character's own theme, the Wrayth import
-//! and the editor are later steps.
+//! (`harmony.rs`, `oklch.rs`), its theme files (`file.rs`), and a theme's
+//! shape (`shape.rs`) and type (`typeface.rs`). A character's own theme and
+//! the Wrayth import are a later step.
 
 mod file;
 mod harmony;
 mod oklch;
 mod shape;
+mod typeface;
 
 pub use file::{Outfit, RecipeFile, Theme, Themes};
 pub use harmony::{Group, Recipe, Role, Scheme, generate, hue_variants, seed_swatches};
 pub use oklch::{contrast, delta_e, hue_distance};
-pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile};
+pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile, TitleAlign};
+pub use typeface::{Face, Type, TypeFile};
 
 /// A colour: red, green, blue, as a bar's look and the settings pages
 /// already write one.

@@ -83,6 +83,9 @@ pub enum RowKind {
     Choice(Vec<(String, String)>),
     /// A colour, its value written `#rrggbb`.
     Color,
+    /// A font, chosen from those there are: a font file's stem or an
+    /// installed font's family, as a theme names one.
+    Font,
     /// A table of rows, each a cell under each of these headings: a quick
     /// bar's own links, page, name and command. Edited row by row; the change
     /// is written as a JSON array of rows, each an array of its cells.

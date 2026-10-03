@@ -49,8 +49,13 @@ pub(crate) struct Menu {
 
 impl Menu {
     /// Draw `page`, and what it last said; the change asked, if one was.
-    pub(crate) fn page(&mut self, ui: &mut egui::Ui, page: &Page) -> Option<Change> {
-        let change = self.page_drawn(ui, "", page);
+    pub(crate) fn page(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: &Page,
+        fonts: &crate::fonts::Names,
+    ) -> Option<Change> {
+        let change = self.page_drawn(ui, "", page, fonts);
         if let Some(note) = &self.note {
             ui.colored_label(ui.visuals().error_fg_color, note);
         }
@@ -58,7 +63,13 @@ impl Menu {
     }
 
     /// One page: where it is kept, when a change takes effect, and its rows.
-    fn page_drawn(&mut self, ui: &mut egui::Ui, character: &str, page: &Page) -> Option<Change> {
+    fn page_drawn(
+        &mut self,
+        ui: &mut egui::Ui,
+        character: &str,
+        page: &Page,
+        fonts: &crate::fonts::Names,
+    ) -> Option<Change> {
         ui.strong(&page.title);
         ui.weak(format!(
             "Saved in {}; a change takes effect {}.",
@@ -93,7 +104,7 @@ impl Menu {
                                 ui.end_row();
                             }
                             table = this;
-                            if let Some(asked) = self.row(ui, page, row) {
+                            if let Some(asked) = self.row(ui, page, row, fonts) {
                                 wanted = Some(Change {
                                     character: character.to_owned(),
                                     page: page.id.clone(),
@@ -113,7 +124,13 @@ impl Menu {
 
     /// One row: its name, its value to change, and *Use default* when the
     /// file sets it. What it asks, when anything.
-    fn row(&mut self, ui: &mut egui::Ui, page: &Page, row: &Row) -> Option<Wanted> {
+    fn row(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: &Page,
+        row: &Row,
+        fonts: &crate::fonts::Names,
+    ) -> Option<Wanted> {
         let label = ui.label(&row.label).on_hover_text(&row.help);
         let mut wanted = None;
         match (&row.kind, &row.value) {
@@ -163,6 +180,7 @@ impl Menu {
                     wanted = Some(Wanted::Set(hex(rgb)));
                 }
             }
+            (RowKind::Font, value) => wanted = font_row(ui, page, row, value, fonts),
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
                 // character's own setting, or a table of targets, as words
@@ -375,8 +393,27 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Map
         | RowKind::Choice(_)
         | RowKind::Color
+        | RowKind::Font
         | RowKind::Table(_) => Err("changed another way".to_owned()),
     }
+}
+
+/// A font's row: its value chosen from the fonts there are
+/// ([`crate::fonts::picker`]); none, the default. What it asks.
+fn font_row(
+    ui: &mut egui::Ui,
+    page: &Page,
+    row: &Row,
+    value: &Value,
+    fonts: &crate::fonts::Names,
+) -> Option<Wanted> {
+    let mut chosen = match value {
+        Value::Text(name) if !name.is_empty() => Some(name.clone()),
+        _ => None,
+    };
+    let id = ui.make_persistent_id(("settings-font", &page.id, &row.key));
+    crate::fonts::picker(ui, id, &mut chosen, fonts, "the theme's")
+        .then(|| chosen.map_or(Wanted::Default, Wanted::Set))
 }
 
 /// A colour written `#rrggbb`, as a colour row holds it.

@@ -34,6 +34,8 @@ pub(super) struct Drawing<'a> {
     pub(super) quicks: &'a BTreeMap<u32, crate::widget::quick::QuickLook>,
     /// Each Timers panel's lists, by id (`Layout::timers`).
     pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each widget's own font or size, by id (`Layout::faces`).
+    pub(super) faces: &'a BTreeMap<u32, hydra_ui::theme::Face>,
     /// The window's character's tracked effects.
     pub(super) tracked: &'a crate::tracked::TrackedEffects,
     /// Which session: every id in the window is its own.
@@ -315,8 +317,23 @@ fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
     }
 }
 
-/// `placed` drawn, as [`shown`] says.
+/// `placed` drawn, as [`shown`] says: in its face, when its kind or it has
+/// one of its own.
 fn drawn(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
+    let key = placed.widget.type_key();
+    if let Some(face) = theme::face(ui.ctx(), &key, drawing.faces.get(&placed.id)) {
+        let families = crate::fonts::loaded(ui.ctx());
+        ui.scope(|ui| {
+            theme::faced(ui.style_mut(), &face, &families);
+            drawn_in(ui, placed, drawing);
+        });
+    } else {
+        drawn_in(ui, placed, drawing);
+    }
+}
+
+/// `placed` drawn in the face `ui` has.
+fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
     let id = widget_id(drawing.session, placed.id);
     let follows = drawing
         .follows
