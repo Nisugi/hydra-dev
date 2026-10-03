@@ -1,0 +1,324 @@
+//! The settings menu, the one every way in opens. The author, 2026-09-27:
+//! *"one main settings button to get to the main settings menu. if we add
+//! right click context menu options to open settings for widgets/windows
+//! then they would open the same main settings menu to the correct spot for
+//! that setting."*
+//!
+//! Blueprint: Cena's `cena-gui/src/menu.rs`, its menu around the pages: the
+//! picker of whose settings, the pages down the side, Hydra's own *Window*
+//! and *Keys* pages, a character's pages from the binary, and the widgets'
+//! own pages of the character's play window. The page drawing is
+//! [`crate::menu::Menu`]'s.
+//!
+//! A character is picked from the roster, running or not. Its pages come
+//! from the binary, which applies a change through the writer that
+//! character's settings file has; the window makes the changes to its own
+//! pages, to the keys and to a widget's page itself.
+
+use hydra_ui::settings::Page;
+use hydra_ui::{HubRequest, RosterCard};
+
+use crate::keys::page::{KeyChange, KeysPage, KeysView};
+
+/// The *Keys* page's id.
+pub(crate) const KEYS: &str = "keys";
+
+/// What the settings menu asks for.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MenuAsked {
+    /// Of the binary: a character's pages, or a change to one of them.
+    Binary(HubRequest),
+    /// A change to Hydra's own *Window* page.
+    Own {
+        /// The row's key.
+        key: String,
+        /// Its value as the menu writes it; `None` for its default.
+        to: Option<String>,
+    },
+    /// A change to the keys: every character's (`None`), or a character's
+    /// own, as the roster names it.
+    Key {
+        /// The character.
+        character: Option<String>,
+        /// The change.
+        change: KeyChange,
+    },
+    /// A change on a widget's page, made by the character's play window.
+    Widget {
+        /// The page's id.
+        page: String,
+        /// The row's key.
+        key: String,
+        /// Its value; `None` for the kind's own.
+        to: Option<String>,
+    },
+}
+
+/// What the menu draws from this frame.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct MenuView<'a> {
+    /// Every character on the roster.
+    pub(crate) roster: &'a [RosterCard],
+    /// The pages the binary last gave, and whose.
+    pub(crate) pages: Option<(&'a str, &'a [Page])>,
+    /// What the binary answered the last request.
+    pub(crate) said: Option<&'a str>,
+    /// Hydra's own pages but the keys: the *Window* page.
+    pub(crate) own: &'a [Page],
+    /// The keybinds, for the *Keys* page.
+    pub(crate) keys: KeysView<'a>,
+    /// The widgets' own pages, when the character shown has a play window.
+    pub(crate) widgets: &'a [Page],
+}
+
+/// A roster character's name for the binary: `GAME:Name`.
+pub(crate) fn roster_name(card: &RosterCard) -> String {
+    format!("{}:{}", card.game, card.character)
+}
+
+/// The settings menu's state, which outlives a frame.
+#[derive(Debug, Default)]
+pub(crate) struct SettingsMenu {
+    /// Whether its window is open.
+    pub(crate) open: bool,
+    /// Whose settings: a character as the roster names it, or `None` for
+    /// Hydra's own.
+    character: Option<String>,
+    /// The page showing, by its id.
+    page: Option<String>,
+    /// The character whose pages were last asked for, since it opened.
+    asked: Option<String>,
+    /// What the menu last said: what a change did, or why it was refused.
+    note: Option<String>,
+    /// The pages' rows as they are being typed.
+    rows: crate::menu::Menu,
+    /// The *Keys* page.
+    keys: KeysPage,
+}
+
+impl SettingsMenu {
+    /// Open on `character`'s settings (`GAME:Name`), or Hydra's own, at
+    /// `page` when one is named: a page named by the start of its id is the
+    /// first of its kind. A character's pages are asked for afresh.
+    pub(crate) fn open_at(&mut self, character: Option<String>, page: Option<&str>) {
+        self.open = true;
+        self.asked = None;
+        if self.character != character {
+            self.note = None;
+        }
+        self.character = character;
+        if let Some(page) = page {
+            self.page = Some(page.to_owned());
+        }
+    }
+
+    /// Whose settings are shown, as the roster names them; `None` for
+    /// Hydra's own.
+    pub(crate) fn character(&self) -> Option<&str> {
+        self.character.as_deref()
+    }
+
+    /// Whether the *Keys* page waits for a key: the window then hands it
+    /// every key the fork catches.
+    pub(crate) fn waiting_for_key(&self) -> bool {
+        self.open && self.page.as_deref() == Some(KEYS) && self.keys.waiting()
+    }
+
+    /// The macro set the *Keys* page shows.
+    pub(crate) fn keys_set(&self) -> u8 {
+        self.keys.set()
+    }
+
+    /// Say `said` at the top of the menu.
+    pub(crate) fn tell(&mut self, said: String) {
+        self.note = Some(said);
+    }
+
+    /// Draw the menu over `view`: what it asks, when anything.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) -> Option<MenuAsked> {
+        self.picker(ui, view);
+        if let Some(said) = self.note.as_deref().or(view.said) {
+            ui.weak(said);
+        }
+        ui.separator();
+        let Some(character) = self.character.clone() else {
+            return self.hydra(ui, view);
+        };
+        let mut asked = None;
+        if self.asked.as_deref() != Some(character.as_str()) {
+            self.asked = Some(character.clone());
+            asked = Some(MenuAsked::Binary(HubRequest::Settings(character.clone())));
+        }
+        let theirs = match view.pages {
+            Some((whose, pages)) if whose == character => pages,
+            _ => &[],
+        };
+        let mut titles: Vec<(&str, &str)> = theirs
+            .iter()
+            .map(|page| (page.id.as_str(), page.title.as_str()))
+            .collect();
+        titles.push((KEYS, "Keys"));
+        titles.extend(
+            view.widgets
+                .iter()
+                .map(|page| (page.id.as_str(), page.title.as_str())),
+        );
+        // Its own pages come first, so the menu waits for them, unless it
+        // was opened at its keys or a widget's page.
+        let elsewhere = self
+            .page
+            .as_deref()
+            .is_some_and(|page| page == KEYS || page.starts_with(crate::play::WIDGET_PAGE));
+        if theirs.is_empty() && !elsewhere {
+            ui.weak("Reading the settings...");
+            return asked;
+        }
+        ui.horizontal_top(|ui| {
+            self.contents(ui, &titles);
+            ui.separator();
+            ui.vertical(|ui| {
+                if self.page.as_deref() == Some(KEYS) {
+                    if let Some(change) = self.keys.show(ui, &view.keys, &mut self.note) {
+                        asked = Some(MenuAsked::Key {
+                            character: Some(character.clone()),
+                            change,
+                        });
+                    }
+                    return;
+                }
+                let page = theirs
+                    .iter()
+                    .chain(view.widgets)
+                    .find(|page| self.page.as_deref() == Some(page.id.as_str()));
+                if let Some(page) = page
+                    && let Some(mut change) = self.rows.page(ui, page)
+                {
+                    self.note = None;
+                    change.character.clone_from(&character);
+                    asked = Some(if page.id.starts_with(crate::play::WIDGET_PAGE) {
+                        MenuAsked::Widget {
+                            page: change.page,
+                            key: change.key,
+                            to: change.to,
+                        }
+                    } else {
+                        MenuAsked::Binary(HubRequest::Change(change))
+                    });
+                }
+            });
+        });
+        asked
+    }
+
+    /// Whose settings: Hydra's own, or a roster character's.
+    fn picker(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) {
+        let called = |name: Option<&str>| {
+            let Some(name) = name else {
+                return "Hydra (every character)".to_owned();
+            };
+            view.roster
+                .iter()
+                .find(|card| roster_name(card) == name)
+                .map_or_else(
+                    || name.to_owned(),
+                    |card| {
+                        format!(
+                            "{} ({})",
+                            card.character,
+                            crate::launch::game_name(&card.game)
+                        )
+                    },
+                )
+        };
+        ui.horizontal(|ui| {
+            let label = ui.label("Settings for");
+            let before = self.character.clone();
+            egui::ComboBox::from_id_salt("settings-character")
+                .selected_text(called(self.character.as_deref()))
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.character, None, called(None));
+                    for card in view.roster {
+                        let name = roster_name(card);
+                        let shown = called(Some(&name));
+                        ui.selectable_value(&mut self.character, Some(name), shown);
+                    }
+                })
+                .response
+                .labelled_by(label.id);
+            if self.character != before {
+                self.note = None;
+            }
+        });
+    }
+
+    /// The pages' titles down the side, one showing: the one asked for, by
+    /// its id or the start of it, or the first.
+    fn contents(&mut self, ui: &mut egui::Ui, titles: &[(&str, &str)]) {
+        if self
+            .page
+            .as_deref()
+            .is_none_or(|id| titles.iter().all(|(page, _)| *page != id))
+        {
+            let started = self.page.as_deref().and_then(|start| {
+                titles
+                    .iter()
+                    .find(|(page, _)| page.starts_with(start))
+                    .map(|(page, _)| *page)
+            });
+            self.page = started
+                .or_else(|| titles.first().map(|(id, _)| *id))
+                .map(str::to_owned);
+        }
+        ui.vertical(|ui| {
+            ui.set_width(140.0);
+            for (id, title) in titles {
+                let showing = self.page.as_deref() == Some(*id);
+                if ui.selectable_label(showing, *title).clicked() {
+                    self.page = Some((*id).to_owned());
+                }
+            }
+        });
+    }
+
+    /// Hydra's own pages: *Window*, drawn as any other page, and *Keys*,
+    /// every character's.
+    fn hydra(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) -> Option<MenuAsked> {
+        let mut titles: Vec<(&str, &str)> = view
+            .own
+            .iter()
+            .map(|page| (page.id.as_str(), page.title.as_str()))
+            .collect();
+        titles.push((KEYS, "Keys"));
+        let mut asked = None;
+        ui.horizontal_top(|ui| {
+            self.contents(ui, &titles);
+            ui.separator();
+            ui.vertical(|ui| {
+                if self.page.as_deref() == Some(KEYS) {
+                    asked = self
+                        .keys
+                        .show(ui, &view.keys, &mut self.note)
+                        .map(|change| MenuAsked::Key {
+                            character: None,
+                            change,
+                        });
+                    return;
+                }
+                let page = view
+                    .own
+                    .iter()
+                    .find(|page| self.page.as_deref() == Some(page.id.as_str()));
+                if let Some(page) = page
+                    && let Some(change) = self.rows.page(ui, page)
+                {
+                    self.note = None;
+                    asked = Some(MenuAsked::Own {
+                        key: change.key,
+                        to: change.to,
+                    });
+                }
+            });
+        });
+        asked
+    }
+}

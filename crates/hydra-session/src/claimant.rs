@@ -15,7 +15,8 @@
 //!
 //! The symbol is **`.`** (the author, 2026-09-29: *"hydra's default command
 //! key should be changed from ; to ."*): `;` is Lich's, and stays Lich's.
-//! It is the character's to change, once the settings menu can.
+//! It is the character's to change, on the settings menu's *General* page
+//! ([`Settings`]), and a running character takes a new one at once.
 //!
 //! # This crate knows nothing about commands
 //!
@@ -29,6 +30,42 @@ use crate::Origin;
 
 /// Hydra's command symbol until a character's settings say otherwise.
 pub const DEFAULT_SYMBOL: char = '.';
+
+/// The command line's section of a character's settings
+/// ([`crate::settings_store`]).
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// The symbol as the file spells it: one mark, or `None` for
+    /// [`DEFAULT_SYMBOL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+}
+
+/// The name of [`Settings`]' section.
+pub const SECTION: &str = "commands";
+
+impl Settings {
+    /// The symbol chosen: [`DEFAULT_SYMBOL`] unless the file names one mark
+    /// that [`usable`] allows.
+    #[must_use]
+    pub fn symbol(&self) -> char {
+        self.symbol
+            .as_deref()
+            .and_then(|said| {
+                let mut marks = said.chars();
+                marks.next().filter(|_| marks.next().is_none())
+            })
+            .filter(|mark| usable(*mark))
+            .unwrap_or(DEFAULT_SYMBOL)
+    }
+}
+
+/// Whether `mark` can be the command symbol: a mark, not a letter, a digit or
+/// a space, which begin lines the game is meant to hear.
+#[must_use]
+pub fn usable(mark: char) -> bool {
+    mark.is_ascii_punctuation()
+}
 
 /// What a runner did with a line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -170,6 +207,21 @@ mod tests {
             desk.claim("\t.history", Origin::Player),
             Some(Claimed::Done)
         );
+    }
+
+    #[test]
+    fn a_settings_symbol_is_one_mark_or_the_default() {
+        let said = |symbol: &str| {
+            Settings {
+                symbol: Some(symbol.to_owned()),
+            }
+            .symbol()
+        };
+        assert_eq!(Settings::default().symbol(), DEFAULT_SYMBOL);
+        assert_eq!(said("/"), '/');
+        for refused in ["", "//", "a", "7", " "] {
+            assert_eq!(said(refused), DEFAULT_SYMBOL, "{refused:?}");
+        }
     }
 
     #[test]

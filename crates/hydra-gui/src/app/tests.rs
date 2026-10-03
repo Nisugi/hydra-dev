@@ -469,7 +469,10 @@ fn a_key_bound_on_the_page_binds_and_moves_between_files() {
 fn the_page_waiting_takes_the_forks_key() {
     let data = data("waiting");
     let (mut app, seat, _lines, _runtime) = ashryn(&data);
-    app.keys_page = Some(KeysWindow::over(seat.id));
+    app.settings.open_at(
+        Some(format!("{}:{}", seat.game, seat.name)),
+        Some(crate::settings_menu::KEYS),
+    );
     let mut harness = harness(app);
     harness.get_by_label("Add a key").click();
     harness.run();
@@ -585,3 +588,5 @@ fn a_letter_nothing_binds_is_still_typed() {
         "F5 types nothing, so nothing typed is taken"
     );
 }
+
+mod settings;

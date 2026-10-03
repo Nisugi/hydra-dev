@@ -11,6 +11,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use hydra_ui::settings::Page;
 use hydra_ui::{HubControl, HubRequest, Listing, RosterCard};
 
 use crate::seat::{Seat, Wake};
@@ -34,6 +35,8 @@ struct Board {
     said: Option<(String, Instant)>,
     control: Option<HubControl>,
     closing: bool,
+    /// The pages the binary last gave the settings menu, and whose.
+    settings: Option<(String, Vec<Page>)>,
 }
 
 /// What the hub draws from, this frame.
@@ -48,6 +51,9 @@ pub(crate) struct Glance {
     pub(crate) listing: Option<Listing>,
     /// The binary's last answer, while it is shown.
     pub(crate) said: Option<String>,
+    /// A character's settings pages, as the binary last gave them, and
+    /// whose (`GAME:Name`).
+    pub(crate) settings: Option<(String, Vec<Page>)>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -106,6 +112,12 @@ impl Sessions {
         self.wake.hub();
     }
 
+    /// `character`'s (`GAME:Name`) settings pages, for the settings menu.
+    pub fn settings(&self, character: String, pages: Vec<Page>) {
+        self.board().settings = Some((character, pages));
+        self.wake.hub();
+    }
+
     /// What answers the hub's requests.
     pub fn control(&self, control: HubControl) {
         self.board().control = Some(control);
@@ -131,7 +143,11 @@ impl Sessions {
         let sessions = self.clone();
         runtime.spawn(async move {
             let said = control(request).await;
-            sessions.board().said = Some((said, Instant::now()));
+            // An answer of nothing is shown as nothing: the pages a menu
+            // asked for are their own answer.
+            if !said.is_empty() {
+                sessions.board().said = Some((said, Instant::now()));
+            }
             sessions.wake.hub();
         });
     }
@@ -149,6 +165,7 @@ impl Sessions {
                 .as_ref()
                 .filter(|(_, at)| now.saturating_duration_since(*at) < SAID_FOR)
                 .map(|(said, _)| said.clone()),
+            settings: board.settings.clone(),
         }
     }
 }

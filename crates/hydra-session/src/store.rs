@@ -6,9 +6,30 @@
 //! `save_bytes`, `safe_component` and `character_path`. Here rather than in
 //! `hydra-gui`, where it was first, since the session keeps files too.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+
+/// Each file a change has been made to, by path: the right to read it,
+/// change it and write it back ([`changing`]).
+static CHANGING: Mutex<BTreeMap<PathBuf, Arc<Mutex<()>>>> = Mutex::new(BTreeMap::new());
+
+/// Run `change` -- a read of the file at `path`, a change, and its write --
+/// with no other change to that file in this process made meanwhile: two
+/// settings changed at once must not each read the file, and the second
+/// write lose the first change. A lock per file; **not reentrant**.
+pub fn changing<T>(path: &Path, change: impl FnOnce() -> T) -> T {
+    let file = {
+        let mut files = CHANGING.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(files.entry(path.to_owned()).or_default())
+    };
+    // A panic while it was held left the file whole: the rename is the only
+    // write, and it is atomic.
+    let _held = file.lock().unwrap_or_else(PoisonError::into_inner);
+    change()
+}
 
 /// Write `value` to `path` in `dir` as JSON, atomically ([`save_bytes`]).
 ///
@@ -91,7 +112,37 @@ pub fn character_path(
 
 #[cfg(test)]
 mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
     use super::*;
+
+    /// A change to a file waits for one being made to it; a change to
+    /// another file does not wait.
+    #[test]
+    fn a_change_waits_for_one_to_the_same_file_only() {
+        let (same, other) = (
+            Path::new("store-test-waits/same.toml"),
+            Path::new("store-test-waits/other.toml"),
+        );
+        let (tell, told) = mpsc::channel();
+        let (waiting, elsewhere) = changing(same, || {
+            let waiting = {
+                let tell = tell.clone();
+                std::thread::spawn(move || changing(same, || tell.send("same")))
+            };
+            let elsewhere = std::thread::spawn(move || changing(other, || tell.send("other")));
+            assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok("other"));
+            assert!(
+                told.recv_timeout(Duration::from_millis(200)).is_err(),
+                "the same file's change waits"
+            );
+            (waiting, elsewhere)
+        });
+        assert_eq!(told.recv_timeout(Duration::from_secs(10)), Ok("same"));
+        assert!(waiting.join().is_ok_and(|sent| sent.is_ok()));
+        assert!(elsewhere.join().is_ok_and(|sent| sent.is_ok()));
+    }
 
     #[test]
     fn a_file_is_written_whole_and_written_over() {

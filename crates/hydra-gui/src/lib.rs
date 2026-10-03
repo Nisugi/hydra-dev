@@ -29,6 +29,7 @@ mod placement;
 mod play;
 mod seat;
 mod sessions;
+mod settings_menu;
 mod snap;
 mod store;
 mod text;

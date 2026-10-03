@@ -16,7 +16,6 @@ struct Scene {
     others: Vec<crate::widget::Character>,
     /// The presets a player saved.
     presets: crate::layout::Library,
-    pictures: Pictures,
     asked: Vec<Asked>,
 }
 
@@ -31,7 +30,6 @@ impl Scene {
             story: story(),
             others: Vec::new(),
             presets: crate::layout::Library::default(),
-            pictures: Pictures::default(),
             asked: Vec::new(),
         }
     }
@@ -44,7 +42,6 @@ impl Scene {
             story: &self.story,
             others: &self.others,
             presets: &self.presets,
-            pictures: &self.pictures,
             numlock: None,
             keys: &[],
             set: 0,
@@ -103,8 +100,9 @@ fn the_window_shows_what_a_player_glances_at() {
 }
 
 /// A bar's right-click opens its own page (the author, 2026-09-28: *"It
-/// should take you to settings to edit that bar"*), in a window of its
-/// own; a widget with no settings of its own offers none.
+/// should take you to settings to edit that bar"*) in the settings menu,
+/// where every way in opens it; a widget with no settings of its own
+/// offers none.
 #[test]
 fn a_widget_opens_its_own_settings() {
     let mut harness = harness();
@@ -118,14 +116,22 @@ fn a_widget_opens_its_own_settings() {
     harness.run();
     harness.get_by_label("Settings...").click();
     harness.run();
-    harness.run();
-    assert!(
-        harness.query_all_by_label("Health (Vitals)").count() > 0,
-        "the bar's page, in its window"
-    );
-    assert!(
-        harness.query_all_by_label("Fills").count() > 0,
-        "with its rows"
+    let asked: Vec<String> = harness
+        .state()
+        .asked
+        .iter()
+        .filter_map(|asked| match asked {
+            Asked::Settings(Some(page)) => Some(page.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked.len(), 1, "the settings menu, asked for once");
+    let pages = harness.state().play.widget_pages(&Pictures::default());
+    let page = pages.iter().find(|page| page.id == asked[0]);
+    assert_eq!(
+        page.map(|page| page.title.as_str()),
+        Some("Health (Vitals)"),
+        "at the bar's own page"
     );
 }
 

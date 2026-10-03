@@ -7,7 +7,8 @@
 //! connection.
 
 use hydra_session::PlayerLog;
-use hydra_session::player_log::{Capture, archive, writer};
+use hydra_session::player_log::feed::LogSettings;
+use hydra_session::player_log::{Capture, archive, retention, writer};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -35,7 +36,7 @@ const QUIT_DEADLINE: Duration = Duration::from_secs(10);
 pub async fn run(target: Target) -> Result<(), String> {
     let (login, session) = supervised(target)?;
     let handle = session.handle();
-    crate::commands::install(&handle, &login.character);
+    crate::commands::install(&handle, &login);
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());
@@ -186,22 +187,37 @@ pub fn supervised_with(
         session = session.with_crit_tables(crit);
     }
     if hydra_gui::keeps_player_log(&data) {
-        session = session.with_player_log(player_log(&login.character), Capture::default());
+        let roster_name = format!("{}:{}", login.game_code, login.character);
+        let settings = crate::pages::log_settings(&data, &roster_name);
+        session = session.with_player_log(
+            player_log(&login.character, &settings),
+            Capture::default().with(&settings),
+        );
     }
     Ok(session)
 }
 
 /// `character`'s player log, its writer running on this runtime, under the
-/// log folder's `player`; its closed months archived first, off the
-/// runtime's workers. Must be called on the runtime.
-fn player_log(character: &str) -> PlayerLog {
+/// log folder's `player`; its closed days archived and its oldest removed
+/// first, as its `settings` say, off the runtime's workers. Must be called
+/// on the runtime.
+fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
     let root = hydra_net::log_dir();
     let (log, sink) = PlayerLog::new();
     tokio::spawn(writer::PlayerWriter::new(&root, character).run(sink));
     let character = character.to_owned();
+    let (choice, keep_days) = (
+        settings.archive.unwrap_or_default(),
+        settings.keep_days.unwrap_or(0),
+    );
     tokio::task::spawn_blocking(move || {
+        if keep_days > 0
+            && let Err(e) = retention::prune(&root, &character, keep_days, &hydra_net::date_dir())
+        {
+            eprintln!("[hydra] {character}'s oldest player log was not removed: {e}");
+        }
         let now = hydra_net::eastern::now();
-        if let Err(e) = archive::sweep(&root, &character, archive::Archive::Monthly, now) {
+        if let Err(e) = archive::sweep(&root, &character, choice, now) {
             eprintln!("[hydra] {character}'s player log was not archived: {e}");
         }
     });

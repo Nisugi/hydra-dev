@@ -97,33 +97,6 @@ pub(super) fn asked(context: &egui::Context, window: &mut Play, action: Action) 
     })
 }
 
-/// The *Keys* page while it is open: over which character's play window,
-/// whose keys it shows, and what it last said.
-#[derive(Debug)]
-pub(super) struct KeysWindow {
-    /// The play window it opened over, by session.
-    pub(super) session: u32,
-    /// It shows every character's keys, not the character's own.
-    pub(super) every: bool,
-    /// The page's own state.
-    pub(super) page: keys::page::KeysPage,
-    /// Why a key was refused, or what the last change did.
-    pub(super) note: Option<String>,
-}
-
-impl KeysWindow {
-    /// The page over session `session`'s play window, showing the
-    /// character's own keys.
-    pub(super) fn over(session: u32) -> Self {
-        Self {
-            session,
-            every: false,
-            page: keys::page::KeysPage::default(),
-            note: None,
-        }
-    }
-}
-
 impl App {
     /// Read the keybinds file again, and say what it bound; each
     /// character's own is read again when next needed.
@@ -153,6 +126,12 @@ impl App {
     /// The keys file of `seat`'s character, beside its layout.
     pub(super) fn mine_path(&self, seat: &Seat) -> PathBuf {
         keys::character_path(&self.layouts, seat.instance.as_deref(), &seat.name)
+    }
+
+    /// The keys file of the character on game `game` called `name`, seated
+    /// or not: the settings menu shows any roster character's.
+    pub(super) fn mine_path_of(&self, game: &str, name: &str) -> PathBuf {
+        keys::character_path(&self.layouts, hydra_net::instance(game), name)
     }
 
     /// Read the character's keys file at `file` when it has not been read.
@@ -259,9 +238,7 @@ impl App {
 
     /// Whether the Keys page is waiting for a key to be pressed.
     fn page_waiting(&self) -> bool {
-        self.keys_page
-            .as_ref()
-            .is_some_and(|open| open.page.waiting())
+        self.settings.waiting_for_key()
     }
 
     /// Tell the fork which keys to catch, when that has changed: the Keys
@@ -379,21 +356,38 @@ impl App {
     ///
     /// Why nothing was changed.
     pub(super) fn key_change(&mut self, seat: &Seat, change: &KeyChange) -> Result<String, String> {
-        let done = self.key_change_made(seat, change);
+        let mine = (self.mine_path(seat), seat.name.clone());
+        self.key_change_for(Some(&mine), change)
+    }
+
+    /// [`Self::key_change`], to the keys of the character whose own file
+    /// and name are `mine`, or every character's alone (`None`).
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    pub(super) fn key_change_for(
+        &mut self,
+        mine: Option<&(PathBuf, String)>,
+        change: &KeyChange,
+    ) -> Result<String, String> {
+        let done = self.key_change_made(mine, change);
         self.read_keys();
         done
     }
 
-    fn key_change_made(&self, seat: &Seat, change: &KeyChange) -> Result<String, String> {
+    fn key_change_made(
+        &self,
+        mine: Option<&(PathBuf, String)>,
+        change: &KeyChange,
+    ) -> Result<String, String> {
         let every = self.keys_file.as_path();
-        let mine = self.mine_path(seat);
-        let name = seat.name.as_str();
-        let file = |place_every: bool| {
-            if place_every {
-                ((every, Whose::Every), "Every character's keys".to_owned())
-            } else {
-                ((mine.as_path(), Whose::Character), format!("{name}'s keys"))
+        let file = |place_every: bool| match (place_every, mine) {
+            (true, _) => Ok(((every, Whose::Every), "Every character's keys".to_owned())),
+            (false, Some((mine, name))) => {
+                Ok(((mine.as_path(), Whose::Character), format!("{name}'s keys")))
             }
+            (false, None) => Err("Pick a character to change its own keys.".to_owned()),
         };
         let place_every = match change {
             KeyChange::Bind { place, .. }
@@ -407,8 +401,8 @@ impl App {
                 set,
                 every: to_every,
             } => {
-                let ((to, to_whose), said) = file(*to_every);
-                let ((from, from_whose), _) = file(!*to_every);
+                let ((to, to_whose), said) = file(*to_every)?;
+                let ((from, from_whose), _) = file(!*to_every)?;
                 let place = |every| Place { set: *set, every };
                 let bound = KeyChange::Bind {
                     key: key.clone(),
@@ -435,7 +429,7 @@ impl App {
                 ));
             }
         };
-        let (at, said) = file(place_every);
+        let (at, said) = file(place_every)?;
         keys::write::apply(at, change, (&self.keys, &said))
     }
 }

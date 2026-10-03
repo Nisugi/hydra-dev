@@ -44,6 +44,12 @@ pub enum HubRequest {
     Characters(Account),
     /// Put this character on the roster without playing it.
     Remember(Saved),
+    /// A character's settings pages, named as the roster names it
+    /// (`GAME:Name`): the binary gives them to the window, and says nothing.
+    Settings(String),
+    /// Change one setting on a character's page; the binary says what it
+    /// did and gives the window the pages as they are now.
+    Change(crate::settings::Change),
 }
 
 /// An account logged in to list its characters: the Not launched tab's login,

@@ -5,8 +5,8 @@
 //! and *New login*, a login by account (`launch.rs`).
 //!
 //! Blueprint: Cena's `cena-gui/src/hub.rs`, as the aborted Hydra had it,
-//! less the merged feed and the Settings, Triggers, Theme, Log and Lich
-//! buttons, which come with what they open. A card is drawn from its seat:
+//! less the merged feed and the Triggers, Theme, Log and Lich buttons,
+//! which come with what they open. A card is drawn from its seat:
 //! who, how it is connected, its four gauges, and what else a player glances
 //! at -- roundtime, the room, the group. Cards tile across the tab, each as
 //! wide as its four bars until a side is dragged, which sets every card's
@@ -41,12 +41,10 @@ pub(crate) enum HubAction {
     Ask(HubRequest),
     /// Bring this session's play window up: open it, or to the front.
     Show(u32),
-    /// Record the raw stream of each session started from now, or not.
-    Record(bool),
     /// Open this session's character's log window.
     Log(u32),
-    /// Keep each session's player log from its next login, or not.
-    PlayerLog(bool),
+    /// Open the settings menu on Hydra's own pages.
+    Settings,
 }
 
 /// What the hub shows this frame.
@@ -62,10 +60,6 @@ pub(crate) struct HubView<'a> {
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
     pub(crate) said: Option<&'a str>,
-    /// Sessions started now record their raw stream.
-    pub(crate) recording: bool,
-    /// Sessions started now keep their player log.
-    pub(crate) logging: bool,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -147,25 +141,12 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
-                let mut logging = view.logging;
                 if ui
-                    .checkbox(&mut logging, "Player log")
-                    .on_hover_text(
-                        "Keep what each character reads, a file a day, from its next login.",
-                    )
-                    .changed()
+                    .button("Settings")
+                    .on_hover_text("Hydra's own settings, the keys, and each character's")
+                    .clicked()
                 {
-                    asked = Some(HubAction::PlayerLog(logging));
-                }
-                let mut recording = view.recording;
-                if ui
-                    .checkbox(&mut recording, "Record")
-                    .on_hover_text(
-                        "Write each session's raw game stream to a .bytes file in the logs                          folder, from its next login. On in a development build.",
-                    )
-                    .changed()
-                {
-                    asked = Some(HubAction::Record(recording));
+                    asked = Some(HubAction::Settings);
                 }
             });
         });
@@ -456,8 +437,6 @@ mod tests {
                     roster: &scene.roster,
                     listing: scene.listing.as_ref(),
                     said: None,
-                    recording: false,
-                    logging: true,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
                     scene.asked.push(asked);

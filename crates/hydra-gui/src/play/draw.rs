@@ -99,6 +99,8 @@ pub(super) enum Top {
     AddWidget,
     /// The *Keys* page was asked for.
     Keys,
+    /// The character's settings were asked for.
+    Settings,
     /// The keybinds were to be read again.
     ReloadKeys,
     /// The character's log window was asked for.
@@ -121,6 +123,13 @@ pub(super) fn top(
         let (word, token) = crate::hub::connection(view.lifecycle);
         ui.colored_label(theme::color(ui.ctx(), token), word);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui
+                .button("Settings")
+                .on_hover_text("This character's settings, its keys and its widgets' pages")
+                .clicked()
+            {
+                asked = Some(Top::Settings);
+            }
             if ui
                 .button("Log")
                 .on_hover_text("What this character read, kept a file a day")

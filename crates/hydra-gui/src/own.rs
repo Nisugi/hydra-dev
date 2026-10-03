@@ -11,13 +11,23 @@
 //!   one, until the hub's switch says otherwise. `HYDRA_RECORD=1` or `0`
 //!   overrides the file, for a run from the terminal.
 //! - **Keeping the player log** (the author, 2026-10-02: *"the player log can
-//!   be on by default, but should be able to be toggled"*): on unless the
-//!   hub's switch turns it off.
+//!   be on by default, but should be able to be toggled"*): on unless
+//!   switched off.
+//!
+//! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
+//! as any other; no behavior is behind them, so the window makes a change
+//! itself ([`Own::change`]). They were the hub's two switches until the menu
+//! came (the author, 2026-10-02: settings only).
 
 use std::path::{Path, PathBuf};
 
+use hydra_ui::settings::{Page, Row, RowKind, Value};
+
 /// The window's own file, in the data folder.
 pub const FILE: &str = "window.toml";
+
+/// The *Window* page's id.
+pub(crate) const PAGE: &str = "window";
 
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
@@ -91,6 +101,77 @@ impl Own {
         let mut file = self.file.clone();
         file.player_log = (!on).then_some(false);
         self.keep(file)
+    }
+
+    /// The *Window* page, as the menu draws it.
+    pub(crate) fn page(&self) -> Page {
+        let toggle = |key: &str, label: &str, help: &str, on: bool, set: Option<bool>| Row {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            help: help.to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(on),
+            here: set.is_some(),
+            from: None,
+        };
+        Page {
+            id: PAGE.to_owned(),
+            title: "Window".to_owned(),
+            file: FILE.to_owned(),
+            takes: "the next time a character logs in".to_owned(),
+            problem: self
+                .problem
+                .as_ref()
+                .map(|why| format!("Nothing here is changed while {why}")),
+            rows: vec![
+                toggle(
+                    "player_log",
+                    "Player log",
+                    "Keep what each character reads, a file a day.",
+                    self.player_log(),
+                    self.file.player_log,
+                ),
+                toggle(
+                    "record_sessions",
+                    "Record sessions",
+                    "Write each session's raw game stream to a .bytes file in the logs folder.                      On in a development build; HYDRA_RECORD=1 or 0 overrides it.",
+                    self.record_sessions(),
+                    self.file.record_sessions,
+                ),
+            ],
+        }
+    }
+
+    /// Set `key` on the *Window* page to `to`, as the menu writes it, or
+    /// back to its default (`None`), and keep it. What was done.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    pub(crate) fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
+        let on = match to {
+            None => None,
+            Some("on") => Some(true),
+            Some("off") => Some(false),
+            Some(other) => return Err(format!("{key} is on or off, not {other}.")),
+        };
+        match key {
+            "player_log" => {
+                self.set_player_log(on.unwrap_or(true))?;
+                Ok(format!(
+                    "The player log is {}kept, from each character's next login.",
+                    if self.player_log() { "" } else { "not " }
+                ))
+            }
+            "record_sessions" => {
+                self.set_record_sessions(on.unwrap_or(RECORD_BY_DEFAULT))?;
+                Ok(format!(
+                    "Sessions are {}recorded, from each character's next login.",
+                    if self.record_sessions() { "" } else { "not " }
+                ))
+            }
+            other => Err(format!("The Window page has no setting {other}.")),
+        }
     }
 
     /// `file` written over the window's own, and in use.

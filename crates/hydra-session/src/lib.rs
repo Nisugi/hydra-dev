@@ -15,6 +15,7 @@ pub mod notice;
 pub mod player_log;
 mod queue;
 mod saves;
+pub mod settings_store;
 pub mod store;
 pub mod supervisor;
 

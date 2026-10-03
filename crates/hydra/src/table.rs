@@ -75,7 +75,7 @@ impl Table {
         }
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
-        crate::commands::install(&handle, &login.character);
+        crate::commands::install(&handle, &login);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
@@ -178,6 +178,17 @@ impl Table {
             HubRequest::Favourite(name, star) => favourite(&self.dir, &name, star),
             HubRequest::Remember(saved) => remember(&self.dir, &saved),
             HubRequest::Characters(account) => self.characters(account).await,
+            HubRequest::Settings(character) => {
+                return self.settings(&character);
+            }
+            HubRequest::Change(change) => {
+                let done = crate::pages::apply(&self.dir, &change);
+                if let Some(symbol) = done.symbol {
+                    self.new_symbol(&change.character, symbol).await;
+                }
+                let failed = self.settings(&change.character);
+                return if failed.is_empty() { done.said } else { failed };
+            }
             HubRequest::Shutdown => {
                 eprintln!("[hydra] shut down from the hub");
                 self.closing.store(true, Ordering::SeqCst);
@@ -187,6 +198,33 @@ impl Table {
         };
         self.offer().await;
         said
+    }
+
+    /// Give the window `character`'s (`GAME:Name`) pages as they are now.
+    /// Says nothing when they are given: the menu shows them.
+    fn settings(&self, character: &str) -> String {
+        match crate::pages::pages(&self.dir, character) {
+            Ok(pages) => {
+                self.sessions.settings(character.to_owned(), pages);
+                String::new()
+            }
+            Err(why) => why,
+        }
+    }
+
+    /// `character` (`GAME:Name`), when it is running, marks its commands
+    /// with `symbol` from now: the menu says a change takes effect at once.
+    async fn new_symbol(&self, character: &str, symbol: char) {
+        let Some((game, name)) = character.split_once(':') else {
+            return;
+        };
+        for (_, hosted) in self.host.lock().await.sessions() {
+            if hosted.who.game.eq_ignore_ascii_case(game)
+                && hosted.who.character.eq_ignore_ascii_case(name)
+            {
+                let _ = hosted.handle.set_symbol(symbol);
+            }
+        }
     }
 
     /// Start the roster character `name` means, with its kept password.

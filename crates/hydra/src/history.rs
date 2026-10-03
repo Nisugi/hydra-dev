@@ -237,8 +237,12 @@ fn is_time(word: &str) -> bool {
 }
 
 /// `.history` on `character`'s command line, saying what it read on
-/// `handle`.
-pub(crate) fn family(handle: SessionHandle, character: &str) -> crate::commands::Handler {
+/// `handle`; `roster_name` finds its settings, read again at each use.
+pub(crate) fn family(
+    handle: SessionHandle,
+    character: &str,
+    roster_name: String,
+) -> crate::commands::Handler {
     let handler = handle;
     let character = character.to_owned();
     Arc::new(move |line: &str, _| {
@@ -249,15 +253,20 @@ pub(crate) fn family(handle: SessionHandle, character: &str) -> crate::commands:
                 return Some(Claimed::Done);
             }
         };
-        let (handle, character) = (handler.clone(), character.clone());
+        let (handle, character, roster_name) =
+            (handler.clone(), character.clone(), roster_name.clone());
         tokio::spawn(async move {
             // What the writer holds is the last second of play, which is the
             // part a player reading back is most likely to want.
             handle.flush_player_log().await;
-            // Kept forever until the settings menu can say otherwise.
-            let read =
-                tokio::task::spawn_blocking(move || run(&writer::root(), &character, 0, command))
-                    .await;
+            let read = tokio::task::spawn_blocking(move || {
+                let keep_days =
+                    crate::pages::log_settings(&crate::account::data_dir(), &roster_name)
+                        .keep_days
+                        .unwrap_or(0);
+                run(&writer::root(), &character, keep_days, command)
+            })
+            .await;
             match read {
                 Ok(Ok(lines)) => {
                     handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());

@@ -14,6 +14,7 @@ mod connect;
 mod connector;
 mod gui;
 mod history;
+mod pages;
 mod play;
 mod render;
 mod replay;

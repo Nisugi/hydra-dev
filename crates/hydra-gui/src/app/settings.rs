@@ -1,0 +1,126 @@
+//! The settings menu's window, and what the window does with what it asks:
+//! a character's pages through the binary, Hydra's own and the keys here,
+//! and a widget's page in its play window's layout.
+//!
+//! Blueprint: Cena's `cena-gui/src/app/settings.rs`.
+
+use super::{App, TITLE};
+use crate::keys::page::KeysView;
+use crate::sessions::Glance;
+use crate::settings_menu::{MenuAsked, MenuView};
+
+/// The settings menu's key among the windows' places.
+const SETTINGS: &str = "settings";
+
+/// The settings menu's native window.
+pub(super) fn viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(SETTINGS)
+}
+
+impl App {
+    /// The settings menu, in a window of its own, while it is open.
+    pub(super) fn settings_window(&mut self, context: &egui::Context, glance: &Glance) {
+        if !self.settings.open {
+            return;
+        }
+        let own = [self.own.page()];
+        let whose = self.menu_whose();
+        let file = whose
+            .as_ref()
+            .map(|(game, name)| self.mine_path_of(game, name));
+        self.load_mine(file.as_deref());
+        let read = file.as_ref().and_then(|file| self.mine.get(file));
+        let mine = read.map(|(mine, _)| mine);
+        let bound = self.keys.rows(self.settings.keys_set(), mine);
+        let keys_said = match &whose {
+            Some((_, name)) => self.keys_said(read, name),
+            None => self.keys_said.clone(),
+        };
+        let chosen = mine.map_or(0, |mine| mine.chosen);
+        let pictures = self.pictures();
+        let widgets = self
+            .shown_play()
+            .and_then(|session| self.characters.get(&session))
+            .map(|character| character.play.widget_pages(&pictures))
+            .unwrap_or_default();
+        let view = MenuView {
+            roster: &glance.roster,
+            pages: glance
+                .settings
+                .as_ref()
+                .map(|(whose, pages)| (whose.as_str(), pages.as_slice())),
+            said: glance.said.as_deref(),
+            own: &own,
+            keys: KeysView {
+                bound: &bound,
+                numpad_always: self.keys.numpad_always(),
+                said: &keys_said,
+                caught: self.caught_for_page.as_deref(),
+                character: whose.is_some(),
+                chosen,
+            },
+            widgets: &widgets,
+        };
+        let menu = &mut self.settings;
+        // What every pass asks, kept: a click is in the first pass alone.
+        let mut asked = Vec::new();
+        let closed = self.placements.show(
+            context,
+            SETTINGS,
+            viewport(),
+            ([760.0, 560.0], format!("Settings — {TITLE}")),
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| asked.extend(menu.show(ui, &view)));
+            },
+        );
+        if closed {
+            self.settings.open = false;
+        }
+        for asked in asked {
+            self.menu_asked(asked);
+        }
+    }
+
+    /// Do what the menu asked: the binary's through it, the rest here,
+    /// saying what was done.
+    pub(super) fn menu_asked(&mut self, asked: MenuAsked) {
+        let said = match asked {
+            MenuAsked::Binary(request) => return self.sessions.ask(request, &self.runtime),
+            MenuAsked::Own { key, to } => self.own.change(&key, to.as_deref()),
+            MenuAsked::Key { character, change } => {
+                let mine = character
+                    .as_deref()
+                    .and_then(|character| character.split_once(':'))
+                    .map(|(game, name)| (self.mine_path_of(game, name), name.to_owned()));
+                self.key_change_for(mine.as_ref(), &change)
+            }
+            MenuAsked::Widget { page, key, to } => self
+                .shown_play()
+                .and_then(|session| self.characters.get_mut(&session))
+                .map_or_else(
+                    || Err("That character has no window open to change.".to_owned()),
+                    |character| character.play.widget_change(&page, &key, to.as_deref()),
+                ),
+        };
+        self.settings.tell(said.unwrap_or_else(|why| why));
+    }
+
+    /// The game and name of the character the menu shows; `None` while it
+    /// shows Hydra's own.
+    fn menu_whose(&self) -> Option<(String, String)> {
+        let (game, name) = self.settings.character()?.split_once(':')?;
+        Some((game.to_owned(), name.to_owned()))
+    }
+
+    /// The session of the character the menu shows, when it is seated.
+    fn shown_play(&self) -> Option<u32> {
+        let (game, name) = self.menu_whose()?;
+        self.characters
+            .values()
+            .find(|character| {
+                character.seat.game.eq_ignore_ascii_case(&game)
+                    && character.seat.name.eq_ignore_ascii_case(&name)
+            })
+            .map(|character| character.seat.id)
+    }
+}

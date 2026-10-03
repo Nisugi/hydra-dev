@@ -28,8 +28,8 @@
 //! [`Capture`] decides what is WRITTEN; filtering what is SHOWN is the
 //! reader's. Every feed is available. The readouts -- streams the game clears
 //! and rewrites whole -- default to off, and when on are written **only when
-//! they change**. The player's choice of feeds comes with the settings menu;
-//! until then every character has the defaults.
+//! they change**. A character's choice of feeds is its settings file's
+//! ([`LogSettings`]), from the settings menu's *Player log* page.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -90,6 +90,36 @@ impl Capture {
     #[must_use]
     pub fn wants(&self, feed: &str) -> bool {
         !self.off.contains(feed)
+    }
+}
+
+/// The player log's section of a character's settings
+/// ([`crate::settings_store`]): which feeds are written, how closed days are
+/// kept, and for how long.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LogSettings {
+    /// Feed tag to on or off, over each feed's default.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub feeds: std::collections::BTreeMap<String, bool>,
+    /// How closed days are kept; monthly when the file does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub archive: Option<super::archive::Archive>,
+    /// How many days are kept, counting today; unset or 0 is forever.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keep_days: Option<u32>,
+}
+
+/// The name of [`LogSettings`]' section.
+pub const SECTION: &str = "player_log";
+
+impl Capture {
+    /// This capture with a character's choices laid over it.
+    #[must_use]
+    pub fn with(self, settings: &LogSettings) -> Self {
+        settings
+            .feeds
+            .iter()
+            .fold(self, |capture, (feed, on)| capture.set(feed, *on))
     }
 }
 

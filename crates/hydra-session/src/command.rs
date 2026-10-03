@@ -131,6 +131,16 @@ impl SessionHandle {
         self.desk.get().map(crate::claimant::Desk::symbol)
     }
 
+    /// Mark commands with `symbol` from now on: the settings menu changed
+    /// it. `false` when no desk is set.
+    #[must_use]
+    pub fn set_symbol(&self, symbol: char) -> bool {
+        self.desk
+            .get()
+            .map(|desk| desk.set_symbol(symbol))
+            .is_some()
+    }
+
     /// The session keeps `log`: what Hydra says goes there too.
     pub(crate) fn keep_log(&self, log: crate::PlayerLog) {
         let _ = self.log.set(log);

@@ -31,11 +31,14 @@ pub(crate) const HELP: &[&str] = &[
 /// word is not one it knows.
 pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
 
-/// Install the command line on `handle`, for `character`.
-pub(crate) fn install(handle: &SessionHandle, character: &str) {
+/// Install the command line on `handle`, for `login`'s character, with the
+/// symbol its settings choose.
+pub(crate) fn install(handle: &SessionHandle, login: &crate::account::Login) {
+    let roster_name = format!("{}:{}", login.game_code, login.character);
+    let symbol = crate::pages::symbol(&crate::account::data_dir(), &roster_name);
     let families: Vec<Handler> = vec![
         help(handle.clone()),
-        crate::history::family(handle.clone(), character),
+        crate::history::family(handle.clone(), &login.character, roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
@@ -44,7 +47,7 @@ pub(crate) fn install(handle: &SessionHandle, character: &str) {
             .unwrap_or(Claimed::Unknown)
     });
     // Once, as the session is built: nothing else installs one.
-    let _ = handle.set_desk(Desk::new(None, runner));
+    let _ = handle.set_desk(Desk::new(Some(symbol), runner));
 }
 
 /// `.help` and `.?`: the families, a line each.
@@ -76,7 +79,12 @@ mod tests {
     async fn the_symbol_keeps_a_line_from_the_game() {
         let session = Session::new(ReplaySource::from_bytes(b""));
         let handle = session.handle();
-        install(&handle, "Ashryn");
+        let login = crate::account::Login {
+            character: "Ashryn".to_owned(),
+            account: "a".to_owned(),
+            game_code: "GSX".to_owned(),
+        };
+        install(&handle, &login);
         let mut events = handle.subscribe();
         let deadline = Duration::from_secs(1);
         assert_eq!(

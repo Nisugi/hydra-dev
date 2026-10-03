@@ -43,7 +43,7 @@ use hydra_ui::{History, Story};
 use crate::layout::{Drawers, GRID, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
-pub(crate) use options::Pictures;
+pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures};
 
 /// What a play window asks for.
 #[derive(Clone, Debug, PartialEq)]
@@ -63,8 +63,9 @@ pub(crate) enum Asked {
     /// Bring up the play window of the hub's first to ninth character: a
     /// key's action (`plan/52` step 8).
     Character(u8),
-    /// Open the *Keys* page over this window.
-    Keys,
+    /// Open the settings menu on this character, at this page when one is
+    /// named: its keys, or a widget's own page.
+    Settings(Option<String>),
     /// Read the keybinds files again.
     ReloadKeys,
     /// Open the character's log window.
@@ -85,8 +86,6 @@ pub(crate) struct PlayView<'a> {
     pub(crate) others: &'a [crate::widget::Character],
     /// The presets a player saved, which every character adds from.
     pub(crate) presets: &'a crate::layout::Library,
-    /// The pictures the doll may draw over: the data folder's `dolls`.
-    pub(crate) pictures: &'a Pictures,
     /// `NumLock` as the numpad's last press showed it; `None` before one.
     pub(crate) numlock: Option<bool>,
     /// What the keybinds say: how many, from where, and what is wrong.
@@ -137,8 +136,6 @@ pub(crate) struct Play {
     adding: Option<menu::Adding>,
     /// A window's or widget's right-click menu, while open (`menu.rs`).
     menu: Option<menu::Menu>,
-    /// A widget's own settings page, while open (`options.rs`).
-    page: Option<options::Open>,
     /// An Injuries widget's calibrator, while open (`calibrator.rs`).
     calibrating: Option<calibrator::Calibrator>,
     /// An object's menu, asked of the game on a click, until it is chosen
@@ -212,7 +209,6 @@ impl Play {
             read: std::collections::HashMap::new(),
             adding: None,
             menu: None,
-            page: None,
             calibrating: None,
             asking: None,
             menus_asked: 0,
@@ -247,6 +243,51 @@ impl Play {
     /// The command input's id.
     pub(crate) fn input_id(&self) -> Id {
         Id::new(("play-input", self.session))
+    }
+
+    /// What the top bar asked, done: whether the layout changed, and what
+    /// the window is to do.
+    fn top_done(
+        &mut self,
+        top: Option<draw::Top>,
+        grid: f32,
+        drawers: Drawers,
+    ) -> (bool, Option<Asked>) {
+        let asked = match top {
+            Some(draw::Top::Keys) => Asked::Settings(Some(crate::settings_menu::KEYS.to_owned())),
+            Some(draw::Top::Settings) => Asked::Settings(None),
+            Some(draw::Top::ReloadKeys) => Asked::ReloadKeys,
+            Some(draw::Top::Log) => Asked::Log,
+            Some(draw::Top::AddWidget) => {
+                self.adding = Some(menu::Adding::default());
+                return (false, None);
+            }
+            Some(draw::Top::Fit) => {
+                self.layout = None;
+                return (true, None);
+            }
+            Some(draw::Top::Grid) => {
+                let layout = self.layout.as_mut();
+                return (layout.map(|layout| layout.grid = grid).is_some(), None);
+            }
+            Some(draw::Top::Drawers) => {
+                let layout = self.layout.as_mut();
+                return (
+                    layout.map(|layout| layout.drawers = drawers).is_some(),
+                    None,
+                );
+            }
+            Some(draw::Top::NewCustom) => {
+                let Some(layout) = &mut self.layout else {
+                    return (false, None);
+                };
+                layout.new_custom();
+                self.arranging = !layout.locked;
+                return (true, None);
+            }
+            None => return (false, None),
+        };
+        (false, Some(asked))
     }
 
     /// Draw the window into `ui` -- a viewport's whole area -- and return
@@ -286,37 +327,8 @@ impl Play {
             layout.locked = locked;
             self.save();
         }
-        let mut changed = false;
-        match top {
-            Some(draw::Top::Fit) => {
-                self.layout = None;
-                changed = true;
-            }
-            Some(draw::Top::Grid) => {
-                if let Some(layout) = &mut self.layout {
-                    layout.grid = grid;
-                    changed = true;
-                }
-            }
-            Some(draw::Top::Drawers) => {
-                if let Some(layout) = &mut self.layout {
-                    layout.drawers = drawers;
-                    changed = true;
-                }
-            }
-            Some(draw::Top::AddWidget) => self.adding = Some(menu::Adding::default()),
-            Some(draw::Top::Keys) => asked = Some(Asked::Keys),
-            Some(draw::Top::ReloadKeys) => asked = Some(Asked::ReloadKeys),
-            Some(draw::Top::Log) => asked = Some(Asked::Log),
-            Some(draw::Top::NewCustom) => {
-                if let Some(layout) = &mut self.layout {
-                    layout.new_custom();
-                    self.arranging = !layout.locked;
-                    changed = true;
-                }
-            }
-            None => {}
-        }
+        let (mut changed, top_asked) = self.top_done(top, grid, drawers);
+        asked = asked.or(top_asked);
         egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
             if let Some(line) = self.input(ui) {
                 asked = Some(Asked::Send(line));
@@ -338,7 +350,6 @@ impl Play {
             .collect();
         changed |= self.add_list(ui.ctx(), area, view.others, view.presets, &received);
         changed |= self.right_click(ui.ctx(), area, view.others, &received);
-        changed |= self.settings_page(ui.ctx(), view);
         self.object_menu(ui.ctx(), view);
         self.calibrator(ui.ctx());
         crate::carry::show(ui.ctx(), session);

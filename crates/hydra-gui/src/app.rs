@@ -23,6 +23,7 @@
 
 mod keyed;
 mod logs;
+mod settings;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -32,7 +33,7 @@ use std::time::{Duration, Instant};
 use hydra_session::State;
 
 use crate::hub::{Hub, HubAction, HubView};
-use crate::keys::page::{KeyChange, KeysView};
+use crate::keys::page::KeyChange;
 use crate::keys::{self, KeyFile, Keybinds, Macro};
 use crate::layout::Library;
 use crate::placement::{self, Placements};
@@ -40,7 +41,7 @@ use crate::play::{Asked, Pictures, Play, PlayView};
 use crate::seat::Seat;
 use crate::sessions::Sessions;
 use crate::widget::Character as Other;
-use keyed::{KeysWindow, Later};
+use keyed::Later;
 
 /// The windows' title: the product's name.
 pub const TITLE: &str = "Hydra";
@@ -104,8 +105,9 @@ struct App {
     own: crate::own::Own,
     /// Each character's log window, by session, once opened.
     logs: BTreeMap<u32, crate::logs::Logs>,
-    /// The *Keys* page, while open.
-    keys_page: Option<KeysWindow>,
+    /// The settings menu: Hydra's own pages, the keys, and each
+    /// character's.
+    settings: crate::settings_menu::SettingsMenu,
     /// The Keys page waited for a key last frame.
     page_waits: bool,
     /// Where each window was left, kept.
@@ -140,7 +142,7 @@ impl App {
             numlock: None,
             own: crate::own::Own::load(data),
             logs: BTreeMap::new(),
-            keys_page: None,
+            settings: crate::settings_menu::SettingsMenu::default(),
             page_waits: false,
             placements: Placements::load(data),
         };
@@ -184,16 +186,7 @@ impl App {
                     self.open_log(&seat);
                 }
             }
-            HubAction::PlayerLog(on) => {
-                if let Err(why) = self.own.set_player_log(on) {
-                    self.hub.tell(why);
-                }
-            }
-            HubAction::Record(on) => {
-                if let Err(why) = self.own.set_record_sessions(on) {
-                    self.hub.tell(why);
-                }
-            }
+            HubAction::Settings => self.settings.open_at(None, None),
         }
     }
 
@@ -218,16 +211,16 @@ impl App {
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {
                 let done = self.key_change(seat, &KeyChange::Choose(chosen));
-                if let Some(open) = self
-                    .keys_page
-                    .as_mut()
-                    .filter(|open| open.session == seat.id)
-                {
-                    open.note = Some(done.unwrap_or_else(|why| why));
+                if self.settings.open {
+                    self.settings.tell(done.unwrap_or_else(|why| why));
                 }
             }
             Asked::Character(n) => self.bring(context, seats, n),
-            Asked::Keys => self.keys_page = Some(KeysWindow::over(seat.id)),
+            Asked::Settings(page) => {
+                let whose = format!("{}:{}", seat.game, seat.name);
+                self.settings.open_at(Some(whose), page.as_deref());
+                context.send_viewport_cmd_to(settings::viewport(), egui::ViewportCommand::Focus);
+            }
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
         }
@@ -249,10 +242,9 @@ impl App {
     /// keys pressed in it done; then what each asked, done.
     #[expect(
         clippy::too_many_lines,
-        reason = "one window's frame in order: its keys, its view, the Keys page, what it asked"
+        reason = "one window's frame in order: its keys, its view, what it asked"
     )]
     fn play_windows(&mut self, context: &egui::Context, seats: &[Arc<Seat>]) {
-        let pictures = self.pictures();
         let everyone: Vec<Other> = self
             .characters
             .values()
@@ -282,11 +274,9 @@ impl App {
                 (character.seat.id, (said, chosen))
             })
             .collect();
-        let (mut asks, mut sends, mut changes, mut focused) =
-            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (keybinds, mine, every_said) = (&self.keys, &self.mine, &self.keys_said);
+        let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
+        let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
-        let (page, caught_for_page) = (&mut self.keys_page, self.caught_for_page.as_deref());
         for character in self.characters.values_mut().filter(|c| c.open) {
             let seat = Arc::clone(&character.seat);
             let file = files.get(&seat.id);
@@ -308,7 +298,7 @@ impl App {
                 .with_title(format!("{} — {TITLE}", seat.name));
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
-            let (mut change, mut seen) = (None, None);
+            let mut seen = None;
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
                 seen = Some(ui.input(|input| input.viewport().clone()));
                 let (pressed, focus) = keyed::pressed(ui, keys, play, caught);
@@ -329,7 +319,6 @@ impl App {
                     story: &story,
                     others: &others,
                     presets,
-                    pictures: &pictures,
                     numlock,
                     keys: keys_said,
                     set: chosen,
@@ -341,22 +330,6 @@ impl App {
                         .inner,
                 );
                 drop(story);
-                if let Some(open) = page.as_mut().filter(|open| open.session == seat.id) {
-                    let rows = keybinds.rows(open.page.set(), own.filter(|_| !open.every));
-                    let view = KeysView {
-                        bound: &rows,
-                        numpad_always: keybinds.numpad_always(),
-                        said: if open.every { every_said } else { keys_said },
-                        caught: caught_for_page,
-                        character: !open.every,
-                        chosen,
-                    };
-                    let (asked_change, shut) = keys_window(ui.ctx(), &seat.name, open, &view);
-                    change = change.take().or(asked_change);
-                    if shut {
-                        *page = None;
-                    }
-                }
                 // Counted down between events: a clock widget's seconds.
                 if snapshot
                     .as_ref()
@@ -383,7 +356,6 @@ impl App {
                     .into_iter()
                     .map(|made| (Arc::clone(&seat), made)),
             );
-            changes.extend(change.map(|change| (Arc::clone(&seat), change)));
         }
         for (session, file) in focused {
             self.took_keyboard(session, file);
@@ -395,44 +367,10 @@ impl App {
         if !self.later.is_empty() {
             context.request_repaint();
         }
-        for (seat, change) in changes {
-            let done = self.key_change(&seat, &change);
-            if let Some(open) = &mut self.keys_page {
-                open.note = Some(done.unwrap_or_else(|why| why));
-            }
-        }
         for (seat, asked) in asks {
             self.asked(context, seats, &seat, asked);
         }
     }
-}
-
-/// The *Keys* page over `name`'s play window, as a window inside it: whose
-/// keys it shows, the page, and what it last said. The change asked, if
-/// one was, and whether it was closed.
-fn keys_window(
-    context: &egui::Context,
-    name: &str,
-    open: &mut KeysWindow,
-    view: &KeysView<'_>,
-) -> (Option<KeyChange>, bool) {
-    let mut shown = true;
-    let mut change = None;
-    egui::Window::new("Keys")
-        .id(egui::Id::new(("keys-page", open.session)))
-        .open(&mut shown)
-        .default_size([640.0, 480.0])
-        .show(context, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut open.every, false, format!("{name}'s keys"));
-                ui.selectable_value(&mut open.every, true, "Every character's keys");
-            });
-            if let Some(note) = &open.note {
-                ui.label(note);
-            }
-            change = open.page.show(ui, view, &mut open.note);
-        });
-    (change, !shown)
 }
 
 impl eframe::App for App {
@@ -472,8 +410,6 @@ impl App {
             roster: &glance.roster,
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
-            recording: self.own.record_sessions(),
-            logging: self.own.player_log(),
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))
@@ -487,6 +423,7 @@ impl App {
         self.keyboard_now = None;
         self.play_windows(&context, &glance.seats);
         self.log_windows(&context, &glance.seats);
+        self.settings_window(&context, &glance);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());

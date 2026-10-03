@@ -1,0 +1,487 @@
+//! A character's own pages in the settings menu, from its settings file
+//! (`hydra_session::settings_store`): *General*, the command symbol, and
+//! *Player log*, which feeds are written and how old days are kept.
+//!
+//! Blueprint: Cena's `crates/cena/src/general.rs` and `pages.rs`, their
+//! *General* and *Player log* pages; the sorter, `.targetid` and recording
+//! come with what they switch.
+//!
+//! A character is named as the roster names it, `GAME:Name`, running or not:
+//! its file is named by the instance its game calls itself. A file there
+//! that cannot be trusted is shown with why, and never written over.
+
+use std::path::Path;
+
+use hydra_session::claimant;
+use hydra_session::player_log::archive::{self, Archive};
+use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTION};
+use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
+use hydra_session::settings_store::{self, SettingsFile};
+use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+
+/// The *General* page's id.
+pub(crate) const GENERAL: &str = "general";
+/// The *Player log* page's id.
+pub(crate) const LOG: &str = "log";
+
+/// The *Player log* page's key for how old days are kept.
+const ARCHIVE: &str = "archive";
+/// The *Player log* page's key for how many days are kept.
+const KEEP: &str = "keep_days";
+
+/// The text feeds the *Player log* page names, with what each is; the
+/// readouts follow them.
+const TEXT_FEEDS: &[(&str, &str)] = &[
+    (MAIN, "the story"),
+    (COMMANDS, "what was sent"),
+    (NOTICES, "Hydra's own messages"),
+    ("thoughts", "thoughts"),
+];
+
+/// The instance and name a roster name (`GAME:Name`) means.
+///
+/// # Errors
+///
+/// It is not a roster name, or names a game Hydra does not know.
+pub(crate) fn who(character: &str) -> Result<(&'static str, &str), String> {
+    let (game, name) = character
+        .split_once(':')
+        .ok_or_else(|| format!("{character} is not a roster name (GAME:Name)."))?;
+    let instance =
+        hydra_net::instance(game).ok_or_else(|| format!("{game} is not a game Hydra knows."))?;
+    Ok((instance, name.trim()))
+}
+
+/// `character`'s pages, as its file holds them.
+///
+/// # Errors
+///
+/// As [`who`].
+pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
+    let (instance, name) = who(character)?;
+    let file_name = settings_store::settings_path(dir, instance, name).map_or_else(
+        || format!("{instance}_{name}.settings.json"),
+        |path| {
+            path.strip_prefix(dir)
+                .unwrap_or(&path)
+                .display()
+                .to_string()
+        },
+    );
+    let page = |id: &str, title: &str, takes: &str| Page {
+        id: id.to_owned(),
+        title: title.to_owned(),
+        file: file_name.clone(),
+        takes: takes.to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    let mut general = page(GENERAL, "General", "at once");
+    let mut log = page(LOG, "Player log", "the next time the character logs in");
+    let rows = settings_store::load(dir, instance, name)
+        .map_err(|why| why.to_string())
+        .and_then(|file| {
+            Ok((
+                general_rows(&section(&file, claimant::SECTION)?),
+                log_rows(&section(&file, LOG_SECTION)?, name),
+            ))
+        });
+    match rows {
+        Ok((general_rows, log_rows)) => {
+            general.rows = general_rows;
+            log.rows = log_rows;
+        }
+        Err(why) => {
+            for page in [&mut general, &mut log] {
+                page.problem = Some(format!("Nothing here is changed while {why}"));
+            }
+        }
+    }
+    Ok(vec![general, log])
+}
+
+/// One section of `file`, or why it does not read.
+fn section<T: serde::de::DeserializeOwned + Default>(
+    file: &SettingsFile,
+    name: &str,
+) -> Result<T, String> {
+    file.section(name)
+        .map_err(|why| format!("its {name} section does not read: {why}"))
+}
+
+/// `character`'s (`GAME:Name`) section `name`, as its file says: the
+/// defaults when it says nothing or cannot be read.
+fn read<T: serde::de::DeserializeOwned + Default>(dir: &Path, character: &str, name: &str) -> T {
+    who(character)
+        .ok()
+        .and_then(|(instance, who)| settings_store::load(dir, instance, who).ok())
+        .and_then(|file| file.section(name).ok())
+        .unwrap_or_default()
+}
+
+/// `character`'s player log settings.
+pub(crate) fn log_settings(dir: &Path, character: &str) -> LogSettings {
+    read(dir, character, LOG_SECTION)
+}
+
+/// `character`'s command symbol.
+pub(crate) fn symbol(dir: &Path, character: &str) -> char {
+    read::<claimant::Settings>(dir, character, claimant::SECTION).symbol()
+}
+
+/// A switch's row.
+fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) -> Row {
+    Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind: RowKind::Toggle,
+        value: Value::On(set.unwrap_or(default)),
+        here: set.is_some(),
+        from: None,
+    }
+}
+
+fn general_rows(commands: &claimant::Settings) -> Vec<Row> {
+    vec![Row {
+        key: "symbol".to_owned(),
+        label: "Command symbol".to_owned(),
+        help: "What begins a line that is Hydra's, not the game's: . unless chosen. ; is Lich's."
+            .to_owned(),
+        kind: RowKind::Text,
+        value: Value::Text(commands.symbol().to_string()),
+        here: commands.symbol.is_some(),
+        from: None,
+    }]
+}
+
+fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
+    let keep_days = log.keep_days.unwrap_or(0);
+    let keep = Row {
+        key: KEEP.to_owned(),
+        label: "Keep logs for (days)".to_owned(),
+        help: if keep_days == 0 {
+            "0 keeps them forever, and nothing is ever removed.".to_owned()
+        } else {
+            format!(
+                "Days kept, counting today; 0 is forever. {}",
+                retention::doomed(&writer::root(), name, keep_days, &hydra_net::date_dir())
+                    .map_or_else(
+                        |why| format!("The log could not be read: {why}"),
+                        |doomed| retention::preview(&doomed),
+                    )
+            )
+        },
+        kind: RowKind::Whole {
+            min: 0,
+            max: 36_500,
+        },
+        value: Value::Text(keep_days.to_string()),
+        here: log.keep_days.is_some(),
+        from: None,
+    };
+    let archive = Row {
+        key: ARCHIVE.to_owned(),
+        label: "Archive old days".to_owned(),
+        help: format!(
+            "Gzip each finished month or week (Eastern, as the game keeps time) into one file. \
+             Today's log stays plain text, and .history and the Log window read archives as \
+             they read the rest. {}",
+            disk_used(name)
+        ),
+        kind: RowKind::Choice(
+            [
+                (Archive::Monthly, "Every month"),
+                (Archive::Weekly, "Every week, Sunday to Saturday"),
+                (Archive::Off, "Never"),
+            ]
+            .iter()
+            .map(|(choice, called)| (choice.word().to_owned(), (*called).to_owned()))
+            .collect(),
+        ),
+        value: Value::Text(log.archive.unwrap_or_default().word().to_owned()),
+        here: log.archive.is_some(),
+        from: None,
+    };
+    let default = Capture::default();
+    let readouts = READOUTS.iter().map(|feed| {
+        (
+            *feed,
+            "a readout the game rewrites whole, written when it changes",
+        )
+    });
+    let named = log
+        .feeds
+        .keys()
+        .filter(|feed| {
+            TEXT_FEEDS.iter().all(|(known, _)| known != feed) && !READOUTS.contains(&feed.as_str())
+        })
+        .map(|feed| (feed.as_str(), "a stream the file names"));
+    [archive, keep]
+        .into_iter()
+        .chain(
+            TEXT_FEEDS
+                .iter()
+                .copied()
+                .chain(readouts)
+                .chain(named)
+                .map(|(feed, what)| {
+                    toggle(
+                        feed,
+                        &format!("Log {feed}"),
+                        &format!("Write {what} to the player log."),
+                        log.feeds.get(feed).copied(),
+                        default.wants(feed),
+                    )
+                }),
+        )
+        .collect()
+}
+
+/// What `name`'s player log takes on disk, as the page says it.
+fn disk_used(name: &str) -> String {
+    use hydra_ui::settings::size;
+    match archive::usage(&writer::root(), name) {
+        Ok(usage) if usage.days == 0 => "Nothing is kept yet.".to_owned(),
+        Ok(usage) => format!(
+            "Kept now: {} days, {} in all ({} plain, {} archived).",
+            usage.days,
+            size(usage.total()),
+            size(usage.plain),
+            size(usage.archived)
+        ),
+        Err(why) => format!("The log could not be read: {why}"),
+    }
+}
+
+/// A switch as the menu writes it, or back to its default (`None`).
+fn switch(key: &str, to: Option<&str>) -> Result<Option<bool>, String> {
+    match to.map(str::trim) {
+        None => Ok(None),
+        Some("on" | "true" | "yes") => Ok(Some(true)),
+        Some("off" | "false" | "no") => Ok(Some(false)),
+        Some(_) => Err(format!("{key} is on or off.")),
+    }
+}
+
+/// What a change did, and, when it changed the command symbol, the symbol
+/// now: for a running character to take at once.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Done {
+    /// What was done, or why nothing was.
+    pub(crate) said: String,
+    /// The command symbol, when the change set it.
+    pub(crate) symbol: Option<char>,
+}
+
+/// Make `wanted` to its character's file. What was done.
+pub(crate) fn apply(dir: &Path, wanted: &Change) -> Done {
+    let failed = |said: String| Done { said, symbol: None };
+    let (instance, name) = match who(&wanted.character) {
+        Ok(who) => who,
+        Err(why) => return failed(why),
+    };
+    let Some(path) = settings_store::settings_path(dir, instance, name) else {
+        return failed(format!("{name} is not a name a file can have."));
+    };
+    hydra_session::store::changing(&path, || {
+        changed(dir, (instance, name), wanted).unwrap_or_else(failed)
+    })
+}
+
+/// [`apply`], with the file's lock held.
+fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Result<Done, String> {
+    let mut file = settings_store::load(dir, instance, name)
+        .map_err(|why| format!("Nothing was changed: {why}"))?;
+    let (key, to) = (wanted.key.as_str(), wanted.to.as_deref());
+    let mut symbol = None;
+    let said = match (wanted.page.as_str(), key) {
+        (GENERAL, "symbol") => {
+            let mut commands: claimant::Settings = section(&file, claimant::SECTION)?;
+            commands.symbol = match to.map(str::trim) {
+                None => None,
+                Some(mark) => {
+                    let mut marks = mark.chars();
+                    match (marks.next(), marks.next()) {
+                        (Some(one), None) if claimant::usable(one) => Some(one.to_string()),
+                        _ => {
+                            return Err("The command symbol is one mark, such as . or /: \
+                                        not a letter, a digit or a space."
+                                .to_owned());
+                        }
+                    }
+                }
+            };
+            put(&mut file, claimant::SECTION, &commands)?;
+            symbol = Some(commands.symbol());
+            format!("The command symbol is {}.", commands.symbol())
+        }
+        (LOG, key) => {
+            let mut log: LogSettings = section(&file, LOG_SECTION)?;
+            let said = log_change(&mut log, key, to)?;
+            put(&mut file, LOG_SECTION, &log)?;
+            said
+        }
+        (page, key) => return Err(format!("The {page} page has no setting {key}.")),
+    };
+    settings_store::save(dir, &file).map_err(|why| format!("Not saved: {why}"))?;
+    Ok(Done { said, symbol })
+}
+
+/// `value` as section `name` of `file`.
+fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> Result<(), String> {
+    file.set_section(name, value)
+        .map_err(|why| format!("Not saved: {why}"))
+}
+
+/// A change on the *Player log* page, made to `log`. What was done.
+fn log_change(log: &mut LogSettings, key: &str, to: Option<&str>) -> Result<String, String> {
+    Ok(match key {
+        ARCHIVE => {
+            log.archive = match to {
+                None => None,
+                Some(word) => Some(Archive::from_word(word).ok_or_else(|| {
+                    format!("`{word}` is not a choice: say monthly, weekly or off.")
+                })?),
+            };
+            match log.archive.unwrap_or_default() {
+                Archive::Off => "Old days stay plain text.".to_owned(),
+                choice => format!(
+                    "Old days are archived {}, from the next login.",
+                    choice.word()
+                ),
+            }
+        }
+        KEEP => {
+            log.keep_days = match to {
+                None => None,
+                Some(days) => Some(
+                    days.trim()
+                        .parse::<u32>()
+                        .map_err(|_| format!("`{days}` is not a whole number of days."))?,
+                ),
+            };
+            match log.keep_days.unwrap_or(0) {
+                0 => "Logs are kept forever.".to_owned(),
+                days => format!("Logs are kept {days} days, from the next login."),
+            }
+        }
+        feed => {
+            let on = switch(feed, to)?;
+            match on {
+                Some(on) => log.feeds.insert(feed.to_owned(), on),
+                None => log.feeds.remove(feed),
+            };
+            let written = on.unwrap_or_else(|| Capture::default().wants(feed));
+            format!(
+                "{feed} is {}written to the player log, from the next login.",
+                if written { "" } else { "not " }
+            )
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn scratch(test: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("hydra-pages-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn change(page: &str, key: &str, to: Option<&str>) -> Change {
+        Change {
+            character: "GS3:Ashryn".to_owned(),
+            page: page.to_owned(),
+            key: key.to_owned(),
+            to: to.map(str::to_owned),
+        }
+    }
+
+    fn row<'a>(pages: &'a [Page], page: &str, key: &str) -> Option<&'a Row> {
+        pages
+            .iter()
+            .find(|p| p.id == page)
+            .and_then(|p| p.rows.iter().find(|row| row.key == key))
+    }
+
+    #[test]
+    fn a_roster_name_means_an_instance_and_a_name() {
+        assert_eq!(who("GS3:Ashryn"), Ok(("Prime", "Ashryn")));
+        assert!(who("Ashryn").is_err());
+        assert!(who("XX:Ashryn").is_err());
+    }
+
+    /// The symbol is set, read back, refused when it is not one mark, and
+    /// put back to its default.
+    #[test]
+    fn the_command_symbol_is_kept_and_checked() {
+        let dir = scratch("symbol");
+        assert_eq!(symbol(&dir, "GS3:Ashryn"), '.');
+        let done = apply(&dir, &change(GENERAL, "symbol", Some("/")));
+        assert_eq!(done.symbol, Some('/'), "{}", done.said);
+        assert_eq!(symbol(&dir, "GS3:Ashryn"), '/');
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, GENERAL, "symbol").expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("/".to_owned()), true)
+        );
+
+        for refused in ["a", "//", " "] {
+            let done = apply(&dir, &change(GENERAL, "symbol", Some(refused)));
+            assert_eq!(done.symbol, None, "{refused:?}: {}", done.said);
+        }
+        assert_eq!(symbol(&dir, "GS3:Ashryn"), '/');
+        assert_eq!(
+            apply(&dir, &change(GENERAL, "symbol", None)).symbol,
+            Some('.')
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_player_logs_choices_are_kept() {
+        let dir = scratch("log");
+        apply(&dir, &change(LOG, "room", Some("on")));
+        apply(&dir, &change(LOG, "thoughts", Some("off")));
+        apply(&dir, &change(LOG, KEEP, Some("30")));
+        apply(&dir, &change(LOG, ARCHIVE, Some("weekly")));
+        let log = log_settings(&dir, "GS3:Ashryn");
+        assert_eq!(log.keep_days, Some(30));
+        assert_eq!(log.archive, Some(Archive::Weekly));
+        let capture = Capture::default().with(&log);
+        assert!(capture.wants("room") && !capture.wants("thoughts") && capture.wants(MAIN));
+        assert!(
+            apply(&dir, &change(LOG, KEEP, Some("soon")))
+                .said
+                .contains("not a whole")
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        assert_eq!(
+            row(&pages, LOG, "room").map(|row| &row.value),
+            Some(&Value::On(true))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file that does not read is shown with why and never written over.
+    #[test]
+    fn a_broken_file_is_not_written_over() {
+        let dir = scratch("broken");
+        let path = settings_store::settings_path(&dir, "Prime", "Ashryn").expect("path");
+        std::fs::create_dir_all(&dir).expect("dir");
+        std::fs::write(&path, "{").expect("written");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        assert!(pages.iter().all(|page| page.problem.is_some()));
+        assert!(
+            apply(&dir, &change(GENERAL, "symbol", Some("/")))
+                .symbol
+                .is_none()
+        );
+        assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), Some("{"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

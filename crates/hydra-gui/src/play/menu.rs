@@ -241,7 +241,9 @@ impl Play {
             return false;
         }
         if let Act::Settings(placed) = act {
-            self.page = Some(super::options::Open::of(placed));
+            self.out = Some(super::Asked::Settings(Some(super::options::page_id(
+                placed,
+            ))));
             return false;
         }
         if let Act::Calibrate(placed, picture) = act {

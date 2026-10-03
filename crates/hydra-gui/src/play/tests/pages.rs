@@ -250,9 +250,13 @@ fn the_rooms_right_click_opens_its_page() {
     harness.run();
     harness.get_by_label("Settings...").click();
     harness.run();
-    let opened = (harness.state().play.page.as_ref())
-        .map(|open| super::super::options::page_id(open.placed));
-    assert_eq!(opened, Some(page.clone()), "its own page, opened");
+    assert!(
+        harness
+            .state()
+            .asked
+            .contains(&Asked::Settings(Some(page.clone()))),
+        "the settings menu asked for, at its own page"
+    );
     let pages = harness
         .state()
         .play
@@ -396,9 +400,13 @@ fn the_story_draws_its_lines_as_its_page_says() {
     harness.run();
     harness.get_by_label("Settings...").click();
     harness.run();
-    let opened = (harness.state().play.page.as_ref())
-        .map(|open| super::super::options::page_id(open.placed));
-    assert_eq!(opened, Some(page.clone()), "its own page, opened");
+    assert!(
+        harness
+            .state()
+            .asked
+            .contains(&Asked::Settings(Some(page.clone()))),
+        "the settings menu asked for, at its own page"
+    );
     assert_eq!(
         keys(&harness, &page),
         ["stamps", "seconds", "hours", "wrap", "prompts", "echo"]

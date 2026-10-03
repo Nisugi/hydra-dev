@@ -3,9 +3,9 @@
 //! edit that bar, is it horizontal or vertical, is the text inside it or
 //! outside it, is it just a percent, or just current/max, or text label plus
 //! numbers, or any combination, what color is it? what overlay am I
-//! using"*). In Cena every way in opened the one settings menu at its
-//! place; the menu is a later step, so a widget's page opens in a window of
-//! its own.
+//! using"*). Every way in opens the one settings menu at its place
+//! (`settings_menu.rs`): the right-click's *Settings...* asks for this
+//! widget's page there.
 //!
 //! The pages are the play window's, built from its layout, and a change is
 //! made to the layout and saved with it: no behavior is behind them. A bar
@@ -314,83 +314,6 @@ impl Play {
         }
         self.save();
         Ok(format!("{}: changed.", widget.name()))
-    }
-}
-
-/// A widget's own page, open in a window of its own.
-#[derive(Debug)]
-pub(crate) struct Open {
-    /// The widget, by its placed id.
-    pub(crate) placed: u32,
-    /// The page's fields, while they are edited.
-    menu: crate::menu::Menu,
-    /// What the last change did, or why it was refused.
-    said: Option<String>,
-}
-
-impl Open {
-    /// Widget `placed`'s page.
-    pub(crate) fn of(placed: u32) -> Self {
-        Self {
-            placed,
-            menu: crate::menu::Menu::default(),
-            said: None,
-        }
-    }
-}
-
-impl Play {
-    /// The widget page open, if one is, in its own window, and a change on
-    /// it made to the layout (which saves it). Closed when its widget is
-    /// gone. Whether the layout changed.
-    pub(super) fn settings_page(
-        &mut self,
-        ctx: &egui::Context,
-        view: &super::PlayView<'_>,
-    ) -> bool {
-        let Some(placed) = self.page.as_ref().map(|open| open.placed) else {
-            return false;
-        };
-        let wanted = page_id(placed);
-        let Some(page) = self
-            .widget_pages(view.pictures)
-            .into_iter()
-            .find(|page| page.id == wanted)
-        else {
-            self.page = None;
-            return false;
-        };
-        let Some(open) = self.page.as_mut() else {
-            return false;
-        };
-        let mut kept_open = true;
-        let mut change = None;
-        egui::Window::new(&page.title)
-            .id(egui::Id::new(("widget-page", self.session, placed)))
-            .open(&mut kept_open)
-            .collapsible(false)
-            .resizable(true)
-            .default_size([420.0, 360.0])
-            .show(ctx, |ui| {
-                change = open.menu.page(ui, &page);
-                if let Some(said) = &open.said {
-                    ui.weak(said);
-                }
-            });
-        if !kept_open {
-            self.page = None;
-            return false;
-        }
-        let Some(change) = change else {
-            return false;
-        };
-        let said = match self.widget_change(&change.page, &change.key, change.to.as_deref()) {
-            Ok(said) | Err(said) => said,
-        };
-        if let Some(open) = self.page.as_mut() {
-            open.said = Some(said);
-        }
-        false
     }
 }
 
