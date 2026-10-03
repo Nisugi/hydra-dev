@@ -149,9 +149,10 @@ pub(crate) fn targetid(dir: &Path, character: &str) -> Shown {
     read(dir, character, Shown::SECTION)
 }
 
-/// `character`'s command symbol.
-pub(crate) fn symbol(dir: &Path, character: &str) -> char {
-    read::<claimant::Settings>(dir, character, claimant::SECTION).symbol()
+/// `character`'s command symbols: Hydra's, and its Lich's.
+pub(crate) fn symbols(dir: &Path, character: &str) -> (char, char) {
+    let commands = read::<claimant::Settings>(dir, character, claimant::SECTION);
+    (commands.symbol(), commands.lich_symbol())
 }
 
 /// A switch's row.
@@ -171,11 +172,22 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
     let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
-        help: "What begins a line that is Hydra's, not the game's: . unless chosen. ; is Lich's."
+        help: "What begins a line that is Hydra's, not the game's or Lich's: . unless chosen."
             .to_owned(),
         kind: RowKind::Text,
         value: Value::Text(commands.symbol().to_string()),
         here: commands.symbol.is_some(),
+        from: None,
+    };
+    let lich = Row {
+        key: "lich_symbol".to_owned(),
+        label: "Lich command symbol".to_owned(),
+        help: "What begins a line that is your Lich's, not the game's or Hydra's: ; unless \
+               chosen. Make it the one your Lich answers to."
+            .to_owned(),
+        kind: RowKind::Text,
+        value: Value::Text(commands.lich_symbol().to_string()),
+        here: commands.lich_symbol.is_some(),
         from: None,
     };
     let tags = toggle(
@@ -186,7 +198,7 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
         tags.enabled,
         false,
     );
-    vec![symbol, tags]
+    vec![symbol, lich, tags]
 }
 
 fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
@@ -359,19 +371,22 @@ fn switch(key: &str, to: Option<&str>) -> Result<Option<bool>, String> {
     }
 }
 
-/// What a change did, and, when it changed the command symbol, the symbol
+/// What a change did, and, when it changed a command symbol, both symbols
 /// now: for a running character to take at once.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Done {
     /// What was done, or why nothing was.
     pub(crate) said: String,
-    /// The command symbol, when the change set it.
-    pub(crate) symbol: Option<char>,
+    /// Hydra's command symbol and Lich's, when the change set one.
+    pub(crate) symbols: Option<(char, char)>,
 }
 
 /// Make `wanted` to its character's file. What was done.
 pub(crate) fn apply(dir: &Path, wanted: &Change) -> Done {
-    let failed = |said: String| Done { said, symbol: None };
+    let failed = |said: String| Done {
+        said,
+        symbols: None,
+    };
     let (instance, name) = match who(&wanted.character) {
         Ok(who) => who,
         Err(why) => return failed(why),
@@ -389,7 +404,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
     let mut file = settings_store::load(dir, instance, name)
         .map_err(|why| format!("Nothing was changed: {why}"))?;
     let (key, to) = (wanted.key.as_str(), wanted.to.as_deref());
-    let mut symbol = None;
+    let mut symbols = None;
     let said = match (wanted.page.as_str(), key) {
         (GENERAL, "symbol") => {
             let mut commands: claimant::Settings = section(&file, claimant::SECTION)?;
@@ -407,9 +422,40 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
                     }
                 }
             };
+            if commands.symbol() == commands.lich_symbol() {
+                return Err(format!(
+                    "{} is Lich's command symbol: Hydra's must be another.",
+                    commands.symbol()
+                ));
+            }
             put(&mut file, claimant::SECTION, &commands)?;
-            symbol = Some(commands.symbol());
+            symbols = Some((commands.symbol(), commands.lich_symbol()));
             format!("The command symbol is {}.", commands.symbol())
+        }
+        (GENERAL, "lich_symbol") => {
+            let mut commands: claimant::Settings = section(&file, claimant::SECTION)?;
+            commands.lich_symbol = match to.map(str::trim) {
+                None => None,
+                Some(mark) => {
+                    let mut marks = mark.chars();
+                    match (marks.next(), marks.next()) {
+                        (Some(one), None) if one == commands.symbol() => {
+                            return Err(format!(
+                                "{one} is Hydra's command symbol: Lich's must be another."
+                            ));
+                        }
+                        (Some(one), None) if claimant::usable(one) => Some(one.to_string()),
+                        _ => {
+                            return Err("Lich's command symbol is one mark, such as ; or ,: \
+                                        not a letter, a digit or a space."
+                                .to_owned());
+                        }
+                    }
+                }
+            };
+            put(&mut file, claimant::SECTION, &commands)?;
+            symbols = Some((commands.symbol(), commands.lich_symbol()));
+            format!("Lich's command symbol is {}.", commands.lich_symbol())
         }
         (GENERAL, "targetid") => {
             let mut tags: Shown = section(&file, Shown::SECTION)?;
@@ -436,7 +482,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
         (page, key) => return Err(format!("The {page} page has no setting {key}.")),
     };
     settings_store::save(dir, &file).map_err(|why| format!("Not saved: {why}"))?;
-    Ok(Done { said, symbol })
+    Ok(Done { said, symbols })
 }
 
 /// `value` as section `name` of `file`.
@@ -530,10 +576,10 @@ mod tests {
     #[test]
     fn the_command_symbol_is_kept_and_checked() {
         let dir = scratch("symbol");
-        assert_eq!(symbol(&dir, "GS3:Ashryn"), '.');
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), ('.', ';'));
         let done = apply(&dir, &change(GENERAL, "symbol", Some("/")));
-        assert_eq!(done.symbol, Some('/'), "{}", done.said);
-        assert_eq!(symbol(&dir, "GS3:Ashryn"), '/');
+        assert_eq!(done.symbols, Some(('/', ';')), "{}", done.said);
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), ('/', ';'));
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
         let shown = row(&pages, GENERAL, "symbol").expect("row");
         assert_eq!(
@@ -541,14 +587,40 @@ mod tests {
             (&Value::Text("/".to_owned()), true)
         );
 
-        for refused in ["a", "//", " "] {
+        for refused in ["a", "//", " ", ";"] {
             let done = apply(&dir, &change(GENERAL, "symbol", Some(refused)));
-            assert_eq!(done.symbol, None, "{refused:?}: {}", done.said);
+            assert_eq!(done.symbols, None, "{refused:?}: {}", done.said);
         }
-        assert_eq!(symbol(&dir, "GS3:Ashryn"), '/');
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), ('/', ';'));
         assert_eq!(
-            apply(&dir, &change(GENERAL, "symbol", None)).symbol,
-            Some('.')
+            apply(&dir, &change(GENERAL, "symbol", None)).symbols,
+            Some(('.', ';'))
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lich's symbol beside Hydra's: `;` until chosen, never Hydra's, and
+    /// put back to its default.
+    #[test]
+    fn the_lich_command_symbol_is_kept_and_checked() {
+        let dir = scratch("lich-symbol");
+        let pages_now = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages_now, GENERAL, "lich_symbol").expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text(";".to_owned()), false)
+        );
+        let done = apply(&dir, &change(GENERAL, "lich_symbol", Some(",")));
+        assert_eq!(done.symbols, Some(('.', ',')), "{}", done.said);
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), ('.', ','));
+        for refused in [".", "a", ",,", " "] {
+            let done = apply(&dir, &change(GENERAL, "lich_symbol", Some(refused)));
+            assert_eq!(done.symbols, None, "{refused:?}: {}", done.said);
+        }
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), ('.', ','));
+        assert_eq!(
+            apply(&dir, &change(GENERAL, "lich_symbol", None)).symbols,
+            Some(('.', ';'))
         );
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -621,7 +693,7 @@ mod tests {
         assert!(pages.iter().all(|page| page.problem.is_some()));
         assert!(
             apply(&dir, &change(GENERAL, "symbol", Some("/")))
-                .symbol
+                .symbols
                 .is_none()
         );
         assert_eq!(std::fs::read_to_string(&path).ok().as_deref(), Some("{"));

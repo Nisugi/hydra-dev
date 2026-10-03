@@ -55,9 +55,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hydra_session::lich::{
-    Attached, LICH_SYMBOL, LichDoor, LineFrom, Sending, TYPED_LINES, WIRE_CHUNKS,
-};
+use hydra_session::lich::{Attached, LichDoor, LineFrom, Sending, TYPED_LINES, WIRE_CHUNKS};
 use hydra_session::{Notice, NoticeKind};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -201,7 +199,7 @@ pub fn run(
     async move {
         let ended = match attached {
             Some(attached) => {
-                if let Some(notice) = shared_symbol(door.symbol()) {
+                if let Some(notice) = shared_symbol(door.symbol(), door.lich_symbol()) {
                     door.say(notice);
                 }
                 relay(&door, &launch, attached, &stop).await
@@ -216,9 +214,10 @@ pub fn run(
 }
 
 /// What the player is told when Hydra's command symbol is Lich's: what they
-/// type with it is Hydra's, so Lich's commands cannot be reached.
-fn shared_symbol(symbol: char) -> Option<Notice> {
-    (symbol == LICH_SYMBOL).then(|| {
+/// type with it is Hydra's, so Lich's commands cannot be reached. The
+/// settings menu refuses it; a file written by hand may still say it.
+fn shared_symbol(symbol: char, lich: char) -> Option<Notice> {
+    (symbol == lich).then(|| {
         Notice::line(
             NoticeKind::Warn,
             format!(
@@ -561,8 +560,8 @@ mod tests {
     /// Hydra `;` is told Lich's commands are out of reach.
     #[test]
     fn only_a_shared_symbol_is_warned_of() {
-        assert!(shared_symbol(hydra_session::claimant::DEFAULT_SYMBOL).is_none());
-        assert!(shared_symbol(';').is_some());
+        assert!(shared_symbol(hydra_session::claimant::DEFAULT_SYMBOL, ';').is_none());
+        assert!(shared_symbol(';', ';').is_some());
     }
 
     /// Something on this machine that reaches the port first, without the

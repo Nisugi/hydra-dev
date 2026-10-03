@@ -18,6 +18,12 @@
 //! It is the character's to change, on the settings menu's *General* page
 //! ([`Settings`]), and a running character takes a new one at once.
 //!
+//! Lich's own symbol sits beside it (the author, 2026-10-03: *"we need to
+//! add a lich command symbol setting next to the hydra command symbol in the
+//! settings. default to ; for lich commands"*): a line it marks is the
+//! player's Lich's, and neither Hydra's nor the game's (`crate::lich`). It
+//! must be the one the player's Lich itself answers to.
+//!
 //! # This crate knows nothing about commands
 //!
 //! It holds the symbol, splits the line, and asks whoever registered, with
@@ -31,6 +37,10 @@ use crate::Origin;
 /// Hydra's command symbol until a character's settings say otherwise.
 pub const DEFAULT_SYMBOL: char = '.';
 
+/// The player's Lich's command symbol until a character's settings say
+/// otherwise: Lich's own default `$lich_char`.
+pub const DEFAULT_LICH_SYMBOL: char = ';';
+
 /// The command line's section of a character's settings
 /// ([`crate::settings_store`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -39,6 +49,10 @@ pub struct Settings {
     /// [`DEFAULT_SYMBOL`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub symbol: Option<String>,
+    /// The player's Lich's symbol as the file spells it, or `None` for
+    /// [`DEFAULT_LICH_SYMBOL`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lich_symbol: Option<String>,
 }
 
 /// The name of [`Settings`]' section.
@@ -49,15 +63,26 @@ impl Settings {
     /// that [`usable`] allows.
     #[must_use]
     pub fn symbol(&self) -> char {
-        self.symbol
-            .as_deref()
-            .and_then(|said| {
-                let mut marks = said.chars();
-                marks.next().filter(|_| marks.next().is_none())
-            })
-            .filter(|mark| usable(*mark))
-            .unwrap_or(DEFAULT_SYMBOL)
+        one_mark(self.symbol.as_deref()).unwrap_or(DEFAULT_SYMBOL)
     }
+
+    /// The Lich symbol chosen: [`DEFAULT_LICH_SYMBOL`] unless the file names
+    /// one mark that [`usable`] allows, and that is not Hydra's.
+    #[must_use]
+    pub fn lich_symbol(&self) -> char {
+        one_mark(self.lich_symbol.as_deref())
+            .filter(|mark| *mark != self.symbol())
+            .unwrap_or(DEFAULT_LICH_SYMBOL)
+    }
+}
+
+/// `said`, when it is one mark [`usable`] allows.
+fn one_mark(said: Option<&str>) -> Option<char> {
+    let mut marks = said?.chars();
+    marks
+        .next()
+        .filter(|_| marks.next().is_none())
+        .filter(|mark| usable(*mark))
 }
 
 /// Whether `mark` can be the command symbol: a mark, not a letter, a digit or
@@ -90,6 +115,8 @@ pub struct Desk {
     /// A `char` as its `u32`, so it can change after the desk is installed:
     /// the character's own symbol is known only once the login says who it is.
     symbol: Arc<AtomicU32>,
+    /// The player's Lich's symbol, kept as [`Self::symbol`] is.
+    lich: Arc<AtomicU32>,
     runner: Runner,
 }
 
@@ -98,6 +125,7 @@ impl std::fmt::Debug for Desk {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Desk")
             .field("symbol", &self.symbol())
+            .field("lich", &self.lich_symbol())
             .finish_non_exhaustive()
     }
 }
@@ -108,8 +136,20 @@ impl Desk {
     pub fn new(symbol: Option<char>, runner: Runner) -> Desk {
         Desk {
             symbol: Arc::new(AtomicU32::new(u32::from(symbol.unwrap_or(DEFAULT_SYMBOL)))),
+            lich: Arc::new(AtomicU32::new(u32::from(DEFAULT_LICH_SYMBOL))),
             runner,
         }
+    }
+
+    /// The symbol that marks a line as the player's Lich's.
+    #[must_use]
+    pub fn lich_symbol(&self) -> char {
+        char::from_u32(self.lich.load(Ordering::Relaxed)).unwrap_or(DEFAULT_LICH_SYMBOL)
+    }
+
+    /// Mark the player's Lich's lines with `symbol` from now on.
+    pub fn set_lich_symbol(&self, symbol: char) {
+        self.lich.store(u32::from(symbol), Ordering::Relaxed);
     }
 
     /// The symbol this session marks commands with.
@@ -214,6 +254,7 @@ mod tests {
         let said = |symbol: &str| {
             Settings {
                 symbol: Some(symbol.to_owned()),
+                ..Settings::default()
             }
             .symbol()
         };
@@ -222,6 +263,24 @@ mod tests {
         for refused in ["", "//", "a", "7", " "] {
             assert_eq!(said(refused), DEFAULT_SYMBOL, "{refused:?}");
         }
+    }
+
+    /// Lich's is `;` unless chosen, and never Hydra's: a file that gives
+    /// both one mark keeps Hydra's, and Lich's falls back.
+    #[test]
+    fn the_lich_symbol_is_one_mark_and_not_hydras() {
+        let said = |hydra: Option<&str>, lich: &str| {
+            Settings {
+                symbol: hydra.map(str::to_owned),
+                lich_symbol: Some(lich.to_owned()),
+            }
+            .lich_symbol()
+        };
+        assert_eq!(Settings::default().lich_symbol(), DEFAULT_LICH_SYMBOL);
+        assert_eq!(said(None, ","), ',');
+        assert_eq!(said(None, "."), DEFAULT_LICH_SYMBOL, "Hydra's");
+        assert_eq!(said(Some("/"), "."), '.');
+        assert_eq!(said(None, "a"), DEFAULT_LICH_SYMBOL);
     }
 
     #[test]

@@ -26,8 +26,9 @@
 //!
 //! So a line is Hydra's first, by its symbol (`claimant`). Then:
 //!
-//! - a line with [`LICH_SYMBOL`] is Lich's, handed to its standard input,
-//!   and never the game's: with no Lich running, the player is told;
+//! - a line with Lich's symbol ([`SessionHandle::lich_symbol`], `;` unless
+//!   the player chose another) is Lich's, handed to its standard input, and
+//!   never Hydra's or the game's: with no Lich running, the player is told;
 //! - what the player typed at a window ([`SessionHandle::send_typed`]) is
 //!   Lich's while one runs, and Lich sends what it makes of it;
 //! - Hydra's own lines (a relayed `.to`'s) go to the game, past Lich's
@@ -72,9 +73,6 @@ pub const WIRE_CHUNKS: usize = 4_096;
 /// them the player's line is not handed, and the player is told.
 pub const TYPED_LINES: usize = 64;
 
-/// What starts a line for the player's Lich: Lich's own `$lich_char`.
-pub const LICH_SYMBOL: char = ';';
-
 /// Who began a line Lich sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineFrom {
@@ -104,7 +102,7 @@ pub struct Attached {
     /// The game's bytes, as they came.
     pub wire: Wire,
     /// What the player types that Hydra does not take, and Hydra's own
-    /// lines with [`LICH_SYMBOL`].
+    /// lines with Lich's symbol.
     pub typing: Typing,
 }
 
@@ -315,6 +313,12 @@ impl LichDoor {
     #[must_use]
     pub fn symbol(&self) -> char {
         self.handle.symbol().unwrap_or(DEFAULT_SYMBOL)
+    }
+
+    /// What marks a line as Lich's.
+    #[must_use]
+    pub fn lich_symbol(&self) -> char {
+        self.handle.lich_symbol()
     }
 
     /// Send `line`, which Lich wrote to its game: Hydra's own command when it

@@ -49,7 +49,7 @@ pub(crate) fn install(
     lichs: &crate::lich_command::Lichs,
 ) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
-    let symbol = crate::pages::symbol(&crate::account::data_dir(), &roster_name);
+    let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
     let families: Vec<Handler> = vec![
         help(handle.clone()),
         crate::history::family(handle.clone(), &login.character, roster_name.clone()),
@@ -65,8 +65,10 @@ pub(crate) fn install(
             .find_map(|family| family(line, origin))
             .unwrap_or(Claimed::Unknown)
     });
+    let desk = Desk::new(Some(symbol), runner);
+    desk.set_lich_symbol(lich);
     // Once, as the session is built: nothing else installs one.
-    let _ = handle.set_desk(Desk::new(Some(symbol), runner));
+    let _ = handle.set_desk(desk);
 }
 
 /// `.help` and `.?`: the families, a line each.

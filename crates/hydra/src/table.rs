@@ -213,8 +213,8 @@ impl Table {
             }
             HubRequest::Change(change) => {
                 let done = crate::pages::apply(&self.dir, &change);
-                if let Some(symbol) = done.symbol {
-                    self.new_symbol(&change.character, symbol).await;
+                if let Some(symbols) = done.symbols {
+                    self.new_symbols(&change.character, symbols).await;
                 }
                 let failed = self.settings(&change.character);
                 return if failed.is_empty() { done.said } else { failed };
@@ -242,9 +242,10 @@ impl Table {
         }
     }
 
-    /// `character` (`GAME:Name`), when it is running, marks its commands
-    /// with `symbol` from now: the menu says a change takes effect at once.
-    async fn new_symbol(&self, character: &str, symbol: char) {
+    /// `character` (`GAME:Name`), when it is running, marks Hydra's commands
+    /// and its Lich's with `symbols` from now: the menu says a change takes
+    /// effect at once.
+    async fn new_symbols(&self, character: &str, (symbol, lich): (char, char)) {
         let Some((game, name)) = character.split_once(':') else {
             return;
         };
@@ -253,6 +254,7 @@ impl Table {
                 && hosted.who.character.eq_ignore_ascii_case(name)
             {
                 let _ = hosted.handle.set_symbol(symbol);
+                let _ = hosted.handle.set_lich_symbol(lich);
             }
         }
     }

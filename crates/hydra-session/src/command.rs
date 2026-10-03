@@ -176,6 +176,32 @@ impl SessionHandle {
             .is_some()
     }
 
+    /// What marks a line as the player's Lich's: its desk's, or
+    /// [`DEFAULT_LICH_SYMBOL`](crate::claimant::DEFAULT_LICH_SYMBOL) before
+    /// one is set.
+    #[must_use]
+    pub fn lich_symbol(&self) -> char {
+        self.desk.get().map_or(
+            crate::claimant::DEFAULT_LICH_SYMBOL,
+            crate::claimant::Desk::lich_symbol,
+        )
+    }
+
+    /// Mark the player's Lich's lines with `symbol` from now on: the
+    /// settings menu changed it. `false` when no desk is set.
+    #[must_use]
+    pub fn set_lich_symbol(&self, symbol: char) -> bool {
+        self.desk
+            .get()
+            .map(|desk| desk.set_lich_symbol(symbol))
+            .is_some()
+    }
+
+    /// Whether `line` is marked as the player's Lich's.
+    fn lichs(&self, line: &str) -> bool {
+        line.trim_start().starts_with(self.lich_symbol())
+    }
+
     /// The session keeps `log`: what Hydra says goes there too.
     pub(crate) fn keep_log(&self, log: crate::PlayerLog) {
         let _ = self.log.set(log);
@@ -217,13 +243,14 @@ impl SessionHandle {
     ///
     /// A line marked with the command symbol is Hydra's (`claimant`): echoed,
     /// run or answered, and never written to the game. Then one marked with
-    /// Lich's `;` is the player's Lich's ([`crate::lich`]), and never the
-    /// game's either; the rest goes to the game, past Lich.
+    /// Lich's symbol, `;` unless chosen, is the player's Lich's
+    /// ([`crate::lich`]), and never the game's either; the rest goes to the
+    /// game, past Lich.
     pub async fn send(&self, line: &str, origin: Origin, deadline: Duration) -> Outcome {
         if self.claim(line, origin).is_some() {
             return Outcome::Claimed;
         }
-        if line.trim_start().starts_with(crate::lich::LICH_SYMBOL) {
+        if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
             return self.hand_to_lich(line);
         }
@@ -235,8 +262,7 @@ impl SessionHandle {
     /// aliases and hooks, and Lich sends what it makes of it.
     pub async fn send_typed(&self, line: &str, deadline: Duration) -> Outcome {
         let marked = self.desk.get().is_some_and(|desk| desk.marks(line));
-        let lichs = line.trim_start().starts_with(crate::lich::LICH_SYMBOL);
-        if !marked && !lichs && self.lich_running() {
+        if !marked && !self.lichs(line) && self.lich_running() {
             return self.hand_to_lich(line);
         }
         self.send(line, Origin::Player, deadline).await

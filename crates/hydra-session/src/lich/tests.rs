@@ -190,3 +190,28 @@ async fn a_hydra_command_lich_writes_is_heard_as_lichs() {
     );
     assert_eq!(around.for_the_game(), None);
 }
+
+/// A Lich symbol the player chose marks Lich's lines in place of `;`, and
+/// `;` is then plain typing: Lich's while it runs, the game's when not.
+#[tokio::test]
+async fn a_chosen_lich_symbol_marks_lichs_lines() {
+    let (handle, mut around) = character();
+    let _ran = desk(&handle);
+    assert_eq!(handle.lich_symbol(), ';', "Lich's own default");
+    assert!(handle.set_lich_symbol(','));
+    let mut lich = handle.lich_door().attach().expect("the first Lich");
+    assert_eq!(
+        handle.send(",go2 bank", Origin::Player, DEADLINE).await,
+        Outcome::Lich
+    );
+    assert_eq!(lich.typing.next().await.as_deref(), Some(",go2 bank"));
+    drop(lich);
+    assert_eq!(
+        handle.send_typed(",go2 bank", DEADLINE).await,
+        Outcome::Claimed,
+        "never the game's"
+    );
+    assert_eq!(around.for_the_game(), None);
+    handle.send_typed(";wave", DEADLINE).await;
+    assert_eq!(around.for_the_game().as_deref(), Some(";wave"));
+}
