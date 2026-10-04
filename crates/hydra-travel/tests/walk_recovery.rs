@@ -293,3 +293,38 @@ fn pitch_dark_is_taken_as_having_arrived() {
     assert_eq!(trip.tick(&map, &walker, at(1, 100)), send("north"));
     assert_eq!(trip.tick(&map, &walker, at(3, 200)), Said::Arrived);
 }
+
+/// A line no rule names, as the game answered the move.
+const UNKNOWN: &str = "A shimmering haze bars your way.";
+
+/// A move the game answered with a line nothing here knows is a refusal,
+/// not silence: it is not sent again, and the exit is gone round.
+#[test]
+fn an_answer_nobody_knows_is_a_refusal_not_silence() {
+    assert!(classify(UNKNOWN).is_none(), "the line must be unknown");
+    let (map, walker) = (map().unwrap(), Walker::default());
+    let mut trip = Trip::to(RoomId(3));
+    assert_eq!(trip.tick(&map, &walker, at(1, 0)), send("go gate"));
+    trip.heard(UNKNOWN);
+    trip.prompted();
+    assert_eq!(trip.tick(&map, &walker, at(1, 100)), Said::Hold);
+    assert_eq!(
+        trip.tick(&map, &walker, at(1, STEP_TIMEOUT_MS)),
+        send("east"),
+        "gone round, not sent again"
+    );
+}
+
+/// Further along, too: the exit is not tried again and again, plan after
+/// plan, when the game has answered it.
+#[test]
+fn an_answer_nobody_knows_further_along_is_not_tried_again() {
+    let (map, walker) = (map().unwrap(), Walker::default());
+    let mut trip = Trip::to(RoomId(3));
+    trip.tick(&map, &walker, at(1, 0));
+    assert_eq!(trip.tick(&map, &walker, at(2, 10)), send("north"));
+    trip.heard(UNKNOWN);
+    trip.prompted();
+    let said = trip.tick(&map, &walker, at(2, 10 + STEP_TIMEOUT_MS));
+    assert_eq!(said, Said::Failed(Why::NoRoute), "room 2 has no other way");
+}

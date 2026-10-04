@@ -78,6 +78,9 @@ pub(super) struct Mover {
     first: Vec<First>,
     /// A remedy emptied the hands; they are given back when the move lands.
     pub(super) hands_emptied: bool,
+    /// Since the move was last sent: the game said something, and prompted.
+    heard: bool,
+    answered: bool,
 }
 
 /// How a [`Mover`] ended.
@@ -100,7 +103,17 @@ impl Mover {
             unstunned: false,
             first: Vec::new(),
             hands_emptied: false,
+            heard: false,
+            answered: false,
         }
+    }
+
+    /// The move goes again: what is heard from here is about this send.
+    fn sent_again(&mut self, ms: u64) -> Moved {
+        self.sent_at = ms;
+        self.heard = false;
+        self.answered = false;
+        Moved::Not(Out::Send(self.attempt.sent.clone()))
     }
 
     pub(super) fn tick(&mut self, tick: &Tick<'_>) -> Moved {
@@ -114,6 +127,8 @@ impl Mover {
             .as_deref()
             .is_none_or(|is| is == "standing");
         let resolve = Cond::SpellKnown("Sigil of Resolve".to_owned()).holds(tick.walker);
+        self.heard |= !tick.lines.is_empty();
+        self.answered |= self.heard && tick.prompted;
         for feedback in tick.feedback {
             match self.attempt.react(*feedback, standing, resolve) {
                 Reaction::Again {
@@ -154,17 +169,24 @@ impl Mover {
                 return Moved::Not(Out::Hold);
             }
             self.again = false;
-            self.sent_at = tick.ms;
-            return Moved::Not(Out::Send(self.attempt.sent.clone()));
+            return self.sent_again(tick.ms);
         }
         if tick.ms.saturating_sub(self.sent_at) < STEP_TIMEOUT_MS {
             return Moved::Not(Out::Hold);
         }
+        // Answered, with nothing any rule knows, and the walker never moved:
+        // a refusal of a kind not yet named. Sent again, or planned again
+        // through, it would be refused again.
+        if self.answered {
+            return Moved::Not(Out::GiveUp {
+                ban: true,
+                wrong: false,
+            });
+        }
         // Silence. Not a failure: the game may only be slow.
         if self.resends < MAX_RESENDS {
             self.resends += 1;
-            self.sent_at = tick.ms;
-            return Moved::Not(Out::Send(self.attempt.sent.clone()));
+            return self.sent_again(tick.ms);
         }
         Moved::Not(Out::GiveUp {
             ban: !tick.left_first_room,
