@@ -39,6 +39,12 @@ pub(crate) struct Logs {
     pub(super) query: String,
     pub(super) regex: bool,
     pub(super) found: Option<Found>,
+    /// Bumped whenever the day's lines or what was found change: what the
+    /// filtered rows are kept against.
+    pub(super) generation: u64,
+    /// The day's lines and what was found, as the filters leave them.
+    pub(super) day_rows: super::view::Filtered,
+    pub(super) found_rows: super::view::Filtered,
     /// The classes the window has seen, each ticked or not.
     pub(super) ticked: BTreeMap<String, bool>,
     pub(super) dedup: bool,
@@ -67,6 +73,9 @@ impl Logs {
             query: String::new(),
             regex: false,
             found: None,
+            generation: 0,
+            day_rows: super::view::Filtered::default(),
+            found_rows: super::view::Filtered::default(),
             ticked: BTreeMap::new(),
             dedup: false,
             from: String::new(),
@@ -121,11 +130,13 @@ impl Logs {
                 if self.day.as_deref() == Some(day.as_str()) {
                     self.learn(&lines);
                     self.lines = lines;
+                    self.generation += 1;
                 }
             }
             Reply::Found(Ok(found)) => {
                 self.learn(&found.entries);
                 self.found = Some(found);
+                self.generation += 1;
             }
             Reply::Exported(Ok(done)) => {
                 self.said = Some(format!(

@@ -8,7 +8,8 @@ use egui_kittest::kittest::Queryable;
 use hydra_session::player_log::reader::{Entry, Streams};
 use hydra_session::player_log::writer;
 
-use super::{Ask, Logs, Preset, Reply, run, shown};
+use super::view::Filtered;
+use super::{Ask, Logs, Preset, Reply, run};
 
 fn temp_dir(test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("hydra-gui-logs-{test}-{}", std::process::id()));
@@ -50,16 +51,39 @@ fn a_line_is_shown_by_its_class_and_dedup_folds_a_run() {
     ];
     let ticked: BTreeMap<String, bool> = [("combat".to_owned(), false)].into();
 
-    let plain = shown(&lines, &ticked, false);
+    let plain = Filtered::default().of(&lines, 0, &ticked, false);
     assert_eq!(
         plain.len(),
         3,
         "combat unticked; main and spells, unheard of, shown"
     );
 
-    let folded = shown(&lines, &BTreeMap::new(), true);
+    let folded = Filtered::default().of(&lines, 0, &BTreeMap::new(), true);
     assert_eq!(folded.len(), 3);
     assert_eq!((folded[0].0.text.as_str(), folded[0].1), ("R>", 2));
+}
+
+/// The rows are kept while the lines and the filters stay, and sifted
+/// again when either changes.
+#[test]
+fn the_rows_are_sifted_again_only_when_something_changed() {
+    let day = [entry("main", "one"), entry("main/combat", "two")];
+    let other = [entry("main", "three")];
+    let mut rows = Filtered::default();
+    let all = BTreeMap::new();
+    assert_eq!(rows.of(&day, 1, &all, false).len(), 2);
+    let no_combat: BTreeMap<String, bool> = [("combat".to_owned(), false)].into();
+    assert_eq!(
+        rows.of(&day, 1, &no_combat, false).len(),
+        1,
+        "a filter changed"
+    );
+    assert_eq!(
+        rows.of(&other, 2, &no_combat, false).len(),
+        1,
+        "the lines changed"
+    );
+    assert_eq!(rows.of(&other, 2, &no_combat, false)[0].0.text, "three");
 }
 
 #[test]

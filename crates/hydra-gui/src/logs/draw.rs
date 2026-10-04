@@ -3,7 +3,7 @@
 
 use hydra_ui::settings::size;
 
-use super::{Ask, Logs, Preset, Shown, Tab, class, open_folder, shown};
+use super::{Ask, Logs, Preset, Shown, Tab, class, open_folder};
 
 impl Logs {
     /// Draw the window into `ui`.
@@ -51,6 +51,7 @@ impl Logs {
                 self.asked.push(Ask::Day(day.clone()));
                 self.day = Some(day);
                 self.lines.clear();
+                self.generation += 1;
             }
             if ui
                 .button("Refresh")
@@ -64,7 +65,9 @@ impl Logs {
             }
         });
         self.filters(ui);
-        let lines = shown(&self.lines, &self.ticked, self.dedup);
+        let lines = self
+            .day_rows
+            .of(&self.lines, self.generation, &self.ticked, self.dedup);
         lines_area(ui, &lines, false, true);
         self.footer(ui);
     }
@@ -106,7 +109,9 @@ impl Logs {
         });
         self.filters(ui);
         if let Some(found) = &self.found {
-            let lines = shown(&found.entries, &self.ticked, self.dedup);
+            let lines =
+                self.found_rows
+                    .of(&found.entries, self.generation, &self.ticked, self.dedup);
             let more = if found.more {
                 ", and more past the first 1000"
             } else {

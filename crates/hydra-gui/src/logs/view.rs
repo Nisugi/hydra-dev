@@ -71,25 +71,57 @@ pub(crate) type Shown<'a> = (&'a Entry, usize);
 
 /// The lines of `entries` whose class `ticked` ticks (a class it has not
 /// heard of is shown), folded when `dedup` says.
-pub(crate) fn shown<'a>(
-    entries: &'a [Entry],
-    ticked: &BTreeMap<String, bool>,
-    dedup: bool,
-) -> Vec<Shown<'a>> {
-    let mut shown: Vec<Shown<'a>> = Vec::new();
-    for entry in entries {
+/// As the places of those lines in `entries`, and their counts.
+fn rows(entries: &[Entry], ticked: &BTreeMap<String, bool>, dedup: bool) -> Vec<(usize, usize)> {
+    let mut rows: Vec<(usize, usize)> = Vec::new();
+    for (at, entry) in entries.iter().enumerate() {
         if !ticked.get(class(&entry.stream)).copied().unwrap_or(true) {
             continue;
         }
         if dedup
-            && let Some((last, count)) = shown.last_mut()
-            && last.stream == entry.stream
-            && last.text == entry.text
+            && let Some((last, count)) = rows.last_mut()
+            && entries[*last].stream == entry.stream
+            && entries[*last].text == entry.text
         {
             *count += 1;
             continue;
         }
-        shown.push((entry, 1));
+        rows.push((at, 1));
     }
-    shown
+    rows
+}
+
+/// What [`rows`] keeps of some lines, kept from frame to frame until the
+/// lines or the filters change: a whole day is thousands of lines, and
+/// sifting them every frame is most of the window's work.
+#[derive(Debug, Default)]
+pub(crate) struct Filtered {
+    /// The lines' generation, the classes ticked and *Dedup*, as sifted.
+    key: Option<(u64, BTreeMap<String, bool>, bool)>,
+    rows: Vec<(usize, usize)>,
+}
+
+impl Filtered {
+    /// The lines of `entries` shown, the `generation`th set of them: sifted again
+    /// only when that or the filters changed.
+    pub(crate) fn of<'a>(
+        &mut self,
+        entries: &'a [Entry],
+        generation: u64,
+        ticked: &BTreeMap<String, bool>,
+        dedup: bool,
+    ) -> Vec<Shown<'a>> {
+        let fresh = self
+            .key
+            .as_ref()
+            .is_some_and(|(at, was, then)| *at == generation && was == ticked && *then == dedup);
+        if !fresh {
+            self.rows = rows(entries, ticked, dedup);
+            self.key = Some((generation, ticked.clone(), dedup));
+        }
+        self.rows
+            .iter()
+            .filter_map(|&(at, count)| Some((entries.get(at)?, count)))
+            .collect()
+    }
 }
