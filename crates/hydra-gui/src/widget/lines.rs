@@ -18,7 +18,7 @@ use crate::text;
 use crate::theme::{self, T};
 
 /// Where a line's time goes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Stamps {
     /// No time.
@@ -31,7 +31,7 @@ pub(crate) enum Stamps {
 }
 
 /// How a widget of lines draws them: the story's, or a stream's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 #[expect(
     clippy::struct_excessive_bools,
@@ -138,35 +138,57 @@ pub(super) fn story(
             .filter_map(|(_, shown)| said(shown, (open, hydra), options)),
     );
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
+        tops.look(&options);
         let mut prompts = Prompts::default();
         if let Some(finder) = &mut finder {
             finder.start();
         }
         for (index, (at, shown)) in story.lines.iter().enumerate() {
             tops.mark(ui);
+            // Whether the line draws anything, decided -- and the prompts'
+            // count kept -- before it is drawn, since a line out of sight is
+            // not; and a line that draws nothing takes no room.
+            let draws = match shown {
+                Shown::Game(runs) => {
+                    prompts.line(runs);
+                    true
+                }
+                Shown::From(stream, runs) => {
+                    let draws = !open.contains(stream);
+                    if draws {
+                        prompts.line(runs);
+                    }
+                    draws
+                }
+                Shown::Typed { .. } => options.echo,
+                Shown::Prompt(prompt) => prompts.draws(prompt) && options.prompts,
+                Shown::Gap => true,
+                Shown::Hydra(_) => {
+                    if !hydra {
+                        prompts.said();
+                    }
+                    !hydra
+                }
+                Shown::Said(_) => {
+                    prompts.said();
+                    true
+                }
+            };
+            if !draws {
+                continue;
+            }
             let text = finder
                 .as_ref()
                 .and_then(|_| said(shown, (open, hydra), options));
             let line = |ui: &mut egui::Ui| match shown {
-                Shown::Game(runs) => {
-                    prompts.line(runs);
+                Shown::Game(runs) | Shown::From(_, runs) => {
                     clicked = clicked.take().or(options.label(ui, *at, runs));
                 }
-                Shown::From(stream, runs) => {
-                    if !open.contains(stream) {
-                        prompts.line(runs);
-                        clicked = clicked.take().or(options.label(ui, *at, runs));
-                    }
-                }
                 Shown::Typed { prompt, line } => {
-                    if options.echo {
-                        ui.weak(options.stamped(*at, &format!("{prompt}{line}")));
-                    }
+                    ui.weak(options.stamped(*at, &format!("{prompt}{line}")));
                 }
                 Shown::Prompt(prompt) => {
-                    if prompts.draws(prompt) && options.prompts {
-                        ui.weak(options.stamped(*at, prompt));
-                    }
+                    ui.weak(options.stamped(*at, prompt));
                 }
                 Shown::Gap => {
                     ui.colored_label(
@@ -175,15 +197,9 @@ pub(super) fn story(
                     );
                 }
                 Shown::Hydra(text) => {
-                    if !hydra {
-                        prompts.said();
-                        ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
-                    }
+                    ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
                 }
-                Shown::Said(notice) => {
-                    prompts.said();
-                    notice_lines(ui, notice);
-                }
+                Shown::Said(notice) => notice_lines(ui, notice),
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's
@@ -323,6 +339,7 @@ pub(super) fn stream(
         scroll,
         |ui, tops| match kept {
             Some(kept) => {
+                tops.look(&options);
                 if let Some(finder) = &mut finder {
                     finder.start();
                 }
@@ -614,5 +631,36 @@ mod tests {
                 .is_none(),
             "the oldest is not"
         );
+    }
+
+    /// Lines the story does not draw -- a hundred thoughts whose own window
+    /// is open -- take no room: the game's line after them is at the top,
+    /// not under a blank band.
+    #[test]
+    fn lines_not_drawn_take_no_room() {
+        let mut story = Story::default();
+        for n in 0..100 {
+            said(&mut story, "thoughts", &format!("[General] thought {n}"));
+        }
+        said(&mut story, "", "The game speaks.");
+        let open = vec!["thoughts".to_owned()];
+        let mut harness = Harness::builder()
+            .with_size((420.0, 2000.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: None,
+                    story: &story,
+                    who: None,
+                    open: &open,
+                    tags: None,
+                    minimap: None,
+                    travel: None,
+                    hydra: true,
+                };
+                let _ = Widget::Story.draw_with(ui, &seen, Id::new("hidden"), &Chosen::default());
+            });
+        harness.run();
+        let top = harness.get_by_label("The game speaks.").rect().top();
+        assert!(top < 40.0, "the line is {top} points down");
     }
 }

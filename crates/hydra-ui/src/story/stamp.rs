@@ -15,7 +15,7 @@ pub struct Stamp {
 }
 
 /// Which clock a time is said on.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hours {
     /// 1 to 12, with AM or PM.

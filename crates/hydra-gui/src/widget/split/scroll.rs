@@ -96,6 +96,10 @@ pub(crate) struct Tops {
 struct Heights {
     width: f32,
     row: f32,
+    /// What else lays a line out: the line spacing and the wrap, hashed.
+    look: u64,
+    /// The widget's own look (times, wrapping), hashed.
+    widget: u64,
     of: std::collections::HashMap<u64, f32>,
     /// The lowest number drawn or kept this frame: lines below it are gone.
     lowest: Option<u64>,
@@ -108,13 +112,19 @@ impl Tops {
         let heights_id = ui.id().with("heights");
         let width = ui.available_width();
         let row = ui.text_style_height(&egui::TextStyle::Body);
+        let spacing = ui.spacing().item_spacing.y;
         let mut heights: Heights = ui
             .data_mut(|data| data.get_temp(heights_id))
             .unwrap_or_default();
-        if (heights.width - width).abs() > 0.5 || (heights.row - row).abs() > 0.01 {
+        let look = egui::util::hash((spacing.to_bits(), format!("{:?}", ui.wrap_mode())));
+        if (heights.width - width).abs() > 0.5
+            || (heights.row - row).abs() > 0.01
+            || heights.look != look
+        {
             heights = Heights {
                 width,
                 row,
+                look,
                 ..Heights::default()
             };
         }
@@ -134,6 +144,16 @@ impl Tops {
             heights,
             heights_id,
             may_skip: !selecting,
+        }
+    }
+
+    /// The widget's own look, `look`: a change to it lays every line out
+    /// anew, since a time before each line, or wrapping, changes its height.
+    pub(crate) fn look(&mut self, look: &impl std::hash::Hash) {
+        let widget = egui::util::hash(look);
+        if self.heights.widget != widget {
+            self.heights.of.clear();
+            self.heights.widget = widget;
         }
     }
 
