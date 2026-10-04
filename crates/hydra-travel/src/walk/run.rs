@@ -438,6 +438,14 @@ impl Run {
                 wrong: false,
             });
         }
+        // The room's ways out not known yet -- just arrived -- is a wait,
+        // counted as a turn so it is not for ever; skipping the step would
+        // go on from the wrong room.
+        if looped.pick == Pick::AnyExit && walker.exits.is_none() {
+            looped.turns += 1;
+            self.job = Some(Job::Loop(looped));
+            return Some(Out::Hold);
+        }
         let command = choose(&looped, tick, walker)?;
         if looped.pick == Pick::AnyExit {
             looped.last_way = Some(command.clone());

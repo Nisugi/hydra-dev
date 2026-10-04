@@ -582,3 +582,31 @@ fn giving_up_one_exit_leaves_another_between_the_same_rooms() {
     let mut trip = Trip::to(RoomId(2));
     assert_eq!(trip.tick(&map, &walker, at(1, 0)), send("climb wall"));
 }
+
+/// A wander in a room whose ways out are not known yet waits for them,
+/// rather than skipping the step and going on from the wrong room.
+#[test]
+fn a_wander_waits_for_the_ways_out() {
+    let wander = map(r#"[{"wander_while":{"at":1}}]"#).unwrap();
+    let unknown = Walker::default();
+    let mut trip = Trip::to(RoomId(2));
+    assert_eq!(trip.tick(&wander, &unknown, at(1, 0)), Said::Hold);
+    let known = Walker {
+        exits: Some(vec!["ne".to_owned()]),
+        ..Walker::default()
+    };
+    assert_eq!(trip.tick(&wander, &known, at(1, 100)), send("ne"));
+}
+
+/// A command in turn whose setting the profile does not carry cannot be
+/// sent: the exit is given up, not the step skipped.
+#[test]
+fn a_command_that_cannot_be_filled_gives_the_exit_up() {
+    let rounds =
+        map(r#"[{"round_until":{"commands":["say {setting:nowhere}"],"until":["ok"]}}]"#).unwrap();
+    let mut trip = Trip::to(RoomId(2));
+    assert_eq!(
+        trip.tick(&rounds, &Walker::default(), at(1, 0)),
+        send("east")
+    );
+}
