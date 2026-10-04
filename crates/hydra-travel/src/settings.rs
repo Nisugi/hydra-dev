@@ -278,6 +278,25 @@ pub const TABLE: &[Key] = &[
     ),
 ];
 
+/// Walk to a bank for the silver a route or a routine charges, when short.
+pub const GET_SILVERS: &str = "get_silvers";
+/// The container day passes are kept in.
+pub const DAY_PASS_SACK: &str = "day_pass_sack";
+/// Buy a day pass when none that serves is held: `yes`, or the routes.
+pub const BUY_DAY_PASS: &str = "buy_day_pass";
+/// The trinket that takes the walker to Mist Harbor.
+pub const FWI_TRINKET: &str = "fwi_trinket";
+
+/// Whether the switch `name` is on among a walker's settings, as a routine
+/// reads them ([`TravelSettings::for_walker`]): `true`, `yes` or `on`, go2's
+/// own reading (`go2.lic:846`).
+#[must_use]
+pub fn on<S: std::hash::BuildHasher>(settings: &HashMap<String, String, S>, name: &str) -> bool {
+    settings
+        .get(name)
+        .is_some_and(|is| on_word(is) == Some(true))
+}
+
 /// The setting called `name`, by any of its spellings, without regard to
 /// case.
 #[must_use]

@@ -78,7 +78,7 @@ fn walk(
                 }
             }
             ended @ (Said::Arrived | Said::Failed(_)) => return Some((sent, ended)),
-            Said::Hold | Said::Do(_) => return None,
+            Said::Hold | Said::Do(_) | Said::Routine(_) | Said::Aside(_) => return None,
         }
     }
     None

@@ -193,7 +193,11 @@ async fn go(
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
     let map = Arc::clone(&here.map);
-    let (from, memories) = (here.room, here.notes.memories.clone());
+    let (from, memories, targets) = (
+        here.room,
+        here.notes.memories.clone(),
+        here.notes.targets.clone(),
+    );
     let goal = blocking(move || {
         match route::destination(
             &here.map,
@@ -228,6 +232,7 @@ async fn go(
         settings: crate::pages::travel_settings(dir, roster_name),
         memories,
         last_room: Some(from.0),
+        targets,
     };
     set_out(handle.clone(), roster_name.to_owned(), map, goal, setting);
     Ok(Said::Lines(vec![format!(

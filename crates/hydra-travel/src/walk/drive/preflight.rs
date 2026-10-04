@@ -1,6 +1,6 @@
 //! Asking what a trip must know before it is priced, and fetching the
 //! silver it will be asked for. The reading is pure
-//! ([`super::super::preflight`], [`super::super::day_pass`]); this sends,
+//! ([`super::super::preflight`], the day pass's readers); this sends,
 //! walks and stops.
 //!
 //! Blueprint: Cena's `cena-behavior/src/travel/drive/preflight.rs`, whole.
@@ -23,9 +23,9 @@
 use cena_map::{RoomId, Target, Uid};
 use hydra_session::{Notice, NoticeKind};
 
-use super::super::day_pass;
+use super::super::Trip;
 use super::super::preflight::{silver_for, withdraw_command};
-use super::super::{Trip, Why};
+use super::super::routines::day_pass;
 use super::{Driver, Ended, Setting};
 
 /// The Long Snow's encampment and Cairnfang Manor's attic: the two ends of
@@ -211,22 +211,6 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         };
         (self.wrote)(&self.memories);
         Ok(())
-    }
-
-    /// A trip inside the trip, to `room`: `false` when there is no way.
-    async fn walk_to(
-        &mut self,
-        trip: &mut Trip,
-        map: &cena_map::Map,
-        setting: &Setting,
-        room: RoomId,
-    ) -> Result<bool, Ended> {
-        let mut inner = Trip::seeded(room, trip.draw());
-        match Box::pin(self.walk(&mut inner, map, setting)).await {
-            Ended::Arrived => Ok(true),
-            Ended::Failed(Why::NoRoute | Why::OffTheMap | Why::TooManyReplans) => Ok(false),
-            stopped => Err(stopped),
-        }
     }
 
     /// What the route there -- and back, if the Travel page asks -- charges.

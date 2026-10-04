@@ -205,29 +205,24 @@ fn the_guild_is_this_characters_guild() {
     assert_eq!(to("Warrior", "guild shop"), None, "warriors have none here");
 }
 
-/// A routine has no command to show: what is shut says which it is, in
-/// words.
+/// A routine has no command to show: the table says which it is, in words.
 #[test]
 fn a_routine_is_named_in_words() {
     let rooms = r#"[
       {"id":1,"exits":[{"to":2,"kind":"scripted","cost":1,
          "routine":{"name":"minotaur_maze","rooms":[1,2]}},
         {"to":3,"kind":"scripted","cost":1,
-         "routine":{"name":"puzzle","puzzle":"rolaren_gate"}},
-        {"to":4,"kind":"cardinal","cmd":"east","cost":1}]},
-      {"id":2},{"id":3},{"id":4}
+         "routine":{"name":"puzzle","puzzle":"rolaren_gate"}}]},
+      {"id":2},{"id":3}
     ]"#;
     let map = map_of(rooms).unwrap();
-    let legs = itinerary(&map, &Walker::default(), RoomId(1), RoomId(4)).unwrap();
-    let said = table(&map, RoomId(1), &legs).join(
-        "
-",
-    );
-    assert!(
-        said.contains("(minotaur maze) -> 2: Hydra does not walk this yet"),
-        "{said}"
-    );
-    assert!(said.contains("(rolaren gate) -> 3"), "{said}");
+    let walker = Walker::default();
+    let said = |to| {
+        let legs = itinerary(&map, &walker, RoomId(1), RoomId(to)).unwrap();
+        table(&map, RoomId(1), &legs).join("\n")
+    };
+    assert!(said(2).contains("(minotaur maze)"), "{}", said(2));
+    assert!(said(3).contains("(rolaren gate)"), "{}", said(3));
 }
 
 /// go2's last resort: words from a title or a description, when they fit
@@ -358,13 +353,14 @@ fn the_landings_bank_from_its_square() {
 }
 
 /// The nearest bank is the nearest this character can be walked to: one a
-/// step away through a crossing Hydra does not walk yet is not it, and the
+/// step away through a crossing Hydra does not walk -- one nothing has
+/// converted -- is not it, and the
 /// way shown goes round that crossing too.
 #[test]
 fn the_nearest_is_the_nearest_hydra_can_walk_to() {
     let rooms = r#"[
       {"id":1,"exits":[
-         {"to":2,"kind":"scripted","cost":1,"routine":{"name":"minotaur_maze","rooms":[1,2]}},
+         {"to":2,"kind":"scripted","unported":"00000000deadbeef","cost":1},
          {"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
       {"id":2,"tags":["bank"]},
       {"id":3,"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1}]},

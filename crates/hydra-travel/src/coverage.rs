@@ -22,8 +22,8 @@ use cena_map::{Crossing, Exit, Map, Routine};
 
 /// The kinds the walker runs. Costs that ask the walker about itself are
 /// priced by the map's own conditions; `cost Table` waits for the
-/// Confluence, whose search fills its table. Stage 3 runs every step of
-/// the converted stringprocs; the named routines are stage 5's.
+/// Confluence, whose search fills its table. Every step of the converted
+/// stringprocs is run, and every named routine (stage 5).
 pub const RUNS: &[&str] = &[
     "command",
     "pass",
@@ -69,6 +69,37 @@ pub const RUNS: &[&str] = &[
     "step TryMove",
     "step WaitUntil",
     "step WanderWhile",
+    "routine Confluence",
+    "routine Patrol",
+    "routine MinotaurMaze",
+    "routine Signposts",
+    "routine Seeking",
+    "routine Trinket",
+    "routine GuildPassword",
+    "routine DayPass",
+    "routine FlightOfSteps",
+    "routine BronzeGate",
+    "routine ColourBarrier",
+    "routine Mirror",
+    "routine RingWedges",
+    "routine SearchRooms",
+    "routine Errand CutterFromMarshtown",
+    "routine Errand CutterFromRiversRest",
+    "routine Errand GiantFromRiversRest",
+    "routine Errand GiantToRiversRest",
+    "routine Errand SwordInTheGorge",
+    "routine Puzzle AltarLevers",
+    "routine Puzzle BridgeWheel",
+    "routine Puzzle CrownDoor",
+    "routine Puzzle EyeSpyRunes",
+    "routine Puzzle FamiliarDoors",
+    "routine Puzzle LabyrinthEntry",
+    "routine Puzzle MuralOfDeities",
+    "routine Puzzle RolarenGate",
+    "routine Puzzle RuneStaircase",
+    "routine Puzzle ThreePillars",
+    "routine Puzzle VaalornDoor",
+    "routine Puzzle WorkshopPillars",
 ];
 
 /// The kinds `exit` needs: its crossing's (each step's action, for a list of
@@ -183,7 +214,7 @@ mod tests {
 
     /// The ratchet: the built-in map's exits not yet walked, held exactly.
     /// Lower it when the walker runs more; it may never rise.
-    const UNWALKED: usize = 4_483;
+    const UNWALKED: usize = 477;
 
     #[test]
     fn the_count_of_what_is_not_walked_yet() {

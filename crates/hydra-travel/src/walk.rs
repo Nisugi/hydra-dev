@@ -5,11 +5,12 @@
 //! by design.
 //!
 //! Blueprint: Cena's `cena-behavior/src/travel.rs` (`Trip`), with its
-//! `steps`, `mover`, `recovery`, `standing` and `pace`: plain exits, passes
-//! through an urchin hub, and **every list of steps** -- the mapdb's
-//! stringprocs, converted. The named routines are stage 5's; until then
-//! every route's pricing shuts them ([`crate::route::pricing`]), so the
-//! pathfinder goes round them and never offers one.
+//! `steps`, `mover`, `recovery`, `standing`, `pace` and `routines`: plain
+//! exits, passes through an urchin hub, **every list of steps** -- the
+//! mapdb's stringprocs, converted -- and **every named routine**: the
+//! searches, puzzles and errands no list of steps can say. A routine is a
+//! pure solver ([`routines`]); the driver runs it, and its moves come back
+//! through the trip as steps beside the plan ([`Trip::aside`]).
 //!
 //! # Arrival is where the walker *is*, not what the game said
 //!
@@ -43,7 +44,6 @@
 //! before the trip says it is over** -- hands, stance, language, a key -- on
 //! arrival, and on failure ([`Trip::owed`]).
 
-mod day_pass;
 pub mod drive;
 mod hands;
 mod kept;
@@ -52,12 +52,13 @@ mod pace;
 mod preflight;
 mod recovery;
 mod replies;
+pub(crate) mod routines;
 mod run;
 mod standing;
 
 use std::collections::HashSet;
 
-use cena_map::{Action, Crossing, Exit, Map, Room, RoomId, Step, Target, Walker};
+use cena_map::{Action, Crossing, Exit, Map, Room, RoomId, Routine, Step, Target, Walker};
 use hydra_model::movement::{self, MoveFeedback};
 
 pub use hands::{Stored, cast_commands, store_commands, take_back};
@@ -89,6 +90,13 @@ pub enum Said {
     SendAll(Vec<String>, u64),
     /// Do this to completion, and tick again.
     Do(Deed),
+    /// The next exit is crossed by a named routine (`cena_map::Routine`):
+    /// run it to its end, say [`Trip::could_not`] if it failed, and tick
+    /// again. Where it landed is then looked at like any other arrival.
+    Routine(Routine),
+    /// The steps handed to [`Trip::aside`] are over, and whether they
+    /// worked.
+    Aside(bool),
     /// Nothing to do yet: the room is not known, a move is under way, or a
     /// wait has not run out. Tick again on the next line, or the next beat
     /// of the clock.
@@ -163,6 +171,13 @@ pub struct Trip {
     owes: Owes,
     /// The driver could not do the deed it was last handed.
     could_not: bool,
+    /// A routine was handed over: the exit it crosses, as `(leaving,
+    /// expected)`, and the room the walker was then in.
+    routine: Option<(RoomId, RoomId, RoomId)>,
+    /// Steps to run beside the plan, not yet begun ([`Self::aside`]).
+    aside: Option<(Vec<Step>, Option<RoomId>)>,
+    /// The crossing under way is those steps.
+    in_aside: bool,
     /// xorshift64. Seeded, so a replay takes the same turns in a maze.
     random: u64,
     /// How plain moves go ahead of the walker, once the walker is known.
@@ -208,6 +223,9 @@ impl Trip {
             stand_waived: false,
             owes: Owes::default(),
             could_not: false,
+            routine: None,
+            aside: None,
+            in_aside: false,
             // xorshift has one bad seed.
             random: seed.max(1),
             pace: None,
@@ -241,6 +259,12 @@ impl Trip {
             .collect()
     }
 
+    /// Where the trip is going.
+    #[must_use]
+    pub fn goal(&self) -> RoomId {
+        self.goal
+    }
+
     /// Exits the game said do not exist -- "You can't go there" -- as
     /// `(from, to)`. The trip only goes round them; whether the map should
     /// change is for whoever reads this.
@@ -267,6 +291,14 @@ impl Trip {
         self.could_not = true;
     }
 
+    /// Run these steps from wherever the walker is, **beside the plan**: a
+    /// routine's `go door` gets the whole ladder a plain exit has, and its
+    /// deeds are owed back like any crossing's. `to` is where they should
+    /// land, when that is known. The answer is [`Said::Aside`].
+    pub fn aside(&mut self, steps: Vec<Step>, to: Option<RoomId>) {
+        self.aside = Some((steps, to));
+    }
+
     /// The rooms this trip would walk from `from` to `to`, **both included**,
     /// by its own pricing. For pre-flight, which prices a walk in silver.
     #[must_use]
@@ -283,14 +315,13 @@ impl Trip {
         Some(path)
     }
 
-    /// Where the trip is going.
+    /// Where the routine just handed over is meant to land.
     #[must_use]
-    pub fn goal(&self) -> RoomId {
-        self.goal
+    pub fn routine_to(&self) -> Option<RoomId> {
+        self.routine.map(|(_, expected, _)| expected)
     }
 
-    /// A number from the trip's seed, for a trip inside it or a routine's
-    /// own choices.
+    /// A number from the trip's seed, for a routine's own choices.
     pub fn draw(&mut self) -> u64 {
         self.next_random()
     }
@@ -353,6 +384,23 @@ impl Trip {
         said
     }
 
+    /// The aside asked for, begun from `here`.
+    fn begin_aside(&mut self, here: RoomId) {
+        let Some((steps, to)) = self.aside.take() else {
+            return;
+        };
+        // Nowhere the map has, when where it lands is not known.
+        let to = to.unwrap_or(RoomId(u32::MAX));
+        // What an earlier crossing owes is this run's too, as a planned
+        // crossing's is (`step_from`): begun with nothing owed, its first
+        // tick wrote that over the trip's, and hands put away for a ledge
+        // before a routine were never filled (the review of 2026-09-29).
+        let mut run = Run::new(here, here, to, steps);
+        run.owes = self.owes;
+        self.run = Some(run);
+        self.in_aside = true;
+    }
+
     fn tick_inner(&mut self, map: &Map, walker: &Walker, now: Now) -> Said {
         let Some(seen) = now.here else {
             return Said::Hold;
@@ -369,6 +417,19 @@ impl Trip {
         let prompted = std::mem::take(&mut self.prompted);
         let could_not = std::mem::take(&mut self.could_not);
         self.heard_about_standing(&feedback, &lines, now.ms);
+        self.begin_aside(here);
+        // A routine's own moves are asides: it is over when none is under way.
+        if !self.in_aside
+            && let Some((leaving, expected, from)) = self.routine.take()
+            && here != expected
+        {
+            // It said it could not, or it ran and the walker never moved:
+            // trying it again would do the same again.
+            if could_not || here == from {
+                self.banned.insert((leaving, expected));
+            }
+            return self.replan(map, walker, here, now.ms);
+        }
         if let Some(said) = self.batch_tick(map, walker, here, (&feedback, &lines), now.ms) {
             return said;
         }
@@ -403,6 +464,9 @@ impl Trip {
             could_not,
         });
         self.owes = run.owes;
+        if self.in_aside {
+            return self.aside_said(run, out, now.ms);
+        }
         match out {
             Out::Send(command) => {
                 self.run = Some(run);
@@ -449,6 +513,33 @@ impl Trip {
         }
     }
 
+    /// What a tick of steps run beside the plan comes to ([`Self::aside`]).
+    fn aside_said(&mut self, run: Run, out: Out, ms: u64) -> Said {
+        match out {
+            Out::Send(command) => {
+                self.run = Some(run);
+                Said::Send(command)
+            }
+            Out::Deed(deed) => {
+                self.run = Some(run);
+                Said::Do(deed)
+            }
+            Out::Hold => {
+                self.run = Some(run);
+                Said::Hold
+            }
+            Out::Done | Out::Believed(_) => {
+                self.in_aside = false;
+                Said::Aside(true)
+            }
+            Out::GiveUp { .. } | Out::Replan => {
+                self.in_aside = false;
+                self.deaf_until = ms + ORPHAN_MS;
+                Said::Aside(false)
+            }
+        }
+    }
+
     fn step_from(&mut self, map: &Map, walker: &Walker, here: RoomId, ms: u64) -> Said {
         if here == self.goal {
             self.ahead.clear();
@@ -488,6 +579,11 @@ impl Trip {
                     when: None,
                 }],
                 Crossing::Steps(steps) => steps.clone(),
+                Crossing::Routine(routine) => {
+                    self.ahead.remove(0);
+                    self.routine = Some((leaving, next, here));
+                    return Said::Routine(routine.clone());
+                }
                 _ => return self.replan(map, walker, here, ms),
             };
             if mover::is_stunned(walker) {

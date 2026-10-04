@@ -4,8 +4,8 @@
 //! is, sends what the trip says to send, does its [`Deed`]s ([`deeds`]), and
 //! stops when told.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs`, `drive/deeds.rs`
-//! and `drive/preflight.rs`, less the routines (stage 5).
+//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs`, `drive/deeds.rs`,
+//! `drive/preflight.rs` and `drive/solve.rs`.
 //!
 //! # When it stops
 //!
@@ -46,6 +46,7 @@
 
 mod deeds;
 mod preflight;
+mod solve;
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -97,6 +98,8 @@ pub struct Setting {
     pub memories: BTreeMap<String, String>,
     /// The travel file's last room: a tie-breaker, never a fact.
     pub last_room: Option<u32>,
+    /// The names the player saved, for a routine's walk to a place.
+    pub targets: BTreeMap<String, Vec<u32>>,
 }
 
 /// How a walk ended.
@@ -187,6 +190,8 @@ pub async fn walk(
         behind: Vec::new(),
         found: HashMap::new(),
         unanswered: None,
+        kept: super::routines::Kept::default(),
+        prompts: 0,
     };
     let ended = match driver.preflight(&mut trip, map, &setting).await {
         Ok(()) => driver.walk(&mut trip, map, &setting).await,
@@ -293,21 +298,35 @@ struct Driver<'a, F, W> {
     found: HashMap<String, bool>,
     /// When the last single command went out, while its prompt has not come.
     unanswered: Option<Instant>,
+    /// What routines have learned on this trip: the Confluence's ways, the
+    /// maze's.
+    kept: super::routines::Kept,
+    /// How many prompts the game has sent: what tells a line's own prompt
+    /// from one before it.
+    prompts: u64,
+}
+
+/// What one [`Driver::turn`] came to.
+enum Turn {
+    On,
+    Arrived,
+    /// The steps handed to `Trip::aside` are over, and whether they worked.
+    Aside(bool),
 }
 
 impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     async fn walk(&mut self, trip: &mut Trip, map: &Map, setting: &Setting) -> Ended {
         loop {
             match self.turn(trip, map, setting).await {
-                Ok(true) => return Ended::Arrived,
-                Ok(false) => {}
+                Ok(Turn::Arrived) => return Ended::Arrived,
+                Ok(_) => {}
                 Err(ended) => return ended,
             }
         }
     }
 
-    /// One tick of the trip, and what it asked done. `true` on arrival.
-    async fn turn(&mut self, trip: &mut Trip, map: &Map, setting: &Setting) -> Result<bool, Ended> {
+    /// One tick of the trip, and what it asked done.
+    async fn turn(&mut self, trip: &mut Trip, map: &Map, setting: &Setting) -> Result<Turn, Ended> {
         if self.stop.is_cancelled() {
             return Err(Ended::Stopped);
         }
@@ -318,7 +337,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             .is_some_and(|sent| sent.elapsed() < ANSWER_WAIT)
         {
             self.hold(trip, BEAT).await?;
-            return Ok(false);
+            return Ok(Turn::On);
         }
         self.unanswered = None;
         self.out_of_roundtime(trip).await?;
@@ -345,8 +364,16 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             self.show(here, &trip.ahead());
         }
         match said {
-            Said::Arrived => return Ok(true),
+            Said::Arrived => return Ok(Turn::Arrived),
             Said::Failed(why) => return Err(Ended::Failed(why)),
+            Said::Aside(worked) => return Ok(Turn::Aside(worked)),
+            Said::Routine(routine) => {
+                // A routine moves by asking the trip to, which comes back
+                // through here: boxed, as recursion must be.
+                if !Box::pin(self.solve(trip, map, setting, &routine)).await? {
+                    trip.could_not();
+                }
+            }
             Said::Hold => self.hold(trip, BEAT).await?,
             Said::Send(line) => match kept::with_items(&line, &self.state) {
                 Some(line) => {
@@ -375,7 +402,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             }
             Said::Do(deed) => self.deed(trip, deed, setting).await?,
         }
-        Ok(false)
+        Ok(Turn::On)
     }
 
     /// The walker's facts now: the model's, the Travel page's, the
@@ -480,6 +507,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
                     // The chunk closed, and took its lines with it.
                     Frame::Prompt { .. } => {
                         self.heard = 0;
+                        self.prompts += 1;
                         self.unanswered = None;
                         trip.prompted();
                     }
