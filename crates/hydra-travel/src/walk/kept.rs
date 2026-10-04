@@ -45,6 +45,14 @@ pub(super) fn taken_from(answer: &[ChunkLine]) -> Option<(String, String)> {
     })
 }
 
+/// Whether the game's answer says a thing was put away: *"You put a heavy
+/// iron key in your cloak."*
+pub(super) fn put_back(answer: &[ChunkLine]) -> bool {
+    answer
+        .iter()
+        .any(|line| line.text().starts_with("You put "))
+}
+
 /// `#id` for the thing with exactly this name: on the walker first, then in
 /// the room -- its objects, and what its description links (a building with
 /// a long name). Names are as the game links them: no article.

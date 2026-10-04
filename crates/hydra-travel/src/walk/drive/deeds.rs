@@ -104,8 +104,13 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             Deed::PutBack => {
                 if let Some(taken) = &self.taken {
                     let command = format!("put #{} in #{}", taken.thing, taken.container);
-                    self.put(trip, &command).await?;
-                    self.taken = None;
+                    let answer = self.put(trip, &command).await?;
+                    // Forgotten only once the game says it went back: a shut
+                    // container or a full one leaves it out, and the player
+                    // is told so as the walk ends.
+                    if kept::put_back(&answer) {
+                        self.taken = None;
+                    }
                 }
             }
             // Handled where the memories are: `turn`.

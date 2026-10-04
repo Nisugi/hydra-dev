@@ -147,7 +147,12 @@ async fn a_key_goes_back_where_the_game_said_it_came_from() {
         b"You remove <a exist=\"77\" noun=\"key\">a heavy iron key</a> from in <a exist=\"88\" noun=\"cloak\">your cloak</a>.\n<prompt time=\"2\">&gt;</prompt>\n",
     );
     game.answer("unlock spiked gate with my heavy key", PROMPT);
-    game.answer("put #77 in #88", PROMPT);
+    game.answer(
+        "put #77 in #88",
+        b"You put <a exist=\"77\" noun=\"key\">a heavy iron key</a> in <a exist=\"88\" noun=\"cloak\">your cloak</a>.
+<prompt time=\"3\">&gt;</prompt>
+",
+    );
     game.answer("go spiked gate", &arrival(1003));
     let (walked, _) = walking.await.unwrap();
     assert_eq!(walked.ended, Ended::Arrived);
@@ -161,6 +166,34 @@ async fn a_key_goes_back_where_the_game_said_it_came_from() {
         ]
     );
     assert_eq!(walked.still_out, None);
+}
+
+/// A key the game would not take back -- its cloak shut -- is still out
+/// when the walk ends, and the player is told.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_key_the_game_would_not_take_back_is_still_out() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(GATE).unwrap()).await;
+    game.answer(
+        "get my heavy key",
+        b"You remove <a exist=\"77\" noun=\"key\">a heavy iron key</a> from in <a exist=\"88\" noun=\"cloak\">your cloak</a>.
+<prompt time=\"2\">&gt;</prompt>
+",
+    );
+    game.answer("unlock spiked gate with my heavy key", PROMPT);
+    game.answer(
+        "put #77 in #88",
+        b"Your cloak is closed.
+<prompt time=\"3\">&gt;</prompt>
+",
+    );
+    game.answer("go spiked gate", &arrival(1003));
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(
+        walked.still_out.as_ref().map(|(name, _)| name.as_str()),
+        Some("heavy key")
+    );
 }
 
 /// No key: nothing is unlocked, and the walk goes the long way.
