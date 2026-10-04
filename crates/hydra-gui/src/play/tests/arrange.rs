@@ -1,4 +1,4 @@
-//! Arranging custom windows (`plan/49` Stage A step 4) as a player does it:
+//! Arranging custom windows as a player does it:
 //! Arrange from the Layout menu, then drags, found as a screen reader finds
 //! things.
 
@@ -354,9 +354,8 @@ fn a_widget_dragged_out_shows_where_it_goes() {
     harness.step();
 }
 
-/// The grid shows once a window moves, never for a click on one (the
-/// author, 2026-09-28: *"Grid should only show once a drag of a window has
-/// started"*), and goes when it is let go.
+/// The grid shows once a window moves, never for a click on one, and goes
+/// when it is let go.
 #[test]
 fn the_grid_shows_only_once_a_window_moves() {
     let mut harness = harness();
@@ -389,10 +388,9 @@ fn the_grid_shows_only_once_a_window_moves() {
 }
 
 /// A click on a window shows no grid even when egui draws it off where its
-/// layout keeps it -- kept past the play area's edge, and drawn inside it
-/// (the author, 2026-09-28: *"clicking on a window brings up the grid ...
-/// Clicking is not an active drag"*). The press read that difference as a
-/// move.
+/// layout keeps it -- kept past the play area's edge, and drawn inside it:
+/// a click is not a drag, though that difference reads as a move at the
+/// press.
 #[test]
 fn a_click_on_a_window_drawn_off_its_place_shows_no_grid() {
     let mut harness = harness();
@@ -462,9 +460,9 @@ fn cells_of(harness: &Harness<'_, Scene>, title: &str) -> Vec<egui::Rect> {
 
 /// A custom window's bottom edge dragged down leaves its cells as wide as
 /// they were: egui lays a window out once at its narrowest as a resize
-/// begins, and that pass is not the window's size (the author, 2026-09-29:
-/// *"all te progress bars reset back to their original width"*). Vitals is
-/// put in open space first, so its bottom edge is its own to drag.
+/// begins, and that pass is not the window's size, so its bars keep their
+/// width. Vitals is put in open space first, so its bottom edge is its own
+/// to drag.
 #[test]
 fn a_custom_window_grown_down_keeps_its_cells_widths() {
     let mut harness = harness();
@@ -557,8 +555,7 @@ fn widened(on: bool) -> (Vec<egui::Rect>, Vec<egui::Rect>) {
 }
 
 /// With Arrange on, a window resized leaves its widgets their size, room
-/// made for arranging them; with it off, they grow with it (the author,
-/// 2026-09-30).
+/// made for arranging them; with it off, they grow with it.
 #[test]
 fn arranging_a_window_resized_leaves_its_widgets_their_size() {
     let (before, after) = widened(true);

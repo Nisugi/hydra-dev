@@ -1,14 +1,11 @@
 //! The palette as egui draws it: a token's colour, the theme worn, and the
 //! one place in this crate a colour is made from a palette.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme.rs`, its palette, shape, type and
-//! wearing, Hydra's and a character's own.
 //! Every widget asks here for a colour by its meaning ([`color`]) and never
 //! writes one. The app [`wear`]s a theme: its outfit is kept in egui's own
 //! data, where [`palette`] reads it, and egui's visuals are set from its
 //! surfaces and text, so every stock control follows. Until one is worn,
-//! [`palette`] answers with the colours Hydra drew before it had themes
-//! ([`Palette::bare`]).
+//! [`palette`] answers with a bare palette ([`Palette::bare`]).
 
 use std::collections::BTreeSet;
 

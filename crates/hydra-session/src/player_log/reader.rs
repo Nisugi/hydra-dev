@@ -1,36 +1,37 @@
-//! The player log's reader: **`plan/25` step 3**.
+//! The player log's reader.
 //!
 //! Day listing, the tail, a time window, and literal or regex search, over the
-//! files [`super::writer`] leaves: `<root>/player/<character>/<character>_<day>.log`,
-//! one [`format_line`](super::writer::format_line) per line.
+//! files [`super::writer`] leaves:
+//! `<root>/player/<character>/<character>_<day>.log`, one
+//! [`format_line`](super::writer::format_line) per line.
 //!
 //! # Off the actor, always
 //!
-//! Every function here is plain blocking file I/O and touches no session
-//! state. Lichborne's reason, from its own source: *"main owns every session's
-//! socket, so a synchronous multi-file scan freezes EVERY connected character
-//! at once."* A caller in async code runs these on a blocking task, and asks
-//! the writer to flush first ([`PlayerLog::flush`](super::PlayerLog::flush)),
-//! or a search of the live session misses its last second.
+//! Every function here is plain blocking file I/O and touches no session state.
+//! One task owns every session's socket, so a synchronous multi-file scan there
+//! would freeze EVERY connected character at once. A caller in async code runs
+//! these on a blocking task, and asks the writer to flush first
+//! ([`PlayerLog::flush`](super::PlayerLog::flush)), or a search of the live
+//! session misses its last second.
 //!
 //! # A time window is a time window
 //!
 //! [`window`] compares stamps; it never counts lines back from the end.
-//! Lichborne's pitfall #92: an 8,000-line tail reached back 6.2 minutes of a
-//! requested 11, because a busy character logs ~820 lines a minute. The stamp
-//! is `HH:MM:SS.mmm`, fixed width, so within a day text order IS time order,
-//! and the day is the file's.
+//! A window approximated by a line count falls short: an 8,000-line tail
+//! reaches back 6.2 minutes of a requested 11 when a busy character logs ~820
+//! lines a minute. The stamp is `HH:MM:SS.mmm`, fixed width, so within a day
+//! text order IS time order, and the day is the file's.
 //!
 //! # Bounded
 //!
-//! At most [`MAX_HITS`] lines come back from any read, and at most
-//! [`MAX_DAYS`] files are opened by one: `plan/25` §5's caps, Lichborne's
-//! numbers. A read that stopped at the cap says so ([`Found::more`]).
+//! At most [`MAX_HITS`] lines come back from any read, and at most [`MAX_DAYS`]
+//! files are opened by one. A read that stopped at the cap says so
+//! ([`Found::more`]).
 //!
 //! # Plain or archived, one day
 //!
 //! A day is read from wherever its files are: plain `.log` files, or members
-//! of a month's or a week's archive (step 4, [`super::archive`]). Only
+//! of a month's or a week's archive ([`super::archive`]). Only
 //! [`days`] and [`read_day`] know there is a difference.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,10 +99,9 @@ impl Entry {
 
 /// Which tags a read keeps.
 ///
-/// A tag is matched by any of its `/`-separated parts (`plan/25` step 2b: *"a
-/// viewer splits on `/`"*), so `main` keeps `main/combat` as well as `main`, and
-/// `combat` keeps only `main/combat`. Case does not matter: the game's own ids
-/// are mixed (`Spells`).
+/// A tag is matched by any of its `/`-separated parts, so `main` keeps
+/// `main/combat` as well as `main`, and `combat` keeps only `main/combat`. Case
+/// does not matter: the game's own ids are mixed (`Spells`).
 ///
 /// Or, made with [`Streams::classes`], by the tag's last part alone: what
 /// the log window ticks, where `main` is the story without its combat.
@@ -432,10 +432,10 @@ pub struct Exported {
     pub days: usize,
 }
 
-/// Write every line from the days `from` to `to` (both kept, `YYYY-MM-DD`)
-/// kept by `streams` to one plain file at `out`, oldest first: `plan/25`
-/// step 6, *"the caller sends range/streams/options; the owner does all
-/// I/O"*. At most [`MAX_DAYS`] days, the newest dropped past that.
+/// Write every line from the days `from` to `to` (both kept, `YYYY-MM-DD`) kept
+/// by `streams` to one plain file at `out`, oldest first. The caller gives the
+/// range and the streams; this does all the I/O. At most [`MAX_DAYS`] days, the
+/// newest dropped past that.
 ///
 /// Each line is `YYYY-MM-DD HH:MM:SS.mmm [tag] text`, the day in front, since
 /// an export may span many. `out` is written whole or not at all: beside its

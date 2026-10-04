@@ -1,18 +1,15 @@
 //! One creature the feed has shown: its statuses, wounds, damage and UCS
 //! state, and the questions a hunter asks of it.
 //!
-//! Ports `CreatureInstance` (`lib/gemstone/creature.rb:325-716`) and the
-//! per-instance half of `CreatureBase` (`creature_base.rb:531-712`).
-//!
 //! # The clock is the server's
 //!
-//! Every Lich timer here reads `Time.now`. The model has no wall clock -- it
-//! has [`GameState::game_time_now`](crate::GameState::game_time_now), the
-//! server epoch extrapolated from the last prompt -- so every timestamp is a
-//! server second and every method that must compare one takes `now:
-//! Option<u32>`. With no clock (`None`, before the first prompt) a timed
-//! status simply does not expire and an estimate is not active: `plan/12`
-//! §5.2, an unknown clock reports unknown rather than a guess.
+//! The model has no wall clock -- it has
+//! [`GameState::game_time_now`](crate::GameState::game_time_now), the server
+//! epoch extrapolated from the last prompt -- so every timestamp is a server
+//! second and every method that must compare one takes `now: Option<u32>`.
+//! With no clock (`None`, before the first prompt) a timed status simply does
+//! not expire and an estimate is not active: an unknown clock reports
+//! unknown rather than a guess.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,18 +20,18 @@ use crate::state::creature::status::{Classification, CreatureStatus, Status};
 use crate::state::creature::{Stat, by_name};
 
 /// Seconds per stun round. The crit tables express stun in ROUNDS while
-/// their `roundtime` is already seconds (`creature.rb:333-338`).
+/// their `roundtime` is already seconds.
 pub const STUN_ROUND_SECONDS: u32 = 5;
-/// UCS positioning expires after this many seconds (`creature.rb:331`).
+/// UCS positioning expires after this many seconds.
 pub const UCS_TTL: u32 = 120;
-/// A smite holds for this many seconds (`creature.rb:332`).
+/// A smite holds for this many seconds.
 pub const UCS_SMITE_TTL: u32 = 15;
-/// Max HP when the bestiary has no template for the name (`creature.rb:592`).
+/// Max HP when the bestiary has no template for the name.
 pub const FALLBACK_MAX_HP: u32 = 400;
 
-/// `BOON_ADJECTIVES` (`creature.rb:20-27`): a prefix the bestiary strips
-/// before looking a name up. Lich builds one regex of these; the check here
-/// is a prefix compare, longest first so `sickly green` beats nothing.
+/// Boon adjectives: a prefix the bestiary strips before looking a name up.
+/// The check is a prefix compare, longest first so `sickly green` beats
+/// nothing.
 const BOON_ADJECTIVES: &[&str] = &[
     "adroit",
     "afflicted",
@@ -105,8 +102,7 @@ const BOON_ADJECTIVES: &[&str] = &[
 ];
 
 /// Statuses that satisfy the coup de grace's "incapacitated" requirement
-/// (`COUP_INCAP_STATUSES`, `creature.rb:616`). Positions are deliberately
-/// excluded.
+/// requirement. Positions are deliberately excluded.
 const COUP_INCAP: [StatusName; 4] = [
     StatusName::Stunned,
     StatusName::Immobilized,
@@ -116,8 +112,8 @@ const COUP_INCAP: [StatusName; 4] = [
 
 /// The bestiary's max HP for a display name, boon adjective stripped.
 ///
-/// `CreatureTemplate[]` (`creature.rb:151-162`) keys templates by lowercased
-/// name, so the first template of that name answers; a range answers its
+/// Templates are keyed by lowercased name, so the first template of that
+/// name answers; a range answers its
 /// high end, so a creature is not declared dead early.
 fn template_max_hp(name: &str) -> Option<u32> {
     let hp = |n: &str| {
@@ -134,7 +130,7 @@ fn template_max_hp(name: &str) -> Option<u32> {
 }
 
 /// The name lowercased with its leading boon adjective removed, as the
-/// bestiary retries a lookup (`creature.rb:151-162`). `None`: it carries
+/// bestiary retries a lookup. `None`: it carries
 /// none. Shared with the hazard and ally tables, which retry the same way.
 pub(crate) fn without_boon(name: &str) -> Option<String> {
     let lower = name.to_ascii_lowercase();
@@ -158,9 +154,8 @@ pub struct CreatureInstance {
     /// `<crtrStatus>` classifications, as last stated.
     flags: BTreeMap<Classification, bool>,
     /// Whether it was hostile the first time the game said, kept: a
-    /// hostile creature sympathied reads not hostile, and still is (the
-    /// author, 2026-09-30: *"If first time they are seen, they are recorded
-    /// as hostile, then that's it, hostile can't change"*).
+    /// hostile creature sympathied reads not hostile, and still is: once a
+    /// creature is first recorded as hostile, that does not change.
     first_hostile: Option<bool>,
     /// Its creature tag's characters, handed out as it was registered and
     /// gone with it (`crate::targetid`).
@@ -261,8 +256,7 @@ impl CreatureInstance {
     /// Add a status, with an explicit duration or the status's default.
     ///
     /// Re-adding with a duration EXTENDS the lock and never shortens it: a
-    /// 3s roundtime followed by an overlapping 20s one keeps the 20s
-    /// (`creature_base.rb:562-594`).
+    /// 3s roundtime followed by an overlapping 20s one keeps the 20s.
     pub fn add_status(&mut self, status: StatusName, now: Option<u32>, duration: Option<u32>) {
         let duration = duration.or_else(|| status.duration());
         let expires = match (now, duration) {
@@ -322,8 +316,7 @@ impl CreatureInstance {
             .collect()
     }
 
-    /// Reconcile from a `<crtrStatus>` (`sync_crtr_status`,
-    /// `creature_base.rb:647-671`).
+    /// Reconcile from a `<crtrStatus>`.
     ///
     /// Scoped to the flags the tag can carry: the tag is a full snapshot of
     /// exactly those, so an absent one is cleared -- and it must not touch
@@ -376,9 +369,8 @@ impl CreatureInstance {
 
     /// **Does our damage tally agree with what the server says?**
     ///
-    /// > **AUTHOR, 2026-09-20:** *"damage_taken becomes a check on our combat
-    /// > parser, if damage_taken and max_health - health are not the same,
-    /// > then we know our tracking missed something."*
+    /// `damage_taken` is a check on the combat parser: if it and
+    /// `max_health - health` are not the same, the tracking missed something.
     ///
     /// Returns the signed discrepancy in hit points: `damage_taken` minus the
     /// server's `maxhealth - health`. Zero is agreement. **Positive** means we
@@ -526,7 +518,7 @@ impl CreatureInstance {
     /// Does it qualify for a coup de grace at the given trained rank?
     ///
     /// At or below `rank * 10`% of max HP when incapacitated, `rank * 5`%
-    /// otherwise, hard-capped at 200 HP either way (`creature.rb:622-629`).
+    /// otherwise, hard-capped at 200 HP either way.
     #[must_use]
     pub fn coup_eligible(&self, rank: u32, now: Option<u32>) -> bool {
         if rank == 0 {
@@ -538,13 +530,12 @@ impl CreatureInstance {
         f64::from(self.current_hp()) <= threshold
     }
 
-    /// Out of hit points (`creature.rb:631`), **when its hit points are
+    /// Out of hit points, **when its hit points are
     /// known**: stated by the game, or the bestiary's. With neither, the
     /// maximum is [`FALLBACK_MAX_HP`], a guess, and 400 damage counted
     /// against a creature that has more read it dead while it fought on: no
-    /// longer a target, and a corpse to loot (the review of 2026-09-29). The
-    /// guard word `thp` already refuses the guess (`guard/read.rs`). Such a
-    /// creature's death is the wire's to state: its `dead` flag, or a line
+    /// longer a target, and a corpse to loot. Such a creature's death is the
+    /// wire's to state: its `dead` flag, or a line
     /// that ended it ([`Self::corpse`]).
     #[must_use]
     pub fn dead(&self) -> bool {
@@ -554,8 +545,8 @@ impl CreatureInstance {
     /// A corpse: dead by the wire's flag or by hit points. The room list
     /// carries `dead="1"` for a creature whose health was never reported,
     /// so [`Self::dead`] alone misses it. MEASURED in a replay of a real
-    /// kill (`cena-behavior/tests/hunt_replay.rs`): the pegasus died with
-    /// no `health=` ever sent, and read as alive until it vanished.
+    /// kill: the pegasus died with no `health=` ever sent, and without the
+    /// flag would read as alive until it vanished.
     ///
     /// **An ending a line stated outranks both** (`prose.rs`): a creature
     /// vaporized, faded or gone by portal left nothing to loot, whatever its
@@ -571,9 +562,9 @@ impl CreatureInstance {
     /// Is it hostile? `None` until a `<crtrStatus>` has been seen for it
     /// at all: the flag's absence means nothing before then. Once one has,
     /// a creature without `hostile="1"` is not an enemy: a companion's
-    /// status carries only its health, and a hunt replayed on real wire
-    /// (`cena-behavior/tests/hunt_replay.rs`) targeted the author's own
-    /// battle mastodon under an any-creature rule before this existed.
+    /// status carries only its health. MEASURED in a hunt replayed on real
+    /// wire: without this, the character's own battle mastodon is a target
+    /// under an any-creature rule.
     #[must_use]
     pub fn hostile(&self) -> Option<bool> {
         if self.flags.is_empty() && self.stated_health.is_none() {
@@ -601,11 +592,9 @@ impl CreatureInstance {
         self.mark
     }
 
-    /// Should this be attacked? (`valid_target?`, `creature.rb:642-651`):
-    /// not dead by flag or HP, not an animated decoy (slush excepted), not
-    /// a bare appendage (kraken tentacles excepted). Nor ended by a line
-    /// (`prose.rs`): dead or gone, as Lich's `GameObj.targets` drops a
-    /// `dead|gone` status (`gameobj.rb:1159`).
+    /// Should this be attacked? Not dead by flag or HP, not an animated decoy
+    /// (slush excepted), not a bare appendage (kraken tentacles excepted).
+    /// Nor ended by a line (`prose.rs`): dead or gone.
     #[must_use]
     pub fn valid_target(&self) -> bool {
         if self.flag(Classification::Dead) || self.dead() || self.ending.is_some() {
@@ -631,7 +620,7 @@ impl CreatureInstance {
         true
     }
 
-    /// Can it not act right now? (`muckled?`, `creature.rb:658-661`.)
+    /// Can it not act right now?
     /// Narrower than every tracked status: not penalties, not positions.
     #[must_use]
     pub fn muckled(&self, now: Option<u32>) -> bool {
@@ -653,8 +642,8 @@ impl CreatureInstance {
     /// Record a crit-table stun estimate in rounds, anchored to `at`.
     /// Advisory: the boolean stays owned by the feed and the messages.
     /// Extends, never shortens. The crit table's unknown length
-    /// (`crit::STUN_UNKNOWN`) is no estimate at all: it was applied as 999
-    /// rounds, about 83 minutes (the crate review of 2026-10-01, MO-D-1).
+    /// (`crit::STUN_UNKNOWN`) is no estimate at all, and is not applied:
+    /// read as 999 rounds it would be about 83 minutes.
     pub fn add_stun_estimate(&mut self, rounds: u16, at: Option<u32>) {
         let Some(at) = at else {
             return;

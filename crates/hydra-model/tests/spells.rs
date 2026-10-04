@@ -1,26 +1,19 @@
 //! The spell table.
 //!
-//! The data is Lich's `data/effect-list.xml`, cut by
-//! `tools/extract_spells.rb`. These tests are mostly **parity with the
-//! source**: a table that silently loses rows or mis-splits a column is the
+//! The data is `effect-list.xml`, cut by `tools/extract_spells.rb`. These
+//! tests are mostly **parity with the source**: a table that silently loses rows or mis-splits a column is the
 //! failure mode, and the game never corrects it.
 
 use hydra_model::spells::{self, CastType, CooldownKind, Duration};
 
 #[test]
 fn every_spell_in_the_source_survived_the_cut() {
-    // MEASURED at `C:/Gemstone/lich-5/data/effect-list.xml`: the file holds
+    // MEASURED in `effect-list.xml`: the file holds
     // **515 `<spell>` elements and 514 distinct numbers.**
     //
-    // The difference is a real duplicate in Lich's own data -- 9052 "Duck and
-    // Weave Cooldown" is listed twice, byte-identical. Lich handles it the
-    // same way this does, by keeping the first:
-    //
-    //   @@list.push(self) unless @@list.find { |spell| spell.num == @num }
-    //                                                    -- `spell.rb:160`
-    //
-    // So 514 is the correct answer and an earlier version of this test
-    // asserting 515 was wrong about the data, not about the reader.
+    // The difference is a real duplicate in the source data -- 9052 "Duck
+    // and Weave Cooldown" is listed twice, byte-identical. The first copy is
+    // kept, so 514 is the correct answer.
     assert_eq!(spells::all().count(), 514);
     assert_eq!(
         spells::spell(9052).map(|s| s.name.as_str()),
@@ -34,17 +27,13 @@ fn a_spell_carries_what_the_table_said() {
     let heroism = spells::spell(215).expect("215 Heroism");
     assert_eq!(heroism.name, "Heroism");
     assert_eq!(heroism.circle(), 2, "a three-digit number's first digit");
-    // The table says `offense`, and an earlier version of this test asserted
-    // that as though the label settled what the spell does. It does not
-    // (author, 2026-09-20):
+    // The table says `offense`, but the label does not settle what the
+    // spell does: Heroism provides an offensive bonus and does no damage of
+    // its own, so it is not an attack spell.
     //
-    //   "heroism provides an offensive bonus, so probably a utility spell,
-    //    it does not damage on it's own so it's not an attack spell, which
-    //    may be different than offense/defense."
-    //
-    // Quite so. The tag is now PARSED rather than asserted as a string --
-    // see the `roles` module -- and what a behavior reads is `Role::Offense`
-    // plus the bonuses, not the label.
+    // The tag is PARSED rather than asserted as a string -- see the `roles`
+    // module -- and what a behavior reads is `Role::Offense` plus the
+    // bonuses, not the label.
     assert_eq!(heroism.kind.as_deref(), Some("offense"), "as written");
     assert!(heroism.is(hydra_model::Role::Offense));
     assert!(!heroism.is(hydra_model::Role::Attack), "it does no damage");
@@ -72,7 +61,7 @@ mod circles {
 
     #[test]
     fn the_circle_is_the_leading_digits() {
-        // `spell.rb`: three digits means one leading digit, otherwise two. So
+        // Three digits means one leading digit, otherwise two. So
         // 215 is circle 2 and 1215 is circle 12 -- not 1.
         assert_eq!(spells::spell(215).expect("215").circle(), 2);
         assert_eq!(spells::spell(1215).expect("1215").circle(), 12);
@@ -80,10 +69,10 @@ mod circles {
 
     #[test]
     fn the_circle_is_total_over_every_number() {
-        // `number` is a `pub` field, and `circle` used to slice the decimal
-        // string `[..2]` -- a panic on any one-digit number. Ruby's
-        // `"5"[0..1]` is `"5"`, so a number under 100 is its own circle, and
-        // a five-digit one keeps its first two digits (`"65535"[0..1]`).
+        // `number` is a `pub` field, so `circle` must not panic on any value:
+        // slicing the decimal string `[..2]` would panic on a one-digit
+        // number. A number under 100 is its own circle, and a five-digit one
+        // keeps its first two digits.
         let circle = |number| {
             spells::Spell {
                 number,
@@ -105,8 +94,8 @@ mod circles {
     }
 
     #[test]
-    fn the_circle_names_are_ported_whole_including_their_gaps() {
-        // `spells.rb:6`. The numbering is not contiguous -- there is no 13,
+    fn the_circle_names_are_complete_including_their_gaps() {
+        // The numbering is not contiguous -- there is no 13,
         // 14 or 15, and it jumps to 65, 66, then the 90s.
         assert_eq!(spells::circle_name(1), Some("Minor Spirit"));
         assert_eq!(spells::circle_name(12), Some("Minor Mental"));
@@ -117,17 +106,17 @@ mod circles {
 
     #[test]
     fn an_unknown_circle_is_none_rather_than_a_string() {
-        // Lich returns the STRING "Unknown Circle" (`spells.rb:30`), which a
-        // caller cannot distinguish from a real name without comparing
-        // against that literal. `None` lets them ask.
+        // A placeholder STRING such as "Unknown Circle" could not be told
+        // from a real name without comparing against that literal. `None`
+        // lets a caller ask.
         assert_eq!(spells::circle_name(255), None);
     }
 
     #[test]
     fn the_miscellaneous_typo_is_corrected() {
-        // Lich spells circle 90 "Micellaneous" (`spells.rb:26`). It is a
-        // display string with no wire meaning and nothing matches on it, so
-        // shipping the typo would not be fidelity.
+        // Circle 90 is sometimes spelled "Micellaneous". It is a display
+        // string with no wire meaning and nothing matches on it, so the
+        // correct spelling costs nothing.
         assert_eq!(spells::circle_name(90), Some("Miscellaneous"));
     }
 }
@@ -177,11 +166,11 @@ mod durations {
     }
 
     #[test]
-    fn real_ruby_reads_as_unknown_and_keeps_its_source() {
-        // §5.2: absent is not zero. Five of the 40 `reget` the scrollback and
+    fn an_unevaluable_expression_reads_as_unknown_and_keeps_its_source() {
+        // Absent is not zero. Five of the 40 `reget` the scrollback and
         // re-parse a CS/TD line -- a scripting language embedded in a data
-        // file, which this project rules out by settled decision. A consumer
-        // gets `None` rather than the `0.25` fallback buried in the Ruby.
+        // file, which Hydra does not run. A consumer gets `None` rather than
+        // the `0.25` fallback buried in the expression.
         let unknown: Vec<_> = spells::all()
             .flat_map(|s| &s.durations)
             .filter(|(_, d)| matches!(d, Duration::Unknown(_)))
@@ -193,7 +182,7 @@ mod durations {
         );
         for (_, duration) in &unknown {
             assert_eq!(duration.minutes(), None);
-            assert!(!duration.source().is_empty(), "the Ruby is kept");
+            assert!(!duration.source().is_empty(), "the expression is kept");
         }
     }
 
@@ -250,14 +239,12 @@ mod cooldowns {
 
     #[test]
     fn the_table_was_cut_from_a_copy_that_has_cooldowns() {
-        // **The guard against a vacuous pass.** Two effect-list.xml files
-        // exist on the author's machine and differ by exactly this feature:
-        // the Sep 11 copy predates PR #1597 and declares ZERO cooldowns.
+        // **The guard against a vacuous pass.** Older copies of
+        // `effect-list.xml` declare ZERO cooldowns.
         //
-        // Cut from that one, `with_cooldowns()` is empty and every test below
-        // passes over nothing -- a green suite reporting a feature that is
-        // not there. The right file was picked by luck; this makes luck
-        // unnecessary.
+        // Cut from one of those, `with_cooldowns()` is empty and every test
+        // below passes over nothing -- a green suite reporting a feature that
+        // is not there.
         assert_eq!(
             spells::with_cooldowns().count(),
             5,
@@ -268,10 +255,8 @@ mod cooldowns {
     #[test]
     fn the_two_cooldown_kinds_split_on_cast_mechanics() {
         // **THE INVARIANT**, and it is about how a spell is CAST rather than
-        // about where the data comes from (author, 2026-09-20):
-        //
-        //   "the ones looking at member are ones that are self cast but
-        //    affect your group."
+        // about where the data comes from: the spells keyed on a group
+        // member are self-cast but affect the group.
         //
         // A `group` cooldown is a spell you cast on YOURSELF that lands on
         // everyone grouped -- so the line names nobody and there is nothing
@@ -309,8 +294,8 @@ mod cooldowns {
     #[test]
     fn a_group_spells_start_message_carries_the_clause_that_tells_the_views_apart() {
         // The caster's ONLY notice that a group casting landed is a clause
-        // inside their own start message (`parser.rb:662` tests
-        // `line.include?('your group')`). Each of the three is one pattern
+        // inside their own start message: the line includes `your group`.
+        // Each of the three is one pattern
         // with the clause as an optional alternation.
         for number in [211, 215, 219] {
             let spell = spells::spell(number).expect("a group-cooldown spell");
@@ -350,9 +335,8 @@ mod cooldowns {
     #[test]
     fn a_target_start_captures_a_name_the_game_permits() {
         // `(?<noun>[A-Z][a-z]+)` -- one capital then lowercase, which is what
-        // GemStone allows a name to be. Recorded because an earlier file in
-        // this project invented names to call that pattern a defect, and it
-        // is not one (author, 2026-09-20).
+        // GemStone allows a name to be. The pattern is not a defect: names
+        // outside that shape do not exist in the game.
         let wall = spells::spell(140).expect("140");
         assert_eq!(
             wall.target_start.as_deref(),
@@ -380,7 +364,7 @@ fn costs_and_bonuses_are_read() {
 
 #[test]
 fn an_absent_field_is_none_rather_than_empty() {
-    // §5.2 at the TSV boundary: an empty cell means the table said nothing,
+    // Absent is not empty, at the TSV boundary: an empty cell means the table said nothing,
     // and `Some("")` would be a consumer's problem to detect.
     let calm = spells::spell(201).expect("201 Calm");
     assert_eq!(calm.message_up, None, "Calm declares no start message");
@@ -394,13 +378,10 @@ mod roles {
     use std::collections::BTreeSet;
 
     #[test]
-    fn the_four_roles_are_the_authors() {
-        // (author, 2026-09-20):
-        //
-        //   "we have attack, utility, offense, defense. attack would be like
-        //    a bolt spell or warding spell, utility would be like floating
-        //    disk, water walking, offense would be like heroism, defense
-        //    would be like 618."
+    fn the_four_roles_have_their_examples() {
+        // There are four roles: attack (a bolt or warding spell), utility
+        // (floating disk, water walking), offense (Heroism) and defense
+        // (618).
         assert!(spells::spell(215).expect("Heroism").is(Role::Offense));
         assert!(spells::spell(618).expect("618").is(Role::Defense));
         assert!(
@@ -454,8 +435,8 @@ mod roles {
     #[test]
     fn order_does_not_change_the_roles() {
         // `attack/utility` (12) and `utility/attack` (1) are the same set.
-        // Lich's only consumer is `@type =~ /attack/i` (`spell.rb:700`), a
-        // substring test, so order has never carried anything.
+        // The type is only ever tested by substring, so order has never
+        // carried anything.
         let both: BTreeSet<Role> = [Role::Attack, Role::Utility].into_iter().collect();
         let forward = spells::all().find(|s| s.kind.as_deref() == Some("attack/utility"));
         let reversed = spells::all().find(|s| s.kind.as_deref() == Some("utility/attack"));
@@ -516,7 +497,7 @@ mod roles {
 
     #[test]
     fn every_tag_in_the_table_is_read() {
-        // Rule 2.2 at the data boundary. A tag neither `Role` nor `area`
+        // Nothing is dropped at the data boundary. A tag neither `Role` nor `area`
         // accounts for is REPORTED, not dropped -- so a regeneration that
         // adds a seventh category goes red here instead of silently losing
         // it.

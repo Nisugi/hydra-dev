@@ -1,48 +1,46 @@
-//! The combat state machine over one chunk: Lich's `parse_events`.
+//! The combat state machine over one chunk.
 //!
-//! `processor.rb:361-1786`, 1,470 lines of Ruby that turn a prompt-bounded
-//! chunk into attack events. The port keeps its shape -- one pass over the
-//! lines, the same branches in the same order, the same names for the same
-//! state -- because that order IS the behaviour: the status handler runs
-//! before the flare branch so a flare-and-status line files on the flare it
-//! announces; the switcher runs before the outcome branch so an outcome
-//! lands on the target it names; the attack branch runs last so a same-line
-//! outcome belongs to the event the line opens. Every reordering Lich tried
-//! is recorded there as a bug, and the citations travel with the branches.
+//! Turns a prompt-bounded chunk into attack events in one pass over the
+//! lines, with the branches in a fixed order -- because that order IS the
+//! behaviour: the status handler runs before the flare branch so a
+//! flare-and-status line files on the flare it announces; the switcher runs
+//! before the outcome branch so an outcome lands on the target it names; the
+//! attack branch runs last so a same-line outcome belongs to the event the
+//! line opens. Any other order misfiles a line.
 //!
 //! Each branch is a method on `cursor::Cursor` in its own module, split
 //! by what the branch handles rather than by size:
 //!
-//! | Module | `processor.rb` | Handles |
-//! |---|---|---|
-//! | `cursor` | the ~26 locals | the working state, the pool, the predicates |
-//! | `facts` | 520-661 | statuses, spell losses, UCS |
-//! | `flares` | 663-816 | flare announces, sequence and assault brackets |
-//! | `switch` | 818-916 | target switching |
-//! | `rolls` | 918-1135 | roll lines, outcome lines |
-//! | `attack` | 1137-1580 | initiations, and every claim they make |
-//! | `damage` | 1582-1690 | damage, the coup, the crit lookahead |
-//! | `finish` | 1704-1786 | the hold, the orphan sinks, the emit |
+//! | Module | Handles |
+//! |---|---|
+//! | `cursor` | the working state, the pool, the predicates |
+//! | `facts` | statuses, spell losses, UCS |
+//! | `flares` | flare announces, sequence and assault brackets |
+//! | `switch` | target switching |
+//! | `rolls` | roll lines, outcome lines |
+//! | `attack` | initiations, and every claim they make |
+//! | `damage` | damage, the coup, the crit lookahead |
+//! | `finish` | the hold, the orphan sinks, the emit |
 //!
-//! # What the port does NOT carry
+//! # What is not here
 //!
-//! - **Settings.** Every `Tracker.settings[:track_*]` gate is on, and
-//!   `include_attack_events` is `true`: the recorder is always subscribed.
-//! - **Ingestion provenance** (`source`, `combined_observation_source`).
-//!   A Cena chunk belongs to one session's one connection by construction.
-//! - **The `<component id=` skip.** Room components never reach the chunk;
-//!   they are routed to the room model by the stream layer.
-//! - **The registry.** `persist_event`, the death sweep and position
-//!   recovery apply these events to creatures; they are the consumer above
-//!   this one and arrive with it. `LossCause::Death` is therefore decided
-//!   from this chunk's kills alone until then.
+//! - **Settings.** Everything is tracked, and the recorder is always
+//!   subscribed.
+//! - **Ingestion provenance.** A chunk belongs to one session's one
+//!   connection by construction.
+//! - **Room components.** They never reach the chunk; they are routed to the
+//!   room model by the stream layer.
+//! - **The registry.** Applying these events to creatures -- persisting
+//!   them, the death sweep and position recovery -- is the consumer above
+//!   this one (`creatures/apply.rs`). `LossCause::Death` is decided from this
+//!   chunk's kills alone.
 //!
-//! # One deviation, marked
+//! # A second-person status target
 //!
 //! A status def that captures a second-person target (`You are stunned!`
-//! through a `(?<target>...)` group) took Lich's name-lookup branch and was
-//! dropped by the registry. It is emitted here as `Subject::Us`
-//! (`facts.rs`), per Rule 2.2.
+//! through a `(?<target>...)` group) would otherwise go to a name lookup and
+//! be dropped by the registry. It is emitted here as `Subject::Us`
+//! (`facts.rs`), so nothing is dropped.
 
 mod attack;
 mod cursor;

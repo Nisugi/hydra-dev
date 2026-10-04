@@ -1,10 +1,11 @@
-//! Tier 2: replay over the real corpus. **Gated**, and skips cleanly.
+//! Replay over a real corpus of recorded sessions. **Gated**, and skips
+//! cleanly.
 //!
-//! The corpus is `E:\Gemstone\data\log archive` -- 10,849 `.xml` files,
-//! 49.55 GB, Oct 2024 to Sep 2026, 50+ characters. It is two years of real
-//! wire traffic and it is not in the repository, so this tier runs only when
-//! `HYDRA_CORPUS` points at it. Unset, every test here returns early and
-//! reports why: CI and other machines stay green without the archive.
+//! The corpus is a log archive -- some 10,000 `.xml` files, tens of GB, two
+//! years of real wire traffic across 50+ characters. It is not in the
+//! repository, so these tests run only when `HYDRA_CORPUS` points at it.
+//! Unset, every test here returns early and reports why: CI and other
+//! machines stay green without the archive.
 //!
 //! ```text
 //! $ HYDRA_CORPUS='E:\Gemstone\data\log archive' cargo test -p hydra-protocol --test corpus_replay
@@ -14,12 +15,12 @@
 //!
 //! **Asserts:** no panic, no [`Frame::MalformedTag`], and no
 //! [`Frame::UnknownTag`] whose name is absent from [`hydra_protocol::tags`].
-//! Those three are the Rule 2.2 contract.
+//! Those three are the contract that an unmodelled tag is never lost.
 //!
-//! **Does not assert output equality.** A golden over 49 GB would be
+//! **Does not assert output equality.** A golden over tens of GB would be
 //! unmaintainable, and regenerating it would hide the regressions it was meant
-//! to catch. Tier 1 owns meaning; this tier owns "never breaks on real
-//! traffic".
+//! to catch. The committed-fixture tests own meaning; this replay owns "never
+//! breaks on real traffic".
 //!
 //! **Does not assert stream-stack balance.** The corpus measures 19,142
 //! `pushStream` against 14,714 `popStream` (1.301) because `pushStream` is not
@@ -41,7 +42,7 @@ const CORPUS_VAR: &str = "HYDRA_CORPUS";
 
 /// How many files a default run touches.
 ///
-/// The full 49.55 GB is not what anyone wants from `cargo test`. This is a
+/// The full archive is not what anyone wants from `cargo test`. This is a
 /// deterministic stratified slice; `HYDRA_CORPUS_FILES=0` means all of them.
 const DEFAULT_FILE_BUDGET: usize = 60;
 
@@ -77,11 +78,7 @@ fn root_of(raw: Option<&std::ffi::OsStr>) -> Option<PathBuf> {
 
 /// Print why the tier did not run, so a skip is never mistaken for a pass.
 fn skipped() {
-    // The example path is NOT spelled out here: the archive directory carries
-    // the game's name, and `game_names_outside_game_modules_are_flagged`
-    // (Rule 3.4, plan/05:332-336) scans this file. That test caught this
-    // literal, which is the drift case it exists for. The module doc comment
-    // has the full path; comments are stripped before that scan.
+    // The example path is NOT spelled out here; the module doc has it.
     println!(
         "SKIPPED: {CORPUS_VAR} is not set, so the corpus replay did not run. \
          Set it to the log archive directory (see this file's module docs for \
@@ -140,15 +137,13 @@ fn stratified(files: &[PathBuf], budget: usize) -> Vec<&PathBuf> {
 /// To change your score, enter this command:  <stat name> +/- <#>
 /// ```
 ///
-/// VERIFIED in `GST-Tedore/2026/08/xml/2026-08-22_02-03-36.xml` and
-/// `GST-Nerten/2026/09/xml/2026-09-03_14-20-49.xml`. An XML name may not be
-/// empty, may not contain `#`, and may not contain a space, so none of these
-/// can be an element however the wire meant them.
+/// An XML name may not be empty, may not contain `#`, and may not contain a
+/// space, so none of these can be an element however the wire meant them.
 ///
 /// `Frame::UnknownTag` carrying them to the user as text is the **correct**
-/// outcome under Rule 2.2, so this tier does not count them as vocabulary
-/// gaps. Note the parser is still right to emit `UnknownTag` here: it cannot
-/// know the author's intent, and text is what the user needs to see.
+/// outcome, so this replay does not count them as vocabulary gaps. Note the
+/// parser is still right to emit `UnknownTag` here: it cannot know what the
+/// sender meant, and text is what the user needs to see.
 fn is_prose_not_an_element(name: &str, raw: &str) -> bool {
     // The raw tag decides. An element's attributes are `key='value'` pairs, so
     // a body with whitespace and no `=` is prose: `<stat name>` has a space
@@ -203,7 +198,7 @@ impl Findings {
             // the prose filter would never see the space that proves it is not
             // markup. Judged on the name alone, `<stat name>` looks like a new
             // protocol element; judged on the raw bytes it is plainly help
-            // text. This cost a red run to notice.
+            // text.
             Frame::UnknownTag { name, raw } if !tags::is_known(name) => {
                 if !is_prose_not_an_element(name, raw) {
                     self.novel_tags.push((name.clone(), file));
@@ -224,7 +219,7 @@ impl Findings {
 }
 
 #[test]
-#[ignore = "Tier 2: needs HYDRA_CORPUS; run with --ignored"]
+#[ignore = "needs HYDRA_CORPUS; run with --ignored"]
 fn the_corpus_replays_without_panicking_or_meeting_an_unknown_tag() {
     let Some(root) = corpus_root() else {
         skipped();
@@ -265,12 +260,12 @@ fn the_corpus_replays_without_panicking_or_meeting_an_unknown_tag() {
         "the corpus produced zero frames, so this test proved nothing"
     );
 
-    // Novel tags are the real finding: a name the wire sent that the ported
+    // Novel tags are the real finding: a name the wire sent that the
     // vocabulary does not know.
     //
     // Prose in angle brackets was already excluded as the frames were
     // counted, by `is_prose_not_an_element`, which judges the raw tag. That
-    // exclusion is not a loophole -- it is Rule 2.2 working: the game's help
+    // exclusion is not a loophole: the game's help
     // text writes `<skill#> +/- <#ranks>` and `<stat name> +/- <#>`, and those
     // must reach the user as text, which is exactly what Frame::UnknownTag
     // does with them.
@@ -296,7 +291,7 @@ fn the_corpus_replays_without_panicking_or_meeting_an_unknown_tag() {
 }
 
 #[test]
-#[ignore = "Tier 2: needs HYDRA_CORPUS; run with --ignored"]
+#[ignore = "needs HYDRA_CORPUS; run with --ignored"]
 fn the_prompt_barrier_drains_the_stream_stack_on_real_traffic() {
     // NOT stream-stack balance: the corpus is genuinely unbalanced (1.301
     // push:pop) because pushStream is not a stack. What must hold is that a
@@ -307,11 +302,8 @@ fn the_prompt_barrier_drains_the_stream_stack_on_real_traffic() {
         return;
     };
     let files = xml_files(&root);
-    // Honours `HYDRA_CORPUS_FILES` in full. It used to `.clamp(1, 12)`, which
-    // SILENTLY IGNORED a wider run: asking for 200 files got 12, so a run meant
-    // to widen this invariant's coverage widened only the replay beside it. The
-    // clamp existed because this test parses every file twice over, but a budget
-    // knob that quietly refuses the budget is the worse trade -- it reports
+    // Honours `HYDRA_CORPUS_FILES` in full, though this test parses every file
+    // twice over: a budget knob that quietly refuses the budget would report
     // confidence it did not earn.
     let chosen = stratified(&files, file_budget().max(1));
 
@@ -320,17 +312,15 @@ fn the_prompt_barrier_drains_the_stream_stack_on_real_traffic() {
     // immediately after each prompt's own `StreamPopForced` run -- not at the
     // next frame, which may already have pushed a new stream.
     //
-    // VERIFIED that two stronger readings are both false on real traffic:
+    // Two stronger readings are both false on real traffic:
     //
-    // - "the stack is empty when the prompt arrives".
-    //   `GSIV-Nisugi/2024/11/.../2024-11-14_14-07-54.xml:59` sends
+    // - "the stack is empty when the prompt arrives". Real traffic sends
     //   `<pushStream id='inv'/>Your worn items are:` and the next stream event
     //   is a `<prompt>` with no pop of any kind. Draining it is the barrier's
     //   entire purpose.
-    // - "the stack is empty at the frame after the prompt".
-    //   `GSIV-Nisugi/2025/04/.../2025-04-18_11-57-38.xml` sends
-    //   `<pushStream id="thoughts"/>[OOC] ...` with no pop, so the frame after
-    //   a prompt is routinely inside a freshly pushed stream.
+    // - "the stack is empty at the frame after the prompt". Real traffic
+    //   sends `<pushStream id="thoughts"/>[OOC] ...` with no pop, so the frame
+    //   after a prompt is routinely inside a freshly pushed stream.
     let mut prompts = 0usize;
     let mut drains = 0usize;
     for path in chosen {
@@ -393,12 +383,12 @@ fn the_prompt_barrier_drains_the_stream_stack_on_real_traffic() {
 }
 
 #[test]
-#[ignore = "Tier 2: needs HYDRA_CORPUS; run with --ignored"]
+#[ignore = "needs HYDRA_CORPUS; run with --ignored"]
 fn no_line_is_left_open_at_a_prompt_on_real_traffic() {
     // `lines_at_the_prompt.rs` asserts this over the committed fixtures: the
-    // model's line ends only at `ends_line`, Despana's also at a prompt and
-    // at an embedded newline, and M8 publishes the model's line to every
-    // viewer (`plan/45` §4a). This is the same check over real traffic, where
+    // model's line ends only at `ends_line`, a window's may also end at a
+    // prompt or an embedded newline, and every viewer is shown the model's
+    // line. This is the same check over real traffic, where
     // a push interrupting a line -- the case that would break it -- is not
     // rare (the barrier test above records two unpopped pushes).
     let Some(root) = corpus_root() else {
@@ -451,7 +441,7 @@ fn no_line_is_left_open_at_a_prompt_on_real_traffic() {
     );
     assert!(
         open.is_empty() && newlines.is_empty(),
-        "the model and Despana would draw different lines here. Open at a \
+        "the model and a window would draw different lines here. Open at a \
          prompt, first few: {:#?}\nNewlines, first few: {:#?}",
         open.iter().take(10).collect::<Vec<_>>(),
         newlines.iter().take(10).collect::<Vec<_>>()
@@ -472,12 +462,8 @@ fn the_gate_itself_is_wired_correctly() {
         assert!(!files.is_empty());
     } else {
         skipped();
-        // **NOT a re-statement of why we are here.**
-        //
-        // This used to assert `var is empty-or-absent`, which is character for
-        // character the condition under which `corpus_root()` returned `None`.
-        // It could not fail: reaching the branch proved the assertion. Found
-        // by review (PR-5).
+        // **NOT a re-statement of why we are here.** Asserting `var is
+        // empty-or-absent` could not fail: reaching the branch proves it.
         //
         // What is worth asserting is that the two states are DISTINGUISHABLE
         // -- that `corpus_root()` answers from the variable and not by always
@@ -486,7 +472,10 @@ fn the_gate_itself_is_wired_correctly() {
         let real = std::env::temp_dir();
         assert!(
             root_of(Some(real.as_os_str())).is_some(),
-            "corpus_root()'s logic answers None even for {}, so it is not              reading {CORPUS_VAR} at all and the enabled branch could never              run -- which would make the Tier 2 replay permanently dead              without any test going red.",
+            "corpus_root()'s logic answers None even for {}, so it is not \
+             reading {CORPUS_VAR} at all and the enabled branch could never \
+             run -- which would make the corpus replay permanently dead \
+             without any test going red.",
             real.display()
         );
         assert!(

@@ -1,56 +1,45 @@
 //! What the bank says you have.
 //!
-//! Ports the reading half of `gemstone/bank.rb` (389 lines): the `Pattern`
-//! module's account and note rules, plus the two pure helpers that turn them
-//! into an answer. The verbs -- `deposit`, `withdraw`, `deposit_f2p` and the
-//! Pinefar banker dance -- send commands and wait, so they belong to
-//! `cena-behavior` at M6, the same split `resolve.rs` records for `stash.rb`.
+//! **Reading only**: the account listing and note values, plus the helpers
+//! that turn them into an answer. Depositing and withdrawing send commands
+//! and wait, so they belong above this crate.
 //!
-//! MEASURED over `bank.rb`'s 18 entry points: **10 send/wait, 8 pure.**
+//! # A bank name can have `Bank` in the middle
 //!
-//! # A real balance the port cannot see
-//!
-//! `ACCOUNT_LINE` (`bank.rb:69`) is
+//! A `bank account` listing, VERIFIED on a live account:
 //!
 //! ```text
-//! /^\s+(?<bank>.+?) Bank: (?<silver>[\d,]+)$/
-//! ```
-//!
-//! which requires the bank's name to **end** in `Bank`. VERIFIED against the
-//! author's own `bank account` output (`2026-09-01_15-12-27`):
-//!
-//! ```text
-//!      First Elanith Secured Bank: 586,836,811     matches
-//!              Icemule Trace Bank: 3,800,267       matches
-//!       Vornavis Bank of Solhaven: 10,627,060      DOES NOT MATCH
-//!                 Four Winds Bank: 425,802,149     matches
-//!              Kraken's Fall Bank: 26,743,838      matches
+//!      First Elanith Secured Bank: 586,836,811
+//!              Icemule Trace Bank: 3,800,267
+//!       Vornavis Bank of Solhaven: 10,627,060
+//!                 Four Winds Bank: 425,802,149
+//!              Kraken's Fall Bank: 26,743,838
 //!                          Total: 1,053,810,125
 //! ```
 //!
-//! `Vornavis Bank of Solhaven` has `Bank` in the middle, so **10,627,060
-//! silver is invisible** to Lich's `banks` map. The consequence is worse than
-//! a missing row: `balance` falls back to
-//! `banks[local_bank(...)] || 0` (`bank.rb:125`), so a character standing in
-//! Solhaven reads a balance of **0** while holding 10.6 million, and anything
-//! trusting that figure behaves as though the account were empty.
+//! A rule requiring the name to **end** in `Bank` would miss `Vornavis Bank
+//! of Solhaven`, and with it **10,627,060 silver**. Worse than a missing
+//! row: a balance that falls back to 0 for an unknown bank would have a
+//! character standing in Solhaven read a balance of **0** while holding 10.6
+//! million, and anything trusting that figure would behave as though the
+//! account were empty.
 //!
-//! Here the separator is the **last** `": "` on the line, which is what the
+//! So the separator is the **last** `": "` on the line, which is what the
 //! wire's fixed-width layout actually guarantees, and the name is whatever
 //! precedes it. No bank name has to be any particular shape.
 //!
-//! # What is ported from the regex rather than from wire
+//! # What is read without a capture
 //!
-//! The free-to-play lines (`ACCOUNT_BALANCE`, `ACCOUNT_MAX`, and the
-//! single-account `You currently have an account` opener) do **not** appear in
-//! the corpus -- the author's account is not free-to-play, so nothing here has
-//! ever sent them. They are ported as `bank.rb:71-72` writes them and marked
-//! UNVERIFIED in the tests, rather than left out: a capped account reading its
-//! balance as "unknown" would be worse than reading it from an untested rule.
+//! The free-to-play lines (the balance, the maximum, and the single-account
+//! `You currently have an account` opener) do **not** appear in the corpus
+//! -- no recorded account is free-to-play. They are read anyway and marked
+//! UNVERIFIED in the tests, rather than left out: a capped account reading
+//! its balance as "unknown" would be worse than reading it from an untested
+//! rule.
 
 use crate::state::lines::{Chunk, ChunkLine};
 
-/// Bank nouns, `bank.rb:81`'s `NOTE_NOUN`.
+/// Bank note nouns.
 pub const NOTE_NOUNS: [&str; 3] = ["note", "scrip", "chit"];
 
 /// One town's balance.
@@ -70,10 +59,9 @@ pub struct Account {
     balances: Vec<BankBalance>,
     /// The `Total:` line, when the listing carried one.
     ///
-    /// **Read, not summed.** Lich falls back to `banks.values.sum`
-    /// (`bank.rb:126`), which is how its dropped `Vornavis` row would have
-    /// gone unnoticed -- the sum is self-consistent and wrong. Keeping the
-    /// game's own figure makes a disagreement visible; see [`Self::agrees`].
+    /// **Read, not summed.** A sum of the rows read would hide a dropped row
+    /// -- it is self-consistent and wrong. Keeping the game's own figure
+    /// makes a disagreement visible; see [`Self::agrees`].
     total: Option<u64>,
     /// A single-account balance, from `in the amount of N silvers`.
     single: Option<u64>,
@@ -96,22 +84,19 @@ impl Account {
     ///
     /// # A refusal is not a listing
     ///
-    /// Lich reads `NO_ACCESS` only inside the capture of an issued
-    /// `bank account` (`bank.rb:108-109`, `issue_command` between
-    /// `ACCOUNT_START` and `ACCOUNT_END`). This model sees no commands, only
-    /// what came back -- and the same line also answers a `WITHDRAW` at a bank
-    /// holding no account for you (`bank.rb:49-50` says so). So a chunk that
-    /// merely CONTAINED the refusal used to open a fresh, empty account and
-    /// replace the listing: one refused withdrawal erased every balance
-    /// (review).
+    /// This model sees no commands, only what came back -- and the refusal
+    /// line answers a `WITHDRAW` at a bank holding no account for you as
+    /// well as a `bank account`. If a chunk that merely CONTAINED the refusal
+    /// opened a fresh, empty account and replaced the listing, one refused
+    /// withdrawal would erase every balance.
     ///
-    /// Now only a listing's own opener replaces the account. A refusal outside
+    /// So only a listing's own opener replaces the account. A refusal outside
     /// one sets [`Self::no_access`] -- which is true in both contexts: this
     /// bank will not serve you -- and keeps the balances, which a refusal says
     /// nothing about. A line someone SAID is neither.
     ///
-    /// **Needs the author**: true command scoping needs the session to tell
-    /// the model which command a chunk answers, and no such input exists.
+    /// **Open question**: true command scoping needs the session to tell the
+    /// model which command a chunk answers, and no such input exists.
     pub(crate) fn read_lines(&mut self, lines: &[ChunkLine], texts: &[String]) -> bool {
         let heard = || {
             lines
@@ -151,10 +136,6 @@ impl Account {
         // quoting a figure, and it applies to `Total:` for the same reason it
         // applies to a town row -- an unindented `Total: 9` is something
         // being said, not the listing speaking.
-        //
-        // An earlier version guarded only the town rows, and the test meant
-        // to pin the guard passed a mutation that removed it. Writing a test
-        // that actually reached the guard found this second hole.
         let indented = text.len() != trimmed.len();
         if !indented {
             return;
@@ -204,12 +185,8 @@ impl Account {
 
     /// The bank serving a town, by the room's location.
     ///
-    /// `local_bank` (`bank.rb:139`), whose two-pass match is kept: an exact
-    /// prefix first, then a looser containment either way. Lich guards
-    /// against `Map#location` being `false` -- `false.to_s` is the non-empty
-    /// string `"false"`, which matches no bank but is not empty either -- and
-    /// that guard is unnecessary here, because a location that is not a
-    /// string cannot be passed.
+    /// Two passes: an exact prefix first, then a looser containment either
+    /// way. An empty location matches nothing.
     #[must_use]
     pub fn local(&self, location: &str) -> Option<&BankBalance> {
         let location = location.trim();
@@ -220,11 +197,9 @@ impl Account {
         // word is in the name and never in the location: the row says
         // `Four Winds Bank` and the room says `Four Winds Isle`.
         //
-        // Lich gets this for free and by accident -- `ACCOUNT_LINE`'s capture
-        // stops before ` Bank`, so its keys are already stripped. Keeping the
-        // whole name here is what lets `Vornavis Bank of Solhaven` be read at
-        // all (see the module doc), so the stripping moves to the one place
-        // that needs it rather than being baked into the stored fact.
+        // Keeping the whole name in the stored fact is what lets `Vornavis
+        // Bank of Solhaven` be read at all (see the module doc), so the
+        // stripping happens here, the one place that needs it.
         self.balances
             .iter()
             .find(|b| location.starts_with(town_of(&b.bank)))
@@ -253,8 +228,8 @@ impl Account {
     /// Whether the stated total matches the rows read.
     ///
     /// `None` when the game stated no total. **`Some(false)` means a row was
-    /// missed**, which is exactly the condition that hid 10,627,060 silver
-    /// from the port -- and which a sum-based total cannot express.
+    /// missed** -- the condition that would hide a bank's silver, and which a
+    /// sum-based total cannot express.
     #[must_use]
     pub fn agrees(&self) -> Option<bool> {
         self.total.map(|total| total == self.sum_of_balances())
@@ -296,8 +271,8 @@ pub struct Note {
 
 /// Read a `read <note>` reply.
 ///
-/// `NOTE_VALUE` (`bank.rb:75`). VERIFIED on real wire -- the corpus carries
-/// the form with a link, which Lich's regex ignores and this keeps:
+/// VERIFIED on real wire -- the corpus carries the form with a link, and the
+/// note's id is kept from it:
 ///
 /// ```text
 /// The Mist Harbor <a exist="46215417" noun="note">promissory note</a>
@@ -336,15 +311,15 @@ fn town_of(bank: &str) -> &str {
 
 /// Whether a line opens a `bank account` LISTING.
 ///
-/// `ACCOUNT_START` (`bank.rb:68`) minus its third alternative, the refusal:
-/// see [`Account::read_lines`] for why a refusal alone no longer opens one.
+/// The refusal is not an opener: see [`Account::read_lines`] for why a
+/// refusal alone does not open one.
 fn opens_account(text: &str) -> bool {
     let trimmed = text.trim();
     trimmed.starts_with("You currently have the following amounts on deposit")
         || trimmed.starts_with("You currently have an account")
 }
 
-/// `NO_ACCESS` (`bank.rb:47`), case-insensitive as Lich writes it.
+/// The no-access refusal, case-insensitive.
 fn no_access(text: &str) -> bool {
     text.to_lowercase().contains("you don't have access")
 }

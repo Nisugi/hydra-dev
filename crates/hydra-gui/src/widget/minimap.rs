@@ -1,30 +1,26 @@
 //! The minimap: the area the character is in, laid out by hydra-mapper's
 //! engine (`hydra_map`), drawn in the theme's map colours and following
-//! you, with the maps next door drawn dimmed beside it.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, its route too
-//! ([`route`]: what `.route2` shows).
+//! you, with the maps next door drawn dimmed beside it. Its route is in
+//! [`route`]: what `.route2` shows.
 //!
 //! A pure painter over a [`MapScene`] and a camera kept in egui's memory
-//! for the widget. The camera follows you, moving only when you leave the
-//! middle of the view (Despana's dead zone), or, kept centred on its page,
-//! with every step; the wheel zooms about the
-//! pointer, a drag pans and stops the following, and a double-click comes
-//! back to you. In a building, the building is drawn opened on its area's
-//! sheet where its door was, the rest dimmed, and the camera zooms in: two
-//! zooms, outside and in, each back to its default at a door, and a glide
-//! between (the author, of Cena: *"I think it resetting to the default is a
-//! better design"*). Walking into a map drawn next door, the view moves by
-//! where that map was drawn, so nothing jumps.
+//! for the widget. The camera follows you, moving only when you leave a dead
+//! zone in the middle of the view, or, kept centred on its page, with every
+//! step; the wheel zooms about the pointer, a drag pans and stops the
+//! following, and a double-click comes back to you. In a building, the
+//! building is drawn opened on its area's sheet where its door was, the rest
+//! dimmed, and the camera zooms in: two zooms, outside and in, each back to
+//! its default at a door, and a glide between. Resetting to the default at a
+//! door keeps the view predictable. Walking into a map drawn next door, the
+//! view moves by where that map was drawn, so nothing jumps.
 //!
 //! Under the pointer, a room's card: its title, number, building and ways
-//! out. Shift+click says the room in the story as Lich's `;map` does, and
-//! Ctrl+click its number and title. A click on a room shows the way there
-//! (`.route2`, in a line), and a click on the goal it rings walks it
-//! (`.go2`); a click on nothing takes the way off (Cena's design; not its
-//! right-click, which is the window's menu here). A way-in dot stands for the place
-//! behind it. The zooms and how many maps out are the widget's own page's
-//! ([`look`]).
+//! out. Shift+click says the room in the story, and Ctrl+click its number
+//! and title. A click on a room shows the way there (`.route2`, in a line),
+//! and a click on the goal it rings walks it (`.go2`); a click on nothing
+//! takes the way off (right-click is the window's menu). A way-in dot stands
+//! for the place behind it. The zooms and how many maps out are the widget's
+//! own page's ([`look`]).
 
 use hydra_map::{EdgeKind, MapScene, MinimapView, NextDoor, SceneEdge};
 
@@ -38,12 +34,12 @@ use egui::{FontId, Id, Pos2, Rect, Sense, Shape, Stroke, Vec2, vec2};
 const ZOOM: f32 = 7.0;
 const ZOOM_INSIDE: f32 = 16.0;
 const ZOOM_RANGE: (f32, f32) = (2.0, 40.0);
-/// Seconds a glide takes (`VellumFE`'s `map_compass.rs:102-112`).
+/// Seconds a glide takes.
 const GLIDE: f64 = 0.25;
 /// How much of its colour what is outside the place you are in keeps.
 const FADED: f32 = 0.35;
 /// How far from the middle you may go, as a share of the view each way,
-/// before the camera moves (Despana's dead zone, 24 x 16 of 80 x 56).
+/// before the camera moves (24 x 16 of an 80 x 56 view).
 const DEAD_ZONE: f32 = 0.3;
 
 /// The camera, kept per widget between frames.

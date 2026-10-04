@@ -2,31 +2,28 @@
 //!
 //! # Why a display widget is a model fact
 //!
-//! > **AUTHOR, 2026-09-21:** *"if you look at lich dDBTarget is part of the
-//! > equation how it determines an npc is hostile or not, before the hostile
-//! > flag of course."*
+//! The dropdown is part of how an NPC is judged hostile or not, before the
+//! hostile flag.
 //!
 //! The `combat` dialog's target dropdown is the **noisiest widget on the
 //! wire** -- MEASURED over one live session: 2,031 `<dialogData id='combat'>`
-//! and 1,034 `dDBTarget` rows -- and the model read none of it.
+//! and 1,034 `dDBTarget` rows.
 //!
 //! It is not decoration. The server decides what goes in that list, so an id
 //! appearing there is the game's own statement that the thing is a legitimate
-//! attack target. Lich reads it at `xmlparser.rb:773-786` and builds three
-//! answers on top (`gameobj.rb:1147-1178`):
+//! attack target. Three answers are built on top:
 //!
-//! | Lich | What it means |
+//! | Answer | What it means |
 //! |---|---|
-//! | `GameObj.targets` | targeted ids that ARE known NPCs, minus dead and appendages |
-//! | `GameObj.hidden_targets` | targeted ids matching **no known NPC** |
-//! | `GameObj.target` | the single id the dropdown's `value` names |
+//! | targets | targeted ids that ARE known NPCs, minus dead and appendages |
+//! | hidden targets ([`Targeting::hidden`]) | targeted ids matching **no known NPC** |
+//! | the target ([`Targeting::current`]) | the single id the dropdown's `value` names |
 //!
-//! `hidden_targets` is the one that earns this module. An id the game will let
-//! you attack, that appears in no room list, is **something you cannot see** --
-//! which is exactly the inference `overwatch.rb:117-120` feeds: it pushes a
-//! revealed id onto the same list.
+//! Hidden targets are the answer that earns this module. An id the game will
+//! let you attack, that appears in no room list, is **something you cannot
+//! see** -- the same inference a reveal from hiding feeds (`overwatch.rs`).
 //!
-//! # `content_value` is a LIST, and reading it as one id was my first mistake
+//! # `content_value` is a LIST
 //!
 //! MEASURED on the wire:
 //!
@@ -35,41 +32,37 @@
 //! <dropDownBox id='dDBTarget' value="none" content_value="target help" .../>
 //! ```
 //!
-//! `xmlparser.rb:776` splits on commas and keeps every `#<digits>` entry. A
-//! single id is the common case, not the shape -- so this splits, and `#-12345`
-//! (a negative id, which the game uses for players) is accepted because Lich's
-//! own pattern is `\#(\-?\d+)`.
+//! It is split on commas and every `#<digits>` entry kept. A single id is the
+//! common case, not the shape -- and `#-12345` (a negative id, which the game
+//! uses for players) is accepted.
 //!
-//! **The current target is NOT "the first id in the list".** Lich sets it
-//! from a second, separate match against the RAW attribute
-//! (`xmlparser.rb:781-785`): `content_value =~ /^\#(\-?\d+)(?:,|$)/`, so
-//! there is a current target only when the value *starts* with an id. This
-//! doc said "then takes the first as the current one", and the code did that
-//! after the filter -- so `none,#123` reported 123 as targeted when the
-//! dropdown's own selection was `none`. The list and the selection are two
-//! readings of one attribute, and only the first entry is the selection.
+//! **The current target is NOT "the first id in the list".** There is a
+//! current target only when the RAW attribute *starts* with an id: taking
+//! the first id after filtering would have `none,#123` report 123 as
+//! targeted when the dropdown's own selection was `none`. The list and the
+//! selection are two readings of one attribute, and only the first entry is
+//! the selection.
 //!
 //! **`value="none"` and `content_value="target help"` are the empty state.**
 //! Neither is an id, so both produce an empty list -- and an empty list that
 //! the game HAS stated is different from never having been told, which is why
 //! `Targeting`'s private `stated` flag exists, and why
-//! [`Targeting::is_targetable`] answers `Option<bool>` rather than `bool`
-//! (`plan/12` section 5.2).
+//! [`Targeting::is_targetable`] answers `Option<bool>` rather than `bool`.
 //!
 //! # This says nothing about hostility on its own
 //!
 //! Being targetable is evidence, not a verdict: a player is targetable too.
 //! The `hostile` flag stays where it is, and [`Targeting`] is one input to it
-//! rather than a replacement -- which is the order the author gave, *"before
-//! the hostile flag of course"*.
+//! rather than a replacement -- weighed before the hostile flag, not instead
+//! of it.
 
 /// The ids the game currently lists as attackable, newest statement wins.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Targeting {
     /// Every targetable id, in the order the dropdown listed them.
     ids: Vec<i64>,
-    /// The id the dropdown's own `value` names: the first, per
-    /// `xmlparser.rb:781-785`.
+    /// The id the dropdown's own `value` names: the first entry, when it is
+    /// an id.
     current: Option<i64>,
     /// The display text, e.g. `giant warg`. `None` for `none`.
     name: Option<String>,
@@ -130,9 +123,9 @@ impl Targeting {
 
     /// Targetable ids that are in none of the given known ids.
     ///
-    /// Lich's `GameObj.hidden_targets` (`gameobj.rb:1171`). **Something the
-    /// game will let you attack that appears in no room list is something you
-    /// cannot see** -- the inference `overwatch.rb` feeds from the other side.
+    /// **Something the game will let you attack that appears in no room list
+    /// is something you cannot see** -- the inference `overwatch.rs` feeds
+    /// from the other side.
     ///
     /// Takes the known ids rather than reaching for `Creatures`, so this stays
     /// a plain question about two lists and the caller decides what "known"
@@ -149,7 +142,7 @@ impl Targeting {
 
 /// Every `#<id>` in a `content_value`, in order.
 ///
-/// `xmlparser.rb:776-780`: split on commas, keep what matches `\#(\-?\d+)`.
+/// Split on commas, keep each `#` followed by a (possibly negative) number.
 /// `target help` and any other non-id entry is skipped rather than refused --
 /// the wire sends it as the empty state.
 #[must_use]
@@ -163,7 +156,7 @@ pub fn parse_ids(content_value: &str) -> Vec<i64> {
 /// The dropdown's selected id: the FIRST entry of the raw `content_value`,
 /// and only if that entry is an id.
 ///
-/// `xmlparser.rb:781-785`, which anchors at `^` on the unsplit attribute. Not
+/// Anchored at the start of the unsplit attribute. Not
 /// `parse_ids(..).first()`: that skips a leading non-id entry and promotes the
 /// next id to "current" -- `none,#123` would answer 123.
 fn current_id(content_value: &str) -> Option<i64> {
@@ -178,10 +171,9 @@ impl crate::GameState {
     /// growing chain, because the next one that matters (the ammo dropdown,
     /// the stance bar) lands the same way.
     ///
-    /// **Here rather than in `state.rs` under Rule 4.1** -- move code down, do
-    /// not raise the cap. It is a reader for *this* module's `Targeting`, so
-    /// the dispatcher in `apply` calls it and the work lives beside the state
-    /// it maintains. `state.rs` had been sitting at exactly its 550 cap.
+    /// **Here rather than in `state.rs`** -- move code down, do not raise the
+    /// cap. It is a reader for *this* module's `Targeting`, so the dispatcher
+    /// in `apply` calls it and the work lives beside the state it maintains.
     pub(super) fn read_widgets(&mut self, widgets: &hydra_protocol::frame::DialogWidgets) {
         // The injury window's mode is the character's (`character::body`).
         if widgets.kind == "radio" {

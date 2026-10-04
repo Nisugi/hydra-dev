@@ -1,7 +1,6 @@
 //! The performance log: while the hub's *Performance* is on, each live
 //! character's stages (`hydra_ui::perf`) every [`EVERY`], a row each, in
-//! `perf/<date>.csv` in the data folder (the author, 2026-10-03: *"add in the
-//! log that you'd need to diagnose these"*).
+//! `perf/<date>.csv` in the data folder, for diagnosing a slow window.
 //!
 //! A row says what happened since the character's last: how many game and
 //! Lich lines and typed lines, and each stage's count, median and 95th

@@ -1,20 +1,18 @@
-//! The injury doll's **Infinite** style (`plan/55` §2f): `gs_studio`'s puppet,
-//! posed and moving as the character is.
+//! The injury doll's **Infinite** style: `gs_studio`'s puppet, posed and
+//! moving as the character is.
 //!
-//! `gs_studio` takes the game's words, not Hydra's types
-//! (`gs_studio/crates/gs_field/src/doll_state.rs`, `DollState::from_game`):
-//! each part's wound and scar by the injury window's id, and the names of
-//! what the character is under. So this is an adapter and nothing more. The
-//! feet it folds into the legs itself, and every character is `humanoid` for
-//! now (the author: *"we will probably make puppets for all races, but just
-//! humanoid for now"*). It wears the skin the player chose of those
-//! `gs_studio` has for the form ([`skins`]), the lay figure with none chosen.
+//! `gs_studio` takes the game's words, not Hydra's types (`gs_field`'s
+//! `DollState::from_game`): each part's wound and scar by the injury
+//! window's id, and the names of what the character is under. So this is an
+//! adapter and nothing more. The feet it folds into the legs itself, and
+//! every character is `humanoid` for now; puppets for other races may come
+//! later. It wears the skin the player chose of those `gs_studio` has for
+//! the form ([`skins`]), the lay figure with none chosen.
 //!
-//! Built only with the `doll-infinite` feature, on by default (*"optional at
-//! build time, on by default"*). Each doll is its own view of `gs_studio`'s
-//! GPU pass, named for its widget, so two characters' dolls in one frame do
-//! not draw over each other. Where the puppet cannot be drawn the widget
-//! falls back to the Doll.
+//! Built only with the `doll-infinite` feature, on by default. Each doll is its
+//! own view of `gs_studio`'s GPU pass, named for its widget, so two characters'
+//! dolls in one frame do not draw over each other. Where the puppet cannot be
+//! drawn the widget falls back to the Doll.
 
 use std::sync::Arc;
 
@@ -190,7 +188,7 @@ pub(super) fn infinite(
 
 /// `gs_studio`'s GPU pass, set up once as the window opens: without it the
 /// puppet is drawn unlit on grey. And `gs_studio`'s own files kept in
-/// Hydra's data folder, not `VellumFE`'s.
+/// Hydra's data folder, not the library's default one.
 pub(crate) fn open(creation: &eframe::CreationContext<'_>, data: &std::path::Path) {
     gs_field::data_dirs::set_base_dir(data.to_path_buf());
     if let Some(render) = &creation.wgpu_render_state {

@@ -1,10 +1,9 @@
 //! `Errand::CutterFromMarshtown` and `Errand::CutterFromRiversRest`: the
 //! smugglers' cutter, which sails for a ticket (rooms 11753 and 18677).
 //!
-//! Upstream (`upstream_scripts/errand_cutter_marshtown.rb` and
-//! `errand_cutter_rivers_rest.rb`) is one script twice, differing in who sells
-//! the ticket and how he is reached -- a list of moves from Marshtown's pier,
-//! `go2` from under River's Rest's bridge. Both:
+//! One routine twice, differing in who sells the ticket and how he is
+//! reached -- a list of moves from Marshtown's pier, a walk by the map from
+//! under River's Rest's bridge. Both:
 //!
 //! 1. **Find a ticket that names the walker.** A thing whose noun is one of
 //!    [`TICKET_NOUNS`] is `look`ed at, and is the ticket if it `reads, "…` the
@@ -20,19 +19,18 @@
 //! 3. **Board.** `go gangplank` if there is one, else wait for the cutter to
 //!    put one out, and go.
 //!
-//! # Where this differs, and why
+//! # Details, and why
 //!
-//! - **`echo …; exit` is [`Next::Stop`]**: no ticket and no leave to buy one,
-//!   or too poor, ends the trip and says what to do.
-//! - `$go2_get_silvers` is the travel profile's `get_silvers` = `true`. The
-//!   name of the setting is this port's; nothing else reads it yet.
+//! - **No ticket and no leave to buy one, or too poor, is [`Next::Stop`]**:
+//!   the trip ends and says what to do.
+//! - Leave to buy is the travel profile's `get_silvers` = `true`.
 //! - The way back to River's Rest's pier is a walk to the room the routine
-//!   began in, where upstream names 18677: they are the same room.
-//! - Upstream waits for the cutter without end; [`CUTTER_MS`] bounds it.
-//! - A move that fails on the way to the seller fails the routine; upstream's
-//!   `move` would carry on walking from the wrong room.
+//!   began in, which is the pier (18677).
+//! - [`CUTTER_MS`] bounds the wait for the cutter.
+//! - A move that fails on the way to the seller fails the routine, rather
+//!   than walking on from the wrong room.
 //! - Containers' contents are read from the inventory snapshot, which is
-//!   what the model keeps of `GameObj#contents`.
+//!   what the model keeps of each container's contents.
 
 use std::collections::VecDeque;
 
@@ -152,7 +150,7 @@ const RIVERS_REST: Pier = Pier {
 
 enum Todo {
     Do(Next),
-    /// `fput 'unhide' if hidden? or invisible?`, asked when it is reached.
+    /// `unhide` if the walker is hidden or invisible, asked when it is reached.
     Unhide,
 }
 
@@ -211,7 +209,7 @@ fn hidden(seen: &Seen<'_>) -> bool {
         .any(|flag| seen.walker.flags.get(*flag) == Some(&true))
 }
 
-/// Upstream's `/reads, ".*#{checkname}/`.
+/// Whether the ticket looked at `reads, "…` the character's name.
 fn names_the_walker(seen: &Seen<'_>) -> bool {
     let Some(name) = seen.state.character.name.as_deref() else {
         return false;
@@ -288,7 +286,7 @@ impl Cutter {
         Some((id, look))
     }
 
-    /// The hands: upstream's first two places.
+    /// The hands: the first two places to look.
     fn hands(&mut self, seen: &Seen<'_>) -> Next {
         let state = seen.state;
         let ticket_in = |hand: &hydra_model::Hand| {
@@ -405,7 +403,7 @@ impl Cutter {
     }
 
     fn board(&mut self, seen: &Seen<'_>) -> Next {
-        // Upstream: `unless checkloot.include?('gangplank') and move(…)`.
+        // A gangplank in the room: go by it.
         if seen.sees_noun("gangplank") {
             self.queue.push_back(Todo::Unhide);
             return self.resume(At::Boarding(true), seen);

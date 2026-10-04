@@ -1,21 +1,18 @@
 //! Maneuver cooldowns: the one PSM refusal that is a fact, not a reply.
 //!
-//! Found by reading Lich's PSM sources rather than a log, then checking the
-//! author's combat logs for what the game actually says. MEASURED over
-//! `GST-Nisugi` (390 files): 15 cooldown lines naming five distinct maneuvers
-//! -- Volley, Barrage, Whirlwind, Guardant Thrusts, Pulverize -- and verified
-//! on the raw wire, so it is game text and not a client artifact.
+//! Real combat logs carry cooldown lines naming five distinct maneuvers
+//! -- Volley, Barrage, Whirlwind, Guardant Thrusts, Pulverize -- seen on the
+//! raw wire, so it is game text and not a client artifact.
 //!
-//! Everything else in `psms.rb` is about SENDING: the eleven
-//! `FAILURES_REGEXES` and the per-command `results_regex` exist so a script can
-//! recognise the reply to its own `cman bullrush`. That needs the authority
-//! token and a roundtime, so it is M6.
+//! The game's other maneuver replies are about SENDING: they answer one
+//! command, so recognising them means knowing which command was sent. That
+//! needs the authority token and a roundtime, and is not modelled here.
 
 use hydra_model::GameState;
 use hydra_model::state::maneuvers::{cooldown_refusal, ready_line};
 use hydra_protocol::Parser;
 
-/// Verbatim from `2025-09-04_05-28-18.xml`, including the prompt that closes
+/// Verbatim from real game output, including the prompt that closes
 /// the chunk and carries the server clock.
 const BARRAGE: &str = concat!(
     "Barrage is still in cooldown.\n",
@@ -54,7 +51,7 @@ fn never_said_is_not_said_with_no_clock() {
 }
 
 #[test]
-fn every_maneuver_the_author_was_refused_classifies() {
+fn every_maneuver_seen_refused_classifies() {
     // The five from the logs, in the game's own spelling -- including the
     // two-word one, which a classifier that took a single token would lose.
     for name in [
@@ -73,7 +70,7 @@ fn every_maneuver_the_author_was_refused_classifies() {
 
 #[test]
 fn a_client_timestamp_prefix_is_not_part_of_the_name() {
-    // MEASURED: the author's logs carry both forms, the prefixed one from a
+    // Real logs carry both forms, the prefixed one from a
     // client with per-line timestamps on. It never reaches the model through
     // `GameState`, but the classifier should not be brittle about it.
     assert_eq!(
@@ -93,7 +90,7 @@ fn something_that_is_not_a_refusal_is_not_one() {
     assert_eq!(cooldown_refusal(" is still in cooldown."), None);
     assert_eq!(cooldown_refusal("is still in cooldown."), None);
     // A near miss: the game's OTHER refusals are not this one, and each means
-    // something different (`psms.rb:208`).
+    // something different.
     assert_eq!(
         cooldown_refusal("You lack the momentum to attempt another skill."),
         None
@@ -141,8 +138,8 @@ fn a_reconnect_forgets_them_because_a_cooldown_cannot_be_aged() {
     assert_eq!(state.maneuvers.said_at("Barrage"), None);
 }
 
-/// `Volley is ready for use.` (`cena-behavior/tests/fixtures/smithy_engage.xml:271`)
-/// ends the refusal the model held (`inventory/12` §1.3).
+/// `Volley is ready for use.`, as the game sends it, ends the refusal the
+/// model held.
 #[test]
 fn the_ready_line_ends_a_held_refusal() {
     assert_eq!(ready_line("Volley is ready for use."), Some("Volley"));

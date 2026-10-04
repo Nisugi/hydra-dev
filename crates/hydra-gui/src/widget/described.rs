@@ -1,5 +1,5 @@
-//! The room as the game describes it, in one widget: the author, 2026-09-28,
-//! with the room window as Wrayth draws it --
+//! The room as the game describes it, in one widget, laid out as the game's
+//! room window is:
 //!
 //! ```text
 //! [Rawknuckle's, Watering Hole] (7503251)
@@ -10,18 +10,16 @@
 //! Obvious exits: east, out
 //! ```
 //!
-//! -- *"So it should display just like this."* Each part can be turned off
-//! on the widget's own page ([`RoomParts`]), and the creatures stand apart
-//! from the objects when asked: *"take the objects and break it up into
-//! creatures / objects based on the pushBold wrapping it"*, each on its own
-//! line.
+//! Each part can be turned off on the widget's own page ([`RoomParts`]), and
+//! the creatures stand apart from the objects when asked: the objects are
+//! split into creatures and objects by the `pushBold` wrapping each, each on
+//! its own line.
 //!
-//! **Its links are the story's** (the author, 2026-09-29: *"links are not
-//! rendered in the room window, they should be"*): the game's own, in what
-//! is here and the exits, and each creature, object and player drawn apart
-//! a link to it by its id. A click opens its menu, and an object is carried
-//! from it with the drag key, as in the story; only in the window's own
-//! character's widget, whose ids are its to send.
+//! **Its links are the story's**: the game's own, in what is here and the
+//! exits, and each creature, object and player drawn apart a link to it by
+//! its id. A click opens its menu, and an object is carried from it with the
+//! drag key, as in the story; only in the window's own character's widget,
+//! whose ids are its to send.
 
 use egui::{Color32, RichText};
 use hydra_model::RoomItem;
@@ -351,7 +349,7 @@ mod tests {
         }
     }
 
-    /// The room of the author's example, as the game sends it.
+    /// The room of the module's example, as the game sends it.
     fn watering_hole() -> Snapshot {
         let mut snapshot = crate::fixture::snapshot();
         let state = &mut snapshot.state;
@@ -476,8 +474,7 @@ mod tests {
     const CREATURES: &str = "Creatures: a tree hawk-eagle";
 
     /// With `.targetid` on, each creature drawn apart has its tag after its
-    /// name, the mark the registry handed it, and an object none (the
-    /// author, 2026-09-30).
+    /// name, the mark the registry handed it, and an object none.
     #[test]
     fn a_creature_apart_has_its_tag() {
         let mut snapshot = watering_hole();

@@ -1,49 +1,44 @@
 //! The creature registry: every creature the feed has shown, keyed by
 //! `exist` id, with the current room's roster and what combat did to each.
 //!
-//! Ports the class half of `CreatureBase` (`lib/common/creature/
-//! creature_base.rb:190-527`) -- the id-keyed registry, the room roster and
-//! housekeeping -- and `processor.rb`'s `persist_event` (in [`apply`]), the
-//! consumer that turns [`ChunkFacts`](crate::state::combat::ChunkFacts) into
-//! creature state. [`instance`] is one creature; [`body`] is where a wound
-//! lands.
+//! The registry is the id-keyed store, the room roster and housekeeping;
+//! [`apply`] is the consumer that turns
+//! [`ChunkFacts`](crate::state::combat::ChunkFacts) into creature state.
+//! [`instance`] is one creature; [`body`] is where a wound lands.
 //!
 //! # Where the registry is fed from
 //!
-//! Lich registers from the XML parser's text path (`xmlparser.rb:1081`): a
-//! bolded `<a exist>` in `room objs` whose id has a stashed `<crtrStatus>`
-//! from earlier in the same body. On the wire the tag precedes the link it
-//! describes, so Lich holds the tag until the link arrives.
+//! A creature is registered from a bolded `<a exist>` in `room objs` whose
+//! id has a `<crtrStatus>` vouching for it in the same body. On the wire the
+//! tag precedes the link it describes.
 //!
-//! **The frames arrive the other way round.** Cena's parser emits the
+//! **The frames arrive the other way round.** The parser emits the
 //! `Frame::Component` first and the tags its body carried after it
 //! (`parser/dispatch.rs`, `inline_paired`: *"After the frame, in wire
-//! order"*, review PR-1). So the pairing runs link-first: the `room objs`
-//! body's bold links are held in [`Creatures::apply_room_objs`], and each
+//! order"*). So the pairing runs link-first: the `room objs` body's bold
+//! links are held in [`Creatures::apply_room_objs`], and each
 //! `Frame::CreatureStatus` that follows claims its link in
-//! [`Creatures::note_status`]. The condition is Lich's either way -- a
-//! creature is registered when a tag vouches for its link. `<nav>` and each
-//! `room objs` refresh clear the roster first (`xmlparser.rb:410`, `:456`).
+//! [`Creatures::note_status`]. Either way, a creature is registered when a
+//! tag vouches for its link. `<nav>` and each `room objs` refresh clear the
+//! roster first.
 //!
-//! **Two deviations, both toward keeping a fact (Rule 2.2):**
+//! **Two choices, both toward keeping a fact:**
 //!
 //! 1. A `<crtrStatus>` for a creature already registered is applied at once,
-//!    not held for the next room refresh. Lich holds every one and applies
-//!    it only from the link path, so a standalone tag for a known creature
-//!    lags until the next `room objs` (`xmlparser.rb:485-495` explains why
-//!    Lich chose that; the roster-marking it protects is done here on both
-//!    paths).
+//!    not held for the next room refresh, so a standalone tag for a known
+//!    creature does not lag until the next `room objs`. The roster-marking
+//!    a refresh does is done on both paths.
 //! 2. A combat event that names a creature by `exist` id registers it if the
-//!    feed has not yet (`Creatures::ensure`). Lich's `persist_event` skips an
-//!    unknown id -- *"No creature found for ID"* -- and the damage is lost.
-//!    An attack on it is proof it exists and is here.
+//!    feed has not yet (`Creatures::ensure`), rather than skipping an
+//!    unknown id and losing the damage. An attack on it is proof it exists
+//!    and is here.
 //!
 //! # Bounds
 //!
 //! `MAX_SIZE` instances; housekeeping every `HOUSEKEEPING_INTERVAL` server
 //! seconds drops creatures unseen for `CLEANUP_MAX_AGE`, never one on the
-//! live roster or the roster just replaced (the mid-refresh shelter,
-//! `creature_base.rb:314-323`). Evictions and refusals are counted.
+//! live roster or the roster just replaced (the mid-refresh shelter).
+//! Evictions and refusals are counted.
 
 pub mod ally;
 pub mod apply;
@@ -63,14 +58,13 @@ use crate::state::combat::target::Actor;
 use crate::state::creature::status::{Classification, CreatureStatus};
 use crate::state::room::RoomItem;
 
-/// Most instances retained (`configure`'s default, `creature_base.rb:400`).
+/// Most instances retained.
 pub const MAX_SIZE: usize = 1000;
 /// Seconds unseen before housekeeping removes a creature.
 pub const CLEANUP_MAX_AGE: u32 = 600;
 /// Seconds between housekeeping passes.
 pub const HOUSEKEEPING_INTERVAL: u32 = 60;
-/// How many touched creatures the death watch remembers
-/// (`processor.rb`'s `DEATH_WATCH_MAX`: bounded FIFO).
+/// How many touched creatures the death watch remembers (a bounded FIFO).
 pub const DEATH_WATCH_MAX: usize = 256;
 /// How many announced deaths are remembered, so each is reported once.
 pub const DEATH_ANNOUNCED_MAX: usize = 1000;
@@ -95,20 +89,15 @@ pub struct Creatures {
     /// Creatures the FEED said left, by id, with the direction if one was
     /// named: `creature_message.rs`'s flee lines.
     ///
-    /// **This is the third condition of the author's hiding rule** -- "not seen
-    /// to leave". A creature off the roster that is in here walked out; one
+    /// **This is the third condition of the hiding rule** -- "not seen to
+    /// leave". A creature off the roster that is in here walked out; one
     /// that is not, and did not die, is unaccounted for.
     ///
-    /// Bounded by the roster's own eviction: an id is dropped when the registry
-    /// drops it, so this cannot outgrow the thing it annotates.
-    ///
-    /// > **CORRECTED 2026-09-23 (review).** The paragraph above was a wish:
-    /// > nothing ever removed an id. So it grew for the session, and -- the
-    /// > real defect -- a creature that fled, came BACK, and then hid was
-    /// > still "seen to leave", and `vanished_unaccounted` excluded it: the
-    /// > one case the inference exists for. An id now leaves this map when
-    /// > it reappears on the roster ([`Self::mark_in_room`]), when the
-    /// > registry drops it (eviction and `cleanup_old`), and on a reconnect.
+    /// An id leaves this map when it reappears on the roster
+    /// ([`Self::mark_in_room`]), when the registry drops it (eviction and
+    /// `cleanup_old`), and on a reconnect. So it cannot outgrow the thing it
+    /// annotates, and a creature that fled, came BACK, and then hid is not
+    /// still "seen to leave" -- the one case the inference exists for.
     seen_to_leave: std::collections::BTreeMap<i64, Option<String>>,
     /// Deaths already announced.
     death_announced: VecDeque<i64>,
@@ -162,8 +151,8 @@ impl Creatures {
         self.roster.iter().filter_map(|id| self.instances.get(id))
     }
 
-    /// Attackable hostile creatures in the room (`targets`,
-    /// `creature_base.rb:442-448`): room membership from the roster, not a
+    /// Attackable hostile creatures in the room: room membership from the
+    /// roster, not a
     /// stale client target; `valid_target` and the `hostile` flag.
     pub fn targets(&self) -> impl Iterator<Item = &CreatureInstance> {
         self.in_room()
@@ -298,16 +287,9 @@ impl Creatures {
     /// Creatures that left the room with nothing accounting for it: **gone, not
     /// dead, and not seen to leave.**
     ///
-    /// The author's rule, all three conditions (2026-09-20):
-    ///
-    /// > *"but gone just means not in the room, doesn't mean hid. We have
-    /// > creature arrival and leaving messaging though, which would get tagged
-    /// > somewhere along the way and get pushed to the creature."*
-    ///
-    /// A two-condition version of this was written and deleted, because
-    /// departed-and-not-dead is satisfied by a creature that simply walked out.
-    /// `creature_message.rs` supplies the third condition, so the inference can
-    /// exist now.
+    /// All three conditions are needed: gone just means not in the room, not
+    /// hid, and departed-and-not-dead is satisfied by a creature that simply
+    /// walked out. The departure lines supply the third condition.
     ///
     /// **Still evidence rather than proof.** A creature can leave by a route
     /// the bestiary has no line for, and this reports it as unaccounted for; a
@@ -338,7 +320,7 @@ impl Creatures {
     }
 
     /// A `<crtrStatus>` arrived. A known creature takes it at once
-    /// (deviation 1 in the module doc); a held `room objs` link is claimed,
+    /// (choice 1 in the module doc); a held `room objs` link is claimed,
     /// registering the creature; otherwise the tag is held.
     pub fn note_status(&mut self, status: CreatureStatus, now: Option<u32>) {
         let Ok(id) = status.id.parse::<i64>() else {
@@ -360,7 +342,7 @@ impl Creatures {
     /// A creature already known is re-marked present. One with a held tag is
     /// registered now. The rest are held for the tags that follow the
     /// component -- a bold link no tag ever vouches for (a ridden mount) is
-    /// never registered, as in Lich (`xmlparser.rb:1081`).
+    /// never registered.
     pub fn apply_room_objs(&mut self, items: &[RoomItem], now: Option<u32>) {
         self.clear_room();
         self.pending_links.clear();
@@ -386,7 +368,7 @@ impl Creatures {
     }
 
     /// A combat event named this creature: register it if the feed has not
-    /// (deviation 2 in the module doc). Players and fixtures (non-positive
+    /// (choice 2 in the module doc). Players and fixtures (non-positive
     /// ids) are never creatures.
     pub(super) fn ensure(&mut self, actor: &Actor, now: Option<u32>) -> Option<i64> {
         let id = actor.id.filter(|&i| i > 0)?;
@@ -398,7 +380,7 @@ impl Creatures {
     }
 
     /// The one creature whose name contains `name`, if exactly one does
-    /// (`apply_status_to_target`'s name lookup, `processor.rb:2357-2358`).
+    /// -- a status line that names its creature rather than linking it.
     pub(super) fn only_named(&self, name: &str) -> Option<i64> {
         let wanted = name.to_ascii_lowercase();
         let mut found = self
@@ -458,7 +440,7 @@ impl Creatures {
     }
 
     /// Evict the least-recently-seen creature not in the room, preferring
-    /// one outside the previous room too (`creature_base.rb:358-373`).
+    /// one outside the previous room too.
     fn evict_stalest(&mut self) -> Option<i64> {
         let candidates: Vec<(i64, Option<u32>)> = self
             .instances
@@ -527,7 +509,7 @@ impl Creatures {
 
     // --- position recovery, per chunk -------------------------------------
 
-    /// A new chunk: recoveries are per chunk (`processor.rb:366`).
+    /// A new chunk: recoveries are per chunk.
     pub(super) fn begin_chunk(&mut self) {
         self.position_recovered.clear();
     }
@@ -561,8 +543,8 @@ impl Creatures {
     }
 
     /// Forget who is in the room; keep what combat learned about each. The
-    /// model's own reconnect invalidation, with the session's reconnect in
-    /// step 5, calls this.
+    /// model's own reconnect invalidation, run on the session's reconnect,
+    /// calls this.
     pub fn invalidate_for_reconnect(&mut self) {
         self.roster.clear();
         self.previous_roster.clear();

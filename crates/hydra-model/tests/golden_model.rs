@@ -1,42 +1,36 @@
-//! **Milestone 2's golden corpus: real wire, folded all the way into the model.**
+//! **The golden corpus: real wire, folded all the way into the model.**
 //!
-//! `plan/12` §8 puts "frame vocabulary breadth + golden corpus" in M2. The
-//! parser has had goldens since M1 (`hydra-protocol/tests/golden_fixtures.rs`),
-//! and they are good ones -- they assert *meaning* rather than a snapshot, so
-//! they cannot be regenerated past a regression. What did not exist is a golden
-//! that reaches **`GameState`**.
+//! The parser has its own goldens (`hydra-protocol/tests/golden_fixtures.rs`),
+//! and they assert *meaning* rather than a snapshot, so they cannot be
+//! regenerated past a regression. This file is the golden that reaches
+//! **`GameState`**.
 //!
-//! # Why that gap mattered, measured rather than argued
+//! # Why a golden that reaches the model
 //!
-//! Every model test in this crate was written against hand-made wire snippets.
-//! That is not a hypothetical weakness: `pbarStance` shipped in `vitals` through
-//! **17 green tests in `character_dialogs.rs`**, because every one of them sent
-//! the stance bar inside the `stance` dialog. The wire also sends it inside
-//! `combat` -- 130 times each over 15 files, identical values -- and the `combat`
-//! copy fell through to `vitals`, where a real capture showed `pbarStance: 0`
-//! sitting beside health. It was found by an ad-hoc end-to-end check, not by the
-//! suite.
+//! Hand-made wire snippets test only the shapes their writer remembered. The
+//! stance bar is the example: tests that send it inside the `stance` dialog
+//! all pass, but the wire also sends it inside `combat` -- 130 times each over
+//! 15 files, identical values -- and a `combat` copy falling through to
+//! `vitals` would show `pbarStance: 0` sitting beside health. Only real
+//! traffic carries that shape.
 //!
 //! **A hand-written snippet tests the shape you remembered. A cut of the wire
 //! tests the shape that exists.** This file is the second kind.
 //!
 //! # Provenance
 //!
-//! `tests/fixtures/m2_model.xml` (9,523 bytes) is cut from
-//! `GSIV-Monstr/2025/09/xml/2025-09-07_16-15-48.xml`, lines 54, 102, 106-111,
-//! 116-120, 192, 204-214, through `hydra_protocol::scrub::Scrubber`
-//! (`cargo run -p hydra-protocol --example cut_fixtures -- <raw-dir>`), exactly as
-//! the M1 fixtures were. Its provenance is in `hydra-protocol/tests/FIXTURES.md`
+//! `tests/fixtures/m2_model.xml` (9,523 bytes) is cut from a real session log
+//! through `hydra_protocol::scrub::Scrubber`
+//! (`cargo run -p hydra-protocol --example cut_fixtures -- <raw-dir>`), as the
+//! parser fixtures are. Its provenance is in `hydra-protocol/tests/FIXTURES.md`
 //! and `fixtures_are_scrubbed.rs` proves the redaction held.
 //!
-//! That source file was chosen by scoring a 48-file sample across 8 characters
-//! for how many M2 model families each carries. It is the **smallest** file
-//! scoring 12/12 at 143 KB.
+//! The source log was chosen as the smallest one that carries every model
+//! family these tests cover.
 //!
 //! # These assert facts, not a snapshot
 //!
-//! Following `golden_fixtures.rs`'s rule, which is `plan/05` §0's: a snapshot
-//! goes *different* on any change and gets regenerated, so each test here names
+//! Following `golden_fixtures.rs`'s rule: a snapshot goes *different* on any change and gets regenerated, so each test here names
 //! the fact it protects and fails with that fact in the message.
 
 use hydra_model::GameState;
@@ -65,9 +59,8 @@ fn golden() -> GameState {
 
 #[test]
 fn vitals_holds_the_players_gauges_and_nothing_else() {
-    // **THE `pbarStance` REGRESSION.** It reached `vitals` past 17 green tests
-    // and was caught only by an ad-hoc check against a real capture. This is
-    // that check, made permanent.
+    // **THE `pbarStance` CASE.** A stance bar inside the `combat` dialog must
+    // not reach `vitals`, and only a real capture shows it there.
     //
     // Asserted as an exact set rather than "does not contain pbarStance":
     // naming the one known escapee would not catch the next one, and the set of
@@ -85,14 +78,13 @@ fn vitals_holds_the_players_gauges_and_nothing_else() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 1 -- streams
+// Streams
 // ---------------------------------------------------------------------------
 
 #[test]
 fn the_paired_spell_stream_is_routed_to_its_own_buffer() {
-    // Three `<stream id="Spells">` rows in the cut. Before `</stream>` published
-    // its pop, these accumulated in `main` forever and the frame stream stood at
-    // depth 31 on the author's full capture.
+    // Three `<stream id="Spells">` rows in the cut. Without `</stream>`'s pop,
+    // these would accumulate in `main` forever.
     let state = golden();
     let spells: Vec<String> = state
         .stream("Spells")
@@ -123,7 +115,7 @@ fn spell_rows_do_not_leak_into_the_main_window() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 2 -- room contents
+// Room contents
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -145,8 +137,7 @@ fn the_room_id_and_description_come_from_the_wire() {
     );
 }
 
-/// The name is what a room the map has no number for is found by
-/// (`plan/21` §5 step 4). It rides a `<streamWindow>`, after the `<nav>`.
+/// The name is what a room the map has no number for is found by. It rides a `<streamWindow>`, after the `<nav>`.
 #[test]
 fn the_room_is_named_by_its_own_window_and_by_no_other() {
     let state = golden();
@@ -208,9 +199,8 @@ fn an_empty_room_players_component_is_told_rather_than_absent() {
 
 #[test]
 fn every_room_component_is_buffered_independently() {
-    // The author's requirement: "they all need to save/buffer/update
-    // independently ... it's the real time feed". Five components in one burst,
-    // and none may drop another.
+    // Each component is saved, buffered and updated independently: it is the
+    // real-time feed. Five components in one burst, and none may drop another.
     let state = golden();
     let ids: Vec<&str> = state.room.components().map(|(id, _)| id).collect();
     assert_eq!(
@@ -227,10 +217,10 @@ fn every_room_component_is_buffered_independently() {
 
 #[test]
 fn the_empty_sprite_component_is_kept() {
-    // Vellum's documented hazard: it exempts `sprite` from its unchanged-check
-    // because "the game sends it EMPTY on every room change". Cena has no
-    // unchanged-check, so this holds without an exception -- and this is what
-    // catches one being added.
+    // The game sends `sprite` EMPTY on every room change, so an
+    // unchanged-check would need an exception for it. The model has no
+    // unchanged-check, so this holds without one -- and this is what catches
+    // one being added.
     let state = golden();
     assert!(
         state.room.component("sprite").is_some(),
@@ -239,7 +229,7 @@ fn the_empty_sprite_component_is_kept() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 3 -- the character dialogs
+// The character dialogs
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -309,7 +299,7 @@ fn scars_are_read_from_the_injuries_dialog_and_healthy_parts_are_not() {
 #[test]
 fn a_map_tile_in_this_capture_is_not_taken_for_an_injury() {
     // The cut includes `<dialogData id='mapViewMain'><image id='nomap' .../>`.
-    // Before `Frame::InjuryImage` carried its dialog, that was reported as a
+    // `Frame::InjuryImage` carries its dialog so that is not reported as a
     // body part -- and 1,313 of 2,155 `<image>` tags in the corpus are these.
     let state = golden();
     assert!(
@@ -319,7 +309,7 @@ fn a_map_tile_in_this_capture_is_not_taken_for_an_injury() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 4 -- inventory
+// Inventory
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -359,7 +349,7 @@ fn the_container_does_not_list_itself() {
 }
 
 // ---------------------------------------------------------------------------
-// Step 5 -- noun resolution
+// Noun resolution
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -394,14 +384,11 @@ fn a_carried_item_resolves_to_its_container() {
 
 #[test]
 fn a_reconnect_forgets_only_what_the_connection_owned() {
-    // `plan/12` §5.2 on real traffic rather than on a snippet.
+    // Unknown versus known, on real traffic rather than on a snippet.
     //
-    // **RENAMED and rewritten 2026-09-20.** This was
-    // `a_reconnect_forgets_everything_this_capture_taught`, and asserted that
-    // the room and the whole character model went to Unknown. Both are wrong:
-    //
-    // > **AUTHOR:** *"time stops for 99.9% of things when you're offline ...
-    // > you can't really change rooms when you're logged off."*
+    // A reconnect does not send the room and the character model to Unknown.
+    // Time stops for nearly everything while a character is offline, and it
+    // cannot change rooms while logged off.
     //
     // A logged-off character is out of the world, so what it knew is still
     // true. What a reconnect forgets is what belonged to the CONNECTION -- the

@@ -1,4 +1,4 @@
-//! `plan/25` steps 5 and 6: how long the log is kept, and export.
+//! The player log: how long it is kept, and export.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -24,8 +24,8 @@ mod methods {
     use super::FogMethod;
 
     #[test]
-    fn bigshots_numbering_is_one_based() {
-        // `fog.rb:37`'s NUMBERS, in order.
+    fn fog_numbering_is_one_based() {
+        // The methods are numbered from 1, in order.
         assert_eq!(FogMethod::from_number(1), Some(FogMethod::SpiritGuide));
         assert_eq!(FogMethod::from_number(2), Some(FogMethod::SymbolOfReturn));
         assert_eq!(FogMethod::from_number(5), Some(FogMethod::FamiliarGate));
@@ -40,8 +40,8 @@ mod methods {
 
     #[test]
     fn six_is_the_profiles_own_commands_and_not_a_method() {
-        // bigshot uses 6 for "the profile's own command list", which is
-        // POLICY and belongs to the caller. A sixth variant would make it
+        // 6 means "the profile's own command list", which is POLICY and
+        // belongs to the caller. A sixth variant would make it
         // look like a way home nobody implemented.
         assert_eq!(FogMethod::from_number(6), None);
     }
@@ -136,13 +136,12 @@ mod moving {
 
     #[test]
     fn two_unmapped_rooms_that_read_the_same_are_told_apart() {
-        // **THE CASE THIS EXISTS FOR** (`fog.rb:230`). A room with no UID
+        // **THE CASE THIS EXISTS FOR**. A room with no UID
         // gets an MD5 of its title, description and exits, so two unmapped
         // rooms whose text matches SHARE an id -- and a fog between them
         // looks like standing still on the id alone.
         //
-        // Cena counts arrivals rather than room streams, so the tie-break is
-        // the count. Here the same MD5 id arrives twice, which `Room::arrive`
+        // Arrivals are counted, so the tie-break is the count. Here the same MD5 id arrives twice, which `Room::arrive`
         // treats as a re-declaration... so the count does NOT move, and this
         // correctly reads as no move.
         let mut state = GameState::default();
@@ -189,9 +188,9 @@ mod knowing {
 
     #[test]
     fn a_spell_is_known_by_its_position_in_its_circle() {
-        // `spell.rb:517`: `(num % 100) <= ranks`. Spirit Guide is 130 --
-        // circle 1, position 30 -- so it needs 30 ranks of MINOR SPIRIT.
-        // (I first wrote Minor Elemental here, which is circle 4.)
+        // A spell is known when `(num % 100) <= ranks`. Spirit Guide is 130 --
+        // circle 1, position 30 -- so it needs 30 ranks of MINOR SPIRIT (not
+        // Minor Elemental, which is circle 4).
         let known = character(100, &[("Minor Spirit", 30)]);
         assert_eq!(known.knows_spell(130), Some(true));
 
@@ -201,8 +200,7 @@ mod knowing {
 
     #[test]
     fn circle_ranks_are_capped_by_level() {
-        // **The line the first draft of `knows_spell` omitted**
-        // (`spell.rb:474`): `[Spells.minorelemental, XMLData.level].min`.
+        // Usable circle ranks are the lesser of the ranks and the level.
         //
         // A character with 30 circle ranks at level 10 knows the 10th spell
         // of that circle, not the 30th -- so Spirit Guide is NOT known.
@@ -221,7 +219,7 @@ mod knowing {
 
     #[test]
     fn nothing_read_is_unknown_not_unknown_spell() {
-        // §5.2. A character whose circles have never arrived does not "not
+        // Absent is not zero. A character whose circles have never arrived does not "not
         // know" Spirit Guide, and answering `false` would have a travel
         // behavior conclude it is stranded.
         let blank = hydra_model::GameState::default();
@@ -231,7 +229,7 @@ mod knowing {
 
     #[test]
     fn a_society_circle_uses_the_society_rank() {
-        // `spell.rb:504-509`: circles 97, 98 and 99 read SOCIETY rank, not
+        // Circles 97, 98 and 99 read SOCIETY rank, not
         // circle ranks -- and only while a member. Two of the five ways home
         // are society abilities, so this is not an edge case here.
         let mut voln = character(100, &[]);
@@ -259,8 +257,8 @@ mod knowing {
 
     #[test]
     fn arcane_is_gated_on_profession_and_combat_maneuvers_always_false() {
-        // `spell.rb:497` and `:510`. Circle 17 is one spell, known only to
-        // five professions; circle 96 was deprecated out of `Spell` entirely.
+        // Circle 17 is one spell, known only to five professions; circle 96
+        // (combat maneuvers) is never a known spell.
         let mut wizard = character(100, &[]);
         wizard.character.identity.profession = Some("Wizard".to_owned());
         assert_eq!(wizard.knows_spell(1700), Some(true));
@@ -275,8 +273,7 @@ mod knowing {
     fn a_society_fog_needs_the_society_and_the_rank() {
         let mut voln = character(100, &[]);
         voln.character.standing.society = Some(Some(Society::OrderOfVoln));
-        // Symbol of Return is rank 25 (`societies/voln.rs`), not 20 -- I
-        // guessed 20 and the test correctly failed.
+        // Symbol of Return is rank 25 (`societies/voln.rs`), not 20.
         voln.character.standing.society_rank = Some(25);
         assert_eq!(voln.knows_fog(FogMethod::SymbolOfReturn), Some(true));
         assert_eq!(
@@ -334,8 +331,8 @@ mod availability {
 
     #[test]
     fn a_known_spell_you_cannot_pay_for_is_not_available() {
-        // The distinction `available?` draws over `known?` (`fog.rb:66`), and
-        // it is the one a travel behavior actually asks.
+        // Available is known AND affordable now, and it is the question a
+        // travel behavior actually asks.
         let broke = with_mana(character(100, &[("Minor Spirit", 30)]), 1, 500);
         assert_eq!(broke.knows_fog(FogMethod::SpiritGuide), Some(true));
         assert_eq!(broke.fog_is_available(FogMethod::SpiritGuide), Some(false));

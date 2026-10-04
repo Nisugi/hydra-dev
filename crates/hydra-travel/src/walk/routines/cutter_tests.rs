@@ -264,7 +264,7 @@ fn too_poor_stops_the_trip_and_says_so() {
 }
 
 #[test]
-fn marshtown_buys_by_upstreams_moves() {
+fn marshtown_buys_by_the_moves_to_the_seller() {
     let mut cutter = Cutter::marshtown();
     let scene = buying(pier());
     assert_eq!(nothing_found(&mut cutter, &scene), Next::Pause(3000));
@@ -349,7 +349,7 @@ fn a_gangplank_that_cannot_be_boarded_waits_for_the_next_call_once() {
     assert_eq!(scene.ask(&mut cutter), wait(&RIVERS_REST));
     scene.failed = false;
     assert_eq!(scene.ask(&mut cutter), go("go gangplank"));
-    // The second refusal is the end of it: upstream does not loop either.
+    // The second refusal is the end of it: the gangplank is not tried again.
     scene.failed = true;
     assert_eq!(scene.ask(&mut cutter), Next::Done);
 }

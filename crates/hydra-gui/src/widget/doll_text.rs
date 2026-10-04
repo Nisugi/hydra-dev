@@ -1,9 +1,8 @@
-//! The injury doll's **Text** style (the author, 2026-09-29: *"injury doll
-//! needs a text version, added to the dropdown"*): each part that shows
-//! anything on a line of its own, in the Doll's colour and its tooltip's
-//! words for it (`minor wound`, `severe scar`), a wound over
-//! a scar and a foot as its leg, as the Doll shows them (`plan/55` §4); and
-//! a line saying so when none does.
+//! The injury doll's **Text** style, picked from the style list: each part
+//! that shows anything on a line of its own, in the Doll's colour and its
+//! tooltip's words for it (`minor wound`, `severe scar`), a wound over a
+//! scar and a foot as its leg, as the Doll shows them; and a line saying so
+//! when none does.
 
 use std::collections::BTreeMap;
 

@@ -4,8 +4,8 @@
 //! Nothing here sees raw wire text, and nothing here plays the game: hunting,
 //! loot, herbs, travel and Lich are not this crate's vocabulary.
 //!
-//! Grown one area at a time (step 4 of the plan), each against a real capture,
-//! and keeping everything the game states.
+//! Each area is built against a real capture, and keeps everything the game
+//! states.
 
 pub mod crit;
 pub mod movement;

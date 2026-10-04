@@ -1,7 +1,5 @@
 //! The editor's *Generate*: the recipe's seed and background, its scheme
 //! and its dials, and seeds offered from the theme the draft began as.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/generate.rs`.
 
 use hydra_ui::theme::{Recipe, Scheme, Themes, seed_swatches};
 

@@ -1,8 +1,7 @@
 //! The two ways a crossing sends (`super::steps` has the why): a **move**,
-//! which must change the room and has Lich's ladder of remedies behind it,
-//! and an **exchange**, which is a command and the game's answer to it.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/mover.rs`, whole.
+//! which must change the room and has a set of remedies behind it
+//! (`super::recovery`), and an **exchange**, which is a command and the
+//! game's answer to it.
 
 use cena_map::{Cond, RoomId, Walker};
 use hydra_model::movement::MoveFeedback;
@@ -10,9 +9,9 @@ use hydra_model::movement::MoveFeedback;
 use super::recovery::{Attempt, First, Reaction};
 use super::run::{Deed, Out, Tick};
 
-/// An unanswered move is sent again after this. Vellum's `STEP_TIMEOUT_MS`.
+/// An unanswered move is sent again after this.
 pub const STEP_TIMEOUT_MS: u64 = 8000;
-/// ...this many times. Vellum's `MAX_EDGE_RETRIES`.
+/// ...this many times.
 pub const MAX_RESENDS: u32 = 2;
 /// An exchange the game never answers is taken as answered after this.
 pub const EXCHANGE_TIMEOUT_MS: u64 = 3000;
@@ -34,7 +33,7 @@ impl Exchange {
             return None;
         }
         // Roundtime: the command was refused, not answered. Wait, and send
-        // it again, as Lich's `fput` does.
+        // it again.
         if let Some(seconds) = tick.feedback.iter().find_map(|feedback| match feedback {
             MoveFeedback::Wait(seconds) => Some(*seconds),
             _ => None,
@@ -54,7 +53,8 @@ impl Exchange {
     }
 }
 
-/// Lich sleeps N - 0.2 seconds, or 0.3 for a wait of one.
+/// How long to wait out `...wait N`: N - 0.2 seconds, or 0.3 for a wait of
+/// one, so the command goes as the roundtime ends.
 pub(super) fn wait_ms(seconds: u32) -> u64 {
     if seconds > 1 {
         u64::from(seconds) * 1000 - 200
@@ -63,8 +63,8 @@ pub(super) fn wait_ms(seconds: u32) -> u64 {
     }
 }
 
-/// A move under way, with Lich's remedies and Vellum's rules
-/// (`super` module docs).
+/// A move under way, with its remedies (`super::recovery`) and its resends
+/// ([`STEP_TIMEOUT_MS`], [`MAX_RESENDS`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Mover {
     from: RoomId,

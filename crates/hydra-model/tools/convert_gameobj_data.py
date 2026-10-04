@@ -1,7 +1,7 @@
-"""Convert Lich's data/gameobj-data.xml into the TSV this crate ships.
+"""Convert the game-object pattern XML into the TSV this crate ships.
 
     python crates/hydra-model/tools/convert_gameobj_data.py \
-        C:/Gemstone/lich-5/data/gameobj-data.xml \
+        <gameobj-data.xml> \
         crates/hydra-model/data/gameobj-data.tsv
 
 The XML is two kinds of block, both direct children of <data> and both
@@ -14,7 +14,7 @@ holding the same four regex fields:
 drops 11 rows, which is why the output carries a `kind` column and why this
 script asserts the block tag is one of the two it knows.
 
-One pattern is edited rather than transcribed. Lich's jewelry <name> is
+One pattern is edited rather than transcribed. The source's jewelry <name> is
 `^(^(?!some).*\bplate$)$`; the Rust `regex` crate rejects the negative
 lookahead. The negation is folded into jewelry's existing <exclude> as a
 leading `some.*` alternative, leaving a name/exclude pair the loader applies

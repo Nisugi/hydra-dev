@@ -6,18 +6,17 @@
 //! that silently merges two players teaches the parser about traffic that
 //! never happened.
 //!
-//! Review finding PR-7 found three defects in one line --
-//! `for (real, pseudonym) in &self.names { text = text.replace(..) }` -- and
-//! one promise in the module doc that the marker list did not keep. Each is
-//! pinned here.
+//! A loop of `text = text.replace(real, pseudonym)` over the names gets three
+//! things wrong, and the marker list must keep the module doc's promise about
+//! private channels. Each is pinned here.
 
 use hydra_protocol::scrub::Scrubber;
 
 /// **Two players must not collapse into one.**
 ///
-/// The replacements ran in sequence over the previous pass's OUTPUT, so with
-/// `Al -> Bob` and `Bob -> Cy` -- an ordinary `BTreeMap` ordering -- an `Al`
-/// became `Bob` and then `Cy`. Both players ended up as `Cy`.
+/// Replacements run in sequence over the previous pass's OUTPUT would, with
+/// `Al -> Bob` and `Bob -> Cy` -- an ordinary `BTreeMap` ordering -- turn an
+/// `Al` into `Bob` and then `Cy`. Both players would end up as `Cy`.
 ///
 /// A fixture that merges two people is worse than an unscrubbed one, because
 /// it looks correct: the `exist=`-to-name correlation the fixtures exist to
@@ -26,8 +25,8 @@ use hydra_protocol::scrub::Scrubber;
 fn a_pseudonym_is_not_itself_rewritten_by_a_later_rule() {
     // **The pseudonym of one name is the real name of another.** That is
     // the collision: `Al -> Bob` puts a `Bob` into the text, and `Bob -> Cy`
-    // then rewrites it. Chosen deliberately, because it is the case the old
-    // sequential loop could not survive and an arbitrary pair would not test.
+    // then rewrites it. Chosen deliberately, because it is the case a
+    // sequential loop cannot survive and an arbitrary pair would not test.
     let mut scrubber = Scrubber::default();
     scrubber.pseudonymise("Al", "Bob");
     scrubber.pseudonymise("Bob", "Cy");
@@ -53,7 +52,7 @@ fn a_pseudonym_is_not_itself_rewritten_by_a_later_rule() {
 
 /// **A registered name must not rewrite the inside of a longer word.**
 ///
-/// `replace` is a substring operation, so a registered `Eon` corrupted
+/// `replace` is a substring operation, so a registered `Eon` would corrupt
 /// `Eonake` into `<pseudonym>ake` -- mangling a name that was never
 /// registered, and producing text the game never sent.
 #[test]
@@ -82,9 +81,8 @@ fn a_short_name_does_not_rewrite_the_inside_of_a_longer_one() {
 /// **Case must not let a name through.**
 ///
 /// The wire capitalises a name at the start of a sentence and Lich lowercases
-/// it in some command echoes, so a registered `Alderin` left every `alderin`
-/// in place. The checker in `fixtures_are_scrubbed.rs` is case-sensitive too,
-/// which is why nothing caught it.
+/// it in some command echoes, so a case-sensitive match on a registered
+/// `Alderin` would leave every `alderin` in place.
 #[test]
 fn a_name_in_another_case_is_still_replaced() {
     let mut scrubber = Scrubber::default();
@@ -134,13 +132,12 @@ fn the_pseudonym_wears_the_case_it_replaced() {
     );
 }
 
-/// **ESP is a private channel, and the doc always said so.**
+/// **ESP is a private channel.**
 ///
-/// Rule 3 of the module doc drops private channels rather than pseudonymising
-/// them, because consent for a stranger's words is not obtainable. The marker
-/// list covered whisper, society and bounty, and not `thoughts` -- the
-/// ESP/telepathy channel (`reference/wiki_clean/Wrayth protocol.txt:61`),
-/// whose own wiki example is a named player's sentence.
+/// Item 3 of the scrubber's module doc drops private channels rather than
+/// pseudonymising them, because consent for a stranger's words is not
+/// obtainable. `thoughts` -- the ESP/telepathy channel -- carries a named
+/// player's sentence, as does speech.
 #[test]
 fn esp_and_speech_lines_are_dropped_not_rewritten() {
     let scrubber = Scrubber::default();
@@ -170,7 +167,7 @@ fn esp_and_speech_lines_are_dropped_not_rewritten() {
 
 /// `thoughts` reaching main as inline text is still ESP.
 ///
-/// `thoughts` is an "Exclusive" stream (`Wrayth protocol.txt:76`): with the
+/// `thoughts` is an "Exclusive" stream: with the
 /// window closed the text falls through into main wrapped in a style, so the
 /// `pushStream` marker is absent and only the prose form identifies it.
 #[test]

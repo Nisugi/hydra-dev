@@ -1,9 +1,9 @@
 //! Target switching, for multi-target attacks.
 //!
-//! `processor.rb:818-916`. An inbound event is aimed at us and has no
-//! creature target by construction: it must never adopt one, or a creature's
-//! own emote later in the chunk hands it the damage it dealt US (GSIV-Bodegap
-//! 2025-09-17, an ogre's "laughs hysterically"). A foreign-target event is
+//! An inbound event is aimed at us and has no creature target by
+//! construction: it must never adopt one, or a creature's own emote later in
+//! the chunk hands it the damage it dealt US (seen in a recorded session: an
+//! ogre's "laughs hysterically"). A foreign-target event is
 //! bound to a non-creature for the same reason. A flare announce that names
 //! ITS OWN target is not a switch either: the damage that follows is the
 //! flare's, creature-attributed.

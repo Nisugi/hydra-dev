@@ -1,19 +1,14 @@
 //! Who said what, and on which channel.
 //!
-//! **Not a port.** MEASURED: Lich has no speech classifier — nothing in
-//! `lib/` matches `says` or `whispers` outside `move.rb`'s movement-blocked
-//! messages and the combat tables. `messaging.rb` (148 lines) only *emits*
-//! markup to a client and parses nothing, which `plan/20` §1 records and
-//! `plan/12` §2 puts in `cena-ui`.
-//!
-//! So the wire is the only authority here, and it turns out to say more than
+//! The wire is the only authority here, and it turns out to say more than
 //! enough.
 //!
 //! # The markup already carries the channel and the speaker
 //!
 //! ```text
 //! <preset id='speech'><a exist="-10007833" noun="Pukk">Pukk</a> says</preset>, "Have fun!"
-//! <preset id="whisper"><a exist="-10807620" noun="Calvix">Calvix</a> whispers,</preset> "Vellum is cool"
+//! <preset id="whisper"><a exist="-10807620" noun="Calvix">Calvix</a>
+//! whispers,</preset> "See you there"
 //! ```
 //!
 //! Three facts, all structural:
@@ -24,20 +19,19 @@
 //! | the speaker | the `exist` link inside it |
 //! | the body | the run **after** the preset closes |
 //!
-//! So this classifier re-tokenizes nothing — §3a's bargain, and the reason it
-//! is twenty lines rather than a pile of regexes. A text-matching version
+//! So this classifier re-tokenizes nothing, which is the reason it is twenty
+//! lines rather than a pile of regexes. A text-matching version
 //! would have to decide what `says` means in prose, and the corpus shows why
 //! that fails: **`<X> whispers a quiet invocation`** and **`<X> whispers
 //! arcane incantations`** are *spell-casting emotes*, not speech. They carry
 //! no preset, so nothing here mistakes them for messages.
 //!
-//! MEASURED over the 208 live Lich XML logs: **203 `speech` and 3 `whisper`
+//! MEASURED over 208 recorded sessions: **203 `speech` and 3 `whisper`
 //! presets**, and those are the only two preset ids in the corpus.
 //!
-//! > A first pass counted "192, all `speech`" — wrong, because the pattern
-//! > only accepted single quotes and the whisper lines use double. The wire
-//! > uses **both quoting styles**, which `text::attribute` already handles and
-//! > a hand-rolled scan would not.
+//! The wire uses **both quoting styles** for the preset's id -- the whisper
+//! lines use double quotes -- which `text::attribute` already handles and a
+//! hand-rolled scan for single quotes would not.
 //!
 //! # Verbs are kept, not enumerated
 //!
@@ -157,8 +151,8 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
 
 /// The quoted part of a body, without its quotes.
 ///
-/// The wire writes `, "Have fun!"` after a `speech` preset and `"Vellum is
-/// cool"` after a `whisper` one — MEASURED, 193 of 206 begin `, ` and the
+/// The wire writes `, "Have fun!"` after a `speech` preset and `"See you
+/// there"` after a `whisper` one — MEASURED, 193 of 206 begin `, ` and the
 /// rest go straight into the quote. Both forms give the same body.
 fn unquote(body: &str) -> String {
     let trimmed = body.trim().trim_start_matches(',').trim();
@@ -177,7 +171,7 @@ fn unquote(body: &str) -> String {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Messages {
     /// A `Ring` (`state/ring.rs`), so the drop at the cap does not shift
-    /// the other 199 (review).
+    /// the other 199.
     recent: super::ring::Ring<Message>,
 }
 

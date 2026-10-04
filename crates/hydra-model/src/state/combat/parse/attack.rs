@@ -1,10 +1,9 @@
 //! Attack initiations: the branch that opens events.
 //!
-//! `processor.rb:1137-1580`. Runs in both states -- a new attack while
-//! seeking damage closes the previous event -- and is where every modifier
-//! armed by an earlier line (ambush, redirect, nock, held pre-flares, held
-//! rolls) is claimed. One Ruby branch, in the phases its comments already
-//! divide it into.
+//! Runs in both states -- a new attack while seeking damage closes the
+//! previous event -- and is where every modifier armed by an earlier line
+//! (ambush, redirect, nock, held pre-flares, held rolls) is claimed. One
+//! branch, in phases.
 
 use crate::state::combat::attack::{AttackLine, TargetKind, attackerless_line, swing_weapon};
 use crate::state::combat::damage::DamageLine;
@@ -47,7 +46,7 @@ impl Cursor<'_> {
 
         // Record ownership of a DoT from its CAST line. Cast lines carry no
         // inline damage, and inline damage is added below, so this always
-        // runs; Lich's `hits.empty?` guard is a tautology there too.
+        // runs; a "no hits yet" guard would be a tautology here.
         if UNOWNED_TICK_ATTACKS.contains(&name.as_str()) {
             let e = self.ev(id);
             let owner = if e.foreign_caster {
@@ -327,7 +326,7 @@ impl Cursor<'_> {
             })
         {
             // A mirror/afterimage ECHO: N echo flares, N echo swings, paired
-            // FIFO. The flare is the attack (owner ruling 2026-09-07).
+            // FIFO. The flare is the attack.
             let echo = self
                 .pending_echoes
                 .pop_front()
@@ -420,7 +419,7 @@ impl Cursor<'_> {
         }
     }
 
-    /// The pre-flare claim (`processor.rb:1520-1573`).
+    /// The pre-flare claim.
     ///
     /// A bow's pre-flare names the BOW while the shot names the ARROW, so a
     /// weapon match cannot be required: a pre-flare belongs to this swing

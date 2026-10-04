@@ -1,9 +1,7 @@
-//! The characters' log windows (`plan/25` step 8): opened from a play
+//! The characters' log windows: opened from a play
 //! window's *Log* or a hub card's, each its own native window, their reads
 //! run on the runtime's blocking tasks, never on this thread -- each after
 //! the writer has put what it buffered on disk, so a read is never short.
-//!
-//! Blueprint: Cena's `cena-gui/src/app/logs.rs`.
 
 use std::sync::Arc;
 

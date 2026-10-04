@@ -1,7 +1,5 @@
-//! A link clicked in a line of the game's (the author, 2026-09-28: *"links
-//! using the preset highlights, clickable with their menus popping up"*),
-//! acted on as `VellumFE` acts on one (`frontend/gui/app.rs`,
-//! `resolve_link_dispatch`; `core/app_core/state/menus.rs`):
+//! A link clicked in a line of the game's, drawn in the preset highlights
+//! and clickable, its menu popping up. It is acted on so:
 //!
 //! - a command link sends its command, as if typed;
 //! - an object link whose `coord=` names a command sends that command;
@@ -11,8 +9,7 @@
 //!   dictionary (`hydra_ui::object_menu`); an entry chosen sends its command.
 //!   Only an answer that came after the request, on its connection: a
 //!   reconnect closes the request, and a window reopened, its numbers
-//!   begun again, takes no answer the story kept from before (the crate
-//!   review of 2026-09-28, R13);
+//!   begun again, takes no answer the story kept from before;
 //! - a web address opens in the browser.
 
 use egui::{Id, Order, Pos2};

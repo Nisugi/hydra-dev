@@ -1,6 +1,6 @@
 //! What Hydra's walker can cross, and the count of what it cannot yet: the
-//! finish line for travel (the author, 2026-10-03: *"We need the full
-//! capability of travel"*).
+//! finish line for travel, which is done when the walker can cross every
+//! exit the map has.
 //!
 //! Every exit is crossed by one kind of crossing -- a plain command, a pass
 //! through an urchin hub, a list of steps (each step one kind of action), or
@@ -9,11 +9,11 @@
 //! counted the day it appears, unrun. [`RUNS`] is what the walker runs, and
 //! an exit is walked only when every kind it needs is in it.
 //!
-//! An exit the map gives **no cost** is not a route anywhere -- upstream's
-//! `timeto` of `nil`, which Lich never walks either -- and is not counted.
+//! An exit the map gives **no cost** is not a route anywhere -- no walker
+//! is meant to take it -- and is not counted.
 //!
 //! The test at the foot of this file holds the built-in map's count of
-//! exits not yet walked **exactly**: a stage that makes the walker run more
+//! exits not yet walked **exactly**: a change that makes the walker run more
 //! must lower it, and nothing may raise it. Travel is done at zero.
 
 use std::collections::BTreeMap;
@@ -248,7 +248,7 @@ mod tests {
         };
         let north = exit(Crossing::Command("north".into()));
         assert_eq!(kinds(&north), ["command", "cost Fixed"]);
-        assert!(walked(&north), "stage 2 walks a plain exit");
+        assert!(walked(&north), "a plain exit is walked");
         let mut free = north.clone();
         free.cost = None;
         assert_eq!(kinds(&free), ["command", "no cost"]);

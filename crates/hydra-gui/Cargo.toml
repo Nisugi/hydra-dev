@@ -20,15 +20,14 @@ hydra-travel = { path = "../hydra-travel" }
 # read). fontdb is pure Rust and reads the font folders itself.
 fontdb = "0.24"
 ttf-parser = "0.25"
-# The author's egui fork, egui 0.35 at the commit Cena builds: gs_studio's
-# puppet (the injury doll's Infinite style) is built on it, and two egui
-# builds cannot share a `Ui`. Cena's feature set: wgpu to paint, X11 and
-# Wayland on Linux, the bundled fonts; not glow, not persistence.
+# A fork of egui 0.35, pinned: gs_studio's puppet (the injury doll's
+# Infinite style) is built on the same commit, and two egui builds cannot
+# share a `Ui`. Features: wgpu to paint, X11 and Wayland on Linux, the
+# bundled fonts; not glow, not persistence.
 egui = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38" }
 eframe = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 # The injury doll's Infinite style: gs_studio's puppet, posed as the
-# character is. Optional at build time, on by default (the author, in Cena);
-# it carries about 32 MB of puppet art. Cargo.lock holds the commit in use:
+# character is. Optional at build time, on by default; it carries about 32 MB of puppet art. Cargo.lock holds the commit in use:
 # `cargo update -p gs_field --precise <commit>` takes another (a plain
 # update also lifts wgpu's dependencies past what builds together).
 gs_field = { git = "https://github.com/Nisugi/gs_studio", branch = "main", optional = true }
@@ -37,9 +36,8 @@ gs_field_egui = { git = "https://github.com/Nisugi/gs_studio", branch = "main", 
 # a store Hydra writes, so JSON.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# A doll picture's calibration, kept in the PNG as TOML as VellumFE keeps
-# it, or in VellumFE's `<picture>.toml` beside it; and the keybinds, written
-# by hand.
+# A doll picture's calibration, kept in the PNG as TOML or in a
+# `<picture>.toml` beside it; and the keybinds, written by hand.
 toml = "1"
 # Keybinds name each key by winit's code for it: the version eframe already
 # builds, with no feature of its own, so nothing new is built.
@@ -48,9 +46,8 @@ winit = { version = "0.30", default-features = false }
 # folder: the version and the one format eframe already builds.
 image = { version = "0.25", default-features = false, features = ["png"] }
 # A highlight's sound and notification, played on a thread of their own:
-# Cena's choices (its crates/cena/Cargo.toml). rodio is VellumFE's, with the
-# four formats VellumFE plays; notify-rust on tokio for Linux's D-Bus, where
-# its default would bring a second executor.
+# rodio with four common audio formats; notify-rust on tokio for Linux's
+# D-Bus, where its default would bring a second executor.
 rodio = { version = "0.22", default-features = false, features = ["playback", "wav", "mp3", "vorbis", "flac"] }
 notify-rust = { version = "4.18", default-features = false, features = ["z-with-tokio"] }
 # Each character's feed runs on the binary's runtime, beside its session:
@@ -68,7 +65,7 @@ workspace = true
 
 [dev-dependencies]
 # `wgpu` renders a frame in a test and `snapshot` compares it with the image
-# committed under `tests/snapshots/`: the GUI is checked through tests, as
-# Cena's was. The fork's, as egui is.
+# committed under `tests/snapshots/`: the GUI is checked through tests.
+# The fork's, as egui is.
 egui_kittest = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", features = ["wgpu", "snapshot"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }

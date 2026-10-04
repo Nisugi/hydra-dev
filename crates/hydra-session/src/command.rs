@@ -1,6 +1,4 @@
 //! Commands, and the handle a frontend holds: send, subscribe, snapshot, quit.
-//!
-//! Blueprint: Cena's `cena-session/src/command/{handle,verdict,round_trip}.rs`.
 
 use std::time::Duration;
 
@@ -288,9 +286,8 @@ impl SessionHandle {
     /// Lich's, by Lich's symbol, or, while the player's Lich runs, any line,
     /// for its aliases and hooks, and Lich sends what it makes of it. The rest
     /// is **written to the game at once**, in the order typed, without waiting
-    /// for the last line's answer (the author, 2026-10-03: *"human typed
-    /// lines go straight through!"*), as Cena, Wrayth and Lich write what a
-    /// person types, and the game paces what it is sent. Waiting for each
+    /// for the last line's answer: typed lines go straight through, and the
+    /// game paces what it is sent. Waiting for each
     /// answer, a key held on `look` was still being sent seconds after it was
     /// let go. Only Hydra's own lines ([`Self::send`]) wait in the queue.
     pub async fn send_typed(&self, line: &str) -> Outcome {
@@ -328,8 +325,8 @@ impl SessionHandle {
 
     /// Write `line` to the game at once, past the queue, as `origin` sent
     /// it, without Hydra's command line or Lich's seeing it: what a walker
-    /// that checks every move by the room it lands in sends (Cena's
-    /// `send_now`). Whether it was written.
+    /// that checks every move by the room it lands in sends. Whether it was
+    /// written.
     pub async fn write(&self, line: &str, origin: Origin) -> bool {
         self.write_now(line, origin).await == Written::Yes
     }

@@ -1,15 +1,12 @@
 //! Why a move did not happen.
 //!
-//! Ports the `CAUSES` table and `classify` from `lib/common/move.rb:61-93`
-//! (458 lines). **The sending half is not here** — `move.rb` is dominated by
-//! send-a-direction/read-the-answer/fix-the-obstacle/retry, which needs the
-//! authority token and roundtime and is M6, the same split `stash.rb`,
-//! `bank.rb` and `fog.rb` took (`plan/20` §0b). What is model work is the
-//! knowledge: *which refusal line means what*.
+//! The causes, and which refusal line means which. **The sending half is not
+//! here** — sending a direction, reading the answer, fixing the obstacle and
+//! retrying needs a connection and roundtime, and belongs above this crate.
+//! What is model work is the knowledge: *which refusal line means what*.
 //!
-//! `plan/21-mapdb.md:178` already names this as the thing routing needs —
-//! *"the hard part is not the primitives; it is move recovery"*. A router
-//! that cannot tell "this exit does not exist" from "I am in combat" either
+//! That is the hard part of moving, more than the primitives. A router that
+//! cannot tell "this exit does not exist" from "I am in combat" either
 //! deletes a good exit from the map or retries forever against a wall.
 //!
 //! # THIS CLASSIFIER IS NOT STATELESS, AND THE CORPUS IS WHY
@@ -18,7 +15,7 @@
 //! **must only be asked about a line that answers an outstanding move**, and
 //! that is a measured constraint rather than a design preference.
 //!
-//! MEASURED over the 208 live Lich XML logs (4,468,850 lines), counting each
+//! MEASURED over 208 recorded sessions (4,468,850 lines), counting each
 //! pattern everywhere against only within six lines of a movement command:
 //!
 //! | cause | after a move | anywhere |
@@ -36,9 +33,7 @@
 //! thousand times an hour while the character stood still.
 //!
 //! So [`classify`] is a free function a **consumer calls while a move is
-//! outstanding**, exactly as `move.rb` only ever calls it on the line that
-//! ended an attempt. The consumer is M6's business; this is the knowledge it
-//! will need.
+//! outstanding**, on the line that ended an attempt.
 //!
 //! # Nine of the fourteen causes are unconfirmed here, and that is expected
 //!
@@ -49,25 +44,22 @@
 //! Confirming `Injured` or `Swim` needs logs of a character actually
 //! traveling.
 //!
-//! The author settled it (2026-09-21): *"we can take those 9 as being real.
-//! They weren't just added there by a hallucinating llm."* They are upstream
-//! Lich's observations of live play, and the failure mode of keeping one is
-//! benign — an unmatched line is [`MoveFailure::Unknown`], which a caller
-//! already has to handle.
+//! They are kept as observations of live play, and the failure mode of
+//! keeping one is benign — an unmatched line is [`MoveFailure::Unknown`],
+//! which a caller already has to handle.
 //!
 //! # Order is load-bearing
 //!
-//! First match wins, and the specific causes sit above the broad ones
-//! (`move.rb:59-60`). `Map`'s pattern includes `too far away`; `Engaged`'s is
-//! the bare word. Reordering changes answers, so `CAUSES` is a slice in
-//! source order and a test asserts the shadowing cases.
+//! First match wins, and the specific causes sit above the broad ones.
+//! `Map`'s pattern includes `too far away`; `Engaged`'s is the bare word.
+//! Reordering changes answers, so `CAUSES` is a slice in source order and a
+//! test asserts the shadowing cases.
 
 use std::fmt;
 
 /// Why a move did not happen.
 ///
-/// The fourteen `CAUSES` keys of `move.rb:24-38`, as a closed vocabulary —
-/// C21's rule for a set the game defines and a port fixes once.
+/// The fourteen causes, as a closed vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum MoveFailure {
     /// Too wounded: agony, too injured to climb, a stand that keeps failing
@@ -106,7 +98,7 @@ pub enum MoveFailure {
 }
 
 impl MoveFailure {
-    /// Every cause, in the order `move.rb` lists them.
+    /// Every cause, in declaration order.
     pub const ALL: [Self; 14] = [
         Self::Injured,
         Self::Encumbered,
@@ -124,7 +116,7 @@ impl MoveFailure {
         Self::Unknown,
     ];
 
-    /// The symbol Lich uses, for logs and for a caller that round-trips.
+    /// The lowercase name, for logs and for a caller that round-trips.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -153,12 +145,12 @@ impl MoveFailure {
 
     /// Whether this cause means the exit itself is wrong.
     ///
-    /// `move`'s return is tri-state (`move.rb:11-13`): `true` moved, `false`
-    /// **the exit is wrong and a caller may drop it from the map**, `nil`
-    /// blocked for now so keep it. Only [`Self::Map`] is the false case —
-    /// every other cause is a condition that passes.
+    /// A move's outcome is tri-state: moved; **the exit is wrong and a caller
+    /// may drop it from the map**; or blocked for now, so keep it. Only
+    /// [`Self::Map`] is the exit-is-wrong case — every other cause is a
+    /// condition that passes.
     ///
-    /// This is the distinction `plan/21` needs, and getting it backwards
+    /// This is the distinction routing needs, and getting it backwards
     /// silently corrupts the map: an exit deleted because the character was
     /// in combat is a route that can never be found again.
     #[must_use]
@@ -173,11 +165,11 @@ impl fmt::Display for MoveFailure {
     }
 }
 
-/// The phrases for each cause, **in `move.rb`'s order — first match wins**.
+/// The phrases for each cause, **in order — first match wins**.
 ///
-/// Substrings rather than regexes: every Ruby pattern here is an alternation
-/// of literals, so a `contains` over the alternatives is the same test without
-/// a regex engine in this crate. Two patterns needed care and are noted at
+/// Substrings rather than regexes: every cause is an alternation of
+/// literals, so a `contains` over the alternatives is the whole test, with no
+/// regex engine in this crate. Two patterns needed care and are noted at
 /// their entries.
 ///
 /// The order is the one thing that must not drift. `Map` holds `too far away`
@@ -300,14 +292,14 @@ const CAUSES: &[(MoveFailure, &[&str])] = &[
 /// unrelated lines, because `engaged` and `too far away` are ordinary English.
 ///
 /// Returns [`MoveFailure::Unknown`] rather than `None` for an unrecognised
-/// line, which is `move.rb:89-92`'s answer and the right one: the caller
+/// line, which is the right answer: the caller
 /// already knows the move failed, so the question is only *why*, and "I do not
 /// know, here is the line" is a real answer. `None` would make every caller
 /// handle a case that means the same thing.
 #[must_use]
 pub fn classify(line: &str) -> MoveFailure {
-    // Roundtime is matched first and anchored, because `move.rb:74` anchors
-    // it with `^` where every other pattern is unanchored. A line merely
+    // Roundtime is matched first and anchored at the line's start, where
+    // every other pattern is unanchored. A line merely
     // CONTAINING "wait 4" is not the game telling us to wait.
     let trimmed = line.trim_start();
     if is_roundtime(trimmed) {
@@ -333,19 +325,17 @@ fn is_roundtime(line: &str) -> bool {
 
 /// Why a stand kept failing, when **the line cannot say**.
 ///
-/// `stand_failure_cause` (`move.rb:105-118`), and the reason it exists is a
-/// real ambiguity rather than a shortcut:
+/// The reason this exists is a real ambiguity rather than a shortcut: "You
+/// struggle, but fail to stand" is the same text for a heavy pack and for leg
+/// wounds, so look at the character rather than the line.
 ///
-/// > *"You struggle, but fail to stand" is the same text for a heavy pack and
-/// > for leg wounds, so look at the character rather than the line.*
-///
-/// So this takes the two character facts instead of a line. A port that read
+/// So this takes the two character facts instead of a line. A reader of
 /// only the line would answer [`MoveFailure::Position`] for a character who
 /// is in fact overburdened, and a caller would then retry standing forever
 /// instead of dropping something.
 ///
-/// Falls back to `Position`, which is Lich's default and the one that is true
-/// whatever else is: the character is down.
+/// Falls back to `Position`, the one that is true whatever else is: the
+/// character is down.
 #[must_use]
 pub fn stand_failure_cause(overburdened: bool, limb_wounds: bool) -> MoveFailure {
     if overburdened {
@@ -359,7 +349,7 @@ pub fn stand_failure_cause(overburdened: bool, limb_wounds: bool) -> MoveFailure
 
 /// The cause for a line from the shared skill-roll branch.
 ///
-/// `roll_cause` (`move.rb:100-103`): swim, drag and guard lines are named for
+/// Swim, drag and guard lines are named for
 /// what they are; **anything else on that branch is a climb**. The branch is
 /// only entered for a climb or a swim, so the fallback is information rather
 /// than a guess — which is why [`MoveFailure::Climb`] has no phrases of its
@@ -374,14 +364,13 @@ pub fn roll_cause(line: &str) -> MoveFailure {
 
 /// How many times a remedy that should work first time is retried.
 ///
-/// `MAX_REMEDIES` (`move.rb:47-50`). Stand, unhide, empty hands, retreat,
-/// open, stow: *"past this, the remedy is not working and no number of
-/// repeats will change that."*
+/// Stand, unhide, empty hands, retreat, open, stow: past this, the remedy is
+/// not working and no number of repeats will change that.
 pub const MAX_REMEDIES: u8 = 3;
 
 /// How many times a skill roll is retried.
 ///
-/// `MAX_ROLLS` (`move.rb:52-56`). A climb or swim *"legitimately fails several
-/// times before succeeding"*, so it gets a much longer leash than a remedy —
+/// A climb or swim legitimately fails several times before succeeding, so it
+/// gets a much longer leash than a remedy —
 /// the distinction is between a condition to fix and a die to re-roll.
 pub const MAX_ROLLS: u8 = 20;

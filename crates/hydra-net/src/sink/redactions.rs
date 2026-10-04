@@ -1,10 +1,8 @@
 //! [`Redactions`]: the closed set of strings a session log must never contain.
 //!
-//! Split from `writer.rs` under `plan/05` Rule 4.1 -- move code down, do not
-//! raise the cap -- when naming the registered kinds in the log header (review
-//! finding 9) took that file past 800 lines. The seam was already there:
-//! nothing in this file knows a file exists, and the sink only asks it two
-//! questions -- what to replace, and what to call what it replaces.
+//! Kept apart from `writer.rs` on a natural seam: nothing in this file knows a
+//! file exists, and the sink only asks it two questions -- what to replace,
+//! and what to call what it replaces.
 
 /// The exact strings to remove before anything is written.
 ///
@@ -13,22 +11,20 @@
 /// arrives in the `L` response. Nothing here has to decide whether a word
 /// *looks like* a credential.
 ///
-/// The live run of 2026-09-18 printed
-/// `A\t<ACCOUNT>\tKEY\t<KEY-REDACTED>\t<NAME>` -- the key was already
-/// redacted for the terminal; the account name and the author's real name were
-/// not, and would have gone to disk verbatim.
+/// The `A` response is `A\t<ACCOUNT>\tKEY\t<KEY>\t<NAME>`: the account name
+/// and the account holder's real name both cross the wire, and without this
+/// would go to disk verbatim.
 #[derive(Default, Clone)]
 pub struct Redactions {
     secrets: Vec<(String, &'static str)>,
 }
 
-/// Hand-written, because the derive **printed every secret**.
+/// Hand-written, because a derive would **print every secret**.
 ///
-/// `Redactions` exists to keep launch keys out of files, and deriving `Debug`
-/// meant any `{:?}` -- on it, on a `SessionSink`, or on a `SessionEnd` that
-/// contains one -- dumped the whole `Vec<(String, _)>` in the clear. Found by
-/// review. The same mistake `Credentials` and `LaunchPayload` were already
-/// written by hand to avoid.
+/// `Redactions` exists to keep launch keys out of files, and a derived `Debug`
+/// would mean any `{:?}` -- on it, on a `SessionSink`, or on a `SessionEnd`
+/// that contains one -- dumped the whole `Vec<(String, _)>` in the clear.
+/// `Credentials` and `LaunchPayload` are written by hand for the same reason.
 ///
 /// The COUNT is shown, which is what a reader legitimately wants ("was anything
 /// registered?") and reveals nothing.
@@ -98,20 +94,14 @@ impl Redactions {
     ///
     /// # Why this does not go through `str`
     ///
-    /// It used to: on a match the whole chunk round-tripped through
-    /// `String::from_utf8_lossy`, which replaces every invalid byte with
-    /// U+FFFD. So redacting a secret silently corrupted **unrelated bytes in
-    /// the same chunk** -- and the `.bytes` file is meant to be the wire, so a
-    /// fixture cut from such a chunk would differ from what the server sent,
-    /// with nothing to indicate it.
-    ///
-    /// The no-match path was always byte-exact, and
-    /// `bytes_without_a_secret_are_returned_unchanged` only covered that path,
-    /// so the corruption had no test. Review finding PL-5.
+    /// Round-tripping a chunk through `String::from_utf8_lossy` replaces every
+    /// invalid byte with U+FFFD, so redacting a secret would silently corrupt
+    /// **unrelated bytes in the same chunk** -- and the `.bytes` file is meant
+    /// to be the wire, so a fixture cut from such a chunk would differ from
+    /// what the server sent, with nothing to indicate it.
     ///
     /// Scanning bytes also removes the question of whether a secret is valid
-    /// UTF-8: the old comment reasoned that every secret is ASCII "so that case
-    /// does not arise", which was true but load-bearing. Now it is irrelevant.
+    /// UTF-8.
     #[must_use]
     pub fn apply_bytes(&self, bytes: &[u8]) -> Vec<u8> {
         if self.secrets.is_empty() {
@@ -168,12 +158,8 @@ impl Redactions {
     /// What is registered, named by KIND, for the log header.
     ///
     /// Read off the replacement labels rather than written as a fixed phrase,
-    /// because the fixed phrase was wrong: the header said "account and
-    /// character" whenever anything was registered, and the character is
-    /// never registered -- `main` registers the account alone (review finding
-    /// 9). A header that overstates what was scrubbed is the dangerous
-    /// direction, the same one the 2026-09-19 fix in `writer.rs` corrected
-    /// for keys.
+    /// so the header names exactly what was registered and nothing more. A
+    /// header that overstates what was scrubbed is the dangerous direction.
     pub(super) fn kinds(&self) -> String {
         const KNOWN: [(&str, &str); 3] = [
             ("<ACCOUNT>", "the account name"),

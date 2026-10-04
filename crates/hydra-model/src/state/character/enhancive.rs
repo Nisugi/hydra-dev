@@ -1,69 +1,61 @@
 //! Enhancive totals: six sections, a clique, and a static key space.
 //!
-//! M3 step 7. `INVENTORY ENHANCIVE TOTALS` reports every bonus an equipped
-//! enhancive item is currently granting.
+//! `INVENTORY ENHANCIVE TOTALS` reports every bonus an equipped enhancive
+//! item is currently granting.
 //!
 //! # The key space must be known statically
 //!
-//! `enhancive.rb:368-369`, verbatim:
-//!
-//! > *"Resets all enhancive values to 0/empty // Critical because game output
-//! > only shows non-zero values."*
-//!
-//! A store with no deletion keeps a stale bonus from a removed item forever, so
-//! Lich zeroes **191 keys** before every parse (MEASURED: 10 stats + 46 skills
+//! The game's output only shows non-zero values. A store with no deletion
+//! keeps a stale bonus from a removed item forever, so every key must be
+//! zeroed before every parse -- **191 keys** (MEASURED: 10 stats + 46 skills
 //! x 2 + 5 resources + 80 cman martial + 1 spells + 3 statistics).
 //!
 //! Typed fields give that for free -- [`Default`] **is** the zeroing -- and
 //! every group here maps onto a type this crate already has:
 //! [`StatKind`], [`SkillKind`],
-//! and the open PSM mnemonic set. That is the port being structurally better
-//! than the original rather than merely faster.
+//! and the open PSM mnemonic set.
 //!
 //! # The section headers are a CLIQUE, not a chain
 //!
-//! `parser.rb:178-193` lets any enhancive state follow `Ready` **or** any other
-//! enhancive state, because a character with no enhancive skills simply has no
-//! `Skills:` section. MEASURED in the capture, and the order is not the one
-//! `parser.rb` lists:
+//! Any section may follow the report's opener **or** any other section,
+//! because a character with no enhancive skills simply has no `Skills:`
+//! section. MEASURED in the capture, the order is:
 //!
 //! ```text
 //! Stats:  Skills:  Resources:  Self Knowledge Spells:  Martial Knowledge Skills:  Statistics:
 //! ```
 //!
-//! `parser.rb` declares Martial before Spells. The wire prints Spells first. A
-//! reader that assumed declaration order would mis-section every martial row.
+//! Spells come before Martial. A reader that assumed some other fixed order
+//! would mis-section every martial row.
 //!
-//! # Two forms, and Lich reads almost none of the longer one
+//! # Two forms, and the longer one is not the shorter one with extras
 //!
-//! MEASURED by running Lich's own regexes against the captured `DETAILS` output
-//! (`plan/15` §2b.4):
+//! MEASURED in the captured `DETAILS` output:
 //!
 //! ```text
 //! Stats:
 //!   Wisdom (WIS): 15/40
-//!     +10: a veniom-bound witchwood badge      <- DROPPED by every pattern
-//!     +5: a gilded locus                       <- DROPPED
+//!     +10: a veniom-bound witchwood badge      <- an item's share of the total
+//!     +5: a gilded locus
 //! ```
 //!
-//! The whole item-attribution layer matches nothing, so `TOTALS DETAILS` stores
-//! exactly what `TOTALS` would -- **minus the martial skills**, because their
+//! The item-attribution lines are an extra layer, and the martial skills'
 //! line shape inverts between the two forms:
 //!
 //! ```text
-//!   Coup de Grace: +2 ranks                                    <- short, matches
-//!   +2 Ranks Coup de Grace: a pallid jade green dragonfly tattoo <- details, does NOT
+//!   Coup de Grace: +2 ranks                                    <- short
+//!   +2 Ranks Coup de Grace: a pallid jade green dragonfly tattoo <- details
 //! ```
 //!
-//! `EnhanciveMartialSkill` (`parser.rb:123`) requires `name: +N ranks`. The
-//! details form puts the rank first. This module reads both.
+//! A reader requiring `name: +N ranks` would drop every martial row of the
+//! details form. This module reads both.
 //!
 //! # The headers arrive BOLDED
 //!
-//! `<pushBold/>Stats:` on the wire. Lich anchors on `/^Stats:$/` and never
-//! sees it. Bold is not required here either -- the literal is unambiguous --
-//! but it is recorded because it is a third independent signal, and because a
-//! section header is exactly the thing a future format change would re-style.
+//! `<pushBold/>Stats:` on the wire. Bold is not required here -- the literal
+//! is unambiguous -- but it is recorded because it is a third independent
+//! signal, and because a section header is exactly the thing a future format
+//! change would re-style.
 
 use std::collections::BTreeMap;
 
@@ -73,8 +65,7 @@ use super::stats::StatKind;
 /// One enhancive bonus: what it grants now, and the most it could.
 ///
 /// **`cap` is the item's ceiling, not the character's.** `Wisdom (WIS): 15/40`
-/// means 15 granted against a 40 cap, and `enhancive.rb:36`'s `RESOURCE_CAPS`
-/// records the same shape for resources.
+/// means 15 granted against a 40 cap, and resources have the same shape.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Bonus {
     /// The bonus currently granted.
@@ -142,7 +133,7 @@ impl Section {
 
 /// The five resources an enhancive may raise.
 ///
-/// Ported from `enhancive.rb:35`'s `RESOURCES`. Closed, so typed.
+/// Closed, so typed.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -248,7 +239,7 @@ pub enum EnhanciveLine {
 /// The counts the `Statistics:` section reports.
 ///
 /// Named here because the three strings are a closed vocabulary
-/// (`parser.rb:124`'s alternation) and matching them literally is what keeps a
+/// and matching them literally is what keeps a
 /// typo from silently producing a fourth statistic nobody reads.
 const STATISTIC_NAMES: [&str; 3] = [
     "Enhancive Items",
@@ -269,7 +260,7 @@ impl EnhanciveLine {
     /// Classify one line, given the section it arrived in.
     ///
     /// **The section is a parameter, not remembered here.** That keeps this a
-    /// stateless classifier per `plan/12` §3a: the caller owns "which section
+    /// stateless classifier: the caller owns "which section
     /// is open", which is the one fact that genuinely spans lines.
     ///
     /// Returns `None` for blank lines, headers, the trailer, and the details
@@ -354,10 +345,9 @@ impl EnhanciveLine {
 
     /// `Coup de Grace: +2 ranks`, or `+2 Ranks Coup de Grace: <item>`.
     ///
-    /// **Both forms, which is where Lich loses data.**
-    /// `EnhanciveMartialSkill` (`parser.rb:123`) requires `name: +N ranks`, so
-    /// the details form's inverted shape matches nothing and every martial
-    /// enhancive is dropped from a `TOTALS DETAILS` parse.
+    /// **Both forms.** A reader requiring `name: +N ranks` would match
+    /// nothing of the details form's inverted shape, and drop every martial
+    /// enhancive from a `TOTALS DETAILS` parse.
     fn classify_martial(line: &str) -> Option<Self> {
         // Details form first: it starts with the `+`.
         if let Some(rest) = line.strip_prefix('+') {
@@ -401,8 +391,8 @@ impl EnhanciveLine {
 
 /// Everything the enhancive report said, zeroed by [`Default`].
 ///
-/// **This type IS `reset_all`.** Lich pushes 191 explicit zeros before each
-/// parse because its store has no deletion; here, building a fresh
+/// **This type IS the reset.** A store with no deletion would need 191
+/// explicit zeros before each parse; here, building a fresh
 /// `EnhanciveTotals` and filling it is the same operation with nothing to
 /// forget. See the module docs.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -424,8 +414,7 @@ pub struct EnhanciveTotals {
     ///
     /// The clique means absence is normal, so "no enhancive skills" and "the
     /// Skills section was never read" are different facts. This is the same
-    /// distinction `PsmSet::has_table` draws, and MO-3's complaint about
-    /// `Effects`.
+    /// distinction `PsmSet::has_table` draws.
     seen: BTreeMap<Section, bool>,
 }
 

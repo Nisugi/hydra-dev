@@ -1,9 +1,7 @@
 //! How much the combat classifiers cost per line, measured here.
 //!
-//! `plan/06` §1.9: *"Never port a performance conclusion; port the discipline
-//! of measuring, then measure here."* Lich's `PatternGate` exists because
-//! Ruby scans a big alternation linearly and 35µs/line was the number worth
-//! saving. This is the number for the in-order `Vec<Regex>` design, over the
+//! A performance conclusion from another design does not carry over; the
+//! discipline of measuring does. This is the number for the in-order `Vec<Regex>` design, over the
 //! 71 fixtures' real feed lines, with every family tried on every line -- the
 //! worst case, since a consumer would stop at the first family that answered.
 //!

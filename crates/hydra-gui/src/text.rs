@@ -1,7 +1,7 @@
 //! A styled line as egui lays it out: each run's colour and font, and a
 //! line with links in it drawn so a click on one is the link's.
 //!
-//! Blueprint: Cena's `cena-gui/src/text.rs`. A highlight's paint is laid on
+//! A highlight's paint is laid on
 //! the runs before they come here (`hydra_ui::highlight`): its colour as a
 //! run's own, its ground as the run's background.
 
@@ -99,10 +99,9 @@ pub(crate) enum Acted {
 /// go on another object's link goes into it. The runs are the job's, in
 /// order, their text its text.
 ///
-/// It was not selectable, so a line with a link in it could not be selected,
-/// and broke a selection across it (the author, 2026-09-28: *"links in the
-/// lines break text selection"*). A drag selects; a click, which is no drag,
-/// is still the link's.
+/// The line is selectable, so a link in it neither stops the line being
+/// selected nor breaks a selection across it. A drag selects; a click,
+/// which is no drag, is still the link's.
 pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
     // The link under the pointer last frame is drawn in the `selectedLink`
     // colour: the job's sections are its runs, one each.

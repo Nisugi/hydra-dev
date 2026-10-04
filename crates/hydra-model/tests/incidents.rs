@@ -1,5 +1,5 @@
-//! The hunt's incidents (`state/incident.rs`), from lines shaped as the
-//! patterns of Lich's `combat/defs/messages.rb` expect them.
+//! The hunt's incidents (`state/incident.rs`), from lines shaped as the game
+//! sends them.
 
 use hydra_model::state::incident::{Disarm, HiveTrap, Incident, read};
 use hydra_model::state::lines::ChunkLine;
@@ -86,9 +86,8 @@ fn a_weapon_knocked_away_names_the_weapon() {
     ));
 }
 
-/// Lich's weapon lines need the weapon's own link right after `Your`
-/// (`combat/defs/messages.rb:94`, `:133`), and so do these (MO-B-4): words
-/// with no weapon there disarm nothing, and the object elsewhere on the line
+/// A weapon line needs the weapon's own link right after `Your`: words with
+/// no weapon there disarm nothing, and the object elsewhere on the line
 /// (a speaker, a creature's prize) is never taken for the weapon.
 #[test]
 fn a_weapon_line_needs_the_weapon_after_your() {

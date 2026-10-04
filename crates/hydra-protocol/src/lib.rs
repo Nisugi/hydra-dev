@@ -1,10 +1,9 @@
 //! hydra-protocol
 //!
-//! The wire layer. Bytes arrive; [`frame::Frame`]s leave. Rule 2.1
-//! (`plan/05:270-274`) makes this the vocabulary boundary: nothing above this
-//! crate ever sees a raw byte or an unparsed string, and the one deliberate
-//! exception is [`frame::Frame::UnknownTag`], which Rule
-//! 2.2 (`:276-283`) mandates.
+//! The wire layer. Bytes arrive; [`frame::Frame`]s leave. This crate is the
+//! vocabulary boundary: nothing above it ever sees a raw byte or an unparsed
+//! string. The one deliberate exception is [`frame::Frame::UnknownTag`],
+//! which carries a tag nothing models so that it is never lost.
 //!
 //! Read [`frame`] for what the wire can say, [`parser`] for how a line becomes
 //! frames and why the parser is hand-rolled, and [`scrub`] for the redaction

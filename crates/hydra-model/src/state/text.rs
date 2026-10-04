@@ -1,8 +1,6 @@
 //! Reading the things a line names: the creature, the item, every object.
 //!
-//! Blueprint: the line helpers in Cena's `cena-model/src/state/ledger/text.rs`,
-//! which every classifier that reads a line's objects shared; the loot
-//! ledger's own helpers (silver figures) are not here.
+//! Shared by every classifier that reads a line's objects.
 //!
 //! Bold is the wire's mark for a creature, in a room listing and in a line
 //! alike, and the pronoun forms (`He`, `her`) carry the same id and the same

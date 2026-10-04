@@ -1,16 +1,14 @@
 //! The whole-inventory snapshot reaches the model and answers the questions
 //! the passive container model cannot.
 //!
-//! `<inventoryManager>` was an untyped attribute bag carrying only its two
-//! envelope attributes, and every item row fell out separately as
-//! `Frame::Structural` -- because `<i>` sat in the parser's STYLING arm.
-//! `<inventoryViewItem>` was a second bag whose `<result>` sections landed in
-//! `Frame::WindowHints`, the window placement bag.
+//! `<inventoryManager>` carries the whole tree as `<i>` item rows, and
+//! `<inventoryViewItem>` carries per-item `<result>` detail sections. Both
+//! are folded into one typed snapshot rather than left as attribute bags.
 
 use hydra_model::GameState;
 use hydra_protocol::Parser;
 
-/// A real snapshot, trimmed from the author's September logs: a worn bow, a
+/// A real snapshot, trimmed from game logs: a worn bow, a
 /// worn cloak that is a container, two items inside it, and a closed purse.
 const SNAPSHOT: &str = concat!(
     r"<inventoryManager id='im9445b1acb' room='7503206'>",
@@ -47,7 +45,7 @@ fn the_whole_tree_reaches_the_model() {
 
 #[test]
 fn an_unasked_inventory_is_not_an_empty_one() {
-    // §5.2: "nobody has asked" and "you carry nothing" are different facts,
+    // Absent is not zero: "nobody has asked" and "you carry nothing" are different facts,
     // and a behavior that confuses them would conclude the character is
     // empty-handed and act on it.
     let unasked = GameState::default();
@@ -141,7 +139,7 @@ fn a_failed_response_does_not_erase_a_good_snapshot() {
 
 #[test]
 fn a_continuation_marks_the_snapshot_incomplete() {
-    // Absent from the author's logs -- 0 across 36 snapshots -- but a
+    // Not seen in real logs -- 0 across 36 snapshots -- but a
     // truncated snapshot that claims to be whole is worse than one that says
     // so: "find anywhere" would answer "not found" from a partial tree.
     let state = state_after(&[concat!(
@@ -223,8 +221,8 @@ mod details {
 
 #[test]
 fn a_reconnect_forgets_the_tree_whose_ids_died_with_the_login() {
-    // Every id changes at a login: MEASURED over the author's two logins of
-    // 2026-09-09, 82 of 82 items (`plan/59` §1b). The items are the same
+    // Every id changes at a login: measured over two real logins, 82 of 82
+    // items. The items are the same
     // and every id naming them is dead, so a tree kept across the reconnect
     // hands a consumer an id the game no longer knows -- travel's `_drag #id`.
     let mut state = state_after(&[SNAPSHOT]);

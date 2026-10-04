@@ -1,7 +1,5 @@
 //! Wrayth's highlights, names and ignores, read into Hydra's highlights.
 //!
-//! Blueprint: Cena's `cena-behavior/src/triggers/wrayth.rs`.
-//!
 //! | Wrayth | Hydra |
 //! |---|---|
 //! | `<strings>` `<h text color bgcolor>` | a highlight of the words, category "Wrayth strings" |
@@ -9,7 +7,7 @@
 //! | `<ignores>` | hides the line, category "Wrayth ignores"; `disable='y'` switches the category off |
 //! | `line="y"` | paints the whole line |
 //! | `case="y"` | capitals count |
-//! | `word="y"` | whole words only. MEASURED over the author's exports (2026-10-02): a few highlights say it, so Wrayth matches inside words unless told (Cena took whole words as the default) |
+//! | `word="y"` | whole words only. Real exports set it on a few highlights only, so Wrayth matches inside words unless told |
 //! | `sound` | its file name, played from the sounds folder: never the path, which names a file on the machine that wrote it ([`super::sound`]) |
 //! | `@N` | entry N of the file's `<palette>` |
 //! | `skin`, empty | no colour of its own |

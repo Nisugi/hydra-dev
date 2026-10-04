@@ -1,7 +1,5 @@
 //! The table of sessions one Hydra runs: many heads, one body.
 //!
-//! Step 7 of the plan. Blueprint: Cena's `cena-host/src/table.rs`.
-//!
 //! A session (`hydra-session`) is one character, and knows nothing of any
 //! other. This is what knows there are several: it runs each, numbers it,
 //! refuses a second character on an account that already has one online,

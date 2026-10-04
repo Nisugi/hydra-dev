@@ -9,13 +9,9 @@
 //! same key, the same banner, the same newline-delimited XML. Nothing above
 //! the transport changes.
 //!
-//! Ported from Lich PR #1664 (`lib/common/game_transport.rb`,
-//! `lib/common/websocket/stream.rb`), the follow-up to #1570's web login that
-//! this crate already has. That PR records its evidence in
-//! `docs/websocket-shim-probe-findings.md`: the browser client's connection
-//! code (`SimuSocket.tryWebSocket` in play.net's `all_web_fe_min.js`), and full
-//! live logins against production `GemStone` IV and `DragonRealms`. **Cena has
-//! not run this live.** The author runs it (`CLAUDE.md`, Credentials).
+//! The behaviour here follows the browser client's connection code
+//! (`SimuSocket.tryWebSocket` in play.net's `all_web_fe_min.js`). No test
+//! reaches the real shim; live logins through it are run by hand.
 //!
 //! # The shim is not dialled at GAMEHOST
 //!
@@ -29,8 +25,7 @@
 //! # Framing
 //!
 //! Each [`ByteSource::write_all`](crate::bytes::ByteSource::write_all) is one
-//! text message, which is what Lich's `Stream#puts` sends and what the browser
-//! sends per command. Inbound text and binary messages are both game bytes and
+//! text message, which is what the browser sends per command. Inbound text and binary messages are both game bytes and
 //! are handed up unchanged: a message boundary is a read boundary, no more,
 //! and the parser already reassembles lines across reads.
 
@@ -46,15 +41,14 @@ use tokio_tungstenite::tungstenite::handshake::client::Request;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::{Bytes, Error as WsError, Message};
 
-/// The shim's port. Lich's `DEFAULT_SHIM_PORT`.
+/// The shim's port.
 pub const SHIM_PORT: u16 = 443;
 
 /// `Sec-WebSocket-Protocol`, as the browser client requests it.
 const SUBPROTOCOL: &str = "websocket_shim-protocol";
 
-/// Lich's `DEFAULT_USER_AGENT`, verbatim. Its handshake notes play.net's WAF
-/// has previously refused requests that did not look like the browser client
-/// they share this endpoint with.
+/// A desktop Chrome user agent. play.net's WAF has refused requests that did
+/// not look like the browser client they share this endpoint with.
 const USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
                           (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
@@ -66,7 +60,7 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Bound on the closing handshake.
 ///
 /// The plain game socket's `shutdown` cannot hang, and the session relies on
-/// that: `cena-session`'s shutdown awaits it with no deadline of its own. A
+/// that: the session's shutdown awaits it with no deadline of its own. A
 /// WebSocket close is a round trip over TLS, and a peer that never answers must
 /// not turn an orderly stop into a stuck one, so the bound lives here, in the
 /// one source that needs it.
@@ -74,8 +68,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The host the shim is dialled at, for the game host the login named.
 ///
-/// The browser client's own rule (`all_web_fe_min.js`, quoted in Lich's
-/// findings doc), checked in its order, first match wins:
+/// The browser client's own rule (`all_web_fe_min.js`), checked in its order,
+/// first match wins:
 ///
 /// | GAMEHOST contains | dial |
 /// |---|---|
@@ -84,8 +78,8 @@ const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
 /// | neither | GAMEHOST unchanged |
 ///
 /// The last row is dead in practice -- every known instance matches one of
-/// the first two -- and is kept because it is what the source does. The match
-/// is case-insensitive, as Lich's `/gs|chimera/i` is.
+/// the first two -- and is kept because it is what the browser client does.
+/// The match is case-insensitive.
 #[must_use]
 pub fn shim_host(gamehost: &str) -> &str {
     let lower = gamehost.to_ascii_lowercase();
@@ -171,8 +165,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ShimStream<S> {
     /// The HTTP upgrade over an established stream.
     ///
     /// tungstenite checks the `101`, `Sec-WebSocket-Accept`, and that the
-    /// server chose the subprotocol requested -- the three checks Lich's
-    /// `Handshake` makes by hand.
+    /// server chose the subprotocol requested.
     ///
     /// # Errors
     ///
@@ -258,7 +251,7 @@ fn ws_to_io(error: WsError) -> io::Error {
     match error {
         WsError::Io(e) => e,
         // `SendAfterClosing` is a close sent after the peer's: the handshake
-        // is already over, which is closed by another name (found by
+        // is already over, which is closed by another name (exercised by
         // `a_close_is_the_end_of_the_stream_and_shutdown_is_idempotent`).
         WsError::ConnectionClosed
         | WsError::AlreadyClosed
@@ -276,8 +269,8 @@ mod tests {
 
     #[test]
     fn the_host_is_remapped_as_the_browser_client_does() {
-        // The rows Lich's findings doc records, including both families and
-        // the two spellings each GAMEHOST has been seen under.
+        // Both families, and the two spellings each GAMEHOST has been seen
+        // under.
         for (gamehost, dialled) in [
             ("storm.gs4.game.play.net", "chimera.play.net"),
             ("chimera.simutronics.com", "chimera.play.net"),

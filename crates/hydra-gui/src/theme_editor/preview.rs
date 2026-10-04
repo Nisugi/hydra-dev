@@ -1,9 +1,7 @@
 //! The editor's preview: the whole palette as it comes out, each token a
 //! swatch by its group, and a sample of story text, bars and controls in
-//! it, in the draft's shape and on its canvas.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/preview.rs`, with controls
-//! in the sample so the shape shows.
+//! it, in the draft's shape and on its canvas. The sample holds controls so
+//! the shape shows.
 
 use hydra_ui::StyledRun;
 use hydra_ui::theme::{Group, Outfit, Token};

@@ -10,17 +10,14 @@
 //! - [`replay`], [`record`]: replaying recorded bytes, and recording them.
 //! - [`sink`]: writes a session's raw wire to `<char>-<stamp>.bytes` plus a small `.log`.
 //! - [`answering`]: a stand-in game for tests in this and higher crates.
-//!
-//! Ported from Cena's `cena-platform`; the Eastern-time
-//! calendar (used only by Cena's loot reports) was left behind. Doc comments cite
-//! Cena's `plan/` documents; those live in `G:\dev\Cena\plan`.
+//! - [`eastern`]: the US Eastern clock the game's own day runs on.
 
 pub mod answering;
 pub mod bytes;
 pub mod eaccess;
 pub mod eastern;
 
-/// Game-specific data, under the namespace `plan/05` Rule 3.4 prescribes.
+/// Game-specific data, kept under its own namespace.
 ///
 /// Crate-private: its one consumer is [`eaccess`], which re-exports what it
 /// needs. Public here would put a second path to the same item in the API.

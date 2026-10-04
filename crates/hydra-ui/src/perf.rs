@@ -1,6 +1,6 @@
-//! How quick a character's window is, stage by stage (the author,
-//! 2026-10-03: *"line from byte parser -> display. command from enter ->
-//! game response displayed"*, shown per character on the hub).
+//! How quick a character's window is, stage by stage: a line from the bytes
+//! arriving to its display, and a command from Enter to the game's response
+//! displayed, shown per character on the hub.
 //!
 //! Each stage keeps its last [`KEPT`] samples, and says their median and
 //! their 95th percentile: one slow line is a hiccup, a slow median is the
@@ -148,12 +148,10 @@ const fn ms(ms: u64) -> Duration {
 }
 
 /// Each stage, in the table's order. Its marks are what a person feels, and
-/// what Hydra should do (the author, 2026-10-03, on the first marks: *"Are
-/// they right?"*): a line on the screen within 30 ms of its bytes reads as at
-/// once, and Hydra alone takes 10-20; past 100 ms it is a lag. A frame is due
-/// every 16 ms at 60 a second. The game's answer is lag as players mean it,
-/// the network's and the game's, coloured all the same (*"I think that would
-/// be wanted to be colored"*).
+/// what Hydra should do: a line on the screen within 30 ms of its bytes reads
+/// as at once, and Hydra alone takes 10-20; past 100 ms it is a lag. A frame
+/// is due every 16 ms at 60 a second. The game's answer is lag as players
+/// mean it, the network's and the game's, coloured all the same.
 pub const STAGES: [Stage; 9] = [
     Stage {
         name: "Line",

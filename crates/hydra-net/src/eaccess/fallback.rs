@@ -2,24 +2,19 @@
 //!
 //! # Why there is a second way in at all
 //!
-//! `eaccess.play.net:7910` has gone down while the website stayed up. `plan/10`
-//! records 2026-09-08: `nc -vz eaccess.play.net 7910` exited 124 -- the SYN
-//! silently dropped, no RST -- and *"website auth and Play-in-Browser stayed up
-//! throughout"*. The author, 2026-09-19: they have been *"having issues with
-//! the normal login, and the web one seems to stay up during these times
-//! allowing access to the game."*
+//! `eaccess.play.net:7910` goes down while the website stays up: the SYN is
+//! silently dropped, no RST, while website auth and Play-in-Browser keep
+//! working throughout.
 //!
 //! So the fallback is not redundancy for its own sake. It is the path that
 //! works on the days the main one does not.
 //!
 //! # The rule, and why it is the whole design
 //!
-//! **A credential rejection is never retried through the second system.**
-//! Lich's `authenticator.rb:124-129`, verbatim:
-//!
-//! > *"Credentials were rejected -- `WebLogin` would reject the same
-//! > credentials too, so falling back would just resubmit them to a second
-//! > system for no benefit. Surface the real problem."*
+//! **A credential rejection is never retried through the second system.** Web
+//! login would reject the same credentials too, so falling back would only
+//! resubmit them to a second system for no benefit. The real problem is
+//! surfaced instead.
 //!
 //! Two failures that both read as "login didn't work" need opposite responses,
 //! and both mistakes are expensive:
@@ -39,9 +34,7 @@
 //!
 //! Web login resolves **one character on one instance**. It has no equivalent
 //! of eaccess's `M` enumeration or the character generator, so those paths have
-//! no fallback and Lich gives them the full retry budget instead
-//! (`authenticator.rb:191`). Cena does not implement either yet; when it does,
-//! this is the constraint.
+//! no fallback.
 
 use crate::gemstone::weblogin::{Launch, WebLoginFailure, WebLoginRequest, authenticate_via_web};
 
@@ -69,9 +62,6 @@ pub enum Provider {
 /// eaccess is up almost always -- which is the whole point of it. Without this,
 /// the web path could only ever be exercised during an outage, i.e. at the
 /// worst possible moment to discover a bug in it.
-///
-/// Lich has the same escape hatch for the same reason (`auth_provider: :web`,
-/// `authenticator.rb:105`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prefer {
     /// The normal path: eaccess, with web login if it cannot be reached.
@@ -92,14 +82,6 @@ pub enum Prefer {
 /// the fallback rather than the default even though it is more reliable on a
 /// bad day. [`Prefer::WebOnly`] exists so the web path can be exercised on a
 /// day when eaccess is healthy -- see [`Prefer`].
-///
-/// # There used to be a second entry point
-///
-/// `authenticate_with_fallback` was this with [`Prefer::Eaccess`] fixed. Its
-/// only production caller moved to this function when `--web-login` arrived,
-/// and it was left exported with none (review finding 12, `plan/05` §-1).
-/// Removed rather than kept as a convenience: a second name for one behaviour
-/// is a second place a reader must check is the same.
 ///
 /// # Errors
 ///
@@ -140,11 +122,10 @@ pub async fn authenticate_via(
 /// no network. [`authenticate_via`] passes the real two; `fallback_tests.rs`
 /// passes stubs that fail on command and record whether they were called.
 ///
-/// The tests before this could not reach the rule at all. They asserted
-/// `.fatal` on errors they had built themselves and never called anything that
-/// read it, so deleting the `if primary.fatal { return Err(primary) }` below --
-/// the line that stops a bad password being resubmitted to a second system --
-/// left every one of them green (review finding 5).
+/// A test that asserts `.fatal` on an error it built itself never calls
+/// anything that reads it, so it stays green with the
+/// `if primary.fatal { return Err(primary) }` below deleted -- the line that
+/// stops a bad password being resubmitted to a second system.
 async fn decide<P: FnMut(&str)>(
     prefer: Prefer,
     progress: &mut P,
@@ -196,7 +177,7 @@ async fn decide<P: FnMut(&str)>(
 /// it answers. Under [`Prefer::WebOnly`] there is no eaccess to answer. The
 /// table is compiled into this binary, so the verdict is identical on every
 /// attempt -- and a supervisor told "transient" re-runs it every 30 seconds
-/// forever, for a mistyped `GS4` (review finding 1, its second path).
+/// forever, for a mistyped `GS4`.
 ///
 /// `LoginRejected` is fatal for the reason it is everywhere: the credentials
 /// were refused. The rest stay transient for the reasons `carry_forward` gives.
@@ -231,14 +212,13 @@ async fn try_web(
 
 /// A web-login [`Launch`] as a [`LaunchPayload`].
 ///
-/// # Nothing is synthesised, and that used to be untrue
+/// # Nothing is synthesised
 ///
 /// The web flow returns a host, a port and a key, and a [`LaunchPayload`] is
-/// now exactly those three. It used to carry a `gamecode` too, which the web
-/// flow does not return -- so this filled it with the REQUESTED code (`GS3`),
-/// where eaccess's `L` fills it with the server's family code (`GS`). One field,
-/// two vocabularies, and no reader (review finding 11). `wire.rs` records why
-/// it went rather than being made `None` here.
+/// exactly those three. It has no game code: the web flow does not return
+/// one, and filling it with the REQUESTED code (`GS3`) would put a second
+/// vocabulary beside eaccess's `L`, which names the server's family code
+/// (`GS`).
 fn from_web(launch: &Launch) -> LaunchPayload {
     LaunchPayload {
         gamehost: launch.host.clone(),

@@ -1,10 +1,7 @@
 //! The [`Frame`](super::Frame) enum: the vocabulary itself.
 //!
-//! Moved down out of `frame.rs` under Rule 4.4 (`plan/05:385-388`) -- move
-//! code down, do not raise the cap -- when documenting every field
-//! (`missing_docs`, 2026-09-23) needed ~100 lines a split parent capped at 500
-//! did not have. The parent keeps the module's account of the vocabulary and
-//! re-exports this, so `hydra_protocol::frame::Frame` is unchanged.
+//! The parent module, `frame`, keeps the account of the vocabulary and
+//! re-exports this as `hydra_protocol::frame::Frame`.
 
 use super::{
     ActiveEffect, Attrs, CmdListUpdate, DialogWidgets, InventoryResponse, ItemView, Link, Menu,
@@ -14,10 +11,10 @@ use crate::runs::Runs;
 
 /// One thing the game said.
 ///
-/// Rule 2.2 (`plan/05:276-283`) is why [`Frame::UnknownTag`] and
-/// [`Frame::MalformedTag`] exist and why neither is optional: Simutronics
-/// changes the protocol without notice, and an unmodelled tag must reach the
-/// user as text and a log, never panicking and never silently dropped.
+/// [`Frame::UnknownTag`] and [`Frame::MalformedTag`] exist, and neither is
+/// optional, because Simutronics changes the protocol without notice: an
+/// unmodelled tag must reach the user as text and a log, never panicking and
+/// never silently dropped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Frame {
@@ -34,10 +31,8 @@ pub enum Frame {
     },
     /// `<spell>` -- the currently prepared spell. A spell prepared comes
     /// as an object, `<spell exist='spell'>Tangleweed</spell>`, and none as
-    /// `<spell>None</spell>`: MEASURED in the author's Lich logs,
-    /// `E:\Gemstone\dev\lich-5\logs`, 2026-09-29, every one of the first
-    /// kind carrying `exist='spell'` (1,948 of Tangleweed alone) and 2,300 of
-    /// the second none.
+    /// `<spell>None</spell>`. In recorded sessions every one of the first kind
+    /// carries `exist='spell'`, and none of the second carries anything.
     Spell {
         /// The body as display text: nested markup removed, entity-decoded,
         /// control characters stripped.
@@ -67,13 +62,13 @@ pub enum Frame {
     RoundTime {
         /// `value=`, epoch seconds. A tag whose value is absent or not a
         /// number is no timer of zero: it is [`Frame::MalformedTag`]
-        /// (`parser/thin.rs`, the crate review of 2026-09-28, R9).
+        /// (`parser/thin.rs`).
         value: u32,
     },
     /// `<castTime value=>`.
     CastTime {
-        /// `value=`: the epoch second the cast time ends, not a duration
-        /// (`Wrayth protocol.txt:355`). Absent or not a number, the tag is
+        /// `value=`: the epoch second the cast time ends, not a duration.
+        /// Absent or not a number, the tag is
         /// [`Frame::MalformedTag`], as a roundtime's is.
         value: u32,
     },
@@ -111,7 +106,7 @@ pub enum Frame {
         dialog: Option<String>,
         /// Every attribute, in wire order. `<label>` carries its layout --
         /// `top`/`left`/`width`/`height`/`align` in `character_info.xml` --
-        /// and only `id` and `value` were kept (Rule 2.2a).
+        /// beyond `id` and `value`, and none of it is dropped.
         attrs: Attrs,
     },
     /// `<compass><dir value=>` -- the obvious exits, as direction tokens.
@@ -122,10 +117,9 @@ pub enum Frame {
     },
     /// `<component id=>` / `<compDef id=>` -- a named slice of the room.
     ///
-    /// **`body` is parsed, not raw.** Vellum stores the inner XML string
-    /// verbatim (`src/parser.rs:803-832`, `tag[start+1..end].to_string()`),
-    /// handing markup to the layer above and making it re-parse -- a direct
-    /// Rule 2.1 violation sitting in M1's room path. [`Runs`] is the fix.
+    /// **`body` is parsed, not raw.** Storing the inner XML string verbatim
+    /// would hand markup to the layer above and make it re-parse, which is
+    /// what this crate exists to prevent. [`Runs`] carries it parsed.
     Component {
         /// `id=`, e.g. `room objs`; empty when absent.
         id: String,
@@ -139,7 +133,7 @@ pub enum Frame {
         id: String,
     },
     /// `<crtrStatus exist= ...>`; `attrs` raw so the layer above owns the
-    /// flag-name mapping (Vellum's own principle, `src/parser.rs:134-137`).
+    /// flag-name mapping.
     CreatureStatus {
         /// The creature's `exist=` id (there is no `id=`); empty when absent.
         id: String,
@@ -175,8 +169,7 @@ pub enum Frame {
         /// absent.
         id: String,
         /// Every attribute the tag carried, `id=` included: some carry
-        /// `ifClosed=`, where the clearing goes when the window is shut, and
-        /// it was dropped (the review of 2026-09-29).
+        /// `ifClosed=`, where the clearing goes when the window is shut.
         attrs: Attrs,
     },
     /// `<clearDialogData>`, or an empty `<dialogData>`.
@@ -210,13 +203,12 @@ pub enum Frame {
         attrs: Attrs,
     },
     /// `<playerID id=>`: the game's number for this character, sent once in
-    /// every login burst (`plan/15` §2b, 7 of 7 logins).
+    /// every login burst.
     ///
     /// Typed for [`Frame::EndSetup`]'s reason: a consumer keys on it (the
     /// model's "is that link me?", for the group's leader), and matching a
     /// `WindowHints` bag by its id string is re-reading markup. `id` is the
-    /// tag's one attribute (`Wrayth protocol.txt:17`, "Key Attributes: id
-    /// (numeric)"), so nothing the bag carried is lost.
+    /// tag's one attribute, a number, so nothing the bag carried is lost.
     PlayerId {
         /// `id=`, verbatim; empty when absent.
         id: String,
@@ -227,11 +219,10 @@ pub enum Frame {
     /// (`tests/fixtures/login_setup.xml`).
     ///
     /// Typed for [`Frame::PlayerId`]'s reason: a consumer keys on it. The
-    /// model keeps `instance`, which is how Lich knows which game it is in
-    /// (`reference/lich-5/lib/common/xmlparser.rb:918-928`), for a Lich
-    /// handed the login late (`plan/51` §7, step 4); and matching a
-    /// `WindowHints` bag by its id string is re-reading markup. The other
-    /// attributes ride in `attrs`, so nothing the bag carried is lost.
+    /// model keeps `instance`, which is how Lich knows which game it is in,
+    /// for a Lich handed the login late; and matching a `WindowHints` bag by
+    /// its id string is re-reading markup. The other attributes ride in
+    /// `attrs`, so nothing the bag carried is lost.
     SettingsInfo {
         /// `instance=`, verbatim; `None` when absent.
         instance: Option<String>,
@@ -239,26 +230,17 @@ pub enum Frame {
         attrs: Attrs,
     },
     /// `<endSetup/>`: the login setup is over. The session keys `Ready` on the
-    /// first `<prompt>` after it (`cena-session`, `actor/readiness.rs`). It
-    /// was a `WindowHints` bag, which a consumer could only recognise by
-    /// string; unit because the tag has no attributes (`Wrayth protocol.txt:21`
-    /// "Key Attributes: (none)"). MEASURED 2026-09-23 over
-    /// `C:/Gemstone/lich-5/logs/*/2026/09/*.xml`: 143 of 164 logs carry
-    /// it, every one bare --
-    /// `grep -ho "<endSetup[^>]*>" | sort | uniq -c` -> `143 <endSetup/>`.
+    /// first `<prompt>` after it. Typed rather than left in a `WindowHints`
+    /// bag, which a consumer could only recognise by string; unit because the
+    /// tag has no attributes, and every one seen in recorded sessions is bare.
     EndSetup,
     /// `<app char= game= title=>` -- who this connection is, and where.
     ///
     /// **`game` is the INSTANCE**, and a multi-session client needs it. The
     /// wire sends `<app char="Alderin" game="Prime" title="GemStone IV:
-    /// Alderin [Prime]"/>` (VERIFIED in `tests/fixtures/login_setup.xml` and
-    /// `reference/wiki_clean/Wrayth protocol.txt:41`), and Prime, Platinum,
-    /// Shattered and Test are separate worlds: the same character name in two
-    /// of them is two different characters.
-    ///
-    /// This carried `character` alone, dropping `game` and `title` while its
-    /// own doc comment named them (review PR-11). Widened before it had a
-    /// consumer, which is when it is free to do.
+    /// Alderin [Prime]"/>` (as in `tests/fixtures/login_setup.xml`), and
+    /// Prime, Platinum, Shattered and Test are separate worlds: the same
+    /// character name in two of them is two different characters.
     ///
     /// `title` is kept rather than derived: it is what the game says to put in
     /// a window title bar, and reassembling it from the other two would be
@@ -272,17 +254,15 @@ pub enum Frame {
         title: String,
     },
     /// `<nav rm=>` -- the room changed. **`None` for a bare `<nav/>`**: a real
-    /// shape meaning "arrived, and this room has no UID"
-    /// (`reference/lich-5/lib/common/xmlparser.rb`, for `DragonRealms`). It was
-    /// `String` via `unwrap_or_default()`, so that produced `id: ""` -- an
-    /// empty string a consumer cannot tell from a UID (review MO-10).
+    /// shape meaning "arrived, and this room has no UID" (`DragonRealms`
+    /// sends it). An empty string here could not be told from a UID.
     RoomId {
         /// `rm=`, entity-decoded; `None` for a bare `<nav/>`.
         id: Option<String>,
     },
     /// `<streamWindow id= title= subtitle= ...>`.
     ///
-    /// `id`, `title` and `subtitle` are lifted because M1 renders them.
+    /// `id`, `title` and `subtitle` are lifted because windows render them.
     /// Everything else rides in [`attrs`](Self::StreamWindow::attrs) rather
     /// than being dropped: a census of a 1,547-file corpus sample found
     /// 1,176,686 `<streamWindow>` carrying **15 distinct attribute names**,
@@ -310,8 +290,6 @@ pub enum Frame {
     /// [`ProgressBar`] -- the same tag shape meaning
     /// different things depending on the dialog that encloses it.
     ///
-    /// Lich makes the same check by walking a stack of open element ids
-    /// (`lib/common/xmlparser.rb:809`).
     InjuryImage {
         /// `id=`. The body part, when `dialog` is `injuries`.
         id: String,
@@ -322,8 +300,7 @@ pub enum Frame {
         dialog: Option<String>,
         /// Every attribute, in wire order. Not only layout: the toolbar
         /// `<image>`s in `inventory_container.xml` carry `cmd=`, `echo=` and
-        /// `tooltip=` -- a button's whole behaviour -- and all of it was
-        /// dropped while only `id` and `name` were kept (Rule 2.2a).
+        /// `tooltip=` -- a button's whole behaviour -- beyond `id` and `name`.
         attrs: Attrs,
     },
     /// `<indicator id= visible=>`.
@@ -338,12 +315,11 @@ pub enum Frame {
     ActiveEffect(ActiveEffect),
     /// `<objectives action=>` and the `<objective>` rows it carries.
     ///
-    /// One frame, like [`Frame::MenuResponse`] and for the same reason: the
-    /// rows used to tokenize separately and land in
-    /// [`Frame::WindowHints`] -- the placement-attrs bag, which is not what
-    /// a quest is -- while the action arrived on a frame of its own. An
-    /// update that says `delete-objective` is meaningless apart from the
-    /// rows it deletes.
+    /// One frame, like [`Frame::MenuResponse`] and for the same reason: as
+    /// separate frames the rows would land in [`Frame::WindowHints`] -- the
+    /// placement-attrs bag, which is not what a quest is -- apart from the
+    /// action. An update that says `delete-objective` is meaningless apart
+    /// from the rows it deletes.
     ObjectivesUpdate {
         /// What to do with `entries`.
         action: ObjectivesAction,
@@ -353,18 +329,16 @@ pub enum Frame {
     /// A context menu the game built for one object: `<menu>` and its
     /// `<mi>` items, as **one** frame.
     ///
-    /// The items were separate frames carrying an empty `id`, so the
-    /// coordinates arrived orphaned from the menu they answer and no
-    /// consumer could tell which request they belonged to. They open and
-    /// close on one line -- VERIFIED in a live log, a 60-item menu on one
-    /// line (`GSIV-Nisugi/2026/09/2026-09-20_12-19-45.xml:267`) -- so the
-    /// envelope is assembled here, as `<component>` is.
+    /// As separate frames the items would carry an empty `id`, orphaned from
+    /// the menu they answer, and no consumer could tell which request they
+    /// belonged to. A menu opens and closes on one line, even one of 60
+    /// items, so the envelope is assembled here, as `<component>` is.
     MenuResponse(Menu),
     /// `<cmdlist>`: dictionary rows the server is teaching us.
     ///
     /// One frame carrying its `<cli>` children, for the same reason
-    /// [`Frame::MenuResponse`] is: the rows are the payload, and they used to
-    /// arrive as separate `WindowHints` bags that nothing joined.
+    /// [`Frame::MenuResponse`] is: the rows are the payload, and as separate
+    /// `WindowHints` bags nothing would join them.
     CmdListUpdate(CmdListUpdate),
     /// `<cmdtimestamp data=>`: the dictionary version the server just sent.
     ///
@@ -402,14 +376,11 @@ pub enum Frame {
     },
     /// Widgets inside a dialog, as raw attribute bags.
     ///
-    /// Vellum splits these across seven variants carrying `Vec<DialogLink>`,
-    /// `Vec<DialogSpinBox>`, `Vec<DialogSkin>` and so on
-    /// (`src/parser.rs:222-321`). Spinboxes and skins are *toolkit* concepts;
-    /// the wire fact is only "the game sent an `<upDownEditBox>` with these
-    /// attributes". Collapsing them to one variant keyed by [`DialogWidgets::kind`]
-    /// follows the `attrs`-bag pattern Vellum already uses elsewhere and keeps
-    /// widget vocabulary out of this crate (Rule 2.1). Rule of three
-    /// (`plan/05` §-1): seven variants of one shape is one variant.
+    /// Spinboxes, skins and the like are *toolkit* concepts; the wire fact is
+    /// only "the game sent an `<upDownEditBox>` with these attributes". One
+    /// variant keyed by [`DialogWidgets::kind`] keeps widget vocabulary out
+    /// of this crate: every widget tag is the same shape, so it is one
+    /// variant.
     DialogWidgets(DialogWidgets),
 
     // --- containers and inventory -----------------------------------------
@@ -417,10 +388,8 @@ pub enum Frame {
     ///
     /// Everything else rides in [`attrs`](Self::Container::attrs), as a
     /// stream window's does: the committed fixtures' containers carry
-    /// `location=`, `save=` and `resident=` too, and the three were dropped
-    /// (the review of 2026-09-29). `location` is where a frontend puts the
-    /// container's window. MEASURED:
-    /// `grep -ohE '<container [^>]*/?>' tests/fixtures/*.xml`.
+    /// `location=`, `save=` and `resident=` too. `location` is where a
+    /// frontend puts the container's window.
     Container {
         /// `id=`; empty when absent.
         id: String,
@@ -448,12 +417,12 @@ pub enum Frame {
     ///
     /// One frame, like [`Frame::MenuResponse`] and
     /// [`Frame::ObjectivesUpdate`]: a snapshot is only a snapshot whole. See
-    /// [`InventoryResponse`] for the fields and for the defect it closes.
+    /// [`InventoryResponse`] for the fields.
     InventoryManager(InventoryResponse),
     /// `<inventoryViewItem>`: one item's detail, assembled across lines.
     ///
-    /// The parser's only multi-line capture; `parser/view_item.rs` records
-    /// why this one exists when the general path was removed. See
+    /// The parser's only multi-line capture; `parser/view_item.rs` says
+    /// why. See
     /// [`ItemView`] for the fields.
     InventoryViewItem(ItemView),
 
@@ -489,14 +458,10 @@ pub enum Frame {
     },
     /// The player's own typed command, echoed back in the log.
     ///
-    /// Not in Vellum's vocabulary at all, and not in `KNOWN_WIRE_TAGS` as
-    /// ported -- the Tier 2 corpus replay found it. It arrives as
-    /// `<!-- CLIENT --><c>;go2 3609<!-- ENDCLIENT -->`, and it is how a replay
-    /// knows what the player did, which for a client that replays its own logs
-    /// as test fixtures is the difference between a reproducible session and a
-    /// one-sided transcript. VERIFIED at 376 occurrences in
-    /// `GSIV-Nisugi/2024/11/xml/2024-11-25_21-13-51.xml`, all 376 inside a
-    /// `<!-- CLIENT -->` region.
+    /// It arrives as `<!-- CLIENT --><c>;go2 3609<!-- ENDCLIENT -->`, and it
+    /// is how a replay knows what the player did, which for a client that
+    /// replays its own logs as test fixtures is the difference between a
+    /// reproducible session and a one-sided transcript.
     ClientCommand {
         /// The text after `<c>` in the region, e.g. `;go2 3609`:
         /// entity-decoded, control characters stripped.
@@ -505,29 +470,23 @@ pub enum Frame {
     /// The login `<settings>` blob arrived and was consumed whole.
     ///
     /// A client-configuration document -- window layout, palettes, highlight
-    /// strings, macros -- not game protocol. VERIFIED to carry 26 distinct
-    /// element names of its own (`h`, `dc`, `cmdline`, `ignores`, `panels`,
-    /// `toggles`, ...), all on one line in
-    /// `GST-Nisugi/2024/11/xml/2024-11-07_20-24-19.xml`.
+    /// strings, macros -- not game protocol. It carries dozens of element
+    /// names of its own (`h`, `dc`, `cmdline`, `ignores`, `panels`,
+    /// `toggles`, ...), all on one line.
     ///
-    /// Cena is its own client and keeps its own configuration, so the blob's
-    /// contents are deliberately not modelled. The frame records that it
-    /// happened, because a login is worth seeing in a replay.
+    /// The frame records that the blob arrived, because a login is worth
+    /// seeing in a replay; its contents are not modelled here.
     ClientSettings,
 
-    // --- Rule 2.2: the escape hatches, both mandatory ---------------------
+    // --- the escape hatches, both mandatory -------------------------------
     /// A tag this parser does not model, carried whole.
     ///
-    /// Mandated by Rule 2.2 (`plan/05:276-283`). `raw` is the original bytes,
-    /// so the tag reaches the user as text and a diagnosing reader sees
-    /// exactly what the game sent. **This variant is why Rule 2.1's
-    /// architecture test carries an explicit allowlist entry: 2.2 mandates
-    /// the one escape 2.1 forbids, and the two are a cross-referenced pair.**
+    /// `raw` is the original bytes, so the tag reaches the user as text and a
+    /// diagnosing reader sees exactly what the game sent. It is the one place
+    /// raw markup crosses the vocabulary boundary.
     ///
-    /// Vellum has the passthrough (`src/parser.rs:1039-1051`) but not the
-    /// *type* -- its unknown tag becomes a `Text` element indistinguishable
-    /// from game prose, so no consumer can tell "the game said something new"
-    /// from "the game said hello". That is the gap this closes.
+    /// It is a type of its own, not `Text`, so a consumer can tell "the game
+    /// said something new" from "the game said hello".
     UnknownTag {
         /// The tag name, as spelled on the wire.
         name: String,
@@ -537,12 +496,8 @@ pub enum Frame {
     /// A tag that arrived and whose effect is not carried by any
     /// neighbouring frame's fields.
     ///
-    /// The author's drop-nothing rule: "Cena shouldn't drop anything that
-    /// comes in." Three arms in the port returned without emitting --
-    /// `markup_tag`'s two `_ => {}` arms and `close_tag`'s
-    /// `_ if tags::is_known(name) => {}` -- so 123 close forms and 9
-    /// self-closing forms were invisible to every consumer. This is what they
-    /// emit instead.
+    /// Nothing that comes in is dropped: a known close form or self-closing
+    /// form with nothing to model emits this, so every consumer can see it.
     ///
     /// Distinct from [`Frame::UnknownTag`] on purpose: an `UnknownTag` means
     /// the protocol changed and someone should look, a `Structural` means the
@@ -560,12 +515,10 @@ pub enum Frame {
     /// A tag that cannot be read: one that never closed before the line
     /// ended, or a timer whose value is not a number.
     ///
-    /// Vellum appends the unclosed fragment to the text buffer and silently
-    /// desyncs (`src/parser.rs:733-736`, "No closing >, treat rest as text"),
-    /// with no log and no test asserting the behaviour. Typed here so the case
-    /// is visible, testable, and cannot be mistaken for prose. A timer read as
-    /// zero instead ended a roundtime the game never ended (the crate review
-    /// of 2026-09-28, R9).
+    /// Treating the unclosed fragment as text would silently desync the
+    /// stream. Typed here so the case is visible, testable, and cannot be
+    /// mistaken for prose. A timer read as zero instead would end a roundtime
+    /// the game never ended.
     MalformedTag {
         /// The tag as received: the unterminated text through the end of the
         /// line, or the whole timer tag.

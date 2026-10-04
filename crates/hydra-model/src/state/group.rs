@@ -1,27 +1,17 @@
 //! Who is grouped with you.
 //!
-//! # The port is half the size, and §3a is why
+//! # Patterns match the prose, not the markup
 //!
-//! Lich's patterns match **raw XML** (`gemstone/group.rb:418-470`):
+//! Every group line names its participants as links:
 //!
 //! ```text
-//! JOIN = %r{^<a exist="(?<id>[\d-]+)" noun="(?<noun>[A-Za-z]+)">(?<name>\w+?)</a> joins your group.}
+//! <a exist="-123" noun="Dicate">Dicate</a> joins your group.
 //! ```
 //!
-//! It has to, because `GameObj` does not hand it the link -- so every pattern
-//! re-tokenizes the markup to recover `exist=` and `noun=`, and each one
-//! repeats that 60-character fragment once per participant.
-//!
-//! Cena's parser already did that. [`ChunkLine::links`] yields
-//! [`LinkKind::Exist`] with `id` and `noun` typed, so a pattern here only has
-//! to say **which event** a line is; the participants are the links, in order.
-//!
-//! That is not a rewrite of Lich's design -- it is Lich's design with one half
-//! deleted. It already separates the two: `people = exist(line)`
-//! (`group.rb:608`) scans the links independently and the handlers use THAT,
-//! never the regexes' captures. Which is also why `SWAP_LEADER`'s duplicate
-//! capture-group names (`group.rb:442`, three pairs of them) are harmless:
-//! Ruby keeps only the last of each, and nothing reads them.
+//! [`ChunkLine::links`] yields [`LinkKind::Exist`] with `id` and `noun`
+//! already typed, so a pattern here only has to say **which event** a line
+//! is; the participants are the links, in order. No pattern re-tokenizes the
+//! markup to recover `exist=` and `noun=`.
 //!
 //! # The members are ids, not names
 //!
@@ -31,13 +21,11 @@
 //!
 //! # Who leads is three answers, not two
 //!
-//! Lich's `@@leader` is `nil` until something is said, `:self` when you lead,
-//! and a `GameObj` when someone else does (`group.rb:21`, `:266-286`). This
-//! model spelled both `nil` and `:self` as `None`, so "am I the leader?" had
-//! no answer (`plan/39` §4, gap 2), and every group role is read off it
-//! (`plan/39` §8, questions 2 and 8). [`Leader`] keeps the three apart.
+//! Nobody may have said yet, you may lead, or someone else may. Spelling
+//! "unknown" and "you" alike would leave "am I the leader?" with no answer,
+//! and every group role is read off it. [`Leader`] keeps the three apart.
 //!
-//! "You" is prose, not a link, in every line Lich reads (`designates you`,
+//! "You" is prose, not a link, in every group line (`designates you`,
 //! `You are leading`), so the classifier needs no id to find it. The
 //! character's own id ([`Character::exist_id`]) is for a line that names you
 //! by a link anyway: [`Group::apply`] reads that link as you, never as a
@@ -62,19 +50,16 @@ pub struct Member {
 
 /// What one line said about the group.
 ///
-/// Ported from `group.rb:418-529`'s patterns, minus the two that need no
-/// pattern here: `GROUP_EMPTIED` is `<indicator id='IconJOINED' visible='n'/>`,
-/// which arrives as a `Frame::StatusIndicator` -- `GameState::apply` stores it
-/// AND empties the group on it ([`Group::emptied`]), as Lich's `consume` does
-/// (`group.rb:603-605`) -- and the `EXIST` scan is the links themselves.
+/// One more signal needs no pattern here: the group emptying is
+/// `<indicator id='IconJOINED' visible='n'/>`, which arrives as a
+/// `Frame::StatusIndicator` -- `GameState::apply` stores it AND empties the
+/// group on it ([`Group::emptied`]).
 ///
-/// > **CORRECTED 2026-09-23.** This said the indicator was "already stored",
-/// > as though storing it were the whole of Lich's handling. It is half: Lich
-/// > also CLEARS the members on it, and on `NO_GROUP` (`:617-619`), and
-/// > replaces them wholesale on the `group` command's `MEMBER` line (`:644-645`,
-/// > `Group.refresh`). None of the three was ported, so nothing but a
-/// > `disband` or a reconnect ever emptied the list -- a character who was
-/// > dropped from a group by someone else kept reporting its members.
+/// The members are cleared on that indicator and on `You are not currently
+/// in a group`, and replaced wholesale by the `group` command's roster line.
+/// Without all three, nothing but a `disband` or a reconnect would empty the
+/// list, and a character dropped from a group by someone else would keep
+/// reporting its members.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GroupEvent {
     /// `<X> joins your group.`
@@ -82,16 +67,14 @@ pub enum GroupEvent {
     /// `<X> leaves your group.`
     Left(Member),
     /// `You add <X> to your group.`, and `You grab <X's> hand.` in each
-    /// demeanor (`HOLD_*_FIRST`), which Lich answers alike (`group.rb:642`,
-    /// `:646-647`).
+    /// demeanor, which mean the same thing.
     Added(Member),
     /// `You remove <X> from the group.`
     Removed(Member),
     /// `But <X> is already a member of your group!`
     ///
-    /// Lich treats this as a `push` (`group.rb:642`), and so does a consumer
-    /// here: the game is stating membership, which is worth believing even
-    /// though the command failed.
+    /// Treated as an add: the game is stating membership, which is worth
+    /// believing even though the command failed.
     AlreadyMember(Member),
     /// `<X> designates you as the new leader of the group.`
     LeaderIsYou(Member),
@@ -105,22 +88,20 @@ pub enum GroupEvent {
     /// `You designate <X> as the new leader of the group.`
     GaveLeadership(Member),
     /// `<X> adds you to <X's> group.`, and `<X> grabs your hand.` in each
-    /// demeanor (`HOLD_*_SECOND`, `group.rb:481-492`), which Lich answers
-    /// alike (`:628-631`, `:648-651`): X leads you now.
+    /// demeanor, which mean the same thing: X leads you now.
     AddedToGroup(Member),
     /// `You join <X>.`
     JoinedGroup(Member),
     /// `<X> adds <Y> to <X's> group.`, and `<X> grabs <Y's> hand.` in each
-    /// demeanor (`HOLD_*_THIRD`, `group.rb:494-505`), which Lich answers alike
-    /// (`:636-638`, `:652-654`).
+    /// demeanor, which mean the same thing.
     LeaderAdded {
         /// The leader.
         leader: Member,
         /// Who was added.
         member: Member,
     },
-    /// `<X> joins <Y's> group.` -- `OTHER_JOINED_GROUP` (`group.rb:509`),
-    /// someone joining a group you do not lead. The joiner is named first,
+    /// `<X> joins <Y's> group.`: someone joining a group you do not lead. The
+    /// joiner is named first,
     /// the other way round from `adds`.
     JoinedOther {
         /// Who joined.
@@ -137,31 +118,27 @@ pub enum GroupEvent {
     },
     /// `You disband your group.`
     Disbanded,
-    /// `You are not currently in a group.` -- `NO_GROUP` (`group.rb:512`),
-    /// the `group` command's answer when there is nothing to list. Lich
-    /// clears on it exactly as on a disband (`:617-619`).
+    /// `You are not currently in a group.`: the `group` command's answer when
+    /// there is nothing to list. It clears exactly as a disband does.
     NotInGroup,
-    /// `You have no group to disband.` -- `NO_GROUP_TO_DISBAND`
-    /// (`group.rb:516`): you lead no group, which a follower hears too.
+    /// `You have no group to disband.`: you lead no group, which a follower
+    /// hears too.
     NoGroupToDisband,
-    /// `Your group status is currently open.` (or `closed`) -- `STATUS`
-    /// (`group.rb:525`).
+    /// `Your group status is currently open.` (or `closed`).
     Status(GroupStatus),
     /// `<X>'s group status is closed`: the game refusing `group #<id>` or
-    /// `join #<id>` (`group.rb:307-309`, `:349-351`). Lich's observer has no
-    /// pattern for it; `Group.add` and `Group.join` read it as the answer to
-    /// their own command.
+    /// `join #<id>`.
     ///
-    /// UNVERIFIED that the game sends the name as a link: Lich matches this
-    /// one on stripped text. Its sibling `<X> joins <Y's> group.` links the
-    /// possessive name (`group.rb:508`), so it is read as a link here, with
-    /// or without the `'s` inside it, and a line with no link is not read.
+    /// UNVERIFIED that the game sends the name as a link. Its sibling
+    /// `<X> joins <Y's> group.` links the possessive name, so it is read as a
+    /// link here, with or without the `'s` inside it, and a line with no link
+    /// is not read.
     Refused(Member),
-    /// `You are leading <X>, <Y>.` or `You are grouped with <X>, <Y>.` --
-    /// `MEMBER` (`group.rb:521`), the `group` command's roster.
+    /// `You are leading <X>, <Y>.` or `You are grouped with <X>, <Y>.`: the
+    /// `group` command's roster.
     ///
-    /// **A complete list, so it REPLACES the members** (`Group.refresh`,
-    /// `:67-69`), rather than adding to them: anyone not named has left.
+    /// **A complete list, so it REPLACES the members**, rather than adding to
+    /// them: anyone not named has left.
     Listed {
         /// `You are leading`: the leader is you, so it is not a link.
         leading: bool,
@@ -170,8 +147,8 @@ pub enum GroupEvent {
     },
 }
 
-/// `HOLD_*_FIRST` (`group.rb:468-479`): you take someone's hand, as the prose
-/// either side of their name. Reserved, neutral, friendly, warm.
+/// You take someone's hand, as the prose either side of their name. Reserved,
+/// neutral, friendly, warm.
 const YOU_HOLD: [(&str, &str); 4] = [
     ("You grab ", " hand."),
     ("You reach out and hold ", " hand."),
@@ -179,8 +156,8 @@ const YOU_HOLD: [(&str, &str); 4] = [
     ("You clasp ", " hand tenderly."),
 ];
 
-/// `HOLD_*_SECOND` (`group.rb:481-492`): someone takes YOUR hand, as the
-/// prose after their name. Not anchored at the start, as Lich's are not.
+/// Someone takes YOUR hand, as the prose after their name. Not anchored at
+/// the start.
 const HOLDS_YOURS: [&str; 4] = [
     " grabs your hand.",
     " reaches out and holds your hand.",
@@ -188,8 +165,7 @@ const HOLDS_YOURS: [&str; 4] = [
     " clasps your hand tenderly.",
 ];
 
-/// `HOLD_*_THIRD` (`group.rb:494-505`): someone takes a third person's hand,
-/// as the prose between the two names and after the second.
+/// Someone takes a third person's hand, as the prose between the two names and after the second.
 const HOLDS_ANOTHERS: [(&str, &str); 4] = [
     (" grabs ", " hand."),
     (" reaches out and holds ", " hand."),
@@ -227,8 +203,8 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<GroupEvent> 
     if let Some(event) = unlinked(trimmed) {
         return Some(event);
     }
-    // `^You are (?:leading|grouped with) (.*)` (`group.rb:521`). Before the
-    // `first` guard, because the members ARE the event, however many.
+    // `You are leading ...` / `You are grouped with ...`. Before the `first`
+    // guard, because the members ARE the event, however many.
     for (opener, leading) in [("You are leading ", true), ("You are grouped with ", false)] {
         if trimmed.starts_with(opener) {
             return Some(GroupEvent::Listed { leading, members });
@@ -240,23 +216,18 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<GroupEvent> 
         .or_else(|| about_two(trimmed, &members))
 }
 
-/// The lines that name nobody, each anchored at the start as Lich anchors it
-/// (after `consume`'s `line.strip`, `group.rb:587`): a player SAYING one puts
-/// their own name first.
+/// The lines that name nobody, each anchored at the start of the trimmed
+/// line: a player SAYING one puts their own name first.
 fn unlinked(trimmed: &str) -> Option<GroupEvent> {
     if trimmed.starts_with("You disband your group") {
         return Some(GroupEvent::Disbanded);
     }
-    // `^You are not currently in a group` (`group.rb:512`).
     if trimmed.starts_with("You are not currently in a group") {
         return Some(GroupEvent::NotInGroup);
     }
-    // `^You have no group to disband\.` (`group.rb:516`).
     if trimmed.starts_with("You have no group to disband.") {
         return Some(GroupEvent::NoGroupToDisband);
     }
-    // `^Your group status is currently (?<status>open|closed)\.`
-    // (`group.rb:525`).
     let status = trimmed.strip_prefix("Your group status is currently ")?;
     if status.starts_with("open.") {
         Some(GroupEvent::Status(GroupStatus::Open))
@@ -291,9 +262,9 @@ fn about_one(trimmed: &str, first: &Member, count: usize) -> Option<GroupEvent> 
     Some(event)
 }
 
-/// Whether the line is `<X>'s group status is closed`, the name first, as
-/// `Group.join` anchors it (`group.rb:351`): a player saying it puts their
-/// own name first, and theirs is not the link that follows.
+/// Whether the line is `<X>'s group status is closed`, anchored with the name
+/// first: a player saying it puts their own name first, and theirs is not the
+/// link that follows.
 fn refused(trimmed: &str, first: &Member) -> bool {
     trimmed
         .strip_prefix(first.text.as_str())
@@ -301,8 +272,8 @@ fn refused(trimmed: &str, first: &Member) -> bool {
         .is_some_and(|rest| rest.starts_with(" group status is closed"))
 }
 
-/// Someone's hand taken: by you, from you, or between two others. Lich
-/// answers each as the adding line it resembles (`group.rb:646-654`).
+/// Someone's hand taken: by you, from you, or between two others. Each is
+/// read as the adding line it resembles.
 fn hands(trimmed: &str, members: &[Member]) -> Option<GroupEvent> {
     match members {
         [held]
@@ -319,7 +290,7 @@ fn hands(trimmed: &str, members: &[Member]) -> Option<GroupEvent> {
         {
             Some(GroupEvent::AddedToGroup(taker.clone()))
         }
-        // Anchored at both ends, as Lich's `^...$` is.
+        // Anchored at both ends.
         [taker, held]
             if HOLDS_ANOTHERS.iter().any(|(verb, end)| {
                 trimmed == format!("{}{verb}{}{end}", taker.text, held.text)
@@ -372,7 +343,7 @@ fn about_two(trimmed: &str, members: &[Member]) -> Option<GroupEvent> {
             member: members.get(1)?.clone(),
         });
     }
-    // `^<X> joins <Y's> group.$` (`group.rb:509`), whole.
+    // `<X> joins <Y's> group.`, the whole line.
     if let [member, leader] = members
         && trimmed == format!("{} joins {} group.", member.text, leader.text)
     {
@@ -395,17 +366,13 @@ fn named(member: &Member) -> Member {
 }
 
 /// Who leads the group, as far as the game has said.
-///
-/// Lich's `@@leader`: `nil`, `:self` or a `GameObj` (`group.rb:21`,
-/// `:266-286`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Leader {
     /// Nobody has said: a new session, or one a reconnect invalidated.
     #[default]
     Unknown,
-    /// You. Also what a group of one is: Lich sets `:self` when the group
-    /// empties (`group.rb:603-605`, `:617-619`), so you leading nobody is
-    /// being in no group.
+    /// You. Also what a group of one is: an emptied group is led by you, so
+    /// you leading nobody is being in no group.
     You,
     /// Someone else, by the link the game sent.
     Other(Member),
@@ -424,9 +391,8 @@ impl Leader {
 
 /// Whether your group takes new members, as `group` last reported it.
 ///
-/// [`Group::status`] is `None` until then. Lich starts at `:closed`
-/// (`group.rb:23`), which is a default and not something the game said
-/// (`plan/12` §5.2).
+/// [`Group::status`] is `None` until then, rather than defaulting to
+/// `Closed`: a default is not something the game said.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupStatus {
     /// Others may join.
@@ -463,47 +429,43 @@ impl Group {
             GroupEvent::Joined(m) | GroupEvent::Added(m) | GroupEvent::AlreadyMember(m) => {
                 self.push(m, me);
             }
-            // **Only if the leader is in OUR group** (`group.rb:636-638`,
-            // `Group.push(added) if Group.include?(leader)`). The line is
-            // broadcast to everyone in the room, so `<X> adds <Y> to his
-            // group` is as often news about someone else's group as ours --
-            // and pushing unconditionally put strangers on our roster. `<Y>
-            // joins <X's> group` and `<X> grabs <Y's> hand` take the same
-            // guard (`:652-657`).
+            // **Only if the leader is in OUR group.** The line is broadcast
+            // to everyone in the room, so `<X> adds <Y> to his group` is as
+            // often news about someone else's group as ours -- and pushing
+            // unconditionally would put strangers on our roster. `<Y> joins
+            // <X's> group` and `<X> grabs <Y's> hand` take the same guard.
             GroupEvent::LeaderAdded { leader, member }
             | GroupEvent::JoinedOther { member, leader } => {
                 if self.contains(&leader.id) {
                     self.push(member, me);
                 }
             }
-            // The same guard, on removal (`group.rb:639-641`): a leader of
-            // some other group removing someone says nothing about ours.
+            // The same guard, on removal: a leader of some other group
+            // removing someone says nothing about ours.
             GroupEvent::LeaderRemoved { leader, member } => {
                 if self.contains(&leader.id) {
                     self.members.retain(|held| held.id != member.id);
                 }
             }
-            // A refusal deletes, as `Group.add` does on it (`group.rb:317-319`):
-            // whoever the game would not group you with is not in your group.
+            // A refusal deletes: whoever the game would not group you with is not in your group.
             GroupEvent::Left(m) | GroupEvent::Removed(m) | GroupEvent::Refused(m) => {
                 self.members.retain(|held| held.id != m.id);
             }
             // Joining someone's group replaces whatever was held: you are in
             // THEIR group now, and its other members are unknown until the
-            // game names them -- which is why Lich stops trusting its roster
-            // here (`checked = false`, `group.rb:629`, `:649`).
+            // game names them -- which is why the roster stops being trusted
+            // here (`checked = false`).
             GroupEvent::AddedToGroup(leader) | GroupEvent::JoinedGroup(leader) => {
                 self.members.clear();
                 self.push(leader, me);
                 self.leader = Leader::of(leader, me);
                 self.checked = false;
             }
-            // **Only if either is in OUR group**, the guard Lich puts on the
-            // push (`group.rb:632-635`) and here on the leader too: Lich sets
-            // the leader whatever the two are, so a swap in a stranger's
-            // group, if the room hears it as it hears `adds`, would make a
-            // stranger our leader -- and every group role is read off it
-            // (`plan/39` §8).
+            // **Only if either is in OUR group**, on the members and on the
+            // leader alike: without the guard on the leader, a swap in a
+            // stranger's group, if the room hears it as it hears `adds`,
+            // would make a stranger our leader -- and every group role is
+            // read off it.
             GroupEvent::LeaderChanged { from, to } => {
                 if self.contains(&from.id) || self.contains(&to.id) {
                     self.push(from, me);
@@ -511,33 +473,30 @@ impl Group {
                     self.leader = Leader::of(to, me);
                 }
             }
-            // `GAVE_LEADER_AWAY` (`group.rb:625-627`): the new leader is a
-            // member, as they must be to take it.
+            // You gave leadership away: the new leader is a member, as they
+            // must be to take it.
             GroupEvent::GaveLeadership(m) => {
                 self.push(m, me);
                 self.leader = Leader::of(m, me);
             }
-            // `GIVEN_LEADERSHIP` (`group.rb:598-600`): "you" is prose, so the
-            // line itself says who, and no id is needed.
+            // You were given leadership: "you" is prose, so the line itself
+            // says who, and no id is needed.
             GroupEvent::LeaderIsYou(_) => self.leader = Leader::You,
             GroupEvent::Disbanded | GroupEvent::NotInGroup => {
                 self.emptied();
             }
             // You lead no group -- but a follower hears it too, so it cannot
-            // clear the members; it only puts the roster in doubt
-            // (`group.rb:514-516`, `:620-621`).
+            // clear the members; it only puts the roster in doubt.
             GroupEvent::NoGroupToDisband => self.checked = false,
-            // The `group` command's last line: `Group.check` waits for it
-            // (`group.rb:152-157`, `:622-624`), so the roster before it is the
+            // The `group` command's last line, so the roster before it is the
             // game's own answer.
             GroupEvent::Status(status) => {
                 self.status = Some(*status);
                 self.checked = true;
             }
-            // `Group.refresh(*people)` (`group.rb:644-645`): the whole list, as
-            // named. `You are leading` makes the leader you; `grouped with`
-            // names the leader first (`:610-614`, `Group.leader =
-            // people.first`), and a roster naming nobody names no leader.
+            // The whole list, as named. `You are leading` makes the leader
+            // you; `grouped with` names the leader first, and a roster naming
+            // nobody names no leader.
             GroupEvent::Listed { leading, members } => {
                 self.members.clear();
                 for member in members {
@@ -555,9 +514,9 @@ impl Group {
 
     /// The group is gone: no members, and no leader but you.
     ///
-    /// `GROUP_EMPTIED` (`<indicator id='IconJOINED' visible='n'/>`,
-    /// `group.rb:603-605`) and `NO_GROUP`/`DISBAND` (`:617-619`) all do the
-    /// same two things in Lich: `Group.leader = :self` and clear the members.
+    /// The emptied indicator (`<indicator id='IconJOINED' visible='n'/>`),
+    /// `You are not currently in a group` and a disband all do the same two
+    /// things: the leader becomes you and the members are cleared.
     /// Returns whether anything changed.
     pub fn emptied(&mut self) -> bool {
         let changed = !self.members.is_empty() || self.leader != Leader::You;
@@ -594,14 +553,13 @@ impl Group {
     }
 
     /// Whether the game's answer to `group` has been read since anything
-    /// last put the roster in doubt: Lich's `checked?` (`group.rb:38-40`).
+    /// last put the roster in doubt.
     ///
     /// Set by the answer's last line ([`GroupEvent::Status`]); cleared by
     /// joining or being taken into someone's group, whose other members are
     /// not named, and by `You have no group to disband.`; `false` in a new
-    /// session and after a reconnect. Lich answers `false` by sending `group`
-    /// before it reads the roster (`maybe_check`, `:163-165`). This model
-    /// sends nothing, so a consumer that needs the roster sends it.
+    /// session and after a reconnect. This model sends nothing, so a consumer
+    /// that needs a trusted roster sends `group` when this is `false`.
     #[must_use]
     pub fn checked(&self) -> bool {
         self.checked

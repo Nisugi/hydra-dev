@@ -1,13 +1,13 @@
-//! Behaviour of the ported crit tables: matching, lookup, and loading.
+//! Behaviour of the crit tables: matching, lookup, and loading.
 //!
-//! Split from `crit_parity.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. The seam is what each file asserts about:
-//! `crit_parity.rs` holds the tables to the Ruby they were cut from (counts,
-//! digest, the anomalous entries); this file holds the *API* to what the data
-//! says (which lines match, what `get` returns, what the loader rejects).
+//! The seam between this file and `crit_parity.rs` is what each asserts
+//! about: `crit_parity.rs` holds the shipped data to its recorded counts and
+//! digest and pins the anomalous entries; this file holds the *API* to what
+//! the data says (which lines match, what `get` returns, what the loader
+//! rejects).
 //!
-//! Read `crit_parity.rs`'s module header first: its account of the two-stage
-//! extraction, and of why no Ruby runs at test time, governs both files.
+//! Read `crit_parity.rs`'s module header first: its account of how the data
+//! is generated and checked governs both files.
 
 use hydra_model::crit::types::{DamageType, Location, Position, WoundLocation};
 use hydra_model::crit::{CritEntry, CritTables, STUN_UNKNOWN, load};
@@ -25,8 +25,7 @@ use hydra_model::crit::{CritEntry, CritTables, STUN_UNKNOWN, load};
 /// names the offending line and its reason. The claim beside it was that a
 /// later assertion gives a better message; it does not. "0 vs 2394" says a
 /// table did not load and nothing about why, while the error says which row
-/// broke and how -- exactly what someone regenerating the TSV needs
-/// (review MO-8).
+/// broke and how -- exactly what someone regenerating the TSV needs.
 ///
 /// `eprintln!` rather than a panic because of the lint scoping above, and
 /// because a printed cause plus a failing assertion is strictly more than the
@@ -48,9 +47,9 @@ fn tables() -> CritTables {
 
 #[test]
 fn the_rewritten_lookahead_still_excludes_removes_skull_lines() {
-    // The specific entry, driven both ways. Proven equivalent to the Ruby
-    // regex on 10 adversarial lines (0 disagreements) before it was written;
-    // this keeps it that way.
+    // The specific entry, driven both ways. The rewrite was checked against
+    // the original lookahead on 10 adversarial lines (0 disagreements); this
+    // keeps it that way.
     let tables = tables();
     let slash_head = tables
         .get(DamageType::Slash, Location::Head, 3)
@@ -58,7 +57,7 @@ fn the_rewritten_lookahead_still_excludes_removes_skull_lines() {
     assert!(
         slash_head.pattern.contains("(?!"),
         "slash/head/3 is the lookahead entry; its stored pattern should still \
-         be Lich's source form, not the rewrite: {:?}",
+         be the original lookahead form, not the rewrite: {:?}",
         slash_head.pattern
     );
 
@@ -94,7 +93,7 @@ fn the_rewritten_lookahead_still_excludes_removes_skull_lines() {
         assert!(
             !hits.contains(&"slash/head/3".to_owned()),
             "slash/head/3 must NOT match {line:?} -- that is impact/head's \
-             message (impact_critical_table.rb:205) and the negative lookahead \
+             message (impact/head/9) and the negative lookahead \
              exists to keep them apart. Got {hits:?}"
         );
     }
@@ -105,7 +104,7 @@ fn the_rewritten_lookahead_still_excludes_removes_skull_lines() {
     // `contains("impact/head/9") || !is_empty()`, where the second disjunct
     // subsumes the first: any match at all satisfied it, including the
     // `slash/head/3` the veto exists to prevent. The assertion could not fail
-    // for the reason it was written (review MO-8).
+    // for the reason it was written.
     //
     // The TSV carries exactly two entries whose pattern mentions this line:
     //
@@ -247,8 +246,8 @@ fn the_loader_rejects_a_malformed_row_rather_than_guessing() {
 
 #[test]
 fn the_measured_domains_still_hold() {
-    // Every integer width in types.rs rests on one of these. If a Lich update
-    // widens a domain, the field silently truncates -- so the ranges are
+    // Every integer width in types.rs rests on one of these. If regenerated
+    // data widens a domain, the field silently truncates -- so the ranges are
     // asserted rather than trusted to a comment.
     let tables = tables();
     let entries = tables.entries();
@@ -344,8 +343,7 @@ fn the_both_eyes_secondary_wound_survived() {
 
 #[test]
 fn the_most_specific_entry_comes_first() {
-    // Callers take `parse(...).first()`, following Lich's `.values.first`, so
-    // the order IS the answer. Four pairs in the tables are literal-prefix
+    // Callers take `parse(...).first()`, so the order IS the answer. Four pairs in the tables are literal-prefix
     // subsumptions where key order returned the weaker entry; assert the
     // stronger one now leads.
     let tables = tables();
@@ -372,25 +370,16 @@ fn the_most_specific_entry_comes_first() {
 
 /// Two entries with an IDENTICAL pattern both survive, in a stated order.
 ///
-/// # The divergence from Lich, pinned
+/// # Why both are kept
 ///
-/// `critranks.rb:116` is `matches[record[:regex]] = record`, a Hash keyed by
-/// `Regexp`. Equal sources are the same key, so Ruby keeps only the last.
-/// MEASURED:
-///
-/// ```text
-/// $ ruby -e 'h={}; h[/^abc/]="first"; h[/^abc/]="second";
-///            puts "size=#{h.size} values=#{h.values.inspect}"'
-/// size=1 values=["second"]
-/// ```
-///
+/// A table keyed by pattern would keep only the last of two equal patterns.
 /// The TSV has exactly one such pair, and the two entries carry DIFFERENT
 /// damage (5 against 2), so the choice is visible to a consumer rather than
-/// cosmetic (review MO-9).
+/// cosmetic.
 ///
-/// Hydra keeps both. Lich's outcome is an artifact of its data structure --
-/// nothing in its tables says the second entry should win, only that it was
-/// loaded second -- so matching it would mean importing an accident.
+/// Hydra keeps both. Nothing in the data says the second entry should win,
+/// only that it was loaded second, so keeping one would be an accident of
+/// the data structure.
 #[test]
 fn identical_patterns_both_survive_and_order_is_stated() {
     let tables = tables();
@@ -407,8 +396,8 @@ fn identical_patterns_both_survive_and_order_is_stated() {
     );
     assert!(
         hits.contains(&"unbalance/right_leg/1".to_owned()),
-        "and so must the unbalance entry with the identical pattern -- Lich \
-         keeps only this one, and dropping either is the behaviour this test \
+        "and so must the unbalance entry with the identical pattern -- a \
+         table keyed by pattern would keep only this one, and dropping either is the behaviour this test \
          exists to prevent: {hits:?}"
     );
 

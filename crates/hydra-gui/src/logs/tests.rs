@@ -11,7 +11,7 @@ use hydra_session::player_log::writer;
 use super::{Ask, Logs, Preset, Reply, run, shown};
 
 fn temp_dir(test: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cena-gui-logs-{test}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("hydra-gui-logs-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }

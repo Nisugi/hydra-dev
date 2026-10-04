@@ -126,7 +126,7 @@ async fn removing_one_sends_its_quit_and_leaves_the_others_running() {
     let _ = stop_all(host.take_all()).await;
 }
 
-/// Step 7's check: one character's connection killed, the others go on.
+/// One character's connection killed, the others go on.
 #[tokio::test(start_paused = true)]
 async fn one_connection_lost_leaves_the_others_as_they_were() {
     let mut host = Host::new();

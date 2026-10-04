@@ -1,16 +1,14 @@
 //! What persists between sessions, and how it goes stale.
 //!
-//! M3 step 8, the model half. The I/O half is `cena-platform`'s
-//! `character_store`; this file is the **shape** on disk and nothing else, so
-//! `hydra-model` stays free of the filesystem.
+//! The model half. The I/O half is the session's character store; this file
+//! is the **shape** on disk and nothing else, so `hydra-model` stays free of
+//! the filesystem.
 //!
 //! # The store is the primary record, not a cache
 //!
-//! > **AUTHOR, 2026-09-19:** *"persisted, like infomon, it's multi part. you
-//! > see it parsing the commands there but let's say you go train when you
-//! > complete that training session it basically sends the command so you do
-//! > it manually to populate then it should stay updated, but that's also why
-//! > there is a way to reset and refresh it."*
+//! It is persisted, in parts. A command run by hand populates it, ordinary
+//! play keeps it updated (training sends its own report), and there is a way
+//! to reset and refresh it.
 //!
 //! That is the design constraint. Most of what is here can only be taught by a
 //! command a person runs by hand -- `info`, `skills`, the five PSM lists,
@@ -25,23 +23,19 @@
 //!
 //! # Why serde and not a database
 //!
-//! `research/04-inherited-decisions.md:1878` (C21). Lich keeps this in `SQLite`
-//! -- a per-character table of `key/value/updated_at` (`infomon.rb:86`) -- and
-//! the reason is that Ruby has no cheap typed serialization, not that the
-//! access pattern wants a database. Every read is "give me this character's
-//! stats"; there are no queries, no joins, and one writer.
+//! The access pattern does not want a database. Every read is "give me this
+//! character's stats"; there are no queries, no joins, and one writer. Typed
+//! fields serialize as they are.
 //!
 //! # Staleness is a version AND a timestamp, per group
 //!
-//! Lich's `db_refresh_needed?` (`cli.rb:73-80`) compares a stored date against
-//! a Lich version, on the reasoning that **a parser change invalidates stored
-//! values**. That is right and is kept: a snapshot written by an older
-//! [`SCHEMA_VERSION`] is not trusted, because the classifier that produced it
-//! may have read a column differently.
+//! **A parser change invalidates stored values**, so a snapshot written by
+//! an older [`SCHEMA_VERSION`] is not trusted: the classifier that produced
+//! it may have read a column differently.
 //!
-//! The author asked for *"per-group timestamp plus a schema version"*, which
-//! is both halves: the version answers "can this file be believed at all", and
-//! the per-group stamp answers "which command should be re-run".
+//! A per-group timestamp plus a schema version is both halves: the version
+//! answers "can this file be believed at all", and the per-group stamp
+//! answers "which command should be re-run".
 
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -60,13 +54,12 @@ use super::stats::{Identity, Stat, StatKind};
 /// **Bump this whenever a classifier changes what it stores**, not only when a
 /// field is added or removed. A snapshot is the output of a parser, so a parser
 /// that starts reading a column differently invalidates every file written
-/// before it -- which is exactly what Lich's version check exists to catch
-/// (`cli.rb:73-80`).
+/// before it.
 ///
 /// An older snapshot is not migrated. It is **refused**, which puts the
 /// character back to "never synced" and lets the ordinary sync repopulate it.
-/// Migration code for a format nobody has shipped is the abstraction Rule -1
-/// forbids; when there is a second version and real files to migrate, that is
+/// Migration code for a format nobody has shipped is a premature
+/// abstraction; when there is a second version and real files to migrate, that is
 /// the time to write it.
 pub const SCHEMA_VERSION: u32 = 1;
 
@@ -125,10 +118,9 @@ impl Group {
     /// would leave five of the six PSM tables empty and still stamp the group
     /// fresh.
     ///
-    /// Ported from Lich's own list (`infomon/cli.rb:19-33`), minus the three
-    /// it sends that this model does not yet read (`profile full`,
-    /// `citizenship` is here, `spell` and `experience` belong to groups not
-    /// yet built). Those arrive with the classifiers that consume them.
+    /// Commands this model does not yet read (`profile full`, `spell`,
+    /// `experience`) are not sent; they arrive with the classifiers that
+    /// consume them.
     #[must_use]
     pub const fn sync_commands(self) -> &'static [&'static str] {
         match self {
@@ -147,10 +139,9 @@ impl Group {
             Self::Enhancives => &["inventory enhancive totals"],
             Self::Standing => &["society", "citizenship", "warcry", "resource"],
             // `wealth` states silver; `tickets` states every event balance in
-            // one report. Lich has no sync command for either -- its currency
-            // keys are filled only from ordinary play -- so a character who
-            // has never run them reads as unknown, which is honest and is what
-            // a sync is for.
+            // one report. Without them a character who has never run them
+            // reads as unknown until ordinary play says otherwise, which is
+            // honest, and filling that in is what a sync is for.
             Self::Currency => &["wealth", "tickets"],
         }
     }
@@ -192,9 +183,8 @@ pub struct CharacterSnapshot {
     pub schema_version: u32,
     /// The instance, from `<settingsInfo instance=>`.
     ///
-    /// **Part of the identity, not decoration.** Lich keys its table
-    /// `game_name` (`infomon.rb:86`) because two characters of the same name on
-    /// different instances are different characters.
+    /// **Part of the identity, not decoration**: two characters of the same
+    /// name on different instances are different characters.
     pub instance: String,
     /// The character's name, from `<playerID>`.
     pub character: String,

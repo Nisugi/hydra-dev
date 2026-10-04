@@ -1,7 +1,6 @@
 //! The PSM classifier, against a real `cman list` table.
 //!
-//! M3 step 6. The fixture is `psm_list.xml`, cut from
-//! `GSIV-Nisugi/2025/03/xml/2025-03-20_06-02-48.xml:24722-24762` and scrubbed.
+//! The fixture is `psm_list.xml`, cut from real game output and scrubbed.
 //!
 //! # What this fixture has that no other does
 //!
@@ -101,11 +100,9 @@ fn bold_and_the_fraction_agree() {
 
 /// The capture's 27 rows all classify, and the furniture does not.
 ///
-/// **27, MEASURED** -- `grep -oE "[0-9]+/[0-9]+" | wc -l`. This first said 29,
-/// counted by eye off a probe's output that included the header and the rule.
-/// The classifier was right and the assertion was wrong, which is `plan/05`
-/// §-2's rule arriving in its most ordinary form: a number restated from
-/// memory rather than measured.
+/// **27, MEASURED** -- `grep -oE "[0-9]+/[0-9]+" | wc -l`. Counting by eye
+/// off output that includes the header and the rule gives 29: a number like
+/// this must be measured, not restated from memory.
 #[test]
 fn the_table_yields_every_row_and_no_furniture() {
     let rows: Vec<PsmLine> = psm_rows()
@@ -192,10 +189,11 @@ fn table_furniture_is_not_classified() {
     }
 }
 
-/// Both header forms are recognised, including the one Lich drops.
+/// Both header forms are recognised.
 ///
-/// `parser.rb:29`'s `PSMStart` matches only `are available:`, so `CMAN INFO`
-/// output is silently discarded by Lich. Reading both is the fix.
+/// The game opens a table with either `are available:` or `are as follows:`
+/// (`CMAN INFO`). A reader matching only the first would silently discard
+/// the second.
 #[test]
 fn both_header_forms_are_recognised() {
     assert_eq!(
@@ -209,7 +207,7 @@ fn both_header_forms_are_recognised() {
             "Ashryn, your Combat Maneuvers are as follows:"
         ),
         Some(PsmCategory::CombatManeuver),
-        "the `as follows:` form is the one Lich drops"
+        "the `as follows:` form is a header too"
     );
     assert_eq!(
         hydra_model::state::character::psm::classify_header("Ashryn says, \"hello\""),
@@ -218,7 +216,7 @@ fn both_header_forms_are_recognised() {
 }
 
 /// The capture's own header classifies, so the form is under test from wire
-/// bytes rather than from a string I typed.
+/// bytes rather than from a hand-typed string.
 #[test]
 fn the_captures_header_classifies() {
     let found = psm_rows().iter().any(|(l, _)| {
@@ -281,8 +279,8 @@ fn replacing_one_category_leaves_the_others() {
 
 /// An unknown mnemonic is stored, not dropped.
 ///
-/// The open-set requirement, and the defect `inventory/10` §8 records against
-/// Lich's enhancive parser: unrecognised names are silently discarded there.
+/// The set of mnemonics is open: the game can add one at any time, and an
+/// unrecognised name must not be silently discarded.
 #[test]
 fn an_unknown_mnemonic_is_kept() {
     let line = "  Future Maneuver      futuremnv       2/5   Attack";
@@ -298,7 +296,6 @@ fn an_unknown_mnemonic_is_kept() {
 
 /// "Never read" and "not in the table" are different answers.
 ///
-/// This is MO-3's distinction, built in from the start rather than retrofitted.
 #[test]
 fn an_unread_table_differs_from_an_absent_mnemonic() {
     let mut set = PsmSet::default();
@@ -317,11 +314,8 @@ fn an_unread_table_differs_from_an_absent_mnemonic() {
 
 /// The five PSM categories, and Ascension is not one of them.
 ///
-/// > **AUTHOR, 2026-09-19:** *"there's a few .. cman, shield, weapon, armor,
-/// > feat are psms"*
-///
-/// This enum had six variants, taken from `infomon/cli.rb`'s sync list. That
-/// grouping is Lich's sync convenience, not the game's taxonomy.
+/// The PSMs are cman, shield, weapon, armor and feat. Ascension shares the
+/// table format but is not a PSM category in the game's taxonomy.
 #[test]
 fn there_are_five_psm_categories() {
     assert_eq!(PsmCategory::ALL.len(), 5);
@@ -331,14 +325,14 @@ fn there_are_five_psm_categories() {
 }
 
 // ---------------------------------------------------------------------------
-// From the `--psm` capture the author ran on 2026-09-19. Six tables, and each
+// From a capture of every PSM table. Six tables, and each
 // of the three tests below asserts something no single-table fixture could.
 // ---------------------------------------------------------------------------
 
 /// The column header is byte-identical across every table.
 ///
-/// This was an assumption: `psm.rs`'s classifier was written against `cman`
-/// alone and generalised to five categories plus ascension. MEASURED across
+/// The classifier relies on this: `psm.rs` reads every category plus
+/// ascension with the one shape. MEASURED across
 /// all six tables in the capture -- same six columns, same widths, same
 /// spelling.
 #[test]
@@ -358,8 +352,8 @@ fn every_table_shares_one_header() {
 
 /// The armor table classifies, and it is a different category from `cman`.
 ///
-/// The point is coverage of a *second* real table: every shape in `psm.rs`
-/// was generalised from one capture of one category.
+/// The point is coverage of a *second* real table, so no shape in `psm.rs`
+/// rests on one capture of one category.
 #[test]
 fn a_second_category_classifies_the_same_way() {
     let rows: Vec<PsmLine> = rows_of("psm_armor.xml")
@@ -373,12 +367,11 @@ fn a_second_category_classifies_the_same_way() {
     );
 }
 
-/// **The game prints ONE `wps` row**, which settles `inventory/10` §5.
+/// **The game prints ONE `wps` row.**
 ///
-/// That entry first claimed `weighting` and `padding` were two feats sharing
-/// one Infomon key -- a PORT-BLOCKER. The author corrected it by pointing at
-/// the wiki, and this is the wire agreeing: the feat table has **32** rows
-/// where Lich's table has 33, and the one row reads
+/// `weighting` and `padding` look like two feats sharing one mnemonic. The
+/// wiki says otherwise, and the wire agrees: the feat table has **32** rows
+/// where the cost table has 33, and the one row reads
 ///
 /// ```text
 ///    Weighting, Padding,  wps             0/1   Passive
@@ -386,7 +379,7 @@ fn a_second_category_classifies_the_same_way() {
 ///
 /// Truncated at 20 characters, cutting "Sighting" off `Weighting, Padding,
 /// Sighting` -- which is the feat's name on the wiki page. One feat, one
-/// mnemonic, max rank 1. Lich's two entries are aliases.
+/// mnemonic, max rank 1. The cost table's two entries are aliases.
 #[test]
 fn the_feat_table_has_one_wps_row() {
     let rows: Vec<PsmLine> = rows_of("psm_feat.xml")
@@ -396,7 +389,7 @@ fn the_feat_table_has_one_wps_row() {
     assert_eq!(
         rows.len(),
         32,
-        "the wire prints 32 feats; Lich's table has 33"
+        "the wire prints 32 feats; the cost table has 33"
     );
 
     let wps: Vec<&PsmLine> = rows.iter().filter(|r| r.mnemonic == "wps").collect();
@@ -413,8 +406,9 @@ fn the_feat_table_has_one_wps_row() {
 /// `ascension info` on a character with no ascension ranks prints the header
 /// and the rule and stops. A consumer that treated an empty table as "the
 /// command failed" would retry forever; one that treated it as "never read"
-/// could not tell it from a table nobody asked for. Both are the MO-3
-/// distinction, and `PsmSet::has_table` is what answers it.
+/// could not tell it from a table nobody asked for. "Never read" and "read,
+/// and empty" are different answers, and `PsmSet::has_table` is what tells
+/// them apart.
 #[test]
 fn an_empty_table_is_a_real_answer() {
     let lines = rows_of("ascension_info.xml");
@@ -442,7 +436,7 @@ fn an_empty_table_is_a_real_answer() {
 }
 
 /// The **usage** output a bare `cman`/`feat`/`weapon`/`armor`/`shield`/
-/// `ascension` prints, verbatim from the author's live session, 2026-09-20.
+/// `ascension` prints, verbatim from a live session.
 ///
 /// # Why this is the adversarial case
 ///

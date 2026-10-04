@@ -1,21 +1,20 @@
 //! `Routine::RingWedges`: the stone ring of room 8373.
 //!
-//! Upstream (`upstream_scripts/ring_wedges.rb`): for each wedge in turn --
+//! For each wedge in turn --
 //! northern, eastern, western, southern -- `look <which> wedge`, and while it
 //! is not "currently pointed at a sigil of" the one that is its own, `turn
 //! ring` and look again; then `push <which> wedge`. Nothing more: the trip
 //! looks at where the last push left the walker.
 //!
-//! Upstream's `dothis` sends the look again until the game answers it; here
-//! an answer that names no sigil is likewise looked at again rather than
-//! turned on. Upstream turns for ever on a ring that never comes round; here
-//! every command sent counts toward [`MAX_TURNS`].
+//! An answer that names no sigil is looked at again rather than turned on:
+//! the look has not been answered yet. Every command sent counts toward
+//! [`MAX_TURNS`], so a ring that never comes round does not turn for ever.
 
 use hydra_model::ChunkLine;
 
 use super::{MAX_TURNS, Next, Seen, Solver};
 
-/// Each wedge and the sigil it must point at, in upstream's order.
+/// Each wedge and the sigil it must point at, in the order they are set.
 const WEDGES: &[(&str, &str)] = &[
     (
         "northern",
@@ -108,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn every_wedge_is_set_in_upstreams_order_and_that_is_all() {
+    fn every_wedge_is_set_in_order_and_that_is_all() {
         let mut ring = RingWedges::default();
         for (which, sigil) in WEDGES {
             assert_eq!(
@@ -124,8 +123,8 @@ mod tests {
     }
 
     #[test]
-    fn the_table_is_upstreams() {
-        let upstream = [
+    fn the_table_pairs_each_wedge_with_its_sigil() {
+        let expected = [
             "'northern' => 'a large thick torus surrounded by nine tiny circles'",
             "'eastern' => 'two crossed upside-down hammers circumscribed by a rounded arc'",
             "'western' => 'a jagged triangular arch bisected by a vertical line'",
@@ -135,7 +134,7 @@ mod tests {
             .iter()
             .map(|(which, sigil)| format!("'{which}' => '{sigil}'"))
             .collect();
-        assert_eq!(ours, upstream);
+        assert_eq!(ours, expected);
     }
 
     #[test]

@@ -7,8 +7,8 @@
 //! crit entries' own pattern text, and compared on every real line the
 //! fixtures hold, in every family.
 //!
-//! The rate test at the bottom is `plan/06` §1.9's discipline: the number in
-//! `defs.rs`'s header is printed by a command, not remembered.
+//! The rate test at the bottom keeps the number in `defs.rs`'s header honest:
+//! it is printed by a command, not remembered.
 
 use std::path::PathBuf;
 
@@ -159,7 +159,7 @@ fn the_crit_index_finds_what_a_full_scan_finds_on_real_lines() {
     assert!(hits > 20, "only {hits} crit lines were compared");
 }
 
-/// MEASURED, printed under `--release -- --nocapture`. Caches are warmed
+/// Measured and printed under `--release -- --nocapture`. Caches are warmed
 /// first: a `regex` builds its DFA lazily, and the first pass pays for it.
 #[test]
 #[allow(clippy::cast_precision_loss)] // a line count, printed as a rate

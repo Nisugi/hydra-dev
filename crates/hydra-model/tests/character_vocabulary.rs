@@ -1,7 +1,8 @@
 //! The closed vocabularies round-trip, and their sets are complete.
 //!
-//! M3 step 2. Each enum in `state/character/vocabulary.rs` is the alternation of
-//! a Lich regex transcribed by hand, so the failure mode worth testing is a
+//! Each enum in `state/character/vocabulary.rs` is the alternation of a
+//! regex over the game's wording, transcribed by hand, so the failure mode
+//! worth testing is a
 //! **transcription error** -- a missing variant, a typo in a wire spelling, or an
 //! `ALL` that has drifted from the variant list.
 //!
@@ -57,7 +58,7 @@ where
 
 #[test]
 fn deaths_sting_matches_the_wire_alternation() {
-    // `parser.rb:19`, the TotalExp regex:
+    // The experience report's line:
     //   Death's Sting: (?<deaths_sting>None|Light|Moderate|Sharp|Harsh|Piercing|Crushing)
     check(
         &DeathsSting::ALL,
@@ -94,7 +95,7 @@ fn deaths_sting_orders_by_severity() {
 
 #[test]
 fn society_matches_the_wire_alternation() {
-    // `parser.rb:38`: the (?<society>Order of Voln|Council of Light|Guardians of Sunfist)
+    // (?<society>Order of Voln|Council of Light|Guardians of Sunfist)
     check(
         &Society::ALL,
         &["Order of Voln", "Council of Light", "Guardians of Sunfist"],
@@ -105,9 +106,8 @@ fn society_matches_the_wire_alternation() {
 
 #[test]
 fn a_master_rank_differs_by_society() {
-    // The wire does NOT send a Master's rank -- `parser.rb:38`'s (?<rank>) group
-    // is absent on a Master line -- so this number comes from knowledge of the
-    // game, transcribed from `parser.rb:400-407`.
+    // The wire does NOT send a Master's rank -- the rank is absent on a Master
+    // line -- so this number comes from knowledge of the game.
     assert_eq!(
         Society::OrderOfVoln.max_rank(),
         26,
@@ -119,7 +119,7 @@ fn a_master_rank_differs_by_society() {
 
 #[test]
 fn resource_types_match_the_wire_alternation() {
-    // `parser.rb:51-52`, shared by the Resource and Suffused regexes.
+    // Shared by the Resource and Suffused lines.
     check(
         &ResourceType::ALL,
         &[
@@ -141,7 +141,6 @@ fn resource_types_match_the_wire_alternation() {
 
 #[test]
 fn warcries_match_the_wire_alternation() {
-    // `parser.rb:43`.
     check(
         &Warcry::ALL,
         &[
@@ -158,20 +157,20 @@ fn warcries_match_the_wire_alternation() {
 }
 
 #[test]
-fn a_warcry_knows_both_of_the_names_lich_stores_it_under() {
+fn a_warcry_knows_both_of_its_names() {
     // **The bug this type makes unrepresentable.**
     //
-    // Lich writes `warcry.<second word>` when one is learned (`parser.rb:379`,
-    // `match[:name].split(' ')[1]`) and zeroes `warcry.bertrandts_bellow` when
-    // the character is not a warrior (`parser.rb:369-374`). The two key spaces
-    // never meet, so a learned war cry can never be un-learned.
+    // A war cry has a short key (`warcry.<second word>`) and a full one
+    // (`warcry.bertrandts_bellow`). Writing one key space when a cry is
+    // learned and clearing the other when it is not would mean the two never
+    // meet, so a learned war cry could never be un-learned.
     //
     // One variant, two spellings, no drift.
     assert_eq!(Warcry::BertrandtsBellow.short_name(), "bellow");
     assert_eq!(Warcry::BertrandtsBellow.as_str(), "Bertrandt's Bellow");
 
     // Every short name is the lowercased second word of the full name --
-    // asserted rather than assumed, because that is the derivation Lich used.
+    // asserted rather than assumed, because that is the derivation the keys use.
     for cry in Warcry::ALL {
         let second = cry.as_str().split(' ').nth(1).unwrap_or_default();
         assert_eq!(
@@ -196,13 +195,11 @@ fn a_warcry_knows_both_of_the_names_lich_stores_it_under() {
 
 #[test]
 fn psm_categories_match_the_wire_alternation() {
-    // The KEY prefix, which is what `Infomon.get("cman.x")` uses.
+    // The KEY prefix, as in `cman.x`.
     //
-    // **FIVE, not six.** This listed `ascension` between `armor` and `cman`,
-    // because `infomon/cli.rb`'s sync issues six `<x> list all` commands
-    // together and I read that grouping as the game's taxonomy. It is Lich's
-    // sync convenience. See `a_psm_categorys_heading_is_not_its_key` for the
-    // author's correction and the three ways the wire agrees with it.
+    // **FIVE, not six.** `ascension` also has a `list all` command, but it is
+    // not a PSM. See `a_psm_categorys_heading_is_not_its_key` for the three
+    // ways the wire says so.
     check(
         &PsmCategory::ALL,
         &["armor", "cman", "feat", "shield", "weapon"],
@@ -214,13 +211,12 @@ fn psm_categories_match_the_wire_alternation() {
 #[test]
 fn a_psm_categorys_heading_is_not_its_key() {
     // **The asymmetry worth a test.** "Combat Maneuvers" is stored under
-    // `cman`, and Lich bridges the two with a regex `case`
-    // (`parser.rb:205-220`). Here they are two methods on one value, so they
+    // `cman`. Here they are two methods on one value, so they
     // cannot drift -- but only if both are exercised.
     assert_eq!(PsmCategory::CombatManeuver.as_str(), "cman");
     assert_eq!(PsmCategory::CombatManeuver.heading(), "Combat Maneuvers");
 
-    // Every heading from `parser.rb:29`'s PSMStart alternation resolves.
+    // Every PSM list heading resolves.
     for (heading, want) in [
         ("Armor Specializations", PsmCategory::Armor),
         ("Combat Maneuvers", PsmCategory::CombatManeuver),
@@ -243,13 +239,9 @@ fn a_psm_categorys_heading_is_not_its_key() {
     // **Ascension is NOT a PSM**, and this asserts the exclusion rather than
     // leaving it as a variant nobody wrote.
     //
-    // > **AUTHOR, 2026-09-19:** *"there's a few .. cman, shield, weapon,
-    // > armor, feat are psms"*
-    //
-    // This enum had six variants, taken from `infomon/cli.rb`'s sync list
-    // where six `<x> list all` commands sit together. That grouping is Lich's
-    // sync convenience, not the game's taxonomy, and the wire agrees with the
-    // author: ascension uses the `as follows:` header, has no
+    // The PSMs are cman, shield, weapon, armor and feat. Ascension also has a
+    // `list all` command, but the wire shows it is a different thing:
+    // ascension uses the `as follows:` header, has no
     // `Subcategory: all` terminator, and its rows are SKILL names
     // (`agility`, `edgedweapons`, `slblessings`) rather than maneuver
     // mnemonics. See `state/character/psm.rs`'s `AscensionTable`.
@@ -260,8 +252,8 @@ fn a_psm_categorys_heading_is_not_its_key() {
 
 #[test]
 fn account_types_accept_both_the_wire_and_the_canonical_spelling() {
-    // `parser.rb:78-79` reads F2P|Standard|Premium|Platinum off the wire, and
-    // `:579-580` renames on write. Both sides parse.
+    // The wire says F2P|Standard|Premium|Platinum, and the canonical names
+    // differ. Both sides parse.
     for (wire, want) in [
         ("F2P", AccountType::Free),
         ("Standard", AccountType::Normal),
@@ -287,8 +279,8 @@ fn account_types_accept_both_the_wire_and_the_canonical_spelling() {
 fn platinum_does_not_collapse_into_premium() {
     // **The lossy conversion this type refuses to reproduce.**
     //
-    // `parser.rb:579-580` maps Platinum -> Premium before storing, so
-    // `account.type` cannot tell them apart. Platinum is a different game
+    // Mapping Platinum -> Premium before storing would make the two
+    // indistinguishable. Platinum is a different game
     // instance with different mechanics; conflating them loses a fact a
     // behavior may need.
     assert_ne!(
@@ -301,7 +293,7 @@ fn platinum_does_not_collapse_into_premium() {
 
 #[test]
 fn che_houses_match_the_wire_alternation() {
-    // `parser.rb:82`, repeated verbatim at `:83` and `:84`. Seventeen.
+    // Seventeen.
     check(
         &Che::ALL,
         &[

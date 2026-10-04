@@ -4,13 +4,11 @@
 //! The worn list is read from committed wire: the login cut
 //! (`crates/hydra-protocol/tests/fixtures/inventory_container.xml`, whose `inv`
 //! block is popped) and three hunt captures
-//! (`crates/cena-behavior/tests/fixtures/*.xml`, whose 11 blocks are all
-//! closed by the prompt, never popped). The login cut ends before its prompt,
-//! so the tests append one. Everything about `Placed alongside you:` and the
-//! `reserve` stream is SYNTHETIC: no committed fixture carries either, so the
-//! lines are built from `VellumFE`'s test shape
-//! (`reference/VellumFE/src/core/game_objects/mod.rs:728-745`) and from Lich's
-//! parser (`xmlparser.rb:1185-1186`, every `<a>` in the stream).
+//! (`tests/fixtures/*.xml`, whose 11 blocks are all closed by the prompt,
+//! never popped). The login cut ends before its prompt, so the tests append
+//! one. Everything about `Placed alongside you:` and the `reserve` stream is
+//! SYNTHETIC: no committed fixture carries either, so the lines are built in
+//! the game's shape, where every `<a>` in the stream is an item.
 
 use hydra_model::GameState;
 use hydra_protocol::Parser;
@@ -238,11 +236,7 @@ fn a_reconnect_keeps_the_list_and_drops_one_half_arrived() {
 #[test]
 fn a_popped_reserve_list_keeps_every_object() {
     let mut state = GameState::default();
-    assert_eq!(
-        state.reserve.items(),
-        None,
-        "nil until the first list, as Lich's is"
-    );
+    assert_eq!(state.reserve.items(), None, "unknown until the first list");
     feed(
         &mut state,
         "<clearStream id='reserve'/><pushStream id='reserve'/>  a <a exist=\"41\" noun=\"wand\">polished oak wand</a>\n  a <a exist=\"42\" noun=\"wand\">twisted iron wand</a> and a <a exist=\"43\" noun=\"rod\">thin rod</a>\n<popStream/>\n",
@@ -251,7 +245,7 @@ fn a_popped_reserve_list_keeps_every_object() {
     assert_eq!(
         ids(state.reserve.items()),
         ["41", "42", "43"],
-        "every <a>, Lich's rule"
+        "every <a> is an item"
     );
 }
 
@@ -297,10 +291,10 @@ fn a_reserve_list_of_nothing_is_stated_empty() {
     assert_eq!(state.reserve.items(), Some(&[][..]));
 }
 
-/// The crate review of 2026-10-01, MO-A-2: the round an unpopped `inv` list
-/// runs on into is the main window's. `arch_kill.xml:28-81` lists the worn
-/// items and then the archer's shot, never popped: the shot was kept on
-/// `inv`, and combat, loot, incidents and the story never saw it.
+/// The round an unpopped `inv` list runs on into is the main window's.
+/// `arch_kill.xml:28-81` lists the worn items and then the archer's shot,
+/// never popped: kept on `inv`, the shot would never reach combat, loot,
+/// incidents or the story.
 #[test]
 fn the_round_after_an_unpopped_list_is_the_main_windows() {
     let mut state = GameState::default();

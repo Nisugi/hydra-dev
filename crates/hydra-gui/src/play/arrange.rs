@@ -1,4 +1,4 @@
-//! Arranging a custom window's inside (`plan/49` Stage A step 4). A widget
+//! Arranging a custom window's inside. A widget
 //! in a custom window is bare, with no title bar to take hold of, so while
 //! the play window's Layout menu has **Arrange** on, each cell shows its
 //! outline and its widget's name and takes the pointer: dragged from inside
@@ -8,14 +8,13 @@
 //! custom window beneath, or into a standalone window of its own
 //! (`Layout::release`).
 //!
-//! A tab stack's tabs stay clickable, and each drags alone (step 5); its
+//! A tab stack's tabs stay clickable, and each drags alone; its
 //! body drags the whole stack. Wherever something is let go the rule is the
 //! layout's (`moves.rs`): onto a widget, it joins that widget's tab stack;
 //! onto empty space, it takes a place of its own.
 //!
 //! With Arrange off, a cell takes nothing, so no press in play rearranges
-//! anything: the author asked that the everyday surface stay simple
-//! (`plan/49` §1 row 3).
+//! anything: the everyday surface stays simple.
 
 use egui::{Align2, CursorIcon, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2};
 

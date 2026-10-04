@@ -1,4 +1,4 @@
-//! A keys file read (`plan/52` §2, step 2): every character's, the keybinds
+//! A keys file read: every character's, the keybinds
 //! file in the data folder, or one character's own beside its settings.
 //! Both hold the ten macro sets, set 0 under `[keys]` and the others under
 //! `[set1]` to `[set9]`; every character's holds the numpad's switch too, and
@@ -153,7 +153,7 @@ fn bound(written: &str, value: &toml::Value) -> Result<(Chord, Option<Macro>), S
         return Err(why);
     }
     // Each command one line, or it is said, not bound: a line with a
-    // newline would send two (the crate review of 2026-09-28, R10); a send
+    // newline would send two; a send
     // macro's commands are cut apart first.
     let made = Macro::read(value).map_err(|why| format!("`{written}`: {why}."))?;
     Ok((chord, made))

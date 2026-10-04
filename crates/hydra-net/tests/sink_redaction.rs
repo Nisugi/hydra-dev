@@ -6,16 +6,16 @@
 //! un-writes it. Everything else in `sink` fails loudly (a file that will
 //! not open) or harmlessly (a missing line).
 //!
-//! The fixtures below are the real shapes from the live run of 2026-09-18,
-//! with the author's own values replaced by stand-ins of the same form.
+//! The fixtures below are the real shapes from a live run, with the real
+//! values replaced by stand-ins of the same form.
 
 use hydra_net::Redactions;
 
 /// The `A` response is the reason this module exists.
 ///
-/// The live run printed `A\t<ACCOUNT>\tKEY\t<redacted>\t<NAME>`. The key
-/// was already redacted for the terminal; **the account name and the account
-/// holder's real name were not**, and would have reached disk verbatim.
+/// The response is `A\t<ACCOUNT>\tKEY\t<KEY>\t<NAME>`: **the account name and
+/// the account holder's real name** both cross the wire, and unredacted would
+/// reach disk verbatim.
 #[test]
 fn the_a_response_loses_the_account_and_the_real_name() {
     let mut r = Redactions::new();
@@ -73,7 +73,7 @@ fn the_session_key_is_redacted_in_raw_wire_bytes() {
 
 /// Bytes with no secret in them come back **byte-identical**.
 ///
-/// This is load-bearing for criterion 7. The bytes file is replay input, and a
+/// This is load-bearing for replay. The bytes file is replay input, and a
 /// redactor that rewrote every chunk -- re-encoding UTF-8, normalising, or
 /// altering a chunk boundary -- would silently change what a replay replays.
 /// The overwhelming majority of chunks contain no credential at all, so the
@@ -159,7 +159,7 @@ fn a_secret_is_trimmed_before_it_is_registered() {
 /// unreplayable session weeks later.
 #[test]
 fn the_bytes_file_rolls_and_the_parts_reassemble() {
-    let dir = std::env::temp_dir().join("cena-sink-rotation");
+    let dir = std::env::temp_dir().join("hydra-sink-rotation");
     let _ = std::fs::remove_dir_all(&dir);
     // The threshold is PASSED, not set in the environment: `unsafe_code =
     // "deny"` makes `set_var` unavailable, and a test that mutated global
@@ -208,10 +208,10 @@ fn the_bytes_file_rolls_and_the_parts_reassemble() {
 
 /// **The redaction store must not print its own secrets.**
 ///
-/// Found by review: `Redactions` derived `Debug`, so any `{:?}` on it -- or on a
+/// A derived `Debug` on `Redactions` would mean any `{:?}` on it -- or on a
 /// `SessionSink`, or on a `SessionEnd` holding one -- dumped every registered
-/// launch key in the clear. The type whose entire job is keeping secrets out of
-/// files was printing them on request.
+/// launch key in the clear: the type whose entire job is keeping secrets out of
+/// files, printing them on request.
 #[test]
 fn the_redaction_store_does_not_print_its_secrets() {
     let mut redactions = Redactions::new();
@@ -238,21 +238,18 @@ fn the_redaction_store_does_not_print_its_secrets() {
 
 /// **The log header must not contradict the log body.**
 ///
-/// FOUND 2026-09-19 by reading the log from the first live web-login run. The
-/// header said *"Credentials ... are redacted: NO -- nothing was registered,
-/// treat this file as raw"*, and eleven lines later the same file said
+/// A header that said *"nothing was registered, treat this file as raw"* would
+/// be followed, a few lines later in the same file, by
 /// `redaction registered (session key)`.
 ///
-/// It was not an edge case: the launch key is minted by the connect and
+/// That is not an edge case: the launch key is minted by the connect and
 /// registered afterwards, so the creation-time set is empty in **every live
-/// session**. The header was therefore wrong every time, and wrong in the
+/// session**. Such a header would be wrong every time, and wrong in the
 /// direction that matters -- it tells a future reader to treat a redacted log
 /// as raw, which is how a log gets shared that should not be.
-///
-/// No test asserted the header, which is why it shipped. This is that test.
 #[test]
 fn the_header_does_not_claim_nothing_is_redacted_when_a_key_arrives_later() {
-    let dir = std::env::temp_dir().join("cena-sink-header");
+    let dir = std::env::temp_dir().join("hydra-sink-header");
     let _ = std::fs::remove_dir_all(&dir);
     // An EMPTY set at creation, which is exactly the live case.
     let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
@@ -284,19 +281,17 @@ fn the_header_does_not_claim_nothing_is_redacted_when_a_key_arrives_later() {
     );
 }
 
-/// **PL-5: a secret split across two reads was written in clear.**
+/// **A secret split across two reads is still redacted.**
 ///
 /// `apply_bytes` is called once per `read`, and a TCP read boundary falls
 /// wherever the network puts it. The launch key is ~32 bytes and arrives in the
 /// game handshake, so a chunk boundary landing inside it is ordinary, not
-/// exotic -- and the result is the live credential sitting in a `.bytes` file
-/// in the clear.
-///
-/// The review called this out with "No test covers it." This is that test.
+/// exotic -- and missing it would leave the live credential sitting in a
+/// `.bytes` file in the clear.
 #[test]
 fn a_secret_split_across_two_writes_is_still_redacted() {
     const KEY: &str = "abcdefghijklmnopqrstuvwxyz012345";
-    let dir = std::env::temp_dir().join("cena-sink-straddle");
+    let dir = std::env::temp_dir().join("hydra-sink-straddle");
     let _ = std::fs::remove_dir_all(&dir);
     let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
         .expect("the sink must open");
@@ -320,12 +315,12 @@ fn a_secret_split_across_two_writes_is_still_redacted() {
     );
 }
 
-/// **PL-5: a match must not corrupt unrelated bytes in the same chunk.**
+/// **A match must not corrupt unrelated bytes in the same chunk.**
 ///
-/// On any match the whole chunk used to round-trip through
-/// `String::from_utf8_lossy`, so non-UTF-8 bytes *elsewhere in that chunk*
-/// became U+FFFD. `bytes_without_a_secret_are_returned_unchanged` covered only
-/// the no-match path, so nothing caught it.
+/// Round-tripping a matched chunk through `String::from_utf8_lossy` would turn
+/// non-UTF-8 bytes *elsewhere in that chunk* into U+FFFD.
+/// `bytes_without_a_secret_are_returned_unchanged` covers only the no-match
+/// path, so this covers the match path.
 ///
 /// This matters because the `.bytes` file is meant to be the WIRE. A fixture
 /// cut from a chunk that happened to contain a secret would differ from what
@@ -358,10 +353,10 @@ fn redacting_a_chunk_leaves_its_other_bytes_byte_exact() {
 /// The straddle fix defers up to `longest_secret - 1` bytes. That is only
 /// acceptable if every deferred byte still reaches the file -- a `.bytes` file
 /// silently short is worse than one with a late boundary, because it is what
-/// fixtures are cut from and what criterion 7 replays.
+/// fixtures are cut from and what replay tests replay.
 #[test]
 fn every_byte_still_reaches_the_file_despite_the_held_back_tail() {
-    let dir = std::env::temp_dir().join("cena-sink-noloss");
+    let dir = std::env::temp_dir().join("hydra-sink-noloss");
     let _ = std::fs::remove_dir_all(&dir);
     let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
         .expect("the sink must open");
@@ -392,7 +387,7 @@ fn every_byte_still_reaches_the_file_despite_the_held_back_tail() {
 #[test]
 fn a_secret_dribbled_one_byte_at_a_time_is_still_redacted() {
     const KEY: &str = "dribbled-secret-0123456789abcdef";
-    let dir = std::env::temp_dir().join("cena-sink-dribble");
+    let dir = std::env::temp_dir().join("hydra-sink-dribble");
     let _ = std::fs::remove_dir_all(&dir);
     let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
         .expect("the sink must open");
@@ -420,7 +415,7 @@ fn a_secret_dribbled_one_byte_at_a_time_is_still_redacted() {
 /// would simply vanish.
 #[test]
 fn dropping_the_sink_writes_the_tail() {
-    let dir = std::env::temp_dir().join("cena-sink-drop");
+    let dir = std::env::temp_dir().join("hydra-sink-drop");
     let _ = std::fs::remove_dir_all(&dir);
     let path = {
         let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
@@ -440,18 +435,17 @@ fn dropping_the_sink_writes_the_tail() {
     );
 }
 
-/// **PL-5: the account name reached the log because nothing registered it.**
+/// **A registered account name never reaches the log.**
 ///
-/// `Redactions::account` existed with no production caller. The account is not
-/// a password, but it is not innocuous either: every character code on the wire
-/// is `W_<ACCOUNT>_<SLOT>` (`plan/10` §4.6), so it appears in ordinary game
-/// traffic, and the review's PL-4 already closed the same exposure for stderr.
+/// The account is not a password, but it is not innocuous either: every
+/// character code on the wire is `W_<ACCOUNT>_<SLOT>`, so it appears in
+/// ordinary game traffic.
 ///
 /// The header must also NAME what it covers. Saying "yes" when only a key was
-/// registered told a reader the account was scrubbed when it was not.
+/// registered would tell a reader the account was scrubbed when it was not.
 #[test]
 fn a_registered_account_is_redacted_and_the_header_names_it() {
-    let dir = std::env::temp_dir().join("cena-sink-account");
+    let dir = std::env::temp_dir().join("hydra-sink-account");
     let _ = std::fs::remove_dir_all(&dir);
 
     let mut redactions = Redactions::new();
@@ -478,10 +472,8 @@ fn a_registered_account_is_redacted_and_the_header_names_it() {
         header.contains("registered BEFORE the first byte: the account name."),
         "the header must name WHAT is registered, not just say yes:\n{header}"
     );
-    // **And nothing that was not.** This header said "account and character"
-    // for any non-empty set, while nothing registers the character (review
-    // finding 9) -- the direction that tells a reader a log is more scrubbed
-    // than it is.
+    // **And nothing that was not.** Nothing registers the character, so a
+    // header naming one would tell a reader a log is more scrubbed than it is.
     assert!(
         !header.contains("character"),
         "the header claims a character redaction nobody registered:\n{header}"
@@ -490,18 +482,16 @@ fn a_registered_account_is_redacted_and_the_header_names_it() {
 
 /// **A secret split across a rotation boundary is still redacted.**
 ///
-/// Review finding 3. `roll` called `drain_pending()` first, on the reasoning
-/// that those bytes arrived while the old part was open and belong in it --
-/// true, and it defeated the buffer's purpose. `pending` holds back a suffix
-/// precisely because it might be the first half of a registered secret, so
-/// draining it at the boundary wrote both fragments in clear, one per part.
+/// `pending` holds back a suffix precisely because it might be the first half
+/// of a registered secret, so draining it at a rotation boundary would write
+/// both fragments in clear, one per part.
 ///
-/// The fix carries the suffix across. It costs at most `hold` bytes of
+/// `roll` carries the suffix across instead. It costs at most `hold` bytes of
 /// boundary precision; a part edge landing a few bytes early is cosmetic, and
 /// a secret in clear is not recoverable.
 #[test]
 fn a_secret_split_across_a_rotation_is_redacted() {
-    let dir = std::env::temp_dir().join("cena-sink-split-secret");
+    let dir = std::env::temp_dir().join("hydra-sink-split-secret");
     let _ = std::fs::remove_dir_all(&dir);
 
     let mut redactions = Redactions::new();
@@ -539,14 +529,14 @@ fn a_secret_split_across_a_rotation_is_redacted() {
     );
     assert!(
         !all.contains("SECRET"),
-        "and neither must the first fragment, which is what rotation used to \
-         flush in clear: {all:?}"
+        "and neither must the first fragment, which draining at rotation \
+         would flush in clear: {all:?}"
     );
 }
 
 /// Write `steps` through a fresh sink and return the whole bytes file.
 fn wire_log(name: &str, key: Option<&str>, steps: &[(bool, &[u8])]) -> std::io::Result<String> {
-    let dir = std::env::temp_dir().join(format!("cena-sink-{name}"));
+    let dir = std::env::temp_dir().join(format!("hydra-sink-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())?;
     if let Some(key) = key {

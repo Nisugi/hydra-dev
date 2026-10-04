@@ -1,55 +1,48 @@
 //! `Routine::DayPass`: a Chronomage day pass between two towns (6 exits).
 //!
-//! Upstream (`upstream_scripts/day_pass_{wl,imt,sol}_{wl,imt,sol}.rb`, six
-//! scripts that differ only by town): find the `day_pass_sack`, opening it if
-//! it is shut; empty a hand; drop every pass that has expired; `get` one valid
-//! for both towns. With none, and `buy_day_pass` saying `yes`, `true` or this
-//! route, step to the clerk, unhide, and ask twice -- the first asking is
-//! quoted a price, the second pays it. Short of silver, and allowed to fetch
-//! it, walk to the bank once, `withdraw 5000`, walk back and ask again. Look
-//! at the new pass, step back, `raise` the pass, drag it into the sack, fill
-//! the hand, shut the sack if this opened it. The clerk's word, the step in
-//! and out, and the walk to the bank are the town's ([`TOWNS`]); what to ask
-//! for is the destination's.
+//! Find the `day_pass_sack`, opening it if it is shut; empty the hands; drop
+//! every pass that has expired; `get` one valid for both towns. With none,
+//! and `buy_day_pass` saying `yes`, `true` or this route, step to the clerk,
+//! unhide, and ask twice -- the first asking is quoted a price, the second
+//! pays it. Short of silver, and allowed to fetch it, walk to the bank once,
+//! `withdraw 5000`, walk back and ask again. Look at the new pass, step back,
+//! `raise` the pass, drag it into the sack, fill the hands, shut the sack if
+//! this opened it. The clerk's word, the step in and out, and the walk to the
+//! bank are the town's ([`TOWNS`]); what to ask for is the destination's.
 //!
-//! # Where this parts from upstream, and why
+//! # How it behaves, and why
 //!
-//! - **Passes are read here, not remembered.** Upstream's *cost* script
-//!   (`day_pass_cost_head.rb`) opens the sack and looks at each pass, and a
-//!   downstream hook keeps what it read in a global. A price here cannot send
-//!   commands and there are no globals, so the solver looks in the sack and at
-//!   each pass itself. [`read_pass`] and [`flag_for`] are that same reading as
-//!   pure functions, for the planner's pre-flight (`plan/24` stage 5).
-//! - **"Now" is the game's.** Upstream compares the expiry against
-//!   `Time.now`. This compares against `GameState::game_time` -- the last
-//!   prompt's server time, so a replay reads the same. With no prompt seen
-//!   yet, a pass not stamped `EXPIRED` is taken as good: the game refuses a
-//!   dead one when raised, and nothing is dropped on a guess.
+//! - **Passes are read here, not remembered.** A price cannot send commands
+//!   and there is no state kept between trips, so the solver looks in the
+//!   sack and at each pass itself. [`read_pass`] and [`flag_for`] are that
+//!   same reading as pure functions, for the planner's pre-flight.
+//! - **"Now" is the game's.** The expiry is compared against
+//!   `GameState::game_time` -- the last prompt's server time, so a replay
+//!   reads the same. With no prompt seen yet, a pass not stamped `EXPIRED` is
+//!   taken as good: the game refuses a dead one when raised, and nothing is
+//!   dropped on a guess.
 //! - **Both hands are emptied**, not one: `Action::EmptyHands` is what the
 //!   trip can owe back, and there is no one-handed form.
-//! - **A move that fails ends it.** Upstream walks its list to the bank
-//!   blind. Here a failed `Next::Go` gives the hands back and ends, and the
-//!   trip looks at where it landed.
-//! - **Too poor** upstream turns `buy_day_pass` off and plans again. A solver
-//!   cannot write the profile; it answers `Next::Failed`, which gives the
-//!   exit up for the trip -- the same effect, for this trip only.
-//! - **No pass and not buying** upstream clears what it knew and restarts;
-//!   the planner's flag should have priced this exit shut, so `Next::Failed`.
-//! - `$go2_get_silvers` is read as the setting `get_silvers` (`yes`/`true`).
-//! - The sack is sent as `#id` when the inventory names it (upstream's four
-//!   ways of matching, in order), and as `my <sack>` when it does not --
-//!   upstream would raise on a sack it cannot find.
+//! - **A move that fails ends it.** A failed `Next::Go` gives the hands back
+//!   and ends, and the trip looks at where it landed.
+//! - **Too poor** answers `Next::Failed`, which gives the exit up for this
+//!   trip. A solver cannot write the profile, so `buy_day_pass` is left as it
+//!   is.
+//! - **No pass and not buying** is `Next::Failed`: the planner's flag should
+//!   have priced this exit shut.
+//! - Fetching silver is the setting `get_silvers` (`yes`/`true`).
+//! - The sack is sent as `#id` when the inventory names it ([`sack_in`]), and
+//!   as `my <sack>` when it does not.
 //! - Every list is bounded: [`MAX_PASSES`] passes looked at, one bank trip.
-//! - **Each look and each asking is answered by its own line** ([`Next::Ask`],
-//!   the crate review of 2026-10-01). A reply read up to the first prompt was
-//!   whatever came first: a stranger walking in ended the paying `ask`'s
-//!   window, the routine took it as done and the replan bought a second pass
-//!   (BE-D-1); one late `look #pass` put an expired pass's text in the next
-//!   pass's answer, and the valid one was dropped (BE-D-2); a late `look in`
-//!   read as an empty sack (BE-D-3). Upstream waits for the clerk's lines as
-//!   these do (`day_pass_wl_imt.rb`). A paying asking nobody answered is
-//!   decided by the hands, which were emptied before it: a pass in one is the
-//!   purchase, and none is a failure, which bans the exit rather than buy again.
+//! - **Each look and each asking is answered by its own line** ([`Next::Ask`]).
+//!   A reply read up to the first prompt was whatever came first: a stranger
+//!   walking in could end the paying `ask`'s window, so the routine took it as
+//!   done and the replan bought a second pass; one late `look #pass` could put
+//!   an expired pass's text in the next pass's answer, and the valid one was
+//!   dropped; a late `look in` read as an empty sack. A paying asking nobody
+//!   answered is decided by the hands, which were emptied before it: a pass in
+//!   one is the purchase, and none is a failure, which bans the exit rather
+//!   than buy again.
 
 use cena_map::{Action, Step};
 use hydra_model::{ChunkLine, GameState};
@@ -88,10 +81,10 @@ const CLERK: Answer = Answer {
 
 /// Passes looked at in one sack: the walker's stop, not an estimate.
 const MAX_PASSES: usize = 20;
-/// Upstream's margin either side of the expiry, in seconds.
+/// The margin either side of the expiry, in seconds.
 const MARGIN: i64 = 10;
 
-/// What a town's script says: its code, its name as a pass spells it, what
+/// What a town's routine needs: its code, its name as a pass spells it, what
 /// to ask its clerk for a pass *to* it, the clerk's word, the step to the
 /// clerk and back, and the walks to the bank and back to the clerk.
 struct Town {
@@ -232,8 +225,8 @@ fn town(code: &str) -> Option<&'static Town> {
 pub(in crate::walk) enum Expiry {
     /// Stamped `EXPIRED`.
     Stamped,
-    /// Server epoch seconds, read as upstream reads it: the stated time at
-    /// UTC-5, daylight saving or not.
+    /// Server epoch seconds: the stated time read at UTC-5, daylight saving
+    /// or not.
     At(i64),
     /// The pass did not say.
     Unsaid,
@@ -249,8 +242,8 @@ pub(in crate::walk) struct Pass {
 }
 
 impl Pass {
-    /// Upstream's `expires < Time.now - 10`. Not knowing the time, only the
-    /// stamp says so.
+    /// Expired more than [`MARGIN`] seconds before `now`. Not knowing the
+    /// time, only the stamp says so.
     pub fn lapsed(&self, now: Option<i64>) -> bool {
         match (self.expiry, now) {
             (Expiry::Stamped, _) => true,
@@ -259,7 +252,8 @@ impl Pass {
         }
     }
 
-    /// Upstream's `towns.sort == route.sort and expires > Time.now + 10`.
+    /// Names these two towns, in either order, and is good for more than
+    /// [`MARGIN`] seconds past `now`.
     pub fn serves(&self, one: &str, other: &str, now: Option<i64>) -> bool {
         let named = self
             .towns
@@ -274,7 +268,7 @@ impl Pass {
     }
 }
 
-/// Read the answer to `look #<pass>`, as upstream's downstream hook does.
+/// Read the answer to `look #<pass>`.
 /// `None` when the lines are not a day pass's.
 pub(in crate::walk) fn read_pass(lines: &[ChunkLine]) -> Option<Pass> {
     let mut pass: Option<Pass> = None;
@@ -509,7 +503,7 @@ impl DayPass {
             }
             return self.end(false);
         }
-        // Quoted a price: ask again, as upstream does, but only the once.
+        // Quoted a price: ask again, but only the once.
         if seen.answered("says to you") && asked < 2 {
             return self.ask(asked);
         }
@@ -570,7 +564,8 @@ impl DayPass {
     }
 }
 
-/// Upstream's four ways of finding the sack among what is worn, in order.
+/// Find the sack among what is worn, four ways, in order: by noun, by whole
+/// name, by the end of the name, and by its words in order within the name.
 pub(in crate::walk) fn sack_in(state: &GameState, named: &str) -> Option<String> {
     let lower = named.to_lowercase();
     let worn = || state.inventory_snapshot.on_person();

@@ -1,31 +1,27 @@
 //! The learned menu dictionary on disk: one supplemental TSV for every
 //! character, beside the table Hydra ships.
 //!
-//! Blueprint: Cena's `cena-session/src/menu_store.rs`, less its `prune`,
-//! which nothing called: a save writes only rows the shipped table lacks, so
-//! a release that absorbs them empties the file at the next push anyway.
+//! Nothing prunes it: a save writes only rows the shipped table lacks, so a
+//! release that absorbs them empties the file at the next push anyway.
 //!
 //! # One file, rewritten whole
 //!
-//! The author, 2026-09-20: *"The file is global. Everyone gets the same
-//! command list. Can we do a supplemental tsv, and when another update comes
-//! in it overwrites the tsv file with the existing + new and use new
-//! timestamp?"* A coordinate's meaning is a fact about the game, and every
-//! character receives the same push, so the file is one and always *is* the
-//! answer: load, merge the push, write back.
+//! The file is global: every character gets the same command list. When another
+//! push comes in, the file is rewritten with the existing rows plus the new,
+//! under the new timestamp. A coordinate's meaning is a fact about the game,
+//! and every character receives the same push, so the file is one and always
+//! *is* the answer: load, merge the push, write back.
 //!
 //! # Written the moment a push arrives
 //!
 //! The server pushes `<cmdlist>` when it decides the client is behind, not
-//! on every connection, so a crash must not lose one: the author, *"option 1
-//! of course"*. Measured at once in a month of logs, so the write costs
-//! nothing.
+//! on every connection, so a crash must not lose one. A push is rare (once
+//! in a month of logs, measured), so the write costs nothing.
 //!
 //! # Read when a session starts
 //!
-//! **New in Hydra:** Cena wrote this file and never read it back outside its
-//! tests, so a learned row helped only the session that heard it. A session
-//! here starts from it.
+//! A session starts from the file, so a learned row helps every session
+//! after the one that heard it, not only that one.
 //!
 //! # The shipped table's format
 //!

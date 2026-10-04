@@ -1,11 +1,10 @@
-//! **M2 step 5: resolving a noun to a thing.**
+//! **Resolving a noun to a thing.**
 //!
-//! `plan/18` §2e: *"every interactable carries a stable id... it is what makes
-//! 'the doublet' resolvable to a thing. Cheap, and every later behavior depends
-//! on it."*
+//! Every interactable carries a stable id, and that is what makes "the
+//! doublet" resolvable to a thing.
 //!
-//! The **capture** of `exist=`/`noun=` happened in steps 2 and 4. This is the
-//! lookup, and the two decisions it encodes are the whole of the step:
+//! The model already captures `exist=`/`noun=` as it reads. This is the
+//! lookup, and two decisions shape it:
 //!
 //! 1. **Not a separate registry.** A second copy of every item, kept in sync,
 //!    would be a cache with two writers: when a creature dies the game re-sends

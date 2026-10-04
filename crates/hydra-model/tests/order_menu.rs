@@ -1,6 +1,5 @@
-//! A shop's `order` menu belongs to the room it was read in (the review of
-//! 2026-09-29): kept after a move, `;heal stock` at a second herbalist ordered
-//! by the first shop's numbers.
+//! A shop's `order` menu belongs to the room it was read in: kept after a
+//! move, an order at a second herbalist would use the first shop's numbers.
 
 use hydra_model::GameState;
 use hydra_protocol::Parser;

@@ -1,20 +1,17 @@
 //! **Batched travel**: plain moves sent ahead of the walker, as many as the
-//! account's typeahead lets the game hold, a batch every [`GAP_MS`] (the
-//! author's rule, `plan/16` §5.2g, 2026-10-01).
+//! account's typeahead lets the game hold, a batch every [`GAP_MS`].
 //!
-//! go2 is the reference (`go2.lic:2372-2460`): the first move of a trip is
-//! never sent ahead; no more moves are unanswered than the typeahead allows;
-//! a scripted crossing waits until every move sent has landed; a typeahead
-//! refusal lowers the setting and plans again from where the walker is.
-//! `VellumFE` left this out on purpose ("go2's most fragile code"), so this
-//! keeps to go2's shape and the author's measured numbers:
+//! The first move of a trip is never sent ahead; no more moves are
+//! unanswered than the typeahead allows; a scripted crossing waits until
+//! every move sent has landed; a typeahead refusal lowers the setting and
+//! plans again from where the walker is. Sending ahead is fragile, so this
+//! keeps to that shape and to measured numbers:
 //!
 //! - **A batch is 1 + the typeahead**, the moves the game holds at once: 3
-//!   on the author's account (typeahead 2). The typeahead is go2's own
-//!   setting, `typeahead`, kept per character in the travel file; with none
-//!   set, the author's 2.
+//!   for a typeahead of 2. The typeahead is the `typeahead` travel setting,
+//!   kept per character in the travel file; with none set, 2.
 //! - **A batch every 150 ms**, the measured limit for the next batch not to
-//!   trip typeahead (`plan/16` §5.2f).
+//!   trip typeahead.
 //! - **The game's refusal says the number** (*"Sorry, you may only type ahead
 //!   2 commands."*): the typeahead becomes it, and is kept. A refusal at that
 //!   size already raises the gap 50 ms.
@@ -24,10 +21,9 @@
 //! - **Anything the game says about a move** (a closed door, *you can't go
 //!   there*, roundtime) stops sending; once the walker has stopped moving,
 //!   the trip plans again from the room it is in, and the move that failed
-//!   is met one at a time, with its whole ladder of remedies.
+//!   is met one at a time, with its whole set of remedies.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/pace.rs`, whole; the
-//! typeahead is the Travel page's (`crate::settings`).
+//! The typeahead is the Travel page's (`crate::settings`).
 
 use std::collections::VecDeque;
 
@@ -37,11 +33,11 @@ use hydra_model::movement::MoveFeedback;
 use super::mover::STEP_TIMEOUT_MS;
 use super::{Said, Trip};
 
-/// The time between batches: the author's measured limit.
+/// The time between batches: the measured limit.
 pub const GAP_MS: u64 = 150;
 /// What the gap grows by when a batch of the right size still trips.
 pub const GAP_STEP_MS: u64 = 50;
-/// The typeahead with none set: the author's account.
+/// The typeahead with none set.
 pub const DEFAULT_TYPEAHEAD: u32 = 2;
 /// How long the walker must be still, after the game refused a batched move,
 /// before the trip plans again from where it is.
@@ -83,7 +79,7 @@ impl Pace {
                 self.typeahead = allowed;
                 self.learned = Some(allowed);
             }
-            // No number: one fewer, as go2 does.
+            // No number: one fewer.
             None if outstanding > 1 && self.typeahead > 0 => {
                 self.typeahead -= 1;
                 self.learned = Some(self.typeahead);
@@ -160,9 +156,9 @@ impl Batch {
     }
 }
 
-/// The typeahead the walker's travel settings name: go2's own `typeahead`,
-/// or the author's with none. Off (`0`) while go2's `delay` is set, as go2
-/// has it (`go2.lic:2372`).
+/// The typeahead the walker's travel settings name: its `typeahead`, or
+/// [`DEFAULT_TYPEAHEAD`] with none. Off (`0`) while a `delay` is set: moves
+/// meant to go one at a time with a pause between are not sent ahead.
 fn typeahead_of(walker: &Walker) -> u32 {
     let delayed = walker
         .settings
@@ -195,7 +191,7 @@ impl Trip {
         here: RoomId,
         ms: u64,
     ) -> Option<Said> {
-        // Never the trip's first move (go2 1.2), and only on its feet.
+        // Never the trip's first move, and only on its feet.
         if !self.left_first_room
             || self.run.is_some()
             || walker.posture.as_deref() != Some("standing")

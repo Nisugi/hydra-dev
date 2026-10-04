@@ -1,9 +1,9 @@
 //! `Routine::GuildPassword`: a rogue guild's door (9 exits).
 //!
-//! Upstream (`recognise/routines.rs`, `PASSWORD`): `lean door`, then each verb
-//! of `UserVars.rogue_password` -- split on commas -- on the door, then `go
-//! door`. The exit is priced only for a profile that has the password, so
-//! finding none here is a map newer than the profile, and fails.
+//! `lean door`, then each verb of the profile's `rogue_password` -- split on
+//! commas -- on the door, then `go door`. The exit is priced only for a profile
+//! that has the password, so finding none here is a map newer than the profile,
+//! and fails.
 
 use super::{Next, Seen, Solver};
 
@@ -38,7 +38,7 @@ impl Solver for GuildPassword {
         }
         let left = self.left.get_or_insert_with(Vec::new);
         if left.is_empty() {
-            // Upstream `fput`s the last of it too; a move is what it is.
+            // The last of it is a move, and is sent as one.
             if std::mem::replace(&mut self.gone, true) {
                 return Next::Done;
             }

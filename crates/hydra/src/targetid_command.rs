@@ -1,10 +1,7 @@
-//! `.targetid`: whether each creature's tag is shown after its name (the
-//! author, 2026-10-02: *"targetid, just the switch for now"*). `.targetid`
-//! alone switches it; `.targetid on`, `off` and `status`. Kept in the
-//! character's settings file through its General page's writer
-//! ([`crate::pages`]), which the window reads.
-//!
-//! Blueprint: Cena's `crates/cena/src/targetid.rs`, its switch alone.
+//! `.targetid`: whether each creature's tag is shown after its name. Only
+//! the switch: `.targetid` alone switches it; `.targetid on`, `off` and
+//! `status`. Kept in the character's settings file through its General
+//! page's writer ([`crate::pages`]), which the window reads.
 
 use std::path::Path;
 use std::sync::Arc;

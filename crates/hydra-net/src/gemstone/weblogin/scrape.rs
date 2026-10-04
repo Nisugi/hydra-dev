@@ -3,14 +3,14 @@
 //! Everything here is **pure**: a response's status, headers and body in, a
 //! verdict out. That is the same seam [`reject`](crate::eaccess) draws, and it
 //! is what lets the fragile half of this protocol be tested without a network
-//! -- which matters more here than anywhere else in the login, because
-//! `CLAUDE.md` forbids reaching a live service from this workspace and the
-//! markup can change under us at any time.
+//! -- which matters more here than anywhere else in the login, because no
+//! test may reach a live service and the markup can change under us at any
+//! time.
 //!
 //! # The character scrape is the most fragile thing in this module
 //!
-//! Lich says so outright, and the reason is worth keeping in view: there is no
-//! enumeration endpoint. Unlike eaccess's tab-delimited `C` response, the
+//! The reason is worth keeping in view: there is no enumeration endpoint.
+//! Unlike eaccess's tab-delimited `C` response, the
 //! character list is **server-rendered HTML**, so a markup change does not
 //! error -- it silently matches nothing, which looks exactly like "no such
 //! character". That is why the response status is checked **before** the body
@@ -34,7 +34,7 @@ pub enum LoginRedirect {
 /// The path an account that has never set a security question is sent to.
 ///
 /// **This is a success, not a failure**, and it is the kind of thing only a
-/// live run finds. Lich confirmed it with a second test account: the session is
+/// live run finds. Confirmed with a second test account: the session is
 /// already fully authenticated at this point -- the account name renders in the
 /// page banner and the real session cookie is set -- and navigating straight to
 /// the play page works. Treating it as a failure would lock out every account
@@ -43,10 +43,9 @@ const SECURITY_QA_PATH: &str = "/playdotnet/account/security_qa.asp";
 
 /// Classify the `Location` of a login POST's redirect.
 ///
-/// The **target path is the signal**; the body is never parsed for control
-/// flow (`plan/10` §5.4, from Lich: *"compare the `Location` header's path
-/// against the two page params you sent, don't parse body text for control
-/// flow"*).
+/// The **target path is the signal**: the `Location` header's path is
+/// compared against the two page params sent, and the body is never parsed
+/// for control flow.
 ///
 /// A query string is ignored, because the two confirmed failure shapes differ
 /// only there: a wrong password gives `?error=&returnto=/dr/` and a nonexistent
@@ -69,8 +68,8 @@ pub fn classify_login_redirect(location: Option<&str>, instance: &Instance) -> L
 
 /// Whether a redirect away from the character list means "no subscription".
 ///
-/// Matched by **shape, not by an exact string**. Lich confirmed live that the
-/// path is instance-specific -- `DragonRealms` Prime's is plain
+/// Matched by **shape, not by an exact string**. The path is instance-specific
+/// (confirmed live) -- `DragonRealms` Prime's is plain
 /// `subscription_needed.asp`, but Platinum's is `subscription_to_plat_needed.asp`
 /// and Fallen's is `subscription_to_fall_needed.asp` -- so an exact match would
 /// let an unseen variant fall through to a generic error and lose the real
@@ -102,7 +101,7 @@ pub fn is_subscription_needed(location: &str, instance: &Instance) -> bool {
 
 /// Find a character's `charID` in a character-list page.
 ///
-/// The markup, from Lich's live capture:
+/// The markup, from a live capture:
 ///
 /// ```html
 /// <input type=radio name="charID" id="W_TESTACCOUNT_000" value="W_TESTACCOUNT_000" checked  >
@@ -110,12 +109,11 @@ pub fn is_subscription_needed(location: &str, instance: &Instance) -> bool {
 /// ```
 ///
 /// The id and the display name are in **two different elements**, tied by the
-/// `for` attribute. Matching is case-insensitive on a trimmed name, as Lich's
-/// `casecmp?` does.
+/// `for` attribute. Matching is case-insensitive on a trimmed name.
 ///
-/// Written as a scan rather than with a regex crate: the workspace has no regex
-/// dependency, and `plan/05` §-1 says build the simplest thing that works. The
-/// shape being matched is fixed and small.
+/// Written as a scan rather than with a regex crate: this crate has no regex
+/// dependency, the simplest thing that works is preferred, and the shape being
+/// matched is fixed and small.
 #[must_use]
 pub fn find_char_code(body: &str, character: &str) -> Option<String> {
     let wanted = character.trim();
@@ -130,7 +128,7 @@ pub fn find_char_code(body: &str, character: &str) -> Option<String> {
 /// Public so a diagnostic can report *which* characters were found when the one
 /// asked for was not. That is the difference between "that character is not on
 /// this instance" and "the markup changed and we matched nothing at all" --
-/// precisely the failure Lich warns is otherwise silent.
+/// precisely the failure that is otherwise silent.
 #[must_use]
 pub fn character_entries(body: &str) -> Vec<(String, String)> {
     let mut found = Vec::new();
@@ -202,10 +200,9 @@ impl std::fmt::Debug for Launch {
 ///
 /// - a **duplicate** `host`, `port` or `key` is refused outright. Last-value-
 ///   wins would otherwise let a repeated parameter override the real one --
-///   Lich's `DUPLICATE_QUERY_PARAM`, and the subtlest of these checks.
+///   the subtlest of these checks.
 /// - the host and port must **equal** the instance's pinned pair. Every
-///   `GemStone` row is confirmed live, so there is no looser suffix path here;
-///   Lich needs one only for its unverified `DragonRealms` rows.
+///   `GemStone` row is confirmed live, so there is no looser suffix path here.
 /// - a blank value is a missing value.
 ///
 /// # Errors
@@ -280,8 +277,8 @@ fn percent_decode(value: &str) -> String {
             }
             b'%' if index + 2 < bytes.len() => {
                 // The two bytes after `%`, as bytes: sliced as a `str`, a
-                // multibyte character there panicked on its boundary (the
-                // review of 2026-09-29); it is not hex either way.
+                // multibyte character there would panic on its boundary; it is
+                // not hex either way.
                 let hex = std::str::from_utf8(&bytes[index + 1..index + 3]);
                 if let Some(byte) = hex.ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
                     out.push(byte);
@@ -303,8 +300,8 @@ fn percent_decode(value: &str) -> String {
 /// The one host every hop of the selection chain may point at.
 pub const TRUSTED_HOST: &str = "www.play.net";
 
-/// The path the chain's final, absolute redirect must name. Lich's
-/// `validate_final_url!` (`web_login.rb:483-487`) accepts nothing else.
+/// The path the chain's final, absolute redirect must name. Nothing else is
+/// accepted.
 const FINAL_PATH: &str = "/play/home.asp";
 
 /// What to do with one `Location` from the character-selection chain.
@@ -320,34 +317,27 @@ pub enum Hop {
 /// Decide where one redirect in the selection chain goes -- **and refuse any
 /// that leaves play.net**.
 ///
-/// # This is a security boundary, and it was not one
+/// # This is a security boundary
 ///
-/// The loop in `http.rs` used to follow any `Location` that started with
-/// `http`, verbatim. So a redirect to `http://anything/` -- a downgrade, an
-/// off-site host, a MITM'd hop -- was fetched with the session's cookie jar,
-/// and the chain it led to could end on a URL whose `host=`/`key=` then
-/// reached [`parse_launch`] (review finding 3). `parse_launch` pins host and
-/// port against the instance table, which kept the game socket safe; nothing
-/// kept the REQUESTS safe.
-///
-/// Lich refuses it (`web_login.rb:430-431`, `:483-487`) and this ports its
-/// rule:
+/// Following any `Location` that starts with `http` would fetch a redirect to
+/// `http://anything/` -- a downgrade, an off-site host, an intercepted hop --
+/// with the session's cookie jar, and the chain it led to could end on a URL
+/// whose `host=`/`key=` then reached [`parse_launch`]. `parse_launch` pins
+/// host and port against the instance table, which keeps the game socket
+/// safe; this keeps the REQUESTS safe. The rule:
 ///
 /// - **An absolute `Location` ends the chain**, and must be exactly
 ///   `https://www.play.net/play/home.asp` -- scheme `https`, default port,
-///   no userinfo, that path. Lich's reason for checking every absolute URL,
-///   `http://` included, is the downgrade: a plain-http target must be
+///   no userinfo, that path. Every absolute URL is checked, `http://`
+///   included, because of the downgrade: a plain-http target must be
 ///   recognised and REJECTED, not requested.
 /// - **A relative one is followed**, resolved against `https://www.play.net/`,
 ///   and the resolved URL is checked again. That catches the one relative
 ///   form that is not relative: `//evil.example/x` is a network-path
-///   reference, and resolving it lands on another host. Lich sends it as a
-///   literal path on its open connection, so it cannot leave play.net there;
-///   Cena resolves, so it must re-check.
-///
-/// One Cena behaviour is kept that Lich does not have: a RELATIVE location
-/// already carrying `host=` and `key=` is taken as the launch URL. It is
-/// same-origin by construction and `parse_launch` still pins what it names.
+///   reference, and resolving it lands on another host.
+/// - A RELATIVE location already carrying `host=` and `key=` is taken as the
+///   launch URL. It is same-origin by construction and `parse_launch` still
+///   pins what it names.
 ///
 /// # Errors
 ///
@@ -385,7 +375,7 @@ pub fn next_hop(location: &str) -> Result<Hop, WebLoginFailure> {
 }
 
 /// Scheme `https`, host `www.play.net`, port 443, no userinfo -- the origin
-/// half of Lich's `validate_final_url!`.
+/// half of the final-URL check.
 fn is_play_net(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
         && url.host_str() == Some(TRUSTED_HOST)

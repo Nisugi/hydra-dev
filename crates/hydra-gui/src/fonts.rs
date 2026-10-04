@@ -4,9 +4,7 @@
 //! first. Each is a family of its own in egui, named as the theme names it,
 //! with the theme's fallbacks after it and egui's own after those.
 //!
-//! Blueprint: Cena's `cena-gui/src/fonts.rs` (the folder), widened by the
-//! author (2026-10-02) with installed fonts, through `fontdb`, and
-//! fallbacks.
+//! Installed fonts are found through `fontdb`.
 //!
 //! **Only what the theme names is loaded**, not the folder whole nor the
 //! computer's hundreds; and a file that does not parse as a font is refused

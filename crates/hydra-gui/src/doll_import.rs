@@ -1,12 +1,10 @@
-//! A player's `VellumFE` dolls brought into Hydra's `dolls` folder:
-//! `.doll import <folder>`.
-//!
-//! Blueprint: Cena's `cena-gui/src/doll_import.rs`.
+//! A player's dolls from another folder brought into Hydra's `dolls`
+//! folder: `.doll import <folder>`.
 //!
 //! Each PNG is copied, pictures and their overlays alike. A picture whose
-//! calibration `VellumFE` kept beside it, `<picture>.toml`, and not in the
-//! picture, has it written into the copy (`calibration.rs`), as it is: the
-//! author's rule is that a doll's calibration lives in its picture. The
+//! calibration was kept beside it, `<picture>.toml`, and not in the
+//! picture, has it written into the copy (`calibration.rs`), as it is: a
+//! doll's calibration lives in its picture. The
 //! player's own files are never changed, and a file already in Hydra's
 //! folder is left as it is.
 
@@ -31,9 +29,8 @@ pub(crate) struct DollsImported {
     pub(crate) kept: Vec<String>,
 }
 
-/// Where `VellumFE` keeps its dolls under `folder`: its own
-/// `global/images/dolls` when `folder` is `VellumFE`'s home, or `folder`
-/// itself.
+/// Where the dolls are under `folder`: its `global/images/dolls` when it
+/// has one, or `folder` itself.
 fn dolls_under(folder: &Path) -> PathBuf {
     let pool = folder.join("global").join("images").join("dolls");
     if pool.is_dir() {
@@ -103,12 +100,12 @@ pub(crate) fn import_dolls(folder: &Path, into: &Path) -> Result<DollsImported, 
 mod tests {
     use super::import_dolls;
 
-    /// `VellumFE`'s home, its dolls under `global/images/dolls`: a picture
+    /// A folder with its dolls under `global/images/dolls`: a picture
     /// calibrated beside it, an overlay, and a picture already in Hydra's
     /// folder. The calibration goes into the copy; the player's own files
     /// are as they were; the one already there is left alone.
     #[test]
-    fn vellums_dolls_come_over_their_calibration_in_the_picture() {
+    fn dolls_come_over_their_calibration_in_the_picture() {
         let root = std::env::temp_dir().join(format!("hydra-doll-import-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let pool = root

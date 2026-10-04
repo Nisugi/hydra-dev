@@ -1,14 +1,13 @@
-//! Resolving a noun to a thing: **M2 step 5**, `plan/18` §2e.
+//! Resolving a noun to a thing.
 //!
-//! Split out of `state.rs` under Rule 4.1 (`plan/05:352-353`).
+//! Kept apart from `state.rs` -- move code down, do not raise the cap.
 //!
 //! # What this is, and what it deliberately is not
 //!
-//! §2e says *"every interactable carries a stable id... it is what makes 'the
-//! doublet' resolvable to a thing"*. The **capture** of `exist=`/`noun=` already
-//! happened in steps 2 and 4 -- every `RoomItem` in the room
-//! and in every container carries both. What was missing is the lookup, and that
-//! is all this adds.
+//! Every interactable carries a stable id, which is what makes "the doublet"
+//! resolvable to a thing. The **capture** of `exist=`/`noun=` happens
+//! elsewhere -- every `RoomItem` in the room and in every container carries
+//! both. This is the lookup, and that is all.
 //!
 //! It is **not a separate registry**. A second copy of every item, kept in sync
 //! with the room and the inventory, would be a cache with two writers and a
@@ -19,9 +18,9 @@
 //!
 //! # Why a noun can be ambiguous, and why that is reported rather than guessed
 //!
-//! MEASURED on `GSIV-Monstr` (2025-09-04): a single `room objs` body carried two
-//! creatures, and the author's own capture of 2025-04-18 shows a container
-//! holding several items whose nouns repeat across containers. `noun=` is what a
+//! MEASURED in recorded sessions: a single `room objs` body carried two
+//! creatures of one noun, and a capture shows a container holding several
+//! items whose nouns repeat across containers. `noun=` is what a
 //! command targets, and the game itself disambiguates with ordinals -- so a
 //! consumer that silently took the first match would send `attack artificer` at
 //! the wrong artificer.
@@ -62,7 +61,7 @@ impl GameState {
     /// Every thing currently known by this noun.
     ///
     /// Searched in a **defined order** -- creatures, room objects, players, then
-    /// containers by id -- so the result is deterministic for criterion 7 and so
+    /// containers by id -- so the result is deterministic for a replay and so
     /// `.first()` means something stable to a caller who uses it.
     ///
     /// Creatures come first deliberately: a noun that matches both a creature and

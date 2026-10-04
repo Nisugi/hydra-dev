@@ -1,9 +1,8 @@
 //! What a bar paints under its overlay and its text: its trough and its fill,
 //! in its shape. Across and upright, a rectangle filled from one edge; an
 //! orb, a circle filled from the bottom as a flask fills; a ring, a band
-//! filled clockwise from the top (the author, 2026-09-28: *"we also need
-//! circle progress bars (health/mana orbs!) The goal being to give all the
-//! options possible for custom overlays."*).
+//! filled clockwise from the top: circle bars for health and mana orbs, so
+//! custom overlays have every shape to work with.
 //!
 //! Each shape takes art of its own: an image under the fill in place of its
 //! trough (an empty orb's glass), an image the fill uncovers in place of its

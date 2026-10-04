@@ -1,20 +1,17 @@
 //! The chunk-local state of the state machine, and its predicates.
 //!
-//! `parse_events` keeps ~26 locals across its 1,100 lines. They are named
-//! here as the fields of one struct, with the comment Lich gave each one
-//! condensed to its reason; the branches in the sibling modules read and
-//! write them through `&mut Cursor`.
+//! The machine keeps ~26 pieces of state across a chunk. They are named here
+//! as the fields of one struct, each with its reason; the branches in the
+//! sibling modules read and write them through `&mut Cursor`.
 //!
 //! # Events live in an arena, not in the emit list
 //!
-//! Lich links events by object identity: `interrupted_own`, `spawn_root`,
-//! `root_ref`, `pending_echoes[].owner` all *are* the hash they point to, and
-//! `save_event` is `events.any? { |e| e.equal?(ev) }`. Here every event ever
-//! opened in the chunk goes into [`Cursor::pool`] and is named by its index
-//! ([`EvId`]); the emit order is a separate list of ids. A superseded cast or
-//! a switch artifact stays in the pool unemitted, exactly as Lich's
-//! unreferenced hash is dropped -- and a lineage reference to it resolves to
-//! nothing at emit, as `process` does (`processor.rb:139-147`).
+//! Events refer to one another -- an interrupted own attack, a spawn root, a
+//! lineage reference, a pending echo's owner. Rather than by identity, every
+//! event ever opened in the chunk goes into [`Cursor::pool`] and is named by
+//! its index ([`EvId`]); the emit order is a separate list of ids. A
+//! superseded cast or a switch artifact stays in the pool unemitted -- and a
+//! lineage reference to it resolves to nothing at emit.
 
 use std::collections::{BTreeMap, VecDeque};
 
@@ -130,9 +127,10 @@ pub(super) struct Cursor<'a> {
     pub chunk_deaths: Vec<i64>,
     /// Ownership of `DoT` casts, per `(spell, victim)`: `Some(true)` is ours.
     ///
-    /// Lich writes `nil` for a tick line, which overwrites an earlier
-    /// `:self` -- so only the FIRST tick after our cast is ours. Ported as
-    /// is; a fix is a behaviour change for the author to rule on.
+    /// A tick line writes `None`, which overwrites an earlier `Some(true)`
+    /// -- so only the FIRST tick after our cast is ours. Whether later ticks
+    /// should stay ours is an open question; changing it would change
+    /// behaviour.
     pub cast_owner: BTreeMap<(String, String), Option<bool>>,
     /// A nearby player's `AoE` opener, while its actor-less lines fan out.
     pub foreign_latch: Option<String>,
@@ -210,7 +208,7 @@ impl<'a> Cursor<'a> {
     }
 
     /// Identity-guarded push, plus the released children that must follow
-    /// their parent (`save_event`, `processor.rb:369-381`).
+    /// their parent.
     pub fn save_event(&mut self, id: EvId) {
         if self.events.contains(&id) {
             return;
@@ -256,7 +254,7 @@ impl<'a> Cursor<'a> {
 
     // --- predicates -----------------------------------------------------
 
-    /// A fact-less bare gesture (`bare_cast?`, `processor.rb:266-272`).
+    /// A fact-less bare gesture.
     pub fn bare_cast(&self, id: EvId) -> bool {
         let e = &self.pool[id];
         e.attack_born

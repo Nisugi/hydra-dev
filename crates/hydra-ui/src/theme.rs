@@ -1,19 +1,15 @@
-//! The palette's tokens: every colour Hydra draws, named by what it means
-//! (`plan/57` §3a), and a palette holding a colour for each.
+//! The palette's tokens: every colour Hydra draws, named by what it means,
+//! and a palette holding a colour for each.
 //!
 //! A token names a meaning, never a screen: *health*, not *the bar in the
 //! vitals window*. A frontend asks the palette for a token's colour and
-//! draws with it; a theme (`plan/57` step 2) fills the palette from its
-//! recipe and pins. Until one does, [`Palette::bare`] holds the colours
-//! Hydra drew before it had themes, each one as its literal was, over
-//! egui's own dark mode: not a theme, and never shipped as one (the author,
-//! 2026-09-30: *"There is no theme applied. I'm not sure all black should
-//! be a theme"*).
+//! draws with it; a theme fills the palette from its recipe and pins. Until
+//! one does, [`Palette::bare`] holds Hydra's plain colours over egui's own
+//! dark mode: not a theme, and never shipped as one.
 //!
-//! Blueprint: Cena's `cena-ui/src/theme.rs`, with its harmony generator
-//! (`harmony.rs`, `oklch.rs`), its theme files (`file.rs`), and a theme's
-//! shape (`shape.rs`) and type (`typeface.rs`), a character's own theme
-//! ([`Chosen`]) and Wrayth's colours (`wrayth.rs`).
+//! Beside the tokens: the harmony generator (`harmony.rs`, `oklch.rs`), theme
+//! files (`file.rs`), a theme's shape (`shape.rs`) and type (`typeface.rs`),
+//! a character's own theme ([`Chosen`]) and Wrayth's colours (`wrayth.rs`).
 
 mod file;
 mod harmony;
@@ -390,7 +386,7 @@ impl Token {
         Token::ALL.into_iter().find(|token| token.name() == name)
     }
 
-    /// How the harmony gives it a colour (`plan/57` §3a): a slot in the
+    /// How the harmony gives it a colour: a slot in the
     /// scheme where the hue is free, its own hue where the hue carries its
     /// meaning, and the rest as the role says.
     #[must_use]
@@ -423,7 +419,7 @@ impl Token {
             Token::Accent => free(0, 0.0, 0.0),
             Token::Link => free(0, -0.06, 0.02),
             Token::Hydra => free(1, 0.06, -0.02),
-            // The game's text, as VellumFE's roles had them.
+            // The game's text.
             Token::RoomName => free(4, -0.04, -0.06),
             Token::RoomPlate => Role::Plate,
             Token::Creature => free(3, 0.02, 0.02),
@@ -575,9 +571,7 @@ impl Token {
         }
     }
 
-    /// The colour Hydra drew for it before it had themes
-    /// (`crates/hydra-gui`'s literals as they were, most of them Despana's
-    /// or `VellumFE`'s).
+    /// Its plain colour, worn when no theme is: most of them Despana's.
     #[must_use]
     pub const fn bare(self) -> Rgb {
         match self {
@@ -654,7 +648,7 @@ pub struct Palette {
 }
 
 impl Palette {
-    /// The colours Hydra drew before it had themes: not a theme (see the
+    /// Hydra's plain colours, worn when no theme is: not a theme (see the
     /// module's doc).
     #[must_use]
     pub fn bare() -> Self {
@@ -735,9 +729,9 @@ mod tests {
         assert_eq!(hex([0x4a, 0x7a, 0xb3]), "#4a7ab3");
     }
 
-    /// The crate review of 2026-10-01, UI-4: eight bytes with a character of
-    /// two in them cut a character in half, and a theme file holding one
-    /// crashed Hydra at every start. Anything not a hex digit is refused.
+    /// Eight bytes with a two-byte character in them would cut a character
+    /// in half, and a theme file holding one would crash Hydra at every
+    /// start. Anything not a hex digit is refused.
     #[test]
     fn a_colour_with_other_characters_is_refused_not_a_crash() {
         assert_eq!(parse_hex("#12345é1"), None);

@@ -1,7 +1,7 @@
 //! A `<menu>` of bare coordinates becomes labelled, sendable commands.
 //!
 //! The wire answers `_menu #<exist id>` with coordinates and **no text at
-//! all** -- MEASURED over all 425 `<mi>` in the author's September logs, the
+//! all** -- across 425 `<mi>` in real game logs, the
 //! only attributes are `coord`, `noun` and `menu_cat`, and **zero** carry a
 //! label or command. Every label and every command comes from a dictionary
 //! the client ships (`data/menu_commands.tsv`, 1,106 entries), so without
@@ -14,8 +14,8 @@
 use hydra_model::MenuCommands;
 use hydra_protocol::{Frame, Parser};
 
-/// A real menu, trimmed from the author's 2026-09-20 log
-/// (`2026-09-20_12-19-45.xml`, 60 items). Kept verbatim in shape: the
+/// A real menu, trimmed from real game output (60 items). Kept verbatim in
+/// shape: the
 /// envelope's `cat_list`, coordinates with no labels, and one coordinate
 /// (`2524,2564`) that the shipped dictionary does not know.
 const REAL_MENU: &str = concat!(
@@ -52,18 +52,18 @@ fn menu(line: &str) -> hydra_protocol::Menu {
 #[test]
 fn the_dictionary_is_the_live_clients_copy() {
     // 1,106 entries, from `%APPDATA%/Wrayth/GS4/cmdlist1.xml`
-    // (`timestamp="1788300900.1.1.1"`, 2026-09-05) -- NOT the 592-entry copy
-    // `VellumFE` ships, whose timestamp is from 2003.
+    // (`timestamp="1788300900.1.1.1"`) -- NOT an older 592-entry copy whose
+    // timestamp is from 2003.
     //
-    // The corpus caught the difference: 8 of the 60 coordinates in a real
-    // menu were missing from the old file, every one above `2524,2500`.
+    // Real traffic shows the difference: 8 of the 60 coordinates in a real
+    // menu are missing from the old file, every one above `2524,2500`.
     assert_eq!(MenuCommands::get().len(), 1106);
 }
 
 #[test]
 fn the_coordinates_the_2003_file_lacked_now_resolve() {
     // UCS attacks, focused multistrike and `symbol of sleep`: commands the
-    // shipped-with-Vellum file predates by fifteen years.
+    // 2003 file predates by fifteen years.
     let dict = MenuCommands::get();
     let missing = [
         ("2524,2564", "jab @", "6"),
@@ -97,7 +97,7 @@ mod depth {
 
     #[test]
     fn the_menu_is_three_levels_deep_at_most() {
-        // MEASURED across all 1,106 entries: 634 at depth 1, 453 at depth 2,
+        // Across all 1,106 entries: 634 at depth 1, 453 at depth 2,
         // and 19 at depth 3 -- all nineteen of them `5_roleplay-swear`.
         let dict = MenuCommands::get();
         let mut counts = std::collections::BTreeMap::new();
@@ -238,12 +238,12 @@ mod resolving_a_real_menu {
 
     #[test]
     fn an_unknown_coordinate_is_carried_rather_than_dropped() {
-        // Updating the dictionary fixed the 8 real unknowns, but cannot
+        // A current dictionary resolves the 8 real unknowns, but cannot
         // fix the general case: the client's copy will always lag the
         // server's, and the wire carries no label to fall back on.
         //
-        // Dropping the item would silently shorten the player's menu, which
-        // is Rule 2.2's whole point. A visibly unnamed entry is the honest
+        // Dropping the item would silently shorten the player's menu, and
+        // the model drops nothing the game sent. A visibly unnamed entry is the honest
         // failure.
         let items = MenuCommands::get().resolve(&menu(REAL_MENU), (EXIST, ""), None, None);
         let unknown = items.iter().find(|i| i.coord == "9999,9999").expect("kept");
@@ -372,7 +372,7 @@ fn the_noun_disambiguates_a_repeated_coordinate() {
 }
 
 /// An `<mi noun=>` is the item's own word, `%`; `@` is the object clicked,
-/// `#` its id (`Wrayth protocol.txt:28`). The author's menu asks the clicked
+/// `#` its id. This menu asks the clicked
 /// object *about* each noun, so `ask @ about %` with `noun="amplify"` is
 /// `ask #<id> about amplify`, labelled `ask about amplify`, and needs
 /// nothing more.

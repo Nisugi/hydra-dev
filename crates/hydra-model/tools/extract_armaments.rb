@@ -2,18 +2,21 @@
 # frozen_string_literal: true
 
 #
-# Extract Lich's weapon, armor and shield stat tables into the TSVs that
+# Extract the weapon, armor and shield stat tables into the TSVs that
 # `hydra-model` ships.
 #
 # Run from the workspace root:
 #
 #   ruby crates/hydra-model/tools/extract_armaments.rb \
-#        reference/lich-5/lib/gemstone/armaments \
+#        <armaments directory> \
 #        crates/hydra-model/data
 #
+# where `<armaments directory>` holds `weapon_stats*.rb`, `armor_stats.rb` and
+# `shield_stats.rb`.
+#
 # A COMMITTED tool, not a throwaway -- the same reasoning
-# `extract_crit_tables.rb` records: the data gets re-cut whenever Lich updates
-# its tables, and a script nobody kept means the next regeneration is hand
+# `extract_crit_tables.rb` records: the data gets re-cut whenever the source
+# tables change, and a script nobody kept means the next regeneration is hand
 # work.
 #
 # ## Why Ruby rather than a Python parse
@@ -42,8 +45,8 @@
 # ## The 20-element arrays are POSITIONAL
 #
 # `hindrances` and `training_reqs` are indexed by spell circle, with `nil` in
-# the positions that have no circle. Lich documents the mapping in a comment
-# above each table; it is reproduced in `armor.tsv`'s header so the TSV is
+# the positions that have no circle. The source documents the mapping in a
+# comment above each table; it is reproduced in `armor.tsv`'s header so the TSV is
 # readable without the Ruby.
 #
 #   [0] Act Pen        [1] Minor Spiritual   [2] Major Spiritual  [3] Cleric
@@ -54,11 +57,10 @@
 #
 # ## Two values are DERIVED, not stored, so they are not in the TSV
 #
-# `find_crit_divisor` and `find_coverage` (`armor_stats.rb:352-390`) are pure
-# functions of the armor group: divisor is `{1=>5, 2=>6, 3=>7, 4=>9, 5=>11}`
-# and coverage buckets ASG into four ranges. An earlier version of this script
-# wrote empty columns for them, having guessed at field names the data does
-# not have -- they belong in Rust, beside the data rather than in it.
+# The crit divisor and the coverage are pure functions of the armor group:
+# divisor is `{1=>5, 2=>6, 3=>7, 4=>9, 5=>11}` and coverage buckets ASG into
+# four ranges. The data has no fields for them, so they belong in Rust, beside
+# the data rather than in it.
 #
 # `nil` is written as an empty column rather than `0`: a circle that does not
 # exist is not a circle with no hindrance, and collapsing them would make

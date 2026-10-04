@@ -212,9 +212,8 @@ fn at_the_paying_asking() -> DayPass {
     pass
 }
 
-/// The crate review of 2026-10-01, BE-D-1: the paying asking unanswered
-/// (a stranger's prompt ended its window) was taken as done, and the replan
-/// bought a second pass. Unanswered with nothing in the hands is a failure,
+/// A paying asking left unanswered (a stranger's prompt ended its window)
+/// must not be taken as done, or the replan buys a second pass. Unanswered with nothing in the hands is a failure,
 /// which bans the exit.
 #[test]
 fn an_unanswered_paying_asking_with_empty_hands_fails() {
@@ -236,7 +235,7 @@ fn an_unanswered_paying_asking_with_a_pass_in_hand_takes_it() {
     assert_eq!(holding.ask(&mut pass), asks("look #88", DESCRIBED));
 }
 
-/// BE-D-2: a pass's answer starts at its own description, so the lines are
+/// A pass's answer starts at its own description, so the lines are
 /// read from there; and what answers a look is a pass's description.
 #[test]
 fn a_look_is_answered_by_a_description_and_a_stranger_is_not_one() {

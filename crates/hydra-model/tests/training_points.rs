@@ -1,18 +1,16 @@
-//! Training points: the four `expr` labels the model was not reading.
+//! Training points: four `expr` labels beside the level.
 //!
-//! Found by censusing the `<dialogData>` labels at the author's request
-//! (2026-09-21). MEASURED over one live session:
+//! A census of the `<dialogData>` labels, MEASURED over one live session:
 //!
 //! ```text
 //! 14,366 <label> in all, and every one of them in a dialog the model
-//! already read -- except four:
+//! reads otherwise -- except four:
 //!
-//!   expr: yourLvl (read), PTPs, MTPs, p2m, m2p (none read)
+//!   expr: yourLvl, PTPs, MTPs, p2m, m2p
 //! ```
 //!
-//! **Lich does not read these at all** -- `grep -rniE 'ptp|mtp'` over
-//! `reference/lich-5/lib` finds nothing -- so the wire is the only authority
-//! and its own tooltips are the documentation.
+//! The wire is the only authority on these, and its own tooltips are the
+//! documentation.
 //!
 //! The dialog below is verbatim from that session.
 
@@ -57,7 +55,7 @@ fn the_real_dialog_teaches_all_four() {
 
 #[test]
 fn not_told_is_not_zero() {
-    // §5.2. A character whose `expr` dialog has not arrived has no reading,
+    // Unknown is not zero. A character whose `expr` dialog has not arrived has no reading,
     // and `Some(0)` above proves the distinction is not academic: mental
     // training really is zero for this character.
     let exp = &GameState::default().character.experience;
@@ -67,26 +65,19 @@ fn not_told_is_not_zero() {
 
 #[test]
 fn a_routine_expr_refresh_does_not_erase_them() {
-    // **A ONE-CHARACTER CENSUS GOT THIS BACKWARDS, and the author said so.**
+    // **A one-character census is misleading here.** A character earning
+    // ascension experience gains no training points, so they barely appear.
     //
-    // > **AUTHOR, 2026-09-21:** *"you only see the one because my character is
-    // > not doing regular experience so he doesn't gain tps, he is doing
-    // > ascension experience which doesn't report there"*. And: *"this is also
-    // > why I expected you to sleuth through the lich parser, xmlparser, and
-    // > all of it's related things ... rather than just looking at what my
-    // > character only sees"*.
-    //
-    // MEASURED, both characters, same rule:
+    // MEASURED, two characters:
     //
     // | character | experience | `PTPs` labels |
     // |---|---|---|
-    // | Nisugi, one session | ascension | **1** |
-    // | Nerten, three logs | regular | **10,598** |
+    // | one session | ascension | **1** |
+    // | three logs | regular | **10,598** |
     //
-    // I had read 1-of-158 as "the points arrive in the login burst". They
-    // arrive whenever they CHANGE, and a character earning regular experience
-    // changes them constantly. So this test is far more load-bearing than that
-    // reading suggested: a dialog that replaced the whole struct would wipe the
+    // The points do not arrive only in the login burst. They arrive whenever
+    // they CHANGE, and a character earning regular experience changes them
+    // constantly. So a dialog that replaced the whole struct would wipe the
     // points on every mind-state tick, ten thousand times a session.
     let refresh = concat!(
         r#"<dialogData id='expr'><progressBar id='mindState' value='62' text='muddled'/>"#,
@@ -144,7 +135,7 @@ fn a_reconnect_keeps_them_because_the_character_still_has_them() {
 
 #[test]
 fn spending_points_is_a_new_reading_not_a_merge() {
-    // The author's correction says these arrive whenever they CHANGE, so the
+    // These arrive whenever they CHANGE, so the
     // interesting case is a second dialog with different numbers -- a guild
     // visit, or a level. The new reading must win outright.
     let spent = concat!(

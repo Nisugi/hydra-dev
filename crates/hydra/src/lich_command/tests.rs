@@ -1,4 +1,4 @@
-//! Blueprint: Cena's `crates/cena/src/lich.rs` tests.
+//! `.lich`'s tests: the switch, the view and Lich's folder, each kept.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

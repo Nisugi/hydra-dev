@@ -1,6 +1,5 @@
 //! What the character wears, and what its wandolier holds in reserve: the
-//! `inv` and `reserve` streams, typed. Lich's `GameObj.inv` and
-//! `GameObj.reserve` (`lib/common/gameobj.rb:668,671`).
+//! `inv` and `reserve` streams, typed.
 //!
 //! # What the wire sends for `inv`
 //!
@@ -17,58 +16,49 @@
 //! MEASURED over every `inv` block in the committed fixtures, 13 in five
 //! files: all begin `Your worn items are:`; the 347 item lines all start with
 //! two spaces and a non-space, carry an `exist` link, and are not bolded; 7
-//! lines are blank. `VellumFE` reads the same list the same way, the first link
-//! on a line being the item (`reference/VellumFE/src/core/game_objects/mod.rs:293-330`),
-//! and splits off what follows `Placed alongside you:` as items at your feet,
-//! from feeds its tests date 2026-01-02 and 2026-07-28 (`:685`, `:728`). No
-//! committed fixture here carries that header: the split is `VellumFE`'s,
-//! UNVERIFIED on this wire.
+//! lines are blank. The first link on a line is the item. What follows
+//! `Placed alongside you:` is read as items at your feet; no committed
+//! fixture carries that header, so that split is UNVERIFIED on this wire.
 //!
 //! # The list usually has no end tag
 //!
-//! **11 of the 13 blocks are never popped.** The three hunt fixtures under
-//! `crates/cena-behavior/tests/fixtures/` refresh the list inside a combat
-//! round, and every one of their 11 blocks runs on into the round's prose,
-//! still on the `inv` stream, until the prompt closes it
-//! (`Frame::StreamPopForced`): `arch_kill.xml:28-60` lists the 31 items and
-//! then `You nock a faewood <a ...>arrow</a> ... in your <a ...>glowbark long bow</a>`.
-//! Only the login's block is popped.
+//! **11 of the 13 blocks are never popped.** The three hunt fixtures
+//! refresh the list inside a combat round, and every one of their 11 blocks
+//! runs on into the round's prose, still on the `inv` stream, until the
+//! prompt closes it (`Frame::StreamPopForced`): `arch_kill.xml:28-60` lists
+//! the 31 items and then `You nock a faewood <a ...>arrow</a> ... in your
+//! <a ...>glowbark long bow</a>`. Only the login's block is popped.
 //!
-//! So a list cannot be taken as everything its stream held. Lich does
-//! (`xmlparser.rb:1183-1184`, every `<a>` while the stream is `inv`), and
-//! commits at a `<popStream>` (`:586`) that these blocks never send. `VellumFE`
-//! commits at the pop and throws away a list the prompt closed
-//! (`core/messages/element.rs:486-493`), which here would be every list
-//! refreshed mid-hunt. This reads the list **up to its first line that is not
-//! a list line** and keeps it at the prompt, popped or not. The login's block
-//! and the 11 hunt blocks all end cleanly that way (the census above).
+//! So a list cannot be taken as everything its stream held, nor committed
+//! only at a `<popStream>` these blocks never send, nor thrown away when the
+//! prompt closes it -- which would be every list refreshed mid-hunt. This
+//! reads the list **up to its first line that is not a list line** and keeps
+//! it at the prompt, popped or not. The login's block and the 11 hunt blocks
+//! all end cleanly that way (the census above).
 //!
-//! **And what the block runs on into is the main window's** (the crate
-//! review of 2026-10-01, MO-A-2): from the first line after the header that
-//! is not indented two spaces, the block's lines are routed as main-window
-//! lines (`GameState::past_list`), so the archer's shot that follows an
-//! arrow leaving the quiver reaches combat, loot, incidents and the story.
+//! **And what the block runs on into is the main window's**: from the first
+//! line after the header that is not indented two spaces, the block's lines
+//! are routed as main-window lines (`GameState::past_list`), so the archer's
+//! shot that follows an arrow leaving the quiver reaches combat, loot,
+//! incidents and the story.
 //!
 //! # The reserve
 //!
-//! Lich stages every `<a>` of the `reserve` stream as a reserved item
-//! (`xmlparser.rb:556,1185-1186`, `gameobj.rb:509-512`), from `nil` until the
-//! first list. **No committed fixture carries the stream's text**, so no line
-//! shape is known and there is nothing to stop at: a `reserve` list the prompt
-//! closed is dropped, `VellumFE`'s rule (`element.rs:507-513`), and one that
-//! was popped is kept whole, every object on every line, Lich's rule. The
-//! census in `tests/stream_routing.rs` counts 91 `reserve` pushes in 208 logs;
-//! how many are popped is UNVERIFIED, and if most are not, [`Reserve::items`]
-//! will stay `None` after a `reserve list`. A capture of `reserve list` would
-//! settle both.
+//! Every object on the `reserve` stream is a reserved item, from `None`
+//! until the first list. **No committed fixture carries the stream's text**,
+//! so no line shape is known and there is nothing to stop at: a `reserve`
+//! list the prompt closed is dropped, and one that was popped is kept whole,
+//! every object on every line. The census in `tests/stream_routing.rs`
+//! counts 91 `reserve` pushes in 208 logs; how many are popped is
+//! UNVERIFIED, and if most are not, [`Reserve::items`] will stay `None` after
+//! a `reserve list`. A capture of `reserve list` would settle both.
 //!
 //! # Never stated is not empty
 //!
 //! `None` until a list has been read; `Some` of an empty slice once the game
-//! has listed nothing. Lich's `GameObj.inv` answers `nil` for both
-//! (`registry_or_nil`, `gameobj.rb:1566-1568`). A reconnect keeps both lists:
-//! a logged-off character wears what it wore (`reconnect.rs`), and the login
-//! burst sends the `inv` list again anyway.
+//! has listed nothing. A reconnect keeps both lists: a logged-off character
+//! wears what it wore (`reconnect.rs`), and the login burst sends the `inv`
+//! list again anyway.
 
 use super::GameState;
 use super::containers::ItemRef;
@@ -83,7 +73,7 @@ pub const RESERVE: &str = "reserve";
 
 /// The line that opens the worn list.
 const WORN_HEADER: &str = "Your worn items are:";
-/// The line after which the list is at your feet (`VellumFE`'s reading).
+/// The line after which the list is at your feet (UNVERIFIED).
 const AT_FEET_HEADER: &str = "Placed alongside you";
 
 /// One list's lines, from its stream's push until the prompt.
@@ -174,9 +164,7 @@ impl Worn {
         self.items.as_ref().map(|_| self.at_feet.as_slice())
     }
 
-    /// Whether something with this noun is worn: bigshot's
-    /// `GameObj.inv.map { |item| item.noun }.include?(noun)`
-    /// (`bigshot.lic:4559`). `None`: no list read yet.
+    /// Whether something with this noun is worn. `None`: no list read yet.
     #[must_use]
     pub fn wears(&self, noun: &str) -> Option<bool> {
         self.items()
@@ -239,7 +227,7 @@ fn item_line(line: &ChunkLine, text: &str) -> Option<ItemRef> {
     (!bold).then_some(item)
 }
 
-/// What the wandolier holds in reserve: Lich's `GameObj.reserve`.
+/// What the wandolier holds in reserve.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Reserve {
     /// `None` until a list is read.
@@ -248,8 +236,8 @@ pub struct Reserve {
 }
 
 impl Reserve {
-    /// Every reserved item. `None`: no whole list read yet, which is when
-    /// bigshot sends `reserve list` (`bigshot.lic:5987`).
+    /// Every reserved item. `None`: no whole list read yet, which is when a
+    /// caller that needs it sends `reserve list`.
     #[must_use]
     pub fn items(&self) -> Option<&[ItemRef]> {
         self.items.as_deref()
@@ -279,8 +267,8 @@ impl Reserve {
 impl GameState {
     /// Whether `line`, completed on `stream`, is past the end of an `inv`
     /// list the game never popped: the round's prose it runs on into, which
-    /// is the main window's (the crate review of 2026-10-01, MO-A-2).
-    /// MEASURED: of 5,929 `inv` pushes in the author's September logs, 5,895
+    /// is the main window's.
+    /// MEASURED: of 5,929 `inv` pushes in a month of logs, 5,895
     /// run on unpopped to the prompt, 5,487 of them holding the archer's shot;
     /// left on `inv`, combat, loot, incidents and the story never saw it.
     pub(super) fn past_list(&mut self, stream: &str, line: &Runs) -> bool {

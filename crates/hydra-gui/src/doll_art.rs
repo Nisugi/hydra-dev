@@ -1,8 +1,6 @@
-//! A doll picture's overlays: the **Doll plus** (`plan/55` §2a, step 5).
+//! A doll picture's overlays: the **Doll plus**.
 //!
-//! `VellumFE`'s naming, kept so art made for either client works in both
-//! (`reference/VellumFE/src/config/pool.rs:306-392`): beside the picture
-//! `<picture>.png`, an overlay is `<picture>_<part>_<level>.png`, the level
+//! Beside the picture `<picture>.png`, an overlay is `<picture>_<part>_<level>.png`, the level
 //! one of `healthy`, `injury1`-`3` and `scar1`-`3`, the part the game's id
 //! in any case. An overlay is the picture's own size and drawn over all of
 //! it, not at the part's anchor. A picture with no overlays of its own
@@ -10,7 +8,7 @@
 //! `nisugi_*`'s.
 //!
 //! Where a part has an overlay for what it shows, the overlay is drawn in
-//! place of its dot; where it has none, the dot stays (`plan/55` §2a).
+//! place of its dot; where it has none, the dot stays.
 //! Only what is shown is read (`pictures.rs`): the folder's listing, kept
 //! until the folder changes, and an overlay when its part shows its level.
 
@@ -20,9 +18,8 @@ use std::sync::Arc;
 
 use crate::widget::doll::PARTS;
 
-/// The levels an overlay is drawn for, as `VellumFE` names them in a file
-/// (`reference/VellumFE/src/config/skins.rs:644-669`): whole, three wounds,
-/// three scars.
+/// The levels an overlay is drawn for, as a file names them: whole, three
+/// wounds, three scars.
 pub(crate) const LEVELS: [&str; 7] = [
     "healthy", "injury1", "injury2", "injury3", "scar1", "scar2", "scar3",
 ];

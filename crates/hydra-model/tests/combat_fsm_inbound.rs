@@ -1,10 +1,9 @@
-//! `processor_inbound_spec.rb`, ported: attribution at the state-machine
-//! level, through the real parser and `GameState`'s chunk boundary.
+//! Attribution at the state-machine level, through the real parser and
+//! `GameState`'s chunk boundary.
 //!
-//! Each case is one of Lich's, keeping its name and the real-feed incident
-//! it pins. Cases that exercise `persist_event`, `process`'s emit order, or
-//! the creature registry are not here -- they belong to the registry step.
-//! Cases about ingestion provenance (`source`) have no counterpart.
+//! Each case is named for the real-feed incident it pins. Cases that
+//! exercise the emit order or the creature registry are in
+//! `combat_registry.rs`.
 //!
 //! Every chunk is closed by a prompt through [`GameState::apply`], so this
 //! also exercises the `close_chunk` wiring and the prompt-time stamp.
@@ -25,7 +24,7 @@ fn does_not_apply_a_creatures_damage_to_itself_when_it_attacks_us() {
         "  AS: +176 vs DS: +76 with AvD: +20 + d100 roll: +64 = +184",
         "   ... and hits for 28 points of damage!",
         "   Smack to the eye bursts blood vessels.",
-        // the emote that used to hand the ogre its own damage
+        // the emote that could hand the ogre its own damage
         &format!("{ogre} throws her head back and laughs hysterically."),
     ]);
     assert_eq!(f.events.len(), 1);

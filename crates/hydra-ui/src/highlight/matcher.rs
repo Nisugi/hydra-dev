@@ -2,16 +2,16 @@
 //! pattern built once, in one order, and one way of painting.
 //!
 //! **One order.** Highlights are taken by category, then by name, so the
-//! same file paints the same line the same way every time (Cena's `VellumFE`
-//! lesson: paint that hung on a map's order). Where two paint the same
+//! same file paints the same line the same way every time, never by the
+//! order of a map. Where two paint the same
 //! letters, the first in that order keeps them; and the words a highlight
 //! found keep their paint over a highlight of the whole line, so a name is
 //! still a name in a line coloured as a channel's.
 //!
 //! **What a hidden line still does.** A line one highlight hides is still
 //! looked at by the rest: its sound, banner and notification still come
-//! ("hide this, but tell me"). `VellumFE` hid first, and a hidden line could
-//! never call.
+//! ("hide this, but tell me"). Hiding first would leave a hidden line
+//! unable ever to call.
 
 use std::time::Duration;
 

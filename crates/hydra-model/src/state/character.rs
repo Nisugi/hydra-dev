@@ -1,6 +1,4 @@
 //! The character: what the game says of the one playing.
-//!
-//! Blueprint: Cena's `cena-model/src/state/character.rs`.
 
 pub mod blocks;
 pub mod body;
@@ -29,8 +27,8 @@ use super::lines::Chunk;
 
 /// How badly one body part is hurt.
 ///
-/// Wound and scar are **separate tracks**, per Lich: a scar is what a healed
-/// wound leaves, so a part can be scarred and unwounded at once. Rank 0 is
+/// Wound and scar are **separate tracks**: a scar is what a healed wound
+/// leaves, so a part can be scarred and unwounded at once. Rank 0 is
 /// healthy.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Injury {
@@ -240,14 +238,13 @@ impl Character {
     ///
     /// # A part can carry a wound AND a scar
     ///
-    /// > **AUTHOR, 2026-09-20:** *"I'm healthy, I get injured and I get a
-    /// > wound, rank 1, 2, or 3. If an empath heals me then the wound is
-    /// > healed. If I heal from an herb though, the wound heals 1 rank, and I
-    /// > gain a scar of the rank that was healed. So R2W -> R1W & R2S ->
-    /// > R0W & R2S -> R1S -> Healthy."*
+    /// An injury is a wound of rank 1, 2 or 3. An empath heals it outright;
+    /// a herb heals it one rank and leaves a scar of the rank that was
+    /// healed. So: R2W, then R1W and R2S, then R0W and R2S, then R1S, then
+    /// healthy.
     ///
-    /// Lich is the citation (`xmlparser.rb:811-815`): `Injury<n>` sets the
-    /// wound alone, and `Scar<n>` sets `wound = 0` plus the scar. A scar
+    /// `Injury<n>` sets the wound alone, and `Scar<n>` sets `wound = 0` plus
+    /// the scar. A scar
     /// image means the wound is gone; a wound image says nothing about the
     /// scar, so the last-known scar is kept under it ([`body::apply_image`]).
     pub(super) fn apply_injury_image(&mut self, part: &str, name: &str) {

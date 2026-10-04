@@ -1,7 +1,7 @@
 //! What was typed, for up and down.
 //!
-//! Blueprint: Cena's `cena-gui/src/play/history.rs`; the file it is kept
-//! in is the window's (`hydra-gui`'s `play/history.rs`). Walking back keeps
+//! The file it is kept in is the window's (`hydra-gui`'s
+//! `play/history.rs`). Walking back keeps
 //! the line being typed, and walking forward past the newest line gives it
 //! back.
 

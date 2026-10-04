@@ -1,6 +1,4 @@
 //! Where a session is in its life, and which connection it is on.
-//!
-//! Blueprint: Cena's `cena-session/src/lifecycle.rs`.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};

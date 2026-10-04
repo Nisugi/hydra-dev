@@ -1,17 +1,14 @@
-//! A widget's own page (the author, 2026-09-28: a
-//! health bar's right-click, *Settings...*, *"should take you to settings to
-//! edit that bar, is it horizontal or vertical, is the text inside it or
-//! outside it, is it just a percent, or just current/max, or text label plus
-//! numbers, or any combination, what color is it? what overlay am I
-//! using"*). Every way in opens the one settings menu at its place
-//! (`settings_menu.rs`): the right-click's *Settings...* asks for this
-//! widget's page there.
+//! A widget's own page: a health bar's right-click, *Settings...*, takes
+//! the player to that bar's settings -- horizontal or vertical, its text
+//! inside or outside it, a percent, current/max, a label with numbers or
+//! any mix, its colour, its overlay. Every way in opens the one settings
+//! menu at its place (`settings_menu.rs`): the right-click's *Settings...*
+//! asks for this widget's page there.
 //!
 //! The pages are the play window's, built from its layout, and a change is
 //! made to the layout and saved with it: no behavior is behind them. A bar
 //! widget's page holds its [`Look`]; the Room widget's, which of its parts
-//! it shows ([`RoomParts`]): *"it should take you to pick which streams show
-//! in the room window"*.
+//! it shows ([`RoomParts`]): which streams show in the Room window.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -106,7 +103,7 @@ fn face_set(face: &mut hydra_ui::theme::Face, key: &str, to: Option<&str>) -> Re
 }
 
 /// The pictures a widget's page offers, from the data folder: a bar's
-/// images in `overlays`, a doll's in `dolls` (`plan/55`).
+/// images in `overlays`, a doll's in `dolls`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pictures {
     /// Each PNG in `overlays`.

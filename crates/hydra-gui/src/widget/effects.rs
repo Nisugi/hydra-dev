@@ -1,6 +1,6 @@
-//! The effect lists, with the character's tracked effects (`crate::tracked`),
-//! as Saga draws them: the four lists (Active spells, Buffs, Debuffs,
-//! Cooldowns), the Missing widget, and the Timers panel that merges them.
+//! The effect lists, with the character's tracked effects (`crate::tracked`):
+//! the four lists (Active spells, Buffs, Debuffs, Cooldowns), the Missing
+//! widget, and the Timers panel that merges them.
 //!
 //! A tracked row wears its colour and label, and its name runs its command
 //! when clicked. A tracked effect with missing on that is not up is listed in
@@ -25,7 +25,7 @@ struct Up<'a> {
 }
 
 /// The effects of `category` that are up, one per name: the one with the
-/// most time left, in the game's order (Saga, 0.9.x).
+/// most time left, in the game's order.
 fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
     let now = state.game_time_now();
     let mut rows: Vec<Up<'_>> = Vec::new();
@@ -112,7 +112,7 @@ pub(crate) struct TimersLook {
 }
 
 impl Default for TimersLook {
-    /// Saga's: buffs, debuffs and cooldowns, every one, no Missing box.
+    /// Buffs, debuffs and cooldowns, every one, no Missing box.
     fn default() -> Self {
         Self {
             lists: vec![Category::Buffs, Category::Debuffs, Category::Cooldowns],
@@ -175,7 +175,7 @@ pub(super) fn timers(
     clicked
 }
 
-/// A list's mark in the Timers panel, as Saga marks it.
+/// A list's mark in the Timers panel.
 fn glyph(category: Category) -> (&'static str, T) {
     match category {
         Category::ActiveSpells => ("✦", T::ActiveSpells),

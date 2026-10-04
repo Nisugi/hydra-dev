@@ -1,10 +1,5 @@
-//! Lines the player types **for Hydra, not for the game** (author,
-//! 2026-09-21: *"there should be a command symbol that indicates it's a
-//! command and don't send it to the game"*).
-//!
-//! Blueprint: Cena's `cena-session/src/command/claimant.rs`, less its taker
-//! of bare lines (`sc`'s typed spell numbers), which waits for a family that
-//! takes one.
+//! Lines the player types **for Hydra, not for the game**: a command symbol
+//! marks a line as a command, and such a line is never sent to the game.
 //!
 //! # The symbol decides, not the word
 //!
@@ -13,16 +8,14 @@
 //! game says `.go22 bank` in the room. So an unrecognised command is answered
 //! with "I do not know that", and the game never hears it.
 //!
-//! The symbol is **`.`** (the author, 2026-09-29: *"hydra's default command
-//! key should be changed from ; to ."*): `;` is Lich's, and stays Lich's.
+//! The symbol is **`.`** by default: `;` is Lich's, and stays Lich's.
 //! It is the character's to change, on the settings menu's *General* page
 //! ([`Settings`]), and a running character takes a new one at once.
 //!
-//! Lich's own symbol sits beside it (the author, 2026-10-03: *"we need to
-//! add a lich command symbol setting next to the hydra command symbol in the
-//! settings. default to ; for lich commands"*): a line it marks is the
-//! player's Lich's, and neither Hydra's nor the game's (`crate::lich`). It
-//! must be the one the player's Lich itself answers to.
+//! Lich's own symbol sits beside it, a setting of its own that defaults to
+//! `;`: a line it marks is the player's Lich's, and neither Hydra's nor the
+//! game's (`crate::lich`). It must be the one the player's Lich itself
+//! answers to.
 //!
 //! # This crate knows nothing about commands
 //!
@@ -209,7 +202,7 @@ mod tests {
         seen.lock().map(|seen| seen.clone()).unwrap_or_default()
     }
 
-    /// The author's rule: `.historyy tail` must never reach the game.
+    /// A mistyped command, `.historyy tail`, must never reach the game.
     #[test]
     fn a_line_with_the_symbol_is_hydras_known_or_not() {
         let (desk, lines) = desk(None);

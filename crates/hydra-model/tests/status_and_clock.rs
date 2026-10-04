@@ -1,8 +1,8 @@
 //! Status indicators and the server clock, against the shapes the live server
 //! actually sent.
 //!
-//! The fixtures here are taken from Cena's own capture of 2026-09-18
-//! (`plan/15` §2a.4a), not invented: the indicator burst is the real one, the
+//! The fixtures here are taken from a real capture, not invented: the
+//! indicator burst is the real one, the
 //! roundtime figures are three real roundtimes, and the quoting is what the
 //! wire used.
 
@@ -24,7 +24,7 @@ fn ids_normalise_across_the_forms_callers_use() {
 
 /// **`get` collapses two different facts; `is_known` separates them.**
 ///
-/// `plan/12` §5.2: "`Unknown` is a first-class value, not a default." After a
+/// `Unknown` is a first-class value, not a default. After a
 /// reconnect nothing has been reported, and a confident `false` would be a
 /// stale belief about a connection that has ended.
 #[test]
@@ -39,14 +39,14 @@ fn never_reported_is_distinguishable_from_reported_false() {
     assert!(
         !s.is_known("webbed"),
         "...but must NOT be known. Collapsing these is the stale-belief bug \
-         plan/12 §5.2 exists to prevent."
+         Unknown exists to prevent."
     );
 }
 
 /// `set` reports whether anything changed, so a caller can skip a no-op.
 ///
 /// This is not cosmetic: the login burst sets ten indicators at once
-/// (MEASURED, `plan/15` §2a.4a) and nine of them are already what they were.
+/// (MEASURED) and nine of them are already what they were.
 #[test]
 fn set_reports_whether_the_value_actually_changed() {
     let mut s = StatusInfo::default();
@@ -73,8 +73,7 @@ fn clearing_returns_every_indicator_to_unknown() {
 ///
 /// Byte-for-byte the shape from the capture, **including the double quotes**
 /// -- `<roundTime>` uses single quotes and `<indicator>` uses double, and a
-/// matcher that assumes one form silently finds nothing (`plan/15` §2a.4a,
-/// finding 4).
+/// matcher that assumes one form silently finds nothing.
 #[test]
 fn the_login_indicator_burst_lands_in_state() {
     let burst = concat!(
@@ -122,7 +121,7 @@ fn the_login_indicator_burst_lands_in_state() {
 /// rather than by field.
 ///
 /// `IconPOISONED` and `IconDISEASED` are on the wire and absent from the
-/// wiki's ten (`plan/15` §2, note 1).
+/// wiki's ten.
 #[test]
 fn an_id_the_wiki_omits_is_stored_anyway() {
     let mut state = GameState::default();
@@ -188,7 +187,7 @@ fn a_real_roundtime_is_in_effect_and_then_is_not() {
     assert_eq!(
         state.in_roundtime_after(0),
         Some(false),
-        "value IS the end instant (plan/15 §2a.4a): at value, roundtime is over"
+        "value IS the end instant: at value, roundtime is over"
     );
     assert_eq!(state.roundtime_remaining_after(0), Some(0));
 }
@@ -221,23 +220,23 @@ fn the_clock_advances_between_prompts() {
 /// Two states that saw the same frames are equal, even though the local
 /// instants differ.
 ///
-/// **This is criterion 7's requirement, pinned at the type.** Deriving
-/// `PartialEq` on `GameState` made `replay_determinism.rs` go red: two replays
-/// of one recording produced `Instant`s microseconds apart, and a whole-state
-/// comparison saw two different states. `Recorder`'s docs already warned that
-/// "a wall clock is the single easiest way to make a replay non-deterministic";
+/// **Replay must be deterministic, and this pins it at the type.** If
+/// `PartialEq` on `GameState` compared local instants, two replays of one
+/// recording would produce `Instant`s microseconds apart, and a whole-state
+/// comparison would see two different states (`replay_determinism.rs`). A
+/// wall clock is the single easiest way to make a replay non-deterministic;
 /// this is that rule enforced one layer up.
 ///
 /// The local receipt instant is an observation about WHEN state arrived, not
 /// part of the state. Two sessions that saw the same frames are in the same
 /// state regardless of when they saw them.
 ///
-/// # This test was right and its fixture was too small
+/// # What this test cannot see
 ///
 /// It feeds a bare prompt, so it covers only the field that `PartialEq`
-/// excludes by name. It stayed green while the same `Instant` reading reached
-/// the comparison through `Effect::ends_at`, which is compared -- because no
-/// effect is in the fixture (review MO-1).
+/// excludes by name. An `Instant` reading could still reach the comparison
+/// through `Effect::ends_at`, which is compared, and no effect is in this
+/// fixture.
 ///
 /// `tests/effects_are_replayable.rs` is the case this one could not see. The
 /// pair is worth keeping separate: this asserts the exclusion, that one
@@ -262,7 +261,7 @@ fn equality_ignores_when_the_clock_reading_arrived_locally() {
     assert_eq!(
         first, second,
         "the same frames must produce equal state whatever the local clock \
-         said at the time -- this is what criterion 7's replay compares"
+         said at the time -- this is what a replay compares"
     );
 }
 
@@ -271,12 +270,9 @@ fn equality_ignores_when_the_clock_reading_arrived_locally() {
 /// The typed accessors collapse them: `status.stunned()` answers a confident
 /// `false` for an indicator the game has never mentioned, and after a
 /// reconnect that is every indicator — `reconnect.rs` clears the map and
-/// `indicator` is absent from the login burst, unanimously across all seven
-/// captured logins.
-///
-/// A behavior that casts on "not stunned" would then act on a belief nothing
-/// supports, which is the stale-belief failure `plan/12` §5.2 exists to
-/// prevent (review MO-4).
+/// A behavior that casts on "not stunned" when nothing has said so would act
+/// on a belief nothing supports: the stale-belief failure Unknown exists to
+/// prevent.
 #[test]
 fn an_unreported_indicator_is_unknown_not_false() {
     let mut status = hydra_model::StatusInfo::default();
@@ -305,23 +301,16 @@ fn an_unreported_indicator_is_unknown_not_false() {
         status.known().dead(),
         None,
         "but anything that ACTS must be able to tell 'the game says you are \
-         alive' from 'the game has not said'. plan/12 section 5.2 calls the \
-         second Unknown, and treating it as a confident answer is the failure \
-         that rule exists to prevent."
+         alive' from 'the game has not said'. The second is Unknown, and \
+         treating it as a confident answer is the failure Unknown exists to \
+         prevent."
     );
 }
 
 /// **Indicators SURVIVE a reconnect**, and the burst re-declares them anyway.
 ///
-/// This test used to be `a_reconnect_makes_every_indicator_unknown_rather_
-/// than_false`, and its doc said *"`invalidate_for_reconnect` clears the
-/// indicators, and nothing re-teaches them until the player acts"*. Both
-/// halves are false, and the second is measurably so.
-///
-/// > **AUTHOR, 2026-09-20:** *"time stops for 99.9% of things when you're
-/// > offline"*
-///
-/// A character out of the world does not stop standing, and a stun does not
+/// Time stops for nearly everything while a character is offline. A
+/// character out of the world does not stop standing, and a stun does not
 /// tick away while nobody is playing. MEASURED in two captures: the burst
 /// declares **all ten** indicators explicitly, `visible="n"` included --
 ///
@@ -334,9 +323,9 @@ fn an_unreported_indicator_is_unknown_not_false() {
 /// them is correct, and anything that did change is corrected in the same
 /// breath.
 ///
-/// The three-state distinction this test was written to protect still matters
-/// and still has a test: `a_cleared_status_is_unknown_rather_than_reported_
-/// false` in `reconnect_invalidation.rs` asserts it against `StatusInfo::clear`
+/// The three-state distinction still matters and has its own test:
+/// `a_cleared_status_is_unknown_rather_than_reported_false` in
+/// `reconnect_invalidation.rs` asserts it against `StatusInfo::clear`
 /// directly, which is the path that does drop indicators.
 #[test]
 fn a_reconnect_keeps_the_indicators_the_burst_will_re_declare() {
@@ -360,7 +349,7 @@ fn a_reconnect_keeps_the_indicators_the_burst_will_re_declare() {
 
 /// A roundtime the game stated is not ended by a timer tag that cannot be
 /// read -- words, a negative, a number too large, or no value at all -- and
-/// the tag is kept, typed; a zero is a real zero (the crate review of 2026-09-28, R9).
+/// the tag is kept, typed; a zero is a real zero.
 #[test]
 fn a_timer_that_cannot_be_read_leaves_the_roundtime_as_it_was() {
     let apply = |state: &mut GameState, wire: &str| -> Vec<Frame> {

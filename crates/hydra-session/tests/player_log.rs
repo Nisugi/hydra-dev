@@ -1,13 +1,12 @@
-//! `plan/25` step 1: the record, the bounded channel, and the drop counter.
+//! The player log's record, its bounded channel, and the drop counter.
 //!
-//! These test §4's three properties, all of which are about what happens
+//! These test three properties, all of which are about what happens
 //! **between** the actor and the disk. No file is written here.
 //!
-//! The reason they matter is a working implementation that got it wrong.
-//! Lichborne's `sessionLog.ts` is careful to keep its READ path off the thread
-//! that owns every session's socket -- and then writes with `appendFileSync`
-//! on that thread, swallowing the error to `console.error`. A slow disk stalls
-//! every character and the lost lines are reported to nobody.
+//! The reason they matter: a log that keeps its READ path off the task that
+//! owns every session's socket, and then writes synchronously on that task,
+//! swallowing the error, lets a slow disk stall every character and reports
+//! the lost lines to nobody.
 
 use hydra_session::{LogLine, PlayerLog};
 
@@ -51,15 +50,14 @@ fn a_full_channel_drops_rather_than_blocking() {
     //
     // VERIFIED by mutation: swapping `try_send` for `blocking_send` fails this
     // suite rather than hanging it, because a blocking send inside a runtime
-    // panics. So property 1 is enforced here rather than merely asserted --
-    // which is not what I expected when writing this, and is worth recording:
-    // the first draft of this comment said a regression would hang the test.
+    // panics. So property 1 is enforced here rather than merely asserted: a
+    // regression fails the test, it does not hang it.
     assert!(!log.record(line("third")), "the third should not fit");
 }
 
 #[test]
 fn a_dropped_line_is_counted() {
-    // **PROPERTY 2.** §5.2: a gap nobody is told about is indistinguishable
+    // **PROPERTY 2.** A gap nobody is told about is indistinguishable
     // from no gap. A log that silently skips lines under load produces a file
     // that READS as complete and is not.
     let (log, _sink) = PlayerLog::with_capacity(1);
@@ -103,7 +101,7 @@ fn clones_share_one_counter() {
 
 #[test]
 fn the_writers_own_failures_reach_the_same_counter() {
-    // Step 2's writer calls `note_dropped` when a line is lost AFTER leaving
+    // The writer calls `note_dropped` when a line is lost AFTER leaving
     // the channel -- a failed write, a full disk. One counter, because a
     // reader asking "is my history complete?" does not care which side lost it.
     let (log, sink) = PlayerLog::new();
@@ -143,8 +141,8 @@ async fn the_sink_ends_when_every_log_is_gone() {
 #[test]
 fn a_zero_capacity_log_still_has_room_for_one() {
     // A log with no room would drop every line while reporting itself as a
-    // working log -- the exact "quietly claims complete history" outcome §4
-    // forbids. No panic either: a session survives its log.
+    // working log -- the exact "quietly claims complete history" outcome the
+    // counter exists to prevent. No panic either: a session survives its log.
     let (log, mut sink) = PlayerLog::with_capacity(0);
     assert!(log.record(line("one")));
     assert!(!log.record(line("two")), "full: dropped");

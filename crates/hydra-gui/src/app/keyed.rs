@@ -1,13 +1,10 @@
-//! A pressed key's macro, done (`plan/52` step 1): commands sent on the
+//! A pressed key's macro, done: commands sent on the
 //! character as if typed, the command input filled, or one of Hydra's
 //! actions asked of the window as its own button would ask it. A send
 //! macro's commands after a wait are kept here and sent when it is over,
 //! each frame sending those due and asking for a frame at the next.
 //!
-//! Blueprint: Cena's `cena-gui/src/app/keyed.rs`, and the *Keys* page's
-//! changes from its `app/settings.rs`.
-//!
-//! **The keys the fork catches** (`plan/47` step 7): the numpad's, through
+//! **The keys the fork catches**: the numpad's, through
 //! its numpad channel, and those egui has no name for -- Pause, Scroll Lock
 //! and the rest -- through its key capture, pinned at `ed8b264`. Each is told
 //! only the bound keys, so an unbound one still types or reaches egui; while
@@ -15,8 +12,7 @@
 //! goes to the page. On macOS the Clear key, which winit calls `NumLock`, is
 //! always caught: it switches the numpad between typing and sending its
 //! keys, as `NumLock` does elsewhere. Each is told the keys of the play
-//! window that last had the keyboard, its character's own among them
-//! (`plan/52` step 2).
+//! window that last had the keyboard, its character's own among them.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -53,7 +49,7 @@ pub(super) fn numpad_mode(waiting: bool, clear: Option<bool>, always: bool) -> N
 /// it has the keyboard: those egui saw, taken from its input before anything
 /// draws so no widget sees a bound key, then, while it has the keyboard,
 /// those the fork `caught`. One on the command input while something else
-/// has the keyboard is left to that (`plan/52` step 3).
+/// has the keyboard is left to that.
 pub(super) fn pressed(
     ui: &egui::Ui,
     keys: keys::Keys<'_>,
@@ -177,7 +173,7 @@ impl App {
     }
 
     /// The play window of `seats`' `n`th character, from 1, opened and
-    /// given the keyboard (`plan/52` step 8); nothing past the last.
+    /// given the keyboard; nothing past the last.
     pub(super) fn bring(&mut self, context: &egui::Context, seats: &[Arc<Seat>], n: u8) {
         let Some(seat) = usize::from(n).checked_sub(1).and_then(|at| seats.get(at)) else {
             return;

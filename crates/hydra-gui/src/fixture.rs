@@ -1,8 +1,7 @@
 //! What the GUI's tests draw: Ashryn mid-hunt, as a snapshot and a story.
 //!
-//! Blueprint: Cena's `cena-gui/src/fixture.rs`. A story here hears what the
-//! session publishes: frames, as the parser makes them from the wire, and
-//! prompts and sent lines.
+//! A story here hears what the session publishes: frames, as the parser
+//! makes them from the wire, and prompts and sent lines.
 
 use hydra_model::{ChunkLine, GameState, RoomItem};
 use hydra_protocol::frame::{Amount, Link, LinkKind, ProgressBar, Style, TextFrame};

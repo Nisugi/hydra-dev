@@ -1,8 +1,8 @@
-//! The record and the bounded channel: **`plan/25` step 1**.
+//! The record and the bounded channel.
 //!
-//! Blueprint: Cena's `cena-session/src/player_log/channel.rs`. The module doc
-//! beside it records WHY the channel is bounded and why a drop is counted;
-//! this is the code that does it. Hydra's line carries no session or
+//! The channel is bounded so the actor, which owns the game socket, never
+//! waits on the disk; a line that does not fit is dropped and counted, so a
+//! hole in the history is always reported. A line carries no session or
 //! connection number: one log is one character's, and a reconnect is said in
 //! the log as Hydra's own line.
 
@@ -13,10 +13,10 @@ use hydra_net::Redactions;
 
 /// How many lines may wait for the writer before one is dropped.
 ///
-/// **Sized against the login burst, which is the worst case measured.** The
-/// first live session (2026-09-18) dropped 99 events from the broadcast ring
-/// during login, and that burst is the densest text this client sees: room,
-/// exits, worn inventory, spell lists and the services table arriving at once.
+/// **Sized against the login burst, which is the worst case measured.** A
+/// live session's login once dropped 99 events from the broadcast ring, and
+/// that burst is the densest text this client sees: room, exits, worn
+/// inventory, spell lists and the services table arriving at once.
 ///
 /// 4096 is that with two orders of magnitude of headroom, which is the right
 /// shape for a buffer whose consumer does one `write` per batch. A number
@@ -28,17 +28,15 @@ pub const CAPACITY: usize = 4096;
 /// One line on its way to disk.
 ///
 /// Deliberately flat: a timestamp, where it came from, and what it said. No
-/// styling, no runs, no frame. See the module doc on why this is not
-/// `cena-ui`'s `StoryLine`.
+/// styling, no runs, no frame: the log keeps the text a person read, not how
+/// it was drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogLine {
     /// Wall clock at the moment the line was handed over, `HH:MM:SS.mmm`.
     ///
-    /// **One stamp, and the date is not in it** (author, 2026-09-21: *"you
-    /// talking about two timestamps on every line? that's a bit much"*). The
-    /// wire log settled the same question first, and `sink/config.rs:175` gives
-    /// the reason: the date *"is already here"* -- in the filename -- *"and
-    /// repeating it on 30,000 lines is waste"*.
+    /// **One stamp, and the date is not in it.** The date is already in the
+    /// filename, as the wire log's is, and repeating it on every line is
+    /// waste.
     ///
     /// Same format as the wire log's, so two logs of one session line up by
     /// eye. That is the argument for keeping both.
@@ -85,7 +83,8 @@ pub(crate) type Shared = Arc<Mutex<Redactions>>;
 
 /// The writer's end: where lines arrive.
 ///
-/// Held by step 2's writer task, which is the only thing that should own one.
+/// Held by the writer task ([`super::writer`]), which is the only thing that
+/// should own one.
 #[derive(Debug)]
 pub struct LogSink {
     rx: tokio::sync::mpsc::Receiver<LogLine>,
@@ -95,7 +94,7 @@ pub struct LogSink {
 }
 
 /// What reaches the writer: a line, or a reader asking for everything so far
-/// to be on disk (`plan/25` §5: *"reads flush the writer's buffer first"*).
+/// to be on disk: reads flush the writer's buffer first.
 #[derive(Debug)]
 pub enum Arrival {
     /// A line to write.
@@ -141,7 +140,7 @@ impl PlayerLog {
 
     /// Ask the writer to put every line recorded so far on disk, and wait
     /// until it has: what a read does first, or a search of the live session
-    /// misses what is still buffered (`plan/25` §1, Lichborne's rule).
+    /// misses what is still buffered.
     ///
     /// **Never call this from the actor.** It waits, up to two seconds;
     /// [`Self::record`] is the actor's, and never does.
@@ -210,7 +209,7 @@ impl PlayerLog {
     /// **Non-zero means the archive has a hole**, and a frontend should say so.
     /// The alternative -- a log that quietly skips lines under load -- produces
     /// a file that reads as complete and is not, which is the one outcome
-    /// `plan/25` §4 exists to prevent.
+    /// the count exists to prevent.
     #[must_use]
     pub fn dropped(&self) -> u64 {
         self.dropped.load(Ordering::Relaxed)
@@ -243,7 +242,7 @@ impl LogSink {
     }
 
     /// The shared drop count, so the writer can report it alongside its own
-    /// failures. Step 2 adds write errors to this same counter: from a
+    /// failures. The writer adds write errors to this same counter: from a
     /// reader's side, a line lost to a full channel and one lost to a full
     /// disk are the same hole.
     #[must_use]
@@ -253,7 +252,7 @@ impl LogSink {
 
     /// Count a line lost after it left the channel.
     ///
-    /// For step 2's writer, whose failures are the other half of what
+    /// For the writer, whose failures are the other half of what
     /// [`PlayerLog::dropped`] reports.
     pub fn note_dropped(&self) {
         self.dropped.fetch_add(1, Ordering::Relaxed);

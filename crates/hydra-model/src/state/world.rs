@@ -1,10 +1,7 @@
 //! What the game says of the world rather than the character: when the next
-//! pulse comes, and the world events under way. Both parsed as frames and,
-//! until `plan/49` Stage B step 6, dropped here for want of a place.
+//! pulse comes, and the world events under way.
 //!
-//! Ported from `VellumFE`'s reading of the same frames
-//! (`reference/VellumFE/src/core/messages/element.rs:2398`, `:2490`): a
-//! `<pulse min= max=>` bounds when the *next* pulse arrives, anchored on the
+//! A `<pulse min= max=>` bounds when the *next* pulse arrives, anchored on the
 //! server clock at arrival; a `<worldEvent expires=>` lapses that many
 //! minutes after it arrived, and lapsed events are pruned when a new one
 //! comes. Here they are kept whole and filtered when read, so nothing is

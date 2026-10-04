@@ -1,7 +1,5 @@
 //! The Lich relay (`hydra_lich::relay`) against a scripted game.
 //!
-//! Blueprint: Cena's `cena-agent/tests/lich_relay.rs`.
-//!
 //! A stand-in for Lich in pipe mode (`fixtures/standin_lich.rb`), which does
 //! what the relay relies on and nothing of Lich's engine, run by the Ruby on
 //! this machine. The player's real Lich is `the_real_lich`, ignored unless
@@ -173,7 +171,7 @@ fn standin(ruby: PathBuf) -> Launch {
 /// it: a `;` line starts one of its scripts, and a plain one meets its alias
 /// and goes to the game as the player's. It stops when asked. Hydra's symbol
 /// is its default, `.`, so Lich's `;` is Lich's (the shared-symbol warning
-/// is `lich.rs`'s own test).
+/// is tested in `relay.rs` itself).
 #[tokio::test(flavor = "multi_thread")]
 async fn lich_takes_hydra_as_its_game() {
     let ruby = find_ruby().expect("Ruby, which the CI runners have");
@@ -251,7 +249,7 @@ async fn a_second_lich_for_a_character_is_refused() {
 /// script's hook never returns, is still stopped when asked: the relay's
 /// writes to it never hold up its stop. What the player types for it, 3 MB,
 /// is more than its standard input's pipe holds, so a write to it waits for
-/// ever: against Cena's relay before its AG-B-1 fix this hung. (The game's side
+/// ever, and a relay that waited on that write would hang. (The game's side
 /// is the same writer, `feed`, tested on its own in `relay.rs`: flooding it
 /// through the scripted game here runs the session's actor for a minute
 /// without yielding, which starves the relay and proves nothing.)
@@ -276,12 +274,12 @@ async fn a_lich_that_stops_reading_is_still_stopped() {
 /// The player's own Lich, offline. Run it with the checkout's folder:
 ///
 /// ```text
-/// HYDRA_TEST_LICH=G:\dev\Cena\reference\lich-5 cargo test -p hydra-lich --test relay -- --ignored
+/// HYDRA_TEST_LICH=C:\path\to\lich-5 cargo test -p hydra-lich --test relay -- --ignored
 /// ```
 ///
 /// It runs from a fresh home in a temporary folder, never the checkout's
 /// own, and with a proxy that refuses, since Lich reaches GitHub at every
-/// login (Cena's `plan/51` §4, item 5).
+/// login.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs a Lich checkout: HYDRA_TEST_LICH"]
 async fn the_real_lich() {
@@ -316,9 +314,9 @@ async fn the_real_lich() {
     .await
     .expect("logged in");
 
-    // Lich has read the login it was handed once it answers its `<app>`
-    // (lich-5 `lib/common/xmlparser.rb`); it starts before
-    // its parser catches up, and runs what is typed meanwhile.
+    // Lich has read the login it was handed once it answers its `<app>`;
+    // it starts before its parser catches up, and runs what is typed
+    // meanwhile.
     assert_eq!(
         character.sent("_flag Display Inventory Boxes 1").await,
         Some(Origin::Lich)
@@ -453,7 +451,7 @@ async fn measure_the_round_trip_through_lich() {
     assert_eq!(character.stop().await, Some(Ended::Stopped));
 }
 
-/// The author's test: `look` held down on key repeat, ~30 a second, each
+/// `look` held down on key repeat, ~30 a second, each
 /// answered with a whole room. How long after the last key the last room is
 /// shown: through the real Lich when `HYDRA_TEST_LICH` names one (offline,
 /// from a fresh home), else through Hydra alone. Run with `--ignored

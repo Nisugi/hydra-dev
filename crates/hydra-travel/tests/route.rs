@@ -1,13 +1,11 @@
 //! The route, shown and not walked: `hydra_travel::route`.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_itinerary.rs`.
 
 use std::collections::BTreeMap;
 
 use cena_map::{Map, Room, RoomId, Walker};
 use hydra_travel::route::{Meant, ShutWhy, described, destination, itinerary, places, table};
 
-/// `travel_trip.rs`'s map, less what this does not need:
+/// A small map with one exit of each sort a route can meet:
 /// ```text
 ///   1 --east-- 2 --east-- 3 --east-- 4      plain, 1s each
 ///   1 --go shortcut, bards only, 0.5s-- 4
@@ -80,7 +78,7 @@ fn what_it_did_not_take_is_named_with_the_reason() {
         "{unknown:?}"
     );
     assert_eq!(why(&a("Warrior"), 0, "nowhere"), Some(ShutWhy::NoCost));
-    // Payable by anyone, and a script nothing has ported.
+    // Payable by anyone, and a scripted crossing the walker cannot run.
     assert_eq!(
         why(&a("Warrior"), 1, "Unported"),
         Some(ShutWhy::NotBuiltYet)
@@ -163,7 +161,7 @@ fn what_the_player_typed_is_a_room() {
     assert_eq!(to(&a("Warrior"), "forge"), None, "nothing is tagged that");
 }
 
-/// go2's custom targets, in go2's order: before tags, the exact name before a
+/// Names the player saved: before tags, the exact name before a
 /// name it begins, neither minding case, and several rooms meaning the nearest.
 #[test]
 fn a_name_the_player_chose_comes_before_a_tag() {
@@ -225,7 +223,7 @@ fn a_routine_is_named_in_words() {
     assert!(said(3).contains("(rolaren gate)"), "{}", said(3));
 }
 
-/// go2's last resort: words from a title or a description, when they fit
+/// The last resort: words from a title or a description, when they fit
 /// one room. Fitting several is the caller's to list, not this one's to pick.
 #[test]
 fn a_room_is_found_by_words_from_its_title_or_description() {
@@ -267,7 +265,7 @@ fn a_room_is_found_by_words_from_its_title_or_description() {
     assert_eq!(go("dragon"), None);
 }
 
-/// `;go2 targets`: the places the map already names, under the town each is
+/// `.go2 targets`: the places the map already names, under the town each is
 /// nearest, and then the names the player chose.
 #[test]
 fn the_places_the_map_names_are_listed_under_their_nearest_town() {
@@ -308,8 +306,8 @@ fn the_places_the_map_names_are_listed_under_their_nearest_town() {
     assert!(lines.last().unwrap().contains("hideout"), "{said}");
 }
 
-/// Over the built-in map: go2 says `generating list...` of this, so how
-/// long it takes is worth knowing. Ignored: a debug build takes a while.
+/// Over the built-in map: listing the places finds a nearest town for
+/// every tagged room, so how long it takes is worth knowing. Ignored: a debug build takes a while.
 #[test]
 #[ignore = "slow in a debug build: cargo test --release -- --ignored"]
 fn the_real_maps_places_are_listed_in_reasonable_time() {
@@ -353,9 +351,9 @@ fn the_landings_bank_from_its_square() {
 }
 
 /// The nearest bank is the nearest this character can be walked to: one a
-/// step away through a crossing Hydra does not walk -- one nothing has
-/// converted -- is not it, and the
-/// way shown goes round that crossing too.
+/// step away through a crossing Hydra does not walk -- a script the
+/// walker cannot run -- is not it, and the way shown goes round that
+/// crossing too.
 #[test]
 fn the_nearest_is_the_nearest_hydra_can_walk_to() {
     let rooms = r#"[

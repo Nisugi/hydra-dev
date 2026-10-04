@@ -1,16 +1,13 @@
-//! Society ability tables, checked against the wiki rather than against Lich.
+//! Society ability tables, checked against the `GemStone` wiki.
 //!
-//! # Why the wiki is the oracle here
+//! # Why the wiki is the reference here
 //!
-//! `crit_parity.rs` digests a table whose only source is Lich. These tables
-//! have a second source: `order_of_voln.rb:10` cites the `GemStone` wiki's Favor
-//! page for its cost table, and that page -- along with the Council and Sunfist
-//! pages -- is in `reference/wiki_clean/`. A cost transcribed from one source
-//! and tested against the same source proves only that the transcription did
-//! not change; the checks below were written after diffing the two, and they
-//! assert the values the *wiki* states.
+//! The wiki's Favor, Council of Light and Guardians of Sunfist pages state
+//! the costs these tables hold. A cost transcribed from one source and tested
+//! against the same source proves only that the transcription did not
+//! change; the checks below assert the values the *wiki* states.
 //!
-//! What the diff found, before any of this was written:
+//! How the tables compare with the wiki:
 //!
 //! | Checked | Values | Disagreements |
 //! |---|---|---|
@@ -59,7 +56,7 @@ fn every_table_is_complete_and_ordered() {
 
 /// **The favor table matches the wiki at the values the wiki measured.**
 ///
-/// `reference/wiki_clean/Favor.txt`, `==Symbol Use Favor Cost==`. The wiki says
+/// The wiki's Favor page, `Symbol Use Favor Cost`. The wiki says
 /// levels 3-42 and 100 are verified in game and the rest interpolated, so the
 /// spot checks below are chosen from the measured band plus the endpoint.
 #[test]
@@ -104,11 +101,11 @@ fn favor_cost_never_decreases_with_level() {
 
 /// The wiki's own worked example, reproduced.
 ///
-/// `Favor.txt`: *"To calculate the Symbol of Transcendence favor cost for a
+/// The Favor page: *"To calculate the Symbol of Transcendence favor cost for a
 /// level 40 character, multiply the level 40 Symbol of Return cost (728 favor)
 /// by the transcendence factor (0.60) ... 728 x 0.60 = 437 favor"*.
 ///
-/// 728 * 0.60 is 436.8, so this also pins the rounding: Ruby's `.ceil`, never
+/// 728 * 0.60 is 436.8, so this also pins the rounding: always up, never
 /// in the member's favour.
 #[test]
 fn the_wikis_worked_example_comes_out_right() {
@@ -129,14 +126,11 @@ fn symbol_of_return_is_the_base_cost() {
     }
 }
 
-/// **Symbol of Retribution has two costs, and Lich models one.**
+/// **Symbol of Retribution has two costs.**
 ///
 /// The wiki lists `Retribution (attack version)` at 0.04 and
-/// `Retribution (self-cast version)` at 0.30. `order_of_voln.rb:182` stores
-/// only 0.04 and writes the other in a comment, so Lich reports a self-cast
-/// Retribution as costing an eighth of its real price.
-///
-/// This is the one place the two sources disagree, and it is ported as a fix.
+/// `Retribution (self-cast version)` at 0.30. Modelling only the first would
+/// report a self-cast Retribution as costing an eighth of its real price.
 #[test]
 fn retribution_has_both_costs() {
     let retribution = voln::symbol("retribution").expect("rank 15");
@@ -148,7 +142,7 @@ fn retribution_has_both_costs() {
     assert_eq!(
         voln::alternate_favor_cost(&retribution.cost, 100),
         Some(653),
-        "self-cast: 2174 * 0.30, which Lich does not model"
+        "self-cast: 2174 * 0.30"
     );
 
     let Cost::Favor { alternate, .. } = retribution.cost else {
@@ -157,10 +151,10 @@ fn retribution_has_both_costs() {
     assert_eq!(alternate.expect("an alternate").reason, "self-cast");
 }
 
-/// Symbol of Blessing's alternate, which Lich *does* model.
+/// Symbol of Blessing's alternate cost.
 ///
-/// Asserted beside Retribution because it is the structure Retribution needed
-/// and did not get -- if this ever stops working the two should fail together.
+/// Asserted beside Retribution because it is the same structure -- if this
+/// ever stops working the two should fail together.
 #[test]
 fn blessing_is_cheaper_on_non_magical_gear() {
     let blessing = voln::symbol("blessing").expect("rank 2");
@@ -182,7 +176,7 @@ fn blessing_is_cheaper_on_non_magical_gear() {
 /// favor on, and 22 assertions is cheaper than one wrong one.
 #[test]
 fn every_voln_cost_modifier_matches_the_wiki() {
-    // (short name, wiki factor) from `Favor.txt`'s "Other Symbol Costs".
+    // (short name, wiki factor) from the Favor page's "Other Symbol Costs".
     let wiki: &[(&str, f64)] = &[
         ("courage", 0.10),
         ("protection", 0.10),
@@ -249,8 +243,8 @@ fn a_free_symbol_costs_nothing_at_every_level() {
 /// An out-of-range level has no answer, rather than a wrong one.
 ///
 /// A level above 100 or below 3 is outside the measured table, and guessing
-/// would give a confident wrong number -- the same rule `plan/12` §5.2 applies
-/// to game state.
+/// would give a confident wrong number -- the same rule the model applies to
+/// game state: unknown is not a default.
 #[test]
 fn a_level_outside_the_table_has_no_cost() {
     let holiness = voln::symbol("holiness").expect("rank 9");
@@ -265,7 +259,7 @@ fn a_level_outside_the_table_has_no_cost() {
 
 /// **Council sign costs and timings match the wiki, all twenty.**
 ///
-/// `reference/wiki_clean/Council of Light.txt:71-90`, which states rank, mana,
+/// The wiki's Council of Light page states rank, mana,
 /// spirit and "Cost Paid" for every sign.
 #[test]
 fn every_council_sign_matches_the_wiki() {
@@ -311,7 +305,7 @@ fn every_council_sign_matches_the_wiki() {
 
 /// **Sunfist sigil costs match the wiki at every value the wiki states.**
 ///
-/// `reference/wiki_clean/Guardians of Sunfist.txt:131-149`. The wiki omits the
+/// From the wiki's Guardians of Sunfist page. The wiki omits the
 /// stamina column on nine rows and calls Intimidation's mana "Variable"; those
 /// are the cells left out below, and the module docs record them.
 #[test]
@@ -427,7 +421,7 @@ fn each_society_builds_its_own_command() {
 /// **Two abilities are invoked by their own verb.**
 ///
 /// Kai's Smite is `smite`, not `symbol of smite`; Sign of Signal is `signal`.
-/// `society.rb:148`'s `entry[:usage]`, and the only two entries that set it.
+/// They are the only two with a verb of their own.
 #[test]
 fn a_verb_ability_ignores_the_prefix() {
     let smite = voln::symbol("smite").expect("rank 21");
@@ -472,8 +466,9 @@ fn rank_gates_what_a_member_knows() {
 
 /// **The Council's spirit check is strict and its mana check is not.**
 ///
-/// `council_of_light.rb:359` tests `total_spirit < Char.spirit`, `:364` tests
-/// `mana_cost <= Char.mana`. Asserted directly because it looks like a typo:
+/// Spirit must stay above the cost (`spirit_cost < spirit`); mana may be
+/// spent to zero (`mana_cost <= mana`). Asserted directly because it looks
+/// like a typo:
 /// the wiki's "Obvious Spirit Drain" section is the reason, and a reader who
 /// "fixes" the `<` removes a margin the game enforces socially.
 #[test]
@@ -542,8 +537,8 @@ fn a_sigil_needs_both_its_currencies() {
 
 /// Every ability has a kind, and each society uses more than one.
 ///
-/// Lich declares `:type` on exactly one Sunfist sigil and leaves the other
-/// nineteen `nil`; this asserts the gap is filled rather than reproduced.
+/// A table that typed only some abilities would leave the rest with no
+/// kind; this asserts every one is filled.
 #[test]
 fn every_ability_has_a_kind() {
     for society in Society::ALL {

@@ -2,12 +2,8 @@
 //! prompts and what was sent; each stream's own lines, for a widget of that
 //! stream; and what Hydra says of the connection, for Hydra's own pane.
 //!
-//! Hydra's own news is never among the game's lines (the author, of Cena's
-//! pane: *"I thought it was like a debug or info window into what hydra is
-//! doing or errors"*).
-//!
-//! Blueprint: Cena's `cena-gui/src/story.rs`, `story/prompt.rs`,
-//! `story/said.rs` and `story/streams.rs`, and `cena-ui/src/lines.rs`.
+//! Hydra's own news is never among the game's lines: its pane is an info
+//! window into what Hydra is doing, and its errors.
 //!
 //! # Lines are assembled here, from the session's frames
 //!
@@ -42,8 +38,7 @@
 //! # The player's Lich
 //!
 //! While the player's Lich runs, the story shows one of two texts
-//! ([`View`], the author, 2026-10-03: *"make it like a toggle to show game
-//! line vs show lich line"*):
+//! ([`View`]), switched between as a toggle:
 //!
 //! - **Lich's** ([`View::Lich`], the default): what Lich shows a frontend,
 //!   so its squelches hold and its scripts' words show. The game's own lines
@@ -63,8 +58,8 @@
 //! The game sends a prompt with every chunk, one of effects alone among them.
 //! A prompt is shown after the story has had a line with something to read,
 //! or when it changed (`R>` to `>`), never twice in a row for nothing; a
-//! blank line before anything to read since the prompt is left out. Cena's
-//! rule, after `VellumFE`'s. The live prompt drops its `R` once roundtime has
+//! blank line before anything to read since the prompt is left out. The
+//! live prompt drops its `R` once roundtime has
 //! run out ([`Story::settle`]): the game sends no prompt when it ends.
 
 mod stamp;
@@ -141,8 +136,7 @@ pub enum Shown {
     /// window has no Hydra widget to show it.
     Hydra(String),
     /// Hydra's answer to something the player did -- a command typed --
-    /// among the game's lines, as Lich's `respond` puts a script's words in
-    /// the main window (the author, 2026-09-29).
+    /// among the game's lines, as a script's own words are.
     Said(hydra_session::Notice),
 }
 

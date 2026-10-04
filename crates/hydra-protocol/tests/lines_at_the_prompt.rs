@@ -1,18 +1,19 @@
-//! Where a line ends is the same fact for every reader: `plan/45` §4a.
+//! Where a line ends is the same fact for every reader.
 //!
-//! Two things assembled lines until M8. The model's `route_text` closes a line
-//! on [`TextFrame::ends_line`] and nothing else; Despana's `LineAssembler`
-//! (`cena-ui`, since retired) also closed one at every prompt and split at an
-//! embedded newline. M8 publishes the model's line to every viewer, with the
-//! triggers' responses attached, so moving Despana onto it had to change no
-//! line -- which is what this measured first.
+//! The model's `route_text` closes a line on [`TextFrame::ends_line`] and
+//! nothing else, and every viewer is shown the model's line. A reader that
+//! also closed a line at every prompt and split at an embedded newline would
+//! draw different lines -- unless neither case occurs, which is what this
+//! measures.
 //!
-//! On text they disagree in exactly two cases, and both are frame facts:
+//! On text the two readings disagree in exactly two cases, and both are
+//! frame facts:
 //!
-//! 1. **A line still open at a prompt.** Despana flushes it there; the model
-//!    keeps it and joins it to whatever that stream says next.
-//! 2. **A newline inside a text frame.** Despana splits there; the model
-//!    does not. `push_bytes` splits the wire on newlines before any frame
+//! 1. **A line still open at a prompt.** A prompt-flushing reader ends it
+//!    there; the model keeps it and joins it to whatever that stream says
+//!    next.
+//! 2. **A newline inside a text frame.** A newline-splitting reader splits
+//!    there; the model does not. `push_bytes` splits the wire on newlines before any frame
 //!    exists (`line_boundaries.rs`), so only a decoded entity could put one
 //!    back.
 //!

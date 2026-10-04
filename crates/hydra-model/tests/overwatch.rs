@@ -31,8 +31,8 @@ fn line(wire: &str) -> hydra_model::ChunkLine {
     }
 }
 
-/// A bolded creature, as the game sends one. Lich's patterns require exactly
-/// this shape: `<pushBold/>`, a positive `exist` id, and `<popBold/>`.
+/// A bolded creature, as the game sends one. The creature patterns require
+/// exactly this shape: `<pushBold/>`, a positive `exist` id, and `<popBold/>`.
 fn creature(id: &str, noun: &str, name: &str, tail: &str) -> String {
     format!("<pushBold/>a <a exist=\"{id}\" noun=\"{noun}\">{name}</a><popBold/>{tail}")
 }
@@ -55,7 +55,7 @@ mod hiding {
 
     #[test]
     fn a_hiding_line_that_names_nobody_still_counts() {
-        // Several of Lich's fifteen HIDING patterns name no creature at all,
+        // Several of the game's hiding lines name no creature at all,
         // which is why `Sighting::Hid` carries nobody: what matters is that
         // SOMETHING is in this room, not which thing.
         for wire in [
@@ -79,10 +79,10 @@ mod hiding {
 
     #[test]
     fn another_room_has_no_hiders() {
-        // The tracker holds ONE room (`overwatch.rb:19`), so walking away
+        // The tracker holds ONE room, so walking away
         // answers false -- and walking back answers false too, until
-        // something hides again. That is Lich's behaviour and the honest
-        // one: nobody said the creature was still there.
+        // something hides again. That is the honest
+        // answer: nobody said the creature was still there.
         let state = state_after(&[
             "<nav rm='7503251'/>",
             &creature("123456", "kobold", "grimy kobold", " slips into hiding."),
@@ -124,8 +124,8 @@ mod revealing {
 
     #[test]
     fn a_strike_from_hiding_is_marked_as_one() {
-        // A creature that strikes from hiding may re-hide immediately
-        // (`overwatch.rb:109`), so the flag is what a behavior reacts to.
+        // A creature that strikes from hiding may re-hide immediately,
+        // so the flag is what a behavior reacts to.
         //
         // NOT tested here: that strikes are checked BEFORE reveals. VERIFIED
         // that no STRUCK phrase contains any REVEALED phrase, so no line can
@@ -146,10 +146,9 @@ mod revealing {
 
     #[test]
     fn a_revealed_creature_goes_back_on_the_roster() {
-        // **What the port is FOR.** Lich calls `GameObj.new_npc` and unshifts
-        // the id onto `current_target_ids` (`overwatch.rb:111-120`); here
-        // `Creatures::register` does both, and it is what makes the creature
-        // targetable again.
+        // **What the tracker is FOR.** A revealed creature must be known
+        // again and first among the targets; `Creatures::register` does
+        // both, and it is what makes the creature targetable again.
         let state = state_after(&[
             "<nav rm='7503251'/>",
             &creature("123456", "kobold", "grimy kobold", " comes out of hiding."),
@@ -167,10 +166,10 @@ mod revealing {
 
     #[test]
     fn every_reveal_family_is_read() {
-        // Lich needs one constant per message because each embeds the markup.
-        // Here it is one phrase per message, so the 20 REVEALED_* and 6
-        // SILENT_* families collapse -- but each still has to be READ, and a
-        // family dropped in the collapse is a creature that stays invisible.
+        // The markup is read once, so each reveal message is just its
+        // phrase and the many reveal families collapse -- but each still
+        // has to be READ, and a family dropped in the collapse is a
+        // creature that stays invisible.
         for tail in [
             " is revealed from hiding.",
             " is forced from hiding!",
@@ -192,13 +191,12 @@ mod the_creature_test {
 
     #[test]
     fn a_player_coming_out_of_hiding_is_not_a_creature() {
-        // **VERIFIED AGAINST THE CORPUS**, and this is the one narrowing the
-        // port inherits deliberately rather than by accident.
+        // **VERIFIED AGAINST REAL LOGS**, and this is a deliberate narrowing.
         //
-        // Lich's patterns require `<pushBold/>` AND a positive `exist` id.
-        // Running its own REVEALED_COMES_OUT and SILENT_LEAP_ATTACK against
-        // the 208 live logs: all 41 matching lines are PLAYERS -- negative
-        // ids, no bold -- and not one matches.
+        // The creature patterns require `<pushBold/>` AND a positive `exist`
+        // id. In real logs, every "comes out of hiding" and "leaps from
+        // hiding" line from a non-creature is a PLAYER -- negative id, no
+        // bold -- and not one matches.
         //
         // That is correct. Overwatch re-targets hidden CREATURES for a
         // hunting behavior; a player stepping out of hiding is not a hunt
@@ -264,8 +262,8 @@ fn the_hiding_room_is_forgotten_on_a_reconnect() {
     // claim about NOW -- "something is hiding in room 7503251" -- and a
     // creature does not wait there while we are logged off.
     //
-    // Lich reaches the same answer from the other side: `Overwatch.clear`
-    // exists so the tracker can be reset when it may be stale.
+    // The tracker can be reset whenever it may be stale, and a reconnect
+    // is exactly that.
     let mut state = state_after(&[
         "<nav rm='7503251'/>",
         &creature("123456", "kobold", "grimy kobold", " slips into hiding."),
@@ -280,11 +278,11 @@ mod vanishing {
 
     /// A `room objs` body listing bolded creatures.
     ///
-    /// **Copied from real wire**, `2026-09-01`: the `<crtrStatus>` is
+    /// **Copied from real wire**: the `<crtrStatus>` is
     /// self-closing, carries `exist=`, and sits INSIDE the component just
-    /// before the link it vouches for. A first draft of this helper invented
-    /// a `<crtrStatus id=...>hostile</crtrStatus>` after the component, and
-    /// the creature never registered -- caught by a `guard:` assertion.
+    /// before the link it vouches for. An invented
+    /// `<crtrStatus id=...>hostile</crtrStatus>` after the component would
+    /// leave the creature unregistered -- which the `guard:` assertions catch.
     ///
     /// ```text
     /// room objs'>  You also see<crtrStatus exist="203584689" flying="1"/><b>
@@ -304,24 +302,15 @@ mod vanishing {
 
     #[test]
     fn gone_does_not_mean_hidden() {
-        // **The correction that matters** (author, 2026-09-20):
+        // **Gone just means not in the room; it does not mean hid.** The
+        // game sends arrival and leaving messages, and those belong to the
+        // creature.
         //
-        //   "but gone just means not in the room, doesn't mean hid. We have
-        //    creature arrival and leaving messaging though, which would get
-        //    tagged somewhere along the way and get pushed to the creature."
+        // Inferring a hide takes THREE conditions: gone, not dead, and
+        // **not seen to leave**. This tracker does not infer from the
+        // roster at all (`vanished_unaccounted.rs` covers the inference).
         //
-        // An earlier version of this test asserted the OPPOSITE -- that a
-        // creature vanishing without dying is hiding -- and passed green,
-        // because the code had been written to match the same mistake. The
-        // author's inference has THREE conditions and I implemented two:
-        // gone, not dead, and **not seen to leave**.
-        //
-        // The third needs a flee classifier. `creature_messages.tsv` already
-        // holds 1,067 flee lines, but nothing matches against them and 802
-        // carry `{direction}`/`{pronoun}` placeholders, so that is a port of
-        // its own.
-        //
-        // Until then the tracker RECORDS NOTHING here: a creature that walked
+        // So the tracker RECORDS NOTHING here: a creature that walked
         // out satisfies "not dead" exactly as one that hid does, and claiming
         // it is hiding would have a behavior search an empty room.
         let mut state = state_after(&[
@@ -368,14 +357,13 @@ mod vanishing {
     }
 }
 
-mod review_2026_09_23 {
+mod hiding_edge_cases {
     use super::{Sighting, classify, creature, line, state_after};
 
     #[test]
     fn a_reveal_forgets_the_hiding_room() {
-        // Lich's `push_revealed_targets` resets `@@hidden_targets = nil`
-        // before anything else (`overwatch.rb:84`). The reveal path here only
-        // registered the creature, so the room kept reporting a hider after
+        // A reveal clears the hiding room before anything else. Registering
+        // the creature alone would leave the room reporting a hider after
         // the thing hiding in it had come out.
         let state = state_after(&[
             "<nav rm='7503251'/>",
@@ -400,8 +388,8 @@ mod review_2026_09_23 {
 
     #[test]
     fn a_player_saying_the_words_is_not_a_hider() {
-        // `HIDING`'s bare-prose patterns are unanchored in Lich, so a quoted
-        // line trips them there. The speech preset says who is talking.
+        // The bare-prose hiding lines are unanchored, so a quoted line could
+        // trip them. The speech preset says who is talking.
         for wire in [
             r#"<preset id='speech'><a exist="-5" noun="Bob">Bob</a> says</preset>, "Something stirs in the shadows.""#,
             r#"<preset id='whisper'><a exist="-5" noun="Bob">Bob</a> whispers,</preset> "The figure quickly disappears from view.""#,
@@ -412,8 +400,8 @@ mod review_2026_09_23 {
 
     #[test]
     fn a_creature_phrase_needs_the_creature_before_it() {
-        // Lich anchors these to `<pushBold/>\w+ <a exist="\d+" ...>`
-        // (`overwatch.rb:133-147`). Without the bolded creature link straight
+        // These are anchored to `<pushBold/>\w+ <a exist="\d+" ...>`.
+        // Without the bolded creature link straight
         // before it the phrase is somebody's prose.
         for wire in [
             "A cat slips into hiding.",
@@ -436,8 +424,8 @@ mod review_2026_09_23 {
 
     #[test]
     fn something_flying_out_of_the_shadows_at_someone_is_a_hider() {
-        // `:139` toward a player's (unbolded, negative) link, `:140` toward a
-        // bolded creature after its article, `:134` toward you.
+        // Toward a player's (unbolded, negative) link, toward a bolded
+        // creature after its article, and toward you.
         for wire in [
             "A small dart flies out of the shadows toward you!",
             r#"A small dart flies out of the shadows toward <a exist="-5" noun="Bob">Bob</a>!"#,

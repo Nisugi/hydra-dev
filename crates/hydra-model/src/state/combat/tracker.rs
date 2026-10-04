@@ -1,31 +1,28 @@
 //! The combat consumer: what survives between chunks, and the entry point.
 //!
-//! Ports the cross-chunk half of `processor.rb` -- its module ivars
-//! (`inventory/11` §3a) -- and `Tracker`'s one real job, feeding a
-//! prompt-bounded chunk to the state machine. Everything Lich's tracker does
-//! besides that (a `DownstreamHook`, a buffer, a worker thread, settings in
-//! `DB_Store`) is plumbing the chunk mechanism and the session already own.
+//! The cross-chunk state of the combat parse, and its one real job: feeding
+//! a prompt-bounded chunk to the state machine. Buffers, worker threads and
+//! settings stores are plumbing the chunk mechanism and the session already
+//! own.
 //!
 //! # Three facts cross a chunk boundary
 //!
-//! | Field | Lich | Why it must survive the prompt |
-//! |---|---|---|
-//! | `held_cast` | `@held_cast` | *"You gesture at X."* ends a chunk; the spell's result opens the next. Held for ONE chunk, then superseded or emitted as itself. |
-//! | `held_pre_flares` | `@held_pre_flares` | A bow's dispel fires on the NOCK and resolves before *"You fire"* prints -- in the next chunk. |
-//! | [`active_assault`](CombatTracker::active_assault) | `@active_assault` | A flurry's rounds arrive over several chunks; the opener named the only target they can strike. |
+//! | Field | Why it must survive the prompt |
+//! |---|---|
+//! | `held_cast` | *"You gesture at X."* ends a chunk; the spell's result opens the next. Held for ONE chunk, then superseded or emitted as itself. |
+//! | `held_pre_flares` | A bow's dispel fires on the NOCK and resolves before *"You fire"* prints -- in the next chunk. |
+//! | [`active_assault`](CombatTracker::active_assault) | A flurry's rounds arrive over several chunks; the opener named the only target they can strike. |
 //!
-//! Lich's `@death_watch` / `@death_announced` (a creature an event touched,
-//! watched until a room refresh flags it dead) belong to `persist_event` and
-//! arrive with the creature registry. `@position_recovered` is reset at the
-//! top of every chunk and is therefore chunk-local here, on the cursor.
+//! The death watch (a creature an event touched, watched until a room
+//! refresh flags it dead) belongs to the creature registry. Position
+//! recovery is reset at the top of every chunk and is therefore chunk-local,
+//! on the cursor.
 //!
 //! # No settings
 //!
-//! Lich gates damage, wounds, statuses and UCS behind `track_*` settings and
-//! the event payload behind `emit_attacks`. Every one of those has exactly one
-//! value here, on (`plan/05` Rule -1: no config option with one value), and
-//! `inventory/11` §3c records why: *"the emit carried a crit-shaped hole"*
-//! when a gate was wrong.
+//! Damage, wounds, statuses, UCS and the event payload are always tracked:
+//! a config option with only one sensible value is not an option, and a
+//! wrong gate leaves a crit-shaped hole in what is emitted.
 //!
 //! # The crit tables are a handle, not a global
 //!
@@ -59,7 +56,7 @@ pub struct ActiveAssault {
 ///
 /// A recorder reads them as they arrive; a bounded queue means a session
 /// with no recorder attached does not grow without limit. Oldest dropped
-/// first, and counted, per Rule 2.2.
+/// first, and counted: nothing is dropped without saying so.
 pub const MAX_PENDING_CHUNKS: usize = 64;
 
 /// The combat consumer's state between chunks.
@@ -175,7 +172,7 @@ impl CombatTracker {
     /// `at` is the chunk's prompt time -- the server epoch second the prompt
     /// carried -- which stamps every event. `GameState::close_chunk` applies
     /// the facts to the creature registry between this and [`Self::publish`],
-    /// which is Lich's `process`: parse, persist, then emit.
+    /// in that order: parse, persist, then emit.
     pub fn parse_chunk(&mut self, chunk: &Chunk, at: Option<u32>) -> ChunkFacts {
         self.chunks_seen = self.chunks_seen.saturating_add(1);
         super::parse::parse_chunk(self, chunk, at)
@@ -204,8 +201,8 @@ impl CombatTracker {
     ///
     /// A held cast or pre-flare belongs to a chunk the old connection never
     /// finished; an assault bracket cannot outlive the fight it was in.
-    /// The model's own reconnect invalidation, with the session's reconnect
-    /// in step 5, calls this.
+    /// The model's own reconnect invalidation, run on the session's
+    /// reconnect, calls this.
     pub fn invalidate_for_reconnect(&mut self) {
         self.held_cast = None;
         self.held_pre_flares.clear();

@@ -1,7 +1,6 @@
 //! The catalog's kinds: what each is called, which of the Add-a-widget
-//! list's groups it is in (`plan/49` §3, Saga's three and Hydra's own), and
-//! the size it would like. Kept apart from the facade so a kind added in
-//! Stage B is a variant and a line in each table here.
+//! list's groups it is in, and the size it would like. Kept apart from the
+//! facade so a new kind is a variant and a line in each table here.
 
 use std::borrow::Cow;
 
@@ -34,20 +33,17 @@ pub(crate) enum Widget {
     Roundtime,
     /// The cast time left.
     CastTime,
-    /// Field experience against its most, as a bar (the author,
-    /// 2026-09-30).
+    /// Field experience against its most, as a bar.
     FieldExperience,
-    /// The betrayer's Blood Points, out of 100, as a bar (the author,
-    /// 2026-09-30).
+    /// The betrayer's Blood Points, out of 100, as a bar.
     BloodPoints,
-    /// The stun left, by the rounds the game gave (`plan/49`, the author,
-    /// 2026-09-30).
+    /// The stun left, by the rounds the game gave.
     Stun,
     /// Where the character aims: the right eye, the left leg.
     Aim,
     /// The room as the game describes it, joined: its name and number, its
     /// description with what is here, who else is, and the ways out; its
-    /// parts chosen on its own page (the author, 2026-09-28).
+    /// parts chosen on its own page.
     Room,
     /// The room's name.
     RoomTitle,
@@ -65,7 +61,7 @@ pub(crate) enum Widget {
     Exits,
     /// Hydra's own messages, never in the game's text.
     Hydra,
-    /// What the hunt is doing, and why it waits (`plan/47` step 8).
+    /// What the hunt is doing, and why it waits.
     Hunt,
     /// The stance, as a bar.
     Stance,
@@ -97,15 +93,16 @@ pub(crate) enum Widget {
     Effects(Category),
     /// The room's ways out, as a compass rose.
     Compass,
-    /// The injury doll: each hurt part, wound over scar (`plan/55`).
+    /// The injury doll: each hurt part, wound over scar.
     Injuries,
     /// Who is fighting in the room: friends and foes.
     Combat,
     /// One of the game's streams, by its id: thoughts, speech, logons, ...
-    /// or any other the character has received (`plan/49` §3).
+    /// or any other the character has received.
     Stream(String),
-    /// The spells the model has learned. Not offered since 2026-10-02 (the
-    /// game's own Spells window replaces it); kept so layouts holding one load.
+    /// The spells the model has learned. Not offered in the Add-a-widget
+    /// list (the game's own Spells window does its work); kept so layouts
+    /// holding one still load.
     Spellbook,
     /// What the character keeps in reserve.
     Reserve,
@@ -118,7 +115,7 @@ pub(crate) enum Widget {
     /// One of the game's own dialogs, by its id: the Betrayer panel, the
     /// combat panel, one an event adds; offered once the game has sent it.
     Dialog(String),
-    /// The area the character is in, laid out, following it (`plan/53`).
+    /// The area the character is in, laid out, following it.
     Minimap,
     /// The places `.go2 save` keeps, to go to by a click (`widget/travel.rs`).
     Travel,
@@ -127,19 +124,18 @@ pub(crate) enum Widget {
     Quick,
     /// Every tracked effect not up, in every list (`widget/effects.rs`).
     Missing,
-    /// Saga's Timers panel: the effect lists merged, or only the tracked
+    /// The Timers panel: the effect lists merged, or only the tracked
     /// effects among them (`widget/effects.rs`).
     Timers,
     /// Everything the model holds for the character, as it prints itself:
-    /// for troubleshooting (the author, 2026-09-27).
+    /// for troubleshooting.
     GameState,
     /// Lag: how long the game takes to answer what is typed, the network's
-    /// time and its own (the author, 2026-10-03: *"I could even see that
-    /// being one people might want to be a widget of it's own"*).
+    /// time and its own.
     Lag,
 }
 
-/// A category of the Add-a-widget list, in the author's order (2026-10-02).
+/// A category of the Add-a-widget list, in the list's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Group {
     /// The story and the streams read alongside it.
@@ -277,8 +273,8 @@ impl Widget {
     }
 
     /// Not offered by the list at all: kept so a layout that holds one still
-    /// loads (Spellbook, removed 2026-10-02 for the game's Spells window; the
-    /// hunt pane, which waits on Lich), or a
+    /// loads (Spellbook, whose work the game's Spells window does; the hunt
+    /// pane, which waits on Lich), or a
     /// game dialog Hydra already shows better as its own widget.
     pub(crate) fn is_hidden(&self) -> bool {
         match self {
@@ -531,8 +527,7 @@ impl Widget {
     }
 
     /// Whether it is one character's story, which never follows another
-    /// character (`plan/49` §1 row 7): no window mixes two characters'
-    /// story (`plan/29` §5a R2). Hydra's messages count as its story, and
+    /// character: no window mixes two characters' story. Hydra's messages count as its story, and
     /// so does each of its streams.
     pub(crate) fn is_story(&self) -> bool {
         matches!(self, Widget::Story | Widget::Hydra | Widget::Stream(_))
@@ -540,7 +535,7 @@ impl Widget {
 
     /// The size it would like, when nothing else says: a bar or a hand is
     /// one line, a list a few, the story as much as it is given
-    /// (`plan/28` §7e: geometry is the widget's to say).
+    /// (its geometry is the widget's to say).
     pub(crate) fn size(&self) -> Vec2 {
         let (width, height) = match self {
             Widget::Story => (480.0, 320.0),

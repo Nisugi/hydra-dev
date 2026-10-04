@@ -1,10 +1,8 @@
-//! **M2 step 2: the room is several independent feeds, not one message.**
+//! **The room is several independent feeds, not one message.**
 //!
-//! > **AUTHOR, 2026-09-19:** *"they all need to save/buffer/update
-//! > independently, because you go in a room and you will get constant room
-//! > object updates as creatures come in and out, or player updates if a player
-//! > comes in and out, it's the real time feed right, so lets not say room window
-//! > feed is all one thing."*
+//! Each feed must save, buffer and update independently: in a room you get
+//! constant object updates as creatures come and go, and player updates as
+//! players come and go. It is a real-time feed, not one room-window message.
 //!
 //! **This is a correctness requirement, not a display preference**, and the wire
 //! says so. MEASURED over 18 files across 6 characters:
@@ -24,7 +22,7 @@
 //! that is the live feed, and it updates ALONE.
 //!
 //! MEASURED over 12 files: **4,445** standalone `<component>` updates arrive on
-//! their own against 2,773 in groups. A real sequence from `GSIV-Monstr`:
+//! their own against 2,773 in groups. A real sequence:
 //!
 //! ```text
 //! room players: Nisugi
@@ -41,8 +39,7 @@
 //!
 //! # Creatures are derived from `room objs` by boldness
 //!
-//! Ported from `VellumFE` (`core/messages/component.rs:202-204`), and VERIFIED on
-//! the wire:
+//! VERIFIED on the wire:
 //!
 //! ```text
 //! You also see<b> <pushBold/>a <a exist="412621" noun="lookout">wary-eyed
@@ -55,12 +52,11 @@
 //! thing that tells them apart. Our parser already keeps `bold_depth` on every
 //! run, so this is a read rather than a new parse.
 //!
-//! # The hazard ported with it
+//! # No unchanged-check
 //!
-//! Vellum skips a component whose value is unchanged, but exempts `sprite`
-//! because *"the game sends it EMPTY on every room change, so 'unchanged' would
-//! short-circuit before room-art injection runs"* (`component.rs:165-171`). Cena
-//! adds **no unchanged-check at all**: `room players` going empty and staying
+//! A reader that skipped a component whose value is unchanged would need to
+//! exempt `sprite`, because the game sends it EMPTY on every room change. The
+//! model has **no unchanged-check at all**: `room players` going empty and staying
 //! empty is two real updates, and 191 empty bodies in the sample is exactly the
 //! shape such a check would eat.
 
@@ -82,12 +78,10 @@ fn nouns(items: &[hydra_model::RoomItem]) -> Vec<&str> {
     items.iter().map(|i| i.noun.as_str()).collect()
 }
 
-/// A real `room objs` body from `GSIV-Monstr`: one creature, two objects.
+/// A real `room objs` body: one creature, two objects.
 ///
-/// The shop's trailing prose is **shortened** from the capture's own wording,
-/// which named a gem: Rule 3.4's architecture test flags the game's name
-/// wherever it appears outside a game module, and it cannot tell a shop sign
-/// from a product name. The trailing prose itself is load-bearing -- it is what
+/// The shop's trailing prose is **shortened** from the capture's own wording.
+/// The trailing prose itself is load-bearing -- it is what
 /// `the_raw_component_buffer_is_kept_beside_the_typed_collections` checks
 /// survives -- so it is trimmed rather than dropped.
 const OBJS: &[u8] = b"<component id='room objs'>  You also see<b> <pushBold/>a \
@@ -97,7 +91,7 @@ const OBJS: &[u8] = b"<component id='room objs'>  You also see<b> <pushBold/>a \
 
 #[test]
 fn a_players_update_does_not_disturb_the_objects() {
-    // THE AUTHOR'S POINT, as a test. These arrive as separate components in the
+    // The independent-feeds rule, as a test. These arrive as separate components in the
     // same burst and separately thereafter; one must never clear the other.
     let mut wire = OBJS.to_vec();
     wire.extend_from_slice(
@@ -120,14 +114,12 @@ fn a_players_update_does_not_disturb_the_objects() {
 
 #[test]
 fn a_component_update_leaves_every_other_raw_buffer_alone() {
-    // **The test the first thirteen did not have.** They all assert on the TYPED
-    // collections, which are separate fields -- so a blob-model `components` map
-    // that cleared itself on every update passed all thirteen. Review pattern (C)
-    // in `plan/19` for the second time in this milestone, caught by falsifying
-    // rather than by trusting green.
+    // The other tests assert on the TYPED collections, which are separate
+    // fields -- so a blob-model `components` map that cleared itself on every
+    // update would pass them all.
     //
-    // The raw buffers are what a renderer draws, so their independence is the
-    // author's requirement just as much as the typed ones'.
+    // The raw buffers are what a renderer draws, so their independence is
+    // required just as much as the typed ones'.
     let mut wire = OBJS.to_vec();
     wire.extend_from_slice(
         b"<compDef id='room exits'>Obvious paths: <d>north</d></compDef>
@@ -200,8 +192,8 @@ fn creatures_are_the_bold_entries_and_objects_are_the_rest() {
 
 #[test]
 fn a_creature_keeps_its_name_and_its_exist_id() {
-    // The noun is what a command targets; the id is what the noun registry will
-    // key on (`plan/18` step 5); the text is what a player reads. All three come
+    // The noun is what a command targets; the id is what noun resolution
+    // keys on; the text is what a player reads. All three come
     // off the same link, so none of them may be dropped here.
     let state = fold(OBJS);
     let creature = &state.room.creatures[0];
@@ -228,9 +220,8 @@ fn a_negative_exist_id_is_kept_verbatim() {
 
 #[test]
 fn the_raw_component_buffer_is_kept_beside_the_typed_collections() {
-    // Both, as Vellum does: `room_components` keyed by id AND typed collections
-    // derived from them (`core/app_core/state.rs:282`, `core/state.rs:127-151`).
-    // The typed view answers "what can I attack"; the raw view is what a renderer
+    // Both: the raw components keyed by id AND typed collections derived
+    // from them. The typed view answers "what can I attack"; the raw view is what a renderer
     // draws, prose and punctuation included.
     let state = fold(OBJS);
     let raw = state
@@ -258,10 +249,10 @@ fn an_unseen_component_is_absent_rather_than_empty() {
 
 #[test]
 fn an_empty_sprite_is_recorded_rather_than_skipped() {
-    // Vellum's documented hazard, ported as a test rather than as a special case:
-    // its unchanged-check had to exempt `sprite` because "the game sends it EMPTY
-    // on every room change". Cena adds no unchanged-check, so this holds without
-    // an exception -- and this test is what would catch one being added.
+    // The game sends `sprite` EMPTY on every room change, so an unchanged-check
+    // would need an exception for it. The model has no unchanged-check, so this
+    // holds without an exception -- and this test is what would catch one
+    // being added.
     let state = fold(b"<compDef id='sprite'></compDef>\n");
     assert!(
         state.room.component("sprite").is_some(),
@@ -306,9 +297,9 @@ fn entering_a_new_room_clears_every_component() {
 }
 
 #[test]
-fn the_room_description_still_lands_where_criterion_2_expects_it() {
+fn the_room_description_still_lands_in_its_own_field() {
     // The existing contract. `room desc` is the one component with a dedicated
-    // field, because criterion 2 reads it, and step 2 must not move it.
+    // field, and keeping components must not move it.
     let state = fold(b"<compDef id='room desc'>A wide, clear space.</compDef>\n");
     assert_eq!(
         state.room.description.as_ref().map(Runs::plain),
@@ -323,7 +314,7 @@ fn the_room_description_still_lands_where_criterion_2_expects_it() {
 
 #[test]
 fn a_reconnect_forgets_the_room_contents() {
-    // `plan/12` §5.2. The login burst re-sends the room, so anything kept would
+    // The login burst re-sends the room, so anything kept would
     // be a stale belief about who is standing next to the character.
     let mut state = fold(OBJS);
     assert!(!state.room.creatures.is_empty());
@@ -338,17 +329,17 @@ fn a_reconnect_forgets_the_room_contents() {
 use hydra_protocol::runs::Runs;
 
 // ---------------------------------------------------------------------------
-// `plan/19` §1c -- exits has THREE states, not two
+// Exits have THREE states, not two
 // ---------------------------------------------------------------------------
 
 /// An empty compass is a FACT, not an absence.
 ///
-/// `plan/19` pattern A: a collection read as two states where three exist. The
-/// review left this OPEN as §1c, "the same shape" as the roundtime bug that
-/// made a gated send fire early.
+/// A collection must not be read as two states where three exist: that is
+/// the same shape as a roundtime read wrongly that lets a gated send fire
+/// early.
 ///
-/// The author settled the game fact (2026-09-19): both empty cases are real,
-/// and they are different from each other.
+/// Both empty cases are real game facts, and they are different from each
+/// other.
 ///
 /// - a room whose only way out is a **portal, door or teleport** rather than a
 ///   cardinal direction -- the compass is empty and the room IS exitable
@@ -421,10 +412,10 @@ fn the_three_exit_states_are_all_different() {
 /// **A `<nav>` for the room we are already in is a re-declaration, not an
 /// arrival.**
 ///
-/// Review finding 4. The login burst sends `<nav rm='7086'/>` for the room the
-/// character is already in and carries **no `compass`** to replace what a full
-/// reset throws away -- so a reconnect that had just been taught to keep the
-/// exits lost them to the burst one frame later.
+/// The login burst sends `<nav rm='7086'/>` for the room the character is
+/// already in and carries **no `compass`** to replace what a full reset throws
+/// away -- so a reconnect that kept the exits would lose them to the burst one
+/// frame later.
 #[test]
 fn re_declaring_the_same_room_keeps_its_exits() {
     let mut parser = hydra_protocol::Parser::new();
@@ -498,17 +489,16 @@ fn two_id_less_arrivals_are_not_the_same_room() {
 
 /// **A player's status is prose OUTSIDE the link, and it is read.**
 ///
-/// `GameObj#status` for PCs (`gameobj.rb:311-317`), filled from
-/// `xmlparser.rb:1152-1155`. The clause follows the `<a>` element, so it is not
+/// The clause follows the `<a>` element, so it is not
 /// an attribute and cannot be read off the link:
 ///
 /// ```text
 /// Also here: <a exist="-1" noun="Demandred">Demandred</a> who is hiding, ...
 /// ```
 ///
-/// The line is the author's own (2026-09-20). MEASURED through the parser
-/// before the field existed: it yielded two ordinary players and dropped the
-/// clause into the raw component, which is what this now fixes.
+/// The line is real game output. Without the status field, the parser
+/// yields two ordinary players and the clause lands only in the raw
+/// component.
 #[test]
 fn a_player_status_is_read_from_the_prose_after_the_link() {
     let state = fold(
@@ -548,8 +538,7 @@ fn a_player_status_is_read_from_the_prose_after_the_link() {
 /// Every status form the wire uses.
 ///
 /// `who is X`, `who appears X`, a multi-word status, and the parenthesised
-/// form -- which may carry two, joined as Lich joins them
-/// (`xmlparser.rb:1153-1154`).
+/// form -- which may carry two, joined with a space.
 #[test]
 fn every_status_form_is_read() {
     let cases: &[(&str, &str)] = &[

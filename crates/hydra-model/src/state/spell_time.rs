@@ -1,33 +1,28 @@
-//! A spell's duration and cost for this character: the table's Ruby,
-//! evaluated against what the model knows (`plan/37` Stage 2). Lich's
-//! `Spell#time_per` and `Spell#mana_cost`.
+//! A spell's duration and cost for this character: the spell table's
+//! expressions, evaluated against what the model knows.
 //!
 //! The names resolved: `Spells.<list>` (a circle's ranks, matched to the
-//! printed circle name without spaces or case), `Skills.<skill>` (by Lich's
-//! key or its short form, `emc`, `slreligion`), `Stats.level`,
+//! printed circle name without spaces or case), `Skills.<skill>` (by its
+//! snake-case key or its short form, `emc`, `slreligion`), `Stats.level`,
 //! `Society.rank`, `Spellsong.timeleft`, and `Spell[N].known?`, `.active?`,
 //! `.timeleft`. Anything the model has not been told, or a name it has no
 //! word for, leaves the whole answer `None`.
 //!
 //! # A bard's songs
 //!
-//! Lich's `Spellsong.timeleft` and `renew_cost` (`attributes/spellsong.rb:26`,
-//! `:60`) live here rather than beside the rest of the song arithmetic
-//! (`character/spellsong.rs`), because both read the effects list and the
-//! spell table, which a character alone does not hold.
+//! The songs' time left and renewal cost live here rather than beside the
+//! rest of the song arithmetic (`character/spellsong.rs`), because both read
+//! the effects list and the spell table, which a character alone does not
+//! hold.
 //!
-//! **`timeleft` reads the game, not a timestamp.** Lich keeps `@@renewed`, a
-//! process-global a script sets when it renews, and works the time left
-//! forward from it; its `sync` (`spellsong.rb:8-12`) re-aligns that clock to
-//! the time left on the first active bard spell in the effects list. Here the
-//! effects list is the answer itself: the songs are renewed together, so the
-//! time left on an active song is the time left on the cycle. What Lich
-//! caches, and a script has to remember to set, the model reads off the
-//! game's own dialog each time.
+//! **Time left reads the game, not a timestamp.** The songs are renewed
+//! together, so the time left on an active song is the time left on the
+//! cycle, and the effects list states it. Nothing has to remember when the
+//! songs were last renewed; the model reads the game's own dialog each time.
 
 use crate::spells::expr::{self, Name, Value};
 
-/// The songs Lich renews and prices together (`spellsong.rb:63`).
+/// The songs renewed and priced together.
 pub const SONGS: [u16; 9] = [1003, 1006, 1009, 1010, 1012, 1014, 1018, 1019, 1025];
 use crate::spells::{self, CastType, Duration};
 use crate::state::GameState;
@@ -35,8 +30,7 @@ use crate::state::character::skills::SkillKind;
 
 impl GameState {
     /// Minutes one cast of spell `number` lasts, cast `cast`. A target
-    /// duration the table does not give is the self one, as Lich's
-    /// `time_per` falls back.
+    /// duration the table does not give falls back to the self one.
     #[must_use]
     pub fn spell_minutes(&self, number: u16, cast: CastType) -> Option<f64> {
         let spell = spells::spell(number)?;
@@ -67,10 +61,9 @@ impl GameState {
         }
     }
 
-    /// Minutes until a bard's songs lapse: Lich's `Spellsong.timeleft`
-    /// (`spellsong.rb:26-29`). `0.0` for any other profession, as Lich's first
-    /// line has it. For a bard, the least time left on an active bard spell
-    /// (`10xx`, Lich's `sync` pattern) in the effects list; `None` while no
+    /// Minutes until a bard's songs lapse. `0.0` for any other profession.
+    /// For a bard, the least time left on an active bard spell (`10xx`) in
+    /// the effects list; `None` while no
     /// song is up, or the profession or the clock has not been told.
     #[must_use]
     pub fn spellsong_timeleft(&self) -> Option<f64> {
@@ -88,13 +81,13 @@ impl GameState {
             .map(|secs| f64::from(secs) / 60.0)
     }
 
-    /// Mana to renew every song that is up: Lich's `Spellsong.renew_cost`
-    /// (`spellsong.rb:60-73`), each active song's `renew` cost from the spell
-    /// table, summed. `0.0` with none up. `None` when the clock has not been
-    /// told, or an active song's cost cannot be worked out.
+    /// Mana to renew every song that is up: each active song's `renew` cost
+    /// from the spell table, summed. `0.0` with none up. `None` when the
+    /// clock has not been told, or an active song's cost cannot be worked
+    /// out.
     ///
-    /// Lich's own *"fixme: multi-spell penalty?"* stands: the sum is the
-    /// sum, as Lich's is.
+    /// UNVERIFIED whether renewing several songs at once carries a penalty;
+    /// the sum is the plain sum.
     #[must_use]
     pub fn spellsong_renew_cost(&self) -> Option<f64> {
         let now = self.game_time_now()?;
@@ -168,7 +161,7 @@ impl GameState {
     }
 }
 
-/// A bard spell's id, as Lich's `sync` finds one: `10` and two digits.
+/// A bard spell's id: `10` and two digits.
 fn is_song(id: &str) -> bool {
     id.len() == 4 && id.starts_with("10") && id.bytes().all(|b| b.is_ascii_digit())
 }
@@ -182,7 +175,7 @@ fn squash(printed: &str) -> String {
         .collect()
 }
 
-/// Lich's short form of a skill key (`lib/attributes/skills.rb:52-62`):
+/// The short form of a skill key, as the spell table's expressions write it:
 /// underscores out, then the lore and mana-control prefixes shortened.
 fn lich_short(key: &str) -> String {
     key.replace('_', "")
@@ -226,8 +219,8 @@ mod tests {
         state
     }
 
-    /// `spellsong.rb:26-29` and `sync`, `:8-12`: the time left on the songs
-    /// is the time left on an active bard spell; the least of them.
+    /// The time left on the songs is the time left on an active bard spell;
+    /// the least of them.
     #[test]
     fn a_bards_song_time_is_read_off_the_effects() {
         let state = bard(&[(1003, 600), (1010, 540)]);
@@ -235,7 +228,7 @@ mod tests {
         assert_eq!(bard(&[]).spellsong_timeleft(), None, "no song up");
     }
 
-    /// `spellsong.rb:27`: not a bard, no song time.
+    /// Not a bard, no song time.
     #[test]
     fn anyone_else_has_no_song_time() {
         let mut state = bard(&[(1003, 600)]);
@@ -245,8 +238,7 @@ mod tests {
         assert_eq!(state.spellsong_timeleft(), None, "not yet told");
     }
 
-    /// `spellsong.rb:60-73`: each active song's renew cost, summed; none
-    /// up, nothing to pay.
+    /// Each active song's renew cost, summed; none up, nothing to pay.
     #[test]
     fn the_renew_cost_is_the_active_songs_summed() {
         assert_eq!(bard(&[]).spellsong_renew_cost(), Some(0.0));
@@ -280,7 +272,7 @@ mod tests {
     }
 
     #[test]
-    fn lichs_short_names_come_from_the_keys() {
+    fn short_skill_names_come_from_the_keys() {
         let short: Vec<String> = SkillKind::ALL
             .iter()
             .map(|k| lich_short(&k.key()))

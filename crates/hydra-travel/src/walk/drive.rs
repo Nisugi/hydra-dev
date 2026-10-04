@@ -4,45 +4,41 @@
 //! is, sends what the trip says to send, does its [`Deed`]s ([`deeds`]), and
 //! stops when told.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs`, `drive/deeds.rs`,
-//! `drive/preflight.rs` and `drive/solve.rs`.
-//!
 //! # When it stops
 //!
 //! - **Stopped**: `.stop`, `.go2 stop`, or another `.go2`.
 //! - **Handed to Lich**: one of the player's Lich scripts sent a move while
-//!   Hydra walked (the author, 2026-10-03: *"hydra should hand over control
-//!   because there's no telling if there's another script calling that go2
-//!   that's not just gonna keep calling it"*).
+//!   Hydra walked. Hydra hands over control rather than fight it: there is no
+//!   telling whether that script will go on moving the character, and two
+//!   walkers pulling one character apart get neither where they mean to go.
 //! - **Lost**: the connection dropped or the session ended. A walk does not
 //!   outlive the connection it set out on, and sends nothing after.
-//! - **Halted**: go2's `stop_for_dead`, beside someone dead.
+//! - **Halted**: a rule of the walk stopped it, such as `stop_for_dead`
+//!   beside someone dead.
 //!
 //! A walk that cannot tell where it is for [`LOST_WAIT`] ends, rather than
 //! wait for ever.
 //!
-//! # Nothing is sent into roundtime (the author, 2026-10-03)
+//! # Nothing is sent into roundtime
 //!
-//! *"any time there is a search command, it will be followed by roundtime,
-//! so we probably shouldn't add commands to a batch after a search, should
-//! sleep a tick after a search, then wait roundtime"*. A climb down a rope
-//! ladder sent `climb down` into the climb's ten seconds, and was told to
-//! wait. So after any single command -- a search, a climb, a step of a
-//! crossing -- nothing more is sent until the game's prompt has closed its
-//! answer ([`ANSWER_WAIT`] at most), which is when its roundtime is known;
-//! and then nothing until the roundtime is over. Plain moves sent ahead in a
-//! batch cause none, and a batch begins only out of roundtime.
+//! A search is followed by roundtime, and so are climbs and many other
+//! steps: a command sent into it is only told to wait. So after any single
+//! command -- a search, a climb, a step of a crossing -- nothing more is
+//! sent until the game's prompt has closed its answer ([`ANSWER_WAIT`] at
+//! most), which is when its roundtime is known; and then nothing until the
+//! roundtime is over. Plain moves sent ahead in a batch cause none, and a
+//! batch begins only out of roundtime.
 //!
-//! # What a stop sends (the author, of Cena, 2026-09-21 and -23)
+//! # What a stop sends
 //!
 //! A stop is not a reason to send more, with **one exception**: what a
-//! crossing put away is asked back, **one command each and nothing else** --
-//! *"one get and then stops, because you may not even be able to hold a
-//! shield with where you are"* -- and a key a crossing took out goes back
-//! first, so travel *"finish[es] up and get[s] safe"*. Nothing is waited for.
-//! What was not seen back is in [`Walked`], for the player to be told. A
-//! stance or a language is not put back on a stop. A walk that lost its
-//! connection sends nothing at all.
+//! crossing put away is asked back, **one command each and nothing else**,
+//! since where the walker stands it may not even be able to hold a shield;
+//! and a key a crossing took out goes back first, so the walk finishes up
+//! and leaves the character safe. Nothing is waited for. What was not seen
+//! back is in [`Walked`], for the player to be told. A stance or a language
+//! is not put back on a stop. A walk that lost its connection sends nothing
+//! at all.
 
 mod confluence;
 mod deeds;
@@ -84,8 +80,8 @@ const LONGEST_ROUNDTIME: Duration = Duration::from_mins(1);
 /// How long the walker may not know where it is before the walk ends.
 pub const LOST_WAIT: Duration = Duration::from_secs(10);
 
-/// How long one command of a deed may go unanswered. Lich's `dothistimeout`
-/// for a society power is 3 (`effect-list.xml`, 9704's `cast-proc`).
+/// How long one command of a deed may go unanswered: long enough for a
+/// society power's answer.
 pub const DEED_DEADLINE: Duration = Duration::from_secs(3);
 
 /// How long the walker waits for its group before going on without it.
@@ -103,10 +99,10 @@ pub struct Setting {
     pub last_room: Option<u32>,
     /// The names the player saved, for a routine's walk to a place.
     pub targets: BTreeMap<String, Vec<u32>>,
-    /// Into the Elemental Confluence first, as go2 goes: by an instability
+    /// Into the Elemental Confluence first: by an instability
     /// of the walker's element (`drive::confluence`).
     pub into: Option<super::instability::Into>,
-    /// go2's `--instability=<room>`: the instability to use.
+    /// `.go2`'s `--instability=<room>`: the instability to use.
     pub instability_at: Option<u32>,
     /// The instabilities seen lately on this game, as the travel file keeps
     /// them.
@@ -128,7 +124,7 @@ pub enum Ended {
     HandedToLich(String),
     /// The connection dropped, or the session ended.
     Lost,
-    /// go2's own rule stopped it, in words.
+    /// A rule of the walk stopped it, in words.
     Halted(String),
     /// The map names a spell that is not in the spell table.
     UnknownSpell(String),
@@ -264,7 +260,7 @@ fn gone(trip: &Trip) -> Walked {
 /// random way out. **Made of what the wire said** -- the game's clock at the
 /// last prompt, the room, the goal -- so a replay chooses the same; mixed
 /// with `splitmix64`'s finaliser so clocks a second apart are not seeds a
-/// bit apart. Cena's `seed_for`.
+/// bit apart.
 #[must_use]
 pub fn seed_for(state: &GameState, goal: RoomId) -> u64 {
     let room = state.room.id.as_deref().unwrap_or("");
@@ -499,7 +495,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         }
     }
 
-    /// go2's two rules for a room just walked into (`go2.lic:2405-2406`):
+    /// The two rules for a room just walked into:
     /// `delay` seconds are waited, and `stop_for_dead` halts the walk where
     /// someone lies dead. Not asked of the room the walk began in, so
     /// starting again beside the body walks on.
@@ -657,7 +653,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         }
     }
 
-    /// The author's exception to "a stop sends nothing": the key a crossing
+    /// The exception to "a stop sends nothing": the key a crossing
     /// took out put back, then one command per stored thing, none waited
     /// for (module docs). They stay on the record, since nothing saw them go.
     async fn take_back_once(&mut self) {

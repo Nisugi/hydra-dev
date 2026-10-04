@@ -1,4 +1,4 @@
-//! The spell table's Ruby, evaluated (`plan/37` Stage 2).
+//! The spell table's duration expressions, evaluated.
 
 use hydra_model::spells::expr::{Name, Value, evaluate};
 use hydra_model::spells::{Duration, all};
@@ -72,7 +72,7 @@ fn most_derived_durations_evaluate_and_the_rest_are_named() {
         .iter()
         .filter(|(_, source)| evaluate(source, &someone).is_some())
         .count();
-    // MEASURED 2026-09-25: all 120 of the table's derived durations parse
+    // MEASURED: all 120 of the table's derived durations parse
     // and evaluate. The table's extractor had already filed the others --
     // `Spellsong.timeleft`, `CMan`, a scrollback scrape -- as unknown (40),
     // and those stay unevaluated. A drop here is the parser losing a shape.

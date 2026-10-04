@@ -1,8 +1,8 @@
 //! The `experience` report, and the gift pulse it drives.
 //!
-//! # The numbers are the author's
+//! # The numbers are a real character's
 //!
-//! `;infomon show` for Nisugi, pasted 2026-09-20, is the answer key:
+//! One character's stored values are the answer key:
 //!
 //! ```text
 //! experience.fame : 1453539090
@@ -16,9 +16,8 @@
 //! ```
 //!
 //! Note what is NOT in that list: a plain `experience.` key and a recent-deaths
-//! key. Lich matches both lines and captures neither
-//! (`infomon/parser.rb:17-18`), so those two numbers exist on the wire and
-//! nowhere in its store. Rule 2.2 says they are not dropped here.
+//! key. Those two numbers exist on the wire too, beside the columns that are
+//! listed, and they are not dropped here.
 
 use hydra_model::GameState;
 use hydra_model::state::character::vocabulary::DeathsSting;
@@ -26,10 +25,10 @@ use hydra_protocol::Parser;
 
 /// The report as the game lays it out: two columns, `Label: value`.
 ///
-/// Reconstructed from Lich's patterns (`parser.rb:16-21`) with the author's
-/// own values, because a capture of the command itself was not to hand. The
-/// column widths are what those patterns require -- `\s+` before each label
-/// and a run of spaces between the columns.
+/// Reconstructed from the report's known layout with a real character's
+/// values, because a capture of the command itself was not to hand. The
+/// column widths follow the layout -- whitespace before each label and a run
+/// of spaces between the columns.
 const REPORT: &str = concat!(
     "          Level: 100                         Fame: 1,453,539,090\n",
     "     Experience: 43,904,921             Field Exp: 1,234/1,403\n",
@@ -52,7 +51,7 @@ fn state_after(wire: &str) -> GameState {
 }
 
 #[test]
-fn the_authors_numbers_all_arrive() {
+fn a_real_characters_numbers_all_arrive() {
     let exp = state_after(REPORT).character.experience;
     assert_eq!(exp.fame, Some(1_453_539_090), "past i32, hence i64");
     assert_eq!(exp.field_experience, Some(1_234));
@@ -65,9 +64,8 @@ fn the_authors_numbers_all_arrive() {
 }
 
 #[test]
-fn the_two_numbers_lich_discards_are_read() {
-    // Rule 2.2. `;infomon show` has no key for either, because
-    // `parser.rb:17-18` match the lines and capture the other column.
+fn the_plain_experience_and_recent_deaths_are_read() {
+    // Each shares its line with another column, and both are kept.
     let exp = state_after(REPORT).character.experience;
     assert_eq!(
         exp.experience,
@@ -92,9 +90,8 @@ fn exp_until_level_is_deliberately_not_stored() {
 
 #[test]
 fn a_chunk_without_a_fame_line_is_not_a_report() {
-    // `Fame:` is Lich's own opener -- `parser.rb:16` comments that it "serves
-    // as ExprStart". Without it, a player typing `Deeds: 11` into a channel
-    // would rewrite the character's deeds.
+    // `Fame:` opens the report. Without it, a player typing `Deeds: 11` into
+    // a channel would rewrite the character's deeds.
     let state = state_after("Deeds: 11\n<prompt time=\"1\">&gt;</prompt>\n");
     assert_eq!(state.character.experience.deeds, None);
 }
@@ -103,7 +100,7 @@ fn a_chunk_without_a_fame_line_is_not_a_report() {
 fn a_partial_report_fills_only_what_it_states() {
     // A character with no ascension experience has no `Ascension Exp:` line.
     // The rest must still be read, and the absent field must stay unknown
-    // rather than becoming zero (§5.2).
+    // rather than becoming zero.
     let state = state_after(concat!(
         "          Level: 5                          Fame: 1,000\n",
         "      Total Exp: 2,000            Death's Sting: None\n",
@@ -118,9 +115,8 @@ fn a_partial_report_fills_only_what_it_states() {
 
 #[test]
 fn negative_fame_survives() {
-    // Lich captures `-?[\d,]+` (`parser.rb:16`), so the wire can send one. An
-    // unsigned field would fail to parse and store nothing -- the defect the
-    // creature-health and covert-arts work both found this month.
+    // Fame can be negative on the wire. An unsigned field would fail to
+    // parse it and store nothing.
     let state = state_after(concat!(
         "          Level: 1                          Fame: -500\n",
         "<prompt time=\"1\">&gt;</prompt>\n",
@@ -177,8 +173,7 @@ mod gift {
 
     #[test]
     fn a_changed_bar_is_one_pulse() {
-        // Lich's `Gift.pulse` (`common/xmlparser.rb:751`), which is the ONLY
-        // part of its gift tracker with a live caller.
+        // Each change of the experience bar's text is one gift pulse.
         let state = state_after(&format!(
             "{}{}",
             bar("100 experience"),
@@ -189,8 +184,7 @@ mod gift {
 
     #[test]
     fn an_unchanged_bar_is_not_a_pulse() {
-        // The `unless @next_level_text == attributes['text']` guard. The dialog
-        // is re-sent constantly, so counting every arrival would tick several
+        // Only a changed text counts. The dialog is re-sent constantly, so counting every arrival would tick several
         // times a second and the count would mean nothing.
         let state = state_after(&format!(
             "{}{}{}",
@@ -203,11 +197,10 @@ mod gift {
 
     #[test]
     fn nothing_claims_to_know_how_long_is_left() {
-        // Lich reports `(360 - pulses)` minutes. MEASURED, its counter has no
-        // live reset: `started`, `ended` and the serialization are called only
-        // from its own specs, so the count begins at zero every launch and the
-        // remainder is right only for someone who started Lich exactly when
-        // their gift began. The pulse count is the fact; the minutes are not.
+        // A `(360 - pulses)` minutes estimate would need to know when the gift
+        // began. The count begins at zero every launch, so that remainder
+        // would be right only for someone who launched exactly when their
+        // gift began. The pulse count is the fact; the minutes are not.
         let state = state_after(&bar("100 experience"));
         assert_eq!(state.character.experience.gift_pulses, 1);
     }

@@ -1,8 +1,6 @@
 //! The editor's *Pins*: every token by its group, each as it comes out of
 //! the harmony, pinned to a colour of the player's own with a click, and
 //! for a free token the other hues it could take.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/pins.rs`.
 
 use hydra_ui::theme::{Group, Palette, Recipe, Role, Token, hue_variants};
 

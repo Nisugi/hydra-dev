@@ -1,6 +1,6 @@
-//! Ownership and lineage at the state-machine level: `holy_weapon_release_spec.rb`
-//! (6 cases) and `processor_inbound_spec.rb`'s unowned-tick, foreign-latch,
-//! multi-target and spawn-tree groups.
+//! Ownership and lineage at the state-machine level: the holy weapon
+//! release (6 cases), and the unowned-tick, foreign-latch, multi-target and
+//! spawn-tree groups.
 
 #![allow(clippy::too_many_lines)]
 

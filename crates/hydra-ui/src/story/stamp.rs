@@ -1,9 +1,6 @@
 //! When a line arrived, on the player's clock, and how a widget of lines
-//! says it: the author, 2026-09-28, *"timestamp should also offer the
-//! granularity, XX:XX, XX:XX:XX, XX:XX:XX AM/PM, 12/24 hour"*. `VellumFE`
-//! stamps a line as it arrives and says `7:08 AM`
-//! (`frontend/tui/text_window.rs`, `format_timestamp_start`); this does the
-//! same, and says it with seconds or not, on either clock.
+//! says it: with seconds or not, on a 12- or a 24-hour clock (`7:08 PM`,
+//! `19:08:05`).
 
 use std::fmt::Write as _;
 
@@ -21,7 +18,7 @@ pub struct Stamp {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Hours {
-    /// 1 to 12, with AM or PM: `VellumFE`'s.
+    /// 1 to 12, with AM or PM.
     #[default]
     Twelve,
     /// 00 to 23.

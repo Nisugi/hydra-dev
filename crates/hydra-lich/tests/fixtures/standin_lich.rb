@@ -1,11 +1,10 @@
 # frozen_string_literal: true
 
-# A stand-in for Lich in pipe mode, for the relay's tests (tests/relay.rs,
-# Cena plan/51): what the relay relies on, and nothing of Lich's engine.
+# A stand-in for Lich in pipe mode, for the relay's tests (tests/relay.rs):
+# what the relay relies on, and nothing of Lich's engine.
 #
-# As Lich does (lich-5 lib/main/main.rb), it
-# reads a key and a version line from its standard input, connects to -g's
-# host and port, and says both there; then the game's bytes it is handed go to
+# As Lich does, it reads a key and a version line from its standard input,
+# connects to -g's host and port, and says both there; then the game's bytes it is handed go to
 # its standard output. Closing its standard input stops it.
 #
 # What is typed on its standard input: a `;` line starts a script, which here
@@ -19,7 +18,7 @@
 #
 # Once it has seen a prompt it acts as a script would, once: it puts `look`
 # as Lich's scripts do, with `<c>`, and says what its frontend is, having set
-# it to `unknown` as pipe mode does (lich-5 main.rb).
+# it to `unknown` as pipe mode does.
 #
 # With STANDIN_STALL set it is a Lich whose script's hook never returns:
 # once it has acted it reads nothing more, from its game or its standard

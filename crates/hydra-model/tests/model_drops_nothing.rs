@@ -1,14 +1,11 @@
-//! Rule 2.2a: the model drops nothing the parser preserved.
-//!
-//! > **The author, 2026-09-20:** *"model drops nothing without my explicit
-//! > permission."*
+//! The model drops nothing the parser preserved, unless dropping it is an
+//! explicit, recorded decision.
 //!
 //! `hydra-protocol/tests/every_tag_is_observable.rs` proves every tag reaches
 //! a consumer as a frame. It says nothing about what happens next, and the
-//! gap between those two statements is where vitals lost `current`/`max` for
-//! a whole milestone: the tag was observable, its contents were not
-//! preserved, and every vitals test asserted on the percentage because the
-//! percentage was all there was.
+//! gap between those two statements is where a field can vanish unnoticed:
+//! vitals could lose `current`/`max` while the tag stayed observable, and
+//! every vitals test would still pass by asserting on the percentage.
 //!
 //! # What this file checks, and what it cannot
 //!
@@ -26,11 +23,11 @@
 //!
 //! # Two ledgers, and why they are separate
 //!
-//! [`KNOWN_DROPS`] holds fields the **author** decided to drop.
+//! [`KNOWN_DROPS`] holds fields it was deliberately decided to drop.
 //! [`UNDECIDED`] holds fields the model does not keep and nobody has ruled
-//! on yet. Writing a justification into the first list on the author's
-//! behalf is the exact move Rule 2.2a forbids, so an unasked field goes in
-//! the second and is owed a question.
+//! on yet. A field is never moved into the first list just by writing a
+//! justification for it; an unruled field goes in the second and is owed a
+//! decision.
 
 use hydra_model::GameState;
 use hydra_protocol::Parser;
@@ -46,45 +43,41 @@ fn state_after(lines: &[&str]) -> GameState {
     state
 }
 
-/// Payload fields the model does not keep, and **the author's decision for
-/// each**.
+/// Payload fields the model does not keep, and **the decision for each**.
 ///
-/// Rule 2.2a: a drop is the author's call, not the implementer's. A row here
-/// records a decision that was actually asked for and given; a field nobody
-/// has asked about is NOT listed, it is [`UNDECIDED`] -- and the difference
-/// between the two lists is the whole point of the rule.
+/// A drop is a deliberate decision, not an implementation convenience. A row
+/// here records a decision that was actually made; a field nobody has ruled
+/// on is NOT listed, it is [`UNDECIDED`] -- and the difference between the
+/// two lists is the whole point.
 ///
 /// A field that is *routed elsewhere* rather than stored is not a drop and
-/// belongs in neither list: `Style::preset` and `Style::mono` reach
-/// `cena-ui` on the frame itself, which is where `payload.rs:71` says they
-/// belong.
+/// belongs in neither list: `Style::preset` and `Style::mono` reach the
+/// frontend on the frame itself, which is where they belong.
 const KNOWN_DROPS: &[(&str, &str, &str)] = &[];
 
-/// Payload fields the model does not keep and **the author has not ruled
-/// on**. Each is owed a question, not a justification written on his behalf.
-///
-/// This list existing is not a rule violation; leaving it unasked is.
+/// Payload fields the model does not keep and **nobody has ruled on**. Each
+/// is owed a decision, not a justification written in its place.
 const UNDECIDED: &[(&str, &str, &str)] = &[
     (
         "Link",
         "coord",
-        "Map coordinates on a movement link, e.g. coord=\"2524,1864\". VERIFIED unreachable: `grep -rn coord crates/ --include=*.rs` finds only payload.rs, so no consumer in any crate can see it. Asked 2026-09-20.",
+        "Map coordinates on a movement link, e.g. coord=\"2524,1864\". VERIFIED unreachable: `grep -rn coord crates/ --include=*.rs` finds only payload.rs, so no consumer in any crate can see it.",
     ),
     (
         "DialogWidgets",
         "widgets",
-        "The whole payload is unconsumed -- no Frame::DialogWidgets arm -- so the actor still broadcasts it and nothing is lost to observers. Whether GameState should hold dialog widgets is the open question. Asked 2026-09-20.",
+        "The whole payload is unconsumed -- no Frame::DialogWidgets arm -- so the actor still broadcasts it and nothing is lost to observers. Whether GameState should hold dialog widgets is the open question.",
     ),
 ];
 
 #[test]
-fn every_drop_is_either_the_authors_decision_or_an_open_question() {
+fn every_drop_is_either_decided_or_an_open_question() {
     // Both lists want a real reason at the place a reader would look; the
     // difference is only who decided.
     for (payload, field, why) in KNOWN_DROPS.iter().chain(UNDECIDED) {
         assert!(
             why.len() > 80,
-            "{payload}::{field} is listed with no real justification. \n             Rule 2.2a wants the reason, not a label."
+            "{payload}::{field} is listed with no real justification. \n             A drop wants the reason, not a label."
         );
     }
     // A field cannot be both settled and open.
@@ -96,7 +89,7 @@ fn every_drop_is_either_the_authors_decision_or_an_open_question() {
     }
 }
 
-/// The defect that produced Rule 2.2a, pinned.
+/// A vitals bar keeps its whole payload, not just the percentage.
 mod progress_bar {
     use super::*;
 
@@ -125,14 +118,14 @@ mod progress_bar {
 
     #[test]
     fn a_cooldowns_time_remaining_survives() {
-        // 154,313 progress bars carry `time=` (measured, payload.rs:197).
+        // Many progress bars carry `time=`.
         // A Heal or Hunt behavior cannot tell when a cooldown expired
         // without it.
         let state = state_after(&[
             "<prompt time='1700000000'>&gt;</prompt>",
             "<dialogData id='Cooldowns'><progressBar id='110572' value='100' \
              text='Multi-Strike' time='00:00:37'/></dialogData>",
-            // The refill's own prompt, which dates it (MO-E-2).
+            // The refill's own prompt, which dates it.
             "<prompt time='1700000000'>&gt;</prompt>",
         ]);
         let effect = state
@@ -147,8 +140,8 @@ mod progress_bar {
     }
 }
 
-/// Text runs: the markup that was open is structure, and structure is the
-/// §3a bargain the whole parser exists to keep.
+/// Text runs: the markup that was open is structure, and keeping structure is
+/// what the whole parser exists for.
 mod text_runs {
     use super::*;
 
@@ -194,8 +187,8 @@ mod text_runs {
 /// A gauge that states no pair says so, rather than inventing one.
 ///
 /// Drop-nothing cuts both ways: fabricating a maximum the wire never sent is
-/// as wrong as discarding one it did. `payload::Amount` refuses Vellum's
-/// `(percentage, 100)` for this reason.
+/// as wrong as discarding one it did. `payload::Amount` refuses to report a
+/// `(percentage, 100)` pair for this reason.
 #[test]
 fn a_label_only_bar_reports_no_amount_rather_than_a_fabricated_one() {
     let state = state_after(&[
@@ -208,7 +201,7 @@ fn a_label_only_bar_reports_no_amount_rather_than_a_fabricated_one() {
 
 /// An unmodelled frame is not a dropped frame: the actor broadcasts it.
 /// This is the arm `state.rs` ends with, and it is the honest shape --
-/// what Rule 2.2a forbids is reading a payload and keeping part of it.
+/// what is forbidden is reading a payload and keeping part of it.
 #[test]
 fn an_unconsumed_frame_leaves_the_model_unchanged_rather_than_erroring() {
     let before = GameState::default();
@@ -216,7 +209,7 @@ fn an_unconsumed_frame_leaves_the_model_unchanged_rather_than_erroring() {
     assert_eq!(
         after.unknown_tags.len(),
         1,
-        "and the unknown tag itself IS recorded (Rule 2.2)"
+        "and the unknown tag itself IS recorded"
     );
     assert_eq!(after.vitals, before.vitals);
 }

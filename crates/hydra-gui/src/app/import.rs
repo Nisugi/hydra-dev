@@ -1,11 +1,8 @@
 //! The commands a play window does itself, since what they change is the
 //! window's: `.keys import`, a Wrayth key set into this character's keys or
-//! every character's; and `.doll`, its Injuries widgets turned, or
-//! `VellumFE`'s dolls brought into Hydra's `dolls` folder. Answered in the
-//! story, as a command is.
-//!
-//! Blueprint: Cena's `cena-gui/src/app/import.rs` and
-//! `crates/cena/src/doll.rs`.
+//! every character's; and `.doll`, its Injuries widgets turned, or a
+//! folder's doll pictures brought into Hydra's `dolls` folder. Answered in
+//! the story, as a command is.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -21,9 +18,9 @@ use crate::seat::Seat;
 /// What `.doll` says when it is not given a word it knows.
 const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (0 faces you, 90 \
                          turns its front to the right, -90 to the left, 180 away); doll import \
-                         <folder>: your VellumFE dolls into Hydra's dolls folder, each picture's \
-                         calibration written into it (<folder> is VellumFE's own, or its dolls \
-                         folder). Pick a picture on the Injuries widget's page.";
+                         <folder>: the doll pictures in <folder>, or in its global/images/dolls, \
+                         into Hydra's dolls folder, the calibration in a <picture>.toml beside \
+                         each written into it. Pick a picture on the Injuries widget's page.";
 
 /// What `.keys` says when it is not given `import` and a file.
 const USAGE: &str = "keys import <Wrayth settings file>: its key sets into this character's \

@@ -1,12 +1,12 @@
 //! What the spell table did not keep, cut by `tools/extract_spell_extras.rb`
-//! into `data/spell_extras.tsv` and joined to it by number (`plan/37` Stage 1).
+//! into `data/spell_extras.tsv` and joined to it by number.
 //!
 //! Each `<duration>`'s shape -- whether a cast **stacks** onto the time left
 //! or **refreshes** it, whether it can be multicast, its ceiling, whether it
 //! outlasts death and whether it runs in real time -- the `<spell>`'s own
 //! `incant`, `stance` and `channel` flags, every `<cost>` as written, and the
-//! `<cast-proc>`, Lich's Ruby for how the spell is cast when `incant` will not
-//! do. The flags are yes-or-absent in the file, and `incant` is no-or-absent.
+//! `<cast-proc>`, a Ruby snippet for how the spell is cast when `incant` will
+//! not do. The flags are yes-or-absent in the file, and `incant` is no-or-absent.
 
 use std::collections::BTreeMap;
 
@@ -64,7 +64,7 @@ pub struct Extras {
     pub shapes: Vec<Shape>,
     /// Every `<cost>`, in the file's order.
     pub costs: Vec<Cost>,
-    /// Lich's `<cast-proc>`, when the spell has one.
+    /// The `<cast-proc>`, when the spell has one.
     pub cast_proc: Option<String>,
     /// Every `<message>`, by type (`start`, `end`, ...), in the file's
     /// order: the table keeps one per type.
@@ -103,8 +103,8 @@ impl Extras {
 /// What a `<cast-proc>` sends the game: the first string it hands to
 /// `fput`, `put`, `multifput` or `dothistimeout`, which is how every society
 /// power's proc is written (`awk -F'\t' '$1>=9700 {print $7}'
-/// data/spell_extras.tsv`). Lich runs the proc as Ruby; Hydra reads only the
-/// line, so a proc's loops and waits (9918's `sign of wracking` until mana is
+/// data/spell_extras.tsv`). The proc is Ruby; Hydra reads only the line,
+/// so a proc's loops and waits (9918's `sign of wracking` until mana is
 /// full) are not carried, only what it says.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ProcLine {

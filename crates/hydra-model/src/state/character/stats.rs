@@ -1,8 +1,7 @@
 //! The ten statistics, and the classifier that reads an `info` line.
 //!
-//! M3 step 3. `research/04-inherited-decisions.md:1878` (C21) asks for typed
-//! named fields; these are ten of them, plus the four scalars `info` carries
-//! alongside.
+//! A closed vocabulary gets typed named fields; these are ten of them, plus
+//! the four scalars `info` carries alongside.
 //!
 //! # Three columns, and the wire sends two or three of them
 //!
@@ -16,11 +15,10 @@
 //!     Strength (STR):  110 (30)    ...  115 (32)    ...  115 (32)
 //! ```
 //!
-//! Lich handles both with one regex whose FIRST group is optional
-//! (`infomon/parser.rb:14`), so a 2-column line matches with `normal` absent.
-//! That is worth stating because it looks like a bug and is not: I believed the
-//! corpus showed a layout change that would break the port, tested it, and the
-//! regex handled both forms. The port is faithful, not patched.
+//! Both are read by one rule whose FIRST column is optional, so a 2-column
+//! line matches with `normal` absent. That is worth stating because it looks
+//! like a layout change that would break the reader, and it does not: both
+//! forms are tested.
 //!
 //! **So `normal` is only known after `info full`.** `Option` per column, not one
 //! `Option` for the row.
@@ -33,7 +31,7 @@
 //!    Intuition (INT):    98 (24)    ...  <pushBold/>106<popBold/> (<pushBold/>28<popBold/>)
 //! ```
 //!
-//! MEASURED through Cena's parser -- that line is **five frames**, only the last
+//! MEASURED through the parser -- that line is **five frames**, only the last
 //! carrying `ends_line`:
 //!
 //! ```text
@@ -47,14 +45,13 @@
 //! A plain stat line is ONE frame with `ends_line=true`. So:
 //!
 //! * **Reassembly is the consumer's job** -- see `state.rs`'s `pending`, whose
-//!   doc records that this same split "printed the author's worn inventory down
-//!   the screen". A classifier may not assume one frame is one line.
+//!   doc records that this same split once printed a worn inventory down the
+//!   screen. A classifier may not assume one frame is one line.
 //! * **`bold_depth` is the enhancement signal**, available without a regex.
-//!   Lich has to infer enhancement by comparing columns; Cena is told. That is
-//!   `plan/12` §3a's bargain paying off where nobody designed it.
+//!   Nothing has to infer enhancement by comparing columns; the wire says so.
 //!
 //! [`StatLine::classify`] takes the reassembled text because that is what a
-//! classifier is (§3a: stateless, one line in, typed answer out). The bold runs
+//! classifier is (stateless, one line in, typed answer out). The bold runs
 //! are carried separately, by [`StatLine::classify_with_bold`], for the caller
 //! that has them -- bold is in the FRAMES, not in the joined line, so a
 //! classifier given only text cannot recover it.
@@ -63,10 +60,9 @@ use super::vocabulary::AccountType;
 
 /// One value column: the stat and its bonus.
 ///
-/// **Both signed.** `infomon/parser.rb:14` captures `(?<bonus>-?[0-9]+)`, and
-/// Lich's own fixture asserts `Aura (AUR): 100 (-35)` -> `-35`
-/// (`spec/lib/gemstone/infomon_spec.rb:91`). A bonus is genuinely negative for a
-/// stat below the racial mean, so `u16` would wrap it into nonsense.
+/// **Both signed.** `Aura (AUR): 100 (-35)` has a bonus of `-35`. A bonus is
+/// genuinely negative for a stat below the racial mean, so `u16` would wrap
+/// it into nonsense.
 ///
 /// `i16` rather than `i32`: stats cap well under 32,767 and the type says so.
 #[derive(
@@ -98,8 +94,8 @@ pub struct StatValue {
 /// single `Option<...>` for the row could not express "we ran `info` but not
 /// `info full`", which is the common case.
 ///
-/// `plan/12` §5.2: "`Unknown` is a first-class value, not a default." A zeroed
-/// `StatValue` is indistinguishable from a real stat of 0 with no bonus.
+/// Unknown is a first-class value, not a default: a zeroed `StatValue` is
+/// indistinguishable from a real stat of 0 with no bonus.
 #[derive(
     Debug,
     Clone,
@@ -147,8 +143,8 @@ impl Stat {
 
     /// Has the wire said anything at all about this stat?
     ///
-    /// The `is_known` half of the C21 pattern (`status.rs:88`), at the field
-    /// rather than at a map: a caller that must not guess reads this first.
+    /// The `is_known` half of the closed-vocabulary pattern (`status.rs`), at
+    /// the field rather than at a map: a caller that must not guess reads this first.
     #[must_use]
     pub const fn is_known(&self) -> bool {
         self.normal.is_some() || self.ascended.is_some() || self.enhanced.is_some()
@@ -200,7 +196,7 @@ impl StatKind {
         Self::Influence,
     ];
 
-    /// The Lich key spelling, e.g. `strength` (`attributes/stats.rs:30`).
+    /// The lowercase key spelling, e.g. `strength`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -255,7 +251,7 @@ impl StatKind {
         }
     }
 
-    /// Parse the Lich key spelling.
+    /// Parse the lowercase key spelling.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|s| s.as_str() == text)
@@ -356,9 +352,8 @@ impl StatLine {
     /// # Why this exists separately from [`Self::classify`]
     ///
     /// Bold lives in the FRAMES, not in the reassembled text. A classifier given
-    /// only the joined line cannot see it, so `enhanced_is_bolded` could never be
-    /// set -- which is what the field looked like before this method existed: a
-    /// documented signal that was always `false`.
+    /// only the joined line cannot see it, so without this `enhanced_is_bolded`
+    /// could never be set: a documented signal that was always `false`.
     ///
     /// The caller has the runs (it did the reassembly), so it passes what it saw.
     /// Stateless and total, like every classifier: same line and same bold set
@@ -425,18 +420,15 @@ fn parse_column(field: &str) -> Option<StatValue> {
 ///
 /// # Race and profession are `String` on purpose
 ///
-/// Lich enumerates neither -- `infomon/parser.rb:10` captures race as
-/// `[A-z]+|[A-z]+(?: |-)[A-z]+` and profession as `[-A-z]+` -- and profession is
-/// compared against a literal exactly once in the whole tree (`spellsong.rb:27`,
-/// `Stats.prof != 'Bard'`). An enum would turn a new Simutronics race into a
+/// Race is one or two words and profession one hyphenated word, and neither
+/// has a list worth trusting. An enum would turn a new Simutronics race into a
 /// parse failure.
 ///
 /// # What `info` says that must NOT be believed
 ///
-/// The line also carries `Expr:` and `Level:`. Lich captures both and
-/// **deliberately discards them** (`parser.rb:238`, `:246`: *"level captured
-/// here, but do not rely on it - use XML instead"*), because they change
-/// continuously and `info` is a snapshot. `<dialogData id='expr'>` carries the
+/// The line also carries `Expr:` and `Level:`. Both are **deliberately
+/// discarded**, because they change continuously and `info` is a snapshot.
+/// `<dialogData id='expr'>` carries the
 /// live value, so this struct holds neither.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Identity {

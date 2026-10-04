@@ -1,16 +1,13 @@
 //! Matching a game line against the bestiary's messages: **every kind** --
-//! arrival, flee, death, decay, and since 2026-09-24 the attacks, the
-//! triggers, the casting preparations, standing up, shaking off a stun,
-//! searching, the description and the ambient flavor.
+//! arrival, flee, death, decay, the attacks, the triggers, the casting
+//! preparations, standing up, shaking off a stun, searching, the description
+//! and the ambient flavor.
 //!
 //! # The gap this closes
 //!
 //! `creature_messages.tsv` holds **7,158** lines, joined onto every creature
 //! by [`Creature::messages_of`](super::creature::Creature::messages_of).
-//! MEASURED 2026-09-21: **nothing called it.** The whole table was loaded and
-//! unread, so `MessageKind::Flee` existed and no line was ever matched against
-//! it. It then held only 3,862 lines of four kinds; the rest were dropped at
-//! extraction until 2026-09-24 (`creature.rs`, "All of it").
+//! This is what matches a line against them.
 //!
 //! A match of an [`MessageKind::Attack`] or [`MessageKind::Trigger`] line
 //! also says **which**: the attack's name, or the effect -- `bind`, `web`,
@@ -19,48 +16,33 @@
 //!
 //! # What this is for, and what it is NOT for
 //!
-//! This began as the third condition of the author's hiding rule -- "not seen
-//! to leave" -- and that is **no longer its job**, twice over. The author:
+//! **It is not how arrivals, departures and hides are told apart.** Leaving
+//! a room carries a direction in `<d>`; arriving does not, and hiding does
+//! not. MEASURED over eight combat logs: of the lines carrying a creature
+//! link, all **195** departures carry a direction `<d>`, and **0** of 142
+//! arrivals and 0 of 38 hides do. So `departure.rs` reads all three apart
+//! from the markup alone.
 //!
-//! > **2026-09-21:** *"the room would be giving a link with the id"*. And:
-//! > *"leaving a room indicates a direction in the `<d>`. arriving in the room
-//! > does not. hiding in the room does not."*
-//!
-//! MEASURED over eight combat logs: of the lines carrying a creature link, all
-//! **195** departures carry a direction `<d>`, and **0** of 142 arrivals and 0
-//! of 38 hides do. So `departure.rs` reads all three apart from the markup
-//! alone, and an earlier version of this file claiming the arrival/departure
-//! distinction "stays here" was wrong.
-//!
-//! **What survives is death and decay prose, and NOT because it is early.**
-//!
-//! I claimed it was the earliest death signal, on the strength of 44 death
-//! lines carrying no `<crtrStatus>` on the same LINE. The author corrected it:
-//!
-//! > **2026-09-21:** *"the earliest signal is crtrStatus which will have the
-//! > death=1 tag at the start of the blob and the death line is usually towards
-//! > the end."*
-//!
-//! The measurement was about lines and the claim was about blobs, which is not
-//! the same question -- the status tag and the prose are in one blob, the tag
+//! **It is not the earliest death signal either.** `<crtrStatus>` carries
+//! `dead="1"` at the start of the blob, and the death line is usually
+//! towards the end -- the status tag and the prose are in one blob, the tag
 //! first. `<crtrStatus dead="1">` is the authority on death and this is not.
 //! MEASURED for what it is worth: 184 `dead=` attributes across three logs,
 //! every one inside a `room objs` component.
 //!
-//! So what this is for is narrower than I first wrote: it recognises a
-//! creature's death and decay **prose** as prose -- which a log reader, a
-//! transcript or a highlight rule wants, and which nothing else can do. It is
-//! not how a behavior learns that something died.
+//! So what this is for is narrow: it recognises a creature's prose as prose
+//! -- which a log reader, a transcript or a highlight rule wants, and which
+//! nothing else can do. It is not how a behavior learns that something died.
 //!
 //! # NOT WIRED, and deliberately named as such
 //!
-//! Nothing in the library calls this yet. The consumer is a hunting behavior
-//! (M6), and wiring death prose into `Creatures` now would mean choosing
+//! Nothing in the library calls this yet. The consumer is a hunting
+//! behavior, and wiring death prose into `Creatures` now would mean choosing
 //! between it and `<crtrStatus>` as the authority on one creature's death --
-//! a decision with no caller to justify it. Rule -1: it stays a tested
-//! classifier with a stated purpose until something needs it.
+//! a decision with no caller to justify it. It stays a tested classifier
+//! with a stated purpose until something needs it.
 //!
-//! # Placeholders, and why matching is a port rather than a compare
+//! # Placeholders, and why matching is not a plain compare
 //!
 //! MEASURED: **2,633 of the 7,158 lines carry a placeholder** -- 1,119 attack,
 //! 802 flee, 171 death, 162 arrival, 121 spell prep, 88 stun break, the rest
@@ -71,35 +53,27 @@
 //! An Agresh bear slowly backs away, {pronoun} teeth bared.
 //! ```
 //!
-//! The vocabularies are Lich's (`creature.rb:854-861`), taken verbatim
-//! including the comment that earns them:
+//! Each placeholder has a closed list of forms, and a form missing from a
+//! list makes an otherwise-correct message unmatchable -- `its` and `their`
+//! (possessives) and `out` (a flee direction) must be there.
 //!
-//! > *"a form that is missing here makes an otherwise-correct message
-//! > unmatchable -- `its` and `their` (possessives) and `out` (a flee
-//! > direction) were absent."*
-//!
-//! The algorithm is `PlaceholderTemplate#build_regex` (`creature.rb:1003`):
-//! escape the literal text, replace each `{name}` with an alternation of its
-//! forms. Here it is done without a regex engine -- the template is split on
+//! The template's literal text is matched as is, and each `{name}` as one of
+//! its forms. It is done without a regex engine -- the template is split on
 //! its placeholders and the parts are matched in order, which is the same
 //! decision `afflictions.rs` made for the same reason.
 //!
-//! # `{target}` and `{weapon}` are NOT matchable, and Lich's are not either
+//! # `{target}` and `{weapon}` are wildcards
 //!
 //! MEASURED: 362 lines carry `{target}` and 337 carry `{weapon}`, most of them
-//! attacks (24 and 8 among the four kinds first ported). `{target}` is
-//! **absent from Lich's `PLACEHOLDER_MAP`**, so those lines are unmatchable
-//! there too -- an empty option list makes an empty alternation group.
-//! `{weapon}` is `RAW:.+?`, a wildcard.
+//! attacks. Neither has a closed list of forms.
 //!
 //! Both are treated here as **wildcards over a single segment**: any run of
-//! text with no line break. That matches more than Lich does for `{target}`,
-//! and the alternative is silently never matching 362 real lines. Recorded
-//! because it is a deliberate divergence, not an accident.
+//! text with no line break. The alternative is silently never matching 362
+//! real lines.
 
 use super::creature::MessageKind;
 
-/// Pronoun forms, lowercase. `creature.rb:855`.
+/// Pronoun forms, lowercase.
 const PRONOUN: &[&str] = &[
     "he",
     "she",
@@ -116,13 +90,13 @@ const PRONOUN: &[&str] = &[
     "themselves",
 ];
 
-/// Reflexive forms, lowercase. `creature.rb:857`.
+/// Reflexive forms, lowercase.
 const REFLEXIVE: &[&str] = &["himself", "herself", "itself", "themselves"];
 
-/// Flee and arrival directions. `creature.rb:858`.
+/// Flee and arrival directions.
 ///
-/// **`out` is in this list and is not a compass point.** Lich's comment says it
-/// was once missing, which made every "rides {target} out" line unmatchable.
+/// **`out` is in this list and is not a compass point.** Without it, every
+/// "rides {target} out" line is unmatchable.
 const DIRECTION: &[&str] = &[
     "north",
     "south",
@@ -140,9 +114,9 @@ const DIRECTION: &[&str] = &[
 /// What one placeholder can be.
 enum Slot {
     /// One of a closed list of forms, matched case-insensitively at the start
-    /// of a line (Lich keeps a capitalised copy of each list for that).
+    /// of a line.
     OneOf(&'static [&'static str]),
-    /// Any run of text: Lich's `RAW:.+?`, and our reading of `{target}`.
+    /// Any run of text: `{weapon}` and `{target}`.
     Wildcard,
 }
 

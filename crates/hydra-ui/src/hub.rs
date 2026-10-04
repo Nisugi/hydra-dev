@@ -1,14 +1,10 @@
 //! What a hub asks of whoever runs the sessions: start a character, quit
-//! one, log a stopped one back in, shut Hydra down (`plan/29` step 5c); and,
-//! from the window's Not launched tab, log one in by what was typed, list an
-//! account's characters, and keep the roster and the kept passwords
-//! (`plan/49` Stage C).
+//! one, log a stopped one back in, shut Hydra down; and, from the window's
+//! Not launched tab, log one in by what was typed, list an account's
+//! characters, and keep the roster and the kept passwords.
 //!
 //! One answerer, the binary, which alone knows the roster and the keyring.
 //! Here, without a toolkit, so a later web hub names the same requests.
-//!
-//! Blueprint: Cena's `cena-ui/src/hub.rs`, less the settings menu's and the
-//! trigger editor's requests, which come with them.
 
 use std::fmt;
 use std::future::Future;
@@ -29,8 +25,8 @@ pub enum HubRequest {
     /// Shut Hydra down in order, as Ctrl-C does.
     Shutdown,
     /// Log a character in by what the player typed. Only the window's hub
-    /// asks it: Despana's wire has no such message, so a password never
-    /// crosses a socket.
+    /// asks it: no wire message carries it, so a password never crosses a
+    /// socket.
     Login(Login),
     /// Take this character off the roster, named as the roster names it.
     Forget(String),

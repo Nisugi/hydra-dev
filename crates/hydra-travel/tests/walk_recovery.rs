@@ -1,10 +1,8 @@
-//! Move recovery: `hydra_travel::walk`, stage 2.
+//! Move recovery: `hydra_travel::walk`.
 //!
-//! The lines are the game's, named by `hydra_model::movement::classify` --
-//! which is Lich's ladder -- so these tests start from text, as the driver
-//! will, and not from a hand-picked enum.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_recovery.rs`.
+//! The lines are the game's, named by `hydra_model::movement::classify`, so
+//! these tests start from text, as the driver will, and not from a
+//! hand-picked enum.
 
 use cena_map::{Map, Room, RoomId, Walker};
 use hydra_model::movement::classify;
@@ -41,12 +39,9 @@ fn send(command: &str) -> Said {
 }
 
 /// Tell the trip what the game said, as the driver will -- having checked
-/// that Lich's ladder names the line, or the test would prove nothing.
+/// that `classify` names the line, or the test would prove nothing.
 fn hear(trip: &mut Trip, line: &str) {
-    assert!(
-        classify(line).is_some(),
-        "Lich's ladder does not name: {line}"
-    );
+    assert!(classify(line).is_some(), "classify does not name: {line}");
     trip.heard(line);
 }
 
@@ -105,11 +100,11 @@ fn roundtime_is_waited_out_before_the_move_is_sent_again() {
     hear(&mut trip, "...wait 3 seconds.");
     assert_eq!(trip.tick(&map, &walker, at(1, 100)), Said::Hold);
     assert_eq!(trip.tick(&map, &walker, at(1, 2800)), Said::Hold);
-    // Lich sleeps N - 0.2 seconds from when it read the line.
+    // N - 0.2 seconds from when the line was read.
     assert_eq!(trip.tick(&map, &walker, at(1, 2900)), send("go gate"));
 }
 
-/// Vellum's recorded bug: a failure line that raced an arrival. The room
+/// A failure line that raced an arrival. The room
 /// changed, so the move worked, and the line is about nothing.
 #[test]
 fn arriving_beats_a_failure_line_that_raced_it() {
@@ -200,14 +195,13 @@ fn a_walker_on_the_ground_stands_before_it_moves() {
     assert_eq!(trip.tick(&map, &walker, at(1, 100)), send("go gate"));
 }
 
-/// One `stand`, and then a wait for it -- not one a tick. Vellum's
-/// `AwaitStand` (`executor.rs:891-915`): another try only after
-/// [`STAND_TIMEOUT_MS`], and never inside a roundtime the game has stated.
+/// One `stand`, and then a wait for it -- not one a tick: another try only
+/// after [`STAND_TIMEOUT_MS`], and never inside a roundtime the game has
+/// stated.
 ///
-/// Review finding (2026-09-23): the trip answered `stand` on every tick, so
-/// a driver that ticks on each line sent five in five milliseconds and then
-/// the move, still kneeling. Reproduced before the fix: ticks 0..=4 were all
-/// `stand` and tick 5 was `go gate`.
+/// Answering `stand` on every tick would let a driver that ticks on each
+/// line send five in five milliseconds and then the move, still kneeling
+/// (ticks 0..=4 all `stand` and tick 5 `go gate`).
 #[test]
 fn a_stand_is_waited_on_before_another_is_sent() {
     let map = map().unwrap();
@@ -239,8 +233,8 @@ fn a_stand_is_waited_on_before_another_is_sent() {
     );
 }
 
-/// [`MAX_STANDS`] tries, each waited on, and then the move goes anyway, as
-/// go2's does: its own "you must be standing" remedy is bounded.
+/// [`MAX_STANDS`] tries, each waited on, and then the move goes anyway: the
+/// "you must be standing" remedy that follows is bounded.
 #[test]
 fn a_walker_that_will_not_stand_moves_in_the_end() {
     let map = map().unwrap();
@@ -258,7 +252,7 @@ fn a_walker_that_will_not_stand_moves_in_the_end() {
     assert_eq!(said.last(), Some(&send("go gate")), "{said:?}");
 }
 
-/// go2's `stand_regex`: some places will not let anyone stand, and saying
+/// Some places will not let anyone stand, and saying
 /// `stand` again there only spends the tries. The walker moves on.
 #[test]
 fn where_nobody_can_stand_the_walker_moves_without_it() {
@@ -287,7 +281,7 @@ fn a_stunned_walker_waits_and_then_sends_what_it_sent() {
     assert_eq!(trip.tick(&map, &walker, at(1, 6000)), send("go gate"));
 }
 
-/// Lich: pitch dark is *success*. No room change will say so, so the trip
+/// Pitch dark is *success*. No room change will say so, so the trip
 /// takes the game's word and walks on from where it should now be.
 #[test]
 fn pitch_dark_is_taken_as_having_arrived() {

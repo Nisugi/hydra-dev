@@ -1,6 +1,6 @@
 //! `Puzzle::RolarenGate`: the rolaren gate, rooms 3239 and 3264.
 //!
-//! Upstream (`upstream_scripts/rolaren_gate.rb`): `open rolaren gate`. Open,
+//! `open rolaren gate`. Open,
 //! or already so: `go rolaren gate`. Locked, the first of these the walker
 //! can do:
 //!
@@ -11,18 +11,16 @@
 //!    cast here that is `Action::CastAt`, which waits to be carried.
 //! 3. **Unlock (407) or Force Projection (1207)** at it, again while the gate
 //!    "vibrates slightly" or "remains unaffected", then `go rolaren gate`.
-//! 4. None: upstream echoes why and exits, which is [`Next::Stop`].
+//! 4. None: [`Next::Stop`], saying why.
 //!
-//! Any other answer to `open` is upstream's `$go2_restart`: [`Next::Done`].
+//! Any other answer to `open` is [`Next::Done`], and the trip looks again.
 //!
-//! # Where this is not upstream
+//! # Bounds
 //!
-//! - The recast in 3 is unbounded upstream; here it is [`MAX_TURNS`] casts,
-//!   and then the exit fails.
+//! - The recast in 3 is at most [`MAX_TURNS`] casts, and then the exit fails.
 //! - Waiting for the sigil's stamina is left to the driver's cast.
-//! - The climbing bonus is recomputed from ranks (`Skills.to_bonus`), as
-//!   upstream does. The curve is `hydra_model::to_bonus`, **copied** because
-//!   this crate cannot reach it; it moves when `cena-session` exports it.
+//! - The climbing bonus is recomputed from ranks by the skill bonus curve
+//!   ([`to_bonus`], the same curve as `hydra_model::to_bonus`).
 
 use cena_map::{Action, Step};
 
@@ -59,7 +57,8 @@ fn step(action: Action) -> Step {
     Step { action, when: None }
 }
 
-/// `Skills.to_bonus`. See the module docs for why it is here.
+/// The skill bonus for `ranks`: five a rank to 10, then four, three, two,
+/// and one a rank past 40.
 fn to_bonus(ranks: u32) -> u32 {
     match ranks {
         0..=10 => ranks * 5,

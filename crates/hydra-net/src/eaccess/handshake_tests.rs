@@ -4,30 +4,27 @@
 //!
 //! Every test there calls a PURE function -- `hash_password`, `redact`,
 //! `describe_launch_refusal` -- and asserts what it returns. None of them can
-//! see what the handshake does with that function, and three review findings
-//! lived exactly in that gap:
+//! see what the handshake does with that function, and real defects live
+//! exactly in that gap:
 //!
-//! - **PL-3's guard could not fail.** "The key is used whole" was pinned by
-//!   calling `hash_password` with a whole key. The trim it forbids lived at the
-//!   CALL SITE in `prove_identity`, so putting `.trim_ascii()` back there left
-//!   the whole suite green (finding 4).
-//! - **The `M` refusal said FATAL and was not** (finding 1). The comment was
-//!   right, the code never called `.fatal()`, and no test built the error the
-//!   handshake builds.
-//! - **An unrecognised `L` reached stderr unredacted** (finding 2), through a
-//!   function whose own tests only ever fed it `PROBLEM` lines.
+//! - **"The key is used whole"**, pinned by calling `hash_password` with a
+//!   whole key, cannot fail: a trim at the CALL SITE in `prove_identity` would
+//!   leave the whole suite green.
+//! - **The `M` refusal must be FATAL**, and only a test that builds the error
+//!   the handshake builds can tell whether `.fatal()` is called.
+//! - **An unrecognised `L` must not reach stderr unredacted**, and a function
+//!   whose own tests only ever feed it `PROBLEM` lines cannot show that.
 //!
 //! So these drive [`converse`] -- the conversation `authenticate` runs, minus
 //! the TLS connect -- over [`AnsweringSource`], which answers each command with
-//! a scripted reply and records every byte written. `CLAUDE.md`'s rule is
-//! untouched: nothing here opens a socket, and `authenticate` itself is still
-//! never called.
+//! a scripted reply and records every byte written. Nothing here opens a
+//! socket, and `authenticate` itself is never called.
 
 use super::{converse, list};
 use crate::answering::{AnsweringSource, TranscriptHandle};
 use crate::eaccess::wire::{Credentials, EaccessError, LaunchPayload, hash_password};
 
-/// Test credentials. Nothing real: `CLAUDE.md` forbids them in the tree.
+/// Test credentials. Nothing real: real credentials never go in the tree.
 ///
 /// The password is DIGITS on purpose. `TranscriptHandle::lines` reads the
 /// written bytes through `from_utf8_lossy`, so a hashed byte above 0x7F would
@@ -46,9 +43,9 @@ fn creds(game_code: &str) -> Credentials<'_> {
 
 /// A 32-byte key whose FIRST byte is `0x20`.
 ///
-/// The exact case PL-3 is about: 32 bytes of random binary in which a leading
-/// space is data, not framing (`plan/10:1734`, `:1749`). The rest are distinct
-/// so a one-byte shift changes every hashed byte, not just the first.
+/// The exact case a trim would break: 32 bytes of random binary in which a
+/// leading space is data, not framing. The rest are distinct so a one-byte
+/// shift changes every hashed byte, not just the first.
 fn key_with_leading_space() -> Vec<u8> {
     let mut key = vec![b' '];
     key.extend(1u8..32);
@@ -71,8 +68,8 @@ fn listing_server(key: &[u8], c_reply: &str, l_reply: &str) -> (AnsweringSource,
     let (source, script) =
         AnsweringSource::new(b"A\tTESTACCT\tKEY\t0123456789abcdef0123456789abcdef\tTest Holder");
     script.answer("K", key);
-    // Instance NAMES are placeholders: `cena-arch-tests` keeps game names in
-    // the game modules, and nothing here reads them.
+    // Instance NAMES are placeholders: game names live in the `gemstone`
+    // module, and nothing here reads them.
     script.answer("M", b"M\tGS3\tPrime\tGST\tTest");
     script.answer("F\tGS3", b"F\tNORMAL");
     script.answer("G\tGS3", b"G\tPrime\t0\t");
@@ -101,7 +98,7 @@ async fn run(
 
 #[tokio::test(start_paused = true)]
 async fn the_a_request_carries_the_hash_of_the_whole_key_as_sent() {
-    // **Finding 4, closed at the call site.** The key's first byte is 0x20.
+    // **Pinned at the call site.** The key's first byte is 0x20.
     // What reaches the wire must be the hash against all 32 bytes -- so a trim
     // anywhere between the read and the XOR changes this line, and fails it.
     let key = key_with_leading_space();
@@ -128,9 +125,8 @@ async fn the_a_request_carries_the_hash_of_the_whole_key_as_sent() {
         lines.get(1),
         Some(&expected),
         "the A request is not the hash of the key AS SENT. The K reply is 32 \
-         bytes of random binary with no terminator (plan/10:1734, :1749): a \
-         leading 0x20 is data, and trimming it sends a wrong password -- a \
-         FATAL stop and a bad-password strike on roughly one login in 64."
+         bytes of random binary with no terminator: a leading 0x20 is data, \
+         and trimming it sends a wrong password -- a FATAL stop and a bad-password strike on roughly one login in 64."
     );
 }
 
@@ -152,8 +148,8 @@ async fn a_hash_key_of_the_wrong_length_is_refused_as_transient() {
 
 #[tokio::test(start_paused = true)]
 async fn a_game_code_the_server_does_not_offer_is_fatal() {
-    // **Finding 1.** A mistyped code -- web login's spelling of Prime is the
-    // likeliest. M does not list it. Transient here meant: fall back to web login,
+    // A mistyped code -- web login's spelling of Prime is the likeliest. M
+    // does not list it. Transient here would mean: fall back to web login,
     // which refuses it as `UnsupportedGameCode`, which does not stop the
     // ladder -- so a full login, password and all, every 30 seconds, forever.
     let (mut source, script) = scripted_server(&key_with_leading_space(), L_OK);
@@ -175,7 +171,7 @@ async fn a_game_code_the_server_does_not_offer_is_fatal() {
 
 #[tokio::test(start_paused = true)]
 async fn an_unrecognised_l_reply_is_redacted_before_it_is_quoted() {
-    // **Finding 2.** Neither `L\tOK` nor `L\tPROBLEM`, and carrying a key --
+    // Neither `L\tOK` nor `L\tPROBLEM`, and carrying a key --
     // the shape nobody planned for is the one nobody redacted. The detail goes
     // to stderr and into the session's `.log`.
     let l_reply = "L\tHUH\tGAMEHOST=h\tKEY=SECRET-LAUNCH-KEY";
@@ -206,7 +202,7 @@ async fn an_unrecognised_l_reply_is_redacted_before_it_is_quoted() {
 
 /// An account's characters are listed in the server's order, the password
 /// proven by `A` on the way, and nothing is launched: `K A M F G P C`, and no
-/// `L` (`plan/49` Stage C step 7).
+/// `L`.
 #[tokio::test(start_paused = true)]
 async fn an_accounts_characters_are_listed_and_nothing_launched() {
     let (mut source, script) = listing_server(

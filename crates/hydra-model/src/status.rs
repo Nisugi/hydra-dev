@@ -1,8 +1,6 @@
 //! Character status indicators: what the game says is true of you right now.
 //!
-//! **Ported from `reference/VellumFE/src/core/state.rs:339-410`**, nearly
-//! whole. `plan/17` §2 is the reasoning; this is the code, and three of its
-//! decisions are load-bearing enough to restate:
+//! Three decisions are load-bearing:
 //!
 //! 1. **Ids are normalised.** `Icon` stripped, lowercased, so a caller may
 //!    pass `IconSTUNNED`, `stunned` or `STUNNED` and get the same answer.
@@ -11,17 +9,13 @@
 //! 3. **[`StatusInfo::is_known`] exists separately**, distinguishing *reported
 //!    inactive* from *never reported*.
 //!
-//! Point 3 is `plan/12` §5.2 arriving independently: "`Unknown` is a
-//! first-class value, not a default." After a reconnect nothing has been
-//! reported yet, and a confident `false` would be a lie -- the exact failure
-//! §5.2 exists to prevent. Vellum reached the same shape for a different
-//! reason (a multi-account display must render unknown as unknown), which is
-//! decent evidence it is right.
+//! Point 3 is because *unknown* is a first-class value, not a default. After
+//! a reconnect nothing has been reported yet, and a confident `false` would be
+//! a lie. A multi-character display must also render unknown as unknown.
 //!
 //! # What the wire actually sends, MEASURED
 //!
-//! `plan/15` §2a.4a, from Cena's own capture of 2026-09-18: **all ten ids
-//! arrive in one burst at login**, `IconSTANDING` the only `visible="y"`, and
+//! From a real capture: **all ten ids arrive in one burst at login**, `IconSTANDING` the only `visible="y"`, and
 //! **no further indicator traffic in 75 seconds** because nothing changed.
 //!
 //! So these are **state declarations, not an event stream**. Absence of an
@@ -33,21 +27,20 @@
 //! `<indicator>` carries `visible='y'` *and* `visible='n'`, so it reports
 //! onset **and offset**. The prompt's status letters
 //! (`W I i P S s J K U H C R !`) report onset only -- a prompt is sent when
-//! something happens, and nothing is sent when a condition merely ends
-//! (`plan/15` §2a.1, the author). Anything that waits on a prompt flag to
+//! something happens, and nothing is sent when a condition merely ends.
+//! Anything that waits on a prompt flag to
 //! learn a condition ended waits forever in a quiet room.
 //!
 //! Four prompt codes have no indicator at all -- Immobilized, Unconscious,
 //! Calmed, and roundtime. Roundtime is computed instead ([`crate::GameState`]);
-//! the other three are text-derived, and `plan/15` §2a.3 records how Lich
-//! guards them.
+//! the other three are text-derived (`afflictions.rs`).
 
 use std::collections::BTreeMap;
 
 /// Every indicator the game has reported, and whether it is active.
 ///
-/// `BTreeMap`, not `HashMap`: iteration order is part of criterion 7's
-/// determinism, and `crates/cena-arch-tests` already states the preference.
+/// `BTreeMap`, not `HashMap`: iteration order is deterministic, which replay
+/// and snapshot tests depend on.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StatusInfo {
     /// Normalised id -> active. Absent means never reported.
@@ -91,9 +84,9 @@ impl StatusInfo {
     /// Whether the game has ever reported this id.
     ///
     /// **Distinguishes "reported inactive" from "never reported"**, which
-    /// [`Self::get`] deliberately collapses. `plan/12` §5.2: after a reconnect
-    /// an unreported indicator is `Unknown`, and rendering it as a confident
-    /// "no" is the stale-belief failure that rule exists to prevent.
+    /// [`Self::get`] deliberately collapses. After a reconnect an unreported
+    /// indicator is unknown, and rendering it as a confident "no" would be a
+    /// stale belief.
     #[must_use]
     pub fn is_known(&self, id: &str) -> bool {
         self.flags.contains_key(&Self::key(id))
@@ -106,7 +99,7 @@ impl StatusInfo {
 
     /// Forget everything reported.
     ///
-    /// For `plan/12` §5.2's reconnect path: a new generation has been told
+    /// For the reconnect path: a new generation has been told
     /// nothing yet, so every indicator returns to *never reported* rather than
     /// keeping a belief from a connection that has ended.
     pub fn clear(&mut self) {
@@ -119,7 +112,7 @@ impl StatusInfo {
 /// Generated so the list lives in one place. [`StatusInfo::set`] still accepts
 /// any id the game invents -- this is a convenience over the map, never a
 /// filter on it, which is what lets `IconPOISONED` and `IconDISEASED` work
-/// despite being absent from the wiki's list (`plan/15` §2, note 1).
+/// despite being absent from the wiki's list.
 macro_rules! status_accessors {
     ($($(#[$m:meta])* $name:ident),* $(,)?) => {
         impl StatusInfo {
@@ -138,7 +131,7 @@ macro_rules! status_accessors {
 
             /// Every indicator, as a **three-state** reading.
             ///
-            /// `None` is `plan/12` §5.2's `Unknown`: the game has not said.
+            /// `None` is unknown: the game has not said.
             /// `Some(false)` is the game having said no.
             ///
             /// # Why this exists beside the `bool` accessors
@@ -150,16 +143,15 @@ macro_rules! status_accessors {
             /// map and `indicator` is absent from the login burst
             /// (MEASURED: unanimous across all seven captured logins).
             ///
-            /// A behavior that casts on "not stunned" would act on a belief
-            /// nothing supports, which is the stale-belief failure §5.2 exists
-            /// to prevent (review MO-4).
+            /// Code that casts on "not stunned" would act on a belief nothing
+            /// supports.
             ///
             /// The collapsing accessors are kept rather than replaced: for a
             /// renderer, "no icon" is the right treatment of both states, and
             /// forcing every display site through an `Option` would add noise
-            /// where there is no decision to make. The rule is the one §5.2
-            /// already states -- **anything that ACTS reads this; anything
-            /// that merely DISPLAYS may read the bool.**
+            /// where there is no decision to make. The rule: **anything that
+            /// ACTS reads this; anything that merely DISPLAYS may read the
+            /// bool.**
             #[must_use]
             pub fn known(&self) -> StatusReading<'_> {
                 StatusReading { info: self }
@@ -176,8 +168,7 @@ macro_rules! status_accessors {
             $(
                 $(#[$m])*
                 ///
-                /// `None` when the game has never reported this id
-                /// (`plan/12` §5.2's `Unknown`).
+                /// `None` when the game has never reported this id.
                 #[must_use]
                 pub fn $name(&self) -> Option<bool> {
                     self.info
@@ -202,10 +193,8 @@ status_accessors! {
     webbed,
     /// True while grouped.
     ///
-    /// Ported with Vellum's own note: before its map refactor this "was never
-    /// written -- the parser had no arm for it -- so any code reading it saw a
-    /// permanent `false`." A typed accessor over a map cannot have that bug,
-    /// because the map is filled by id rather than by field.
+    /// A typed accessor over a map cannot read a permanent `false` for want
+    /// of a parser arm, because the map is filled by id rather than by field.
     joined,
     dead,
     // --- text-derived, and there is NO indicator for any of these ----------
@@ -213,8 +202,7 @@ status_accessors! {
     // `afflictions.rs` classifies the lines; these are the accessors, here
     // rather than in a second type because a caller asking "is this character
     // silenced" should not need to know whether an indicator or a sentence
-    // said so. `infomon/status.rb` is the split CLAUDE.md names, and Lich
-    // stores both in one place for the same reason.
+    // said so.
     /// Immobilised (Bind, moonbeam traps). Text only.
     bound,
     /// Calmed, so unable to attack. Text only.
@@ -227,7 +215,7 @@ status_accessors! {
     sleeping,
     /// Thorn-poisoned. Text only.
     thorned,
-    /// On the wire and **absent from the wiki's list** (`plan/15` §2, note 1).
+    /// On the wire and **absent from the wiki's list**.
     poisoned,
     /// See [`Self::poisoned`].
     diseased,

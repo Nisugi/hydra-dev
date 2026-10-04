@@ -1,8 +1,8 @@
-//! Widgets of what the character is and has (`plan/49` Stage B step 1):
-//! stance, encumbrance, mind and the next level as bars; level, training
-//! points, the experience numbers, the prepared spell, society, resources
-//! and objectives as lines. Each reads a fact the model already holds
-//! (`plan/49` §3), and says so when the game has not told it yet.
+//! Widgets of what the character is and has: stance, encumbrance, mind and
+//! the next level as bars; level, training points, the experience numbers,
+//! the prepared spell, society, resources and objectives as lines. Each
+//! reads a fact the model already holds, and says so when the game has not
+//! told it yet.
 
 use std::fmt::Write as _;
 
@@ -11,9 +11,8 @@ use hydra_model::GameState;
 use crate::bar::{self, Amount, Bar};
 use crate::theme::{self, T};
 
-/// A bar the game words, as a vital is drawn (the author, 2026-09-29:
-/// *"It's basically a progress bar right? So it should have all the same
-/// things"*): `label`, the game's `words` for its state, and how full,
+/// A bar the game words, drawn as a vital is, with all a progress bar has:
+/// `label`, the game's `words` for its state, and how full,
 /// each said as `look` asks, filling what it is given as `look` fills.
 fn gauge(
     ui: &mut egui::Ui,

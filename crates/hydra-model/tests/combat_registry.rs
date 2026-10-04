@@ -1,6 +1,5 @@
-//! Combat facts applied to creatures: `status_order_spec.rb` (5), and the
-//! `persist_event` / death-watch cases of `processor_inbound_spec.rb` that
-//! needed the registry.
+//! Combat facts applied to creatures: status order (5 cases), and the
+//! persisted-event and death-watch cases that need the registry.
 
 mod fsm_harness;
 
@@ -184,8 +183,8 @@ fn a_flare_crit_stuns_the_flares_own_creature() {
 }
 
 /// A crit's statuses leave the registry as facts, tied to their event, and
-/// ahead of the facts the parse produced -- Lich's emit order
-/// (`processor.rb:117-172`), which a recorder reads as a stream.
+/// ahead of the facts the parse produced -- the emit order a recorder reads
+/// as a stream.
 mod crit_facts {
     use super::*;
 

@@ -2,19 +2,16 @@
 //!
 //! # Why this is model work and not a behavior's
 //!
-//! Lich's PSM machinery is almost entirely about **sending**: `psms.rb:260`
-//! builds a per-command `results_regex` so a script that sends `cman bullrush`
-//! can recognise its own reply, and the eleven `FAILURES_REGEXES` beside it are
-//! the other half of that. All of it needs the authority token and a roundtime,
-//! so it is M6 -- the same reading/sending split `stash.rb`, `bank.rb` and
-//! `fog.rb` took (`plan/20` section 0b).
+//! Using a maneuver is almost entirely about **sending**: a caller that sends
+//! `cman bullrush` recognises its own reply and its failures, and all of that
+//! needs a connection and a roundtime, so it belongs above this crate.
 //!
-//! One line in that set is different: **`<Name> is still in cooldown.` is a
-//! fact about the character, not an answer to a command.** It arrives whether
-//! or not anything was waiting for it, and it names the maneuver, so a model
-//! can hold it and a behavior can ask rather than guess.
+//! One line is different: **`<Name> is still in cooldown.` is a fact about
+//! the character, not an answer to a command.** It arrives whether or not
+//! anything was waiting for it, and it names the maneuver, so a model can
+//! hold it and a behavior can ask rather than guess.
 //!
-//! MEASURED over the author's combat logs (`GST-Nisugi`, 390 files):
+//! MEASURED over 390 combat logs:
 //!
 //! ```text
 //! 15 cooldown lines, naming 5 distinct maneuvers:
@@ -22,7 +19,7 @@
 //! ```
 //!
 //! and verified on the raw wire, so it is game text rather than a client
-//! artifact (`2025-09-04_05-28-18.xml`):
+//! artifact:
 //!
 //! ```text
 //! Barrage is still in cooldown.
@@ -35,18 +32,15 @@
 //! other statement of one -- so this records *"the game said this was on
 //! cooldown, at this server second"* and nothing more. A caller wanting "is it
 //! ready" has [`Maneuvers::said_at`] and the game clock and can decide how stale a
-//! reading it will trust; inventing a duration here would be the
-//! `plan/18` `pbarStance` mistake, an interface over data nobody has measured.
+//! reading it will trust; inventing a duration here would be an interface
+//! over data nobody has measured.
 //!
 //! # That it has ended: the game does say so
 //!
-//! > **CORRECTED 2026-09-25** (`inventory/12` §1.3). This said *"Nothing
-//! > says so"*, and the workspace's own fixture refutes it: `Volley is ready
-//! > for use.` (`cena-behavior/tests/fixtures/smithy_engage.xml:271`), which
-//! > `Combatical.lic:4553-4556` reads as the end, `^(\w[\w\s]+?) is ready
-//! > for use\.$`. [`ready_line`] reads it, and [`Maneuvers::note_ready`]
-//! > forgets the refusal: a maneuver the game has said is ready is no longer
-//! > listed as cooling.
+//! `Volley is ready for use.` (`tests/fixtures/smithy_engage.xml`) is the
+//! end. [`ready_line`] reads it, and [`Maneuvers::note_ready`] forgets the
+//! refusal: a maneuver the game has said is ready is no longer listed as
+//! cooling.
 //!
 //! Still no `is_cooling`: a refusal with no ready line after it may be
 //! stale, and *"when was I last told"* stays the honest question.
@@ -59,8 +53,8 @@ pub struct Maneuvers {
     /// Maneuver name as the game spelled it -> the server second we were told.
     ///
     /// The game's own spelling and capitalisation (`Guardant Thrusts`), not a
-    /// normalised mnemonic: this crate has no PSM name table and Lich's
-    /// `name_normal` belongs with the sending half. A caller matching against
+    /// normalised mnemonic: normalising belongs with the sending half. A
+    /// caller matching against
     /// `psm.rs`'s rows can normalise at the point of comparison.
     cooling: BTreeMap<String, Option<u32>>,
 }
@@ -120,7 +114,7 @@ impl Maneuvers {
 }
 
 /// The maneuver a `<Name> is ready for use.` line names, if the line is one
-/// (`Combatical.lic:4553-4556`: a word, then words and spaces).
+/// (a word, then words and spaces).
 #[must_use]
 pub fn ready_line(line: &str) -> Option<&str> {
     let name = line.trim().strip_suffix(" is ready for use.")?;
@@ -132,11 +126,10 @@ pub fn ready_line(line: &str) -> Option<&str> {
 
 /// The maneuver named by a cooldown refusal, if the line is one.
 ///
-/// `psms.rb:260`: `/^#{name} is still in cooldown\./i`. Lich builds that per
-/// command because it knows the name it sent; read the other way round, the
-/// line itself names the maneuver.
+/// A sender that knows the name it sent could look for that name; read the
+/// other way round, the line itself names the maneuver.
 ///
-/// **A leading client timestamp is tolerated.** MEASURED: the author's logs
+/// **A leading client timestamp is tolerated.** MEASURED: recorded logs
 /// carry both `Barrage is still in cooldown.` and `23:53:12: Volley is still in
 /// cooldown.` -- the second from a client with per-line timestamps on. The
 /// prefix is not game text and never reaches the model through
@@ -159,7 +152,7 @@ pub fn cooldown_refusal(line: &str) -> Option<&str> {
     // was here; a mutation removing it left every test green, because `trim`
     // reduces `" is still in cooldown."` to the suffix itself and
     // `strip_suffix` then fails first. A guard no input can reach is a line
-    // that cannot be tested, which `plan/19`'s standing finding says to delete
-    // rather than cover with a test that proves nothing.
+    // that cannot be tested, so it is deleted rather than covered with a test
+    // that proves nothing.
     Some(name)
 }

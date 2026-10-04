@@ -2,7 +2,7 @@
 //!
 //! `<progressBar>` is also how the game ships other creatures' health: an
 //! appraisal opens `<dialogData id="injuries-{existID}">` carrying its own
-//! `health2` bar (wiki `:243`). Keying vitals on `bar.id` alone let an
+//! `health2` bar. Keying vitals on `bar.id` alone would let an
 //! appraised target's health overwrite the player's, so the model would report
 //! the character at 12% because something they looked at was.
 
@@ -41,7 +41,7 @@ fn an_appraised_targets_health_does_not_become_the_players() {
         after_appraisal,
         Some(99),
         "an `injuries-{{existID}}` dialog belongs to an APPRAISED TARGET, not \
-         the character. Keying on `bar.id` alone reported the player at 12% \
+         the character. Keying on `bar.id` alone would report the player at 12% \
          because something they appraised was hurt."
     );
 }
@@ -50,8 +50,8 @@ fn an_appraised_targets_health_does_not_become_the_players() {
 ///
 /// The percent alone cannot answer "can I afford this spell" or "how many
 /// points of healing is that", which is what a Heal or Hunt behavior asks.
-/// The parser has parsed `current/max` out of `text=` since M2; the model
-/// used to drop both on the floor.
+/// The parser reads `current/max` out of `text=`, and the model must keep
+/// both.
 mod amounts {
     use super::*;
 
@@ -93,7 +93,7 @@ mod amounts {
     #[test]
     fn negative_health_keeps_its_sign() {
         // The interesting case: a character bleeding out reads as -10, not
-        // +10. `payload::Amount` records Vellum getting this wrong.
+        // +10, so the sign must survive parsing.
         let state = minivitals("<progressBar id='health' value='0' text='health -10/125'/>");
         assert_eq!(state.health().and_then(Vital::amount), Some((-10, 125)));
     }

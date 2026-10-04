@@ -2,44 +2,39 @@
 # frozen_string_literal: true
 
 #
-# Extract Lich's 627 creature templates into the TSVs that `hydra-model` ships.
+# Extract the 627 creature templates into the TSVs that `hydra-model` ships.
 #
 # Run from the workspace root:
 #
 #   ruby crates/hydra-model/tools/extract_creatures.rb \
-#        reference/lich-5/lib/gemstone/creatures \
+#        <creatures directory> \
 #        crates/hydra-model/data
 #
+# where `<creatures directory>` holds one `<creature>.rb` template per
+# creature, plus the commented schema `_creature_template.rb`.
+#
 # A COMMITTED tool, for the reason `extract_armaments.rb` and
-# `extract_crit_tables.rb` record: the data gets re-cut whenever Lich updates
-# its bestiary, and a script nobody kept means the next regeneration is hand
-# work. Lich's own files carry a `schema_version`, which is a standing promise
-# that the shape WILL change.
+# `extract_crit_tables.rb` record: the data gets re-cut whenever the source
+# bestiary changes, and a script nobody kept means the next regeneration is
+# hand work. The template files carry a `schema_version`, which is a standing
+# promise that the shape WILL change.
 #
 # ## EVERYTHING the template says is extracted, and an unknown key is fatal
 #
-# > **AUTHOR, 2026-09-24:** *"The reason it was all there was multiple
-# > reasons, one of which is a comprehensive beastiary, the other is the
-# > messages have uses just because they haven't been made apparent yet. For
-# > example when get to implementing kswole's behaviors that requires their
-# > casting prep line."*
+# The bestiary is kept whole: it is a comprehensive reference in its own
+# right, and messages with no reader today still have uses -- a creature's
+# spell-prep line, for one, is what a behaviour reacting to its casting
+# matches on. A table this tool regenerates from the source cannot go stale,
+# so nothing is dropped for lack of a consumer. That covers every message
+# kind, `description`, all twelve TD columns, every attack category, the
+# defenses, abilities, equipment and `otherclass`; and an UNKNOWN treasure
+# flag is written as unknown, never as `false` (see the tri-state section).
 #
-# Until 2026-09-24 this tool kept 4 of the 13 message kinds (death, flee,
-# arrival, decay) and dropped attack messaging on the grounds that "a table
-# with no consumer is a table that rots (Rule -1)". That was wrong twice over.
-# Rule -1 is about abstractions, not about what a port keeps; and a table this
-# tool regenerates from upstream cannot rot. It also dropped `description`
-# with no reason at all, four of the twelve TD columns, every attack category
-# but physical, the defenses, abilities, equipment and `otherclass`, and it
-# wrote an UNKNOWN treasure flag as `false` -- the collapse this header's own
-# tri-state section forbids. MEASURED: of 7,125 message lines it kept 3,862,
-# and none of the 50 `info` tips.
-#
-# So every path in the source is now either written or refused. `KNOWN` below
-# is the schema this tool reads; a template carrying anything else aborts the
-# run with the path named, and a field that is always empty today
-# (`transmogs`, `alchemy`, `abilities_misc`) aborts the day it is not. An
-# upstream addition cannot vanish silently again.
+# So every path in the source is either written or refused. `KNOWN` below is
+# the schema this tool reads; a template carrying anything else aborts the run
+# with the path named, and a field that is always empty today (`transmogs`,
+# `alchemy`, `abilities_misc`) aborts the day it is not. An addition to the
+# source cannot vanish silently.
 #
 # ## Seven files, because the data is seven shapes
 #
@@ -80,7 +75,7 @@
 #   boxes       true:357 nil:164    false:106
 #
 # Written as `true` / `false` / empty, and read into an `Option<bool>` on the
-# other side. The treasure flags were not, until 2026-09-24.
+# other side. The treasure flags are tri-state too.
 #
 # `skin` is four-valued in the source: a name (307), nil (314), `false` (5, it
 # does not skin) and `true` (1, it skins into something nobody wrote down). So
@@ -101,7 +96,7 @@
 # ## Malformed strengths are kept verbatim
 #
 # Fourteen strengths are malformed IN THE SOURCE -- six physical AS values,
-# and eight in the spell categories, which the first port did not read:
+# and eight in the spell categories:
 #
 #   ashen_patrician_vampire           Rapier                  as="566 to"
 #   athletic_dark_eyed_incubus        Ensnare                 as="(lunge) 245-276"
@@ -118,9 +113,9 @@
 #   pallid_fog_cloaked_kelpie         Elemental Strike (415)  cs="???"
 #   shining_winged_disir              Censure (warding)       cs=""
 #
-# Data-entry damage in Lich's bestiary, not a schema Cena should model. They
-# are written to the `_raw` column and left unparsed rather than dropped,
-# per Rule 2.2 -- nothing is dropped without saying so. An EMPTY malformed
+# Data-entry damage in the source bestiary, not a schema Hydra should model.
+# They are written to the `_raw` column and left unparsed rather than dropped:
+# nothing is dropped without saying so. An EMPTY malformed
 # value is written `?`, so the reader can tell "the source said something
 # unusable" from "the source said nothing".
 
@@ -197,7 +192,7 @@ KNOWN = Set.new(%w[
 # filled is unknown, so a value is a schema change and stops the run.
 ALWAYS_EMPTY = %w[alchemy abilities_misc treasure.transmogs].freeze
 
-# The flat message kinds, in Lich's spelling.
+# The flat message kinds, spelled as the source spells them.
 FLAT_MESSAGES = %i[death flee arrival decay description search spell_prep
                    stand stun_break ambient].freeze
 
@@ -253,11 +248,11 @@ end
 
 # Text for a TSV cell. A tab or a newline would break the row, so they are
 # ESCAPED -- `\t`, `\n`, and `\\` for a backslash -- and `load.rs` unescapes
-# them. Not flattened to a space, which is what this did until 2026-09-24:
-# MEASURED, 26 descriptions and 13 tips are several paragraphs or a bulleted
+# them, not flattened to a space. MEASURED, 26 descriptions and 13 tips are
+# several paragraphs or a bulleted
 # list, and 7 attack and trigger messages are TWO game lines (a warning, then
-# the effect). Flattened, the bullets ran together and a two-line message
-# became one line the game never prints.
+# the effect). Flattened, the bullets would run together and a two-line
+# message would become one line the game never prints.
 def clean(text)
   text.to_s.gsub("\r\n", "\n").strip
       .gsub('\\') { '\\\\' }.gsub("\n", '\\n').gsub("\t", '\\t')

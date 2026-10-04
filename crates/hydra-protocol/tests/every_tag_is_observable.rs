@@ -1,19 +1,13 @@
 //! Drop-nothing: every tag the wire can send must be observable.
 //!
-//! The author's scope rule, in his words:
+//! Nothing that comes in is dropped: it is all processed, and a tag with
+//! nothing to model is still recorded. An arm that returns without emitting
+//! -- a `_ => {}` in `markup_tag`, or a known close in `close_tag` -- would
+//! make being *in* the table what silences a tag, the same shape `tags.rs`
+//! records, where an explicit arm shields a name from the check meant to
+//! catch it. This file is what keeps that closed.
 //!
-//! > "vellum drops some things it doesn't want, just because we didn't know
-//! > what to do with them at the time. So Cena shouldn't drop anything that
-//! > comes in, it should all be processed and figured out how to handle."
-//!
-//! `parser/dispatch.rs` documents two silent-drop paths from Vellum that were
-//! refused. The port then introduced a **third**: `markup_tag`'s two `_ => {}`
-//! arms and `close_tag`'s `_ if tags::is_known(name) => {}`. Being *in* the
-//! table was what silenced a tag -- the same dead-ratchet shape `tags.rs`
-//! records, where an explicit arm shields a name from the check meant to catch
-//! it. This file is what keeps that closed.
-//!
-//! # Why `is_empty()` is the right detector (plan/05 §0)
+//! # Why `is_empty()` is the right detector
 //!
 //! A silent arm is, exactly, an arm that returns without pushing to `frames`.
 //! Each probe line below holds one tag and no prose, so
@@ -21,24 +15,11 @@
 //! pushed nothing. There is no way to add a `_ => {}` in `dispatch.rs`,
 //! `markup.rs` or `thin.rs` and keep this green.
 //!
-//! VERIFIED RED before the fix, with the arms as the port left them:
-//!
-//! ```text
-//! $ cargo test -p hydra-protocol --test every_tag_is_observable
-//! 133 tag/form combinations produce NO frame, so a consumer cannot see them
-//! at all.
-//!   <FEStart> in close form
-//!   ...
-//!   <style> in selfclose form
-//! test result: FAILED. 0 passed; 6 failed
-//! ```
-//!
-//! **123 close forms -- every tag in the table -- plus 10 self-closing**
-//! (`a b d i output popBold preset pushBold resource style`). The design brief
-//! for this work predicted 9 self-closing; it missed `style`, which entered
-//! the table while that brief was being written. Which is the argument for
-//! reading the count out of `tags.rs` at test time rather than writing a
-//! literal here.
+//! With silent arms in place it goes RED on every close form -- every tag
+//! in the table -- plus the self-closing forms of `a b d i output popBold
+//! preset pushBold resource style`. The tags are read out of `tags.rs` at test
+//! time rather than written as a literal here, so a tag added to the table
+//! is covered the moment it is added.
 
 use hydra_protocol::{Frame, Parser};
 
@@ -61,18 +42,14 @@ const OBSERVABLE_VIA: &[(&str, &str)] = &[
     // Measured over 60 stratified corpus files: 234,531 `<b>` blocks, and
     // 234,531 of them wrap a `<pushBold/>...<popBold/>` pair; **zero** `<b>`
     // blocks contain no pushBold. If `<b>` also fed bold_depth every
-    // monsterbold creature would read depth 2. `<i>` does not occur at all
-    // (0 in those 60 files).
+    // monsterbold creature would read depth 2.
     (
         "b",
         "redundant wrapper: 234531/234531 <b> blocks wrap <pushBold/>",
     ),
-    // NOT an italic tag. `<i>` is an `<inventoryManager>` ITEM ROW, and the
-    // "0 occurrences" recorded here was a sampling artifact: those 60 files
-    // held no inventoryManager response. MEASURED over the author's
-    // September logs, 5,364 `<i>` and all 5,364 inside one -- see
-    // `parser::markup::is_markup` for the full census and what claiming it
-    // as styling cost.
+    // NOT an italic tag. `<i>` is an `<inventoryManager>` ITEM ROW, and
+    // never appears outside one -- see `parser::markup::is_markup` for the
+    // census and what claiming it as styling would cost.
     (
         "i",
         "an inventory item row; typed into InventoryManager.items",
@@ -119,7 +96,7 @@ fn every_known_tag_is_observable_in_every_form() {
     assert!(
         silent.is_empty(),
         "{} tag/form combinations produce NO frame, so a consumer cannot see \
-         them at all.\n\nThe author's rule: nothing from the wire is \
+         them at all.\n\nThe rule: nothing from the wire is \
          discarded. If the effect is genuinely carried by a neighbouring \
          frame, that is a reason to ALSO record it in OBSERVABLE_VIA -- not a \
          reason to emit nothing, because a tag at end-of-line has no \
@@ -129,12 +106,10 @@ fn every_known_tag_is_observable_in_every_form() {
     );
 }
 
-/// The author's own three reproductions, asserted by name rather than swept
-/// into the loop above, because they are what he measured by hand.
+/// Named cases, asserted by name rather than swept into the loop above.
 #[test]
-fn the_authors_reproductions() {
-    // `</indicator>` and `</castTime>`: his two named examples of a close
-    // form that produced nothing.
+fn named_closes_and_bold_markup_are_each_recorded() {
+    // Close forms with no frame of their own: each is recorded.
     for close in ["</indicator>", "</castTime>", "</roommeta>", "</nav>"] {
         let frames = Parser::new().parse_line(close);
         assert_eq!(
@@ -151,19 +126,14 @@ fn the_authors_reproductions() {
         );
     }
 
-    // Bold text. The author measured three Text frames all with bold_depth 0
-    // and read it as "the bold is lost entirely".
+    // Bold text. The text frames are RIGHT to read depth 0 -- `<b>` carries
+    // no bold on this wire, `<pushBold/>` does (see OBSERVABLE_VIA). What
+    // must not be lost is that a `<b>` element was present at all: both
+    // markup tags emit a Structural frame, interleaved with the text.
     //
-    // The text frames are RIGHT to read depth 0 -- `<b>` carries no bold on
-    // this wire, `<pushBold/>` does (see OBSERVABLE_VIA). What WAS lost is
-    // that a `<b>` element was present at all. Now it is not: both markup
-    // tags emit a Structural frame, interleaved with the text.
-    //
-    // This assertion used to expect `["b", "b", "i", "i"]`, on the premise
-    // that `<i>` is italic markup. It is not -- GemStone has no italic tag
-    // and `<i>` is an inventory row -- so the open is now typed by its own
-    // arm and only the close is Structural. The test encoded an invented
-    // premise, and is corrected rather than accommodated.
+    // `<i>` is not italic markup -- GemStone has no italic tag and `<i>` is
+    // an inventory row -- so the open is typed by its own arm and only the
+    // close is Structural.
     let frames = Parser::new().parse_line("<b>bold</b> and <i>ital</i>");
     let names: Vec<&str> = frames
         .iter()
@@ -175,7 +145,8 @@ fn the_authors_reproductions() {
     assert_eq!(
         names,
         ["b", "b", "i"],
-        "every <b> open and close, and the </i>, must be recorded, got          {frames:?}"
+        "every <b> open and close, and the </i>, must be recorded, got \
+         {frames:?}"
     );
     for frame in &frames {
         if let Frame::Text(text) = frame {
@@ -200,7 +171,7 @@ fn the_authors_reproductions() {
     assert_eq!(depths, [1, 0], "pushBold owns bold_depth: {frames:?}");
 }
 
-/// A `<resource>` with no `picture=` used to produce nothing at all.
+/// A `<resource>` with no `picture=` is still seen.
 #[test]
 fn a_resource_without_a_picture_is_still_seen() {
     let frames = Parser::new().parse_line("<resource/>");
@@ -216,7 +187,7 @@ fn a_resource_without_a_picture_is_still_seen() {
 
 /// Every name in [`OBSERVABLE_VIA`] must still be a tag, and must still be
 /// observable. A stale entry reads as a reviewed decision about a tag that no
-/// longer exists -- the same failure `architecture.rs:286` guards for statics.
+/// longer exists.
 #[test]
 fn the_observable_via_table_has_no_stale_entries() {
     for (tag, why) in OBSERVABLE_VIA {
@@ -258,15 +229,11 @@ fn structural_frames_can_be_filtered_in_one_call() {
     );
 }
 
-/// Recorded proof that this file can go RED (plan/05 §0).
+/// Recorded proof that this file can go RED.
 ///
-/// Deleting the `Structural` push from `markup_tag`'s close arm in
-/// `src/parser/markup.rs` -- restoring the `_ => {}` the port had -- and
-/// running this suite:
-///
-/// The `frames.push(Frame::structural(...))` in `markup_tag`
-/// (`src/parser/markup.rs`) was replaced with `let _ = frames;` -- restoring
-/// the `_ => {}` the port had -- and this suite run:
+/// With the `frames.push(Frame::structural(...))` in `markup_tag`
+/// (`src/parser/markup.rs`) replaced with `let _ = frames;`, this suite
+/// reports:
 ///
 /// ```text
 /// $ cargo test -p hydra-protocol --test every_tag_is_observable
@@ -281,7 +248,7 @@ fn structural_frames_can_be_filtered_in_one_call() {
 /// test result: FAILED. 1 passed; 5 failed
 /// ```
 ///
-/// Restoring the push returned all six to green. Recorded here rather than
+/// Restoring the push returns all six to green. Recorded here rather than
 /// re-run, because a test that mutates its own crate's source is worse than
 /// the bug it guards.
 #[test]
@@ -303,9 +270,9 @@ fn structural_arm_deletion_is_caught() {
 /// Read `KNOWN_WIRE_TAGS` out of `src/tags.rs` at test time.
 ///
 /// Lexical, the same technique `tags::arms` uses, and for the same reason:
-/// making the table `pub` to satisfy a test would widen the crate's API and
-/// need a second `ALLOWED_STATICS` entry. `known_count()` is the cross-check
-/// that catches an extractor which silently matches nothing.
+/// making the table `pub` to satisfy a test would widen the crate's API.
+/// `known_count()` is the cross-check that catches an extractor which
+/// silently matches nothing.
 fn known_wire_tags() -> Vec<String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
@@ -316,7 +283,8 @@ fn known_wire_tags() -> Vec<String> {
     let source = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         !source.is_empty(),
-        "cannot read {} -- the extractor below would then report zero tags          and the count cross-check would be the only thing catching it",
+        "cannot read {} -- the extractor below would then report zero tags \
+         and the count cross-check would be the only thing catching it",
         path.display()
     );
     let start = source.find("static KNOWN_WIRE_TAGS");

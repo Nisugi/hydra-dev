@@ -1,6 +1,5 @@
 # Engineering rules
 
-Condensed from Cena's `plan/05-engineering-rules.md` and `plan/06-testing-strategy.md`.
 Only what Hydra actually follows. If a rule here gets in the way of a working client,
 change the rule.
 

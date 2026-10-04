@@ -5,14 +5,14 @@
 //! `Recorder`'s docs and `SessionSink::wire`'s both say chunk boundaries are
 //! preserved, because *"replaying the split that happened live is what drives
 //! `Parser::push_bytes`'s partial-line path with a real boundary rather than an
-//! invented one"*. The implementation appended a newline to any chunk that did
-//! not already end in one, which is the opposite of that.
+//! invented one"*. A sink that appends a newline to any chunk that does not
+//! already end in one does the opposite of that.
 //!
-//! **This is the file M2's golden corpus is cut from**, and criterion 7's replay
-//! reads it, so a byte the sink invents is a byte every future fixture inherits.
+//! **This is the file test fixtures are cut from**, and replay reads it, so a
+//! byte the sink invents is a byte every future fixture inherits.
 //!
-//! Found by review. The existing reassembly test could not see it
-//! (`sink_redaction.rs`): every chunk it feeds already ends in a newline.
+//! The reassembly test in `sink_redaction.rs` cannot see such a defect: every
+//! chunk it feeds already ends in a newline.
 
 use hydra_net::{Redactions, SessionSink};
 
@@ -22,7 +22,7 @@ use hydra_net::{Redactions, SessionSink};
 /// workspace-wide and clippy applies it to helpers even in a test target, which
 /// is the right call -- a helper that panics reports the wrong file.
 fn sink(name: &str) -> std::io::Result<(SessionSink, std::path::PathBuf)> {
-    let dir = std::env::temp_dir().join(format!("cena-bytes-fidelity-{name}"));
+    let dir = std::env::temp_dir().join(format!("hydra-bytes-fidelity-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     let sink = SessionSink::create(&dir, "Tester", "stamp", Redactions::new())?;
     let path = sink.bytes_path().to_path_buf();
@@ -31,7 +31,7 @@ fn sink(name: &str) -> std::io::Result<(SessionSink, std::path::PathBuf)> {
 
 /// **A tag split across two reads must not gain a newline in the middle.**
 ///
-/// The reproduction from the review: `<pushStream id='ro` + `om'/>` became
+/// The reproduction: `<pushStream id='ro` + `om'/>` must not become
 /// `<pushStream id='ro\nom'/>` on disk. A replay of that file parses something
 /// the live session never saw.
 #[test]
@@ -61,10 +61,10 @@ fn a_chunk_that_ends_mid_tag_is_written_verbatim() {
 
 /// **A command that already ends in a newline must not lose it.**
 ///
-/// The second half of the same defect, in the other direction: the check looked
-/// at the untrimmed buffer while the write was trimmed, so `look\n` produced
+/// The same defect in the other direction: a check that looks at the untrimmed
+/// buffer while the write is trimmed turns `look\n` into
 /// `<!-- CLIENT -->look<!-- ENDCLIENT -->` with **no** trailing newline -- and
-/// the next inbound line was glued onto it.
+/// the next inbound line is glued onto it.
 #[test]
 fn a_client_command_is_followed_by_exactly_one_newline() {
     let (mut sink, path) = sink("client-newline").expect("the sink must open");
@@ -110,10 +110,9 @@ fn inbound_bytes_are_never_padded() {
 }
 
 /// **A stamp goes at the start of a line, never inside one.** With
-/// `HYDRA_LOG_TIMESTAMPS` on, a stamp was written before every inbound
-/// chunk, so the split above became `<pushStream id='ro12:00:00.000: om'/>`
-/// (the review of 2026-09-29): the newline injection of the test above, by
-/// another road. A chunk that continues a line takes none; a command
+/// `HYDRA_LOG_TIMESTAMPS` on, a stamp written before every inbound chunk
+/// would turn the split above into `<pushStream id='ro12:00:00.000: om'/>`:
+/// the newline injection of the test above, by another road. A chunk that continues a line takes none; a command
 /// written between lines ends its own line, so the next inbound is stamped.
 #[test]
 fn a_stamp_never_lands_inside_a_line() {

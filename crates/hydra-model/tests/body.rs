@@ -1,11 +1,10 @@
 //! Wound and scar accessors, and the three composites that are not what their
 //! names suggest.
 //!
-//! Ports `lib/gemstone/wounds.rb` and `lib/gemstone/scars.rb`. The composites
-//! get membership tests rather than result tests, because their surprise is
-//! *which parts they cover* -- `limbs` excludes feet, `torso` includes the
-//! eyes -- and a test that only checked a maximum would pass on the obvious
-//! groupings too.
+//! The composites get membership tests rather than result tests, because
+//! their surprise is *which parts they cover* -- `limbs` excludes feet,
+//! `torso` includes the eyes -- and a test that only checked a maximum would
+//! pass on the obvious groupings too.
 
 use std::collections::BTreeMap;
 
@@ -28,9 +27,8 @@ fn injuries(parts: &[(&str, u8, u8)]) -> BTreeMap<String, Injury> {
 
 /// The wire carries **sixteen** parts; the wiki's table lists fourteen.
 ///
-/// It omits `leftFoot` and `rightFoot`, which `wounds.rb:24-25` names and
-/// `injured.rb`'s sneaking rule reads. The same incompleteness as its ranged
-/// row (`inventory/10` §9b).
+/// It omits `leftFoot` and `rightFoot`, which the game reports and which
+/// matter to sneaking.
 #[test]
 fn the_wire_has_sixteen_parts_including_the_feet() {
     assert_eq!(hydra_model::state::character::body::ALL_PARTS.len(), 16);
@@ -92,9 +90,8 @@ fn arms_includes_the_hands() {
 
 /// **`limbs` excludes the feet**, though the wire has them.
 ///
-/// Load-bearing rather than an oversight: `eherbs.lic:3222` reads
-/// `Scars.limbs == 3` as "severed limb", and a severed foot is not one for
-/// that purpose.
+/// Load-bearing rather than an oversight: a `limbs` scar of 3 means "severed
+/// limb", and a severed foot is not one for that purpose.
 #[test]
 fn limbs_excludes_the_feet() {
     let parts = injuries(&[("leftFoot", 3, 0)]);
@@ -146,7 +143,7 @@ fn the_tracks_do_not_bleed_into_each_other() {
     assert!(body.any(Track::Scar));
 }
 
-/// **A severed limb is a rank-3 limb SCAR**, `eherbs.lic:3222`.
+/// **A severed limb is a rank-3 limb SCAR**.
 ///
 /// The wiki: rank-3 arm scar is *"a missing right arm"*. A rank-3 *wound* is
 /// *"a completely severed right arm"* -- so the two tracks describe the same

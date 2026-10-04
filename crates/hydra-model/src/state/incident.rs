@@ -3,29 +3,23 @@
 //! gone, an arrow stuck, a charge counter, a mark on a creature, the weapon
 //! reaction offered.
 //!
-//! Lich's `combat/defs/messages.rb` (240 lines, 2026-09-16), whole: 21
-//! events in seven families, each "a private regex in bigshot, ecleanse or
-//! eohunter" gathered into one table. Cena deferred it with the combat port
-//! because nothing read it (`state/combat.rs`, *NOT ported*); the hunt is
-//! the reader that was waiting (`inventory/12` §2).
+//! 21 events in seven families, gathered into one table. The state machine
+//! never reads them; the hunt does.
 //!
 //! # Plain text and the line's objects, not the markup
 //!
-//! Lich's patterns match the raw XML -- `Your <a exist="..." noun="(?<noun>
-//! [^"]+)">` -- to recover the id and noun its parser had already read.
-//! Here each pattern matches the line's plain text and the id and noun come
+//! Each pattern matches the line's plain text and the id and noun come
 //! from the line's objects (`text.rs`): an item is the first
 //! unbolded object, a creature the first bolded one (bold is the wire's
 //! mark for a creature). The weapon reaction's command is the `<d cmd=>`
-//! link's own. So nothing is re-parsed (`plan/12` §3a).
+//! link's own. So nothing is re-parsed.
 //!
 //! **The weapon is the object right after `your`, or the line is not one.**
-//! Lich's weapon patterns carry the weapon's link in that place, which is
+//! The game's weapon lines carry the weapon's link in that place, which is
 //! the half of them a player's words cannot supply. The plain text alone
-//! matched `Bob says, "Your sword tears free from your hands and floats
-//! away."`, and the first unbolded object then was Bob (the crate review of
-//! 2026-10-01, MO-B-4). Spoken lines no longer reach here at all
-//! (`ChunkLine::is_spoken`); the anchor is Lich's, kept with it.
+//! matches `Bob says, "Your sword tears free from your hands and floats
+//! away."`, and the first unbolded object then is Bob. Spoken lines do not
+//! reach here at all (`ChunkLine::is_spoken`); the anchor is kept as well.
 //!
 //! # Queued, and drained by whoever acts
 //!
@@ -45,7 +39,7 @@ use super::text::{Pat, creature, item};
 /// The most incidents held undrained; the oldest go first.
 const MAX_HELD: usize = 64;
 
-/// How a weapon left the hand (`messages.rb`'s `disarm` family).
+/// How a weapon left the hand (the `disarm` family).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Disarm {
     /// Knocked from the grasp, or wrenched away into the shadows: `recover
@@ -78,7 +72,7 @@ pub enum Incident {
         weapon: Option<ItemRef>,
     },
     /// `sanctum_transform`: a Sanctum of Scales sentinel turned the weapon
-    /// into a snake (`clench` recovers it, `sanctumwatch.lic:37-52`).
+    /// into a snake (`clench` recovers it).
     SanctumSnake {
         /// What the weapon became.
         snake: Option<ItemRef>,
@@ -145,8 +139,8 @@ pub enum Incident {
 }
 
 impl Incident {
-    /// Every incident's name: its key in Lich's `messages.rb`, in that
-    /// file's order. What a trigger's `event = "incident <name>"` names
+    /// Every incident's name, in table order. What a trigger's
+    /// `event = "incident <name>"` names
     /// (`crate::trigger`).
     pub const NAMES: [&'static str; 21] = [
         "disarm_seen",
@@ -321,7 +315,7 @@ pub fn classify(chunk: &Chunk) -> Vec<Incident> {
 }
 
 /// One line's incident, if it states one. Each line states at most one:
-/// no two of Lich's patterns match the same line.
+/// no two of the patterns match the same line.
 #[must_use]
 pub fn read(line: &ChunkLine) -> Option<Incident> {
     let p = patterns();
@@ -394,9 +388,8 @@ pub fn read(line: &ChunkLine) -> Option<Incident> {
 }
 
 /// The weapon a weapon line names: the object whose link comes right after
-/// `your`, where Lich's patterns put `<a exist=... noun=...>`
-/// (`combat/defs/messages.rb:90-95`, `:133`). `None` when no object follows
-/// `your`: that line is not the game's, whatever its words (MO-B-4).
+/// `your`, where the game puts `<a exist=... noun=...>`. `None` when no
+/// object follows `your`: that line is not the game's, whatever its words.
 fn weapon(line: &ChunkLine) -> Option<ItemRef> {
     line.runs.runs.windows(2).find_map(|pair| {
         if !pair[0].text.to_ascii_lowercase().ends_with("your ") {
@@ -487,9 +480,8 @@ pub struct Incidents {
 
 impl super::GameState {
     /// The chunk's `incidents`, kept for whoever reads them, and where the
-    /// character aims taken from them: the one fact among them that lasts
-    /// (the author, 2026-09-30: the Aim widget *"display what you're aiming
-    /// at"*).
+    /// character aims taken from them: the one fact among them that lasts,
+    /// which the Aim widget displays.
     pub(super) fn note_incidents(&mut self, incidents: Vec<Incident>) {
         for incident in &incidents {
             if let Incident::Aiming(at) = incident {

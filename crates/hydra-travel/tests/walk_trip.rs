@@ -1,9 +1,7 @@
-//! The trip: `cena_behavior::travel`, stage 1 (`plan/24` §3).
+//! The trip: `hydra_travel::walk`.
 //!
 //! Every test drives the machine the way the driver will: tick, do what it
 //! says, tell it where that landed. No game, no clock.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_trip.rs`.
 
 use cena_map::{Map, Room, RoomId, Walker};
 use hydra_travel::walk::{MAX_REPLANS, Now, Said, Trip, Why};
@@ -11,7 +9,7 @@ use hydra_travel::walk::{MAX_REPLANS, Now, Said, Trip, Why};
 /// ```text
 ///   1 --east-- 2 --east-- 3 --east-- 4      plain, 1s each
 ///   1 --go shortcut, bards only, 0.5s-- 4   and the same two rooms, 10s, for anyone
-///   2 --unported-- 4                        nothing has ported it: gone round
+///   2 --unported-- 4                        no steps to cross it: gone round
 ///   3 --(pass)-- 50 --go alley-- 5          an urchin hub, which is nowhere
 ///   4 --north-- 6 --north-- 7               6 is slippery: see the tests
 ///   9                                       an island
@@ -91,10 +89,11 @@ fn a_plain_path_is_walked_one_exit_at_a_time() {
     assert_eq!((sent.len(), ended), (3, Said::Arrived));
 }
 
-/// The unported exit 2 -> 4 costs a tenth of the plain way, and the pathfinder
-/// would take it; the trip prices it shut.
+/// The unported exit 2 -> 4, which has no steps to cross it, costs a tenth
+/// of the plain way, and the pathfinder would take it; the trip prices it
+/// shut.
 #[test]
-fn what_this_stage_cannot_cross_is_gone_round_not_failed_at() {
+fn what_the_trip_cannot_cross_is_gone_round_not_failed_at() {
     let lands = [("east", 3), ("east", 4)];
     let (sent, ended) = walk(&mut Trip::to(RoomId(4)), &Walker::default(), 2, &lands).unwrap();
     assert_eq!(

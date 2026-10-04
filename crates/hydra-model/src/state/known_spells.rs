@@ -1,7 +1,5 @@
 //! The spells this character knows: the `Spells` stream.
 //!
-//! Blueprint: Cena's `cena-model/src/state/known_spells.rs`.
-//!
 //! Once per login, after `<clearStream id="Spells"/>`:
 //!
 //! ```text

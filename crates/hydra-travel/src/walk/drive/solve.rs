@@ -4,12 +4,10 @@
 //! **A routine's moves go back through the trip** ([`Trip::aside`]), so `go
 //! door` inside a puzzle has the same ladder of remedies as a plain exit, and
 //! whatever its steps change is owed back by the trip like any crossing's.
-//! `Script.run('go2', …)` is a trip inside the trip: the same driver walks
-//! it, with the same hands and the same stop.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive/solve.rs`. Cena's
-//! session waited for a line's own answer (`send_answered`); here the driver
-//! does, by what it hears ([`Driver::ask_answered`]).
+//! A routine's walk to a room or a tag ([`Next::WalkTo`],
+//! [`Next::WalkToTag`]) is a trip inside the trip: the same driver walks it,
+//! with the same hands and the same stop. A line's own answer is waited for
+//! by the driver, by what it hears ([`Driver::ask_answered`]).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -27,7 +25,7 @@ use super::{DEED_DEADLINE, Driver, Ended, Setting, Turn};
 use crate::route::{Meant, destination};
 
 /// How many things one routine may ask for: the driver's stop, above any
-/// solver's own. The longest upstream loop is the Confluence's, unbounded.
+/// solver's own, since some routines loop with no bound of their own.
 const MAX_ASKS: u32 = 2000;
 /// How often a command refused for roundtime is sent again.
 const MAX_WAITS: u32 = 3;

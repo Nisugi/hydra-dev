@@ -1,8 +1,7 @@
 //! Who said what.
 //!
-//! Every wire line here is **copied from `E:/Gemstone/dev/lich-5/logs`**, not
-//! reconstructed — there is no Lich regex to reconstruct from, since Lich has
-//! no speech classifier at all.
+//! Every wire line here is **copied from real game logs**, not
+//! reconstructed.
 
 use hydra_model::GameState;
 use hydra_model::state::message::Channel;

@@ -1,17 +1,17 @@
 //! `Puzzle::EyeSpyRunes`: the two rune panels an eye reads, room 18748.
 //!
-//! Upstream (`upstream_scripts/eye_spy_runes.rb`): wait for the mana and cast
-//! Eye Spy (707); `tell eye to go` each of twelve ways; `tell eye to read
-//! basalt`, and `draw <the rune that glows> rune on basalt`; the same for
-//! `chalcedony`; `tell eye to return`. The exit's own steps do the leaving.
+//! Wait for the mana and cast Eye Spy (707); `tell eye to go` each of twelve
+//! ways; `tell eye to read basalt`, and `draw <the rune that glows> rune on
+//! basalt`; the same for `chalcedony`; `tell eye to return`. The exit's own
+//! steps do the leaving.
 //!
-//! # Where this is not upstream
+//! # Details
 //!
-//! - A panel whose glowing rune is never read kills upstream's script (`nil`
-//!   has no `captures`). Here that panel is not drawn on and the rest goes
-//!   on: the eye is still called home, and the trip sees it did not cross.
+//! - A panel whose glowing rune is never read is not drawn on, and the rest
+//!   goes on: the eye is still called home, and the trip sees it did not
+//!   cross.
 //! - The rune line is looked for in the answer to `tell`, and only then
-//!   waited for, upstream's ten seconds.
+//!   waited for, up to ten seconds.
 //! - The wait for mana is the shared, bounded one (`casting`).
 
 use cena_map::{Action, Step};

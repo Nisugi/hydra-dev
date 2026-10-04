@@ -1,7 +1,7 @@
 //! Turning a name into an item the game will accept.
 //!
-//! The pure half of `lib/stash.rb`: which item does `"long bow"` mean, given
-//! what the character is holding, wearing and carrying?
+//! Which item does `"long bow"` mean, given what the character is holding,
+//! wearing and carrying?
 
 use hydra_model::{GameState, Held, Location, Match, Specificity};
 use hydra_protocol::Parser;
@@ -58,8 +58,8 @@ mod matching {
 
     #[test]
     fn a_partial_word_is_not_a_match() {
-        // **The guard Lich writes as `(?:\A|\s)...(?:\s|\z)`** (`stash.rb:587`).
-        // Without it `"ow"` matches `"bow"`, and a behavior asked for an owl
+        // **The name must start and end on a word boundary**
+        // (`(?:\A|\s)...(?:\s|\z)`). Without it `"ow"` matches `"bow"`, and a behavior asked for an owl
         // feather reaches for a bow.
         assert_eq!(match_of("a long bow", "ow"), None);
         assert_eq!(match_of("a longbow", "long"), None, "not a word here");
@@ -67,8 +67,7 @@ mod matching {
 
     #[test]
     fn words_in_order_but_apart_match_loosely() {
-        // `name_matches?`'s second form (`stash.rb:610`): the first word,
-        // anything, then the rest.
+        // The loose form: the first word, anything, then the rest.
         assert_eq!(
             match_of("a scorched glowbark long bow", "glowbark bow"),
             Some(Specificity::Loose)
@@ -90,7 +89,7 @@ mod matching {
 
     #[test]
     fn an_empty_name_matches_nothing() {
-        // Lich returns false for this (`stash.rb:607`). Without the guard an
+        // An empty name matches nothing. Without the guard an
         // empty profile field would match every item in inventory.
         assert_eq!(match_of("a long bow", ""), None);
         assert_eq!(match_of("a long bow", "   "), None);
@@ -98,12 +97,9 @@ mod matching {
 
     #[test]
     fn a_name_with_regex_metacharacters_is_matched_literally() {
-        // **NOT A PORT -- the bug this design removes.** `find_container`
-        // (`stash.rb:13`) interpolates the caller's string into a regex, so a
-        // bag named `pack (old)` raises `RegexpError` and takes the script
-        // with it. Lich fixed this for items (`name_matches?` escapes) and
-        // never for containers. Here nothing is compiled, so the question
-        // does not arise.
+        // A matcher that interpolated the caller's string into a regex would
+        // fail on a bag named `pack (old)`. Here nothing is compiled, so the
+        // question does not arise.
         assert_eq!(
             match_of("a pack (old)", "pack (old)"),
             Some(Specificity::Phrase)
@@ -117,9 +113,8 @@ mod ordering {
 
     #[test]
     fn a_held_item_beats_one_in_a_container() {
-        // `known_items_ranked` (`stash.rb:573`): hands rank 0, containers 3.
-        // The comment at `:309` says why -- it is "the order the game itself
-        // resolves a bare noun in".
+        // Hands rank first, containers last: it is the order the game itself
+        // resolves a bare noun in.
         let state = state_after(&[
             &hand("right", "111", "bow", "a glowbark long bow"),
             &container("900", &[("222", "bow", "a ruic long bow")]),
@@ -133,9 +128,9 @@ mod ordering {
 
     #[test]
     fn specificity_outranks_location() {
-        // An exact match in a container beats a loose match in hand. Lich
-        // sorts on `[specificity, location, index]` in that order
-        // (`stash.rb:311`), and this is the pair that proves which key leads.
+        // An exact match in a container beats a loose match in hand. Matches
+        // sort on `[specificity, location, index]` in that order, and this is
+        // the pair that proves which key leads.
         let state = state_after(&[
             &hand("right", "111", "bow", "a scorched glowbark long bow"),
             &container("900", &[("222", "bow", "long bow")]),
@@ -157,8 +152,7 @@ mod ordering {
             ),
             // A DIFFERENT name, deliberately. Two items called
             // `mithril katar` would collapse under the identical-names rule
-            // and this would test that instead -- which is what the first
-            // draft of this test accidentally did.
+            // and this would test that instead.
             &container("900", &[("444", "katar", "steel mithril katar")]),
         ]);
         let found = state.find_items("mithril katar");
@@ -173,9 +167,9 @@ mod finding {
 
     #[test]
     fn nothing_matching_resolves_to_nothing() {
-        // **Not an error at this layer.** Lich's `find_item` raises
-        // (`stash.rb:296`); here the caller decides what an unresolvable name
-        // means, because a model answers questions and does not abort.
+        // **Not an error at this layer.** The caller decides what an
+        // unresolvable name means, because a model answers questions and does
+        // not abort.
         let state = state_after(&[&hand("right", "111", "bow", "a long bow")]);
         assert_eq!(state.find_item("halberd"), None);
         assert!(state.find_items("halberd").is_empty());
@@ -190,8 +184,7 @@ mod finding {
 
     #[test]
     fn identical_names_collapse_to_one() {
-        // Lich's `uniq(&:name)` (`stash.rb:315`), and its reason at `:307`:
-        // items with identical names are interchangeable. A caller choosing
+        // Items with identical names are interchangeable. A caller choosing
         // between two of them has no basis to choose.
         let state = state_after(&[&container(
             "900",
@@ -253,7 +246,7 @@ mod finding {
 }
 
 /// `carries`: what the agent's denylist asks before an agent's line puts
-/// something somewhere (`plan/35` §3, the crate review of 2026-10-01, L-1).
+/// something somewhere.
 mod carried {
     use hydra_model::GameState;
     use hydra_protocol::Parser;

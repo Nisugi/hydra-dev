@@ -1,4 +1,5 @@
-//! Blueprint: Cena's `crates/cena/src/relay/tests.rs`.
+//! `.to` and `.all`'s tests: the two words, picking a character by name, and
+//! the line reaching the game of the character it names.
 
 use hydra_net::{AnsweringSource, ReplaySource};
 use hydra_session::{Event, Session};

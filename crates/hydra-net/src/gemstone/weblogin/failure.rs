@@ -11,19 +11,15 @@
 //! | the credentials or the character are wrong | pointless, and each try is a strike |
 //! | the link or the server misbehaved | the only way back |
 //!
-//! Lich keeps this as a list of string codes checked with `include?`
-//! (`authenticator.rb:29`, `:229`). Ported as an enum: the compiler then
-//! enforces that every new failure states its verdict, which a string list
-//! cannot.
+//! An enum rather than a list of string codes: the compiler then enforces
+//! that every new failure states its verdict, which a string list cannot.
 //!
 //! # The rule that matters most
 //!
-//! **A credential rejection is never retried through a second system.** Lich's
-//! `authenticator.rb:124-129`, verbatim:
-//!
-//! > *"Credentials were rejected -- `WebLogin` would reject the same
-//! > credentials too, so falling back would just resubmit them to a second
-//! > system for no benefit. Surface the real problem."*
+//! **A credential rejection is never retried through a second system.** Web
+//! login would reject the same credentials eaccess rejected, so falling back
+//! would only resubmit them to a second system for no benefit; the real
+//! problem is surfaced instead.
 //!
 //! That governs the fallback in both directions: eaccess must not fall back to
 //! web login on a bad password, and web login must not retry one either.
@@ -35,8 +31,8 @@ use std::fmt;
 pub enum WebLoginFailure {
     /// The account or password was rejected.
     ///
-    /// Lich classifies a wrong password and a nonexistent account identically
-    /// (`LOGIN_FAILED`): both land on the same `login_error.asp` redirect and
+    /// A wrong password and a nonexistent account are classified identically:
+    /// both land on the same `login_error.asp` redirect and
     /// differ only in a body heading, which is **not** used for control flow.
     /// The practical benefit is that a stale saved account name fails fast and
     /// fatally, rather than looping.
@@ -49,7 +45,7 @@ pub enum WebLoginFailure {
     NoSubscription,
     /// The character is not on this instance's character list.
     ///
-    /// Fatal, following Lich. Note the hazard this creates, which is why
+    /// Fatal. Note the hazard this creates, which is why
     /// [`Self::UnexpectedResponse`] exists: a non-200 response scrapes to no
     /// match, so a *transient* 503 would look exactly like a missing character
     /// and be discarded as fatal. The status is therefore checked **before**
@@ -92,9 +88,7 @@ impl WebLoginFailure {
 // NO `is_fatal` HERE, deliberately -- and this absence is the design, not an
 // omission.
 //
-// One was written, and it had no caller outside its own tests. `plan/05` §-1
-// forbids that, but the more useful reason is that it was answering the WRONG
-// QUESTION. "Fatal for web login" and "fatal for this login attempt" are
+// Such a predicate would answer the WRONG QUESTION. "Fatal for web login" and "fatal for this login attempt" are
 // different, and only one variant answers both:
 //
 //   LoginRejected       the credentials were refused          -> stop everything

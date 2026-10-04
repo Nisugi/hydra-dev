@@ -1,23 +1,20 @@
 //! Markup state: the tags that style text instead of describing events.
 //!
-//! Split out of `dispatch.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap.
-//!
 //! These tags carry **no modelled frame**. They open and close bold, preset
 //! and mono regions and push and pop links, and the effect shows up as the
 //! [`crate::frame::Style`] and [`crate::frame::Link`] carried by the text
 //! frames around them. That is why they live apart from the dispatcher: the
 //! question "which frame is this tag" has no modelled answer for them.
 //!
-//! # They still emit, and this is the drop-nothing fix
+//! # They still emit
 //!
-//! They used to emit nothing at all, via two `_ => {}` arms. That is fine
-//! exactly while a neighbouring text frame follows -- and it is a silent drop
-//! the moment one does not. `<preset id='speech'>said</preset>` at end of line
-//! produced one `Text` showing the preset opening and **nothing** showing it
-//! close; a bare `<popBold/>` produced no frames whatsoever. Every markup tag
-//! now also emits [`crate::frame::Frame::Structural`], so the tag is
-//! recoverable from `raw` whether or not a neighbour arrives.
+//! Emitting nothing would be fine exactly while a neighbouring text frame
+//! follows -- and a silent drop the moment one does not.
+//! `<preset id='speech'>said</preset>` at end of line would produce one `Text`
+//! showing the preset opening and **nothing** showing it close; a bare
+//! `<popBold/>` would produce no frames whatsoever. So every markup tag also
+//! emits [`crate::frame::Frame::Structural`], and the tag is recoverable from
+//! `raw` whether or not a neighbour arrives.
 //!
 //! `<b>` is the interesting case. It does **not** feed `bold_depth`, and must
 //! not: measured over 60 stratified corpus files, 234,531 `<b>` blocks and
@@ -26,10 +23,8 @@
 //! monsterbold creature in the game. `Structural` is how it becomes visible
 //! without being double-counted.
 //!
-//! This paragraph used to say "`<b>` and `<i>`", and that `<i>` "does not
-//! occur on this wire at all (0 in those 60 files)". The zero was real and
-//! the conclusion was wrong: those files held no `<inventoryManager>`
-//! response, which is the only place `<i>` appears. See [`is_markup`].
+//! `<i>` is not markup at all: it appears only in an `<inventoryManager>`
+//! response, as an item row. See [`is_markup`].
 
 use super::Parser;
 use crate::frame::Frame;
@@ -79,18 +74,15 @@ impl Parser {
         match name {
             "pushBold" => self.bold_depth = self.bold_depth.saturating_add(1),
             "popBold" => self.bold_depth = self.bold_depth.saturating_sub(1),
-            // A FONT INSTRUCTION, not a block boundary:
-            //
-            // > **AUTHOR, 2026-09-20:** *"the mono marker is for the frontend
-            // > more so they know to swap between normal font and mono font
-            // > for the output. then swap back at the output \"\"."*
+            // A FONT INSTRUCTION, not a block boundary: it tells a frontend
+            // to swap to the mono font for the output that follows, and
+            // `<output class=""/>` swaps back.
             //
             // Which is why it is carried as a flag on the runs rather than
             // used to frame anything. `<output class="mono"/>` opens both a
             // `feat list` table AND the usage text a bare `feat` prints, so a
             // consumer that treated it as "a table starts here" would parse
-            // `USAGE: FEAT {feat}` as rank rows. `cena-model`'s
-            // `a_bare_command_opens_no_table` holds that line.
+            // `USAGE: FEAT {feat}` as rank rows.
             "output" => {
                 self.mono = text::attribute(tag, "class").as_deref() == Some("mono");
             }
@@ -119,31 +111,30 @@ impl Parser {
 
 /// The [`Link`](crate::frame::Link) an opening `<a>` or `<d>` starts.
 ///
-/// Shared with the `<inventoryViewItem>` capture, which used to call
-/// [`text::link_from_tag`] alone and so dropped every bare `<d>` -- the
-/// fallback below lived only here, and a `<d>` in an item description lost
-/// its link while the same `<d>` anywhere else kept one (review 2026-09-23).
+/// Shared with the `<inventoryViewItem>` capture: [`text::link_from_tag`]
+/// alone drops every bare `<d>`, so without the fallback below a `<d>` in an
+/// item description would lose its link while the same `<d>` anywhere else
+/// kept one.
 pub(super) fn open_link(tag: &str) -> crate::frame::Link {
     if let Some(link) = text::link_from_tag(tag) {
         return link;
     }
     let kind = if text::tag_name(tag) == "d" {
         // A bare `<d>` has no cmd: the link TEXT is the command, and
-        // `LinkKind::DirectText` says so in the type. It was
-        // `Direct { cmd: String::new() }` here, which shipped an empty
-        // command to the consumer -- on 85% of direct links, every room exit
-        // among them. See `LinkKind::DirectText`.
+        // `LinkKind::DirectText` says so in the type. A
+        // `Direct { cmd: String::new() }` here would ship an empty command to
+        // the consumer -- on 85% of direct links, every room exit among them.
+        // See `LinkKind::DirectText`.
         crate::frame::LinkKind::DirectText
     } else {
         // An `<a>` carrying NONE of href/exist/cmd is not a command link, and
         // must not be turned into one.
         //
         // `DirectText` means "send the link text as a command", so
-        // `<a char='Someone' game='GSIV'>Someone</a>` (wiki `:317-318`)
-        // became a link that would send the player's NAME to the game. That
-        // is invention, not omission -- the failure mode the drop-nothing
-        // rule is least able to tolerate, because a consumer cannot tell a
-        // fabricated command from a real one.
+        // `<a char='Someone' game='GSIV'>Someone</a>` would become a link
+        // that sends the player's NAME to the game. That is invention, not
+        // omission -- the failure mode least able to be tolerated, because a
+        // consumer cannot tell a fabricated command from a real one.
         //
         // No link is the honest answer: the text still reaches the consumer,
         // and the attributes still ride the surrounding `Frame::Structural`'s
@@ -161,16 +152,11 @@ pub(super) fn open_link(tag: &str) -> crate::frame::Link {
 
 /// Tags that only change style state.
 ///
-/// **`i` was here and does not belong.** It was written in this crate's first
-/// commit (`2aaba9c`) as `"b" | "i"`, which is HTML instinct: those two travel
-/// together in HTML, so both were typed. `GemStone` has no italic tag.
+/// **`i` is not here.** HTML instinct pairs `"b" | "i"`, but `GemStone` has
+/// no italic tag.
 ///
-/// Neither reference supports it. `VellumFE` lists `i` only in its known-tags
-/// table (`src/parser/text.rs:182`) and never styles on it; Lich's
-/// `common/xmlparser.rb` has no `i` handling at all.
-///
-/// MEASURED over the author's September logs -- **5,364 `<i>` tags, and all
-/// 5,364 are `<inventoryManager>` item rows. Zero italics:**
+/// In recorded sessions **every `<i>` tag is an `<inventoryManager>` item
+/// row. Zero italics:**
 ///
 /// ```sh
 /// grep -oh '<i[ >]' *.xml | wc -l                                  # 5364
@@ -178,17 +164,13 @@ pub(super) fn open_link(tag: &str) -> crate::frame::Link {
 /// #                                                                  5364
 /// ```
 ///
-/// The cost was not cosmetic. Claiming the tag here meant every inventory
-/// item degraded to `Frame::Structural { name: "i", raw: "<i id=... />" }`
-/// with its attributes trapped in an unparsed string -- the same shape the
-/// golden corpus caught in `crtrStatus`. A styling arm was eating a payload.
+/// The cost would not be cosmetic. Claiming the tag here would degrade every
+/// inventory item to `Frame::Structural { name: "i", raw: "<i id=... />" }`
+/// with its attributes trapped in an unparsed string: a payload consumed by
+/// the **wrong handler entirely**.
 ///
-/// This is Rule 2.2a in its purest form: not a partially consumed payload,
-/// but one consumed by the **wrong handler entirely**, on an assumption that
-/// was never checked against a source.
-///
-/// `b` is real and stays: 91,254 in the same logs, `</b>` balanced exactly,
-/// wrapping bold creature names.
+/// `b` is real: tens of thousands in the same logs, `</b>` balanced
+/// exactly, wrapping bold creature names.
 pub(super) fn is_markup(name: &str) -> bool {
     matches!(
         name,

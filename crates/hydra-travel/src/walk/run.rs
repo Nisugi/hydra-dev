@@ -5,8 +5,8 @@
 //!
 //! # Two ways of sending
 //!
-//! - A **move** ([`Mover`]) must change the room, and has Lich's whole
-//!   ladder of remedies behind it.
+//! - A **move** ([`Mover`]) must change the room, and has the whole ladder
+//!   of remedies behind it.
 //! - An **exchange** ([`Exchange`]) is a command and the game's answer to it:
 //!   `open door`, one `search` of many. It is answered by the next prompt or
 //!   by a room change, waits out a `...wait N`, and is otherwise not second
@@ -27,8 +27,6 @@
 //! it should not hold: what is in each hand and where it stows, how this
 //! character casts a spell, where memories are kept. The driver does the
 //! deed, then ticks again.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/steps.rs`, whole.
 
 use cena_map::{Action, Cond, RoomId, Step, Walker};
 use hydra_model::movement::MoveFeedback;
@@ -37,7 +35,8 @@ pub use super::mover::STEP_TIMEOUT_MS;
 use super::mover::{Exchange, Moved, Mover, exchange_of};
 use super::replies;
 
-/// Turns of any loop. Upstream's own bound where it has one is fifty.
+/// Turns of any loop: a stop for loops the map leaves unbounded, and a cap
+/// on those it bounds.
 pub const MAX_TURNS: u32 = 50;
 /// How long a step will wait for a line, an arrival or a fact. A ship's
 /// voyage is the longest thing waited for; this is a stop, not an estimate.
@@ -47,10 +46,10 @@ pub const MAX_WAIT_MS: u64 = 30 * 60 * 1000;
 /// do it, from the moment the cast is done. A move's own
 /// [`STEP_TIMEOUT_MS`]: Phase moves the caster as part of the cast's answer.
 ///
-/// It used to be the generic arrival wait, bounded only by [`MAX_WAIT_MS`] --
-/// thirty minutes, sized for a ship's voyage -- so a cast that fizzled, or
-/// was never made for want of mana, stood the walker in place for half an
-/// hour before the exit was given up (review, 2026-09-23).
+/// Not the generic arrival wait, bounded only by [`MAX_WAIT_MS`] -- thirty
+/// minutes, sized for a ship's voyage -- or a cast that fizzled, or was never
+/// made for want of mana, would stand the walker in place for half an hour
+/// before the exit was given up.
 pub const CARRIED_WITHIN_MS: u64 = STEP_TIMEOUT_MS;
 
 /// Something the driver must do for the trip, to completion, before it ticks
@@ -111,7 +110,7 @@ pub(super) struct Tick<'a> {
     pub walker: &'a Walker,
     pub here: RoomId,
     pub ms: u64,
-    /// Lines heard since the last tick, named by Lich's ladder.
+    /// Lines heard since the last tick, as `hydra_model::movement` names them.
     pub feedback: &'a [MoveFeedback],
     /// The same lines, as text.
     pub lines: &'a [String],
@@ -156,7 +155,7 @@ struct Looping {
     until: Until,
     began_in: RoomId,
     turns: u32,
-    /// Upstream's own bound, where it has one.
+    /// The step's own bound, where it has one.
     tries: Option<u32>,
     exchange: Option<Exchange>,
     last_way: Option<String>,
@@ -386,7 +385,7 @@ impl Run {
                     return Some(Out::Believed(self.expected));
                 }
                 if mover.hands_emptied {
-                    // Lich: `fill_hands if need_full_hands`, once it lands.
+                    // Hands emptied for the move are filled once it lands.
                     self.owes.hands = false;
                     self.job = Some(Job::Deeded);
                     return Some(Out::Deed(Deed::FillHands));
@@ -419,7 +418,7 @@ impl Run {
             return None;
         }
         if looped.turns >= looped.tries.unwrap_or(MAX_TURNS).min(MAX_TURNS) {
-            // A bounded try that ran out is upstream's to shrug at: it goes
+            // A bounded try that ran out is no failure: the walk goes
             // on to the next step. An unbounded one that hit the walker's own
             // stop has met something it cannot do.
             return looped.tries.is_none().then_some(Out::GiveUp {
@@ -584,7 +583,7 @@ impl Run {
 }
 
 /// The loop a step is, if it is one: what is sent each turn, when it stops,
-/// and upstream's bound on it.
+/// and the step's own bound on it.
 fn loop_for(action: &Action) -> Option<(Pick, Until, Option<u32>)> {
     let one = |command: &String| Pick::InTurn(vec![command.clone()]);
     Some(match action {
@@ -656,7 +655,7 @@ fn choose(looped: &Looping, tick: &Tick<'_>, walker: &Walker) -> Option<String> 
         Pick::AnyOf(commands) => commands.get(at(commands.len(), tick.random)?).cloned(),
         Pick::AnyExit => {
             let exits = walker.exits.as_ref()?;
-            // Upstream's `walk` does not turn straight back when it can help it.
+            // A random walk does not turn straight back when it can help it.
             let back = looped.last_way.as_deref().and_then(opposite);
             let ways: Vec<&String> = exits
                 .iter()

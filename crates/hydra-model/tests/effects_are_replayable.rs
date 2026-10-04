@@ -1,12 +1,12 @@
-//! **MO-1: the local clock leaks into compared state through `Effect::ends_at`.**
+//! **The local clock must not leak into compared state through `Effect::ends_at`.**
 //!
 //! `GameState`'s `PartialEq` destructures `game_time_received` to `_` on
 //! purpose: it is an `Instant` read from the local machine, so including it
 //! would make a replayed state unequal to the live one it replays. That
-//! exclusion is correct and it is not sufficient.
+//! exclusion is correct and it is not sufficient on its own.
 //!
-//! `ends_at` is built from `game_time_now()`, which is
-//! `game_time + game_time_received.elapsed()`. So the excluded value flows
+//! If `ends_at` were built from `game_time_now()`, which is
+//! `game_time + game_time_received.elapsed()`, the excluded value would flow
 //! straight back into the comparison through `effects`, which IS compared.
 //!
 //! Live: the character idles, a Buffs refill arrives some seconds after the
@@ -14,10 +14,9 @@
 //! Replayed: the same bytes arrive back-to-back, `elapsed` is ~0, and
 //! `ends_at = base + secs`. Same input, unequal output.
 //!
-//! `cena-session/tests/replay_determinism.rs` names "no `Instant::now()` in
-//! session code" as its handling for wall-clock nondeterminism. `apply` calls
-//! it on every prompt, and it is `std::time::Instant`, which
-//! `start_paused = true` does not touch.
+//! `apply` reads `std::time::Instant` on every prompt, which a paused test
+//! clock (`start_paused = true`) does not touch, so only a real wait shows
+//! the difference.
 
 use hydra_model::GameState;
 use hydra_protocol::frame::{Frame, ProgressBar};
@@ -84,9 +83,9 @@ fn an_effects_end_time_does_not_depend_on_how_long_the_client_waited() {
 /// duration counted from **the prompt the refill came with**, which follows
 /// it, never the prompt before.
 ///
-/// The crate review of 2026-10-01, MO-E-2: stamped against the previous
-/// prompt, a spell cast after three idle minutes read as ending three
-/// minutes early, already over, and was cast again.
+/// Stamped against the previous prompt, a spell cast after three idle
+/// minutes would read as ending three minutes early, already over, and be
+/// cast again.
 #[test]
 fn an_end_time_is_the_refills_own_prompt_plus_the_duration() {
     let base = 1_789_775_821;

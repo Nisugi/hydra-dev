@@ -1,16 +1,16 @@
 //! Damage lines: `... and hit for 20 points of damage!` and its many shapes.
 //!
-//! Ports `Definitions::Damage.parse` (`damage.rb`). Four lists in one order --
+//! Reads the `damage` family: four lists in one order --
 //! basic, spell, environmental, fallback -- with the broad fallbacks last so
 //! the specific patterns win their better target captures first.
 //!
-//! # The gate is a substring, and it is Lich's
+//! # The gate is a substring
 //!
-//! *"every damage pattern contains 'damage' except the maneuver 'N hits!'
-//! form. The substring check skips the regex scan on the ~95% of lines that
-//! can't match"* (`damage.rb:104-108`). Kept as written: it is a correctness
-//! statement about the patterns, not a performance guess, and the test that
-//! every damage pattern contains one of the two substrings makes it one.
+//! Every damage pattern contains `damage` except the maneuver `N hits!`
+//! form, so a substring check skips the regex scan on the ~95% of lines that
+//! cannot match. It is a correctness statement about the patterns, not a
+//! performance guess, and the test that every damage pattern contains one of
+//! the two substrings makes it one.
 
 use super::defs::defs;
 use crate::state::lines::ChunkLine;

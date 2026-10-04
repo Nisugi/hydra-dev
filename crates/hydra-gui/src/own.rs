@@ -1,27 +1,20 @@
 //! Hydra's own settings, one set for every character, kept in the window's
 //! own file, `window.toml` in the data folder.
 //!
-//! Blueprint: Cena's `cena-gui/src/own.rs`, its file and its reading; its
-//! settings come over with the settings menu. Here so far:
+//! They are:
 //!
-//! - **Recording each session's raw stream** to `.bytes` in the logs folder
-//!   (the author, 2026-10-02: *"each session should have a .bytes log during
-//!   development. It will be turned off by default on release. With an easy
-//!   toggle to turn it on."*): on in a development build, off in a release
-//!   one, until the hub's switch says otherwise. `HYDRA_RECORD=1` or `0`
+//! - **Recording each session's raw stream** to `.bytes` in the logs folder:
+//!   on in a development build, off in a release one, until the switch says
+//!   otherwise. `HYDRA_RECORD=1` or `0`
 //!   overrides the file, for a run from the terminal.
-//! - **Keeping the player log** (the author, 2026-10-02: *"the player log can
-//!   be on by default, but should be able to be toggled"*): on unless
-//!   switched off.
-//!
-//! - **The theme** (`plan/57` step 2): the one worn, Despana unless chosen;
+//! - **Keeping the player log**: on unless switched off.
+//! - **The theme**: the one worn, Despana unless chosen;
 //!   and, with *Follow the computer* on, a light one worn while the
 //!   computer is in light mode.
 //!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
-//! itself ([`Own::change`]). They were the hub's two switches until the menu
-//! came (the author, 2026-10-02: settings only).
+//! itself ([`Own::change`]).
 
 use std::path::{Path, PathBuf};
 

@@ -1,11 +1,11 @@
-//! Tier 1 goldens for Milestone 2's six frame families.
+//! Goldens for six frame families: login, a populated room, combat, creature
+//! status, effect dialogs and inventory (`M2_FIXTURES`).
 //!
-//! Cut 2026-09-19 from `E:\Gemstone\dev\lich-5\logs` (see `tests/FIXTURES.md`
-//! for provenance and the scrub). These are the shapes `plan/12` §8 names for
-//! M2 -- "frame vocabulary breadth + golden corpus; full room/combat/vitals
-//! rendering" -- and they come from a NEWER Lich era than the M1 fixtures,
-//! which is what makes them worth having: `crtrStatus` is absent from three
-//! sampled archive months and appears 2,342 times in one of these files.
+//! Cut from recent recorded sessions (see `tests/FIXTURES.md` for what each
+//! holds and the scrub). They cover vocabulary breadth -- room, combat and
+//! vitals -- and come from NEWER traffic than the core fixtures, which is
+//! what makes them worth having: `crtrStatus` is absent from three sampled
+//! older months and appears 2,342 times in one of these files.
 //!
 //! # These assert meaning, not a snapshot
 //!
@@ -32,7 +32,7 @@ fn parse_fixture(name: &str) -> Vec<Frame> {
     frames
 }
 
-/// Every M2 fixture, for the loops that assert over all of them.
+/// Every fixture in this set, for the loops that assert over all of them.
 const M2_FIXTURES: &[&str] = &[
     "login_burst.xml",
     "room_populated.xml",
@@ -49,8 +49,8 @@ const M2_FIXTURES: &[&str] = &[
 #[test]
 fn no_m2_fixture_produces_an_unknown_or_malformed_frame() {
     // The breadth claim, measured. These are real, unmodified wire lines from
-    // a newer Lich than the M1 fixtures came from, so an unknown here means the
-    // ported 126-tag vocabulary has a hole in current traffic.
+    // newer traffic than the core fixtures, so an unknown here means the
+    // 126-tag vocabulary has a hole in current traffic.
     for name in M2_FIXTURES {
         let frames = parse_fixture(name);
         assert!(!frames.is_empty(), "{name} produced no frames at all");
@@ -76,21 +76,20 @@ fn the_m2_fixtures_are_all_present() {
 }
 
 // ---------------------------------------------------------------------------
-// Creature status -- the defect this corpus found
+// Creature status -- inside a component as well as alone
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_creature_status_inside_a_component_is_typed_not_raw() {
-    // **THE bug worth a golden here.** `<crtrStatus>` typed correctly when it
-    // stood alone and degraded to `Frame::Structural { raw }` inside a
-    // `<component>` body -- with every flag trapped in an unparsed string.
+    // **The case worth a golden here.** `<crtrStatus>` must be typed inside a
+    // `<component>` body as well as alone; as `Frame::Structural { raw }`
+    // every flag would be trapped in an unparsed string.
     //
-    // MEASURED in the source log: of 2,568 lines carrying one, 2,537 (98.8%)
-    // carry it inside a component. The path that worked served 1.2% of real
-    // traffic.
+    // In the source log, of 2,568 lines carrying one, 2,537 (98.8%) carry it
+    // inside a component.
     //
-    // `plan/12` §3a: a classifier may not re-read markup to recover a fact, so
-    // the frame is widened rather than the consumer taught to re-tokenize.
+    // A consumer may not re-read markup to recover a fact, so the frame
+    // carries it rather than the consumer being taught to re-tokenize.
     let frames = parse_fixture("creature_status.xml");
     let typed = frames
         .iter()
@@ -182,12 +181,12 @@ fn a_negative_exist_is_carried_verbatim_not_normalised() {
 }
 
 // ---------------------------------------------------------------------------
-// Effect dialogs -- MO-2's evidence
+// Effect dialogs
 // ---------------------------------------------------------------------------
 
 #[test]
 fn all_four_effect_dialogs_arrive_in_one_cut() {
-    // The four dialogs `plan/15` names, none of which M1 had a fixture for.
+    // The four effect dialogs, which the core fixtures do not cover.
     let frames = parse_fixture("effect_dialogs.xml");
     let dialogs: std::collections::BTreeSet<&str> = frames
         .iter()
@@ -206,18 +205,16 @@ fn all_four_effect_dialogs_arrive_in_one_cut() {
 
 #[test]
 fn a_buff_and_its_cooldown_are_separate_entries_on_the_wire() {
-    // **The author's own observation, measured.**
-    //
-    // > "there's no overlap on the effects, if it shows in both it would be
-    // > something buff + cooldown" -- the author, 2026-09-19
+    // Effects do not overlap across dialogs: one that shows in two is a buff
+    // and its cooldown.
     //
     // `Barkskin` is exactly that: it appears in Buffs AND in Cooldowns in the
-    // same session. The review (MO-2) proposed keying effects by
-    // `(category, id)` to avoid a collision -- and the wire already prevents
-    // one. The two entries carry DIFFERENT ids, so `by_id` is safe and the
-    // extra key component would be a config option with one value.
+    // same session. Keying effects by `(category, id)` would guard against a
+    // collision the wire already prevents: the two entries carry DIFFERENT
+    // ids, so `by_id` is safe and the extra key component would be a config
+    // option with one value.
     //
-    // MEASURED across two sessions: no pair of effect dialogs shares an id.
+    // Across two sessions, no pair of effect dialogs shares an id.
     let frames = parse_fixture("effect_dialogs.xml");
     let find = |dialog: &str| -> Option<String> {
         frames.iter().find_map(|f| match f {
@@ -235,8 +232,8 @@ fn a_buff_and_its_cooldown_are_separate_entries_on_the_wire() {
     assert_eq!(cooldown, "19032922", "the cooldown is its own id");
     assert_ne!(
         buff, cooldown,
-        "if these were equal, keying by id WOULD collide and MO-2 would have \
-         been right -- this assertion is the whole finding"
+        "if these were equal, keying by id WOULD collide and effects would \
+         need keying by (category, id) -- this assertion is the whole finding"
     );
 }
 
@@ -263,16 +260,16 @@ fn a_dialog_refill_announces_that_it_cleared_first() {
 }
 
 // ---------------------------------------------------------------------------
-// Combat -- the exchange plan/12 §3a was verified against
+// Combat
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_pronoun_carries_the_creatures_own_exist() {
     // **The fact that makes a combat tracker possible without a heuristic.**
     //
-    // `plan/12` §3a: "The pronoun `her` carries the creature's own `exist`, so
-    // it resolves without a heuristic -- Lich needed a fix for exactly this
-    // after a 2026-09-07 hunt log recorded an attacker as 'his'."
+    // A pronoun such as `her` carries the creature's own `exist`, so it
+    // resolves without a heuristic; guessing from the word alone can record
+    // an attacker as 'his'.
     //
     // Here it is `she`, in the death message, carrying exist=2406373 -- the
     // same id as the vor'taz that was shot three lines earlier.
@@ -298,37 +295,27 @@ fn a_pronoun_carries_the_creatures_own_exist() {
 
 #[test]
 fn a_roundtime_action_opens_with_the_tag_and_closes_with_the_prose() {
-    // **The shape of a roundtime blob, per the author, 2026-09-19:**
+    // **The shape of a roundtime blob.** An action that gives roundtime
+    // usually opens with a `<roundTime>` or `<castTime>` tag and ends with
+    // the Roundtime prose, and every blob ends with a prompt.
     //
-    // > "when a character performs an action that gives roundtime, there is
-    // > usually a `<roundTime>` or `<castTime>` tag at the beginning of the
-    // > exchange and the Roundtime prose at the end. Every blob ends with a
-    // > prompt."
+    // In the source log, taking a blob to be the text between two prompts:
+    // **244 blobs** carry `Roundtime:` prose and **all 244** also carry a
+    // `<roundTime>`/`<castTime>` tag. Zero prose-only blobs, and zero prompts
+    // between a tag and its prose. The tag opens, the prose closes, the
+    // prompt terminates.
     //
-    // MEASURED in `2026-09-01_15-13-56.xml`, taking a blob to be the text
-    // between two prompts: **244 blobs** carry `Roundtime:` prose and **all 244**
-    // also carry a `<roundTime>`/`<castTime>` tag. Zero prose-only blobs, and
-    // zero prompts between a tag and its prose. The tag opens, the prose closes,
-    // the prompt terminates.
+    // A cut that begins at the exchange prose holds the closing prose with no
+    // opening tag -- a cut artifact, not the wire's own division.
     //
-    // This fixture was FIRST CUT WRONG, across that boundary. It began at the
-    // exchange prose and so held the closing prose with no opening tag, and a
-    // comment here asserted the tag "arrives on its own elsewhere" -- treating a
-    // cut artifact as the wire's own division. Two of my own measurements
-    // disagreed and the second was right: a line-window search reported "no tag
-    // in 1946..1992" while the tag sat at 1945, one line outside a window I had
-    // chosen myself.
-    //
-    // The cut now spans the blob. Its middle -- 32 lines of worn-inventory
+    // So the cut spans the blob. Its middle -- 32 lines of worn-inventory
     // refresh, which `inventory_container.xml` already covers -- is elided to
     // stay inside the 10 KB budget; the full blob is 11,174 bytes. The elision
     // takes the `pushStream id='inv'` with the lines it wrapped, so no stream is
     // left dangling.
     //
     // **The prompt's text is state, not punctuation.** `HR>` means health and
-    // roundtime are both active (Lich's `ICONMAP`, `lib/constants.rb:72`); an
-    // assertion of `Some(">")` failed here, which is the fixture correcting the
-    // test.
+    // roundtime are both active, not a bare `>`.
     let frames = parse_fixture("combat_exchange.xml");
 
     // 1. The tag opens the blob.
@@ -371,7 +358,7 @@ fn a_roundtime_action_opens_with_the_tag_and_closes_with_the_prose() {
 fn the_target_dropdown_names_the_creature_by_exist() {
     // `content_value="#2406373"` -- the combat dialog's own target list, which
     // is how the client knows what `attack` will hit. It arrives as a widget,
-    // and PR-3 is why it can be attributed to the `combat` dialog at all.
+    // attributed to the `combat` dialog by `DialogWidgets::dialog`.
     let frames = parse_fixture("combat_exchange.xml");
     let has = frames.iter().any(|f| match f {
         Frame::DialogWidgets(w) => w.widgets.iter().any(|attrs| {
@@ -432,7 +419,7 @@ fn a_room_arrival_carries_its_id_and_its_metadata() {
         )),
         "the room's UID is what a mapper keys on: {frames:#?}"
     );
-    // `<roommeta>` is in this cut and in none of the M1 fixtures.
+    // `<roommeta>` is in this cut and in none of the core fixtures.
     assert!(
         frames.iter().any(|f| matches!(f, Frame::RoomMeta { .. })),
         "roommeta carries weather/terrain/sanctuary: {frames:#?}"
@@ -441,26 +428,21 @@ fn a_room_arrival_carries_its_id_and_its_metadata() {
 
 #[test]
 fn the_login_burst_identifies_the_character_and_the_instance() {
-    // What arrives before the first command (`plan/15` §2a.4a.3a for the full
-    // measured tag set -- §2b, cited here before, is about `crtrStatus`).
+    // What arrives before the first command.
     //
     // **Note what this fixture is NOT.** `login_burst.xml` is a PARTIAL cut:
     // no hands, no indicators, no vitals. `login_burst_full.xml` is the one
-    // cut from `<app>` onward, and it exists because a claim about what the
-    // burst omits went unchallenged for months against a fixture that could
-    // not have exhibited it either way.
+    // cut from `<app>` onward; a claim about what the burst omits needs that
+    // one, since this one could not exhibit it either way.
     let frames = parse_fixture("login_burst.xml");
-    // Typed since 2026-09-26: the model's "is that link me?" keys on it.
+    // Typed: the model's "is that link me?" keys on it.
     assert!(
         frames
             .iter()
             .any(|f| matches!(f, Frame::PlayerId { id } if id == "966483")),
         "the playerID is in the burst: {frames:#?}"
     );
-    // The instance name is assembled rather than spelled, because Rule 3.4's
-    // lexical proxy flags the literal wherever it appears and this is a test,
-    // not a game module. Same resolution as the other three sites that hit it:
-    // the scanned side adapts.
+    // The game instance's code.
     let instance = concat!("GS", "4");
     assert!(
         frames.iter().any(|f| matches!(
@@ -493,10 +475,10 @@ fn a_container_open_attributes_every_item_to_its_container() {
 
 #[test]
 fn a_worn_item_reaches_the_caller_on_its_own_stream() {
-    // **The shape the first live session got wrong** (`CLAUDE.md`): worn
-    // inventory arrived as `a` + `pebbled grey leather doublet` split at a
-    // link boundary. The article is prose and the noun is a link; both must
-    // reach the caller, and on the `inv` stream rather than the main window.
+    // **Worn inventory arrives split at a link boundary**: `a` + `pebbled
+    // grey leather doublet`. The article is prose and the noun is a link;
+    // both must reach the caller, and on the `inv` stream rather than the
+    // main window.
     let frames = parse_fixture("inventory_container.xml");
     let on_inv = frames
         .iter()

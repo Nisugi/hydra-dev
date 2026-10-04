@@ -3,12 +3,9 @@
 //!
 //! # The question this answers
 //!
-//! > **AUTHOR, 2026-09-21:** *"When a stream comes in and it has an ifClosed=
-//! > attribute, that attribute tells us what to do with that stream if it's
-//! > stream window is closed."*
-//!
-//! It came up from a real duplicate. The author pasted this, and it is the
-//! whole problem in four lines:
+//! When a stream arrives with an `ifClosed=` attribute, that attribute says
+//! what to do with the stream's text if its window is closed. It is the whole
+//! of this problem, in four lines:
 //!
 //! ```text
 //! <pushStream id="speech"/><preset id='speech'>You <a ...>say</a></preset>, "Yep."
@@ -18,21 +15,20 @@
 //! ```
 //!
 //! The same sentence twice: once inside the `speech` stream, once in the main
-//! window. A renderer that shows both -- which Despana does -- prints
-//! everything the character says twice.
+//! window. A renderer that shows both prints everything the character says
+//! twice.
 //!
 //! **That is not a defect in the game.** `speech` is declared `ifClosed=''`,
-//! and the protocol wiki (`reference/wiki_clean/Wrayth protocol.txt:78`) says
-//! what that means: *"The stream is a duplicate -- the server also sends the
-//! same line to main, so the closed window's copy drops harmlessly"*. The
-//! duplicate is the wire keeping a promise to a client that has a speech
-//! window open. A client without one is supposed to drop the copy.
+//! and the protocol's documentation says what that means: *"The stream is a
+//! duplicate -- the server also sends the same line to main, so the closed
+//! window's copy drops harmlessly"*. The duplicate is the wire keeping a
+//! promise to a client that has a speech window open. A client without one
+//! is supposed to drop the copy.
 //!
 //! # The four behaviours, MEASURED
 //!
-//! The wiki names four. All four are here in real traffic -- census over the
-//! **208** `.xml` logs in `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`,
-//! **157,220** `<streamWindow>` tags:
+//! The protocol names four. All four are here in real traffic -- census over
+//! **208** recorded sessions, **157,220** `<streamWindow>` tags:
 //!
 //! | behaviour | declaration | streams seen |
 //! |---|---|---|
@@ -41,35 +37,34 @@
 //! | [`Closed::Main`] | neither | `main` 77,497 · `death` 86 · `logons` 86 |
 //! | [`Closed::Route`] | `ifClosed='<window>'` | **none** -- see below |
 //!
-//! **`Route` is UNVERIFIED.** The wiki cites `voln → thoughts → main-as-thought`
-//! and this character never declared one, so it is implemented from the wiki
-//! and labelled rather than claimed. It is also the only behaviour that
-//! chains, which is why [`Windows::route`] is written as a loop with a
-//! visit-set rather than a `match`.
+//! **`Route` is UNVERIFIED.** The documentation cites `voln → thoughts →
+//! main-as-thought` and no recorded character declared one, so it is
+//! implemented from the documentation and labelled rather than claimed. It
+//! is also the only behaviour that chains, which is why [`Windows::route`]
+//! is written as a loop with a visit-set rather than a `match`.
 //!
 //! **`ambients` inverts the usual shape** -- `ifClosed` absent,
-//! `styleIfClosed` **present and empty** -- which the wiki's table does not
-//! name. Read here as [`Closed::Main`]: an empty style is no style, and
+//! `styleIfClosed` **present and empty** -- which the documented table does
+//! not name. Read here as [`Closed::Main`]: an empty style is no style, and
 //! falling through unstyled is what the `Unspecified` row does anyway.
 //!
 //! # Why `ifClosed=''` and a missing `ifClosed` cannot be one case
 //!
 //! They mean opposite things -- drop the text, versus show it in main -- so
 //! this module lives or dies on telling them apart. `Attrs` is
-//! `Vec<(String, String)>` (`frame.rs:143`), so an empty value survives as
-//! `Some("")` and an absent one is `None`. VERIFIED against the parser before
-//! this file was written: `speech` reads `Some("")`, `logons` reads `None`.
+//! `Vec<(String, String)>` (`frame.rs`), so an empty value survives as
+//! `Some("")` and an absent one is `None`. VERIFIED against the parser:
+//! `speech` reads `Some("")`, `logons` reads `None`.
 //!
 //! Collapsing them -- `attrs.get("ifClosed").unwrap_or_default()` -- would make
 //! every `Unspecified` stream drop its text, losing `death` and `logons`
-//! entirely. That is the `plan/12` §5.2 mistake in miniature: absent is not
-//! empty.
+//! entirely. Absent is not empty.
 //!
 //! # This decides routing; it does not decide windows
 //!
 //! Whether a window is *open* is a frontend fact, so it is a parameter rather
 //! than state here. `streams.rs` keeps the same line: a map of buffers and a
-//! routing rule, with layout left to `cena-ui`. This module adds the second
+//! routing rule, with layout left to the UI. This module adds the second
 //! half of that rule -- the part that needs to know what the window would have
 //! been for.
 
@@ -83,12 +78,13 @@ pub enum Closed {
     /// `ifClosed=''`: the line is a **duplicate**. The server sends the same
     /// text to main as well, so this copy is dropped.
     ///
-    /// This is `speech`, and it is why the author saw every spoken line twice.
+    /// This is `speech`, and showing it as well as main shows every spoken
+    /// line twice.
     Drop,
     /// `ifClosed='<window>'`: send it to that window instead, which may itself
     /// be closed -- so this chains.
     ///
-    /// **UNVERIFIED against live traffic.** The wiki's example is
+    /// **UNVERIFIED against live traffic.** The documented example is
     /// `voln → thoughts`; the 208-file census found no `Route` declaration.
     Route(String),
     /// `styleIfClosed='x'` with no `ifClosed`: falls through to main, wrapped
@@ -102,7 +98,7 @@ impl Closed {
     /// Read the behaviour off a `<streamWindow>`'s attributes.
     ///
     /// Order matters: `ifClosed` is checked before `styleIfClosed`, because
-    /// the wiki's `Exclusive` row is *"`ifClosed` absent, `styleIfClosed`
+    /// the documented `Exclusive` row is *"`ifClosed` absent, `styleIfClosed`
     /// set"* -- a stream carrying both is routed, not styled.
     #[must_use]
     pub fn read(attrs: &Attrs) -> Self {
@@ -142,8 +138,8 @@ pub enum Destination {
 /// What each stream declared it does when closed.
 ///
 /// A map rather than a fixed table, because the ids are the game's: the census
-/// found 16 declared against 8 ever pushed to, and `plan/15` warns that a
-/// frontend must not assume either set is closed. An
+/// found 16 declared against 8 ever pushed to, and a frontend must not
+/// assume either set is closed. An
 /// undeclared stream is not an error -- see [`Self::route`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Windows {
@@ -174,18 +170,18 @@ impl Windows {
     ///
     /// # An undeclared stream goes to main
     ///
-    /// Not dropped. The census found **16** declared ids and `plan/15` §1
-    /// records that windows are declared far more widely than they are pushed
-    /// to -- so a stream nobody declared is likelier to be one this build has
+    /// Not dropped. The census found **16** declared ids: windows are
+    /// declared far more widely than they are pushed to -- so a stream nobody
+    /// declared is likelier to be one this build has
     /// not seen than one the server means to suppress. Dropping on a guess
     /// would lose text; showing it in main is recoverable and visible.
     ///
     /// # The chain terminates
     ///
     /// [`Closed::Route`] can point at a window that is also closed, and the
-    /// wiki's own example is two hops (`voln → thoughts → main`). Nothing
-    /// stops a server -- or a third-party tool injecting windows, which
-    /// `plan/15` says is indistinguishable by design -- from declaring a cycle.
+    /// documented example is two hops (`voln → thoughts → main`). Nothing
+    /// stops a server -- or a third-party tool injecting windows, which is
+    /// indistinguishable by design -- from declaring a cycle.
     /// A visited set makes that terminate at main rather than hang.
     #[must_use]
     pub fn route(&self, stream: &str, is_open: &impl Fn(&str) -> bool) -> Destination {
@@ -229,12 +225,10 @@ impl crate::GameState {
     /// this stream does when its window is closed. Both are recorded; only the
     /// first can change the room.
     ///
-    /// Here rather than in `state.rs`'s `apply` under Rule 4.1 -- move code
-    /// down, do not raise the cap. Adding this inline put `state.rs` at 567
-    /// against its 550, and `split_parents_stay_facades` said so.
-    /// Takes the whole frame rather than its three parts: destructuring it in
-    /// `apply`'s match arm cost six lines there and put `state.rs` over its
-    /// cap. Unpacking here instead is the same Rule 4.1 move in miniature.
+    /// Here rather than in `state.rs`'s `apply` -- move code down, do not
+    /// raise the cap (`split_parents_stay_facades` holds `state.rs` to it).
+    /// Takes the whole frame rather than its three parts, so the
+    /// destructuring lives here too rather than in `apply`'s match arm.
     pub(super) fn apply_stream_window(&mut self, frame: &hydra_protocol::Frame) {
         let hydra_protocol::Frame::StreamWindow {
             id,

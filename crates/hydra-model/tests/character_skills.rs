@@ -1,14 +1,12 @@
 //! The skill classifier, against the real `skills full` table, and the table
 //! folded into `character.skills` at the prompt (`skills::read_table`).
 //!
-//! M3 step 5. The fixture is `character_skills.xml`, cut from
-//! `GSIV-Nisugi/2026/09/2026-09-18_15-49-13.xml:11197-11266` and scrubbed
-//! (`crates/hydra-protocol/tests/FIXTURES.md`).
+//! The fixture is `character_skills.xml`, cut from a real capture and
+//! scrubbed (`crates/hydra-protocol/tests/FIXTURES.md`).
 //!
 //! # Why a fixture and not snippets
 //!
-//! `plan/18`'s lesson, and this file is a second instance of it. Every fact
-//! below was wrong in my first draft of the design and right only after the
+//! Every fact below is easy to guess wrong and is right only because the
 //! capture was read: the column order (`Bonus` before `Ranks`), that untrained
 //! skills arrive as explicit zeros rather than being omitted, and that spell
 //! circles sit under their own repeated header instead of inside the table. A
@@ -52,14 +50,14 @@ fn skill_lines() -> Vec<(String, Vec<String>)> {
     lines
 }
 
-/// Every one of the 46 ported names appears in the real capture.
+/// Every one of the 46 skill names appears in the real capture.
 ///
-/// **This is the completeness test the plan asks for.** A typo in
+/// **This is the completeness test.** A typo in
 /// `display_name` -- `Two Handed Weapons` for `Two-Handed Weapons`, or a
 /// missing ` - ` in a lore -- makes that skill silently unparseable forever.
 /// Here it is a failure that names the skill.
 #[test]
-fn every_ported_skill_name_appears_in_the_capture() {
+fn every_skill_name_appears_in_the_capture() {
     let lines = skill_lines();
     let mut missing = Vec::new();
     for kind in SkillKind::ALL {
@@ -93,7 +91,7 @@ fn the_table_yields_exactly_forty_six_skills() {
 
 /// The columns are `Bonus` then `Ranks` -- the reverse of the spoken order.
 ///
-/// MEASURED against the capture's own header. `Two Weapon Combat` reads
+/// Read off the capture's own header. `Two Weapon Combat` reads
 /// `312 212`: 212 ranks conferring a 312 bonus. Reading them the other way
 /// round would give a character 312 ranks in a skill, which is impossible at
 /// level 100 and would be believed by everything downstream.
@@ -163,10 +161,10 @@ fn bold_marks_exactly_the_enhanced_skills() {
 
 /// The bonus cell's bold fragment keeps its column padding, and still matches.
 ///
-/// Found by mutation: removing `.trim()` from the bold comparison left the
+/// Removing `.trim()` from the bold comparison would leave the rest of the
 /// suite green, because `bold_marks_exactly_the_enhanced_skills` keys on ranks
 /// and the ranks fragment happens to arrive unpadded. The bonus fragment does
-/// not -- MEASURED as `"  312"` against `"212"` in the capture -- and the bonus
+/// not -- `"  312"` against `"212"` in the capture -- and the bonus
 /// is the number an enhancive actually inflates.
 ///
 /// Asserting the padded cell alone is what makes the trim load-bearing.
@@ -205,10 +203,10 @@ fn a_spell_circle_is_not_a_skill() {
 
 /// The discriminator is the FIELD COUNT, not the clause order.
 ///
-/// Lich tries `Pattern::Skill` before `Pattern::SpellRanks` and must, because
-/// `SpellRanks` (`parser.rb:24`) matches a skill row too and would take its
-/// *bonus* as the rank. This asserts our classifier does not have that
-/// ordering dependence: a two-number row is a skill no matter what else has
+/// A circle pattern written loosely matches a skill row too and would take
+/// its *bonus* as the rank, so a classifier built from ordered patterns must
+/// try the skill pattern first. This asserts our classifier does not have
+/// that ordering dependence: a two-number row is a skill no matter what else has
 /// been tried, and a one-number row never reports a skill's bonus as ranks.
 #[test]
 fn a_two_number_row_never_reads_as_a_circle() {
@@ -224,8 +222,8 @@ fn a_two_number_row_never_reads_as_a_circle() {
 
 /// The header, the footer and the blanks are not rows.
 ///
-/// `state.rs:306-309`'s rule -- *"a player can say anything"* -- applies to the
-/// table's own furniture as much as to chat.
+/// *A player can say anything*, and the same caution applies to the table's
+/// own furniture as much as to chat.
 #[test]
 fn table_furniture_is_not_classified() {
     for line in [
@@ -246,16 +244,16 @@ fn table_furniture_is_not_classified() {
 
 /// A KNOWN skill name with only one number is refused, not read as a circle.
 ///
-/// Found by mutation: deleting the `SkillKind::parse(name).is_none()` guard on
-/// the circle branch left the whole suite green. Without it, a one-number row
+/// Without this test, deleting the `SkillKind::parse(name).is_none()` guard on
+/// the circle branch would leave the whole suite green. Without it, a one-number row
 /// naming a real skill becomes a `SpellCircle` called "Survival" -- a circle
 /// that does not exist, holding a number of unknown meaning.
 ///
 /// This shape is not hypothetical. The capture's own footer advertises
 /// `SKILLS BASE`, a second form of the table, and until it has been captured
 /// and read we do not know how many columns it carries. Refusing an
-/// unrecognised shape is Rule 2.2; inventing a circle from it is the failure
-/// `plan/12` §5.2 calls believing something nobody said.
+/// unrecognised shape is right; inventing a circle from it would be believing
+/// something nobody said.
 #[test]
 fn a_known_skill_with_one_number_is_not_a_circle() {
     let line = "  Survival..........................|             303";
@@ -302,13 +300,13 @@ fn clear_forgets_skills_and_circles() {
     assert_eq!(set.get(SkillKind::Survival), None);
 }
 
-/// The Lich key spelling matches `Infomon._key`'s normalisation.
+/// A skill's key is its normalised name.
 ///
-/// `infomon.rb:132` is `downcase`, `tr(' -', '_')`, then collapse runs. The
-/// lores are the case that proves it: `Elemental Lore - Air` has a space,
+/// The normalisation is: lowercase, spaces and hyphens to `_`, then collapse
+/// runs. The lores are the case that proves it: `Elemental Lore - Air` has a space,
 /// hyphen, space, which becomes three underscores and collapses to one.
 #[test]
-fn keys_match_lichs_normalisation() {
+fn keys_are_normalised_names() {
     assert_eq!(SkillKind::TwoWeaponCombat.key(), "two_weapon_combat");
     assert_eq!(SkillKind::TwoHandedWeapons.key(), "two_handed_weapons");
     assert_eq!(SkillKind::ElementalLoreAir.key(), "elemental_lore_air");
@@ -318,8 +316,8 @@ fn keys_match_lichs_normalisation() {
 
 /// Every key is distinct.
 ///
-/// This is the `feat.wps` lesson as a test: two names collapsing to one key is
-/// how Lich loses data, and it is cheap to assert that ours cannot.
+/// Two names collapsing to one key is how a keyed store silently loses data,
+/// and it is cheap to assert that ours cannot.
 #[test]
 fn no_two_skills_share_a_key() {
     let mut keys: Vec<String> = SkillKind::ALL.into_iter().map(SkillKind::key).collect();
@@ -341,12 +339,11 @@ fn display_names_round_trip() {
 //
 // The full table is the committed capture. The plain `skills` table is
 // SYNTHETIC: no committed fixture carries one, so it is the wiki's own example
-// (`reference/wiki_clean/Verb_SKILLS.txt:21-48`, the MediaWiki leading space
-// on its header kept), which is Lich's shape too (`infomon/parser.rb:22-25`).
+// of the `SKILLS` verb (the MediaWiki leading space on its header kept).
 
 const SKILLS_FULL: &str = include_str!("../../hydra-protocol/tests/fixtures/character_skills.xml");
 
-/// `Verb_SKILLS.txt:21-48`, verbatim, then a prompt to close the chunk.
+/// The wiki's example, verbatim, then a prompt to close the chunk.
 const SKILLS_PLAIN: &str =
     " Person (at level 100), your current skill bonuses and ranks (including all modifiers) are:
   Skill Name                         | Current Current
@@ -408,7 +405,7 @@ fn the_real_skills_full_table_is_folded_into_the_model() {
 
     let skills = &state.character.skills;
     assert_eq!(skills.known_count(), 46);
-    // bigshot's two (`bigshot.lic:6147-6201`): ranks, not bonus.
+    // Two skills a hunter checks: ranks, not bonus.
     assert_eq!(skills.ranks(SkillKind::MultiOpponentCombat), Some(101));
     assert_eq!(skills.ranks(SkillKind::SpiritualLoreBlessings), Some(122));
     // Bonus first on the wire, and the bold cell carried through the chunk.
@@ -510,7 +507,7 @@ fn the_header_and_footer_shapes() {
     assert!(is_table_header(header));
     assert!(
         is_table_header(&format!(" {header}")),
-        "Lich's leading space"
+        "the leading space the wiki's example carries"
     );
     assert!(!is_table_header(
         "Ashryn (at level ten), your current skill bonuses and ranks"

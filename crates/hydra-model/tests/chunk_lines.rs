@@ -1,15 +1,14 @@
 //! What a chunk line carries: the parser's runs, links included.
 //!
-//! **The regression this guards.** Until 2026-09-20 a `ChunkLine` was
-//! `{ text, bold }` and dropped every `Link` at construction
-//! (`state/streams.rs`, the `push_line` call). `chunks.rs`'s own module doc
-//! claimed *"a chunk here holds parsed lines and no consumer needs a second
-//! parser"* -- true of the pipeline, false of the type. The `info` reader never
-//! noticed because a stat line has no links; the combat port would have on its
-//! first line, because a swing's target is a link and nothing else.
+//! **The regression this guards.** A `ChunkLine` that kept only `{ text, bold }`
+//! would drop every `Link` at construction. A chunk holds parsed lines so that
+//! no consumer needs a second parser, and that must be true of the type as
+//! well as the pipeline. The `info` reader would never notice, because a stat
+//! line has no links; the combat reader would on its first line, because a
+//! swing's target is a link and nothing else.
 //!
-//! The wire below is a real attack shape, and the pronoun form is the one
-//! `plan/12` §3a verified: a link is how the game says *who*.
+//! The wire below is a real attack shape, including the pronoun form: a link
+//! is how the game says *who*.
 
 use hydra_model::GameState;
 use hydra_model::state::lines::ChunkLine;
@@ -75,10 +74,9 @@ fn text_and_bold_derive_from_the_runs() {
 
 /// A pronoun link resolves to the creature's own id.
 ///
-/// `plan/12` §3a: *"The pronoun `her` carries the creature's own `exist`, so it
-/// resolves without a heuristic -- Lich needed a fix for exactly this after a
-/// 2026-09-07 hunt log recorded an attacker as 'his'."* This is that fact
-/// reaching the chunk.
+/// The pronoun `her` carries the creature's own `exist`, so it resolves
+/// without a heuristic -- reading the pronoun as a name records an attacker as
+/// 'his'. This is that fact reaching the chunk.
 #[test]
 fn a_pronoun_link_carries_the_creatures_id() {
     let state = open_chunk_after(

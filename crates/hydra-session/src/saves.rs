@@ -1,9 +1,8 @@
 //! The files the actor writes, written off its task.
 //!
-//! Blueprint: Cena's `cena-session/src/actor/saves.rs`. A save is a read, a
-//! write, a sync and a rename: milliseconds on a quiet disk, far more on a
-//! busy one, and the actor holds the game's socket. So each is a blocking
-//! job on tokio's blocking pool.
+//! A save is a read, a write, a sync and a rename: milliseconds on a quiet
+//! disk, far more on a busy one, and the actor holds the game's socket. So
+//! each is a blocking job on tokio's blocking pool.
 //!
 //! **One after another, in the order asked**: the five-minute save still
 //! running when the connection ends must not land after the final one and

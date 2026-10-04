@@ -1,6 +1,6 @@
-//! Each stream's own lines, kept for a widget of that stream (`plan/49`
-//! Stage B step 4): thoughts, speech, arrivals, and any other the game
-//! sends, painted by the character's triggers as the story's are. Kept
+//! Each stream's own lines, kept for a widget of that stream: thoughts,
+//! speech, arrivals, and any other the game sends, painted by the
+//! character's highlights as the story's are. Kept
 //! whether the story shows them or not, since the game drops some streams
 //! from the story when their window is closed -- speech is main's copy --
 //! and a widget of one is that window, open.

@@ -1,22 +1,21 @@
 //! `Routine::FlightOfSteps`: a round tower room whose four flights of steps
 //! are listed in an order that changes.
 //!
-//! Upstream (`recognise/keys.rs`, `flight_of_steps`): `put 'look'`, read
-//! lines until one lists four flights -- "a flight of ascending steps curving
-//! along the northern wall, a flight of ..., ... and a flight of ...". The
-//! first flight on the wanted `wall` is `climb steps`, the second `climb
-//! second steps`, and so on; if none is, `echo "error: ..."` and `exit`.
+//! `look`, and read lines until one lists four flights -- "a flight of
+//! ascending steps curving along the northern wall, a flight of ..., ... and a
+//! flight of ...". The first flight on the wanted `wall` is `climb steps`, the
+//! second `climb second steps`, and so on.
 //!
-//! **Two deviations.** Upstream reads with `get` for ever; this looks
-//! [`MAX_LOOKS`] times and then gives the exit up. And the sentence is read
-//! from the answer to `look` *and* from the model's room description: in this
-//! client a room's description arrives as a component, not as a line, so the
-//! answer alone may never hold it. No flight on the wall is `Next::Failed`
-//! rather than a stop: nothing the player could do would settle it.
+//! The walker looks [`MAX_LOOKS`] times and then gives the exit up. The
+//! sentence is read from the answer to `look` *and* from the model's room
+//! description: in this client a room's description arrives as a component, not
+//! as a line, so the answer alone may never hold it. No flight on the wall is
+//! `Next::Failed` rather than a stop: nothing the player could do would settle
+//! it.
 
 use super::{Next, Seen, Solver};
 
-/// Looks before giving up. Upstream's loop has no bound.
+/// Looks before giving up.
 const MAX_LOOKS: u32 = 3;
 /// What opens each flight in the room's sentence.
 const FLIGHT: &str = "a flight of ";

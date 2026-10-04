@@ -1,20 +1,16 @@
 //! `Puzzle::ThreePillars`: the sorcerers' three pillars, room 10781.
 //!
-//! Upstream (`upstream_scripts/three_pillars.rb`): for the `deep`, `black`
-//! and `dark` pillar in turn, `look <it> pillar` and cast at it the spell its
-//! symbol names -- waiting for **three times** the spell's mana first, and
-//! casting again until the game says `Cast Roundtime`. A pillar showing no
-//! symbol upstream knows is passed over. Then it ends; the exit's own steps
-//! do the leaving.
+//! For the `deep`, `black` and `dark` pillar in turn, `look <it> pillar` and
+//! cast at it the spell its symbol names -- waiting for **three times** the
+//! spell's mana first, and casting again until the game says `Cast
+//! Roundtime`. A pillar showing no known symbol is passed over. Then it ends;
+//! the exit's own steps do the leaving.
 //!
-//! Upstream tests the symbols in the order of [`SYMBOLS`], which matters only
-//! if a description ever holds two.
+//! The symbols are tested in the order of [`SYMBOLS`], which matters only if
+//! a description ever holds two.
 //!
-//! # Where this is not upstream
-//!
-//! Both of upstream's loops are unbounded. The wait for mana is the shared
-//! one (`casting`), and a pillar is cast at [`MAX_CASTS`] times before the
-//! exit fails.
+//! The wait for mana is the shared one (`casting`), and a pillar is cast at
+//! [`MAX_CASTS`] times before the exit fails, so neither waits for ever.
 
 use super::casting::{Casting, Pay, Turn};
 use super::{Next, Seen, Solver};

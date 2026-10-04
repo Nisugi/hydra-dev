@@ -1,12 +1,11 @@
 //! Society abilities: Voln symbols, Council signs, Sunfist sigils.
 //!
-//! Ports `lib/gemstone/society.rb` and the three modules under
-//! `lib/gemstone/societies/` (1,424 lines together), in two halves.
+//! Two halves.
 //!
 //! **Which society and what rank** is [`membership`], a classifier over the
-//! wire lines that state it. The [`Society`] enum it reports was already in
-//! `character/vocabulary.rs` from M3, with the `max_rank` a Master's line
-//! leaves unstated; nothing held the lines themselves until now.
+//! wire lines that state it. The [`Society`] enum it reports lives in
+//! `character/vocabulary.rs`, with the `max_rank` a Master's line leaves
+//! unstated.
 //!
 //! **What a member can then do** is this module and its three tables: what
 //! each ability costs, and whether it is affordable right now.
@@ -24,13 +23,12 @@
 //! struct with two always-`None` fields invites a caller to ask a question the
 //! society cannot answer.
 //!
-//! # The tables were verified against the wiki, not transcribed
+//! # The tables were checked against a second source
 //!
-//! `order_of_voln.rb:10` cites <https://gswiki.play.net/Favor#Symbol_Use_Favor_Cost>
-//! as the source for its favor table, and that page is in
-//! `reference/wiki_clean/Favor.txt`. Every number below was diffed against it
-//! (and against the Sunfist and Council pages) before being written here,
-//! because a cost table transcribed from a single source has no oracle:
+//! Every number below was diffed against the game's wiki
+//! (<https://gswiki.play.net/Favor#Symbol_Use_Favor_Cost>, and the Sunfist
+//! and Council pages) before being written here, because a cost table
+//! transcribed from a single source has no oracle:
 //!
 //! | Checked | Values | Disagreements |
 //! |---|---|---|
@@ -41,27 +39,22 @@
 //!
 //! The wiki is the weaker source where it is silent -- it omits the stamina
 //! column for nine sigils and calls Sigil of Intimidation's mana "Variable"
-//! where Lich commits to 5 -- but it contradicts Lich in exactly one place,
-//! recorded in the [`voln`] module.
+//! where the table commits to 5 -- and the two disagree in exactly one
+//! place, recorded in the [`voln`] module.
 //!
-//! # What is NOT ported
+//! # What is NOT here
 //!
-//! **`define_name_methods`** (`society.rb:171-183`) generates a singleton
-//! method per ability so a script can write `OrderOfVoln.holiness`. That is
-//! Ruby solving a Ruby problem: the same access here is
-//! `voln::symbol("holiness")`, and 66 generated accessors would be 66 names to
-//! keep in sync with the tables for no gain.
+//! **One accessor per ability.** The access is `voln::symbol("holiness")`;
+//! 66 named accessors would be 66 names to keep in sync with the tables for
+//! no gain.
 //!
-//! **`use`** sends the command and waits on roundtime. Sending is a session
-//! concern and `hydra-model` sends nothing, so [`Ability::command`] builds the
-//! string and stops there -- the split `Society.command` (`society.rb:148-152`)
-//! already makes in Lich, and the one `plan/12` §3a requires here.
+//! **Using an ability** sends the command and waits on roundtime. Sending is
+//! a session concern and `hydra-model` sends nothing, so [`Ability::command`]
+//! builds the string and stops there.
 //!
-//! **`pending_spirit_loss`** (`council_of_light.rb:381-386`) reads
-//! `Effects::Buffs` to account for spirit that active `dissipates` signs will
-//! still claim. It needs live effect state, so it belongs above the model
-//! beside the other stateful consumers. What the model owes it is the timing,
-//! which [`CostTiming`] carries.
+//! **Spirit still owed** by active `dissipates` signs needs live effect
+//! state, so it belongs above the model beside the other stateful consumers.
+//! What the model owes it is the timing, which [`CostTiming`] carries.
 
 pub mod col;
 pub mod membership;
@@ -72,12 +65,12 @@ use crate::state::character::vocabulary::Society;
 
 /// When a Council sign's spirit cost is actually deducted.
 ///
-/// `council_of_light.rb` splits its signs by `:cost_type`, and the difference
-/// is not cosmetic: an `Invoked` sign spends spirit now, while a `Dissipates`
+/// Council signs split by when they cost, and the difference is not
+/// cosmetic: an `Invoked` sign spends spirit now, while a `Dissipates`
 /// sign spends it **when the effect expires**. A member with 3 spirit can
 /// invoke three 1-spirit signs, but stacking three `Dissipates` signs means
-/// owing 3 spirit later, which is why `affordable?` adds the pending loss
-/// before answering (`council_of_light.rb:355-357`).
+/// owing 3 spirit later, which is why affordability must add the pending
+/// loss before answering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CostTiming {
     /// Spent at once, when the sign is invoked.
@@ -147,7 +140,7 @@ pub enum AbilityKind {
 }
 
 impl AbilityKind {
-    /// The Ruby symbol spelling.
+    /// The lowercase snake-case spelling.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -184,15 +177,14 @@ pub struct Ability {
     /// A verb that replaces the usual `<prefix> <short_name>` form.
     ///
     /// Two abilities are invoked by their own verb rather than by naming the
-    /// ability: Kai's Smite is `smite`, Sign of Signal is `signal`
-    /// (`society.rb:148`, `entry[:usage]`).
+    /// ability: Kai's Smite is `smite`, Sign of Signal is `signal`.
     pub usage: Option<&'static str>,
 }
 
 impl Ability {
     /// The command that uses this ability, without sending it.
     ///
-    /// Ports `Society.command` (`society.rb:148-152`). A target is appended as
+    /// A target is appended as
     /// `#id` when it is a numeric id, or verbatim when it is a name.
     ///
     /// ```
@@ -216,7 +208,7 @@ impl Ability {
 
     /// Does a member of this rank know this ability?
     ///
-    /// `known?` in all three modules: rank-gated, nothing more.
+    /// Rank-gated, nothing more, in all three societies.
     #[must_use]
     pub const fn known_at(&self, member_rank: u8) -> bool {
         self.rank <= member_rank
@@ -225,9 +217,7 @@ impl Ability {
 
 /// What an ability is used on.
 ///
-/// Lich passes a `String`, an `Integer` or a `GameObj` and branches on the
-/// class (`society.rb:148-152`). Three cases in one enum say the same thing
-/// without the runtime type test, and make "no target" the value it already is.
+/// Three cases in one enum, with "no target" a value of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target<'a> {
     /// Untargeted.
@@ -241,10 +231,9 @@ pub enum Target<'a> {
 impl Society {
     /// The words a command uses before an ability's short name.
     ///
-    /// `symbol of holiness`, `sign of striking`, `sigil of contact`. Lich
-    /// passes this in at each call site (`order_of_voln.rb:344` and its two
-    /// siblings); here it is a property of the society, so the three cannot
-    /// drift apart.
+    /// `symbol of holiness`, `sign of striking`, `sigil of contact`. A
+    /// property of the society rather than of each call site, so the three
+    /// cannot drift apart.
     #[must_use]
     pub const fn command_prefix(self) -> &'static str {
         match self {
@@ -266,10 +255,7 @@ impl Society {
 
     /// Look up one ability by its short or long name, case-insensitively.
     ///
-    /// Ports `Society.lookup` (`society.rb:110-118`), which normalises both
-    /// names and matches either. Lich normalises through
-    /// `Lich::Util.normalize_name` because it also turns these names into
-    /// method identifiers; here only case and surrounding space matter.
+    /// Either name matches; only case and surrounding space are ignored.
     #[must_use]
     pub fn ability(self, name: &str) -> Option<&'static Ability> {
         let wanted = name.trim();

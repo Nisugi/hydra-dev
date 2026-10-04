@@ -1,10 +1,7 @@
 //! The editor's *Type*: the UI's, the story's and the fixed-width fonts
 //! and their sizes, the story's line spacing, the fallbacks, and a face of
-//! its own for a kind of widget.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/look.rs`, its `kind`, with
-//! the author's additions (2026-10-02): a font is picked from the data
-//! folder's `fonts` or the computer's, found by typing part of its name.
+//! its own for a kind of widget. A font is picked from the data folder's
+//! `fonts` or the computer's, found by typing part of its name.
 
 use hydra_ui::theme::{Face, Type};
 

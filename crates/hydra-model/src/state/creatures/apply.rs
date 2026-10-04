@@ -1,25 +1,24 @@
-//! Apply a chunk's combat facts to the registry: Lich's `persist_event`,
-//! `apply_crit`, `apply_crit_statuses`, `apply_status_to_target` and
-//! `apply_ucs_to_target` (`processor.rb:1793-2408`), in that file's order.
+//! Apply a chunk's combat facts to the registry: persisting each event, its
+//! crit, the crit's statuses, and the statuses and UCS facts aimed at a
+//! target.
 //!
-//! # Order, and why it is the same as Lich's
+//! # Order
 //!
-//! Lich applies message statuses and UCS facts WHILE parsing, then the
-//! events' damage, wounds and crit statuses AFTER. The `Fact`s here are
-//! already in line order, so applying every fact first and every event
-//! second reproduces that -- including the one place the order shows: a
-//! knockdown crit is judged against a stand-up message by LINE, not by
-//! application order (`position_recovered?`, `processor.rb:2023-2036`).
+//! Message statuses and UCS facts apply as they are parsed; the events'
+//! damage, wounds and crit statuses after. The `Fact`s here are already in
+//! line order, so applying every fact first and every event second gives
+//! that order -- including the one place the order shows: a knockdown crit
+//! is judged against a stand-up message by LINE, not by application order
+//! (position recovery).
 //!
 //! # What this adds to the chunk's facts, and in what order
 //!
-//! A crit's statuses are facts too: Lich emits `:stun`, `:roundtime` and
-//! `:status` while it persists each event (`processor.rb:2258-2296`), then
-//! the death sweep's `dead`, and only then the parse-phase facts it deferred
-//! (`process`, `processor.rb:117-172`). The chunk's facts leave here in that
-//! order -- crit-derived, deaths, parsed -- because a recorder reads them as
-//! a stream. A knockdown the recovery rule suppressed is not a fact and is
-//! not emitted, as in Lich.
+//! A crit's statuses are facts too: its stun, roundtime and statuses come as
+//! each event is persisted, then the death sweep's `dead`, and only then the
+//! parse-phase facts. The chunk's facts leave here in that order --
+//! crit-derived, deaths, parsed -- because a recorder reads them as a
+//! stream. A knockdown the recovery rule suppressed is not a fact and is not
+//! emitted.
 
 use super::Creatures;
 use super::body::BodyPart;

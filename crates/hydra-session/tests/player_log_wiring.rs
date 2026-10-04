@@ -1,10 +1,7 @@
-//! A running session feeds the player log (`plan/25` step 2b): real bytes
+//! A running session feeds the player log: real bytes
 //! through a real session actor, and what reaches the sink, so what is
 //! tested is the **wiring** and the routing rule -- the writer's own
 //! behaviour is `player_log_writer.rs`.
-//!
-//! Blueprint: Cena's `cena-session/tests/player_log_wiring.rs`, less its
-//! notices and the character's settings file, which Hydra has not yet.
 
 use std::time::Duration;
 
@@ -57,7 +54,7 @@ async fn a_line_split_at_a_link_is_one_line_with_its_markup_gone() {
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_readout_is_off_by_default_and_a_text_stream_is_on() {
-    // AUTHOR, 2026-09-21: every feed is available, and which are WRITTEN is
+    // Every feed is available, and which are WRITTEN is
     // configurable because the readouts eat disk.
     let wire = concat!(
         "<clearStream id='inv'/><pushStream id='inv'/>Your worn items are:\n",
@@ -121,7 +118,7 @@ async fn a_sent_command_is_logged_as_cmd_without_its_newline() {
 
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_chunk_the_combat_definitions_recognise_is_tagged_combat() {
-    // The author's goal: a combat feed separable from the main feed. A REAL
+    // The goal: a combat feed separable from the main feed. A REAL
     // exchange (`combat_exchange.xml`, cut from live traffic), then a chunk of
     // ordinary text, so the test tells "this chunk was combat" from
     // "everything after the first swing is combat". A thought inside the

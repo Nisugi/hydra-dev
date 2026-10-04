@@ -1,9 +1,6 @@
 //! The editor's *Shape*: each kind of thing's corners, the edges, the
 //! density, the scrollbar, the shadows, the panes' gap and padding, the
 //! bars' thickness, the title bars' height and the buttons.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/look.rs`, its `shape`,
-//! with the author's additions (2026-10-02).
 
 use hydra_ui::theme::{Buttons, Density, Shape, TitleAlign};
 

@@ -3,10 +3,8 @@
 //! dictionary ([`hydra_model::MenuCommands`]), grouped by category in the
 //! game's order. The model resolves once for every frontend
 //! (`crates/hydra-model/src/state/menu.rs`, *Why this lives in the model*);
-//! this is what a frontend draws of it (the author, 2026-09-28: *"links ...
-//! clickable with their menus popping up"*).
-//!
-//! Blueprint: Cena's `cena-ui/src/object_menu.rs`.
+//! this is what a frontend draws of it: a link is clickable, and its menu
+//! pops up.
 
 use hydra_model::{GameState, Menu, MenuCommands, category_path};
 
@@ -34,8 +32,7 @@ pub struct MenuGroup {
 
 /// `menu` for the object clicked, its id and noun, as `state` has taught the
 /// dictionary. The dictionary's `_dialog` entries are left out: each opens a
-/// dialog of the Wrayth client's own, which no frontend here has, as
-/// `VellumFE` leaves them out (`core/app_core/state/menus.rs`).
+/// dialog of the Wrayth client's own, which no frontend here has.
 #[must_use]
 pub fn object_menu(
     menu: &Menu,
@@ -77,14 +74,12 @@ pub fn object_menu(
 
 /// The command an object link's own `coord=` names, for the object `clicked`,
 /// its id and noun, as `state` has taught the dictionary: a click sends it
-/// rather than asking for a menu, as `VellumFE`'s `resolve_link_dispatch`
-/// does. `None` for a coordinate the dictionary lacks, a dialog, or one
+/// rather than asking for a menu. `None` for a coordinate the dictionary lacks, a dialog, or one
 /// wanting a second word.
 ///
-/// Resolved as a menu's entry is, the server's row first: this read the
-/// shipped table alone, so a coordinate the game had changed sent its old
-/// command from a link and its new one from the menu (the crate review of
-/// 2026-09-28, R14).
+/// Resolved as a menu's entry is, the server's row first: read from the
+/// shipped table alone, a coordinate the game had changed would send its
+/// old command from a link and its new one from the menu.
 #[must_use]
 pub fn link_command(
     coord: &str,

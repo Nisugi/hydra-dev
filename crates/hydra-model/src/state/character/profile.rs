@@ -2,10 +2,9 @@
 //!
 //! # What the wire sends
 //!
-//! MEASURED 2026-09-21 against a live capture
-//! (`fixtures/character_profile.xml`, cut from
-//! `GSIV-Nisugi/2026/09/xml/2026-09-06_13-23-16.xml:18954`). A window
-//! declaration, `<output class="mono"/>`, then four **bold section headers**
+//! MEASURED against a live capture (`fixtures/character_profile.xml`, cut
+//! from a recorded session). A window declaration, `<output class="mono"/>`,
+//! then four **bold section headers**
 //! with plain lines under each:
 //!
 //! ```text
@@ -37,7 +36,7 @@
 //! | `Master of the Guardians of Sunfist` | [`Standing::apply_society`](super::standing::Standing) |
 //! | `Full citizen of Kraken's Fall` | `Standing`'s citizenship |
 //!
-//! Rule 2.2a: those keep one home. What is here is what nothing else has --
+//! Those keep one home. What is here is what nothing else has --
 //! **`Title:`, the character's own description, the achievements and the
 //! history** -- plus the two identity fields the profile states better than
 //! `info` does (`Age:` carries a number in brackets; `Date of Birth:` appears
@@ -45,33 +44,27 @@
 //!
 //! # Nothing here is the level
 //!
-//! `Level: 100` is on this line and is NOT read, for the reason
-//! `blocks.rs:155` already gives about `info`: Lich discards it and says
-//! *"level captured here, but do not rely on it - use XML"*. The `expr` dialog
-//! is the level's home.
+//! `Level: 100` is on this line and is NOT read, for the reason `blocks.rs`
+//! already gives about `info`: it is a snapshot of something that changes.
+//! The `expr` dialog is the level's home.
 //!
 //! # It arrives in the MAIN window, not in a stream
 //!
-//! > **CORRECTED 2026-09-21, by the fixture, before anything shipped.** This
-//! > was first built to read a `charprofile` stream buffer, on the strength of
-//! > `stream_routing.rs`'s census listing `charprofile` among the six pushed
-//! > stream ids. **The capture says otherwise**: `profile` sends
-//! > `streamWindow` + `clearStream` + `exposeStream` and then prints the text
-//! > into the MAIN window. MEASURED over the two profile runs in
-//! > `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`: `exposeStream
-//! > id="charprofile"` twice, `pushStream id="charprofile"` **zero times**.
-//! >
-//! > So this is an ordinary chunk reader, beside `blocks::InfoReport`, and the
-//! > stream-buffer version read an empty buffer and taught nothing. Every test
-//! > here failed until it was fixed -- which is the argument for cutting the
-//! > fixture from live traffic before writing the reader, not after.
-//! >
-//! > `exposeStream` is a **display** instruction: show that window. The
-//! > wiki's `ifClosed=''` "Copy" behaviour is the same shape -- the server
-//! > sends the line to main as well -- and `plan/15` should record that a
-//! > declared-and-exposed window is not evidence of a pushed stream.
+//! A `charprofile` stream id is declared, but **the capture says the text is
+//! not pushed to it**: `profile` sends `streamWindow` + `clearStream` +
+//! `exposeStream` and then prints the text into the MAIN window. MEASURED
+//! over two profile runs: `exposeStream id="charprofile"` twice,
+//! `pushStream id="charprofile"` **zero times**.
 //!
-//! # A classifier over a chunk, per `plan/12` section 3a
+//! So this is an ordinary chunk reader, beside `blocks::InfoReport`; a
+//! stream-buffer reader would read an empty buffer and teach nothing.
+//!
+//! `exposeStream` is a **display** instruction: show that window. The
+//! `ifClosed=''` "Copy" behaviour is the same shape -- the server sends the
+//! line to main as well -- so a declared-and-exposed window is not evidence
+//! of a pushed stream.
+//!
+//! # A classifier over a chunk
 //!
 //! The section headers arrive bold, and the parser already records bold depth,
 //! so nothing here re-tokenizes markup. Read whole from one chunk because the
@@ -112,7 +105,7 @@ impl Section {
 /// What `profile` says that nothing else does.
 ///
 /// Every field is `Option` or empty-by-default: a profile nobody has run is
-/// not a character with no title (`plan/12` section 5.2).
+/// not a character with no title.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Profile {
     /// `Title: Hero` -- the title in use, which `info` does not state.
@@ -162,14 +155,11 @@ impl Profile {
     /// # Only the character's own
     ///
     /// `profile Bob` prints Bob's profile in the same shape, and reading it
-    /// would give this character Bob's society, rank, citizenship and age
-    /// (MO-C-3). So the `Name:` line under `PERSONAL INFORMATION` must name
-    /// `name` as one of its words, as Lich requires
-    /// (`reference/lich-5/lib/gemstone/infomon/parser.rb:585-589`, which
-    /// leaves the profile state when it does not). With no `Name:` line, or
-    /// the character's own name not yet known, nothing is read either: Lich's
-    /// `include?(Char.name)` is false for both, and a profile nobody can
-    /// prove is ours teaches nothing. A refused profile leaves what was read
+    /// would give this character Bob's society, rank, citizenship and age.
+    /// So the `Name:` line under `PERSONAL INFORMATION` must name `name` as
+    /// one of its words. With no `Name:` line, or the character's own name
+    /// not yet known, nothing is read either: a profile nobody can prove is
+    /// ours teaches nothing. A refused profile leaves what was read
     /// before untouched.
     pub fn read_lines(&mut self, lines: &[String], name: Option<&str>) -> bool {
         let Some(at) = lines
@@ -261,7 +251,7 @@ impl Profile {
 impl super::Character {
     /// Send what the profile said to the fields that own it.
     ///
-    /// **Rule 2.2a: one home per fact.** `profile` states the age, the society
+    /// **One home per fact.** `profile` states the age, the society
     /// and the citizenship, and `Identity` and `Standing` already hold those
     /// from `info` and from single lines. This routes them there instead of
     /// letting `Profile` become a second, quietly disagreeing copy -- and it
@@ -279,8 +269,8 @@ impl super::Character {
             match standing::profile_affiliation(&line) {
                 // `Member of the Order of Voln` carries no rank, which is
                 // "not on this line", not "no rank": a rank the `society`
-                // report already gave for this same society is kept (MO-C-4;
-                // erasing it turned off wracking and the society way home).
+                // report already gave for this same society is kept (erasing
+                // it would turn off wracking and the society way home).
                 Some(standing::Affiliation::Society(standing::SocietyEvent::Report {
                     society: Some(society),
                     rank: None,

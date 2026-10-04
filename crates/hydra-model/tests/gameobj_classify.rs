@@ -6,10 +6,9 @@
 //! # The objects are real
 //!
 //! The wire cases below are `noun`/`name` pairs taken from a live capture
-//! (`cena_logs/2026-09-19/Nisugi-...bytes`) -- the author's own worn
-//! inventory. A hand-invented name would have matched whatever pattern I had
-//! in mind while writing it, which is how a classifier passes its tests and
-//! fails on the wire.
+//! of a real character's worn inventory. A hand-invented name would match
+//! whatever pattern the writer had in mind, which is how a classifier passes
+//! its tests and fails on the wire.
 
 use hydra_model::state::gameobj::{Classification, ObjectTypes, categories, classify};
 
@@ -50,9 +49,8 @@ fn real_worn_items_classify() {
 
 /// **An object can be several types at once.**
 ///
-/// `matching_data_keys` selects every matching key rather than the first, and
-/// Lich joins them with commas (`gameobj.rb:263`). Returning the set directly
-/// is the same answer without the round trip through a string.
+/// Classification selects every matching key rather than the first, and
+/// returns the set directly rather than a joined string.
 #[test]
 fn an_object_can_hold_several_types() {
     // `doomstone` is in both `cursed` and `gem`.
@@ -68,12 +66,12 @@ fn an_object_can_hold_several_types() {
 
 /// **The exclude veto reads the NAME even when the noun matched.**
 ///
-/// `gameobj.rb:1509` tests `@name =~ entry[:exclude]` unconditionally, and the
+/// The exclude pattern is tested against the name unconditionally, and the
 /// data relies on it: `alchemy equipment` matches the noun `mortar` and
 /// excludes the name `small blue clay mortar`.
 ///
-/// This looks like an oversight in Lich and is not -- a veto that only applied
-/// to name-matches would let the excluded mortar through.
+/// This looks like an oversight and is not -- a veto that only applied to
+/// name-matches would let the excluded mortar through.
 #[test]
 fn the_exclude_veto_reads_the_name_after_a_noun_match() {
     let ordinary = classify("mortar", "a granite mortar");
@@ -113,8 +111,8 @@ fn sellable_is_its_own_classification() {
 /// The table loads without skipping anything unexpected.
 ///
 /// **Two rows are skipped deliberately** -- the `suffix` field, which
-/// `matching_data_keys` never reads (`gameobj.rb:1504-1512`) and which the
-/// data declares twice, for `furrier` and `skin`.
+/// classification never reads and which the data declares twice, for
+/// `furrier` and `skin`.
 ///
 /// Anything beyond those two means a pattern failed to compile under this
 /// crate's regex dialect, and classification is running against a partial

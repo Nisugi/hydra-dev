@@ -1,6 +1,6 @@
 //! Reading an `info` report out of a prompt-bounded chunk.
 //!
-//! M3 step 4. The chunker is shared (`state/chunks.rs`) and `InfoReport::read`
+//! The chunker is shared (`state/chunks.rs`) and `InfoReport::read`
 //! is a pure function of one chunk, so these tests drive the **whole path**:
 //! bytes -> frames -> `GameState::apply` -> chunk -> report -> typed stats.
 
@@ -60,7 +60,7 @@ fn the_identity_reaches_game_state() {
         id.profession.as_deref(),
         Some("Ranger"),
         "the `(shown as: Hero)` title is stripped -- it is a title, not a \
-         profession, and Lich strips it too"
+         profession"
     );
     assert_eq!(id.gender.as_deref(), Some("Male"));
     assert_eq!(id.age, Some(36));
@@ -117,9 +117,9 @@ fn an_enhanced_stat_keeps_both_of_its_columns() {
 
 #[test]
 fn the_character_name_is_not_taken_from_the_info_line() {
-    // `infomon/parser.rb:237`: "name captured here, but do not rely on it - use
-    // XML instead". `Identity` has no name field at all, which is the
-    // enforcement -- there is nowhere for a careless port to put it.
+    // The name on the `info` line is not to be relied on; the XML carries the
+    // real one. `Identity` has no name field at all, which is the
+    // enforcement -- there is nowhere for a careless reader to put it.
     let state = state_from_fixture();
     let debug = format!("{:?}", state.character.identity);
     assert!(
@@ -130,8 +130,7 @@ fn the_character_name_is_not_taken_from_the_info_line() {
 
 #[test]
 fn a_chunk_without_the_header_is_not_a_report() {
-    // **A player can say anything** -- `state.rs:306-309`'s rule for the idle
-    // warning. A stat-shaped line typed into a channel must not rewrite the
+    // **A player can say anything.** A stat-shaped line typed into a channel must not rewrite the
     // character sheet.
     let chunk = chunk_of(&["    Strength (STR):   999 (99)    ...  999 (99)"]);
     assert!(
@@ -173,9 +172,9 @@ fn a_second_header_in_one_chunk_replaces_the_first() {
 
 #[test]
 fn a_chunk_is_bounded_and_says_when_it_truncated() {
-    // Lich caps its buffer at 200 and drops the oldest (`combat/tracker.rb`).
-    // A report interrupted by a disconnect must not grow without limit, and a
-    // truncated chunk is a fact a consumer may refuse to act on (Rule 2.2).
+    // The buffer is capped and drops the oldest. A report interrupted by a
+    // disconnect must not grow without limit, and a truncated chunk is a fact
+    // a consumer may refuse to act on: lost data is reported, never silent.
     let mut chunk = Chunk::default();
     for i in 0..(hydra_model::MAX_CHUNK_LINES + 5) {
         chunk.push_line(ChunkLine::plain(&format!("line {i}")));
@@ -196,9 +195,9 @@ fn a_reconnect_drops_a_chunk_in_progress() {
     // A command whose output was interrupted will never see its terminating
     // prompt, so the lines it carried describe a report that cannot complete.
     //
-    // This is the failure Lich handles by accident: its accumulator is guarded
-    // only by a mutex, so a disconnect mid-`info` leaves it locked and dirty and
-    // the NEXT block silently discards the rows (`infomon.rb:54`).
+    // An accumulator that is not reset here would be left dirty by a
+    // disconnect mid-`info`, and the NEXT block could silently discard its
+    // rows.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_info.xml");
     let bytes = std::fs::read(&path).unwrap_or_default();
@@ -238,15 +237,13 @@ fn a_reconnect_drops_a_chunk_in_progress() {
 
 #[test]
 fn a_line_from_another_stream_cannot_join_the_report() {
-    // **The injection this guard exists for**, and the mutation that first
-    // survived without it.
+    // **The injection this guard exists for.**
     //
     // A report is prose in the main window. A `thoughts` or `bounty` stream
     // carries someone ELSE'S words -- and a player can type anything, including
-    // a stat-shaped line. Lich gates the same way, refusing lines while
-    // `XMLData.in_stream` is true (`combat/tracker.rb:481`).
+    // a stat-shaped line, so lines inside a stream are refused.
     //
-    // MEASURED with the guard removed: the ESP line overwrote the real stat,
+    // With the guard removed: the ESP line overwrote the real stat,
     // giving Strength 999 (99) instead of 115 (32). Ordering matters -- the
     // injected line has to arrive AFTER the real one to win, which is why this
     // test puts it there.
@@ -329,9 +326,8 @@ fn an_expired_enhancive_stops_being_marked() {
 #[test]
 fn a_shrouded_character_keeps_its_real_identity() {
     // **Shroud of Deception (spell 1212) falsifies race, profession, gender and
-    // age in `info` output.** Lich refuses to store those four while it is
-    // active (`infomon/parser.rb:243`, `:249`) and force-STOPs the spell before
-    // syncing (`infomon/cli.rb:11-18`).
+    // age in `info` output.** Those four must not be stored while it is
+    // active.
     //
     // Persisting a shrouded identity is permanent damage: nothing later says
     // "that was a lie".

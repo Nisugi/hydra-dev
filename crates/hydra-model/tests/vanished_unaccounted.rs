@@ -1,19 +1,15 @@
-//! The author's hiding rule, all three conditions at last.
+//! A creature that vanished unaccounted for: gone from the room, not dead,
+//! and **not seen to leave**.
 //!
-//! > **AUTHOR, 2026-09-20:** *"but gone just means not in the room, doesn't
-//! > mean hid. We have creature arrival and leaving messaging though, which
-//! > would get tagged somewhere along the way and get pushed to the
-//! > creature."*
+//! Gone alone does not mean hid. The game sends arrival and leaving
+//! messages, and those belong to the creature. Two conditions -- gone and not
+//! dead -- are not enough, because a creature that simply walked out
+//! satisfies both.
 //!
-//! A two-condition version -- gone and not dead -- was written, found wrong,
-//! and deleted, because a creature that simply walked out satisfies both.
+//! The third condition is read off the **markup**: a departure line carries
+//! a link with the creature's id.
 //!
-//! The third condition is read off the **markup**, and that was the author's
-//! second correction:
-//!
-//! > **AUTHOR, 2026-09-21:** *"the room would be giving a link with the id"*.
-//!
-//! The wire line below is the real shape, from `GST-Nisugi/2026-08-21`: the
+//! The wire line below is the real shape: the
 //! creature's `exist` id appears twice -- the pronoun is a link too -- and the
 //! direction is a bare `<d>` command link.
 
@@ -126,7 +122,7 @@ fn a_creature_line_with_no_direction_is_not_a_departure() {
 #[test]
 fn a_d_link_that_is_not_a_direction_is_not_one() {
     // A bare `<d>` carries `go bridge`, `climb wall` and worse. Only the
-    // eleven directions count (`creature.rb:858`, which includes `out`).
+    // eleven directions count, which include `out`.
     let wire = format!(
         "{GHAST_IN_ROOM}<pushBold/>A <a exist=\"8365650\" noun=\"ghast\">cadaverous \
          tatterdemalion ghast</a><popBold/> tries to <d>climb wall</d>.\n{PROMPT}"
@@ -141,7 +137,7 @@ fn out_is_a_direction_even_though_it_is_not_a_compass_point() {
     assert_eq!(
         fed(&wire).creatures().fled(8_365_650),
         Some(Some("out")),
-        "its absence from Lich's list once broke every such line"
+        "a direction list without `out` would break every such line"
     );
 }
 
@@ -203,10 +199,11 @@ fn an_unbolded_creature_link_is_not_a_departure() {
 
 #[test]
 fn a_creature_that_fled_came_back_and_vanished_is_unaccounted_for() {
-    // Review finding. `seen_to_leave` was only ever inserted into, so the
-    // FIRST departure accounted for every later disappearance: a ghast that
-    // bounded southwest, came back, and then hid was reported as having
-    // walked out -- excluded from the one inference that should name it.
+    // A departure is cancelled when the creature comes back. Otherwise the
+    // FIRST departure would account for every later disappearance: a ghast
+    // that bounded southwest, came back, and then hid would be reported as
+    // having walked out -- excluded from the one inference that should name
+    // it.
     let wire = format!(
         "{GHAST_IN_ROOM}{GHAST_FLEES}{PROMPT}{ROOM_EMPTY}{PROMPT}\
          {GHAST_IN_ROOM}{PROMPT}{ROOM_EMPTY}{PROMPT}"

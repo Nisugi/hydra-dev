@@ -222,7 +222,7 @@ fn a_caught_numpad_press_is_a_chord() {
 }
 
 /// A send macro's commands are cut apart at each break, so each is one
-/// command (the crate review of 2026-09-28, R10); one that is still not
+/// command; one that is still not
 /// one line -- a NUL in it -- is said, not bound, and the rest still bind.
 #[test]
 fn a_command_that_is_not_one_line_is_said() {
@@ -292,7 +292,7 @@ fn a_characters_own_keys_go_over_every_characters() {
     assert_eq!(row("Numpad2").map(|row| row.from), Some(None), "Hydra's");
 }
 
-/// The author's example: set 0 has F2 and F4, set 1 only F4. With set 1 in
+/// Set 0 has F2 and F4, set 1 only F4. With set 1 in
 /// use, F4 does set 1's and F2 still set 0's; with none, F4 is set 0's. A
 /// set's keys come from the character's file and every character's alike,
 /// and its `""` leaves a key doing nothing while it is in use.

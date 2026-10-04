@@ -1,10 +1,8 @@
 //! The travel file, `<data>/travel.json`: what travel remembers, and the
 //! names the player gave rooms.
 //!
-//! Blueprint: Cena's `cena-session/src/travel_store.rs`, its version 3 (the
-//! author, 2026-10-03: *"I like the travel file design"*), less the settings,
-//! which are on the character's Travel page ([`crate::settings`]), and less
-//! the move from Cena's file-per-character versions, which Hydra never had.
+//! The travel settings are not kept here: they are on the character's
+//! Travel page ([`crate::settings`]).
 //!
 //! ```text
 //! { "schema_version": 3,
@@ -16,10 +14,9 @@
 //! - **A character's spot**: what earlier crossings wrote down (`memories`:
 //!   which town Duskruin was entered from), where it was last known to be
 //!   (`last_room`), and **its own `targets`**.
-//! - **The top-level `targets` are everyone's**, on every instance (the
-//!   author, in Cena: *"A person running one session or twenty five sessions
-//!   are going to want the same travel shortcuts for all their guys"*). A
-//!   character's own name is looked for first.
+//! - **The top-level `targets` are everyone's**, on every instance:
+//!   a person running one session or twenty-five wants the same shortcuts
+//!   for every character. A character's own name is looked for first.
 //!
 //! Places the map names -- `bank`, `town` -- are not kept here: they are the
 //! map's tags ([`crate::route::destination`]).
@@ -77,8 +74,8 @@ struct Shared {
     #[serde(default)]
     characters: BTreeMap<String, Spot>,
     /// The instabilities onto the Elemental Confluence seen lately, by
-    /// instance: go2's `recent-instabilities`, which every character on the
-    /// game shares (`crate::walk::instability`).
+    /// instance, which every character on that instance shares
+    /// (`crate::walk::instability`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     instabilities: BTreeMap<String, Vec<crate::walk::instability::Seen>>,
 }
@@ -288,9 +285,9 @@ pub enum Whose<'a> {
     Everyone,
 }
 
-/// From now on `name` means `rooms` for `whose`. go2's own rule
-/// (`go2.lic:1149-1157`): a name that means several rooms gains these; a
-/// name that means one is replaced.
+/// From now on `name` means `rooms` for `whose`. A name that already means
+/// several rooms gains these, so a list of rooms grows one save at a time;
+/// a name that means one room is replaced.
 ///
 /// # Errors
 ///
@@ -376,7 +373,7 @@ mod tests {
         );
     }
 
-    /// go2's rule: one room is replaced, several are added to.
+    /// One room is replaced, several are added to.
     #[test]
     fn several_rooms_gain_and_one_is_replaced() {
         let dir = dir("several");

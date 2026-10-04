@@ -1,6 +1,5 @@
-//! The Game state widget. The author asked for it on 2026-09-27: *"a
-//! `GameState` panel. Where you can see in real time everything in
-//! `GameState`?"*, and *"Talk about troubleshooting!!"*
+//! The Game state widget: everything in `GameState`, live, for
+//! troubleshooting.
 //!
 //! It shows everything the model holds for the character, as the model
 //! prints itself (`GameState`'s `Debug`). So no field is left off, and a

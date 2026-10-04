@@ -1,5 +1,4 @@
-//! The Add-a-widget list and the right-click menu (`plan/49` Stage A step
-//! 6), as a player uses them.
+//! The Add-a-widget list and the right-click menu, as a player uses them.
 
 use std::sync::Arc;
 

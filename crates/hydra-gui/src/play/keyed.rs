@@ -1,7 +1,5 @@
-//! What the keys' actions do in a play window (`plan/52` steps 3 and 4):
-//! the command input's, and the window in use's.
-//!
-//! Blueprint: Cena's `cena-gui/src/play/keyed.rs`.
+//! What the keys' actions do in a play window: the command input's, and
+//! the window in use's.
 
 use super::{Play, draw};
 use crate::layout::Zone;
@@ -35,9 +33,8 @@ impl Play {
             && !egui::Popup::is_any_open(context)
     }
 
-    /// Do `action`, one of those on the command input or sending from it
-    /// (`plan/52` step 3), or on the window in use (step 4); the line to
-    /// send, if it sends one.
+    /// Do `action`, one of those on the command input or sending from it,
+    /// or on the window in use; the line to send, if it sends one.
     pub(crate) fn act(
         &mut self,
         context: &egui::Context,
@@ -124,7 +121,7 @@ impl Play {
     }
 
     /// The window after the one in use made the one in use, or the one
-    /// before (`forward` or not), round the windows showing (step 5).
+    /// before (`forward` or not), round the windows showing.
     fn next_window(&mut self, forward: bool) -> Option<String> {
         let showing = self.layout.as_ref()?.showing();
         let at = self
@@ -161,7 +158,7 @@ impl Play {
         None
     }
 
-    /// The drawer at `zone` opened, or shut (step 8).
+    /// The drawer at `zone` opened, or shut.
     fn drawer(&mut self, zone: Zone) -> Option<String> {
         let drawer = self.layout.as_mut()?.drawers.get_mut(zone)?;
         drawer.open = !drawer.open;

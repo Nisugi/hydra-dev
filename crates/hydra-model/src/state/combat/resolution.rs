@@ -1,17 +1,14 @@
 //! Roll lines: the numbers that decide an attack.
 //!
-//! Ports `Definitions::Resolutions.parse` (`outcomes.rb:375-430`): eight roll
-//! grammars, every named capture converted to a number.
+//! Eight roll grammars, every named capture converted to a number.
 //!
 //! # One shape for eight grammars
 //!
-//! Lich returns a hash keyed by whatever the pattern captured (`as`, `ds`,
-//! `avd` for one; `cs`, `td`, `cva` for another). Its recorder then folds
-//! those into one row shape -- `attacker_stat`, `defender_stat`, `modifier`,
-//! `roll`, `bonus`, `penalty`, `result`, `total` (`recorder.rb`, the
-//! `resolutions` table) -- and `combat_stats.lic:132-135` prints each grammar
-//! back from those columns. That fold is done here, once, so every consumer
-//! sees the same eight fields whatever the grammar:
+//! Each grammar captures its own names (`as`, `ds`, `avd` for one; `cs`,
+//! `td`, `cva` for another). They are folded here, once, into one row shape
+//! -- `attacker_stat`, `defender_stat`, `modifier`, `roll`, `bonus`,
+//! `penalty`, `result`, `total` -- so every consumer sees the same eight
+//! fields whatever the grammar:
 //!
 //! | kind | attacker | defender | modifier | extra |
 //! |---|---|---|---|---|
@@ -85,10 +82,9 @@ impl ResolutionKind {
 
     /// **Does this roll precede its attack line?**
     ///
-    /// `COMBAT_DEFS_ONBOARDING.md` §5, rule 1: *"Maneuver-class rolls
-    /// (SMR/SSR/fear) PRECEDE their per-target line; AS/DS-class rolls FOLLOW
-    /// their attack line."* The processor's held-roll logic keys on this set
-    /// (`processor.rb:1625`: `%i[smr ssr maneuver_roll]`).
+    /// Maneuver-class rolls (SMR/SSR/fear) PRECEDE their per-target line;
+    /// AS/DS-class rolls FOLLOW their attack line. The state machine's
+    /// held-roll logic keys on this set (`smr`, `ssr`, `maneuver_roll`).
     #[must_use]
     pub const fn precedes_its_line(self) -> bool {
         matches!(
@@ -163,9 +159,9 @@ impl Resolution {
 
 /// Is this the knockdown rider a leg crit rolls after its damage settles?
 ///
-/// `outcomes.rb:437-451`: that roll belongs to the hit that caused it, not to
-/// the next attack -- *"without this it was orphaned into a synthetic :unknown
-/// attack against whatever creature was current"* (2026-09-07 hunt log).
+/// That roll belongs to the hit that caused it, not to the next attack --
+/// without this it would be orphaned into a synthetic unknown attack against
+/// whatever creature was current.
 #[must_use]
 pub fn crit_rider_line(line: &ChunkLine) -> bool {
     defs().any_match("crit_rider", &line.text())

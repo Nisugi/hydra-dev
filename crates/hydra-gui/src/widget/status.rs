@@ -1,8 +1,7 @@
-//! Widgets of the character's condition (`plan/49` Stage B step 2): each
-//! status indicator its own widget, as the author asked (*"individual
-//! things"*, §1 row 1), and the four lists of effects the game keeps --
-//! Active Spells, Buffs, Debuffs, Cooldowns -- each a widget, with Saga's
-//! panel of them a preset of the four stacked as tabs.
+//! Widgets of the character's condition: each status indicator its own
+//! widget, and the four lists of effects the game keeps -- Active Spells,
+//! Buffs, Debuffs, Cooldowns -- each a widget, with a panel of them a preset
+//! of the four stacked as tabs.
 
 use egui::{Align2, FontId, Sense, Stroke, StrokeKind, Vec2};
 use hydra_model::GameState;
@@ -339,8 +338,7 @@ pub(super) fn pulse_said(
 
 /// The pulse as a clock at server second `now`: seconds to its earliest,
 /// then below zero, how late it is, until it comes and the clock starts
-/// again (the author, 2026-09-30: *"it would say 20 and be counting down
-/// then after 20 seconds it would be 0, -1, -2, -3, until the pulse"*).
+/// again: 20 counting down to 0, then -1, -2, -3, until the pulse comes.
 pub(super) fn pulse_clock(pulse: &Pulse, now: u32) -> Option<i64> {
     let at = pulse.at?;
     Some(i64::from(pulse.min) - i64::from(now.saturating_sub(at)))

@@ -1,6 +1,6 @@
 //! Roll lines and outcome lines.
 //!
-//! `processor.rb:918-1135`. Both attach to whatever the cursor points at --
+//! Both attach to whatever the cursor points at --
 //! an active flare owns its own SMR, the swing owns its AS/DS -- and run
 //! AFTER target switching, because an outcome names its target.
 

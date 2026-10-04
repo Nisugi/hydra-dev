@@ -1,12 +1,11 @@
 //! `<crtrStatus>`: what the wire says a creature is doing right now.
 //!
-//! A stateless classifier over one frame, the shape `plan/12` §3a asks for.
-//! Ports the two flag tables in `lib/common/creature/creature_base.rb:104-147`.
+//! A stateless classifier over one frame, reading two flag tables.
 //!
 //! # Two vocabularies, because they answer different questions
 //!
-//! Lich keeps them in separate hashes and reads them through different
-//! predicates, and the distinction is real:
+//! They are kept apart and read through different predicates, because the
+//! distinction is real:
 //!
 //! - **[`Status`]** is transient -- `stunned`, `webbed`, `prone`. It changes
 //!   several times per fight and is the answer to *what is it doing*.
@@ -19,11 +18,11 @@
 //!
 //! # One flag is renamed on the way in
 //!
-//! The wire says `immobile` and Lich stores `immobilized`
-//! (`creature_base.rb:113`), because its message parser uses the longer word
-//! and the two detections have to reconcile. That rename is preserved: the
-//! wire spelling is what [`Status::parse`] accepts and the canonical spelling
-//! is what [`Status::as_str`] prints, so both ends stay readable.
+//! The wire says `immobile` and the canonical name is `immobilized`, because
+//! the combat messages use the longer word and the two detections have to
+//! reconcile. The wire spelling is what [`Status::parse`] accepts and the
+//! canonical spelling is what [`Status::as_str`] prints, so both ends stay
+//! readable.
 //!
 //! MEASURED in `crates/hydra-protocol/tests/fixtures/creature_status.xml`:
 //! `immobile` appears on the wire, `immobilized` never does.
@@ -31,8 +30,7 @@
 //! # The frame hands up raw attributes deliberately
 //!
 //! `Frame::CreatureStatus` keeps `attrs` unparsed *"so the layer above owns
-//! the flag-name mapping"* (`frame.rs:201`, Vellum's own principle). This is
-//! that layer.
+//! the flag-name mapping"* (`frame.rs`). This is that layer.
 //!
 //! # Real hit points, and when they started arriving
 //!
@@ -43,22 +41,20 @@
 //! estimate, which is what [`CreatureInstance`](crate::CreatureInstance)
 //! still does when the wire says nothing.
 //!
-//! **The feature is new.** MEASURED over the author's September logs: health
-//! appears in **2 files of 127**, both 2026-09-19 or later, and in **zero**
+//! **The feature is recent.** MEASURED over a month of logs: health appears
+//! in **2 files of 127**, both from the most recent days, and in **zero**
 //! older ones -- including one session carrying 11,414 `<crtrStatus>` tags
 //! and no health at all. The same creature proves it is not a per-creature
 //! property: the jeweler Etaenia (`exist="-285052"`) appears **236 times
 //! without health and 7 times with**.
 //!
-//! Until this was typed, both attributes fell into [`CreatureStatus::unknown`]
-//! -- which is Rule 2.2 working exactly as intended. The map surfaced a
-//! protocol change; nobody read it for a day.
+//! An attribute nobody has typed yet lands in [`CreatureStatus::unknown`]
+//! rather than being dropped, which is how a protocol change like this one
+//! surfaces.
 //!
 //! ## Hostile creatures always carry it
 //!
-//! > **AUTHOR, 2026-09-20:** *"we assume the server sends hp data for all
-//! > hostile creatures."*
-//!
+//! The server is taken to send hit points for every hostile creature.
 //! VERIFIED in the two health-era files: **331 of 331** rows carrying
 //! `hostile=` also carry `health=`, with none missing it.
 //!
@@ -69,14 +65,13 @@
 //! becomes `None` -- so a creature with a `dead` flag would report *no health
 //! information at all*, which is the opposite of what the row says.
 //!
-//! Found by driving a real log rather than by review: an early `u32` version
-//! of this code reported 327 of 331 hostile rows carrying health where raw
-//! `grep` counted 331. The four it lost were the dead ones.
+//! MEASURED on a real log: read unsigned, 327 of 331 hostile rows carry
+//! health where raw `grep` counts 331. The four lost are the dead ones.
 //!
 //! ## `maxhealth="0"` means no HP model, NOT "not hostile"
 //!
-//! All 42 `maxhealth="0"` rows are non-hostile, so the author's reading that
-//! a zero marks a non-combatant holds in that direction. It does **not**
+//! All 42 `maxhealth="0"` rows are non-hostile, so reading a zero as a
+//! non-combatant holds in that direction. It does **not**
 //! invert: the jeweler carries `health="240" maxhealth="240"` and is not
 //! hostile. So a zero max is "this NPC has no hit points to speak of", and
 //! [`CreatureStatus::health_percent`] returns `None` for it rather than
@@ -94,8 +89,7 @@ use std::collections::BTreeMap;
 
 /// A transient combat state.
 ///
-/// `CRTR_STATUS_FLAGS` (`creature_base.rb:112-126`). A closed vocabulary, so
-/// typed variants per C21.
+/// A closed vocabulary, so typed variants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Status {
     /// Cannot move. **The wire spells this `immobile`.**
@@ -127,7 +121,7 @@ pub enum Status {
 }
 
 impl Status {
-    /// Every transient status, in `creature_base.rb`'s order.
+    /// Every transient status.
     pub const ALL: [Self; 13] = [
         Self::Immobilized,
         Self::Webbed,
@@ -167,7 +161,7 @@ impl Status {
         }
     }
 
-    /// The canonical name, which Lich's message parser also produces.
+    /// The canonical name, which the combat messages also produce.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -185,8 +179,8 @@ impl Status {
 
     /// **Does this status stop the creature acting?**
     ///
-    /// Lich calls this `muckled?` (`creature.rb:658`). The one question a
-    /// hunting consumer asks of a status set, and the reason the vocabulary is
+    /// "Muckled". The one question a hunting consumer asks of a status set, and
+    /// the reason the vocabulary is
     /// typed rather than a bag of strings.
     ///
     /// `Prone`, `Kneeling`, `Sitting`, `Flying`, `Hovering` and `Hidden` are
@@ -208,7 +202,7 @@ impl Status {
 
 /// A standing fact about a creature, rather than a transient state.
 ///
-/// `CRTR_CLASSIFICATION_FLAGS` (`creature_base.rb:135-147`).
+/// A closed vocabulary, like [`Status`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Classification {
     /// Will attack. Attackable.
@@ -236,7 +230,7 @@ pub enum Classification {
 }
 
 impl Classification {
-    /// Every classification, in `creature_base.rb`'s order.
+    /// Every classification.
     pub const ALL: [Self; 11] = [
         Self::Hostile,
         Self::Disengaged,
@@ -254,7 +248,7 @@ impl Classification {
     /// The attribute name the wire uses.
     ///
     /// **Two are camel-cased on the wire** -- `AscensionBoss` and `MiniBoss` --
-    /// where every other flag is lowercase. Ported verbatim because the wire
+    /// where every other flag is lowercase. Kept verbatim because the wire
     /// is the wire; a normalising `to_lowercase` here would silently stop
     /// matching them.
     #[must_use]
@@ -284,8 +278,8 @@ impl Classification {
 /// One creature's status, as a single `<crtrStatus>` stated it.
 ///
 /// **This is what the frame said, not accumulated state.** A creature's status
-/// over time is a stateful consumer's job (`creature_base.rb`'s registry,
-/// deliberately not ported); this is the classifier under it.
+/// over time is a stateful consumer's job (the creature registry); this is
+/// the classifier under it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreatureStatus {
     /// The `exist=` id this frame is about.
@@ -305,7 +299,7 @@ pub struct CreatureStatus {
     /// Attributes that are neither, other than `exist`.
     ///
     /// Non-empty means the game added a flag since this table was cut. Kept
-    /// and counted rather than ignored (Rule 2.2) -- a silently dropped flag
+    /// and counted rather than ignored -- a silently dropped flag
     /// is how a client stops noticing that creatures can now be, say, `feared`.
     pub unknown: BTreeMap<String, String>,
 }
@@ -357,7 +351,7 @@ impl CreatureStatus {
     /// Current health as a percentage, 0..=100.
     ///
     /// `None` when either value is unstated, **or when `maxhealth` is 0** --
-    /// an NPC with no HP model, 42 such rows in the author's logs. Reporting
+    /// an NPC with no HP model, 42 such rows in a month of logs. Reporting
     /// 0% for a shopkeeper would read as "nearly dead" to anything choosing
     /// a target.
     #[must_use]
@@ -372,8 +366,7 @@ impl CreatureStatus {
         // The `.min(100)` is DEFENSIVE, not measured: `health > maxhealth`
         // occurs 0 times in 677 health-bearing rows, so no test pins it and
         // a mutation removing it survives. It stays because a percentage
-        // above 100 would be nonsense in a gauge, and `VellumFE` clamps the
-        // same way (`src/core/state.rs:837`) -- but it is an assumption
+        // above 100 would be nonsense in a gauge -- but it is an assumption
         // about the wire, not a fact from it.
         Some(((health.unsigned_abs() * 100) / max).min(100))
     }
@@ -412,8 +405,8 @@ impl CreatureStatus {
 
     /// **Is this creature unable to act?**
     ///
-    /// Lich's `muckled?` (`creature.rb:658`): any set status that stops it
-    /// acting. The question a hunting consumer asks before deciding whether a
+    /// Any set status that stops it acting. The question a hunting consumer
+    /// asks before deciding whether a
     /// room is safe to loot in.
     #[must_use]
     pub fn is_muckled(&self) -> bool {
@@ -424,9 +417,8 @@ impl CreatureStatus {
 
     /// Is this a worthwhile target: hostile, and not already dead?
     ///
-    /// Lich's `valid_target?` (`creature.rb:642`) is `!crtr_flag?(:dead)`, with
-    /// hostility checked separately by `targets`. Both are here because a
-    /// caller asking "should I attack this" wants one answer.
+    /// Not dead, and hostile. Both are here because a caller asking "should I
+    /// attack this" wants one answer.
     #[must_use]
     pub fn is_attackable(&self) -> bool {
         self.is_classified(Classification::Hostile) && !self.is_classified(Classification::Dead)

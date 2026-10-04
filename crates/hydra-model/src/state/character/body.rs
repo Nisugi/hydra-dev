@@ -1,23 +1,20 @@
 //! Body parts, and the wound/scar accessors over them.
 //!
-//! Ports `lib/gemstone/wounds.rb` and `lib/gemstone/scars.rb`, which are the
-//! same file twice: a `diff` with the field names normalised shows they differ
-//! in exactly one method (`Scars.all_scars` swaps the game's injury mode, and
-//! `Wounds.all_wounds` does not). So this is one type read two ways rather
-//! than two types.
+//! Wounds and scars are the same shape read two ways: one type, and a
+//! [`Track`] to say which. The one real difference is which the game's
+//! injury mode shows ([`InjuryMode`]).
 //!
-//! # Sixteen parts, not the wiki's fourteen
+//! # Sixteen parts, not fourteen
 //!
-//! `reference/wiki_clean/Wound.txt` lists fourteen body locations. The wire
-//! carries **sixteen**: it adds `leftFoot` and `rightFoot`, which
-//! `wounds.rb:24-25` names and `injured.rb`'s sneaking rule reads. Another
-//! case of the wiki being authoritative where it speaks and incomplete
-//! elsewhere (`inventory/10` §9b).
+//! The game's documentation lists fourteen body locations. The wire carries
+//! **sixteen**: it adds `leftFoot` and `rightFoot`, which the sneaking rule
+//! reads (`injured.rs`). The documentation is authoritative where it speaks
+//! and incomplete elsewhere.
 //!
 //! # The composites are not the obvious groupings
 //!
-//! Three of them, from `wounds.rb:57-87`, and two are surprising enough that
-//! the tests assert their membership rather than their results:
+//! Three of them, and two are surprising enough that the tests assert their
+//! membership rather than their results:
 //!
 //! | Composite | Parts | Note |
 //! |---|---|---|
@@ -25,10 +22,9 @@
 //! | `limbs` | arms, hands, legs | **no feet**, though the wire has them |
 //! | `torso` | chest, abdomen, back **and both eyes** | eyes are not torso anatomically |
 //!
-//! `eherbs.lic` relies on the shapes: `Scars.limbs == 3` is its severed-limb
-//! check and `Scars.reye == 3` its missing-eye check (`:3222-3223`), which is
-//! why `limbs` excluding feet matters -- a severed foot is not a severed limb
-//! for its purposes.
+//! The shapes carry meaning: a rank-3 `limbs` scar is a severed limb and a
+//! rank-3 eye scar a missing eye, which is why `limbs` excluding feet matters
+//! -- a severed foot is not a severed limb for that purpose.
 //!
 //! Each takes the **maximum**, not a sum. A character with four rank-1 wounds
 //! has `arms == 1`.
@@ -38,19 +34,16 @@ use std::collections::BTreeMap;
 use super::Injury;
 
 /// Which injuries the game's injury window shows: its three radio buttons,
-/// `injrRad`, `scarRad` and `bothRad`, the one set with `value='1'`
-/// (`lib/common/xmlparser.rb:884-891`). VERIFIED in the author's captures
-/// (`E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`, 2026-09): Both 140 times,
-/// Scars 29, Injuries never; the radios come in the window's `openDialog`,
-/// before any image. Lich's `Wounds` and `Scars` set it to both before they
-/// read (`_injury 2`, `lib/games.rb:1311`), since a wound covers a scar
-/// otherwise.
+/// `injrRad`, `scarRad` and `bothRad`, the one set with `value='1'`.
+/// VERIFIED in a month of captures: Both 140 times, Scars 29, Injuries
+/// never; the radios come in the window's `openDialog`, before any image.
+/// Both is the useful mode, since a wound covers a scar otherwise.
 ///
 /// **What a mode hides, the model keeps.** In those captures a hand wounded
 /// and scarred shows `Injury1` under Both and `Scar1` under Scars, and a part
 /// only wounded shows whole under Scars. Read as if every image said
-/// everything, switching to Scars erased the wounds, and back to Both the
-/// scars under them: the author's *"wounds/scars flash"* (`plan/55` §1a).
+/// everything, switching to Scars would erase the wounds, and back to Both
+/// the scars under them: wounds and scars would flash.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InjuryMode {
     /// `injrRad`: wounds.
@@ -189,14 +182,14 @@ pub const ALL_PARTS: [&str; 16] = [
     "nsys",
 ];
 
-/// `arms`: both arms **and both hands** (`wounds.rb:57-65`).
+/// `arms`: both arms **and both hands**.
 pub const ARMS: [&str; 4] = ["leftArm", "rightArm", "leftHand", "rightHand"];
 
-/// `limbs`: arms, hands and legs -- **not feet** (`wounds.rb:67-77`).
+/// `limbs`: arms, hands and legs -- **not feet**.
 ///
-/// The omission is load-bearing rather than an oversight to correct:
-/// `eherbs.lic:3222` reads `Scars.limbs == 3` as "severed limb", and a severed
-/// foot is not one for that purpose.
+/// The omission is load-bearing rather than an oversight to correct: a
+/// rank-3 `limbs` scar is a severed limb ([`Body::has_severed_limb`]), and a
+/// severed foot is not one for that purpose.
 pub const LIMBS: [&str; 6] = [
     "leftArm",
     "rightArm",
@@ -206,16 +199,16 @@ pub const LIMBS: [&str; 6] = [
     "rightLeg",
 ];
 
-/// `torso`: chest, abdomen, back **and both eyes** (`wounds.rb:79-89`).
+/// `torso`: chest, abdomen, back **and both eyes**.
 ///
-/// The eyes are not anatomically torso. Ported as written because
-/// `eherbs.lic` groups its herbs the same way -- `'minor organ wound'` covers
-/// the same set -- so the name is the game's rather than Lich's.
+/// The eyes are not anatomically torso, but the herbs group them the same
+/// way -- `'minor organ wound'` covers the same set -- so the grouping is the
+/// game's.
 pub const TORSO: [&str; 5] = ["rightEye", "leftEye", "chest", "abdomen", "back"];
 
 /// Which of an [`Injury`]'s two tracks to read.
 ///
-/// The one thing `wounds.rb` and `scars.rb` differ in.
+/// The one thing wounds and scars differ in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Track {
     /// Fresh injuries. Heal to nothing, or to a scar.
@@ -289,7 +282,7 @@ impl<'a> Body<'a> {
 
     /// Every part's rank on one track, including the whole ones.
     ///
-    /// `wounds.rb:99-101`'s `all_wounds`. Unlike
+    /// Unlike
     /// [`Character::injuries`](super::Character::injuries) -- which holds only
     /// hurt parts, so `is_empty` answers "unhurt" without a scan -- this lists
     /// all sixteen, because a caller asking for "all wounds" wants a complete
@@ -308,9 +301,9 @@ impl<'a> Body<'a> {
         ALL_PARTS.iter().any(|p| self.rank(p, track) > 0)
     }
 
-    /// **A severed limb**: `eherbs.lic:3222`'s check.
+    /// **A severed limb.**
     ///
-    /// A rank-3 limb SCAR, which the wiki describes as *"a missing right
+    /// A rank-3 limb SCAR, which the game describes as *"a missing right
     /// arm"*. Named here because the herb that treats it is its own type
     /// (`'severed limb'`) and a caller should not have to know the magic
     /// number.
@@ -319,7 +312,7 @@ impl<'a> Body<'a> {
         self.limbs(Track::Scar) == 3
     }
 
-    /// **A missing eye**: `eherbs.lic:3223`'s check.
+    /// **A missing eye.**
     ///
     /// A rank-3 eye scar -- *"a missing right eye"*. Note this reads the eyes
     /// directly rather than through [`Self::torso`], which would also match a

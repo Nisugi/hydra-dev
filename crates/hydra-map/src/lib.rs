@@ -4,10 +4,8 @@
 //! draws ([`MinimapView`], [`MapScene`]). Loaded once for everyone who
 //! asks ([`shared`]): the minimaps, and travel (`hydra-travel`).
 //!
-//! Blueprint: Cena's `crates/cena/src/atlas/` and `map_context.rs`, and
-//! `cena-ui/src/map_scene.rs`; the map, its decoder and its locator are
-//! Cena's `cena-map`, which the engine reads too (the author, 2026-10-03:
-//! use them as they are).
+//! The map, its decoder and its locator come from the `cena-map` crate,
+//! which the layout engine reads too.
 
 mod atlas;
 mod follow;

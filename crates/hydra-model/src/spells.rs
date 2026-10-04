@@ -1,20 +1,14 @@
 //! The spell table: what each spell is, costs, says, and locks out.
 //!
-//! Ports Lich's `data/effect-list.xml` through
-//! `tools/extract_spells.rb`, the route `plan/13` §4a specifies for static
-//! game knowledge. MEASURED: **515 spells, 628 messages.**
-//!
-//! # `common/spell.rb` is not the table
-//!
-//! It is the **reader** for one, and this document's earlier drafts called its
-//! 954 lines "the unported spell table" and deferred four other items behind
-//! it. The table itself ships with Lich and updates with it, which makes it
-//! the same shape as the crit tables, the bestiary and the armament aliases.
+//! Cut from an XML spell list by `tools/extract_spells.rb` into
+//! `data/spells.tsv`, static game knowledge shipped as data in the same shape
+//! as the crit tables, the bestiary and the armament aliases. MEASURED:
+//! **515 spells, 628 messages.**
 //!
 //! # The durations are Ruby, and 40 of them are real code
 //!
-//! The one place this port cannot be faithful, so it is measured rather than
-//! glossed. Of 338 `<duration>` bodies:
+//! The one place the table cannot be read in full, so it is measured rather
+//! than glossed. Of 338 `<duration>` bodies:
 //!
 //! | | Count | Here |
 //! |---|---:|---|
@@ -24,10 +18,9 @@
 //!
 //! The 40 include five that `reget` the scrollback and re-parse a CS/TD line
 //! to work out how long a spell landed for. That is a scripting language
-//! embedded in a data file, and an embedded scripting language is ruled out
-//! here by settled decision.
+//! embedded in a data file, and Hydra does not embed a scripting language.
 //!
-//! So they keep their Ruby verbatim and read as `Unknown`. §5.2: absent is not
+//! So they keep their Ruby verbatim and read as `Unknown`. Absent is not
 //! zero, and a consumer asking gets `None` rather than a fabricated `0.25`.
 //! [`Duration::Derived`] likewise keeps its expression rather than evaluating
 //! it — turning `20 + Spells.minorspiritual` into a number needs the
@@ -35,8 +28,8 @@
 //!
 //! # Cooldowns are two cast mechanics, not two data sources
 //!
-//! > *"the ones looking at member are ones that are self cast but affect your
-//! > group."* — the author, 2026-09-20
+//! A cooldown that looks at group members belongs to a spell that is
+//! self-cast but affects the whole group.
 //!
 //! | Kind | Cast | How the target is learned |
 //! |---|---|---|
@@ -64,9 +57,8 @@ const SPELLS_TSV: &str = include_str!("../data/spells.tsv");
 /// ASCII US. **Not `|` and not `~`**: the duration bodies are Ruby and four
 /// contain a literal `|` inside a block parameter
 /// (`history.find { |l| ... }`), so joining with `|` split them mid-expression
-/// and this reader saw fragments — misclassifying five as
-/// [`Duration::Unknown`]. The table looked green; a parity test counting the
-/// kinds is what caught it.
+/// and this reader would see fragments — misclassifying five as
+/// [`Duration::Unknown`]. A test counting the kinds holds that.
 const UNIT: char = '\u{1f}';
 
 /// Between packed values in one column. ASCII RS, for the same reason.
@@ -84,11 +76,11 @@ pub enum Duration {
     /// `20 + Spells.minorspiritual` needs a character, so it belongs to
     /// whoever has one rather than to a static table.
     Derived(String),
-    /// Ruby this port does not evaluate.
+    /// Ruby Hydra does not evaluate.
     ///
     /// Five of these scrape the scrollback and re-parse a CS/TD line. The
-    /// source is kept so a later port has it, and a consumer gets `None`
-    /// rather than a guess.
+    /// source is kept so nothing is lost, and a consumer gets `None` rather
+    /// than a guess.
     Unknown(String),
 }
 
@@ -125,16 +117,12 @@ pub enum CastType {
 
 /// What a spell is for.
 ///
-/// The table's `type=` tag, parsed. The four that matter are the author's
-/// (2026-09-20):
+/// The table's `type=` tag, parsed. The four that matter: **attack** (a bolt
+/// or warding spell), **utility** (floating disk, water walking),
+/// **offense** (Heroism) and **defense** (618).
 ///
-/// > *"we have attack, utility, offense, defense. attack would be like a bolt
-/// > spell or warding spell, utility would be like floating disk, water
-/// > walking, offense would be like heroism, defense would be like 618."*
-///
-/// **This is a closed vocabulary, so it is typed** (C21). An earlier version
-/// left `kind` a bare `String` on the reasoning that 19 distinct values meant
-/// an open set. They are not 19 categories — they are these six, joined with
+/// **This is a closed vocabulary, so it is typed.** The tag has 19 distinct
+/// values, but they are not 19 categories — they are these six, joined with
 /// `/`, spelled two ways and ordered two ways:
 ///
 /// | Written | Times |
@@ -143,9 +131,7 @@ pub enum CastType {
 /// | `attack/utility` / `utility/attack` | 12 / 1 |
 /// | `defense/utility` / `utility/defense` | 5 / 1 |
 ///
-/// Order carries nothing: Lich's only consumer is `@type =~ /attack/i`
-/// (`spell.rb:700`), a substring test that decides whether to append `target`
-/// to a cast command. So [`Spell::roles`] answers a **set**.
+/// Order carries nothing, so [`Spell::roles`] answers a **set**.
 ///
 /// The distinction that matters to a behavior is [`Self::Attack`] against
 /// [`Self::Offense`]: one does damage, the other makes you better at doing it.
@@ -227,7 +213,7 @@ pub struct Spell {
     pub name: String,
     /// The table's `type=` tag, verbatim, e.g. `"attack/area"`.
     ///
-    /// Kept so nothing the table said is lost (Rule 2.2a). **Read
+    /// Kept so nothing the table said is lost. **Read
     /// [`Self::roles`] instead** — this string spells the same idea more than
     /// one way and in more than one order.
     pub kind: Option<String>,
@@ -264,16 +250,14 @@ pub struct Spell {
 impl Spell {
     /// The spell circle this number belongs to.
     ///
-    /// `spell.rb`: a three-digit number's circle is its first digit, anything
-    /// else its first two. So 215 is circle 2 and 1215 is circle 12.
+    /// A three-digit number's circle is its first digit, anything else its
+    /// first two. So 215 is circle 2 and 1215 is circle 12.
     ///
-    /// **Total over every `u16`.** This sliced the decimal string `[..2]`,
-    /// which panics on a one-digit number -- unreachable from the shipped
-    /// table (MEASURED: the lowest number is 101), but `number` is a `pub`
-    /// field, so `Spell { number: 5, .. }.circle()` was a panic one struct
-    /// literal away. Ruby's `"5"[0..1]` is `"5"`, not an error, so the faithful
-    /// answer for a number under 100 is the number itself, and this computes
-    /// the same digits arithmetically rather than by slicing.
+    /// **Total over every `u16`.** The shipped table's lowest number is 101,
+    /// but `number` is a `pub` field, so `Spell { number: 5, .. }.circle()`
+    /// must not panic. A number under 100 is its own first two digits, so it
+    /// is its own answer; the digits are computed arithmetically rather than
+    /// by slicing a string.
     #[must_use]
     pub const fn circle(&self) -> u16 {
         let mut head = self.number;
@@ -291,8 +275,8 @@ impl Spell {
     /// What this spell is for, as a set.
     ///
     /// The `type=` tag parsed: spelling normalised, order discarded. Empty
-    /// when the table states no type, which 12 spells do — §5.2, and not the
-    /// same as "this spell does nothing".
+    /// when the table states no type, which 12 spells do — and not the same
+    /// as "this spell does nothing".
     ///
     /// A tag this cannot read is **skipped rather than guessed at**, and
     /// [`Self::unreadable_roles`] reports it, so a table update that adds a
@@ -308,9 +292,8 @@ impl Spell {
 
     /// Whether this spell has a role.
     ///
-    /// What Lich asks as `@type =~ /attack/i` (`spell.rb:700`), except that a
-    /// substring test would also match a role named `counterattack`, and this
-    /// does not.
+    /// A whole-tag test: a substring test for `attack` would also match a role
+    /// named `counterattack`, and this does not.
     #[must_use]
     pub fn is(&self, role: Role) -> bool {
         self.roles().contains(&role)
@@ -334,8 +317,7 @@ impl Spell {
     /// Tags in `type=` that neither [`Role`] nor `area` accounts for.
     ///
     /// Empty across the whole shipped table. It exists so a future
-    /// regeneration that introduces a tag reports it rather than dropping it
-    /// — Rule 2.2's rule at the data boundary.
+    /// regeneration that introduces a tag reports it rather than dropping it.
     #[must_use]
     pub fn unreadable_roles(&self) -> Vec<&str> {
         self.kind
@@ -372,13 +354,12 @@ fn spells_by_number() -> &'static BTreeMap<u16, Spell> {
 
 /// The spells, and the compiled messages that start a cooldown.
 ///
-/// Held by `table()`, the function `ALLOWED_STATICS` names for this static.
+/// Held by `table()`.
 ///
 /// **One static, holding both.** The landing patterns are a pure function of
 /// the same compile-time TSV as the spells, so they are built in the same
-/// `get_or_init` rather than behind a second process global -- the
-/// architecture's allowlist (`cena-arch-tests`, `ALLOWED_STATICS`) names this
-/// one, and a second would be a second reviewed exception for no gain.
+/// `get_or_init` rather than behind a second process global; a second would
+/// be a second exception to the no-globals rule for no gain.
 struct Tables {
     spells: BTreeMap<u16, Spell>,
     landings: Vec<Landing>,
@@ -388,8 +369,7 @@ struct Tables {
 struct Landing {
     spell: u16,
     kind: CooldownKind,
-    /// `^(?:message)$`: Lich anchors both lists whole (`parser.rb`'s
-    /// `SpellUpMsgs` joins with `$|^`, and `:672` matches `^#{target_msgup}$`).
+    /// `^(?:message)$`: both kinds of message match the whole line.
     pattern: regex::Regex,
 }
 
@@ -419,7 +399,7 @@ fn table() -> &'static Tables {
                         CooldownKind::Group => spell.message_up.as_deref()?,
                         CooldownKind::Target => spell.target_start.as_deref()?,
                     };
-                    // The messages are Lich's Ruby regexes. A pattern that
+                    // The messages are Ruby regexes. A pattern that
                     // does not compile is left out, and
                     // `every_cooldown_message_compiles` counts them so that
                     // is loud rather than silent.
@@ -440,13 +420,12 @@ fn table() -> &'static Tables {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CooldownLanding {
     /// The caster's own start message for a **group** casting: stamp every
-    /// member (`Group.record_spell_cooldown`, `infomon/parser.rb:662`).
+    /// member.
     Group {
         /// The spell.
         spell: u16,
     },
-    /// The third-person message naming who a targeted cast landed on
-    /// (`Group.record_target_cooldown`, `infomon/parser.rb:673`).
+    /// The third-person message naming who a targeted cast landed on.
     Target {
         /// The spell.
         spell: u16,
@@ -457,14 +436,14 @@ pub enum CooldownLanding {
 
 /// Read a line as the start of a per-character spell cooldown.
 ///
-/// Lich's two call sites, ported whole:
+/// Two kinds:
 ///
-/// * **Group** -- a `SpellUpMsgs` line (the caster's own start message) whose
-///   spell has a group cooldown, **and** that contains `your group`
-///   (`parser.rb:662`). The clause is the only thing telling a group casting
-///   from a self-cast of the same spell, which is why it is required.
-/// * **Target** -- a `SpellTargetUpMsgs` line, with the `noun` capture
-///   (`parser.rb:666-673`).
+/// * **Group** -- the caster's own start message for a spell with a group
+///   cooldown, **and** the line contains `your group`. The clause is the only
+///   thing telling a group casting from a self-cast of the same spell, which
+///   is why it is required.
+/// * **Target** -- a spell's third-person start message, with the `noun`
+///   capture naming who it landed on.
 #[must_use]
 pub fn cooldown_landing(line: &str) -> Option<CooldownLanding> {
     let line = line.trim();
@@ -599,9 +578,9 @@ pub fn with_cooldowns() -> impl Iterator<Item = &'static Spell> {
         .filter(|s| !s.cooldowns.is_empty())
 }
 
-/// The name of a spell circle (`spells.rb:6`).
+/// The name of a spell circle.
 ///
-/// Ported whole, including the gaps: there is no circle 13, 14 or 15, and the
+/// The gaps are real: there is no circle 13, 14 or 15, and the
 /// numbering jumps to 65, 66 and then the 90s. A circle the game adds later
 /// reads `None` rather than a wrong name.
 #[must_use]
@@ -623,18 +602,18 @@ pub fn circle_name(circle: u16) -> Option<&'static str> {
         17 => "Arcane",
         65 => "Imbedded Enchantment",
         66 => "Death",
-        // Lich spells this "Micellaneous" (`spells.rb:26`). Corrected here:
-        // it is a display string with no wire meaning, nothing matches on it,
-        // and shipping a typo because the original had one is not fidelity.
+        // Spelled correctly here even where other sources misspell it
+        // "Micellaneous": it is a display string with no wire meaning, and
+        // nothing matches on it.
         90 => "Miscellaneous",
         95 => "Armor Specialization",
         96 => "Combat Maneuvers",
         97 => "Guardians of Sunfist",
         98 => "Order of Voln",
         99 => "Council of Light",
-        // Lich returns the string "Unknown Circle" here. `None` instead: a
-        // caller that wants that text can write it, and one that wants to
-        // know whether the circle is real can now tell.
+        // `None` rather than a placeholder name: a caller that wants
+        // "Unknown Circle" can write it, and one that wants to know whether
+        // the circle is real can tell.
         _ => return None,
     })
 }

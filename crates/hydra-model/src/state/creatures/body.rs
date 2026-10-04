@@ -4,8 +4,8 @@ use crate::crit::{Location, WoundLocation};
 
 /// One of the sixteen body parts a wound can land on.
 ///
-/// `CreatureInstance::BODY_PARTS` (`creature.rb:329`), whose spellings are the
-/// same ids the character's own injury dialog uses (`leftArm`, `nsys` aside).
+/// The spellings are the same ids the character's own injury dialog uses
+/// (`leftArm`, `nsys` aside).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BodyPart {
     /// `abdomen`.
@@ -43,7 +43,7 @@ pub enum BodyPart {
 }
 
 impl BodyPart {
-    /// Every part, in Lich's order.
+    /// Every part.
     pub const ALL: [Self; 16] = [
         Self::Abdomen,
         Self::Back,
@@ -63,7 +63,7 @@ impl BodyPart {
         Self::RightLeg,
     ];
 
-    /// Lich's spelling, which is also the injury dialog's id.
+    /// The spelling, which is also the injury dialog's id.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -86,14 +86,13 @@ impl BodyPart {
         }
     }
 
-    /// Parse Lich's spelling.
+    /// Parse the spelling.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.as_str() == text)
     }
 
-    /// The part a crit location wounds (`map_critranks_to_body_part`,
-    /// `processor.rb:2410-2436`). `Unspecified` wounds nothing: the table
+    /// The part a crit location wounds. `Unspecified` wounds nothing: the table
     /// row named no location, so a wound would be a guess.
     #[must_use]
     pub const fn from_location(location: Location) -> Option<Self> {
@@ -116,9 +115,8 @@ impl BodyPart {
         })
     }
 
-    /// The parts a secondary wound lands on (`apply_secondary_wound`,
-    /// `processor.rb:2186-2215`): *"both eyes" is a real table location with
-    /// no single body part -- it is two wounds, one per eye.*
+    /// The parts a secondary wound lands on: "both eyes" is a real table
+    /// location with no single body part -- it is two wounds, one per eye.
     #[must_use]
     pub fn from_wound(location: WoundLocation) -> Vec<Self> {
         match location {

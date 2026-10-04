@@ -1,14 +1,13 @@
 //! The match index: its shape, and that every entry is reachable through it.
 //!
-//! Split from `crit_behaviour.rs` under Rule 4.1 (`plan/05:352-353`) -- move
-//! code down, do not raise the cap. The seam: `crit_behaviour.rs` asserts what
+//! The seam: `crit_behaviour.rs` asserts what
 //! the *data* says (which lines match, what `get` returns); this file asserts
 //! that the *index over that data* is a faithful optimisation -- correct shape,
 //! no unreachable entry, and no whitespace-dependent match.
 //!
-//! Both properties here were found by adversarial review after all 15 original
-//! tests passed against a broken index. Read `crit_parity.rs`'s module header
-//! first for the extraction that produced the data.
+//! Both properties matter because a broken index can pass every test that
+//! only checks the data. Read `crit_parity.rs`'s module header first for how
+//! the data is produced.
 
 use hydra_model::crit::CritTables;
 
@@ -57,7 +56,7 @@ fn every_entry_is_reachable_through_the_index() {
     // The shape test above checks the index's size, not whether its buckets
     // can ever be hit. `^Scaldl?ing ...` (steam/back/6) hashed to the key
     // "scaldl", which neither spelling of that message starts with, so the
-    // entry was dead -- with all 15 original tests passing. That `l?` is a
+    // entry would be dead while every data test passed. That `l?` is a
     // deliberate hedge around a game-side typo (see `match_index.rs`), which
     // is exactly why losing it silently mattered: it is the entry designed to
     // survive a change in the wire text.
@@ -68,19 +67,10 @@ fn every_entry_is_reachable_through_the_index() {
     let tables = tables();
     // **Counted, not merely skipped.**
     //
-    // The skip used to be a bare `continue` with the comment "other tests
-    // cover it", which was not true: nothing else matched these patterns
-    // against a line. 46 of 2,394 entries were silently outside the only test
-    // that checks reachability, and one more becoming unliteralisable would
-    // have widened that gap with no signal (review MO-5).
-    //
-    // MEASURED, and asserted below so it cannot drift:
-    //
-    // ```text
-    // $ awk -F'\t' 'NR>1 {p=$NF; if (p ~ /[()|{}$]/ || p !~ /^\^/ || \
-    //       p ~ /^\^\(\?!/) c++} END {print c}' crates/hydra-model/data/crit_tables.tsv
-    // 46
-    // ```
+    // Nothing else matches these patterns against a line, so the skipped
+    // entries sit outside the only test that checks reachability. One more
+    // becoming unliteralisable would widen that gap with no signal, so the
+    // count is asserted below and cannot drift.
     let mut skipped = 0usize;
     for entry in tables.entries() {
         let Some(line) = synthesise_matching_line(&entry.pattern) else {
@@ -115,28 +105,22 @@ fn every_entry_is_reachable_through_the_index() {
 ///
 /// # The count is 45, and a plausible one-liner says 46
 ///
-/// The review reported 46, from
-///
-/// ```text
-/// awk over the TSV's last column, counting any pattern that holds one
-/// of `()|{}$` or lacks a `^` anchor
-/// ```
-///
-/// which counts `^Burn exposes the spine \(from the front\).` -- where the
+/// A scan of the TSV's last column, counting any pattern that holds one of
+/// `()|{}$` or lacks a `^` anchor, gives 46. It counts `^Burn exposes the spine \(from the front\).` -- where the
 /// parentheses are **escaped**, so they are literal text and the synthesiser
 /// handles them through its `\` arm. A character-class scan cannot see the
 /// escape; the synthesiser can.
 ///
 /// This constant is therefore pinned to what the FUNCTION does, measured by
 /// running it, rather than to a regex over the data that approximates it. The
-/// approximation is what was wrong, which is the point: when a test and a
-/// one-liner disagree about the code's behaviour, the code is the oracle.
+/// approximation is what is wrong: when a test and a one-liner disagree about
+/// the code's behaviour, the code is the oracle.
 const EXPECTED_SKIPS: usize = 45;
 
 /// Does `pattern` accept `line`, ignoring the index entirely?
 ///
-/// Reproduces `match_index.rs`'s one documented exclusion -- Lich's single
-/// negative lookahead, which `regex` does not support and which the index
+/// Reproduces `match_index.rs`'s one documented exclusion -- the data's
+/// single negative lookahead, which `regex` does not support and which the index
 /// folds into a match-then-veto pair. Two lines, for one entry out of 2,394,
 /// and restating them here is what keeps this an INDEPENDENT oracle: an
 /// oracle that called the index's own predicate would agree with it by
@@ -174,12 +158,9 @@ fn accepts(compiled: &(regex::Regex, Option<regex::Regex>), line: &str) -> bool 
 
 /// **The index agrees with a full scan.**
 ///
-/// `match_index.rs` claimed this was "VERIFIED by exhaustive comparison ...
-/// 0 disagreements / 2394", and no such comparison existed in the repo: the
-/// claim described a one-off exercise in the voice of a standing guarantee
-/// (review MO-5). `crit_index.rs:9-11` also records that the index WAS once
-/// broken -- steam/back/6 -- "while all 15 original tests passed", which is
-/// the reason a standing comparison is worth its runtime.
+/// A one-off exhaustive comparison is not a guarantee; this is the standing
+/// one. An index can break -- steam/back/6 above -- while every data test
+/// passes, which is the reason a standing comparison is worth its runtime.
 ///
 /// The oracle is a linear scan over every entry, run against every line this
 /// test can synthesise. Bucketing is an optimisation, so the only thing that
@@ -220,7 +201,7 @@ fn the_index_returns_what_a_full_scan_returns() {
 
         assert_eq!(
             indexed, scanned,
-            "the index and a full scan disagree on {line:?}. Bucketing is an              optimisation; the only thing that makes it safe is returning              what the slow path returns. A first-word bucket that drops a              match is exactly the steam/back/6 defect this file's header              records, which 15 passing tests did not catch."
+            "the index and a full scan disagree on {line:?}. Bucketing is an              optimisation; the only thing that makes it safe is returning              what the slow path returns. A first-word bucket that drops a              match is exactly the steam/back/6 defect described              above, which the data tests do not catch."
         );
     }
 
@@ -277,10 +258,10 @@ fn synthesise_matching_line(pattern: &str) -> Option<String> {
 
 #[test]
 fn trailing_whitespace_does_not_create_a_match() {
-    // Lich matches `line.strip` -- both ends. 2,379 of the 2,394 patterns end
+    // A line is matched trimmed at both ends. 2,379 of the 2,394 patterns end
     // in an unescaped `.`, which is regex "any character", so a trailing space
-    // satisfies it. Trimming only the front made `"Blow to head "` match where
-    // Ruby returns nil, on 2,271 of those patterns.
+    // satisfies it. Trimming only the front would make `"Blow to head "`
+    // match where `"Blow to head"` does not, on 2,271 of those patterns.
     let tables = tables();
     for line in [
         "Blow to head",

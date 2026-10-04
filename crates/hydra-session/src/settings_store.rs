@@ -4,10 +4,8 @@
 //! <data>/<instance>_<character>.settings.json
 //! ```
 //!
-//! Blueprint: Cena's `cena-session/src/settings_store.rs`, whole. The author,
-//! 2026-09-21: *"We now need a file to save settings/preferences. They should
-//! probably go next to each other"*, and *"Can all these settings/preferences
-//! from different systems share a file?"*
+//! Every system's settings and preferences share this one file, next to the
+//! character's facts.
 //!
 //! # Not the snapshot
 //!

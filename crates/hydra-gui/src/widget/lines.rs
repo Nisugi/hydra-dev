@@ -1,11 +1,8 @@
 //! The widgets of lines, the story and a stream, and how each draws them as
-//! its own page says (the author, 2026-09-28, of the story and stream
-//! windows' right-click: *"What would be in them?"*; `VellumFE`'s text
-//! windows answer, `config/widgets.rs`): a time on each line, at its start
-//! or its end, with seconds or not, on either clock (*"timestamp should also
-//! offer the granularity, XX:XX, XX:XX:XX, XX:XX:XX AM/PM, 12/24 hour"*);
-//! word wrap; and the story's prompts and what the player typed, each shown
-//! or not.
+//! its own page says: a time on each line, at its start or its end, with
+//! seconds or not, on a 12- or 24-hour clock (`XX:XX`, `XX:XX:XX`,
+//! `XX:XX:XX AM/PM`); word wrap; and the story's prompts and what the player
+//! typed, each shown or not.
 
 use std::borrow::Cow;
 
@@ -29,7 +26,7 @@ pub(crate) enum Stamps {
     None,
     /// Before the line: `[7:08 PM] You swing ...`.
     Start,
-    /// After it: `You swing ... [7:08 PM]`, `VellumFE`'s default.
+    /// After it: `You swing ... [7:08 PM]`.
     End,
 }
 
@@ -119,11 +116,10 @@ impl Lines {
 /// if one was.
 ///
 /// A prompt is drawn only when a line was drawn since the last one drawn, or
-/// when it changed (`R>` to `>`): `VellumFE`'s rule (`core/messages/element.rs`,
-/// the `Prompt` arm, and `popStream`'s "will skip next prompt"). It is kept
-/// here, where what is left out is known, because a thought whose Thoughts
-/// widget is open is not drawn, and the prompt after it was: a lone `>` in
-/// the story for every line another widget showed.
+/// when it changed (`R>` to `>`). It is kept here, where what is left out is
+/// known, because a thought whose Thoughts widget is open is not drawn, and
+/// the prompt after it would be: a lone `>` in the story for every line
+/// another widget showed.
 pub(super) fn story(
     ui: &mut egui::Ui,
     story: &Story,
@@ -191,8 +187,8 @@ pub(super) fn story(
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's
-            // line changes as old ones go (the author, 2026-09-29: *"Texting
-            // coming in changes which lines are selected"*).
+            // line changes as old ones go, and text coming in must not change
+            // which lines are selected.
             let number = story.dropped + u64::try_from(index).unwrap_or(u64::MAX);
             // Explicit, under the pane's own id: a child by salt still takes
             // its parent's count of children before it, which is the line's
@@ -208,14 +204,14 @@ pub(super) fn story(
         }
     });
     // Its blank space is the floor: an object carried and let go there, on
-    // no other object, is dropped (the author, 2026-09-28).
+    // no other object, is dropped.
     clicked
         .or_else(|| crate::carry::target(ui, id.with("story"), "drop", None).map(Clicked::Quietly))
 }
 
 /// The text of a line of the story that Find looks through: one drawn --
 /// the game's, an echo, Hydra's own while the story shows them -- never a
-/// prompt (`plan/52` step 6).
+/// prompt.
 fn said<'a>(
     shown: &'a Shown,
     (open, hydra): (&[String], bool),
@@ -501,8 +497,7 @@ mod tests {
     /// A prompt after a line another widget shows is not drawn: with the
     /// Thoughts widget open, a thought leaves no lone `>` in the story; a
     /// prompt that changed still is, and with no Thoughts widget every
-    /// prompt after a thought is (`VellumFE`'s rule, the author, 2026-09-28:
-    /// *"vellum has some code to suppress prompts at times"*).
+    /// prompt after a thought is.
     #[test]
     fn a_prompt_after_a_line_shown_elsewhere_is_not_drawn() {
         let prompt = |text: &str| Event::Prompt(text.to_owned());

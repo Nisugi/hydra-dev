@@ -1,18 +1,15 @@
 //! What must be known before a trip is priced: **a cost never acts**.
-//! Upstream finds these out inside its cost scripts, which send commands
-//! while the pathfinder runs; here a cost only reads a fact, so whatever a
-//! fact needs asked is asked once, before the first plan
+//! A cost only reads a fact, and never sends a command while the pathfinder
+//! runs, so whatever a fact needs asked is asked once, before the first plan
 //! ([`super::drive`]'s pre-flight). **Pure**: the map and the game's
 //! answers in, facts out.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/preflight.rs`, whole.
 
 use cena_map::{Map, RoomId};
 
 /// The silver a walk asks for: each room's `silver-cost:<to>:<silver>` tag
-/// for the room that follows it (`go2.lic:958-973`). `path` begins where the
-/// walker stands. A cost that does not parse costs nothing here rather than
-/// a guess (MEASURED in Cena: none of the map's 88 does not).
+/// for the room that follows it. `path` begins where the walker stands. A
+/// cost that does not parse costs nothing here rather than a guess
+/// (MEASURED: all 88 of the map's parse).
 pub(super) fn silver_for(map: &Map, path: &[RoomId]) -> u64 {
     path.windows(2)
         .filter_map(|pair| {
@@ -27,7 +24,7 @@ pub(super) fn silver_for(map: &Map, path: &[RoomId]) -> u64 {
 }
 
 /// What to say to a banker for this much: Pinefar's has no `withdraw`, and
-/// hands out no less than twenty (`go2.lic:2282-2286`).
+/// hands out no less than twenty.
 pub(super) fn withdraw_command(room_title: Option<&str>, silver: u64) -> String {
     if room_title.is_some_and(|title| title.contains("Pinefar, Depository")) {
         format!("ask banker for {} silvers", silver.max(20))

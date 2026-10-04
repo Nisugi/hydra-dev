@@ -1,16 +1,15 @@
 //! `Puzzle::AltarLevers`: the altar of room 18893.
 //!
-//! Upstream (`upstream_scripts/altar_levers.rb`): `look altar` and take the
-//! line that begins "There is a strange grid on the altar."; in it `Yellow
-//! 3`, `Blue 1` and so on give each coloured lever its row. Then, lever by
-//! lever in upstream's order -- yellow, blue, brown, red, green -- `pull
-//! <colour> lever` until the "You pull" line names that row: `first` to
-//! `fifth`. Then `go step`, `go passage`, `go opening`.
+//! `look altar` and take the line that begins "There is a strange grid on
+//! the altar."; in it `Yellow 3`, `Blue 1` and so on give each coloured
+//! lever its row. Then, lever by lever -- yellow, blue, brown, red, green --
+//! `pull <colour> lever` until the "You pull" line names that row: `first`
+//! to `fifth`. Then `go step`, `go passage`, `go opening`.
 //!
-//! Deviations: a grid that cannot be read is an error upstream; here it is
-//! [`Next::Failed`]. Upstream pulls for ever at a lever that never says its
-//! row; here every pull counts toward [`MAX_TURNS`]. A move that fails ends
-//! the routine, and the trip plans again, where upstream walks on.
+//! A grid that cannot be read is [`Next::Failed`]. Every pull counts toward
+//! [`MAX_TURNS`], so a lever that never says its row cannot hold the walker
+//! for ever. A move that fails ends the routine, and the trip plans again
+//! from wherever the walker is.
 
 use hydra_model::ChunkLine;
 
@@ -18,7 +17,7 @@ use super::{MAX_TURNS, Next, Seen, Solver};
 
 const GRID: &str = "There is a strange grid on the altar.";
 /// The levers as the grid labels them and as they are pulled, in the order
-/// upstream pulls them.
+/// they are pulled.
 const LEVERS: &[(&str, &str)] = &[
     ("Yellow", "yellow"),
     ("Blue", "blue"),
@@ -26,7 +25,7 @@ const LEVERS: &[(&str, &str)] = &[
     ("Red", "red"),
     ("Green", "green"),
 ];
-/// The grid's rows as a pull names them. Upstream's `number`.
+/// The grid's rows as a pull names them.
 const ROWS: &[(char, &str)] = &[
     ('1', "first"),
     ('2', "second"),

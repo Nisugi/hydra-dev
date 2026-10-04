@@ -1,12 +1,12 @@
 //! Art laid over a bar, after its fill and before its text: a whole image
-//! stretched, or a frame, `VellumFE`'s nine-slice (`skin.rs`).
+//! stretched, or a frame, a nine-slice.
 
 use egui::{Color32, Rect, Vec2};
 
 /// Art laid over a bar: a texture of `size` pixels, stretched whole, or
 /// framed -- a nine-slice, whose corners keep their size and whose edges
 /// stretch only along the bar, with the centre left clear so the fill shows
-/// through, as a skin's frame is over `VellumFE`'s bars.
+/// through, as a skin's frame lies over a bar.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Overlay {
     texture: egui::TextureId,
@@ -51,8 +51,7 @@ impl Overlay {
 }
 
 /// The eight border patches of a nine-slice over `rect`, each as a
-/// destination and the part of the texture it shows: `VellumFE`'s
-/// `nine_slice_patches_impl` (`skin.rs`) without the hidden sides. Insets too
+/// destination and the part of the texture it shows. Insets too
 /// wide for `rect` shrink in proportion, so opposite borders never overlap.
 pub(super) fn nine_slice(texture: Vec2, insets: [f32; 4], rect: Rect) -> Vec<(Rect, Rect)> {
     if texture.x <= 0.0 || texture.y <= 0.0 || !rect.is_positive() {

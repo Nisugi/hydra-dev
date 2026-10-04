@@ -1,12 +1,11 @@
 """Which link shapes does the wire actually nest?
 
 Answers one question: for every `<a>`/`<d>` in a corpus of wire logs, what
-kinds of link appear INSIDE what other kinds. Written for `plan/20` step 6,
-where the parser was found to drop an `<a exist=>` nested inside a
-`<d cmd=>` -- and the immediate follow-up question was whether the mirror
-case (a command inside an object) also occurs.
+kinds of link appear INSIDE what other kinds. An `<a exist=>` nested inside a
+`<d cmd=>` is common, and the parser keeps both (`Run::inner_link`); this
+checks whether the mirror case (a command inside an object) also occurs.
 
-MEASURED 2026-09-20 over E:/Gemstone/dev/lich-5/logs (208 files):
+Over a corpus of 208 recorded sessions:
 
            outer -> inner        count
              cmd -> exist          322

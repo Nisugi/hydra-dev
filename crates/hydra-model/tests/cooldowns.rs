@@ -1,7 +1,6 @@
 //! Which characters a spell has locked out.
 //!
-//! Ports the tracking half of Lich PR #1597. The five spells that declare a
-//! cooldown, and the two cast mechanics that fill them, are pinned in
+//! The five spells that declare a cooldown, and the two cast mechanics that fill them, are pinned in
 //! `tests/spells.rs`; this is what the tracker does with them.
 
 use hydra_model::state::cooldowns::Cooldowns;
@@ -37,8 +36,8 @@ mod group_castings {
 
     #[test]
     fn a_member_still_locked_out_is_skipped_not_restamped() {
-        // **Lich's rule, and porting it wrong would be a real bug**
-        // (`group.rb:201`): a member still on cooldown did not receive this
+        // **Getting this wrong would be a real bug**: a member still on
+        // cooldown did not receive this
         // casting, so their own cooldown keeps running. Re-stamping would
         // extend it every time someone else got a buff -- a groupmate who
         // never becomes castable.
@@ -71,8 +70,8 @@ mod group_castings {
 
     #[test]
     fn someone_who_joined_after_the_casting_reads_as_ready() {
-        // Lich's comment (`group.rb:175`): "Someone who joins after a casting
-        // has no stamp and reads as ready, which is correct."
+        // Someone who joins after a casting has no stamp and reads as ready,
+        // which is correct.
         let mut held = Cooldowns::default();
         held.record_group(HEROISM, &[member("-1", "Ryeka")], 1000);
         assert!(held.ready(HEROISM, "Latecomer", 1000));
@@ -110,9 +109,9 @@ mod target_castings {
 
     #[test]
     fn it_counts_whoever_cast_it_and_whether_or_not_they_are_grouped() {
-        // `group.rb:212`'s comment: "seeing someone else put a target on
-        // cooldown is as useful as doing it yourself, and the target need not
-        // be in the group." So this takes a noun, not a member.
+        // Seeing someone else put a target on cooldown is as useful as doing
+        // it yourself, and the target need not be in the group. So this takes
+        // a noun, not a member.
         let mut held = Cooldowns::default();
         held.record_target(WALL, "AStranger", 1000);
         assert!(!held.ready(WALL, "AStranger", 1000));
@@ -146,8 +145,7 @@ mod reading {
 
     #[test]
     fn nothing_recorded_reads_as_ready() {
-        // **Zero, not `None`.** Lich's answer (`group.rb:235`) and the right
-        // one: a character nobody has seen buffed is castable, and an
+        // **Zero, not `None`**: a character nobody has seen buffed is castable, and an
         // `Option` would make every caller handle a case that means "yes".
         let held = Cooldowns::default();
         assert_eq!(held.remaining(HEROISM, "Anyone", 1000), 0);
@@ -215,8 +213,8 @@ mod over_a_game_state {
     #[test]
     fn without_a_server_clock_nothing_reads_as_ready() {
         // A cooldown cannot be judged without a clock, and answering "ready"
-        // would have a behavior cast into a lockout. §5.2 in its operational
-        // form: the honest answer is to say nothing is known to be castable.
+        // would have a behavior cast into a lockout. Unknown is not "yes":
+        // the honest answer is to say nothing is known to be castable.
         let mut state = GameState::default();
         assert_eq!(state.game_time_now(), None, "guard: no clock");
         for frame in hydra_protocol::Parser::new()
@@ -249,11 +247,10 @@ mod over_a_game_state {
 }
 
 mod fed_from_the_wire {
-    //! Review finding: `record_group` and `record_target` had no production
-    //! caller, so in a real session nothing was ever stamped and
-    //! `spell_cooldown_ready` named every member castable. These drive the
-    //! stamps from the lines Lich reads (`infomon/parser.rb:647-674`), through
-    //! `GameState::apply` and nothing else.
+    //! `record_group` and `record_target` need a production caller, or in a
+    //! real session nothing is ever stamped and `spell_cooldown_ready` names
+    //! every member castable. These drive the stamps from the game's cast
+    //! messages, through `GameState::apply` and nothing else.
 
     use super::{HEROISM, WALL};
     use hydra_model::GameState;
@@ -275,7 +272,7 @@ mod fed_from_the_wire {
     #[test]
     fn a_group_casting_locks_the_group_out() {
         // 215's start message, with the `your group` clause the caster sees
-        // for an EVOKE (`parser.rb:662`).
+        // for an EVOKE.
         let state = fed(&[
             RYEKA_JOINS,
             "<prompt time=\"1000\">&gt;</prompt>",
@@ -287,8 +284,7 @@ mod fed_from_the_wire {
             "Ryeka received it and is locked out"
         );
         // Against the stamping prompt's own second, not `game_time_now()`,
-        // which extrapolates on the local clock and would make this a race
-        // (the 2026-09-22 flaky test was exactly that).
+        // which extrapolates on the local clock and would make this a race.
         assert_eq!(state.cooldowns.remaining(HEROISM, "Ryeka", 1000), 180);
     }
 
@@ -307,7 +303,7 @@ mod fed_from_the_wire {
 
     #[test]
     fn a_targeted_casting_locks_out_whoever_it_names() {
-        // 140's third-person message (`parser.rb:666-673`), grouped or not.
+        // 140's third-person message, grouped or not.
         let state = fed(&[
             "<prompt time=\"1000\">&gt;</prompt>",
             "A wall of force surrounds Ryeka.",
@@ -318,7 +314,7 @@ mod fed_from_the_wire {
 
     #[test]
     fn every_cooldown_message_in_the_table_compiles() {
-        // The messages are Lich's Ruby regexes, compiled by `regex`. One that
+        // The messages are regexes, compiled by `regex`. One that
         // failed to compile would be a cooldown that silently never starts.
         let (compiled, declared) = hydra_model::spells::cooldown_messages_compiled();
         assert_eq!(compiled, declared);

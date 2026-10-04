@@ -2,12 +2,10 @@
 //!
 //! # Why one, and why strict
 //!
-//! Eight private copies of this existed -- `number`/`signed` twice
-//! (`currency.rs`, `experience_report.rs`), and comma-strippers in `bank.rs`,
-//! `standing.rs` (two), `training.rs`, `bounty_status.rs` and `blocks.rs`. They
-//! disagreed about the one thing that matters: the two `number`s kept **every
-//! digit and dropped everything else**, so `"12a3"` read as `123` and
-//! `"-5 (was 9)"` as `59`.
+//! Every reader of a game figure -- currency, experience, the bank, standing,
+//! the bounty, `info` -- uses this one, so they cannot disagree about the one
+//! thing that matters. Keeping **every digit and dropping everything else**
+//! would read `"12a3"` as `123` and `"-5 (was 9)"` as `59`.
 //!
 //! That is the partial parse `hydra-protocol`'s `numbers.rs` refuses in its
 //! own `signed`: *"a partial parse of something unexpected, which is precisely
@@ -15,9 +13,9 @@
 //! did not send is worse than no figure, because a caller cannot tell the two
 //! apart -- `None` at least says "not understood".
 //!
-//! So this accepts exactly what Lich's captures accept, `-?[\d,]+`, and
-//! nothing else: the whole token must be a number, commas are the only
-//! separator, and the sign survives. `T` decides the range, so an unsigned
+//! So this accepts exactly `-?[\d,]+`, and nothing else: the whole token must
+//! be a number, commas are the only separator, and the sign survives. `T`
+//! decides the range, so an unsigned
 //! target refuses a minus sign by construction rather than by a check here.
 
 use std::str::FromStr;
@@ -54,8 +52,8 @@ mod tests {
 
     #[test]
     fn a_partial_number_is_refused_not_repaired() {
-        // The defect the copies had: filtering to digits turned these into
-        // numbers the wire never sent.
+        // Filtering to digits would turn these into numbers the wire never
+        // sent.
         assert_eq!(grouped::<u64>("12a3"), None);
         assert_eq!(grouped::<u64>("1 024"), None);
         assert_eq!(grouped::<i64>("-5 (was 9)"), None);

@@ -1,6 +1,6 @@
 //! The `Spells` stream, typed: which spells the game lists for a character.
 //!
-//! `spells_known.xml` is a real login's list, cut 2026-09-21 from a live log
+//! `spells_known.xml` is a real login's list, cut from a live log
 //! (`FIXTURES.md` has the provenance). The counts asserted here were MEASURED
 //! on the fixture before the test was written:
 //!

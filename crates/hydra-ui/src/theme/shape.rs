@@ -2,13 +2,8 @@
 //! the controls are, the scrollbar, the shadows, the panes' spacing, the
 //! bars' thickness, the title bars' height, and how a button is drawn.
 //!
-//! Blueprint: Cena's `cena-ui/src/theme/shape.rs` (corner, edge, density,
-//! scrollbar, shadows), widened by the author (2026-10-02) with corners per
-//! kind of thing, pane spacing, bar thickness, the title bars' height and
-//! where their words sit as theme values, and a button style.
-//!
-//! **Every default is what Hydra drew before**, so a theme that says
-//! nothing of its shape changes nothing: egui's own corners for controls
+//! **Every default is Hydra's plain look**, so a theme that says nothing of
+//! its shape changes nothing: egui's own corners for controls
 //! (2) and windows (6), Hydra's 3 for its bars and panes, cells edge to
 //! edge, bars filling their panes, egui's title bars, filled buttons.
 

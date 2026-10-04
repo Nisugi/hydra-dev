@@ -1,4 +1,4 @@
-//! Presets (`plan/49` Stage A step 7), Hydra's and a player's library.
+//! Presets, Hydra's and a player's library.
 
 use std::collections::HashSet;
 
@@ -166,9 +166,9 @@ fn the_library_is_kept_in_its_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The crate review of 2026-10-01, GU-B-1: a library that cannot be read
-/// was loaded empty, and the next preset saved wrote over it with that one
-/// alone. It is kept beside as `.unread`, and the player is told.
+/// A library that cannot be read is not loaded empty and then written over
+/// by the next preset saved: it is kept beside as `.unread`, and the player
+/// is told.
 #[test]
 fn an_unreadable_library_is_kept_not_written_over() {
     let dir = std::env::temp_dir().join(format!("hydra-presets-unread-{}", std::process::id()));

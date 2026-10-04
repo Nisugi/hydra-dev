@@ -1,14 +1,14 @@
 //! Casting a spell at a thing **and staying put**, which six routines do.
 //!
-//! Upstream is `Spell[n].cast(target)` behind `wait_until { affordable? }`,
-//! and recast on `[Spell Hindrance`. `Action::CastAt` cannot say it: as a step
+//! Wait until the spell is affordable, cast it at the target, and cast again
+//! on `[Spell Hindrance`. `Action::CastAt` cannot say it: as a step
 //! it is followed by the wait to be carried elsewhere (it was built for
 //! Phase), and a pillar carries nobody. So this asks for what the driver's
 //! own cast sends (`hands::cast_commands`): `prepare <n>` then `cast
 //! <target>`, as two [`Next::Put`]s, and the caller reads the second's answer.
 //!
-//! Upstream waits for mana for ever. This waits [`MANA_WAITS`] times
-//! [`MANA_WAIT_MS`] and then gives the caller [`Turn::NoMana`].
+//! The wait for mana is bounded: [`MANA_WAITS`] times [`MANA_WAIT_MS`], and
+//! then the caller is given [`Turn::NoMana`].
 //!
 //! A gauge or a spell list the game has not stated yet (`None`) counts as
 //! *not known* and as *affordable*: the first keeps a walker from preparing a
@@ -33,17 +33,17 @@ fn listed(list: Option<&std::collections::HashSet<String>>, number: u16) -> Opti
     Some(list?.contains(name_of(number)?))
 }
 
-/// `Spell[n].known?`
+/// Whether the walker knows the spell. Not known when the list is unstated.
 pub(super) fn knows(seen: &Seen<'_>, number: u16) -> bool {
     listed(seen.walker.known_spells.as_ref(), number).unwrap_or(false)
 }
 
-/// `Spell[n].affordable?`
+/// Whether the walker can afford the spell. Affordable when unstated.
 pub(super) fn affords(seen: &Seen<'_>, number: u16) -> bool {
     listed(seen.walker.affordable_spells.as_ref(), number).unwrap_or(true)
 }
 
-/// `Spell[n].active?`
+/// Whether the spell is active on the walker. Not when unstated.
 pub(super) fn active(seen: &Seen<'_>, number: u16) -> bool {
     listed(seen.walker.active_spells.as_ref(), number).unwrap_or(false)
 }
@@ -51,9 +51,9 @@ pub(super) fn active(seen: &Seen<'_>, number: u16) -> bool {
 /// What must be true before the spell is prepared.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pay {
-    /// `Spell[n].affordable?`
+    /// The spell is affordable (`affords`).
     Affordable,
-    /// `XMLData.mana > n`
+    /// The walker's mana is over this. Unstated mana counts as over.
     ManaOver(i32),
 }
 

@@ -1,4 +1,4 @@
-//! `plan/25` step 2: the writer.
+//! The player log's writer.
 //!
 //! These touch the filesystem, under a per-test temp directory keyed by name
 //! so a parallel run cannot have two tests in one directory. `character_store`
@@ -52,8 +52,7 @@ fn a_line_lands_in_a_dated_file_for_its_character() {
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
     assert!(
         // `Path::extension` rather than `ends_with(".log")`: the latter is a
-        // case-sensitive comparison, which is the class of bug the character
-        // store carried until 2026-09-22.
+        // case-sensitive comparison, an easy class of bug to carry.
         name.starts_with("nisugi_")
             && std::path::Path::new(&name)
                 .extension()
@@ -66,7 +65,7 @@ fn a_line_lands_in_a_dated_file_for_its_character() {
 #[test]
 fn the_written_line_is_the_format_the_reader_parses() {
     // One format, defined once. If `format_line` and `parse_line` ever
-    // disagree, step 3's reader silently stops finding lines the writer wrote.
+    // disagree, the reader silently stops finding lines the writer wrote.
     let l = line("death", "The kobold falls to the ground and dies.");
     let rendered = writer::format_line(&l);
 
@@ -303,10 +302,9 @@ async fn an_idle_writer_flushes_on_the_timer_while_the_session_lives() {
 
 #[tokio::test]
 async fn a_write_failure_is_counted_rather_than_ending_the_run() {
-    // `plan/12` §5.5: a session survives a failed log. The line is lost, the
-    // loss is VISIBLE, and the writer keeps going -- which is exactly what the
-    // reference implementation does not do (its error goes to console.error
-    // and nowhere a player can see).
+    // A session survives a failed log. The line is lost, the loss is
+    // VISIBLE, and the writer keeps going, rather than the error going to a
+    // console and nowhere a player can see.
     //
     // The failure is forced by making the log directory a FILE, so
     // `create_dir_all` cannot succeed.
@@ -324,10 +322,10 @@ async fn a_write_failure_is_counted_rather_than_ending_the_run() {
         "guard: the channel accepted it, so any loss below is the WRITER's"
     );
 
-    // **Every sender must go before `run` can end.** A first draft kept a
-    // `log.clone()` alive past this point so the counter could be read
-    // afterwards -- which meant a sender still existed, so `sink.recv()` never
-    // returned `None`, so `run` looped forever and the whole suite hung. The
+    // **Every sender must go before `run` can end.** Keeping a `log.clone()`
+    // alive past this point so the counter could be read afterwards would
+    // mean a sender still existed, so `sink.recv()` would never return
+    // `None`, `run` would loop forever and the whole suite would hang. The
     // count is readable through the sink's own handle, which `run` gives back.
     drop(log);
 

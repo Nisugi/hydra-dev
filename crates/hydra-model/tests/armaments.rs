@@ -1,7 +1,4 @@
-//! Weapon, armor and shield tables, spot-checked against the Ruby source.
-//!
-//! The oracle is `reference/lich-5/lib/gemstone/armaments/`, read with Ruby
-//! rather than by eye:
+//! Weapon, armor and shield tables, spot-checked against known values:
 //!
 //! ```text
 //! broadsword DF:  [nil, 0.45, 0.3, 0.25, 0.225, 0.2]
@@ -25,7 +22,7 @@ use hydra_model::state::armaments::{
 
 /// **The same weapon can appear in two categories with different stats.**
 ///
-/// MEASURED: eleven do. A bastard sword is `edged` at DF 0.45 one-handed and
+/// Eleven do. A bastard sword is `edged` at DF 0.45 one-handed and
 /// `two_handed` at 0.55; a handaxe is `edged` and `thrown`; a cestus is
 /// `brawling` and `unarmed`. Keying the table by id alone silently kept 85 of
 /// 96 rows, which `every_table_loads` caught.
@@ -44,9 +41,8 @@ fn a_weapon_can_belong_to_two_categories() {
 
 /// The tables load, with the counts the extractor reported.
 ///
-/// A dropped table is the failure this catches: `shield_stats.rb` was loaded
-/// and never written by the first version of the extractor, and nothing else
-/// here would have noticed.
+/// A dropped table is the failure this catches: a table the extractor read
+/// but never wrote would go unnoticed by everything else here.
 #[test]
 fn every_table_loads() {
     assert_eq!(weapons().count(), 96, "96 weapons");
@@ -60,7 +56,7 @@ fn every_table_loads() {
     assert_eq!(alias_count(), 706);
 }
 
-/// A weapon's scalars match the Ruby.
+/// A weapon's scalars match the known values.
 #[test]
 fn a_weapon_carries_its_stats() {
     let Some(sword) = weapon("edged", "broadsword") else {
@@ -104,7 +100,7 @@ fn avd_is_indexed_by_armor_sub_group() {
     assert_eq!(sword.avd_vs(21), None, "nor 21");
 }
 
-/// An armor sub-group's stats match the Ruby.
+/// An armor sub-group's stats match the known values.
 #[test]
 fn armor_carries_its_stats() {
     let Some(plate) = armor("full_plate") else {
@@ -120,8 +116,8 @@ fn armor_carries_its_stats() {
 
 /// **Crit divisor is derived from the armor group, not stored.**
 ///
-/// `armor_stats.rb:352-357`. An earlier extractor wrote an empty column for
-/// this, having guessed a field name the data does not have.
+/// An extractor that looked for a stored field would write an empty column:
+/// the data has no such field.
 #[test]
 fn the_crit_divisor_comes_from_the_armor_group() {
     let by_name = |name: &str| armor(name).and_then(hydra_model::Armor::crit_divisor);
@@ -158,7 +154,7 @@ fn coverage_buckets_the_sub_group() {
 ///
 /// Indices 8, 15 and 18 correspond to no live spell circle. Collapsing them
 /// to zero would make the table claim a Savant hindrance nobody has measured
-/// -- the same rule `plan/12` §5.2 applies to game state.
+/// -- the same rule that "unknown" is not "zero" applies to game state.
 #[test]
 fn an_absent_circle_is_none_not_zero() {
     let Some(cloth) = armor("normal_clothing") else {
@@ -177,7 +173,7 @@ fn an_absent_circle_is_none_not_zero() {
     assert_eq!(cloth.hindrances.len(), 20, "twenty positional slots");
 }
 
-/// **The aliases are the reason this table is worth porting.**
+/// **The aliases are the reason this table is worth having.**
 ///
 /// `a flyssa` on the wire is a broadsword. That mapping lives only here.
 #[test]
@@ -200,7 +196,7 @@ fn alias_lookup_is_forgiving_of_case() {
 
 /// **An alias is not always unique, and every match is returned.**
 ///
-/// MEASURED: `aketon` names both `double_leather` and `reinforced_leather`.
+/// `aketon` names both `double_leather` and `reinforced_leather`.
 /// Returning one would attribute the wrong stats to a real item -- the same
 /// reasoning `resolve_noun` records for room objects.
 #[test]

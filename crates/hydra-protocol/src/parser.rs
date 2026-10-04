@@ -7,43 +7,36 @@
 //! 5,079,826 tags measured 23,328 `<style ...>` opens and **zero** `</style>`
 //! closes, plus `<output class="mono"/>` / `<output class=""/>` as an
 //! open/close pair that is self-closing at both ends. A tree-building parser
-//! must either error or invent structure, and Rule 2.2 (`plan/05:276-283`)
-//! forbids erroring on unknown input.
+//! must either error or invent structure, and this parser never errors on
+//! unknown input.
 //!
 //! The malformations that would justify a tolerant library are **absent**. In
 //! that same sample: 0 tags split across a newline, 0 unquoted attribute
 //! values, 0 tags opened without a `>` on the line. The wire is well-lexed
 //! even though it is not well-formed. A substring scanner is sufficient, and
-//! sufficient is the KISS answer (`plan/05` §-1). Vellum reached the same
-//! conclusion: `quick-xml` is in its manifest but appears nowhere in
-//! `src/parser*` -- only in config and static-data loaders.
+//! sufficient is the simplest answer.
 //!
 //! # The read boundary
 //!
 //! **A [`Parser`] consumes whole lines and never sees a TCP fragment.** The
 //! socket reassembles with `read_until(b'\n')` before decoding, which is
-//! Vellum's approach (`reference/VellumFE/src/network.rs:534`) and is correct:
-//! the measurement above says the line is a safe frame boundary on this wire.
-//! `read_until` on bytes rather than `read_line` on a `String` is also load
-//! bearing -- the stream is CP1252, and `read_line` returns `InvalidData` on
-//! any non-UTF-8 byte, which used to hard-disconnect Vellum.
+//! correct: the measurement above says the line is a safe frame boundary on
+//! this wire. `read_until` on bytes rather than `read_line` on a `String` is
+//! also load bearing -- the stream is CP1252, and `read_line` returns
+//! `InvalidData` on any non-UTF-8 byte, which would hard-disconnect a client.
 //!
 //! [`Parser::push_bytes`] implements that reassembly here, so the rule is
 //! enforced by this crate rather than assumed of its caller, and so a test can
 //! drive a split at every byte offset.
 //!
-//! **Where Vellum has a bug, this does not port it.** A tag with no `>` before
-//! the line ends is appended to the text buffer with no log and no type
-//! (`src/parser.rs:733-736`, "No closing >, treat rest as text"); parser state
-//! then silently desyncs. Its own fixture contains this case
-//! (`tests/fixtures/parser_edge_cases.xml:31`) and no test asserts anything
-//! about it. Here it is [`Frame::MalformedTag`]: typed, logged, rendered.
+//! **A tag with no `>` before the line ends is not prose.** Appended to the
+//! text buffer, it would silently desync parser state. Here it is
+//! [`Frame::MalformedTag`]: typed, logged, rendered.
 //!
 //! # MULTI-LINE CAPTURES: measured, and deliberately not built
 //!
-//! An earlier draft buffered a `<compDef>`/`<component>`/`<inv>` whose close
-//! tag was on a later line, accumulating until the close arrived. That path is
-//! **gone**, on evidence:
+//! Buffering a `<compDef>`/`<component>`/`<inv>` whose close tag is on a later
+//! line, accumulating until the close arrives, is **not built**, on evidence:
 //!
 //! ```text
 //! $ grep -h -cE '<(compDef|component|inv)[^>]*>[^<]*$' <272 stratified files>
@@ -52,43 +45,38 @@
 //! 447095                  # opens in total
 //! ```
 //!
-//! and, driving the parser itself over 60 of those files, **1,230,355 wire
-//! lines with the capture state entered zero times.** Two years of traffic
-//! does not contain the case.
+//! and, driving the parser over 60 of those files, **1,230,355 wire lines
+//! with no such open.** Two years of traffic does not contain the case.
 //!
-//! What it did contain was a black hole. The buffer was bounded by
-//! `MAX_LINE_BYTES` of *accumulated body*, which is not a bound on frames
-//! lost: at a realistic 60-character line, **4,297 consecutive lines of game
-//! text were swallowed** before the cap fired -- 3,236 at 80 characters, 1,019
-//! at 256. Only a `<prompt>` broke it sooner. So the machinery carried a
-//! multi-thousand-line silent-loss risk for a case the wire has never
-//! produced, which is precisely the abstraction `plan/05` §-1 says to not
-//! build until the third occurrence.
+//! Such a buffer would also be a black hole. Bounded by `MAX_LINE_BYTES` of
+//! *accumulated body*, which is not a bound on frames lost, at a realistic
+//! 60-character line it would swallow **4,297 consecutive lines of game
+//! text** before the cap fired -- 3,236 at 80 characters, 1,019 at 256. Only
+//! a `<prompt>` would break it sooner. That is a multi-thousand-line
+//! silent-loss risk for a case the wire has never produced.
 //!
-//! An unclosed paired tag is now [`Frame::MalformedTag`], same as any other
+//! An unclosed paired tag is [`Frame::MalformedTag`], same as any other
 //! tag with no terminator: typed, surfaced, and bounded to its own line.
-//! **Upgrade trigger:** if the Tier 2 replay ever reports a `MalformedTag`
+//! **Upgrade trigger:** if the corpus replay ever reports a `MalformedTag`
 //! whose `raw` begins `<compDef`, `<component` or `<inv`, the wire has started
-//! sending this and the buffering path comes back -- bounded by *lines*, two
+//! sending this and a buffering path is needed -- bounded by *lines*, two
 //! or three, not by bytes.
 //!
 //! # The prompt as a resync barrier
 //!
-//! Vellum's single best idea (`src/parser/handlers.rs:290-314`, owner decision
-//! 2026-08-27): at every `<prompt>`, force-close open streams and drop
-//! orphaned markup. It is what makes the push/pop imbalance harmless -- the
+//! At every `<prompt>`, force-close open streams and drop orphaned markup.
+//! It is what makes the push/pop imbalance harmless -- the
 //! corpus has 19,142 `pushStream` against 14,714 `popStream`, because
 //! `pushStream` is not a stack discipline. Prompts are frequent (207,626 in
 //! the sample), so this **bounds all state corruption to one round**.
 //!
 //! # What this parser does NOT do
 //!
-//! `is_gsl_tag_line` is **not** ported. Vellum drops any line beginning `GS` +
-//! a lowercase letter (`src/parser/text.rs:394`), which I confirmed by running
-//! it also swallows `"GSrule violations are handled by the GameMasters."` and
+//! It does not drop lines that look like GSL framing by their first letters.
+//! A rule that drops any line beginning `GS` + a lowercase letter also
+//! swallows `"GSrule violations are handled by the GameMasters."` and
 //! `"GShaldi the merchant nods at you."` -- ordinary game prose, silently
-//! discarded, contradicting the same file's stated policy. Cena talks to the
-//! game directly as well as through Lich, so the latent case is live. GSL
+//! discarded. Hydra talks to the game directly, so the case is live. GSL
 //! framing, when needed, must key on the `\x1C` prefix that actually marks it.
 
 use crate::frame::Frame;
@@ -109,18 +97,16 @@ use wire::{CLIENT_OPEN, COMMENT_CLOSE, SETTINGS_CLOSE, client_region};
 
 /// Hard ceiling on a single accumulated line.
 ///
-/// A close tag that never comes must not buffer forever; Vellum applies the
-/// same guard to multi-line captures (`src/parser/handlers.rs:199-206`). At
-/// the limit the buffer is flushed as text rather than grown, so a hostile or
+/// A close tag that never comes must not buffer forever. At the limit the
+/// buffer is flushed as text rather than grown, so a hostile or
 /// broken peer costs bounded memory instead of the process.
 const MAX_LINE_BYTES: usize = 256 * 1024;
 
 /// Stateful, per-session line transducer.
 ///
 /// One per session: it holds the stream stack and markup state for **that**
-/// character's connection. Rule 5.2 (`plan/05:400-408`) -- no process globals
-/// -- is why this is an owned value with no `static` behind it, and it is what
-/// lets 3-25 sessions share a process.
+/// character's connection. It is an owned value with no `static` behind it --
+/// no process globals -- which is what lets many sessions share a process.
 #[derive(Debug, Default)]
 pub struct Parser {
     /// Bytes received but not yet terminated by a newline.
@@ -155,19 +141,19 @@ pub struct Parser {
     /// At most `SETTINGS_CLOSE.len()` bytes, so a 786 KB blob costs eleven bytes
     /// of state rather than 786 KB of buffer. That is what lets `push_bytes`
     /// skip the line cap entirely while a blob is open -- see its settings
-    /// arm for the three defects that removes.
+    /// arm for why.
     settings_tail: Vec<u8>,
     /// The `<inventoryViewItem>` block being captured across lines.
     ///
     /// The parser's ONLY multi-line capture. See `view_item.rs` for why this
-    /// one exists when the general capture path was removed, and for the
-    /// line bound that keeps its worst case countable.
+    /// one exists when there is no general capture path, and for the line
+    /// bound that keeps its worst case countable.
     view_item: Option<view_item::ViewItem>,
     /// Discarding the tail of a line that exceeded [`MAX_LINE_BYTES`].
     ///
     /// Set when the cap fires, cleared by the next newline. It is what lets
     /// the parser resume on a known boundary instead of mid-token: see
-    /// [`Parser::push_bytes`] for the markup-into-prose bug that required it.
+    /// [`Parser::push_bytes`] for the markup-into-prose failure it prevents.
     dropping_oversized_line: bool,
 }
 
@@ -182,9 +168,9 @@ pub struct Parser {
 ///
 /// So `</stream>` must close a stream a paired `<stream>` opened, and never an
 /// enclosing `<pushStream>` redirect. Without the opener recorded there is no
-/// way to honour that: the stack held bare ids, the closer guessed with
-/// "innermost non-empty id", and a paired `<stream>` nested inside a
-/// `<pushStream id='inv'/>` popped `inv`.
+/// way to honour that: with a stack of bare ids, a closer guessing
+/// "innermost non-empty id" would let a paired `<stream>` nested inside a
+/// `<pushStream id='inv'/>` pop `inv`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct OpenStream {
     /// The `id=` attribute; `""` for a `<pushStream>` with no id.
@@ -202,23 +188,22 @@ impl Parser {
 
     /// Parse one complete line, newline already removed.
     ///
-    /// Never panics on any input: that is `plan/06` §1.5's non-negotiable, and
-    /// `tests/parser_never_panics.rs` drives it with arbitrary bytes and with
-    /// real malformed corpus fragments.
+    /// Never panics on any input: `tests/parser_never_panics.rs` drives it
+    /// with arbitrary bytes and with real malformed corpus fragments.
     pub fn parse_line(&mut self, line: &str) -> Vec<Frame> {
         // **Wrapped so the line-end mark happens exactly once, on every path.**
         // The inner function has several early returns -- a settings blob, a
         // blank line, the oversized guard -- and marking at each is the version
         // that rots: a new early return would silently emit text runs that no
-        // consumer could terminate, which is the bug this field exists to fix.
+        // consumer could terminate, which is what `ends_line` exists to prevent.
         let mut frames = self.parse_line_inner(line);
         Self::mark_line_end(&mut frames);
         // **Link state does not cross a line boundary.**
         //
-        // `links` was popped by `</a>`/`</d>` and otherwise cleared only by a
-        // prompt, so an unclosed `<a href='x'>` kept accumulating: every
-        // later `Text` frame carried the whole prefix, and cloned it.
-        // MEASURED before the fix, three prompt-less lines:
+        // `links` is popped by `</a>`/`</d>`; cleared only by a prompt, an
+        // unclosed `<a href='x'>` would keep accumulating: every later `Text`
+        // frame would carry the whole prefix, and clone it. Over three
+        // prompt-less lines:
         //
         // ```text
         // link.text = "unclosed linksecond line here"
@@ -226,15 +211,14 @@ impl Parser {
         // ```
         //
         // That is O(N^2) bytes through the broadcast ring for N lines, on
-        // input this crate's own hostile-fragment tests already produce
-        // (review PR-8).
+        // input this crate's own hostile-fragment tests produce.
         //
         // Clearing here rather than tracking the close is right because this
         // parser is LINE-SCOPED by design: a paired tag whose close is not on
         // the same line becomes a `MalformedTag` rather than being buffered
         // (see `parse_line_inner`'s close-tag scan, and MULTI-LINE CAPTURES in
-        // the module header). Link state surviving the boundary contradicted
-        // that, and the corpus measured no tag spanning a line.
+        // the module header). Link state surviving the boundary would
+        // contradict that, and the corpus has no tag spanning a line.
         self.links.clear();
         self.links_over = 0;
         frames
@@ -259,11 +243,11 @@ impl Parser {
         }
 
         // **One loop, two modes, and no recursion.** A line can open and
-        // close captures any number of times, and each handoff used to be a
-        // nested call -- `parse_line` into the capture and back into
-        // `parse_line`. MEASURED: 2,000 `<inventoryViewItem>` open/close pairs
-        // on one 92 KB line, under the line cap, overflowed a 2 MiB stack in a
-        // release build. That is an abort, not a panic, so it took every
+        // close captures any number of times. Were each handoff a nested
+        // call -- `parse_line` into the capture and back into `parse_line` --
+        // 2,000 `<inventoryViewItem>` open/close pairs on one 92 KB line,
+        // under the line cap, would overflow a 2 MiB stack in a release
+        // build. That is an abort, not a panic, so it would take every
         // session in the process with it.
         //
         // Each turn either consumes at least one tag or switches mode, so this
@@ -301,9 +285,8 @@ impl Parser {
 
             // `<!-- CLIENT --> ... <!-- ENDCLIENT -->` is a client-echo
             // REGION, not a comment pair, and everything inside it is the
-            // client's own traffic rather than server output. The Tier 2
-            // replay found it by reporting `!--`, `stgupd`, `options`, `o`,
-            // `w` and `<r` as unknown tag names -- all of them inside such a
+            // client's own traffic rather than server output: `!--`,
+            // `stgupd`, `options`, `o`, `w` and `<r` appear inside such a
             // region, none of them ever sent by the game.
             //
             // The player's typed command is the one part worth keeping:
@@ -328,23 +311,20 @@ impl Parser {
             // `ignores`, `panels`, `toggles` and about twenty more, none of
             // them game protocol.
             //
-            // VERIFIED in `GST-Nisugi/2024/11/xml/2024-11-07_20-24-19.xml`:
-            // the open tag, the close tag and all 26 distinct inner names are
-            // on line 6, one blob. The Tier 2 replay surfaced them a few at a
-            // time as the sample widened, which is what made clear that the
-            // right unit is the REGION, not a list of names to keep extending.
+            // The open tag, the close tag and all the inner names arrive as
+            // one blob. The right unit is the REGION, not a list of names to
+            // keep extending.
             //
-            // Cena is its own client and keeps its own configuration, so the
-            // blob is consumed whole and reported as one frame. Modelling its
-            // contents would claim a protocol understanding this crate does
-            // not have; letting its inner names reach `UnknownTag` would cry
-            // wolf on every login.
+            // Hydra keeps its own configuration, so the blob is consumed
+            // whole and reported as one frame. Modelling its contents would
+            // claim a protocol understanding this crate does not have;
+            // letting its inner names reach `UnknownTag` would cry wolf on
+            // every login.
             // The region is parser STATE, not a within-line scan, because the
-            // blob is bigger than a line: VERIFIED at 513,700 bytes on one
-            // line in `GST-Nisugi/2025/10/xml/2025-10-20_00-06-46.xml`, which
+            // blob can be bigger than a line -- over 500 KB on one line, which
             // the MAX_LINE_BYTES guard necessarily splits. A scan that only
             // looked inside this line would lose the close and leak the blob's
-            // 26 private element names into UnknownTag on every login.
+            // private element names into UnknownTag on every login.
             if tail.starts_with("<settings ") || tail.starts_with("<settings>") {
                 self.flush(&mut buffer, frames);
                 frames.push(Frame::ClientSettings);
@@ -372,16 +352,15 @@ impl Parser {
 
             // The first `>` ends the tag, quoted or not. A `>` inside a quoted
             // attribute value would cut the tag short here; the game writes
-            // one as `&gt;`. MEASURED 2026-09-29 over 1,371 of the archive's
-            // 10,849 `.xml` files, chosen at random: 0 tags with a raw `>`
-            // inside a quoted value: the regex
+            // one as `&gt;`. Over 1,371 recorded session files chosen at
+            // random there is no tag with a raw `>` inside a quoted value
+            // (the regex
             // `<[A-Za-z][^<>]*?(?:"[^"<]*>[^"<]*"|'[^'<]*>[^'<]*')[^<]*?>`
-            // over each file's bytes, four minutes of Python. Left as it is
-            // on that evidence; the trigger to change it is one such tag on
-            // the wire.
+            // over each file's bytes). Left as it is on that evidence; the
+            // trigger to change it is one such tag on the wire.
             let Some(close) = tail.find('>') else {
-                // Rule 2.2, and Vellum's silent-desync bug fixed: a tag that
-                // never closed is typed and logged, not smuggled into prose.
+                // A tag that never closed is typed and logged, not smuggled
+                // into prose, where it would silently desync the parser.
                 self.flush(&mut buffer, frames);
                 frames.push(Frame::MalformedTag {
                     raw: tail.to_owned(),
@@ -394,17 +373,15 @@ impl Parser {
             // A paired tag is handed to dispatch WHOLE -- `<prompt>x</prompt>`,
             // not `<prompt>` -- because its body is the frame's content. Cut
             // at the first `>` instead and every paired handler sees an empty
-            // body, which is a failure three goldens caught. Vellum has the
-            // same structure (`src/parser.rs:637-694`, its PAIRED_TAGS scan
-            // runs before the single-tag scan).
+            // body.
             let mut tag = open;
             if !open.ends_with("/>") && !text::is_close_tag(open) && is_paired(open) {
                 let close_tag = format!("</{}>", text::tag_name(open));
                 // A paired tag whose close is not on this line is typed and
                 // surfaced, never buffered: see MULTI-LINE CAPTURES in the
-                // module header for the measurement that removed the
-                // buffering path, and Rule 2.2 for why the answer is a frame
-                // rather than a silent drop.
+                // module header for the measurement behind that. The answer
+                // is a frame rather than a silent drop, as for any tag that
+                // cannot be read.
                 let Some(at) = tail.find(&close_tag) else {
                     self.flush(&mut buffer, frames);
                     frames.push(Frame::MalformedTag {
@@ -420,12 +397,11 @@ impl Parser {
             self.dispatch(tag, &mut buffer, frames);
 
             // Opening an `<inventoryViewItem>` hands the REST of this line to
-            // the capture. Without this the envelope opened the capture and
-            // the line kept parsing normally, so the `<result command='look'>`
-            // that follows it on the same line routed to `WindowHints` and
-            // its whole section was lost -- MEASURED against a real block:
-            // 39 sections captured where the wire sent 52, exactly one lost
-            // per response.
+            // the capture. Without this the envelope would open the capture
+            // and the line keep parsing normally, so the
+            // `<result command='look'>` that follows it on the same line
+            // would route to `WindowHints` and its whole section be lost --
+            // one section per response.
             if self.view_item.is_some() && !rest.is_empty() {
                 self.flush(&mut buffer, frames);
                 return Some(rest);
@@ -439,16 +415,14 @@ impl Parser {
 
 /// Tags whose body is content and must be dispatched whole.
 ///
-/// Ported from Vellum's `PAIRED_TAGS` (`src/parser.rs:637-651`). `<a>` and
-/// `<d>` are absent deliberately: their bodies are display text that belongs
+/// `<a>` and `<d>` are absent deliberately: their bodies are display text that belongs
 /// in the text stream, so they stay markup tags and their close is what pops
 /// the link.
 ///
 /// Three of these -- `menu`, `objectives`, `inventoryManager` -- have bodies
 /// of CHILDREN rather than text, and are here because something assembles
-/// those children (`dispatch.rs`). The doc used to say `objectives` was
-/// excluded for exactly that reason; it was, until it wasn't, and each time
-/// the children tokenized separately and landed in `WindowHints`.
+/// those children (`dispatch.rs`). Left out, the children would tokenize
+/// separately and land in `WindowHints`.
 fn is_paired(tag: &str) -> bool {
     matches!(
         text::tag_name(tag),
@@ -464,20 +438,17 @@ fn is_paired(tag: &str) -> bool {
             // A context menu's body is a run of `<mi>` children, so it is
             // captured whole and assembled in `dispatch.rs`. Without this the
             // items tokenize separately and arrive orphaned from the menu
-            // that answers for them -- VERIFIED against a real 60-item menu
-            // (`2026-09-20_12-19-45.xml:267`).
+            // that answers for them.
             //
             | "menu"
             | "objectives"
-            // A whole-inventory snapshot: one line, 149 items in the measured
-            // case, all of them `<i>` children. Without this each row
-            // tokenized on its own -- and `<i>` was in the STYLING arm, so
-            // they degraded to `Structural` with every attribute trapped in a
-            // raw string. MEASURED: 5,364 rows lost across 36 snapshots.
+            // A whole-inventory snapshot: one line, ~150 items, all of them
+            // `<i>` children. Without this each row would tokenize on its
+            // own and the snapshot never be assembled.
             | "inventoryManager"
             // The server teaching us dictionary rows. Without this each
             // `<cli>` tokenizes separately into `WindowHints` -- carrying its
-            // attributes, so nothing was lost, but arriving with nothing to
+            // attributes, so nothing is lost, but arriving with nothing to
             // join them to.
             | "cmdlist"
     )

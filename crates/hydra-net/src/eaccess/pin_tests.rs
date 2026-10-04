@@ -4,17 +4,14 @@
 //! temp directory; [`open_pinned`] against a TLS server on LOOPBACK in this
 //! test's own process, the same allowance `tests/keepalive.rs` uses. The
 //! server's certificate and key are throwaway fixtures made for these tests
-//! (`tests/fixtures/pin/`, self-signed, `CN=cena pin test ...`); they
-//! authenticate nothing.
+//! (`tests/fixtures/pin/`, self-signed); they authenticate nothing.
 
 use super::{PIN_FILENAME, Pinned, der_to_pem, open_pinned, pem_to_der, verify};
 use std::path::PathBuf;
 
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/pin/");
 
-/// A fixture file's text. Read at run time rather than embedded: the
-/// architecture tests limit what `include_str!` may embed, and a `.pem` is
-/// not on that list.
+/// A fixture file's text, read at run time.
 fn fixture(name: &str) -> String {
     std::fs::read_to_string(format!("{FIXTURES}{name}"))
         .unwrap_or_else(|e| panic!("fixture {name}: {e}"))
@@ -28,7 +25,7 @@ fn der(name: &str) -> Vec<u8> {
 /// A fresh directory for one test, and the pin path inside it. The pin sits
 /// one level down so first use has to create its directory.
 fn scratch(test: &str) -> (PathBuf, PathBuf) {
-    let dir = std::env::temp_dir().join(format!("cena-pin-{test}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("hydra-pin-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let pin = dir.join("data").join(PIN_FILENAME);
     (dir, pin)
@@ -80,7 +77,7 @@ fn a_changed_certificate_is_fatal_and_the_pin_is_untouched() {
         error.detail.contains(&format!("delete {}", pin.display())),
         "the operator is told which file to delete: {error}"
     );
-    // No silent re-pin: Lich's hole (`plan/10` section 2.3).
+    // No silent re-pin: that would let one MITM install a persistent pin.
     assert_eq!(
         std::fs::read(&pin).expect("read pin"),
         before,
@@ -100,7 +97,7 @@ fn crlf_and_lf_pins_decode_to_the_same_der() {
     assert_eq!(pem_to_der(crlf.as_bytes()), Ok(presented.clone()));
 
     // And the case that matters: a pin file an editor or git converted to CRLF
-    // still MATCHES. Lich compares PEM text and re-pins on every login here.
+    // still MATCHES. Comparing PEM text would refuse it on every login.
     let (dir, pin) = scratch("crlf");
     std::fs::create_dir_all(pin.parent().expect("has a parent")).expect("mkdir");
     std::fs::write(&pin, crlf).expect("write pin");

@@ -1,70 +1,61 @@
 //! The typed shape of one critical-hit table entry.
 //!
-//! Split from `crit.rs` under Rule 4.1 (`plan/05:352-353`) -- move code down,
-//! do not raise the cap. This file is the vocabulary; `crit/load.rs` is the
-//! parser and `crit.rs` is the table and its lookup.
+//! This file is the vocabulary; `crit/load.rs` is the parser and `crit.rs` is
+//! the table and its lookup.
 //!
-//! Integer widths are **measured, not guessed** (`plan/05` §-2). Every range
-//! quoted below came from a census over all 2,394 entries, reproducible with:
-//!
-//! ```text
-//! $ ruby crates/hydra-model/tools/extract_crit_tables.rb \
-//!        reference/lich-5/lib/<game>/critranks /tmp/crit.tsv
-//! 21 table files -> 2394 entries -> /tmp/crit.tsv
-//! ```
+//! Integer widths are **measured, not guessed**. Every range quoted below
+//! came from a census over all 2,394 entries of `data/crit_tables.tsv`.
 
 use std::fmt;
 
-/// The damage type of a critical hit: one Lich table file each.
+/// The damage type of a critical hit: one table each.
 ///
-/// 21 variants, which is every `*critical_table.rb` in
-/// `reference/lich-5/lib/<game>/critranks/`. `Generic` is the odd one --
-/// its table holds a single entry, the "is stunned" message that carries no
-/// location or damage type of its own
-/// (`reference/lich-5/lib/<game>/critranks/generic_critical_table.rb:7-11`).
+/// 21 variants, one per table. `Generic` is the odd one -- its table holds a
+/// single entry, the "is stunned" message that carries no location or damage
+/// type of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DamageType {
-    /// `acid_critical_table.rb`.
+    /// The acid table.
     Acid,
-    /// `cold_critical_table.rb`.
+    /// The cold table.
     Cold,
-    /// `crush_critical_table.rb`.
+    /// The crush table.
     Crush,
-    /// `disintegrate_critical_table.rb`.
+    /// The disintegrate table.
     Disintegrate,
-    /// `disruption_critical_table.rb`.
+    /// The disruption table.
     Disruption,
-    /// `fire_critical_table.rb`.
+    /// The fire table.
     Fire,
-    /// `generic_critical_table.rb`. One entry, at `Unspecified` rank 0: the bare "is stunned" message.
+    /// Generic. One entry, at `Unspecified` rank 0: the bare "is stunned" message.
     Generic,
-    /// `grapple_critical_table.rb`.
+    /// The grapple table.
     Grapple,
-    /// `impact_critical_table.rb`.
+    /// The impact table.
     Impact,
-    /// `lightning_critical_table.rb`.
+    /// The lightning table.
     Lightning,
-    /// `non_corporeal_critical_table.rb`. Spelled `non-corporeal` in Lich's `:type` field.
+    /// Non-corporeal. Spelled `non-corporeal` in the source's type field.
     NonCorporeal,
-    /// `plasma_critical_table.rb`.
+    /// The plasma table.
     Plasma,
-    /// `puncture_critical_table.rb`.
+    /// The puncture table.
     Puncture,
-    /// `slash_critical_table.rb`.
+    /// The slash table.
     Slash,
-    /// `steam_critical_table.rb`.
+    /// The steam table.
     Steam,
-    /// `ucs_grapple_critical_table.rb`. Unarmed-combat grapple.
+    /// Unarmed-combat grapple.
     UcsGrapple,
-    /// `ucs_jab_critical_table.rb`. Unarmed-combat jab.
+    /// Unarmed-combat jab.
     UcsJab,
-    /// `ucs_kick_critical_table.rb`. Unarmed-combat kick.
+    /// Unarmed-combat kick.
     UcsKick,
-    /// `ucs_punch_critical_table.rb`. Unarmed-combat punch.
+    /// Unarmed-combat punch.
     UcsPunch,
-    /// `unbalance_critical_table.rb`.
+    /// The unbalance table.
     Unbalance,
-    /// `vacuum_critical_table.rb`.
+    /// The vacuum table.
     Vacuum,
 }
 
@@ -73,9 +64,8 @@ impl DamageType {
     ///
     /// An associated `const`, not a `static`. That is deliberate: a `const` is
     /// inlined at each use site and has no address, so it cannot become a
-    /// process global however it is written, and this port therefore needs no
-    /// entry in `ALLOWED_STATICS` (plan/05 Rule 5.2, :400-408) -- the rule
-    /// multi-session depends on stays untouched.
+    /// process global however it is written. Multi-session depends on the
+    /// model holding no process-wide state.
     pub const ALL: [Self; 21] = [
         Self::Acid,
         Self::Cold,
@@ -100,11 +90,12 @@ impl DamageType {
         Self::Vacuum,
     ];
 
-    /// The spelling used as a hash key in Lich and as column 1 of the TSV.
+    /// The key spelling: column 1 of the TSV.
     ///
     /// Note this is the *key* spelling (`non_corporeal`), not the `:type`
     /// field's spelling (`"non-corporeal"`). The extractor asserts the two
-    /// agree under Lich's own `clean_key`, so there is one spelling here.
+    /// agree once the type field is normalised to a key, so there is one
+    /// spelling here.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -132,7 +123,7 @@ impl DamageType {
         }
     }
 
-    /// Parse the TSV / Lich key spelling.
+    /// Parse the TSV key spelling.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|t| t.as_str() == text)
@@ -204,7 +195,7 @@ impl Location {
         Self::Unspecified,
     ];
 
-    /// The spelling used as a Lich hash key and in the TSV; `parse` inverts it.
+    /// The key spelling used in the TSV; `parse` inverts it.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -242,8 +233,8 @@ impl fmt::Display for Location {
 /// Where a *secondary* wound landed.
 ///
 /// **This is not `Location`, and the difference is a measured data fact.**
-/// `both eyes` appears as a secondary wound location -- once, in
-/// `impact_critical_table.rb` -- and is not a level-2 key in any table.
+/// `both eyes` appears as a secondary wound location -- once, in the impact
+/// table -- and is not a location key in any table.
 /// Reusing `Location` would mean either inventing a `BothEyes` primary
 /// location no table has, or dropping the entry.
 ///
@@ -265,7 +256,7 @@ pub enum WoundLocation {
     Nerves,
     /// Key `right_leg`.
     RightLeg,
-    /// Key `both_eyes`. Once, in `impact_critical_table.rb`; no primary `Location` matches it.
+    /// Key `both_eyes`. Once, in the impact table; no primary `Location` matches it.
     BothEyes,
 }
 
@@ -335,11 +326,11 @@ impl fmt::Display for WoundLocation {
 /// never states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Position {
-    /// Lich's `KNEELING`; 13 entries.
+    /// `KNEELING` in the data; 13 entries.
     Kneeling,
-    /// Lich's `PRONE`; 319 entries, the common knockdown.
+    /// `PRONE` in the data; 319 entries, the common knockdown.
     Prone,
-    /// Lich's `SITTING`; 11 entries.
+    /// `SITTING` in the data; 11 entries.
     Sitting,
 }
 

@@ -1,10 +1,8 @@
 //! A tag's inner text, the two ways a caller can want it.
 //!
-//! Split out of `dispatch.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. That file reached 401 lines against its cap of
-//! 400 when the drop-nothing fix landed, and these two free functions are the
-//! part of it that is not dispatch: neither takes a `Parser`, neither emits a
-//! frame, and both are about turning bytes between two tags into a string.
+//! These free functions are apart from dispatch because they are not
+//! dispatch: none takes a `Parser`, none emits a frame, and all are about
+//! the bytes between two tags.
 
 use crate::text;
 
@@ -30,8 +28,8 @@ pub(super) fn inner_text(tag: &str) -> String {
 /// An envelope's own attributes must be read from here, never from the whole
 /// paired string. [`text::attribute`] scans every byte it is given, so asking
 /// the whole `<inventoryManager id=..><continuation root='777'/>...` for
-/// `root` found the CHILD's and reported it as the envelope's -- a fabricated
-/// value on an envelope that sent none (review 2026-09-23).
+/// `root` would find the CHILD's and report it as the envelope's -- a
+/// fabricated value on an envelope that sent none.
 pub(super) fn open_tag(tag: &str) -> &str {
     tag.find('>').map_or(tag, |end| &tag[..=end])
 }
@@ -39,13 +37,10 @@ pub(super) fn open_tag(tag: &str) -> &str {
 /// Every child element called `name` in a paired tag's body, each cut out as
 /// a standalone tag that [`text::attribute`] can read.
 ///
-/// The one implementation of what `menu`, `objectives`, `cmdlist` and
-/// `inventoryManager` each used to spell out -- `split('<')`, a prefix test,
-/// `format!("<{}>", ..)` -- four copies that had already drifted: the
-/// continuation row matched on `starts_with("continuation")` with no
-/// delimiter, so `<continuationX>` would have been read as one. Here the
-/// NAME must match exactly, and a child is cut at its own `>`, so prose
-/// after it is not folded into its attribute string.
+/// The one implementation `menu`, `objectives`, `cmdlist` and
+/// `inventoryManager` share. The NAME must match exactly -- a prefix test
+/// would read `<continuationX>` as a `<continuation>` -- and a child is cut at
+/// its own `>`, so prose after it is not folded into its attribute string.
 pub(super) fn children(tag: &str, name: &str) -> Vec<String> {
     inner_text(tag)
         .split('<')
@@ -60,18 +55,16 @@ pub(super) fn children(tag: &str, name: &str) -> Vec<String> {
 /// A tag's inner text as the layer above should receive it: nested markup
 /// flattened away, entities decoded, control characters stripped.
 ///
-/// Rule 2.1 (`plan/05:270-274`) says nothing above this crate sees an unparsed
-/// string, and five thin-tier fields broke it by handing back
-/// [`inner_text`] verbatim -- `Spell.text`, `LeftHand.item`, `RightHand.item`,
-/// `WorldEvent.text` and `ActiveEffect.text`. A `<worldEvent>` reading
-/// `"A <b>great</b> storm &amp; flood!"` reached the caller with the markup
-/// and the entity intact, which is the same violation this crate fixes for
-/// `Component` with `Runs`.
+/// Nothing above this crate sees an unparsed string, and five thin-tier
+/// fields would break that by handing back [`inner_text`] verbatim --
+/// `Spell.text`, `LeftHand.item`, `RightHand.item`, `WorldEvent.text` and
+/// `ActiveEffect.text`. A `<worldEvent>` reading
+/// `"A <b>great</b> storm &amp; flood!"` would reach the caller with the
+/// markup and the entity intact.
 ///
-/// The flatten is Vellum's (`src/parser/handlers.rs:718-737`). Unlike `Runs`
-/// it discards the style spans rather than modelling them: these are
-/// single-value fields and inventing a run vector for them would be structure
-/// no caller asked for (`plan/05` §-1). The upgrade trigger, recorded rather
+/// Unlike `Runs` it discards the style spans rather than modelling them:
+/// these are single-value fields and inventing a run vector for them would
+/// be structure no caller asked for. The upgrade trigger, recorded rather
 /// than pre-built: a consumer that needs the bold span inside a `<worldEvent>`
 /// moves that field to `Runs`, exactly as `Component` already is.
 ///
@@ -103,12 +96,10 @@ mod tests {
     /// A tag with a body, which is the shape `tagish()` in
     /// `tests/parser_never_panics.rs` cannot produce.
     ///
-    /// **That is the gap PR-10 names.** That generator emits one tag at a
-    /// time -- `<x/>`, `<x>`, `</x` -- and never a body BETWEEN two tags. So
-    /// `inner_text`'s whole job, the `rfind("</")` arm, was never reached: the
-    /// suite exercised only the early return and the `None => body` arm. A
-    /// property that never reaches the code under test passes for the same
-    /// reason an empty test does.
+    /// That generator emits one tag at a time -- `<x/>`, `<x>`, `</x` -- and
+    /// never a body BETWEEN two tags, so it never reaches `inner_text`'s whole
+    /// job, the `rfind("</")` arm. A property that never reaches the code
+    /// under test passes for the same reason an empty test does.
     fn tag_with_body() -> impl Strategy<Value = String> {
         let name = prop::sample::select(vec!["a", "d", "component", "preset", "b"]);
         let body = prop::sample::select(vec![
@@ -150,11 +141,10 @@ mod tests {
 
         /// The body starts strictly **after** the opening tag closes.
         ///
-        /// A first draft of this asserted the opening tag appears nowhere in
-        /// the result, and proptest refuted it in eight cases with
-        /// `<b>with <b>nested</b> markup</b>`: the body legitimately CONTAINS
-        /// `<b>`, because the body is nested markup. `inner_text` returns
-        /// markup by contract -- [`inner_display_text`] is the flattening one.
+        /// Not "the opening tag appears nowhere in the result":
+        /// `<b>with <b>nested</b> markup</b>` legitimately CONTAINS `<b>`,
+        /// because the body is nested markup. `inner_text` returns markup by
+        /// contract -- [`inner_display_text`] is the flattening one.
         ///
         /// So the real invariant is positional, not lexical: whatever is
         /// returned begins past the first `>`. That is what stops the opening
@@ -184,10 +174,9 @@ mod tests {
 
         /// `inner_display_text` yields **no markup at all**.
         ///
-        /// Rule 2.1: nothing above this crate sees an unparsed string. The
-        /// five thin-tier fields named in this module's doc broke exactly
-        /// this, and a property is the right shape for it because the claim
-        /// is universal rather than about five known cases.
+        /// Nothing above this crate sees an unparsed string. A property is
+        /// the right shape for it because the claim is universal rather than
+        /// about the five fields named in [`inner_display_text`]'s doc.
         #[test]
         fn inner_display_text_never_leaks_a_tag(tag in tag_with_body()) {
             let shown = inner_display_text(&tag);

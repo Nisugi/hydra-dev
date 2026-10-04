@@ -1,13 +1,8 @@
 //! The minimap's own page: its two default zooms, outside and in a place,
-//! each the one a door resets to (the author, of Cena: *"Maybe have a
-//! setting where they can set the default zoom levels for each"*), and how
-//! many maps out it draws next door (*"Maybe make it a setting?"*), and
-//! whether it keeps you centred (the author, 2026-10-03: *"a setting to
-//! follow, which keeps the room you're in the center of the window, instead
-//! of waiting for you to get to the edge to move the map"*). Kept with the
-//! layout, by the widget.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap/look.rs`.
+//! each the one a door resets to, how many maps out it draws next door, and
+//! whether it follows: keeps the room you are in at the centre of the
+//! window, instead of waiting for you to reach the edge before moving the
+//! map. Kept with the layout, by the widget.
 
 use hydra_ui::settings::{Row, RowKind, Value};
 use serde::{Deserialize, Serialize};

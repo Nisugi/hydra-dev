@@ -1,6 +1,6 @@
 [toolchain]
 # Pinned exactly, not "stable". Clippy is part of the build contract here
-# (plan/06 section 4: -D warnings is required) and clippy adds lints every six
+# (-D warnings is required) and clippy adds lints every six
 # weeks; an unpinned toolchain turns CI red on untouched code, detached from
 # any change.
 #

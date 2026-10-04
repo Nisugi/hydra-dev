@@ -3,16 +3,14 @@
 //! Split from [`scrape`](super::scrape) on the seam
 //! [`eaccess`](crate::eaccess) already draws: everything decidable from bytes
 //! is pure and tested, and what is left here is the request sequence. That
-//! matters more in this module than anywhere else, because `CLAUDE.md` forbids
-//! reaching a live service from this workspace -- so this file is the part no
-//! test in this repository can execute, and it is kept as thin as the protocol
-//! allows.
+//! matters more in this module than anywhere else, because no test may reach
+//! a live service -- so this file is the part no test in this repository can
+//! execute, and it is kept as thin as the protocol allows.
 //!
-//! # BUILT, NOT RUN
+//! # No test runs this
 //!
 //! No test here calls [`authenticate_via_web`], and none may. It is checked by
-//! the author's eyes and by one live run with them present, exactly as
-//! `plan/12` §7.2 criterion 1 was.
+//! reading and by live runs done by hand.
 
 use std::time::Duration;
 
@@ -57,8 +55,7 @@ const BASE: &str = "https://www.play.net";
 /// A browser-like `User-Agent`, **mandatory on every request**.
 ///
 /// play.net's CloudFront/WAF returns a bare HTTP 500 for a default client UA --
-/// Ruby's `Ruby/x.y.z` and `reqwest`'s own are both rejected (`plan/10` §5.4,
-/// `web_login.rb:103`). Invisible from a browser capture, because a browser
+/// Ruby's `Ruby/x.y.z` and `reqwest`'s own are both rejected. Invisible from a browser capture, because a browser
 /// always sends one. This is the first thing to suspect if the flow starts
 /// answering 500 everywhere.
 const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) \
@@ -68,8 +65,8 @@ const USER_AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KH
 ///
 /// Mirrors [`CONNECT_TIMEOUT`](crate::live) and exists for the same reason: a
 /// dropped SYN with no RST otherwise hangs on the OS timeout. That is not
-/// hypothetical here -- it is the exact shape of the 2026-09-08 outage that
-/// makes this module necessary.
+/// hypothetical here -- it is the exact shape of the eaccess outage that makes
+/// this module necessary.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Bounds each individual request end to end.
@@ -78,8 +75,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Redirect hops to follow after the character selection.
 ///
 /// The confirmed live chain is `goplay2.asp` -> `playing_web.asp` ->
-/// `goplay_web.asp` -> the final URL. Lich allows 5, which leaves headroom
-/// without permitting an unbounded loop; the same number is kept.
+/// `goplay_web.asp` -> the final URL. 5 leaves headroom without permitting an
+/// unbounded loop.
 const MAX_REDIRECTS: usize = 5;
 
 /// Log in through play.net's web flow and resolve a character launch.
@@ -88,7 +85,7 @@ const MAX_REDIRECTS: usize = 5;
 ///
 /// Every await here is `reqwest`'s, which is genuinely async -- so a caller may
 /// drop this future and the in-flight request is cancelled with it. That is
-/// `plan/12` §5.5's requirement and the reason `reqwest` was chosen over
+/// required of every wait in this crate, and the reason `reqwest` was chosen over
 /// `ureq`: the supervisor races `connect()` against its cancel token, and a
 /// blocking client inside that future would make the whole connect
 /// uncancellable. See `hydra-net/Cargo.toml`.
@@ -96,10 +93,8 @@ const MAX_REDIRECTS: usize = 5;
 /// # Errors
 ///
 /// [`WebLoginFailure`]. Only [`WebLoginFailure::LoginRejected`] is evidence
-/// against trying anything else; the caller matches it by name, since the
-/// predicate this once linked was taken out (`failure.rs`, the note after
-/// `is_refusal`). The link outlived it unnoticed because this module is
-/// `pub(crate)`, so rustdoc's link check never reads it.
+/// against trying anything else; the caller matches it by name (`failure.rs`,
+/// the note after `is_credential_refusal`).
 pub async fn authenticate_via_web(
     request: WebLoginRequest<'_>,
     progress: &mut impl FnMut(&str),
@@ -142,7 +137,7 @@ async fn login(
     // **This GET is not optional.** Posting `login.asp` cold -- with no session
     // cookie from the sign-in page -- returns a bare 500. A browser always
     // visits the sign-in page first, so the dependency is invisible in a
-    // browser capture (`plan/10` §5.4, discovery 2).
+    // browser capture.
     let sign_in = format!("{BASE}/{}/signin_needed.asp", instance.family);
     progress("[web] GET sign-in page (for the session cookie)");
     client
@@ -265,10 +260,9 @@ async fn select_character(
         };
 
         // Every hop goes through `next_hop`, which refuses any that leaves
-        // https://www.play.net. This used to follow ANY `Location` starting
-        // with `http` -- a downgrade or an off-site host included -- with the
-        // session's cookie jar attached (review finding 3). The rule, and why
-        // it matches Lich's rather than inventing one, is on `next_hop`.
+        // https://www.play.net: following any `Location` starting with `http`
+        // would follow a downgrade or an off-site host with the session's
+        // cookie jar attached. The rule is on `next_hop`.
         let next = match next_hop(&location)? {
             Hop::Launch(url) => {
                 // The URL itself is NOT printed: it carries the launch key.

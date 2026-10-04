@@ -198,8 +198,7 @@ async fn a_replay_is_deterministic() {
 
 /// What a person types is written at once, in order, without waiting for
 /// the last line's answer: a key held on `look` sends each press as it
-/// comes, as Wrayth does (the author, 2026-10-03). Hydra's own lines still
-/// wait their turn.
+/// comes. Hydra's own lines still wait their turn.
 #[tokio::test(start_paused = true)]
 async fn a_typed_line_is_written_at_once_not_queued() {
     let (source, game) = AnsweringSource::new(PROMPT);

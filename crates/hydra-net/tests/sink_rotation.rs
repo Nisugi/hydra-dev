@@ -1,13 +1,13 @@
 //! Part numbering across a roll, and what happens when a roll fails.
 //!
-//! The `.bytes` file is the capture format M2's golden corpus is cut from and
-//! the one criterion 7 replays, so its claim is narrow and absolute: the parts
-//! of a session, concatenated in order, are the wire verbatim.
+//! The `.bytes` file is the capture format golden fixtures are cut from and
+//! replay tests replay, so its claim is narrow and absolute: the parts of a
+//! session, concatenated in order, are the wire verbatim.
 //!
 //! A gap in the numbering breaks that claim in the one way a reader cannot
 //! recover from -- it is indistinguishable from a part that was written and
-//! later deleted. Review finding PL-8 found `roll()` spending a part number
-//! before the file it names exists.
+//! later deleted. So `roll()` must not spend a part number before the file it
+//! names exists.
 
 use hydra_net::{Redactions, SessionSink};
 use std::path::{Path, PathBuf};
@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 /// A directory of this test's own, under the OS temp dir.
 ///
 /// Not `tempfile`: the workspace does not depend on it, and a dependency added
-/// for one test is the kind of thing `plan/05` Rule -1 exists to refuse.
+/// for one test is not worth its weight.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("cena-sink-rotation-{name}"));
+    let dir = std::env::temp_dir().join(format!("hydra-sink-rotation-{name}"));
     let _ = std::fs::remove_dir_all(&dir);
     dir
 }
@@ -121,7 +121,7 @@ fn a_failed_roll_does_not_burn_a_part_number() {
     );
     assert!(
         !parts.contains(&"Tester-stamp-002.bytes".to_owned()),
-        "002 means 001 was skipped -- the defect PL-8 reported. Found: {parts:?}"
+        "002 means 001 was skipped by the failed roll. Found: {parts:?}"
     );
 
     let _ = std::fs::remove_dir_all(&dir);

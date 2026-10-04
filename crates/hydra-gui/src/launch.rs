@@ -1,17 +1,9 @@
-//! The hub's Not launched and New login tabs (`plan/49` Stage C, as the
-//! author revised it on 2026-09-27, the two tabs apart as the author
-//! corrected it the same day):
+//! The hub's Not launched and New login tabs, two tabs apart:
 //!
 //! - *Not launched*: the roster's characters that are not on the table, as
 //!   cards in the hub's grid, starred ones first;
 //! - *New login*: a login by account, which lists that account's characters
 //!   to add, star or play; and the kept passwords.
-//!
-//! Lich's launcher is the reference (`saved_login_tab.rb`,
-//! `manual_login_tab.rb`, `account_manager_ui.rb` and `favorites_manager.rb`
-//! under `reference/lich-5/lib/common/gui/`).
-//!
-//! Blueprint: Cena's `cena-gui/src/launch.rs`, as the aborted Hydra had it.
 //!
 //! A password typed here goes to the binary in a [`Password`], which never
 //! prints, and leaves the form once asked for; its field keeps no undo
@@ -55,8 +47,7 @@ struct New {
     account: String,
     typed: Typed,
     /// The game's code, one of [`GAMES`]: Prime until the player picks
-    /// another (the author, 2026-09-27: *"Game needs to default to Prime and
-    /// not test"*).
+    /// another, never a test instance by default.
     game: String,
 }
 
@@ -106,7 +97,7 @@ pub(crate) fn game_name(code: &str) -> &str {
 
 /// Whether `character` on `game` is on the session table, live or closed:
 /// it is not waiting to be launched. By game and name: one name on another
-/// game is another character (the crate review of 2026-09-28, R6: it hid this one).
+/// game is another character, which by name alone would be hidden.
 fn on_table(view: &HubView<'_>, game: &str, character: &str) -> bool {
     view.seats.iter().any(|seat| {
         seat.game.eq_ignore_ascii_case(game) && seat.name.eq_ignore_ascii_case(character)
@@ -114,8 +105,7 @@ fn on_table(view: &HubView<'_>, game: &str, character: &str) -> bool {
 }
 
 /// The roster's characters not on the table, starred first, then by name:
-/// the tab's cards (the author: *"You can favorite a card and that pushes
-/// them to the top of the grid"*).
+/// the tab's cards. A favourite card goes to the top of the grid.
 pub(crate) fn waiting<'a>(view: &HubView<'a>) -> Vec<&'a RosterCard> {
     let mut waiting: Vec<&RosterCard> = view
         .roster
@@ -426,7 +416,7 @@ fn kept(ui: &mut egui::Ui, roster: &[RosterCard], asked: &mut Option<HubAction>)
 
 /// A password field, masked, that keeps **no undo history**: egui's field
 /// keeps every stable text it held, so once *Log in* or *Log out* had emptied
-/// it, Ctrl+Z put the password back (the crate review of 2026-10-01, GU-A-2).
+/// it, Ctrl+Z would put the password back.
 fn password_field(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response {
     let response = ui.add(edit.password(true));
     if let Some(mut state) = egui::text_edit::TextEditState::load(ui.ctx(), response.id) {
@@ -440,9 +430,8 @@ fn password_field(ui: &mut egui::Ui, edit: egui::TextEdit<'_>) -> egui::Response
 mod tests {
     use super::*;
 
-    /// The crate review of 2026-10-01, GU-A-2: a password field kept its
-    /// undo history, so after *Log out* emptied it, Ctrl+Z put the password
-    /// back. A password field keeps none.
+    /// A password field keeps no undo history: after *Log out* empties it,
+    /// Ctrl+Z does not put the password back.
     #[test]
     fn a_password_cleared_is_not_brought_back_by_undo() {
         use egui_kittest::kittest::Queryable as _;

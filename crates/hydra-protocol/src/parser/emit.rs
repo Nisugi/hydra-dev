@@ -1,15 +1,8 @@
 //! Emitting text: flushing the buffer into frames, and parsing a component
 //! body into runs.
 //!
-//! Split out of `parser.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. It holds [`Parser::parse_runs`], which is the
-//! Rule 2.1 fix: a component body reaches the layer above as structured text
-//! and links, never as a markup string.
-//!
-//! This file was `capture.rs` and also held the multi-line capture path. That
-//! path is gone -- see MULTI-LINE CAPTURES in `parser.rs` for the measurement
-//! (0 occurrences in 1,230,355 wire lines, against a 4,297-line silent-loss
-//! window) -- so the file is named for what remains.
+//! [`Parser::parse_runs_reporting`] is what makes a component body reach the
+//! layer above as structured text and links, never as a markup string.
 
 use super::Parser;
 use crate::frame::{Frame, Style, TextFrame};
@@ -48,11 +41,10 @@ impl Parser {
         let content = text::strip_control_chars(&text::decode_entities(content));
         // Text accumulates on EVERY open link, not only the outermost.
         //
-        // Vellum accumulates onto one (`src/parser/text.rs:97-106`) because
-        // only one surfaces there. Here the innermost `<a exist=>` surfaces
-        // too, and giving it an empty `text` made it useless for exactly the
-        // case it exists for: `ready list`'s item resolved to an id with no
-        // name, so a caller could not tell two katars apart.
+        // The innermost `<a exist=>` surfaces too, and an empty `text` would
+        // make it useless for exactly the case it exists for: `ready list`'s
+        // item would resolve to an id with no name, so a caller could not
+        // tell two katars apart.
         //
         // The outermost still gets the whole run, so nothing that reads
         // `link` changes.
@@ -86,34 +78,27 @@ impl Parser {
             .unwrap_or_default()
     }
 
-    /// Parse a component body into structured runs.
+    /// Parse a component body into [`Runs`], surfacing tags it carried that
+    /// this parser does not model.
     ///
-    /// This is the Rule 2.1 fix: the layer above receives text and links, not
-    /// the markup string Vellum hands it (`src/parser.rs:803-832`).
+    /// The layer above receives text and links, not a markup string.
     ///
     /// Markup state is saved and restored around the body, so an unbalanced
     /// `<pushBold>` inside a component -- which the corpus does contain -- does
-    /// not leak bold onto the lines that follow it. Vellum earned roughly ten
-    /// regression tests for exactly this class of leak
-    /// (`src/parser/tests.rs:654,755,801,897`); recomputing from a saved
-    /// snapshot removes the class rather than re-earning the tests.
-    /// Parse a body into [`Runs`], surfacing tags it carried that this parser
-    /// does not model.
+    /// not leak bold onto the lines that follow it. Recomputing from a saved
+    /// snapshot removes that whole class of leak.
     ///
-    /// # Why the body's unknown tags were being dropped
+    /// # Why the body's unknown tags are collected
     ///
     /// `markup_state`'s `_ => {}` arm swallows anything that is not one of the
     /// nine markup names, and inside a component body there is no frame vector
-    /// for a `Structural` or an `UnknownTag` to go into. The comment here said
-    /// that was acceptable because "the body's raw bytes are already
-    /// recoverable from the `Component` frame that encloses it".
-    ///
-    /// **They are not.** `Component { id, body: Runs }` carries parsed runs and
-    /// no raw bytes -- `frame.rs` says so directly ("`body` is parsed, not
-    /// raw"). So `<component id='room objs'>... a <newThing id='1'/>rock.
-    /// </component>` yielded runs and **no `UnknownTag` at all**: Rule 2.2
-    /// violated on M1's own room path, which is where the wire puts creatures
-    /// and loot (review PR-1).
+    /// for a `Structural` or an `UnknownTag` to go into. Nor are the body's raw
+    /// bytes recoverable from the `Component` frame that encloses it:
+    /// `Component { id, body: Runs }` carries parsed runs and no raw bytes. So
+    /// without this, `<component id='room objs'>... a <newThing
+    /// id='1'/>rock.</component>` would yield runs and **no `UnknownTag` at
+    /// all**, on the room path, which is where the wire puts creatures and
+    /// loot.
     ///
     /// The names are collected here and emitted by the caller, after the frame
     /// the body belongs to -- so a consumer sees the component first and then
@@ -126,14 +111,13 @@ impl Parser {
         // **All four pieces of markup state, and all four the same way:
         // cleared on entry, restored on exit.**
         //
-        // `mono` was not saved at all, so `<component id='x'><output
-        // class="mono"/>a</component>after` left "after" -- and the rest of
-        // the session -- in the mono font. And the three that were saved
-        // disagreed on entry: presets and links started empty while bold was
-        // inherited, so the same unbalanced `<pushBold/>` before a component
-        // made its body bold and an unbalanced `<preset>` did not. A body is
-        // its own context in both directions: nothing leaks out of it, and
-        // nothing leaked from outside leaks in (review 2026-09-23).
+        // Unsaved, `mono` would leave `<component id='x'><output
+        // class="mono"/>a</component>after`'s "after" -- and the rest of the
+        // session -- in the mono font. Treated differently on entry, an
+        // unbalanced `<pushBold/>` before a component would make its body bold
+        // where an unbalanced `<preset>` did not. A body is its own context in
+        // both directions: nothing leaks out of it, and nothing leaked from
+        // outside leaks in.
         let saved_bold = std::mem::take(&mut self.bold_depth);
         let saved_mono = std::mem::take(&mut self.mono);
         let saved_presets = std::mem::take(&mut self.presets);
@@ -162,12 +146,11 @@ impl Parser {
             // run's own `style` and `link`.
             //
             // A tag that is NOT markup is collected rather than swallowed --
-            // see this function's header for why the old comment's claim
-            // (that the raw bytes were recoverable) was false.
+            // see this function's header for why.
             let name = super::text::tag_name(tag);
             if !super::markup::is_markup(name) && !name.is_empty() {
-                // The WHOLE tag, not just the name: Rule 2.2 requires the raw
-                // form to reach the user, and a name alone cannot be shown.
+                // The WHOLE tag, not just the name: the raw form must reach
+                // the user, and a name alone cannot be shown.
                 unmodelled.push(tag.to_owned());
             }
             self.markup_state(tag);
@@ -203,12 +186,12 @@ impl Parser {
     ///
     /// **The bound is on work, not on what is kept.** Every run inside a
     /// link carries a copy of the outermost link, text so far included, so
-    /// a link left open across a long line cost the square of its runs: a
-    /// 256 KiB line of `x<pushBold/>` after one `<a>` made some 2 GiB of
-    /// copies, under the line cap that was meant to bound it (the review of
-    /// 2026-09-29). The run's own `content` is whole either way; a link's
-    /// `text` is the name of what it links. MEASURED over the 1,187 links in
-    /// the committed fixtures: the longest is 49 bytes.
+    /// unbounded, a link left open across a long line would cost the square
+    /// of its runs: a 256 KiB line of `x<pushBold/>` after one `<a>` would
+    /// make some 2 GiB of copies, under the line cap that is meant to bound
+    /// it. The run's own `content` is whole either way; a link's `text` is
+    /// the name of what it links. Of the 1,187 links in the committed
+    /// fixtures, the longest is 49 bytes.
     fn name_links(&mut self, content: &str) {
         for link in &mut self.links {
             let room = MAX_LINK_TEXT.saturating_sub(link.text.len());
@@ -300,12 +283,10 @@ mod tests {
 
     /// A component body: text interleaved with markup and non-markup tags.
     ///
-    /// **The shape the existing suite reached only twice, both unclosed.**
-    /// MEASURED before writing this: `tests/parser_never_panics.rs` reaches
-    /// `parse_runs_reporting` solely through two literal `<component>`
-    /// fragments in `HOSTILE_FRAGMENTS`, neither of which closes. So the
-    /// nesting, the bold-depth save/restore and the `unmodelled` collection
-    /// were never exercised by a property at all.
+    /// `tests/parser_never_panics.rs` reaches `parse_runs_reporting` only
+    /// through two literal `<component>` fragments in `HOSTILE_FRAGMENTS`,
+    /// neither of which closes. These properties exercise the nesting, the
+    /// bold-depth save/restore and the `unmodelled` collection.
     fn body() -> impl Strategy<Value = String> {
         let part = prop::sample::select(vec![
             "plain text",
@@ -352,20 +333,15 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(1024))]
 
-        /// **RULE 2.2a: the body's text is conserved exactly.**
+        /// **The body's text is conserved exactly.**
         ///
         /// This is the property that earns the file. Concatenating every run's
         /// text must reproduce the body's non-markup text, decoded and
         /// control-stripped -- nothing dropped, duplicated or invented.
         ///
         /// It is a standing check on the invariant this crate exists to
-        /// uphold, and it is the exact shape of this session's nested-link
-        /// defect: `<d cmd=><a exist=>katar</a></d>` reached consumers with
-        /// the inner link's `text` always empty, because `push_run` appended
-        /// to `links.first_mut()` rather than to every open link. That was
-        /// found by a `guard:` assertion in an unrelated ordering test, after
-        /// four hand-written tests for the fix missed it. **A property does
-        /// not depend on having thought of the case.**
+        /// uphold. **A property does not depend on having thought of the
+        /// case.**
         #[test]
         fn the_bodys_text_is_conserved(body in body()) {
             let mut parser = Parser::new();
@@ -382,19 +358,15 @@ mod tests {
 
         /// **Every non-markup tag is reported, never swallowed.**
         ///
-        /// The other half of Rule 2.2a, and the defect review PR-1 found:
-        /// `Component { body: Runs }` carries no raw bytes, so a tag dropped
-        /// here reaches nobody at all. The whole tag is kept rather than its
-        /// name -- a name alone cannot be shown to a user.
-        /// A first draft asserted only that REPORTED tags are well-formed,
-        /// and a mutation that swallowed every unmodelled tag -- the PR-1
-        /// defect itself -- passed it green. Over an empty vector the claim
-        /// is vacuously true. **The property never required anything to be
-        /// reported**, which is the failure mode `CLAUDE.md` names: the input
-        /// reached the code, but the assertion faced the wrong way.
+        /// The other half of conservation: `Component { body: Runs }` carries
+        /// no raw bytes, so a tag dropped here reaches nobody at all. The
+        /// whole tag is kept rather than its name -- a name alone cannot be
+        /// shown to a user.
         ///
-        /// So the count is pinned to the input: every non-markup tag in the
-        /// body must appear, and only those.
+        /// Asserting only that REPORTED tags are well-formed would pass a
+        /// parser that swallowed every unmodelled tag: over an empty vector
+        /// the claim is vacuously true. So the count is pinned to the input:
+        /// every non-markup tag in the body must appear, and only those.
         #[test]
         fn unmodelled_tags_are_reported_whole(body in body()) {
             let mut parser = Parser::new();
@@ -429,16 +401,14 @@ mod tests {
 
         /// A body **never leaks a whole tag into a run's text**.
         ///
-        /// A first draft asserted no run text contains `<` at all, and
-        /// proptest refuted it in four cases with `&gt;&lt;`, which decodes
-        /// to `><`. **That `<` is text the game sent**, not markup: entities
-        /// are decoded AFTER tags are removed, so a decoded `<` is a literal
-        /// the user must see. Asserting otherwise would have demanded the
-        /// parser corrupt legitimate output.
+        /// Not "no run text contains `<`": `&gt;&lt;` decodes to `><`, and
+        /// **that `<` is text the game sent**, not markup. Entities are
+        /// decoded AFTER tags are removed, so a decoded `<` is a literal the
+        /// user must see.
         ///
         /// The real claim is that no tag from the input survives whole into
-        /// a run -- which is Rule 2.1 without forbidding a character the wire
-        /// legitimately carries.
+        /// a run -- no markup crosses into text, without forbidding a
+        /// character the wire legitimately carries.
         #[test]
         fn no_run_carries_a_whole_tag(body in body()) {
             let mut parser = Parser::new();
@@ -487,8 +457,8 @@ mod tests {
 
     #[test]
     fn a_body_neither_inherits_nor_leaks_markup_state() {
-        // Review 2026-09-23. Mono leaked OUT (it was never saved), and bold
-        // leaked IN while presets and links did not.
+        // Mono must not leak OUT, and bold must not leak IN, any more than
+        // presets and links do.
         let mut parser = Parser::new();
         let mut unmodelled = Vec::new();
         let _ = parser.parse_runs_reporting("<output class=\"mono\"/>a", &mut unmodelled);
@@ -512,11 +482,10 @@ mod tests {
 
     #[test]
     fn the_nested_link_keeps_its_text() {
-        // This session's own defect, pinned as a case rather than left to the
-        // property alone: the property WOULD catch it, but a named test says
-        // what was wrong. MEASURED at the time: 322 occurrences across 62 of
-        // 208 live logs, and ZERO in the committed fixtures -- which is why
-        // the golden corpus did not catch it.
+        // Pinned as a case rather than left to the property alone: the
+        // property would catch it, but a named test says what is at stake.
+        // The shape is common in live traffic and absent from the committed
+        // fixtures, so the golden corpus would not catch it.
         let mut parser = Parser::new();
         let mut unmodelled = Vec::new();
         let runs = parser.parse_runs_reporting(

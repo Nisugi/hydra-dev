@@ -1,8 +1,8 @@
 //! What a play window shows beside the story, projected from a snapshot.
 //!
-//! Blueprint: Cena's `cena-ui/src/view.rs` and `projection.rs`. Unknown is
-//! never shown as zero or empty: a gauge the game has not reported, a
-//! compass not yet seen, a clock before the first prompt are `None`.
+//! Unknown is never shown as zero or empty: a gauge the game has not
+//! reported, a compass not yet seen, a clock before the first prompt are
+//! `None`.
 
 use hydra_model::{GameState, RoomItem, Vital};
 use hydra_session::State;

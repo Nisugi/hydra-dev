@@ -1,5 +1,4 @@
-//! A bar widget's page: its rows and a change to its look. Split out of
-//! `options.rs` at the file cap (`plan/05` Rule 4.1).
+//! A bar widget's page: its rows and a change to its look.
 
 use std::path::PathBuf;
 

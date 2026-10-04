@@ -4,12 +4,12 @@
 //! that its close restores the enclosing route, and that a stray close pops
 //! nothing.
 
-/// **`</dynaStream>` closes its routing context**, which it did not.
+/// **`</dynaStream>` closes its routing context.**
 ///
-/// Review finding 5. The open arm takes `"stream" | "dynaStream"` together and
-/// calls `open_stream(.., true)` for both, so both push a paired entry -- but
-/// the closer matched only `"stream"`. Reproduced: `<dynaStream id='bugStream'>
-/// Details</dynaStream>Back in main` left "Back in main" tagged `bugStream`,
+/// The open arm takes `"stream" | "dynaStream"` together and calls
+/// `open_stream(.., true)` for both, so both push a paired entry, and the
+/// closer must match both. Otherwise `<dynaStream id='bugStream'>
+/// Details</dynaStream>Back in main` leaves "Back in main" tagged `bugStream`,
 /// and every line after it for the life of the session.
 ///
 /// The asymmetry is the tell: a tag that opens a routing context in one arm

@@ -1,11 +1,10 @@
-//! The way into the Elemental Confluence, as go2 finds it: the map has no
-//! exit into the plane, only the instabilities that open on it, which wander.
+//! The way into the Elemental Confluence: the map has no exit into the
+//! plane, only the instabilities that open on it, which wander.
 //! **Pure**: the game's answers and the map in, rooms and facts out; the
 //! searching is the driver's (`drive::confluence`).
 //!
-//! Blueprint: `go2.lic:1609-1830` (Cena never ported it). In go2's order:
-//! the walker's element (`attune`); an instability of that element seen in
-//! the last six hours within ten seconds' walk; else `attune sense`, which
+//! In order: the walker's element (`attune`); an instability of that
+//! element seen in the last six hours within ten seconds' walk; else `attune sense`, which
 //! says where the fluctuations are -- [`Sensed`] -- and so which rooms may
 //! hold one ([`narrow`]); then each of those, nearest first, looked at until
 //! one of the walker's element is found. Pushed with a soulstone it opens
@@ -18,21 +17,21 @@ use std::collections::HashMap;
 use cena_map::{Map, Room, RoomId, Target};
 use serde::{Deserialize, Serialize};
 
-/// The towns the map prices the way out of the plane to, go2's `town_ids`.
+/// The towns the map prices the way out of the plane to.
 pub const TOWNS: [u32; 9] = [228, 2300, 1438, 1005, 188, 1932, 3519, 10855, 3668];
 
-/// How long an instability seen is worth going back to: go2's six hours.
+/// How long an instability seen is worth going back to: six hours.
 pub const RECENT_SECONDS: u64 = 6 * 60 * 60;
 
 /// How far, in seconds of walking, a recent instability is worth a look
-/// before sensing: go2's ten.
+/// before sensing.
 pub const NEAR_SECONDS: f64 = 10.0;
 
 /// The plane's title, as every room of it has it.
 pub const PLANE: &str = "[Elemental Confluence]";
 
 /// An instability seen: where, of what element, and when (seconds since
-/// 1970). go2's `recent-instabilities`.
+/// 1970).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seen {
     /// The map's room.
@@ -59,8 +58,7 @@ pub fn element_in(lines: &[String]) -> Option<Result<String, ()>> {
     })
 }
 
-/// The element an instability gives off, from `look instability`: go2's
-/// `to_element`.
+/// The element an instability gives off, from `look instability`.
 #[must_use]
 pub fn element_given_off(lines: &[String]) -> Option<&'static str> {
     const GIVES: [(&str, &str); 5] = [
@@ -133,8 +131,8 @@ pub fn senses(lines: &[String]) -> Vec<Sensed> {
 }
 
 /// Which rooms may hold an instability, and which do not, from what was
-/// sensed standing in `here` (go2's `good_room_ids` and `bad_room_ids`).
-/// `None` for `Nothing`: there is no instability to be found.
+/// sensed standing in `here`: the rooms that may (first) and those that do
+/// not (second). `None` for `Nothing`: there is no instability to be found.
 #[must_use]
 pub fn narrow(map: &Map, here: RoomId, sensed: &[Sensed]) -> Option<(Vec<RoomId>, Vec<RoomId>)> {
     let in_place = |location: &str| -> Vec<RoomId> {
@@ -185,7 +183,7 @@ pub fn narrow(map: &Map, here: RoomId, sensed: &[Sensed]) -> Option<(Vec<RoomId>
                     .map(|room| room.id)
                     .collect();
                 if found.is_empty() {
-                    // go2's second try: any sentence of the description.
+                    // None for the whole description: try any one sentence of it.
                     let pieces: Vec<&str> = description
                         .split('.')
                         .map(str::trim)
@@ -243,7 +241,7 @@ pub fn instability_table(
         .collect()
 }
 
-/// What go2 is asked for, of the plane.
+/// What a trip is asked for, of the plane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Into {
     /// `confluence`: into the plane, wherever the instability opens.
@@ -259,8 +257,9 @@ pub enum Into {
     Room(RoomId),
 }
 
-/// What `what` asks of the plane, standing in `here`: go2's words, or a
-/// room of the plane from outside it. `None`: nothing of the plane.
+/// What `what` asks of the plane, standing in `here`: one of the plane's
+/// names above, or a room of the plane from outside it. `None`: nothing of
+/// the plane.
 #[must_use]
 pub fn asked(map: &Map, here: RoomId, what: &str, goal: Option<RoomId>) -> Option<Into> {
     let inside = |room: RoomId| {
@@ -278,7 +277,7 @@ pub fn asked(map: &Map, here: RoomId, what: &str, goal: Option<RoomId>) -> Optio
     }
 }
 
-/// The tags of the rooms each half of the plane is reached by: go2's huge
+/// The tags of the rooms each half of the plane is reached by: its huge
 /// elementals.
 #[must_use]
 pub fn half_tag(hot: bool, tag: &str) -> bool {
@@ -396,7 +395,7 @@ mod tests {
     }
 
     #[test]
-    fn go2s_words_and_a_room_of_the_plane_from_outside() {
+    fn the_planes_names_and_a_room_of_the_plane_from_outside() {
         let rooms =
             r#"[{"id":1,"title":["[Town]"]},{"id":23282,"title":["[Elemental Confluence]"]}]"#;
         let map = map(rooms);

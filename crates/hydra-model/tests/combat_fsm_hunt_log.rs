@@ -1,6 +1,6 @@
-//! `processor_inbound_spec.rb`, ported (3 of 3): the hunt-log defs audit of
-//! 2026-09-07 -- one case per real-feed incident, five on raw chunk fixtures
-//! in `tests/fixtures/combat_raw/`.
+//! Attribution at the state-machine level, from a hunt log: one case per
+//! real-feed incident, five on raw chunk fixtures in
+//! `tests/fixtures/combat_raw/`.
 //!
 //! See `combat_fsm_inbound.rs` for the harness contract.
 

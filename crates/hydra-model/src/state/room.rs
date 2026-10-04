@@ -1,7 +1,5 @@
 //! The room the character is in.
 //!
-//! Blueprint: Cena's `cena-model/src/state/room.rs`.
-//!
 //! # The room is several independent feeds
 //!
 //! `<compDef>` is the snapshot on arrival and `<component>` the live update,
@@ -55,7 +53,7 @@ pub struct RoomItem {
 }
 
 /// What a player in the room is doing, as the room put it. The game's words,
-/// joined as Lich joins them (`xmlparser.rb:1152-1155`); not a closed set.
+/// joined with a space; not a closed set.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlayerStatus(String);
 
@@ -265,8 +263,8 @@ fn exist_id(run: &Run) -> Option<&str> {
 
 /// A status clause in the prose after a player's link.
 ///
-/// Lich's two forms (`xmlparser.rb:1152`): ` who is hiding,` / ` who appears
-/// dead.`, and ` (hiding)`, which may come twice and is joined with a space.
+/// Two forms: ` who is hiding,` / ` who appears dead.`, and ` (hiding)`, which
+/// may come twice and is joined with a space.
 /// An ordinary separator (`, `, ` and `, `.`) is no status.
 fn parse_status(text: &str) -> Option<PlayerStatus> {
     if let Some(rest) = text

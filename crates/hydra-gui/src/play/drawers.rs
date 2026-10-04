@@ -1,20 +1,19 @@
-//! A play window's drawers as drawn (`plan/49` Stage E; the model is
+//! A play window's drawers as drawn (the model is
 //! `crate::layout`'s `drawers.rs`): each open drawer's backdrop, the edge
 //! it is resized by, and the Drawers menu on the top bar.
 //!
 //! **Layers.** The main area's windows are egui's `Middle` order; a
 //! drawer's backdrop is `Foreground`, over them, and its windows and its
 //! edge are sublayers of the backdrop, drawn just above it wherever egui
-//! raises it (`egui::Context::set_sublayer`). `VellumFE` puts its drawers'
-//! windows in `Foreground` too, and sinks the backdrop under them each frame
-//! by raising every other layer (`zones.rs`, `render_overlay_backdrop`);
-//! a sublayer says the same in one call.
+//! raises it (`egui::Context::set_sublayer`). One call does it, where
+//! sinking the backdrop under its windows would mean raising every other
+//! layer each frame.
 //!
 //! **Click-through** is egui's own: a backdrop that hides nothing is not
 //! interactable, so egui's hit test passes it by (`Area::interactable`), and
 //! a press reaches what is under it. The drawer's windows stay interactable,
-//! so a press on one is the window's (`plan/28` §7d.5: *"'No window' means
-//! no widget"*).
+//! so a press on one is the window's: where there is no window there is no
+//! widget.
 
 use egui::{CursorIcon, Id, LayerId, Order, Rect, Sense, Stroke};
 
@@ -73,8 +72,7 @@ impl Play {
             let painter = context.layer_painter(layer);
             painter.rect_filled(at, 0.0, visuals.panel_fill.gamma_multiply(opacity));
             // The line along its inner edge fades with it: fading only the
-            // fill "would leave a hairline floating in space" (`VellumFE`,
-            // `zones.rs:1435-1440`).
+            // fill would leave a hairline floating in space.
             let line = Stroke::new(1.5, visuals.window_stroke.color.gamma_multiply(opacity));
             let inner = Zones::edge(zone, at, 0.0);
             painter.line_segment([inner.min, inner.max], line);

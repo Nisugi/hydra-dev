@@ -1,4 +1,4 @@
-//! What the spell table dropped, joined back by number (`plan/37` Stage 1).
+//! The spell table's extra fields, joined back by number.
 //! The counts are the source's, measured with `grep -o` over the same
 //! `effect-list.xml` the extractor read.
 
@@ -69,7 +69,7 @@ fn a_cost_the_table_could_not_read_is_kept_as_written() {
 fn every_message_is_kept_with_its_type_not_one_per_type() {
     // MEASURED: the file has 628 <message> elements (REXML, every parent a
     // <spell>); the duplicated 9052's second copy holds 2, and the first copy
-    // wins. inventory/12 §1.1 found the table keeps one per type.
+    // wins. Keeping only one message per type would lose some.
     let messages: usize = all().map(|s| s.extras.messages.len()).sum();
     assert_eq!(messages, 626);
     let stated = include_str!("../data/spell_extras.tsv")
@@ -92,8 +92,7 @@ fn every_message_is_kept_with_its_type_not_one_per_type() {
     );
 }
 
-/// A society power's line is its cast proc's, not its name (the crate
-/// review of 2026-10-01, MO-F-2): Kai's Smite is `smite`, eight symbols
+/// A society power's line is its cast proc's, not its name: Kai's Smite is `smite`, eight symbols
 /// append the target, two procs send an empty line and one refuses.
 #[test]
 fn a_powers_line_is_read_off_its_cast_proc() {

@@ -1,21 +1,21 @@
 //! `Puzzle::BridgeWheel`: the drawbridge and its wheel (room 14726).
 //!
-//! Upstream (`upstream_scripts/bridge_wheel.rb`): `go bridge`. If it is "which
-//! is presently pulled open", `go opening` and `climb platform` until "you
-//! were able to pull yourself up" (or there is no platform to find), emptying
-//! the hands when "You figure freeing up both hands might help." and filling
-//! them once up. Then `turn wheel`: if "The wheel begins to move" or it has
-//! "already been turned and a locking bar is holding it in place.", `down`,
-//! `out`, `go bridge`. If it will not budge, cast what is known and affordable
-//! of 606, 509 and 9605 and turn once more; if it still will not, upstream
-//! pauses until somebody helps.
+//! `go bridge`. If it is "which is presently pulled open", `go opening` and
+//! `climb platform` until "you were able to pull yourself up" (or there is no
+//! platform to find), emptying the hands when "You figure freeing up both hands
+//! might help." and filling them once up. Then `turn wheel`: if "The wheel
+//! begins to move" or it has "already been turned and a locking bar is holding
+//! it in place.", `down`, `out`, `go bridge`. If it will not budge, cast what
+//! is known and affordable of 606, 509 and 9605 and turn once more; if it still
+//! will not, only somebody else can help.
 //!
-//! # Where this differs, and why
+//! # Bounds and choices
 //!
-//! - **The pause is [`Next::Stop`]**: the trip ends and says to find help.
-//! - Upstream climbs without end; [`MAX_TURNS`] bounds it.
+//! - **Needing help is [`Next::Stop`]**: the trip ends and says to find help,
+//!   rather than waiting on a person.
+//! - [`MAX_TURNS`] bounds the climbing.
 //! - The spells are cast by name through [`Action::Cast`], so the walker
-//!   chooses how; upstream's `Spell#cast` is the same choice made by Lich.
+//!   chooses how to cast them.
 
 use cena_map::{Action, Step};
 use hydra_model::spells;
@@ -32,7 +32,7 @@ const TURNED: [&str; 2] = [
     "The wheel begins to move",
     "already been turned and a locking bar is holding it in place.",
 ];
-/// The strength spells upstream tries, by number: a ranger's, a wizard's and
+/// The strength spells tried, by number: a ranger's, a wizard's and
 /// a Guardian sigil.
 const BUFFS: [u16; 3] = [606, 509, 9605];
 const NEEDS_HELP: &str = "You do not have the strength to turn the bridge's wheel on your own. \

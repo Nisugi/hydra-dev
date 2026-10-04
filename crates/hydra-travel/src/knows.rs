@@ -1,8 +1,5 @@
-//! Which spells the walker knows, and which it can pay for now: Lich's
-//! `Spell#known?` and `Spell#affordable?` (`lib/common/spell.rb:464-522`,
-//! `:591-611`), over the model. **Pure.**
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/knows.rs`, whole.
+//! Which spells the walker knows, and which it can pay for now, read from
+//! the model. **Pure.**
 //!
 //! # Known
 //!
@@ -15,7 +12,7 @@
 //! # Affordable
 //!
 //! Enough stamina, mana and spirit for what the table says it costs, and
-//! spirit must be left with **one to spare**. Not ported, and said so rather
+//! spirit must be left with **one to spare**. Not counted, and said so rather
 //! than guessed at: the Council of Light signs that raise the spirit to
 //! spare, Mental Acuity (a Monk feat that pays for 1200s in stamina), and the
 //! `Overexerted` debuff. Each makes a spell *less* affordable than this says,
@@ -27,9 +24,8 @@ use std::collections::HashSet;
 use hydra_model::spells::{self, Spell};
 use hydra_model::{GameState, Society};
 
-/// The spell circles as `skills` prints them, by circle number. Lich's
-/// `SPELL_CIRCLE_INDEX_TO_NAME` (`lib/gemstone/armaments.rb:54-72`), less the
-/// rows no character trains.
+/// The spell circles as `skills` prints them, by circle number, less the
+/// circles no character trains.
 const CIRCLES: [(u16, &str); 12] = [
     (1, "Minor Spiritual"),
     (2, "Major Spiritual"),
@@ -45,7 +41,7 @@ const CIRCLES: [(u16, &str); 12] = [
     (16, "Paladin"),
 ];
 
-/// The professions to whom 1700 is known (`spell.rb:498`).
+/// The professions to whom 1700 is known.
 const PURES: [&str; 5] = ["Wizard", "Cleric", "Empath", "Sorcerer", "Savant"];
 
 /// Whether `skills` has ever been read: a skill row or a circle row.

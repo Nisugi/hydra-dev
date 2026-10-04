@@ -1,10 +1,9 @@
-//! A key's scroll (`plan/52` step 4): asked of a widget by its id, and done
-//! as it is next drawn, by the split or by any widget that scrolls. Moved
-//! out of `split.rs` at its cap.
+//! A key's scroll: asked of a widget by its id, and done as it is next
+//! drawn, by the split or by any widget that scrolls.
 
 use egui::{Id, vec2};
 
-/// A scroll a key asked of the window in use (`plan/52` step 4).
+/// A scroll a key asked of the window in use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scroll {
     /// Back a page, to older lines.

@@ -1,7 +1,5 @@
 //! Containers and what is in them.
 //!
-//! Blueprint: Cena's `cena-model/src/state/inventory.rs`.
-//!
 //! ```text
 //! <container id='stow' title="My Cloak" target='#64863904' location='right'/>
 //! <clearContainer id="stow"/>

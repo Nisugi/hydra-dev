@@ -1,4 +1,4 @@
-//! The shared harness for the state-machine spec ports; see `harness.rs`.
+//! The shared harness for the combat state-machine tests; see `harness.rs`.
 
 #![allow(dead_code)]
 

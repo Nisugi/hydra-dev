@@ -1,20 +1,10 @@
 //! The six statuses that arrive only as text, never as an `<indicator>`.
 //!
-//! **Found by censusing Lich's parsers rather than a log**, at the author's
-//! instruction:
+//! The statuses are bound, calmed, cutthroat, silenced, sleeping and thorned.
+//! **No indicator exists for any of them**, so nothing that reads
+//! `<indicator>` could ever know; they are recognised from their game lines.
 //!
-//! > *"This is also why I expected you to sleuth through the lich parser,
-//! > xmlparser, and all of it's related things to see what else is missing
-//! > rather than just looking at what my character only sees"*.
-//!
-//! MEASURED: every `Infomon.set` key in `infomon/parser.rb` and
-//! `infomon/xmlparser.rb` -- 38 distinct -- against what `hydra-model` reads.
-//! All were modelled except `status.bound`, `status.calmed`,
-//! `status.cutthroat`, `status.silenced`, `status.sleeping` and
-//! `status.thorned`. **No indicator exists for any of them**, so nothing that
-//! reads `<indicator>` could ever know.
-//!
-//! Every line below is Lich's own pattern text (`parser.rb:87-102`).
+//! Every line below is the game's own start or end text for the status.
 
 use hydra_model::GameState;
 use hydra_model::state::afflictions::{Affliction, classify};
@@ -80,7 +70,8 @@ fn an_affliction_reaches_the_status_map_from_the_wire() {
 
 #[test]
 fn not_told_is_not_false() {
-    // §5.2, and the reason `known` exists beside the bool accessors.
+    // "Never told" is not "false"; that is the reason `known` exists beside
+    // the bool accessors.
     assert_eq!(GameState::default().status.known().silenced(), None);
 }
 
@@ -98,9 +89,9 @@ fn an_end_line_clears_it() {
 
 #[test]
 fn a_thorn_deprogression_is_still_poisoned() {
-    // **The grouping is the fact**, and Lich's `# TODO: refactor / streamline?`
-    // is inviting the bug: `ThornPoisonDeprogression` lines mean the poison is
-    // WEAKENING, not gone. Only `ThornPoisonEnd` clears it.
+    // **The grouping is the fact**, and merging the groups would invite the
+    // bug: `ThornPoisonDeprogression` lines mean the poison is WEAKENING, not
+    // gone. Only `ThornPoisonEnd` clears it.
     let easing = "With a shaky gasp and trembling muscles, you regain at least some small ability to move, however slowly.";
     assert_eq!(classify(easing), Some((Affliction::Thorned, true)));
 
@@ -116,11 +107,9 @@ fn a_thorn_deprogression_is_still_poisoned() {
 
 #[test]
 fn the_thorn_start_needs_its_whole_sentence_and_the_unanchored_easing_line_is_read() {
-    // Review finding, both halves of `parser.rb:99-101` ported exactly.
-    //
     // `ThornPoisonStart` is `^One of the vines surrounding .*? lashes out at
-    // you, driving a thorn into your skin!  You feel poison...$`. The port
-    // kept only the prefix, so a line that merely BEGAN by describing vines
+    // you, driving a thorn into your skin!  You feel poison...$`. Matching
+    // only the prefix would let a line that merely BEGAN by describing vines
     // set `thorned`.
     assert_eq!(
         classify("One of the vines surrounding the thicket rustles in the breeze."),
@@ -132,8 +121,7 @@ fn the_thorn_start_needs_its_whole_sentence_and_the_unanchored_easing_line_is_re
         ),
         Some((Affliction::Thorned, true))
     );
-    // And the deprogression alternative Lich writes WITHOUT `^`, which the
-    // port had left out entirely.
+    // And the deprogression alternative that is matched WITHOUT `^`.
     assert_eq!(
         classify(
             "Although you can't seem to move as quickly as you usually can, you're feeling better than you were just moments ago."
@@ -144,9 +132,8 @@ fn the_thorn_start_needs_its_whole_sentence_and_the_unanchored_easing_line_is_re
 
 #[test]
 fn cutthroat_is_not_anchored() {
-    // Lich marks it in its own source: `CutthroatActiveMid` is "mid-line:
-    // cannot be part of the anchored fast path", because the attacker comes
-    // first on the wire.
+    // `CutthroatActiveMid` is mid-line and cannot be part of the anchored
+    // fast path, because the attacker comes first on the wire.
     assert_eq!(
         classify("A kobold slices deep into your vocal cords!"),
         Some((Affliction::Cutthroat, true))
@@ -155,7 +142,7 @@ fn cutthroat_is_not_anchored() {
 
 #[test]
 fn the_anchored_patterns_cannot_be_said_by_a_player() {
-    // The anchors in `parser.rb` are load-bearing: a player can type any of
+    // The anchors are load-bearing: a player can type any of
     // these into a channel, and a speech line puts the speaker first.
     for said in [
         "Someone says, \"A calm washes over you.\"",
@@ -186,9 +173,9 @@ fn an_ordinary_line_says_nothing() {
 }
 
 #[test]
-fn the_ids_are_lichs_keys_without_the_prefix() {
+fn the_ids_are_the_status_keys_without_the_prefix() {
     // `status.silenced` -> `silenced`, the same shape `StatusInfo` normalises
-    // `IconSTUNNED` to. A rename here silently stops matching Lich's data.
+    // `IconSTUNNED` to. A rename here silently breaks every reader of the ids.
     let ids: Vec<&str> = Affliction::ALL.iter().map(|a| a.id()).collect();
     assert_eq!(
         ids,
@@ -217,11 +204,11 @@ fn a_reconnect_forgets_them_with_the_rest_of_the_status_map() {
 
 #[test]
 fn a_leading_space_does_not_hide_an_affliction() {
-    // **MEASURED by mutation**: removing the `trim_start` left every test
-    // green, because none of them fed an indented line. The wire indents --
-    // Lich's own `CutthroatNoActive` pattern begins `^\s*`, which is that
-    // source saying the leading space is real -- and `society_line` in this
-    // same crate treats indentation as load-bearing for the opposite reason.
+    // Removing the `trim_start` left every other test green, because none of
+    // them fed an indented line. The wire indents -- the `CutthroatNoActive`
+    // pattern begins `^\s*` because the leading space is real -- and
+    // `society_line` in this same crate treats indentation as load-bearing
+    // for the opposite reason.
     assert_eq!(
         classify(
             "   The horrible pain in your vocal cords subsides as you spit out the last of the blood clogging your throat."

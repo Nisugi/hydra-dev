@@ -1,13 +1,10 @@
 //! Where each part sits on a doll picture, and how its dots look: the
-//! picture's own calibration (`plan/55` §2b).
+//! picture's own calibration.
 //!
-//! **Kept in the picture** (the author: *"hydra should write in the picture,
-//! not make a sidecar toml"*), as `VellumFE` keeps it: TOML in a PNG `tEXt`
-//! chunk under the keyword `vellum-meta`
-//! (`reference/VellumFE/src/config/png_meta.rs`), so a doll travels as one
-//! file and either client reads the other's. A picture with no chunk may
-//! have `VellumFE`'s working copy beside it, `<picture>.toml`, which is read
-//! in its place.
+//! **Kept in the picture**, not in a separate file: TOML in a PNG `tEXt`
+//! chunk under the keyword `vellum-meta`, so a doll travels as one file. A
+//! picture with no chunk may have a working copy beside it,
+//! `<picture>.toml`, which is read in its place.
 //!
 //! ```toml
 //! kind = "doll"
@@ -20,7 +17,7 @@
 //! ```
 //!
 //! An anchor is `[x, y]` in fractions of the drawn picture, so it holds at
-//! any size. `VellumFE` writes the keys in lower case (`leftarm`); they are
+//! any size. Keys are sometimes written in lower case (`leftarm`); they are
 //! read without regard to case and written in the game's spelling. A part
 //! with no anchor sits at the doll's default place.
 
@@ -46,7 +43,7 @@ pub(crate) struct Calibration {
 }
 
 impl Default for Calibration {
-    /// `VellumFE`'s: no part calibrated, dots at 0.9 and 0.07.
+    /// No part calibrated, dots at 0.9 and 0.07.
     fn default() -> Self {
         Self {
             anchors: BTreeMap::new(),
@@ -126,9 +123,8 @@ impl Calibration {
 /// Write `calibration` into the picture at `path`, **in the picture**: its
 /// `vellum-meta` chunk replaced, or put after the header, and nothing else
 /// of the file touched, the pixels byte for byte. What the picture's old
-/// calibration held beyond anchors and dots, or a `VellumFE` `.toml`
-/// beside it, is carried over, so a calibration made in `VellumFE` loses
-/// nothing. Written as every file Hydra keeps is, to a temp file renamed
+/// calibration held beyond anchors and dots, or a `.toml` beside it, is
+/// carried over, so a calibration made elsewhere loses nothing. Written as every file Hydra keeps is, to a temp file renamed
 /// into place (`crate::store::save_bytes`).
 ///
 /// # Errors
@@ -275,7 +271,7 @@ mod tests {
     use super::{Calibration, embedded};
 
     #[test]
-    fn vellums_lower_case_keys_are_read_and_the_rest_defaults() {
+    fn lower_case_keys_are_read_and_the_rest_defaults() {
         let read = Calibration::of_toml(
             "kind = \"doll\"\n[anchors]\nleftarm = [0.7763, 0.2857]\nwing = [0.1, 0.1]\n\
              head = [2.0, 0.5]\n[dots]\nopacity = 0.5\ndiameter = 9.0\n",
@@ -290,8 +286,8 @@ mod tests {
         assert!((read.diameter - 0.5).abs() < f32::EPSILON, "clamped");
     }
 
-    /// A PNG with `VellumFE`'s chunk after its header, as `VellumFE`
-    /// writes it: read, and the `.toml` beside it passed over.
+    /// A PNG with the chunk right after its header: read, and the `.toml`
+    /// beside it passed over.
     #[test]
     fn the_chunk_in_the_picture_is_read_first() {
         let mut png = Vec::new();
@@ -335,7 +331,7 @@ head = [0.9, 0.9]
 
     /// Written into the picture: read back the same, the old chunk replaced
     /// and never doubled, the pixels and every other chunk as they were,
-    /// what `VellumFE` kept beside the picture carried in, and the image
+    /// what was kept beside the picture carried in, and the image
     /// still an image.
     #[test]
     fn a_calibration_is_written_into_the_picture_and_nothing_else_changes() {

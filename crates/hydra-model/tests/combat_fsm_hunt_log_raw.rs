@@ -1,6 +1,6 @@
-//! `processor_inbound_spec.rb`, ported (3 of 3, second half): the hunt-log
-//! defs audit continued -- the raw chunk fixtures in
-//! `tests/fixtures/combat_raw/`, and the gigas-village group.
+//! Attribution at the state-machine level, from a hunt log (continued): the
+//! raw chunk fixtures in `tests/fixtures/combat_raw/`, and the gigas-village
+//! group.
 //!
 //! See `combat_fsm_inbound.rs` for the harness contract.
 

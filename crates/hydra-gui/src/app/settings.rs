@@ -1,8 +1,6 @@
 //! The settings menu's window, and what the window does with what it asks:
 //! a character's pages through the binary, Hydra's own and the keys here,
 //! and a widget's page in its play window's layout.
-//!
-//! Blueprint: Cena's `cena-gui/src/app/settings.rs`.
 
 use super::{App, TITLE};
 use crate::keys::page::KeysView;

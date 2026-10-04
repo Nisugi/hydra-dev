@@ -1,25 +1,22 @@
-//! **M2 step 1: streams route, so the login dump stops polluting the room.**
+//! **Streams route, so the login dump does not pollute the room.**
 //!
 //! `Frame::{StreamPush, StreamPop, StreamPopForced, StreamResume, StreamWindow,
-//! ClearStream}` all parsed and none was modelled, so every line landed in one
-//! undifferentiated place. The author's first live session showed the cost: the
-//! services table, the premium notice and the news banner all rendered inline
-//! with the room.
+//! ClearStream}` are all modelled. Without them every line lands in one
+//! undifferentiated place, and the services table, the premium notice and the
+//! news banner all render inline with the room.
 //!
 //! # The routing rule is the frame's own `stream`, not a mutable cursor
 //!
 //! `TextFrame::stream` is stamped by the parser on every run
 //! (`hydra-protocol/src/parser/emit.rs`), so the model needs no `current_stream`
-//! to keep in sync. `VellumFE` carries one (`current_stream: String`,
-//! `core/app_core/state.rs:67`) and has to fix it up on pop, resume and prompt --
-//! three places that can disagree. Reading it off the frame is not a port of
-//! that; it is the same routing with the state removed.
+//! to keep in sync. A cursor would have to be fixed up on pop, resume and
+//! prompt -- three places that can disagree. Reading the stream off the frame
+//! is the same routing with the state removed.
 //!
 //! # What clears a buffer: `clearStream`, NOT `pushStream`
 //!
-//! This is where Cena diverges from Vellum, and it is measured rather than
-//! preferred. Vellum clears `inv` and `reserve` on PUSH
-//! (`core/messages/element.rs:451-464`), treating each push as a fresh snapshot.
+//! This is measured rather than preferred. Clearing on PUSH would treat each
+//! push as a fresh snapshot.
 //!
 //! MEASURED over 16 files across 4 characters: of **2,722** `pushStream` tags,
 //! **2,721** are immediately preceded by a `clearStream` of the same id. The wire
@@ -29,11 +26,9 @@
 //! **The single exception is the one that matters**: a `thoughts` push with no
 //! clear before it. `thoughts` is a live feed -- ESP chatter accumulating over a
 //! session -- so clearing on push would throw away every thought but the newest.
-//! Vellum's own code documents the same hazard from the other direction: its
-//! `perception` buffer is *"NOT cleared on pushStream ... cleared on clearStream
-//! (which comes before all entries)"*, and its `sprite` component is exempted
-//! from an unchanged-check because *"the game sends it EMPTY on every room
-//! change"*.
+//! The same hazard shows from the other direction elsewhere: a `perception`
+//! buffer is cleared on `clearStream` (which comes before all entries), not on
+//! push, and the `sprite` component arrives EMPTY on every room change.
 //!
 //! So honouring `clearStream` gets the snapshot behaviour for `room` and `inv`
 //! for free -- the wire sends the clear -- and gets accumulation right for
@@ -51,53 +46,29 @@
 //! | `streamWindow` ids | 16 | 6,344 |
 //! | `clearStream` ids | 6 | 4,583 |
 //!
-//! > **A CORRECTION TO THIS CENSUS, 2026-09-21.** `charprofile` is listed
-//! > above among the pushed ids, and `profile`'s own output does **not** arrive
-//! > that way. MEASURED over the two `profile` runs in
-//! > `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`: `exposeStream id="charprofile"` twice,
-//! > `pushStream id="charprofile"` **zero times**. The text prints into the
-//! > MAIN window; the stream is declared, cleared and exposed, which is a
-//! > display instruction about a window.
-//! >
-//! > The census counted tag ids and was right about what it counted. What was
-//! > wrong was reading "this id appears on a pushStream somewhere" as "this
-//! > feature's text arrives in that stream" -- and it cost a reader built on an
-//! > empty buffer (`character/profile.rs`). Whatever pushes `charprofile` in
-//! > the census files, it is not the profile those logs show.
+//! A census counts tag ids, not features. `charprofile` appears above among the
+//! pushed ids, yet `profile`'s own output does **not** arrive that way: it
+//! prints into the MAIN window, and the `charprofile` stream is declared,
+//! cleared and exposed (`exposeStream`), which is a display instruction about a
+//! window. "This id appears on a pushStream somewhere" does not mean "this
+//! feature's text arrives in that stream".
 //!
-//! > **A SECOND CORRECTION, 2026-09-22 -- and the census is not wrong this
-//! > time.** The author pasted live traffic containing
-//! > `<pushStream id="speech"/>`, a ninth pushed id this table does not list.
-//! > Before concluding the census missed one, both were measured over the 208
-//! > `.xml` logs in `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`:
-//! >
-//! > | | occurrences | files |
-//! > |---|---|---|
-//! > | `pushStream id="speech"` | **0** | 0 |
-//! > | `preset id='speech'` | 203 | 49 |
-//! >
-//! > So in this corpus speech arrives as a **main-window line wearing a
-//! > `speech` preset**, with no stream push at all -- which is what
-//! > `state/message.rs` was built on and is still right about. The corpus runs
-//! > **2026-09-01 to 2026-09-12**; the author's paste is from 2026-09-22. The
-//! > push is therefore newer than these logs or depends on a client setting
-//! > they do not carry.
-//! >
-//! > **The lesson is the opposite of the `charprofile` one above.** There, a
-//! > census over-claimed. Here it under-claimed, for an honest reason: a census
-//! > describes the traffic it read, and traffic changes. A wider run of the
-//! > same census (208 files, one character) finds **8** pushed ids --
-//! > `room` 77,575 · `inv` 33,378 · `society` 1,087 · `reserve` 91 ·
-//! > `bounty` 86 · `thoughts` 12 · `ambients` 4 · `announcements` 2 -- so
-//! > `charprofile` is absent there too, and `reserve`, `ambients` and
-//! > `announcements` are present. **Neither list is the closed set**, and
-//! > nothing may treat one as such.
-//! >
-//! > What handles all of it is the routing rule rather than any list: the
-//! > stream id is read off the frame, so a push of an id nobody censused needs
-//! > no code change. `state/stream_windows.rs` covers the other half -- what a
-//! > stream does when its window is CLOSED -- and is where `speech` matters,
-//! > because it is declared `ifClosed=''` and therefore duplicated to main.
+//! A census also describes only the traffic it read. Live traffic can carry
+//! `<pushStream id="speech"/>`, an id this table does not list; in these logs
+//! speech arrives as a **main-window line wearing a `speech` preset**, with no
+//! stream push at all, which `state/message.rs` reads. A wider run of the same
+//! census (208 files, one character) finds **8** pushed ids --
+//! `room` 77,575 · `inv` 33,378 · `society` 1,087 · `reserve` 91 ·
+//! `bounty` 86 · `thoughts` 12 · `ambients` 4 · `announcements` 2 -- so
+//! `charprofile` is absent there, and `reserve`, `ambients` and
+//! `announcements` are present. **No list is the closed set**, and nothing may
+//! treat one as such.
+//!
+//! What handles all of it is the routing rule rather than any list: the stream
+//! id is read off the frame, so a push of an id nobody censused needs no code
+//! change. `state/stream_windows.rs` covers the other half -- what a stream does
+//! when its window is CLOSED -- and is where `speech` matters, because it is
+//! declared `ifClosed=''` and therefore duplicated to main.
 //!
 //! **Windows are declared far more widely than they are pushed to** -- 16 against
 //! 6 here and 8 in the wider run -- so a router must not assume a push for every
@@ -174,8 +145,8 @@ fn a_clear_stream_empties_that_buffer_and_no_other() {
 #[test]
 fn a_push_alone_does_not_clear_so_a_live_feed_accumulates() {
     // THE MEASURED EXCEPTION. 2,721 of 2,722 pushes carry a clear; the one that
-    // does not is `thoughts`, a live feed. Clearing on push -- which is what
-    // VellumFE does for `inv` and `reserve` -- would keep only the newest
+    // does not is `thoughts`, a live feed. Clearing on push would keep only
+    // the newest
     // thought of a session.
     let state = fold(
         b"<pushStream id='thoughts'/>first\n<popStream/>\n\
@@ -263,7 +234,7 @@ fn a_prompt_returns_routing_to_main_even_with_no_pop() {
 #[test]
 fn a_stream_window_declares_without_creating_a_buffer() {
     // 16 distinct `streamWindow` ids against 6 pushed. A declaration is layout
-    // information -- `cena-ui`'s, at M4 -- and modelling it as content would
+    // information for the frontend, and modelling it as content would
     // invent 10 empty buffers per login.
     let state = fold(b"<streamWindow id='familiar' title='Familiar' location='center'/>\n");
 
@@ -279,7 +250,7 @@ fn a_stream_window_declares_without_creating_a_buffer() {
 
 #[test]
 fn the_streams_are_listed_in_a_stable_order() {
-    // Criterion 7: a replay that iterated a `HashMap` would be non-deterministic
+    // Replay must be deterministic: iterating a `HashMap` would be non-deterministic
     // by construction, which is the argument `Vitals` already makes for being a
     // `BTreeMap`.
     let state = fold(
@@ -297,7 +268,7 @@ fn the_streams_are_listed_in_a_stable_order() {
 
 #[test]
 fn a_reconnect_forgets_every_stream() {
-    // `plan/12` 5.2: the login burst re-sends the room and inventory, and
+    // The login burst re-sends the room and inventory, and
     // anything it does not re-send is unobserved rather than stale. A `thoughts`
     // buffer from the previous session is a different session's chatter.
     let mut state = fold(b"<pushStream id='inv'/>worn\n<popStream/>\n");
@@ -317,7 +288,7 @@ fn an_empty_line_inside_a_stream_is_kept() {
     // header and the list. Dropping it reflows someone else's formatting.
     // An item as the list writes one: two spaces, then the linked thing
     // (`state/worn.rs`); a line of another shape is the round's prose after
-    // an unpopped list, the main window's (MO-A-2).
+    // an unpopped list, the main window's.
     let state = fold(
         b"<pushStream id='inv'/>Your worn items are:\n\n  a <a exist=\"1\" noun=\"cloak\">cloak</a>\n<popStream/>\n",
     );
@@ -329,12 +300,11 @@ fn an_empty_line_inside_a_stream_is_kept() {
 
 #[test]
 fn a_line_split_by_markup_is_buffered_as_one_line() {
-    // **The test the other twelve did not need.** Every case above uses
-    // single-run lines, so all twelve passed with the line assembly GUTTED --
-    // review pattern (C) in `plan/19`, a guard sized to the case that was
-    // convenient rather than the case that occurs.
+    // Every case above uses single-run lines, so they would all pass with the
+    // line assembly GUTTED -- a guard sized to the case that is convenient
+    // rather than the case that occurs.
     //
-    // This is the author's own worn-inventory line from the 2026-09-18 capture.
+    // This is a real worn-inventory line.
     // The parser emits one run per markup boundary, so `  a` and
     // `pebbled grey leather doublet` are two frames of ONE displayed line -- and
     // buffering each as its own line is exactly what printed
@@ -342,7 +312,7 @@ fn a_line_split_by_markup_is_buffered_as_one_line() {
     //     [inv]   a
     //     [inv] pebbled grey leather doublet
     //
-    // down the author's screen.
+    // down the screen.
     let state = fold(
         b"<pushStream id='inv'/>  a <a exist=\"1\" noun=\"doublet\">pebbled grey leather doublet</a>
 <popStream/>
@@ -413,13 +383,12 @@ fn a_line_split_across_two_reads_is_still_one_line() {
     );
 }
 
-/// **Stream history is bounded**, which it was not.
+/// **Stream history is bounded.**
 ///
-/// Review finding 6: every completed line was retained forever, including
-/// ordinary main-window output. `clearStream` empties a NAMED stream on the
-/// game's say-so and the prompt closes the analysis chunk, but nothing ever
-/// dropped a line from this history -- so a long session accumulated text,
-/// styles and links without limit.
+/// `clearStream` empties a NAMED stream on the game's say-so and the prompt
+/// closes the analysis chunk, but neither drops a line from this history,
+/// which includes ordinary main-window output -- so without a cap a long
+/// session would accumulate text, styles and links without limit.
 #[test]
 fn stream_history_is_capped() {
     let mut parser = hydra_protocol::Parser::new();

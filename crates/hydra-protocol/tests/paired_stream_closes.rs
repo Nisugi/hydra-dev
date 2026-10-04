@@ -1,28 +1,25 @@
 //! **`</stream>` has to say the stream closed**, not just quietly close it.
 //!
-//! The paired redirect `<stream id="Spells">...</stream>` (wiki `:9`, `:50`) is
-//! the inline form of `<pushStream>`. Its opener pushes onto the parser's stream
-//! stack AND emits `Frame::StreamPush`. Its closer removed the entry from the
-//! stack but emitted `Frame::Structural { name: "stream" }` -- so the parser knew
-//! the stream had ended and the FRAME STREAM DID NOT SAY SO.
+//! The paired redirect `<stream id="Spells">...</stream>` is the inline form
+//! of `<pushStream>`. Its opener pushes onto the parser's stream stack AND
+//! emits `Frame::StreamPush`. A closer that removed the entry from the stack
+//! but emitted `Frame::Structural { name: "stream" }` would leave the parser
+//! knowing the stream had ended while the FRAME STREAM DID NOT SAY SO.
 //!
-//! That split is the whole defect. Any consumer that tracks routing from frames
-//! -- which is what a stream router does, and what `plan/18` step 1 builds --
-//! sees an unbalanced push and routes everything after it into `Spells` forever.
-//! The parser's own stack was right, which is exactly why nothing caught it: the
-//! internal invariant held while the published one did not.
+//! Any consumer that tracks routing from frames -- which is what a stream
+//! router does -- would see an unbalanced push and route everything after it
+//! into `Spells` forever, while the parser's own stack stayed right: the
+//! internal invariant holding while the published one did not.
 //!
-//! MEASURED on the author's own capture,
-//! `GSIV-Nisugi/2025/04/xml/2025-04-18_11-57-38.xml`: **31** paired
-//! `<stream id="Spells">` rows, 31 `</stream>`, and a frame stream whose depth
-//! stood at 31 when the next `<prompt>` arrived. That is the corpus tier's
-//! `the_prompt_barrier_drains_the_stream_stack_on_real_traffic` failure, and it
-//! was red before the test that found it was written -- nobody had run the tier,
-//! because it is gated behind `HYDRA_CORPUS`.
+//! A real capture carries **31** paired `<stream id="Spells">` rows and 31
+//! `</stream>`; the frame stream must stand at depth 0, not 31, when the next
+//! `<prompt>` arrives. The corpus replay's
+//! `the_prompt_barrier_drains_the_stream_stack_on_real_traffic` checks the
+//! same on real traffic, gated behind `HYDRA_CORPUS`.
 //!
 //! # Why the closer matches on the OPENER, not on the id
 //!
-//! MEASURED over 24 files spanning 2024-11, 2025-04 and 2026-09:
+//! Over 24 recorded files spanning two years:
 //!
 //! | form | opens | closes |
 //! |---|---|---|
@@ -33,17 +30,18 @@
 //! 1.301 imbalance is `pushStream`'s. So `</stream>` closing the innermost
 //! *paired* entry is not a hedge against malformed input -- it is what the wire
 //! does, and it is what keeps a paired `<stream>` nested inside a
-//! `<pushStream id='inv'/>` from closing `inv`. The first fix here matched
-//! "innermost non-empty id" instead and did exactly that.
+//! `<pushStream id='inv'/>` from closing `inv`. Matching "innermost non-empty
+//! id" instead would do exactly that.
 //!
-//! # Why the prompt barrier did not paper over it
+//! # Why the prompt barrier cannot paper over it
 //!
-//! It would have, and that is the subtle part. `<prompt>` drains the parser's
-//! stack with `mem::take`, so by the time a prompt arrives there is nothing left
-//! to force-pop -- **no `StreamPopForced` is emitted**, because the entries were
-//! already gone. A frame-stream consumer therefore never gets the pop from the
-//! closer OR from the barrier. The barrier's guarantee is real for the parser and
-//! empty for everyone downstream.
+//! It looks as if it would, and that is the subtle part. `<prompt>` drains the
+//! parser's stack with `mem::take`, so by the time a prompt arrives there is
+//! nothing left to force-pop -- **no `StreamPopForced` is emitted**, because
+//! the closer already removed the entries. A frame-stream consumer would
+//! therefore never get the pop from the closer OR from the barrier. The
+//! barrier's guarantee is real for the parser and empty for everyone
+//! downstream.
 
 use hydra_protocol::{Frame, Parser};
 
@@ -84,8 +82,8 @@ fn a_paired_stream_emits_a_pop_naming_the_stream_it_closed() {
 
 #[test]
 fn thirty_one_spell_rows_leave_the_frame_stream_balanced() {
-    // The shape of the author's 2025-04-18 capture, which is where this was
-    // found: a spell list is one paired `<stream>` PER ROW, each self-contained.
+    // The shape of a real capture: a spell list is one paired `<stream>` PER
+    // ROW, each self-contained.
     let mut wire = String::new();
     for row in [
         "Minor Spiritual",
@@ -136,14 +134,13 @@ fn the_prompt_after_a_paired_stream_has_nothing_left_to_force() {
 fn an_unmatched_close_does_not_pop_an_enclosing_push_stream() {
     // The reason the closer matches on the OPENER. A stray `</stream>` inside a
     // `<pushStream id='inv'/>` redirect must not unroute the inventory -- and
-    // matching "innermost non-empty id" instead, as the first fix here did,
-    // unroutes it, because `inv` is a non-empty id.
+    // matching "innermost non-empty id" instead would unroute it, because
+    // `inv` is a non-empty id.
     //
     // The corpus sample in this file's header found ZERO of these: paired opens
     // and closes matched in all 24 files. So this test guards a shape the wire
     // does not currently produce. It is kept because the cost of being wrong is
-    // silent misrouting rather than a crash, and because it is the test that
-    // caught the first fix.
+    // silent misrouting rather than a crash.
     let mut parser = Parser::new();
     let frames = parser.push_bytes(b"<pushStream id=\"inv\"/>Your worn items are:</stream>\n");
 
@@ -189,9 +186,9 @@ fn a_paired_stream_nested_in_a_push_stream_closes_only_itself() {
 
 #[test]
 fn text_after_a_paired_stream_closes_is_routed_to_the_enclosing_stream() {
-    // The consequence the whole fix is for, stated on the text runs themselves:
-    // where does the next line go? Before the fix `Spells` stayed current
-    // forever, because nothing ever closed it.
+    // The consequence that matters, stated on the text runs themselves: where
+    // does the next line go? Without the published close, `Spells` would stay
+    // current forever.
     let mut parser = Parser::new();
     let frames = parser.push_bytes(
         b"<pushStream id=\"inv\"/>worn:<stream id=\"Spells\">Minor Spiritual</stream>and more\n",

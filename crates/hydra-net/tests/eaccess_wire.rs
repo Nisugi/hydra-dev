@@ -2,26 +2,18 @@
 //!
 //! These cover `hydra_net::eaccess`'s **pure** half: the password hash,
 //! the three response parsers, and the two redactions. They are an integration
-//! test rather than a `#[cfg(test)] mod tests` for two reasons.
-//!
-//! **They must run against the public API.** Every function here is called by
-//! the `cena` binary during a live login, so testing them through
-//! `hydra_net::eaccess::...` is testing what the binary actually reaches.
-//! A private-module test can pass on an item the binary cannot see.
-//!
-//! **`plan/05` Rule 4.1 -- move code down, do not raise the cap.** `wire.rs`
-//! reached 500 lines against a 400 cap with these inline, and the architecture
-//! test caught it rather than a reviewer. This file is scanned by that same
-//! cap (`workspace_sources()` covers `tests/`), so this is a split, not a
-//! hiding place.
+//! test rather than a `#[cfg(test)] mod tests` because **they must run against
+//! the public API.** Every function here is called by the `hydra` binary
+//! during a live login, so testing them through `hydra_net::eaccess::...` is
+//! testing what the binary actually reaches. A private-module test can pass on
+//! an item the binary cannot see.
 //!
 //! # These are the tests a live login CANNOT replace
 //!
-//! `CLAUDE.md` forbids running a login to find things out, and criterion 1 is
-//! exercised by the author once, by eye. An off-by-one in the `C` walk, or a
-//! `split('=')` that truncates a key at its own `=` byte, would both survive a
-//! successful login on the author's account and fail on someone else's. That
-//! is what these are for.
+//! No test runs a login to find things out. An off-by-one in the `C` walk, or
+//! a `split('=')` that truncates a key at its own `=` byte, would both survive
+//! a successful login on one account and fail on someone else's. That is what
+//! these are for.
 
 use hydra_net::eaccess::{
     CLIENT_BANNER, character_names, describe_launch_refusal, expect_echo, hash_password,
@@ -31,8 +23,7 @@ use hydra_net::eaccess::{
 use hydra_net::{Credentials, EaccessError, LaunchPayload};
 
 /// The hash is XOR-based, so applying it twice returns the original.
-/// Uses the real key shape observed 2026-09-18: 32 bytes, not all
-/// printable ASCII.
+/// Uses the real key shape: 32 bytes, not all printable ASCII.
 #[test]
 fn hash_round_trips() {
     let key: Vec<u8> = (0u8..32)
@@ -44,8 +35,8 @@ fn hash_round_trips() {
     assert_eq!(&twice, pw, "XOR must be its own inverse");
 }
 
-/// S3: refuse out-of-range rather than wrap. Ruby raises here, so the
-/// server has never seen such a byte.
+/// Refuse out-of-range rather than wrap: no login is known to have sent such
+/// a byte, so the server's answer to one is unknown.
 #[test]
 fn refuses_out_of_range_instead_of_wrapping() {
     // (0x20 - 32) ^ 0xFF = 255, + 32 = 287 -> out of range.
@@ -59,20 +50,8 @@ fn refuses_out_of_range_instead_of_wrapping() {
     assert!(!e.fatal, "out of range depends on this attempt's key");
 }
 
-// **A test that ENFORCED the leak used to live here**, and it is worth recording
-// rather than quietly deleting.
-//
-// `the_hash_error_does_not_leak_the_password_byte` asserted
-// `e.detail.contains("0xff")` on the stated premise "key byte is not secret".
-// The premise is wrong: `p = ((result - 32) ^ k) + 32`, so the key byte and the
-// result together ARE the password byte. The test was pinning the leak in place,
-// and it would have failed the fix for it.
-//
-// Replaced by `the_hash_error_leaks_neither_the_byte_nor_its_arithmetic` below,
-// which asserts the absence of both terms and keeps the index.
-
-/// Ruby raises on a short key; Rust's `zip` would silently truncate and
-/// send a *wrong password*, which looks exactly like a typo.
+/// Rust's `zip` would silently truncate on a short key and send a *wrong
+/// password*, which looks exactly like a typo.
 #[test]
 fn refuses_short_key_rather_than_truncating() {
     let e = hash_password(b"longpassword", b"key").expect_err("must refuse");
@@ -104,13 +83,12 @@ fn credentials_debug_hides_the_password() {
     };
     let shown = format!("{creds:?}");
     assert!(!shown.contains("correct horse"), "leaked: {shown}");
-    // **The account is redacted too**, and this line used to assert the
-    // opposite ("account is not secret"). Every other holder of it already
-    // disagreed: `WebLoginRequest` and the binary's `LiveConnector` both
-    // redact it, the wire log registers it for redaction, and `redact` blanks
-    // it out of the `A` response -- because it is embedded in every character
-    // code as `W_<ACCOUNT>_<SLOT>` (`plan/10` §4.6). One `Debug` printing it
-    // undid all of that for whoever logged this struct (review finding 13).
+    // **The account is redacted too**, as every other holder of it does:
+    // `WebLoginRequest` and the binary's `LiveConnector` both redact it, the
+    // wire log registers it for redaction, and `redact` blanks it out of the
+    // `A` response -- because it is embedded in every character code as
+    // `W_<ACCOUNT>_<SLOT>`. One `Debug` printing it would undo all of that
+    // for whoever logged this struct.
     assert!(!shown.contains("someacct"), "account leaked: {shown}");
     assert!(
         shown.contains("Nisugi") && shown.contains("GST"),
@@ -174,8 +152,7 @@ fn lists_every_character_by_name() {
     assert!(character_names("C	0	0	0	0").is_empty());
 }
 
-/// `plan/10` §12.3: `splitn(2, '=')`, because a KEY value can itself
-/// contain `=`. A `split('=')` here silently truncates the key, which
+/// `splitn(2, '=')`, because a KEY value can itself contain `=`. A `split('=')` here silently truncates the key, which
 /// produces a launch refusal that points at the account.
 #[test]
 fn parses_a_launch_payload_with_an_equals_in_the_key() {
@@ -187,14 +164,14 @@ fn parses_a_launch_payload_with_an_equals_in_the_key() {
     assert_eq!(p.key, "abc=def==", "the key must survive its own '=' bytes");
 }
 
-/// The real `L\tOK` shape, byte for byte from the live run of 2026-09-18.
+/// The real `L\tOK` shape, byte for byte from a live run.
 ///
-/// Every earlier fixture here was hand-written. This one is what the server
+/// The other fixtures here are hand-written. This one is what the server
 /// actually sent, which is the only kind that can contradict an assumption --
 /// and it did: `GAMECODE=GS`, not `GS3`. **`L` answers with a family code, not
-/// the code `G` selected.** `GAMECODE` is no longer carried (review finding
-/// 11: no consumer, and the web path filled it with the other vocabulary);
-/// `wire.rs` records the fact for whoever brings it back.
+/// the code `G` selected.** `GAMECODE` is not carried (no consumer, and the
+/// web path could fill it only with the other vocabulary); `wire.rs` records
+/// the fact for whoever brings it back.
 #[test]
 fn parses_the_launch_payload_the_live_server_actually_sent() {
     let l = "L\tOK\tUPPORT=5535\tGAME=STORM\tGAMECODE=GS\tFULLGAMENAME=Wrayth\t\
@@ -203,7 +180,7 @@ fn parses_the_launch_payload_the_live_server_actually_sent() {
     let p = parse_launch(l).expect("the live server's own response must parse");
     assert_eq!(p.gamehost, "gamehost.example.net");
     assert_eq!(p.gameport, 10024);
-    // The launcher-only fields are dropped, per plan/10 §4.9 -- and so is
+    // The launcher-only fields are dropped -- and so is
     // GAMECODE, until something reads it.
     let shown = format!("{p:?}");
     assert!(
@@ -235,13 +212,13 @@ fn refuses_an_incomplete_launch_payload() {
 #[test]
 fn a_problem_response_is_not_an_ok_response() {
     let refusal = "L\tPROBLEM\t3";
-    // **`is_launch_ok`, not two string literals.** This used to assert that
-    // `"L\tPROBLEM\t3".starts_with("L\tOK")` is false -- a fact about the test
-    // file, true whatever the production guard does (review finding PL-6).
+    // **`is_launch_ok`, not two string literals.** Asserting that
+    // `"L\tPROBLEM\t3".starts_with("L\tOK")` is false would be a fact about the
+    // test file, true whatever the production guard does.
     //
-    // The guard was inline in `handshake::launch_character`, which needs a
-    // socket, so nothing could reach it. It is now `wire::is_launch_ok`, and
-    // pulling it out is what makes this assertable at all.
+    // Inline in `handshake::launch_character`, which needs a socket, the guard
+    // could not be reached. As `wire::is_launch_ok` it can, which is what
+    // makes this assertable at all.
     assert!(
         !is_launch_ok(refusal),
         "a loose `^L\\t` guard accepts a PROBLEM response and then parses a \
@@ -256,24 +233,17 @@ fn a_problem_response_is_not_an_ok_response() {
     assert!(explained.contains("PROBLEM\t3"), "got: {explained}");
     assert!(
         explained.contains("no configuration for the selected game"),
-        "PROBLEM 3 is VERIFIED server-side (plan/10 §4.7 item 2a, from Saga \
-         0.9.9's own English strings). This test previously asserted the \
-         message said INFERRED, pinning a reading the spec had already \
-         superseded -- a test can hold a stale claim in place as firmly as it \
-         holds a correct one: {explained}"
+        "PROBLEM 3 is VERIFIED server-side: {explained}"
     );
     assert!(
         explained.contains("DO NOT RETRY"),
-        "the retry verdict is the operational point: §9.1's blanket 3-retry is \
-         wrong for 2 and 3, which will not change between attempts: {explained}"
+        "the retry verdict is the operational point: a blanket retry is wrong \
+         for 2 and 3, which will not change between attempts: {explained}"
     );
 }
 
 /// Each `PROBLEM` sub-code gets its own verified meaning and its own retry
 /// verdict -- and **4 is the only one worth retrying**.
-///
-/// Added after the live run on 2026-09-18. The message documented 1 and
-/// guessed at 3, while `plan/10` §4.7 item 2a had all four VERIFIED.
 #[test]
 fn every_problem_sub_code_is_explained_with_its_retry_verdict() {
     for (code, needle) in [
@@ -329,8 +299,8 @@ fn a_response_that_does_not_echo_its_command_is_refused() {
 fn offered_codes_are_extracted_case_sensitively() {
     // The codes are real; the display names are not. `offered_game_codes`
     // reads every other tab-delimited field and never looks at a name, so a
-    // placeholder proves the same thing -- and Rule 3.4's scan flags the
-    // literal game names wherever they appear outside `src/<game>/`.
+    // placeholder proves the same thing -- and game names belong in the
+    // `gemstone` module, not here.
     let m = "M\tGS3\tGame One\tGST\tGame One Test\tDRX\tGame Two";
     let codes = offered_game_codes(m);
     assert_eq!(codes, vec!["GS3", "GST", "DRX"]);
@@ -341,19 +311,14 @@ fn offered_codes_are_extracted_case_sensitively() {
     );
 }
 
-// `the_hash_key_is_trimmed_at_both_ends` WAS HERE. It tested
-// `[u8]::trim_ascii` through a one-line wrapper (review finding PL-6) -- and
-// its first sentence asserted the behaviour PL-3 proved WRONG and removed: the
-// K key is 32 bytes of random binary, so trimming it shifts every XOR index and
-// sends a wrong password the server answers with a bad-password strike.
-//
-// The wrapper is deleted. `eaccess_mandated_vectors.rs` carries the tests that
-// matter here instead, including `plan/10` §3.3's known-answer vector and three
-// that fail if anything is ever trimmed off a key again.
+// Nothing is ever trimmed off the K key: it is 32 bytes of random binary, so
+// trimming it shifts every XOR index and sends a wrong password the server
+// answers with a bad-password strike. `eaccess_mandated_vectors.rs` carries
+// those tests, with the hash's known-answer vector.
 
 /// The banner is what selects the extended feed. A test rather than a
-/// comment because the Lich-era string is the plausible thing to "fix" it
-/// to, and doing so silently loses `<pulse>` and `<exposeContainer>`.
+/// comment because the older `STORMFRONT` string is the plausible thing to
+/// "fix" it to, and doing so silently loses `<pulse>` and `<exposeContainer>`.
 #[test]
 fn the_client_banner_requests_the_wrayth_extended_feed() {
     assert!(CLIENT_BANNER.contains("/FE:WRAYTH"), "{CLIENT_BANNER}");
@@ -367,7 +332,7 @@ fn the_client_banner_requests_the_wrayth_extended_feed() {
     );
     assert!(
         !CLIENT_BANNER.contains("STORMFRONT"),
-        "the Lich-era STORMFRONT banner gets the REDUCED feed -- no \
+        "the older STORMFRONT banner gets the REDUCED feed -- no \
          <pulse>, no <exposeContainer>, no <inventoryManager>"
     );
 }
@@ -375,11 +340,9 @@ fn the_client_banner_requests_the_wrayth_extended_feed() {
 /// The `A` response must not print the account name or the account holder's
 /// real name.
 ///
-/// The live run of 2026-09-18 printed
-/// `A\t<ACCOUNT>\tKEY\t<KEY-REDACTED>\t<NAME>` -- the key was redacted, and
-/// the other two went to the terminal, the scrollback, and a transcript pasted
-/// for review. Both are positional in a fixed-shape response, so removing them
-/// is exact.
+/// Redacting only the key would send the other two to the terminal, the
+/// scrollback, and any transcript pasted elsewhere. Both are positional in a
+/// fixed-shape response, so removing them is exact.
 #[test]
 fn the_a_response_hides_the_account_and_the_real_name() {
     let a = "A\tSOMEACCT\tKEY\t9ac77c189205275c1b604953d7e2b6aa\tAda Lovelace";
@@ -413,17 +376,15 @@ fn positional_redaction_applies_only_to_the_a_response() {
 }
 
 // ---------------------------------------------------------------------------
-// Retryability (M2 step 8). The one part of the live connector that can be
-// tested without a socket, and the part most worth testing: it decides whether
-// a supervisor retries, and `VellumFE` records both directions of getting it
-// wrong.
+// Retryability. The one part of the live connector that can be tested
+// without a socket, and the part most worth testing: it decides whether a
+// supervisor retries, and getting it wrong costs in both directions.
 // ---------------------------------------------------------------------------
 
 /// An unclassified failure is **retryable**, and that default is the safe one.
 ///
-/// > *"EOF: ... a transient DROP, not a credential rejection -- it must NOT
-/// > surface as `AuthFailed`, or the ... supervisor treats it as 'bad
-/// > credentials, stop retrying' and strands the session."* (`VellumFE`)
+/// An EOF is a transient DROP, not a credential rejection; treated as "bad
+/// credentials, stop retrying" it strands the session.
 ///
 /// An unclassified error retried costs a bounded ladder. An unclassified error
 /// treated as fatal costs the session.
@@ -443,14 +404,13 @@ fn an_unclassified_eaccess_failure_is_retryable() {
 
 /// `fatal()` marks, and marks only what it is asked to.
 ///
-/// **The base comes from `err`, not a struct literal.** It used to be built
-/// inline with `fatal: false` and then asserted to be `!fatal` -- reading back
-/// the literal the test itself wrote, which is true however `err` behaves
-/// (review finding PL-6).
+/// **The base comes from `err`, not a struct literal.** One built inline with
+/// `fatal: false` and then asserted to be `!fatal` would read back the literal
+/// the test itself wrote, which is true however `err` behaves.
 ///
 /// Using a real error makes this assert the default that matters: `err`
 /// produces a RETRYABLE error, so a failure nobody has classified is retried
-/// rather than stranding the session (`wire.rs:160-163`).
+/// rather than stranding the session (see `EaccessError::fatal`).
 ///
 /// `parse_launch` is the public route to one -- `err` itself is `pub(super)`,
 /// and widening it so a test can reach it would be the tail wagging the dog.
@@ -503,22 +463,17 @@ fn one_stage_carries_both_verdicts() {
     assert!(rejected.fatal, "the refusal stops the ladder");
     assert!(
         !dropped.fatal,
-        "the DROP does not. Vellum: a transient drop surfacing as AuthFailed \
-         'strands the session'."
+        "the DROP does not: a transient drop surfacing as a credential \
+         rejection strands the session."
     );
 }
 
 /// **Three of the four launch refusals are fatal, and the fourth is NOT.**
 ///
-/// This test was FIRST WRITTEN asserting that all four say DO NOT RETRY,
-/// because the plan said so. It failed on PROBLEM 4, whose message is *"the
-/// account service failed while assigning the character. RETRY: transient."*
-///
-/// The plan was summarising, and the summary lost the exception. Recorded here
-/// rather than quietly corrected, because the shape of the mistake matters:
-/// the classification had already been written as "every launch refusal is
-/// fatal" on that summary's authority, and only reading the strings caught it.
-/// Treating 4 as fatal would strand a session on a server hiccup a retry fixes.
+/// PROBLEM 4's message is *"the account service failed while assigning the
+/// character. RETRY: transient."* A summary that "every launch refusal is
+/// fatal" loses that exception; reading the strings does not. Treating 4 as
+/// fatal would strand a session on a server hiccup a retry fixes.
 #[test]
 fn launch_refusals_are_fatal_per_sub_code_not_wholesale() {
     for code in [1, 2, 3] {
@@ -565,16 +520,14 @@ fn an_unknown_launch_sub_code_is_not_fatal() {
 
 /// **Every refusal that cannot change between attempts is fatal.**
 ///
-/// The failure this guards, found by review at `31c5d95`: only two `.fatal()`
-/// sites existed, and four refusals that no retry can fix were left transient --
-/// a game code the server does not offer, no entitlement, a character not on the
-/// account, and a password too long for the key.
+/// The refusals that no retry can fix: a rejected password, a game code the
+/// server does not offer, no entitlement, a character not on the account, a
+/// password too long for the key, and a launch refusal of 1-3.
 ///
 /// The supervisor retries transient failures **forever, by design**. So a
-/// headless run with a **mistyped character name** sent the password to
-/// `eaccess` every 30 seconds indefinitely, which is precisely the account-lock
-/// risk `cena-session`'s `retry.rs` quotes from `VellumFE`. The author hit that
-/// case live.
+/// headless run with a **mistyped character name**, left transient, would send
+/// the password to `eaccess` every 30 seconds indefinitely, which risks
+/// locking the account.
 ///
 /// This asserts the classification on constructed errors rather than by logging
 /// in. What it cannot check is that a NEW refusal added later is classified at
@@ -614,11 +567,8 @@ fn refusals_that_no_retry_can_fix_are_fatal() {
 /// **The hash error must not print the password byte, or anything it can be
 /// recovered from.**
 ///
-/// Found by review, twice over. The message printed the key byte `k` and the
-/// `result`, and `p = ((result - 32) ^ k) + 32` recovers the byte -- while the
-/// message itself claimed *"the password byte itself is withheld"*. The comment
-/// beside it had already admitted the arithmetic was "recoverable from the other
-/// three" and nobody joined the two statements up.
+/// Printing the key byte `k` and the `result` is the same leak as printing
+/// the byte: `p = ((result - 32) ^ k) + 32` recovers it.
 #[test]
 fn the_hash_error_leaks_neither_the_byte_nor_its_arithmetic() {
     // A pair that hashes out of range: ((0x20 - 32) ^ 0xe0) + 32 == 256.
@@ -654,9 +604,9 @@ fn the_hash_error_leaks_neither_the_byte_nor_its_arithmetic() {
 /// It may be the `A` reply, which carries the session key, the account name
 /// and the account holder's real name.
 ///
-/// It printed that raw -- the exact exposure `redact` was added for, left open
-/// on the one path whose whole subject is "these bytes are not what we thought
-/// they were" (review PL-7).
+/// Printing that raw would be the exact exposure `redact` exists for, on the
+/// one path whose whole subject is "these bytes are not what we thought they
+/// were".
 #[test]
 fn a_desync_error_redacts_what_it_stumbled_on() {
     // The live shape, with stand-ins of the same form.

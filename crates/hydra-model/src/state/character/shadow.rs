@@ -1,26 +1,23 @@
 //! Shadow essence: the store of up to five a character forms by shattering
-//! souls and spends in sacrifice. Ports Lich's patterns (`infomon/parser.rb:55-62`)
-//! and what each does to the count (`parser.rb:474-501`).
+//! souls and spends in sacrifice.
 //!
-//! | Line | The count | Lich |
-//! |---|---|---|
-//! | `Accumulated Shadow Essence: N`, in the `resource` report | N, at most 5 | `ShadowEssence` |
-//! | a soul shattered into shadow essence | one more, at most 5 | `ShadowEssenceGain` |
-//! | a sacrifice refused as too much | 5 | `ShadowEssenceCap` |
-//! | mana drawn from it: *"... you feel N mana surge into you!"* | less the essences that mana took | `SacrificeMana` |
-//! | channel, infest, fate or shift | one less | `SacrificeChannel`, `Infest`, `Fate`, `Shift` |
+//! | Line | The count |
+//! |---|---|
+//! | `Accumulated Shadow Essence: N`, in the `resource` report | N, at most 5 |
+//! | a soul shattered into shadow essence | one more, at most 5 |
+//! | a sacrifice refused as too much | 5 |
+//! | mana drawn from it: *"... you feel N mana surge into you!"* | less the essences that mana took |
+//! | channel, infest, fate or shift | one less |
 //!
-//! # Where this differs from Lich
+//! # Two rules
 //!
-//! - **An unknown count stays unknown.** Lich reads a count it was never told
-//!   as 0 (`Lich::Resources.shadow_essence.to_i`), so a gain before the first
-//!   `resource` says 1. Here a gain or a spend on an unknown count leaves it
-//!   unknown (`plan/12` §5.2); the report, or reaching the cap, says it.
-//! - **The mana estimate is the arithmetic Lich meant.** `SacrificeMana`
-//!   writes `effective_mana_ranks.clamp(0, 60) / 120`, which Ruby's integer
-//!   division makes 0 for every character, so its *"mana per essence after"*
-//!   never grows with the ranks as the comment says. [`essences_for`] divides
-//!   as a real number.
+//! - **An unknown count stays unknown.** A gain or a spend on a count never
+//!   told leaves it unknown, rather than counting from 0; the report, or
+//!   reaching the cap, says it.
+//! - **The mana estimate divides as a real number.** The mana per essence
+//!   after the first grows with the character's mana control ranks; integer
+//!   division would make that share 0 for every character. [`essences_for`]
+//!   divides as a real number.
 
 use super::standing::Standing;
 
@@ -88,8 +85,8 @@ pub fn line(text: &str) -> Option<ShadowEssence> {
     spent.contains(&true).then_some(ShadowEssence::Spent)
 }
 
-/// How many essences `amount` mana took, as `SacrificeMana` estimates it
-/// (`parser.rb:486-497`): the first essence gives the level plus 20; each
+/// How many essences `amount` mana took, estimated: the first essence gives
+/// the level plus 20; each
 /// after, half that and a share more by the better of Elemental and Spirit
 /// Mana Control (and half the other), at most 60 ranks' worth. Between 1
 /// and 5.
@@ -131,7 +128,7 @@ impl Standing {
 mod tests {
     use super::{ShadowEssence, Standing, essences_for, line};
 
-    /// `parser.rb:55`: the report, with either case of "essence".
+    /// The report, with either case of "essence".
     #[test]
     fn the_report_states_the_count() {
         assert_eq!(
@@ -145,7 +142,7 @@ mod tests {
         assert_eq!(line("Accumulated Shadow Essence: none"), None);
     }
 
-    /// `parser.rb:56-62`: each line that moves the count.
+    /// Each line that moves the count.
     #[test]
     fn the_lines_that_move_it() {
         assert_eq!(
@@ -175,7 +172,7 @@ mod tests {
         assert_eq!(line("You swing a broadsword at a troll!"), None);
     }
 
-    /// `parser.rb:474-501`, with an unknown count kept unknown.
+    /// Each line's effect on the count, with an unknown count kept unknown.
     #[test]
     fn the_count_moves_and_holds_its_bounds() {
         let mut standing = Standing::default();
@@ -198,7 +195,7 @@ mod tests {
         assert_eq!(standing.shadow_essence, Some(5));
     }
 
-    /// `parser.rb:486-497`: one essence's worth of mana is one; more, more;
+    /// One essence's worth of mana is one; more, more;
     /// never under 1 or over 5.
     #[test]
     fn the_mana_estimate() {

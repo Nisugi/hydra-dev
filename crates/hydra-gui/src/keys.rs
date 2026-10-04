@@ -1,25 +1,25 @@
-//! Keybinds (`plan/47` step 7, `plan/52`): a key, and the macro it does on
+//! Keybinds: a key, and the macro it does on
 //! the character whose play window has the keyboard -- commands sent as if
 //! typed there, text put in the command input, or one of Hydra's actions
 //! (`binding.rs`).
 //!
 //! **Hydra's defaults live in the code** (`defaults.rs`); the keybinds file
 //! holds only what the player added or changed, a key written `""` unbinding
-//! a default (`plan/52` §2).
+//! a default.
 //!
 //! **A key is named by its winit code** -- `Numpad8`, `F13`, `KeyA`,
 //! `ArrowUp` -- with `ctrl+`, `shift+`, `alt+` or `cmd+` before it. The
 //! physical key, not the character it types, so a binding means the same key
 //! on every keyboard layout, and a numpad key is never its digit: egui folds
-//! `Numpad8` into `8` (`egui-winit/src/lib.rs:1542` in the fork), which is
-//! why the numpad comes through the author's fork instead
-//! (`eframe::Frame::numpad_keys`), with `NumLock` read from each press.
+//! `Numpad8` into `8`, which is why the numpad comes through Hydra's eframe
+//! fork instead (`eframe::Frame::numpad_keys`), with `NumLock` read from
+//! each press.
 //!
 //! The keys come three ways. The numpad's through the fork's numpad channel,
 //! which catches only the numpad keys that are bound, so an unbound one
 //! still types. The keys egui has no name for -- Pause, Scroll Lock, Print
 //! Screen, Caps Lock, the context-menu key -- through the fork's key capture
-//! (`plan/47` step 7, the fork pinned at `ed8b264`), which catches only those
+//! (`eframe::Frame::set_key_capture`), which catches only those
 //! bound, so an unbound Caps Lock is left to egui. Every other key through
 //! egui, which names F1-F35, the arrows and the rest; a bound key's press is
 //! taken before anything else sees it. A key that types -- a letter, a digit,
@@ -55,11 +55,9 @@ pub(crate) const CTRL: u8 = 1;
 pub(crate) const SHIFT: u8 = 2;
 /// Alt, Option on macOS.
 pub(crate) const ALT: u8 = 4;
-/// Cmd, on macOS. Nowhere else: egui-winit sets `mac_cmd` only there (the
-/// fork's egui-winit, `lib.rs` at ed8b264: `cfg!(target_os = "macos") &&
-/// super_`), so a chord holding it is refused off macOS
-/// ([`Chord::refused`]) rather than written and never fired. (This said
-/// *"the Windows key elsewhere"*: the review of 2026-09-29.)
+/// Cmd, on macOS. Nowhere else: egui-winit sets `mac_cmd` only on macOS,
+/// so a chord holding it is refused off macOS ([`Chord::refused`]) rather
+/// than written and never fired. It is not the Windows key elsewhere.
 pub(crate) const CMD: u8 = 8;
 
 /// A key with the modifiers held.
@@ -134,8 +132,8 @@ impl Chord {
     /// Why this chord cannot be bound, in words for the player: it types
     /// something rather than commanding -- a letter, a digit, a mark or the
     /// space, with no Ctrl, Alt or Cmd held -- or it is Enter alone, which
-    /// sends what is typed (`plan/52` §3: a key that cannot be bound should
-    /// not look bindable); or it holds Cmd where there is none ([`CMD`]).
+    /// sends what is typed (a key that cannot be bound should not look
+    /// bindable); or it holds Cmd where there is none ([`CMD`]).
     pub(crate) fn refused(&self) -> Option<String> {
         let written = self.written();
         if self.held & CMD != 0 && !cfg!(target_os = "macos") {
@@ -291,7 +289,7 @@ impl Keybinds {
 /// The keys in effect for one character, or for none: a press looks in the
 /// chosen set, the character's own file and then every character's; then
 /// in set 0 the same way; then at Hydra's defaults. The first that binds or
-/// unbinds the key has it (`plan/52` §2).
+/// unbinds the key has it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Keys<'a> {
     binds: &'a Keybinds,

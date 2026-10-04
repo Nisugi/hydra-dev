@@ -1,7 +1,5 @@
 //! Active effects: spells, buffs, debuffs and cooldowns, with when they end.
 //!
-//! Blueprint: Cena's `cena-model/src/effects.rs`.
-//!
 //! ```text
 //! <dialogData id='Buffs' clear='t'></dialogData>
 //! <dialogData id='Buffs'><progressBar id='506' value='100' text="Celerity" time='00:01:44'/>...
@@ -17,9 +15,9 @@
 //! The game re-sends an effect only when it changes, so one whose time has
 //! run out can still be in the dialog. An effect keeps its end on the
 //! server's clock and is live until then. The `time=` remaining is counted
-//! from the prompt that follows the refill (the crate review of 2026-10-01,
-//! MO-E-2, in Cena): from the one before, an effect refilled after three idle
-//! minutes read as ending three minutes early.
+//! from the prompt that follows the refill: counted from the one before, an
+//! effect refilled after three idle minutes would read as ending three
+//! minutes early.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -103,8 +101,6 @@ impl Effects {
     /// `Some(false)` when the game has listed that category in full without
     /// it, `None` when it never has. An id listed under another category
     /// says nothing about this one, since each refills on its own.
-    ///
-    /// Blueprint: Cena's `Effects::active_in`.
     #[must_use]
     pub fn active_in(&self, category: &str, id: &str, now: u32) -> Option<bool> {
         if self
@@ -186,7 +182,7 @@ impl Effects {
     }
 
     /// One bar of an effect dialog. Its time is always dated by the NEXT
-    /// prompt, never the last (MO-E-2).
+    /// prompt, never the last (see the module doc).
     fn insert_bar(&mut self, category: &str, bar: &ProgressBar) {
         let effect = Effect {
             category: category.to_owned(),

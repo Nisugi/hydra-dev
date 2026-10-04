@@ -1,8 +1,6 @@
 //! The player's own Lich, through the relay: what it may do to the character
 //! it runs for, through [`LichDoor`], which `hydra-lich` holds.
 //!
-//! Blueprint: Cena's `cena-session/src/script/lich.rs` (`plan/51` there).
-//!
 //! Hydra keeps the game's connection. Lich, started in pipe mode and pointed
 //! at a port the relay holds, takes the relay as its game. Once
 //! [attached](LichDoor::attach) it is handed the game's bytes as they came,
@@ -17,11 +15,10 @@
 //!
 //! # The player's typing
 //!
-//! The symbol a line starts with says whose it is (the author, of Cena,
-//! 2026-09-28): *"command starting with the lich command character ; get
-//! sent to lich. commands sent with the hydra command character . get sent
-//! to hydra."* And the rest of what the player types goes to Lich too, for
-//! its aliases and hooks: *"damn I guess commands have to go to lich then"*.
+//! The symbol a line starts with says whose it is: a line starting with
+//! Lich's command symbol goes to Lich, one starting with Hydra's goes to
+//! Hydra. The rest of what the player types goes to Lich too, for its
+//! aliases and hooks.
 //!
 //! So a line is Hydra's first, by its symbol (`claimant`). Then:
 //!
@@ -36,16 +33,15 @@
 //! # Kept up, and let go
 //!
 //! The Lich attached is the session's, not a connection's, so it stays up
-//! through a reconnect and sees the new login as more of the stream (the
-//! author, of Cena: *"we can keep lich running sure, but it's scripts aren't
-//! gonna magically keep working with no game connection."*). While there is
-//! no connection its lines are not sent, and the relay says so.
+//! through a reconnect and sees the new login as more of the stream. Its
+//! scripts cannot work with no game connection, so while there is none its
+//! lines are not sent, and the relay says so.
 //!
 //! A Lich that stops reading is let go rather than waited on, or fed a
 //! stream with a hole in it: the copy holds [`WIRE_CHUNKS`] chunks, and the
-//! first that finds it full ends it ([`Wire::fell_behind`]). That is Lich's
-//! own rule for its own queue (`lib/games.rb` in lich-5): *"Dropping records
-//! or blocking the socket reader would both make recovery unsafe."*
+//! first that finds it full ends it ([`Wire::fell_behind`]). Dropping
+//! chunks would leave a hole Lich cannot recover from, and blocking would
+//! stall the game's own reader, so neither is done.
 //!
 //! # What it shows
 //!
@@ -53,10 +49,9 @@
 //! ([`LichDoor::show`]), parsed by a parser of its own (`text.rs`), and
 //! published as [`Event::LichShown`], each frame marked with whose line it
 //! was. A window shows it in place of the game's text while Lich runs
-//! ([`View::Lich`], the author, of Cena: Lich's squelches hold and its
-//! scripts' messages show), or the game's own text and Lich's own lines
-//! beside it ([`View::Game`], the author, 2026-10-03: *"we could technically
-//! make it like a toggle to show game line vs show lich line"*). The
+//! ([`View::Lich`]: Lich's squelches hold and its scripts' messages show),
+//! or the game's own text and Lich's own lines beside it ([`View::Game`]);
+//! the player toggles between the two. The
 //! session's own parse of the game is everything else, as it was: the model,
 //! the panels, the log.
 //!
@@ -390,8 +385,7 @@ impl LichDoor {
     /// player types with Hydra's symbol is Hydra's before Lich is handed
     /// anything, so a Hydra command coming back from Lich was made by Lich
     /// (an alias, a hook, or a script writing without `<c>`), and the
-    /// commands only the player may give refuse it (Cena's crate review of
-    /// 2026-10-01, BI-B-2).
+    /// commands only the player may give refuse it.
     pub async fn send(&self, line: &str, from: LineFrom) -> Sending {
         match self.handle.claim(line, Origin::Lich) {
             Some(Claimed::Unknown) => return Sending::Unknown,

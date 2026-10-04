@@ -1,6 +1,4 @@
 //! `Effects::active_in`: "gone" and "never seen" are different answers.
-//!
-//! Ported from Cena's `cena-model/tests/effects.rs` (its review MO-3 tests).
 
 use hydra_model::GameState;
 
@@ -21,22 +19,22 @@ fn stated(wire: &str) -> (GameState, u32) {
     for frame in parser.push_bytes(wire.as_bytes()) {
         state.apply(&frame);
     }
-    // The prompt the wire came with, which dates what it said (MO-E-2).
+    // The prompt the wire came with, which dates what it said.
     for frame in parser.push_bytes(b"<prompt time=\"1789777252\">&gt;</prompt>\n") {
         state.apply(&frame);
     }
     (state, NOW)
 }
 
-/// **The exact MO-3 scenario**, from the finding's own words:
+/// **A dropped effect is known gone.**
 ///
-/// > After `<dialogData id='Buffs' clear='t'>` plus a refill without 515,
-/// > `active("515") == None` -- the same answer as never-observed.
+/// After `<dialogData id='Buffs' clear='t'>` plus a refill without 515,
+/// `active("515")` is `None` -- the same answer as never-observed.
 ///
-/// The consequence it names is why this matters: *"A rebuff behavior following
-/// §5.2 ('unknown -> error') can never learn 515 dropped; one reading `None` as
-/// false recasts live spells in the window after a reconnect."* Two real
-/// failures pulling opposite ways, which is why the answer must be
+/// That is why `active_in` exists: a rebuff behavior that treats unknown as
+/// an error can never learn 515 dropped, and one reading `None` as false
+/// recasts live spells in the window after a reconnect. Two real failures
+/// pulling opposite ways, which is why the answer must be
 /// three-valued rather than defaulted either direction.
 #[test]
 fn an_effect_dropped_from_a_stated_list_is_known_gone() {
@@ -82,8 +80,8 @@ fn an_effect_dropped_from_a_stated_list_is_known_gone() {
 
 /// An id in a category the game has never stated is still `None`.
 ///
-/// The other half, and what stops this fix from becoming MO-4: it must not
-/// answer `Some(false)` merely because an id is missing.
+/// The other half: it must not answer `Some(false)` merely because an id is
+/// missing.
 #[test]
 fn an_unstated_category_answers_unknown() {
     let (state, now) = stated(
@@ -113,7 +111,7 @@ fn an_unstated_category_answers_unknown() {
 ///
 /// MEASURED in a live capture: `Buffs` arrives 10 times with only 5 clears, so
 /// half are incremental. An id missing from an incremental update says
-/// nothing, and treating it as a statement would invent MO-3's opposite error.
+/// nothing, and treating it as a statement would invent the opposite error.
 #[test]
 fn an_incremental_refill_states_nothing() {
     let (state, now) = stated(concat!(

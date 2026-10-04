@@ -1,47 +1,34 @@
 //! What the wire says about society membership: joining, advancing, leaving.
 //!
-//! A stateless classifier over one line, the shape `plan/12` §3a asks for and
-//! the shape `skills.rs`, `psm.rs` and `bounty.rs` already take. The abilities
-//! a member can then use are in [`super`]; this is only the membership itself.
+//! A stateless classifier over one line, the shape `skills.rs`, `psm.rs` and
+//! `bounty.rs` already take. The abilities a member can then use are in
+//! [`super`]; this is only the membership itself.
 //!
-//! # Two bugs from `inventory/10` §8, fixed rather than ported
+//! # Two traps, avoided by construction
 //!
-//! **1. Joining the Council of Light records nothing.**
+//! **1. The Council's join line does not say `Council`.**
 //!
-//! `parser.rb:413-425` scans the matched line for `/Order|Council|Guardians/`
-//! and branches on the result, but one of its three branches tests `'Lodge'`:
-//!
-//! ```ruby
-//! case match[/Order|Council|Guardians/]
-//! when 'Order'     then ... 'Order of Voln'
-//! when 'Guardians' then ... "Guardians of Sunfist"
-//! when 'Lodge'     then ... 'Council of Light'   # unreachable
-//! end
-//! ```
-//!
-//! The word `Lodge` really is in the wire text -- the Council's join line is
-//! *`The Grand Poohbah smiles broadly.  "Welcome to the Lodge," he cries`*
-//! (`parser.rb:41`) -- but the scan cannot produce it, because the scan looks
-//! for `Council` and the line never says `Council`. So the `case` falls through
-//! and a new Council member's status and rank are never written.
+//! It is *`The Grand Poohbah smiles broadly.  "Welcome to the Lodge," he
+//! cries`*. Matching all three welcomes with one pattern and then scanning
+//! the matched text for the society's name would miss it, and a new Council
+//! member's status and rank would never be written.
 //!
 //! Here each society owns its own join pattern, so there is no scan to
 //! disagree with: matching the line *is* identifying the society.
 //!
 //! **2. Advancing a rank adds one to a possibly-absent rank.**
 //!
-//! `parser.rb:428` is `Infomon.set('society.rank', Infomon.get('society.rank') + 1)`,
-//! which raises on `nil` -- the state a character is in before anything has
-//! taught Lich their rank. [`MembershipLine::Advanced`] carries no number for
-//! that reason: it says *a rank was gained*, and a consumer that does not know
+//! Before anything has taught the model a character's rank, there is no rank
+//! to add one to. [`MembershipLine::Advanced`] carries no number for that
+//! reason: it says *a rank was gained*, and a consumer that does not know
 //! the current rank cannot compute the new one and should ask rather than
 //! guess.
 //!
 //! # Advancement does not name the society
 //!
-//! `SocietyStep` (`parser.rb:40`) matches nine different NPCs across all three
-//! societies, and none of the phrasings says which society is advancing. That
-//! is sound -- a character belongs to at most one -- but it means
+//! Nine different NPCs across all three societies announce an advancement,
+//! and none of the phrasings says which society is advancing. That is sound
+//! -- a character belongs to at most one -- but it means
 //! [`MembershipLine::Advanced`] carries no society either, and a consumer
 //! applies it to whichever membership it already holds.
 
@@ -72,9 +59,8 @@ pub enum MembershipLine {
     NoSociety,
     /// A join, which starts a member at a known rank.
     ///
-    /// Voln and the Council start at 1; Sunfist starts at 0, which Lich also
-    /// records (`parser.rb:421`) and which is right -- a new Guardian has no
-    /// sigils until they earn the first rank.
+    /// Voln and the Council start at 1; Sunfist starts at 0, which is right
+    /// -- a new Guardian has no sigils until they earn the first rank.
     Joined {
         /// Which society.
         society: Society,
@@ -87,11 +73,10 @@ pub enum MembershipLine {
     Resigned,
 }
 
-/// `parser.rb:41`, one prefix per society rather than one alternation.
+/// The join lines, one prefix per society rather than one alternation.
 ///
-/// Lich keeps these as a single pattern and then re-scans the matched text to
-/// work out which society it was, which is the step that goes wrong; see the
-/// module docs. Holding them separately means the match *is* the answer.
+/// Holding them separately means the match *is* the answer; see the module
+/// docs.
 ///
 /// These are plain prefixes with no regex syntax in them, so they are compared
 /// with `starts_with`. The join line for the Council contains a literal `"` and
@@ -101,10 +86,10 @@ const JOIN_SUNFIST: &str =
     r#"The Grandmaster says, "You are now a member of the Guardians of Sunfist"#;
 const JOIN_COUNCIL: &str = r#"The Grand Poohbah smiles broadly.  "Welcome to the Lodge," he cries"#;
 
-/// `parser.rb:39`.
+/// The line stating no membership.
 const NO_SOCIETY: &str = "You are not a member of any society at this time.";
 
-/// `parser.rb:40`, the nine NPCs who announce an advancement.
+/// The nine NPCs who announce an advancement.
 ///
 /// None of the three phrasings names a society; see the module docs.
 const ADVANCE_NPCS: [&str; 9] = [
@@ -121,11 +106,10 @@ const ADVANCE_IMPERSONAL: [&str; 3] = [
     "The monk concludes ceremoniously,",
 ];
 
-/// `parser.rb:42`. Three phrasings, all plain prefixes.
+/// The resignation lines. Three phrasings, all plain prefixes.
 ///
-/// The third is an alternation in Lich with a `.+` in the middle; split here
-/// into the two literal halves it spans, which [`MembershipLine::classify`]
-/// tests together.
+/// The third varies in the middle; it is split into the two literal halves
+/// it spans, which [`MembershipLine::classify`] tests together.
 const RESIGN_PREFIXES: [&str; 2] = [
     r#"The Grandmaster says, "I'm sorry to hear that.  You are no longer in our service."#,
     r#"The Poohbah looks at you sternly.  "I had high hopes for you," he says, "but if this be your decision, so be it.  I hereby strip you of membership"#,
@@ -139,8 +123,7 @@ const RESIGN_SPANNING: (&str, &str) = (
 
 /// The standing pattern, the only line here that needs captures.
 ///
-/// `parser.rb:38`. The rank group is optional because a Master's line carries
-/// no number.
+/// The rank group is optional because a Master's line carries no number.
 fn standing_pattern() -> Option<&'static Regex> {
     static STANDING: OnceLock<Option<Regex>> = OnceLock::new();
     STANDING
@@ -187,15 +170,14 @@ impl MembershipLine {
             });
         }
 
-        // Lich anchors this one with leading whitespace too: it arrives inside
-        // an `info` block rather than as its own event.
+        // Leading whitespace is allowed here too: it arrives inside an
+        // `info` block rather than as its own event.
         if line.trim_start().starts_with(NO_SOCIETY) {
             return Some(Self::NoSociety);
         }
 
         // **One prefix per society**, so the match identifies the society and
-        // there is no second scan to disagree with it. This is the fix for
-        // `inventory/10` §8; see the module docs.
+        // there is no second scan to disagree with it; see the module docs.
         if line.starts_with(JOIN_VOLN) {
             return Some(Self::Joined {
                 society: Society::OrderOfVoln,
@@ -248,7 +230,7 @@ impl MembershipLine {
             return true;
         }
         // The third phrasing varies in the middle, so both halves must be
-        // present and in order -- the `.+` in `parser.rb:42`.
+        // present and in order.
         let (head, tail) = RESIGN_SPANNING;
         line.strip_prefix(head)
             .is_some_and(|rest| rest.contains(tail))
@@ -257,12 +239,11 @@ impl MembershipLine {
     /// The rank this line establishes, where it establishes one.
     ///
     /// A Master's line carries no number, so the society's maximum is
-    /// substituted here -- the one place that substitution happens, rather than
-    /// at each of Lich's two call sites (`parser.rb:400-407`).
+    /// substituted here -- the one place that substitution happens.
     ///
     /// Returns `None` for [`Self::Advanced`], which states a change and not a
     /// value: a consumer must add one to a rank it already knows, and cannot if
-    /// it does not. That is the second bug the module docs record.
+    /// it does not. That is the second trap the module docs record.
     #[must_use]
     pub fn rank(&self) -> Option<u8> {
         match self {

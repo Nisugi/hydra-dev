@@ -1,20 +1,18 @@
-//! Tier 1: goldens over the committed fixtures. Run on every build.
+//! Goldens over the committed fixtures. Run on every build.
 //!
-//! The fixtures are real wire traffic, cut from the corpus and scrubbed
-//! (`tests/FIXTURES.md` records provenance; `tests/fixtures_are_scrubbed.rs`
-//! proves the redaction held). They are small, each under its own budget
-//! (`du -cb tests/fixtures/*.xml` for the total: 75 KB on 2026-09-29, over
-//! 23 files, where this said 12 KB), so this tier costs nothing to run
-//! every time.
+//! The fixtures are real wire traffic, cut from recorded sessions and
+//! scrubbed (`tests/FIXTURES.md` records what each holds;
+//! `tests/fixtures_are_scrubbed.rs` proves the redaction held). They are
+//! small, each under its own budget, so these cost nothing to run every
+//! time.
 //!
 //! # These assert meaning, not a snapshot
 //!
-//! `plan/05` §0 asks what makes a test go RED. A snapshot of the whole frame
-//! stream goes *different* on any change and gets regenerated; Vellum's
-//! parser golden is regenerated with `UPDATE_PARSER_GOLDEN=1` and a reviewer
-//! waves the diff through. So each test here names the fact it protects --
-//! the room id, the vitals numerator, the unknown tag surviving -- and fails
-//! with that fact in the message.
+//! What makes a test go RED? A snapshot of the whole frame stream goes
+//! *different* on any change and gets regenerated, and a reviewer waves the
+//! diff through. So each test here names the fact it protects -- the room
+//! id, the vitals numerator, the unknown tag surviving -- and fails with that
+//! fact in the message.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::{Amount, Frame};
@@ -111,7 +109,7 @@ fn a_prompt_drops_orphaned_bold() {
 }
 
 // ---------------------------------------------------------------------------
-// Vitals -- and the parse trap the corpus findings flagged
+// Vitals -- and the parse trap in them
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -204,8 +202,8 @@ fn a_label_only_bar_reports_no_amount_rather_than_a_fabricated_max() {
     assert_eq!(mind.text, "numbed");
     assert_eq!(
         mind.amount, None,
-        "Vellum returns (90, 100) here, inventing a maximum the wire never \
-         sent and which a caller cannot tell from a real one"
+        "(90, 100) here would invent a maximum the wire never sent, which a \
+         caller cannot tell from a real one"
     );
 }
 
@@ -219,7 +217,7 @@ fn the_secondary_vitals_fixture_parses_without_unknown_tags() {
     assert!(
         unknown.is_empty(),
         "vitals_secondary.xml is real wire traffic and every tag in it is in \
-         KNOWN_WIRE_TAGS, so an unknown here means the port lost a tag: \
+         KNOWN_WIRE_TAGS, so an unknown here means the parser lost a tag: \
          {unknown:#?}"
     );
     assert!(
@@ -230,8 +228,8 @@ fn the_secondary_vitals_fixture_parses_without_unknown_tags() {
 
 #[test]
 fn no_committed_fixture_produces_an_unknown_or_malformed_frame() {
-    // The whole Tier 1 corpus at once. These are real, unmodified wire lines:
-    // anything unknown means the ported vocabulary has a hole.
+    // The core fixtures at once. These are real, unmodified wire lines:
+    // anything unknown means the vocabulary has a hole.
     for name in [
         "room.xml",
         "prompt.xml",

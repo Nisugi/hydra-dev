@@ -3,8 +3,6 @@
 //! them: a routine's moves going back through the trip, its answers
 //! reaching it, and the trip looking at where it landed -- and the
 //! pre-flight around them.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_routines.rs`.
 
 use std::time::Duration;
 
@@ -175,7 +173,7 @@ fn with(settings: &[&str]) -> TravelNotes {
     notes
 }
 
-/// `go2.lic:2217-2299`: short of the fare and allowed the bank, the trip
+/// Short of the fare and allowed the bank, the trip
 /// goes there first, withdraws the difference, and then sets out.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_walker_short_of_the_fare_goes_by_the_bank() {
@@ -204,7 +202,7 @@ async fn a_walker_short_of_the_fare_goes_by_the_bank() {
     session.cancel();
 }
 
-/// The bank has not enough: upstream exits, and so does this, saying why.
+/// The bank has not enough: the trip stops, saying why.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_bank_that_cannot_cover_the_fare_stops_the_trip() {
     let (walk, transcript, session) =
@@ -240,11 +238,9 @@ async fn a_walker_with_the_fare_just_goes() {
 }
 
 /// `wealth quiet` answered with nothing the model can read: how much is
-/// carried is **unknown**, not nothing (`plan/12` §5.2). The walker says so
-/// and goes, as it does with `get_silvers` off -- no bank, no withdrawal.
-///
-/// Review finding (2026-09-23): unknown was `unwrap_or(0)`. Reproduced before
-/// the fix: the walker went `east` to the bank.
+/// carried is **unknown**, not nothing. The walker says so and goes, as it
+/// does with `get_silvers` off -- no bank, no withdrawal. Taking unknown for
+/// none would send the walker `east` to the bank for nothing.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn silver_nobody_stated_is_not_taken_for_none() {
     let (walk, transcript, session) =
@@ -282,9 +278,9 @@ async fn urchin_access_is_asked_before_the_plan_and_prices_it() {
     session.cancel();
 }
 
-/// The answer is kept: the same walker's next trip does not ask again. This
-/// asked before every trip, and a hunt's every room is a trip (the author's
-/// hunt of 2026-09-30).
+/// The answer is kept: the same walker's next trip does not ask again. A
+/// hunt walks to every room as a trip of its own, so asking each time would
+/// ask in every room.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn urchin_access_already_known_is_not_asked_again() {
     let (source, transcript) = AnsweringSource::logged_in(PROMPT);
@@ -360,10 +356,10 @@ async fn seeking_reads_the_visions_room_name_off_the_wire() {
     session.cancel();
 }
 
-/// The crate review of 2026-10-01, BE-D-9: a stranger's prompt came before
-/// the vision and ended the symbol's answer, the vision landed in the next
-/// offer's, and the walker was taken one offer late. The offer is read from
-/// its own vision on, whatever prompts came first.
+/// A stranger's prompt can come before the vision. Were it taken to end the
+/// symbol's answer, the vision would land in the next offer's and the walker
+/// be taken one offer late. The offer is read from its own vision on,
+/// whatever prompts came first.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn seeking_waits_past_a_strangers_prompt_for_its_own_vision() {
     let (walk, transcript, session) =
@@ -398,7 +394,8 @@ const ROAD: &str = r#"[
   {"id":3,"uid":[1003]}
 ]"#;
 
-/// `go2.lic:2406`: upstream pauses beside the dead; this stops and says why.
+/// With `stop_for_dead` on, a body in the room stops the trip, saying why;
+/// with it off, the walk goes on.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_body_on_the_road_stops_a_trip_that_was_asked_to() {
     let beside_the_dead = b"<nav rm='1002'/>\n<component id='room players'>Also here: \
@@ -426,7 +423,7 @@ async fn a_body_on_the_road_stops_a_trip_that_was_asked_to() {
     }
 }
 
-/// `go2.lic:2405`: `sleep setting_delay` after each move.
+/// The `delay` setting is waited after each move.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn delay_is_waited_in_every_room_walked_into() {
     let mut notes = TravelNotes::default();
@@ -466,7 +463,7 @@ fn fragments(count: u32) -> Vec<u8> {
     .into_bytes()
 }
 
-/// `go2.lic:2191-2200`: with the fragments, the teleporter; without, the walk.
+/// With enough gigas fragments, the teleporter; without, the walk.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn the_hinterwilds_are_reached_by_fragments_when_there_are_enough() {
     let (walk, transcript, session) = set_out_on(
@@ -522,7 +519,7 @@ fn pass_holder() -> TravelNotes {
 const IN_THE_CLOAK: &[u8] = b"In the cloak you see a <a exist=\"55\" noun=\"pass\">Chronomage day \
     pass</a>.\n<prompt time=\"2\">&gt;</prompt>\n";
 
-/// `day_pass_cost_head.rb`: which passes the walker holds is found out before
+/// Which passes the walker holds is found out before
 /// anything is priced, and is what prices the Chronomage's way.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_pass_in_the_sack_is_read_before_the_plan_and_prices_it() {
@@ -570,10 +567,10 @@ async fn an_expired_pass_prices_nothing() {
     session.cancel();
 }
 
-/// A switch is read one way wherever it is read: on as go2's own command
-/// line takes it, off for anything else and when it is not set.
+/// A switch is read one way wherever it is read: on for `true`, `yes` or
+/// `on` in any case, off for anything else and when it is not set.
 #[test]
-fn a_switch_is_on_by_any_of_go2s_words_and_off_otherwise() {
+fn a_switch_is_on_by_any_of_its_words_and_off_otherwise() {
     use hydra_travel::settings::{GET_SILVERS, on};
     let set =
         |value: &str| std::collections::HashMap::from([(GET_SILVERS.to_owned(), value.to_owned())]);

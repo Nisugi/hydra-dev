@@ -1,31 +1,27 @@
-//! What to do when a move does not simply work (`plan/24` stage 2).
+//! What to do when a move does not simply work.
 //!
-//! The line is named by `hydra_model::movement`, which is Lich's ladder. This
-//! is the other half of `move.rb`: the **remedy** for each, and its budget.
-//! Both are Lich's too -- `MAX_REMEDIES = 3` for a fix that either works or
-//! does not (`stand`, `unhide`, `open`), `MAX_ROLLS = 20` for a skill roll
-//! that may simply need another throw -- because an unbounded remedy is how
-//! Lich's own stand loop used to run for ever, and how Vellum's uncapped
-//! `open` became "the only outright hang in the walker" (`plan/21` §4.0).
+//! The game's answer to a move is named by `hydra_model::movement`. This is
+//! the other half: the **remedy** for each answer, and its budget.
+//! `MAX_REMEDIES = 3` for a fix that either works or does not (`stand`,
+//! `unhide`, `open`), `MAX_ROLLS = 20` for a skill roll that may simply need
+//! another throw. Every remedy is bounded, because an unbounded one (a
+//! `stand` that never takes, a door that never opens) hangs the walk for
+//! ever.
 //!
 //! Pure: a line and what has been tried, in; what to do, out.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/recovery.rs`, whole.
 
 use std::collections::HashMap;
 
 use hydra_model::movement::MoveFeedback;
 
-/// Tries for a fix that works or does not. `move.rb:50`.
+/// Tries for a fix that works or does not.
 pub const MAX_REMEDIES: u32 = 3;
-/// Tries for a skill roll. `move.rb:55`.
+/// Tries for a skill roll.
 pub const MAX_ROLLS: u32 = 20;
 
-/// The doors tried in turn, `move.rb:276`. **`eighth`, where Lich has
-/// `eight`**: upstream's slip, which sends `go eight door` for the eighth
-/// door. Ported verbatim at first; the author ruled to fix it (2026-09-23).
-/// The other eleven match upstream and are spelled right. (UNVERIFIED how the
-/// game answers `go eight door`: no capture of an eighth door was looked for.)
+/// The doors tried in turn, when the game says the door meant is another
+/// one. (UNVERIFIED against live game output: no capture of an eighth door
+/// has been looked for.)
 const ORDINALS: [&str; 12] = [
     "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth", "tenth",
     "eleventh", "twelfth",
@@ -64,7 +60,7 @@ enum Remedy {
 pub(super) enum First {
     Send(String),
     /// Put away what is in the hands; they are given back when the move
-    /// lands (Lich: `fill_hands if need_full_hands`, on every way out).
+    /// lands, however the move ends.
     EmptyHands,
     Cast(String),
 }
@@ -111,17 +107,17 @@ impl Attempt {
                 unstunned: false,
             }
         } else {
-            // Lich: `finish.call(nil, cause)` -- the obstacle is about the
-            // character, not the map, so the exit is kept.
+            // Out of tries: the obstacle is about the character, not the
+            // map, so the exit is kept.
             Reaction::GiveUp {
                 wrong_for_map: false,
             }
         }
     }
 
-    /// Lich's remedy for `feedback`, given what has been tried already.
+    /// The remedy for `feedback`, given what has been tried already.
     /// `standing`: the walker is known to be on its feet. `resolve`: it knows
-    /// Sigil of Resolve, Lich's answer to being too injured to climb.
+    /// Sigil of Resolve, which is cast when it is too injured to climb.
     pub fn react(&mut self, feedback: MoveFeedback, standing: bool, resolve: bool) -> Reaction {
         let send = |command: &str| First::Send(command.to_owned());
         let stand: Vec<First> = (!standing).then(|| send("stand")).into_iter().collect();
@@ -181,9 +177,9 @@ impl Attempt {
                     // Opened once already and still shut: locked.
                     return wrong;
                 }
-                // Lich: `dir.sub(/go|climb/, 'open')` (`move.rb:360`). The
-                // verb, not the first `go` anywhere: two `replacen`s made
-                // `climb wagon` into `open waopenn`.
+                // `go`/`climb` becomes `open`. The verb, not the first `go`
+                // anywhere: a plain text replace would make `climb wagon`
+                // into `open waopenn`.
                 let open = with_verb(&self.sent, &["go", "climb"], "open");
                 now(vec![First::Send(open)])
             }
@@ -221,15 +217,13 @@ impl Attempt {
                     kept
                 }
             }
-            // Lich polls three seconds for "You regain control".
+            // Three seconds for "You regain control", then try again.
             MoveFeedback::Held => self.again(Remedy::Held, MAX_REMEDIES, Vec::new(), 3000),
         }
     }
 
-    /// Lich: `dir.gsub!('go', 'climb')` and back (`move.rb:332`, `:334`).
-    /// **The verb only**: `gsub!` replaces every `go` in the line, so
-    /// `go wagon` became `climb waclimbn` -- ported verbatim at first, and
-    /// the author ruled to fix it (2026-09-23).
+    /// `go` to `climb`, or back. **The verb only**: replacing every `go` in
+    /// the line would make `go wagon` into `climb waclimbn`.
     fn swap_verb(&mut self, from: &str, to: &str) -> Reaction {
         if self.may(Remedy::Verb, MAX_REMEDIES) {
             self.sent = with_verb(&self.sent, &[from], to);
@@ -335,9 +329,8 @@ mod tests {
         assert_eq!(doors.sent, "go third door");
     }
 
-    /// Author, 2026-09-23: Lich's `gsub!` made `go wagon` into
-    /// `climb waclimbn`. Only the verb changes, both ways, and a command with
-    /// no such verb is sent as it was.
+    /// `go wagon` must not become `climb waclimbn`. Only the verb changes,
+    /// both ways, and a command with no such verb is sent as it was.
     #[test]
     fn only_the_verb_is_swapped_never_a_noun_that_contains_it() {
         let mut wagon = Attempt::new("go wagon");
@@ -367,8 +360,8 @@ mod tests {
         );
     }
 
-    /// Author, 2026-09-23: Lich's list has `eight`. Every ordinal is tried in
-    /// turn, and the eighth is spelled as the game reads it.
+    /// Every ordinal is tried in turn, and the eighth is spelled as the game
+    /// reads it (`eighth`, not `eight`).
     #[test]
     fn every_door_is_tried_in_turn_and_the_eighth_is_spelled_right() {
         let mut doors = Attempt::new("go door");

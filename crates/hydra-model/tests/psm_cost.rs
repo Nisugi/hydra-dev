@@ -1,12 +1,12 @@
-//! What a PSM costs, and Lich's `available?` over it
+//! What a PSM costs, and whether it is available now
 //! (`state/character/psm/cost.rs`), with the PSM tables folded from the wire
 //! (`state/character/psm.rs`, `read_tables`).
 //!
 //! The tables are the committed real `cman list`, `feat list` and `armor
 //! list` (`crates/hydra-protocol/tests/fixtures/psm_*.xml`). The stamina bar is
 //! the committed form (`character_info.xml`) with its numbers changed. The
-//! `Cooldowns` dialog carrying `Volley` is copied whole from
-//! `crates/cena-behavior/tests/fixtures/arch_kill.xml:155`. Every other dialog
+//! `Cooldowns` dialog carrying `Volley` is copied whole from real game
+//! output. Every other dialog
 //! entry is SYNTHETIC, in that element's shape: no committed fixture lists a
 //! PSM other than Volley on cooldown, `Overexerted`, `Glorious Momentum` or
 //! `Ardor of the Scourge`.
@@ -23,7 +23,7 @@ const FEAT_LIST: &str = include_str!("../../hydra-protocol/tests/fixtures/psm_fe
 const ARMOR_LIST: &str = include_str!("../../hydra-protocol/tests/fixtures/psm_armor.xml");
 const TABLE: &str = include_str!("../data/psm_costs.tsv");
 
-/// `arch_kill.xml:155`'s Cooldowns dialog, verbatim.
+/// A real Cooldowns dialog, verbatim.
 const VOLLEY_COOLING: &str = "<dialogData id='Cooldowns' clear='t'></dialogData><dialogData id='Cooldowns'><progressBar id='4685' value='92' text=\"Aspect of the Panther\" left='22%' top='0' width='76%' height='15' time='00:03:41'/><label id='l4685' value='0:03 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='37594784' value='76' text=\"Rapid Fire Recovery\" left='22%' top='16' width='76%' height='15' time='00:01:32'/><label id='l37594784' value='92s ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='86705824' value='100' text=\"Multi-Strike\" left='22%' top='32' width='76%' height='15' time='00:00:45'/><label id='l86705824' value='45s ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='119818926' value='0' text=\"Volley\" left='22%' top='48' width='76%' height='15' time='00:00:10'/><label id='l119818926' value='10s ' top='48' left='0' justify='2' anchor_right=''/></dialogData>\n<prompt time=\"1000\">&gt;</prompt>\n";
 
 fn feed(state: &mut GameState, wire: &str) {
@@ -113,14 +113,17 @@ fn ready(points: u32) -> GameState {
 // --- the table -------------------------------------------------------------
 
 #[test]
-fn every_row_of_lichs_six_tables_is_cut_and_cites_its_line() {
+fn every_row_of_the_six_tables_is_cut_and_cites_its_line() {
     let stated: usize = TABLE
         .lines()
         .find_map(|l| l.strip_prefix("# rows\t"))
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);
     let rows: Vec<_> = every_cost().collect();
-    assert_eq!(stated, 187, "the header's count (`extract_psm_costs.rb`)");
+    assert_eq!(
+        stated, 187,
+        "the header's count (`tools/extract_psm_costs.rb`)"
+    );
     assert_eq!(rows.len(), stated, "every data line parses");
 
     for (category, file, count) in [
@@ -137,8 +140,8 @@ fn every_row_of_lichs_six_tables_is_cut_and_cites_its_line() {
             count,
             "{category}: psm.rs counts the same hash literals"
         );
-        // Lich's game directory sits between the two; Rule 3.4's scan keeps
-        // its name out of shared code, and the check does not need it.
+        // Each row's source column names the file and line its cost was
+        // cut from; the directory between the two is not checked.
         let tail = format!("{file}.rb:");
         assert!(
             mine.iter()
@@ -154,7 +157,7 @@ fn every_row_of_lichs_six_tables_is_cut_and_cites_its_line() {
 }
 
 #[test]
-fn the_rows_read_what_lich_wrote() {
+fn the_rows_read_what_the_source_states() {
     let coup = psm_cost(PsmCategory::CombatManeuver, "coupdegrace");
     assert_eq!(
         coup.map(|c| (c.gauge, c.amount, c.long_name)),
@@ -170,7 +173,7 @@ fn the_rows_read_what_lich_wrote() {
     assert_eq!(
         excoriate.map(|c| (c.gauge, c.amount)),
         Some((Gauge::Mana, 10)),
-        "feat.rb:131, the one mana row"
+        "the one mana row"
     );
 
     let volley = psm_cost(PsmCategory::Weapon, "volley");
@@ -193,7 +196,7 @@ fn only_burst_and_surge_cost_more_while_cooling() {
         .filter(|(_, _, cost)| cost.while_cooling.is_some())
         .map(|(_, mnemonic, _)| mnemonic)
         .collect();
-    assert_eq!(doubled, ["burst", "surge"], "cman.rb:62, :576");
+    assert_eq!(doubled, ["burst", "surge"]);
     let burst = psm_cost(PsmCategory::CombatManeuver, "burst");
     assert_eq!(
         burst.map(|c| (c.amount, c.while_cooling)),
@@ -217,12 +220,12 @@ fn the_two_feats_that_share_wps_cost_the_same() {
 }
 
 #[test]
-fn all_six_warcries_have_lichs_cost() {
+fn all_six_warcries_have_their_cost() {
     let costs: Vec<Option<u16>> = Warcry::ALL
         .iter()
         .map(|cry| warcry_cost(*cry).map(|c| c.amount))
         .collect();
-    // warcry.rb:27-64, in Warcry::ALL's order: bellow, yowlp, growl, shout, cry, holler.
+    // In Warcry::ALL's order: bellow, yowlp, growl, shout, cry, holler.
     assert_eq!(
         costs,
         [Some(20), Some(20), Some(14), Some(20), Some(20), Some(20)]
@@ -268,7 +271,7 @@ fn a_real_cman_list_is_folded_into_the_model() {
 fn the_reader_stops_at_the_footer_and_reads_each_table_in_a_chunk() {
     let mut state = GameState::default();
     feed(&mut state, FEAT_LIST);
-    // `psm_armor.xml`'s own prompt is split by Lich's echo of the next
+    // `psm_armor.xml`'s own prompt is split by the client's echo of the next
     // command (`<prompt tim<!-- CLIENT -->shield list all all...`), so it
     // closes nothing; a whole prompt is appended.
     feed(&mut state, ARMOR_LIST);
@@ -430,7 +433,7 @@ fn known_affordable_and_nothing_cooling_is_available() {
 
 #[test]
 fn affordable_is_strictly_more_points_than_the_cost() {
-    // Disarm costs 7 (cman.rb:149). psms.rb:118: `cost_amount < stamina`.
+    // Disarm costs 7, and affordable means `cost < stamina`.
     assert_eq!(
         ready(7)
             .psm_availability(PsmCategory::CombatManeuver, "disarm")
@@ -568,15 +571,19 @@ fn glorious_momentum_waives_an_area_technique_cost_and_cooldown() {
         (volley.affordable, volley.cooling, volley.cooldown_waived),
         (Some(true), Some(true), true)
     );
-    assert_eq!(volley.available(), Some(true), "weapon.rb:236, :257-258");
+    assert_eq!(
+        volley.available(),
+        Some(true),
+        "Glorious Momentum waives a weapon area technique's cooldown"
+    );
 
-    // A combat maneuver of the same type is not waived (cman.rb has no such rule).
+    // A combat maneuver of the same type is not waived.
     let bullrush = state.psm_availability(PsmCategory::CombatManeuver, "bullrush");
     assert_eq!(
         (bullrush.affordable, bullrush.cooldown_waived),
         (Some(false), false)
     );
-    // A shield area technique's cost is (shield.rb:307); its cooldown is not.
+    // A shield area technique's cost is waived; its cooldown is not.
     let trample = state.psm_availability(PsmCategory::Shield, "trample");
     assert_eq!(
         (trample.affordable, trample.cooldown_waived),
@@ -596,7 +603,7 @@ fn ardor_of_the_scourge_waives_an_assaults_cooldown_only() {
     );
     dialog(&mut state, "Buffs", &["Ardor of the Scourge"]);
     let barrage = state.psm_availability(PsmCategory::Weapon, "barrage");
-    assert!(barrage.cooldown_waived, "weapon.rb:259-260");
+    assert!(barrage.cooldown_waived, "an assault's cooldown is waived");
     assert_eq!(barrage.available(), Some(true));
     assert!(
         !state
@@ -630,7 +637,7 @@ fn available_is_false_as_soon_as_one_test_fails() {
 // --- effects by name ---------------------------------------------------------
 
 #[test]
-fn an_effect_by_name_is_three_valued_and_folded_like_lichs() {
+fn an_effect_by_name_is_three_valued_and_case_folded() {
     let mut state = clocked();
     let now = 1000;
     assert_eq!(

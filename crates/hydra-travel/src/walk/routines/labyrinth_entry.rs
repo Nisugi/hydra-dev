@@ -1,19 +1,18 @@
 //! `Puzzle::LabyrinthEntry`: the mural's leaves (room 9767).
 //!
-//! Upstream (`upstream_scripts/labyrinth_entry.rb`): `touch green leaf` until
-//! "You touch the". When the game says "You shouldn't mess with that while
-//! `<someone>` is working on it." wait up to fifteen seconds for the leaves to
-//! fade or for them to be taken in, and touch again. Any other answer is
-//! "unknown result", and upstream **goes on regardless**; so does this. Then
-//! touch the gold, red and blighted leaves and the outstretched hand, recite
-//! the verse, and wait up to twenty seconds to be somewhere else.
+//! `touch green leaf` until "You touch the". When the game says "You shouldn't
+//! mess with that while `<someone>` is working on it." wait up to fifteen
+//! seconds for the leaves to fade or for them to be taken in, and touch again.
+//! Any other answer is an unknown result, and the routine **goes on
+//! regardless**. Then touch the gold, red and blighted leaves and the
+//! outstretched hand, recite the verse, and wait up to twenty seconds to be
+//! somewhere else.
 //!
-//! # Where this differs, and why
+//! # Details
 //!
-//! - Upstream's wait reads one line and gives up unless it is the fading
-//!   (`until !retry.match(get) or …`), which is plainly not what it means.
-//!   This waits for either line, for the fifteen seconds.
-//! - Upstream waits on somebody else without end. [`MAX_WAITS`] bounds it.
+//! - The wait is for either line -- the leaves fading or the other person
+//!   taken in -- for the fifteen seconds, not just for the next line.
+//! - [`MAX_WAITS`] bounds the waiting on somebody else.
 //! - "Somewhere else" is the room the routine began in, not the literal 9767.
 
 use cena_map::RoomId;
@@ -35,7 +34,7 @@ const FREED: [&str; 2] = [
 ];
 /// How many times somebody else is waited for: five minutes of them.
 const MAX_WAITS: u32 = 20;
-/// Seconds to be carried off in, as upstream.
+/// Seconds to be carried off in.
 const MAX_CARRY: u32 = 20;
 
 #[derive(Default)]
@@ -132,14 +131,14 @@ mod tests {
             busy.ask(&mut mural),
             Next::Await(FREED.map(str::to_owned).to_vec(), 15_000)
         );
-        // Whether or not the line came, as upstream.
+        // Whether or not the line came, the leaf is touched again.
         let mut late = Scene::at(9767, 2);
         late.failed = true;
         assert_eq!(late.ask(&mut mural), Next::Put("touch green leaf".into()));
     }
 
     #[test]
-    fn an_unknown_answer_goes_on_as_upstream_does() {
+    fn an_unknown_answer_goes_on_regardless() {
         let mut mural = LabyrinthEntry::default();
         Scene::at(9767, 2).ask(&mut mural);
         assert_eq!(

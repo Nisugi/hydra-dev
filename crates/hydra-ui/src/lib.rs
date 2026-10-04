@@ -1,9 +1,5 @@
 //! What a frontend shows of one character, with no toolkit in it.
 //!
-//! Blueprint: Cena's `cena-ui` (`view.rs`, `lines.rs`, `projection.rs`,
-//! `theme.rs`) and the toolkit-free half of `cena-gui`'s story and input
-//! history.
-//!
 //! - [`Story`]: the game's lines as the story window shows them, routed by
 //!   the game's own stream declarations, with its prompts and what was sent,
 //!   and each stream's own lines for a widget of it.

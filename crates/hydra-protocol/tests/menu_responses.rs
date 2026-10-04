@@ -7,23 +7,21 @@
 //! `<mi coord=…>` items and **no labels at all**. Each coordinate is a key
 //! into a command dictionary (`cmdlist1.xml`, 588 entries) that maps it to a
 //! label and a command template, where `@` substitutes the object's noun and
-//! `#` its exist id (`reference/wiki_clean/Wrayth protocol.txt:429`).
+//! `#` its exist id.
 //!
-//! # The defect this file closes
+//! # Why one frame
 //!
-//! `<menu>` was not in `is_paired`, so the tokenizer split it: every `<mi>`
-//! became its own `Frame::MenuResponse` with an **empty id**, and the
-//! coordinates arrived orphaned from the menu that answered for them. The
-//! envelope's `path` and `cat_list` came on a separate frame from the items
-//! they describe. Nothing was dropped -- and nothing was usable.
+//! Were `<menu>` not in `is_paired`, the tokenizer would split it: every
+//! `<mi>` would become its own `Frame::MenuResponse` with an **empty id**,
+//! and the coordinates would arrive orphaned from the menu that answered for
+//! them, the envelope's `path` and `cat_list` on a separate frame from the
+//! items they describe. Nothing dropped -- and nothing usable.
 
 use hydra_protocol::{Frame, Parser};
 
-/// The author's own menu, verbatim from a live log. Truncated in the middle
-/// -- the real one carries 60 items -- but every SHAPE is here: bare
+/// A real menu, verbatim from a live log. Truncated in the middle -- the
+/// real one carries 60 items, on one line -- but every SHAPE is here: bare
 /// coordinates, and repeats distinguished only by `noun`.
-///
-/// `GSIV-Nisugi/2026/09/2026-09-20_12-19-45.xml:267`, one line.
 const REAL_MENU: &str = concat!(
     r#"<menu id="1" path="" cat_list="1 2 3 4 5 6 7 8 9 10 11 12 13">"#,
     r#"<mi coord="2524,1543"/><mi coord="2524,2564"/><mi coord="2524,2042"/>"#,
@@ -94,7 +92,7 @@ fn a_repeated_coordinate_keeps_the_noun_that_distinguishes_it() {
 #[test]
 fn a_wire_category_overrides_the_dictionarys_own() {
     // The dictionary gives 2524,1639 the category `5_roleplay`
-    // (cmdlist1.xml:369); this menu says `5_Survivalist's_Kit`, because the
+    // (`cmdlist1.xml`); this menu says `5_Survivalist's_Kit`, because the
     // game is grouping the item under the container it came from. The
     // wire's word wins, so it has to survive to the resolver.
     let menu =
@@ -107,11 +105,12 @@ fn a_wire_category_overrides_the_dictionarys_own() {
     );
 }
 
-/// Rule 2.2a, enforced where it can be: `<mi>` carries three attributes and
-/// all three are typed, so a fourth must fail here rather than vanish.
+/// No attribute is dropped, enforced where it can be: `<mi>` carries three
+/// attributes and all three are typed, so a fourth must fail here rather
+/// than vanish.
 ///
-/// MEASURED over the author's September logs -- `coord` 425, `noun` 10,
-/// `menu_cat` 8, nothing else:
+/// In recorded sessions -- `coord` 425, `noun` 10, `menu_cat` 8, nothing
+/// else:
 ///
 /// ```sh
 /// grep -o '<mi [^>]*>' *.xml | grep -oE '[a-z_]+=' | sort | uniq -c
@@ -151,19 +150,19 @@ fn an_empty_menu_is_still_a_menu() {
 
 #[test]
 fn nomenu_survives_as_its_own_tag() {
-    // `<nomenu/>` means the object has no menu at all (wiki :433). It is a
+    // `<nomenu/>` means the object has no menu at all. It is a
     // different answer from an empty `<menu>` and must not be silently
     // equivalent to nothing.
     let frames = Parser::new().parse_line("<nomenu/>");
     assert!(
         !frames.is_empty(),
-        "Rule 2.2: a known tag that produces no frame is invisible"
+        "a known tag that produces no frame is invisible"
     );
 }
 
 #[test]
 fn a_menu_does_not_swallow_the_text_around_it() {
-    // The tokenizer now captures `<menu>` with its body. A paired tag that
+    // The tokenizer captures `<menu>` with its body. A paired tag that
     // over-captures would eat the prose that follows it on the same line.
     let frames = Parser::new().parse_line(&format!("{REAL_MENU}You see a lizard."));
     let text: String = frames

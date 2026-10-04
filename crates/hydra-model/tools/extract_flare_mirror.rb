@@ -2,13 +2,13 @@
 # frozen_string_literal: true
 
 #
-# Extract `flare_patterns.rb`, the flare table the old Lich repository's
-# scripts share, into the TSV that `hydra-model` ships beside Lich's own defs.
+# Extract the flare-pattern Ruby file (`flare_patterns.rb`) into the TSV that
+# `hydra-model` ships beside the shipped combat flare defs.
 #
 # Run from the workspace root:
 #
 #   ruby crates/hydra-model/tools/extract_flare_mirror.rb \
-#        reference/lich_repo_mirror/lib/flare_patterns.rb \
+#        <flare_patterns.rb> \
 #        crates/hydra-model/data
 #
 # It reads `combat_effects.tsv` from the data directory (the shipped flares,
@@ -16,29 +16,25 @@
 #
 # ## What the file is
 #
-# `lib/flare_patterns.rb` in `reference/lich_repo_mirror` (changelog 1.0.0
-# 2024-09-07 to 1.7.3 2026-06-21): three hashes of message patterns,
-# `NODMGFLARE_PATTERNS`, `DMGFLARE_PATTERNS` and `ATTACK_PATTERNS`, loaded by
-# `flarewindow.lic` and `flaretracker_2.lic`. It is the flare messaging Lich's
-# shipped `combat/defs/flares.rb` does not have: custom and festival flare
+# Three hashes of message patterns, `NODMGFLARE_PATTERNS`,
+# `DMGFLARE_PATTERNS` and `ATTACK_PATTERNS`. It is flare messaging the shipped
+# flare defs (`combat_effects.tsv`) do not have: custom and festival flare
 # texts, purified metals, lore-flare repeats, weapon and armor scripts,
-# Covert Arts poisons, gemstone properties, ensorcell (`inventory/12` §2,
-# pile 2's Special ask 3).
+# Covert Arts poisons, gemstone properties, ensorcell.
 #
-# ## The rows, as the two scripts compile them
+# ## The rows
 #
-# Both scripts build ONE table, `NODMGFLARE_PATTERNS.merge(DMGFLARE_PATTERNS)`
-# (`flarewindow.lic:734`, `flaretracker_2.lic:682`), take the first key whose
-# pattern matches the plain-text line, and treat a key found in the
-# non-damaging hash as non-damaging before asking whether it is damaging
-# (`flarewindow.lic:1145-1150`). This tool writes exactly that table, in that
-# order, with `damaging` decided the same way. `ATTACK_PATTERNS` is not a
-# flare (`flarewindow.lic:1122` skips it too) and is not written.
+# The table is ONE hash, `NODMGFLARE_PATTERNS.merge(DMGFLARE_PATTERNS)`: the
+# first key whose pattern matches the plain-text line wins, and a key found in
+# the non-damaging hash counts as non-damaging before asking whether it is
+# damaging. This tool writes exactly that table, in that order, with
+# `damaging` decided the same way. `ATTACK_PATTERNS` is not a flare and is not
+# written.
 #
 # Two keys are in both hashes, `Infusion_GS` and `Trueshot_GS`. The merge
 # keeps the damaging hash's value, `place holder`, at the non-damaging key's
-# position, so the scripts never run the non-damaging `Infusion_GS` pattern.
-# Neither does this table.
+# position, so the non-damaging `Infusion_GS` pattern is never run. This table
+# does not carry it either.
 #
 # A `place holder` pattern is a reserved name with no message yet. It is
 # counted and skipped: as a regex it would only match the words "place holder".
@@ -47,30 +43,29 @@
 #
 # ## No edit is made to any pattern
 #
-# The scripts read Lich's plain-text stream (`get`, no downstream XML), which
-# is what a `ChunkLine`'s text is here, so no markup group needs stripping.
+# The patterns are written against the plain-text stream, with no XML
+# markup, which is what a `ChunkLine`'s text is here, so no markup group needs
+# stripping.
 # The source goes in verbatim. The patterns have no captures: the flare's
 # creature is the line's bolded link, which the state machine reads as it does
 # for every flare (`parse/flares.rs`, `target_info`).
 #
 # ## Names: a shipped flare keeps its name and its flags
 #
-# This is Lich's own rule for flare patterns added after the shipped defs
-# (`defs/supplements.rb:778-798`, and `flares.rb`'s FLARE_LOOKUP comment): *"a
-# name that reuses a shipped flare inherits the shipped flags"*, and *"a new
-# name defaults every omitted flag to false"*. So:
+# A name that reuses a shipped flare inherits the shipped flags, and a new
+# name defaults every omitted flag to false. So:
 #
 # - a key that IS a shipped flare -- the same name lowercased (`Somnis`), or
 #   an entry in ALIASES below -- is written under the shipped name with the
 #   shipped `damaging`, `aoe` and `spawns`. A custom acid-flare text then
-#   counts as an acid flare in `;combat`, which is what it is;
+#   counts as an acid flare in the combat tracker, which is what it is;
 # - any other key is written lowercased (`Pure_Drakar` -> `pure_drakar`),
-#   `damaging` as the scripts decide it, `aoe=0`, `spawns=0`.
+#   `damaging` decided as above, `aoe=0`, `spawns=0`.
 #
 # Every alias is checked, not trusted: some alternative of the key's pattern
 # must share 12 consecutive literal characters with a shipped pattern of
 # that name, or the tool stops. The alias names the flare that message
-# already belongs to in Lich's own table.
+# already belongs to in the shipped flare table.
 
 require 'fileutils'
 
@@ -152,11 +147,11 @@ ALIASES = {
   CA_ShatterlimbPoison: :weapon_poison
 }.freeze
 
-# Keys NOT written, because the line is part of a proc Lich's shipped flares
-# already count: read here as well, one proc is two flares in `;combat`.
-# Each was found by the table reading a line of Lich's own replay fixtures
-# (`crates/hydra-model/tests/fixtures/combat/`); the four ensorcell benefits
-# not seen there are INFERRED from the one that is.
+# Keys NOT written, because the line is part of a proc the shipped flares
+# already count: read here as well, one proc is two flares in the combat
+# tracker. Each was found by the table reading a line of the combat replay
+# fixtures (`crates/hydra-model/tests/fixtures/combat/`); the four ensorcell
+# benefits not seen there are INFERRED from the one that is.
 NOT_PORTED = {
   Animalistic_FuryFlares: "the PREFIX of the shipped spirit_animal flare (flares.rb:325-326); " \
                           'fire.txt and hamstring.txt, the spirit_animal line next',

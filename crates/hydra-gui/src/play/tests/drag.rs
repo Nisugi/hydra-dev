@@ -1,6 +1,5 @@
-//! Carrying an object from a link, as a player does it (the author,
-//! 2026-09-28): the drag key held, pressed on the link, moved, let go on a
-//! place that takes it -- the story's floor, a hand, another object, a
+//! Carrying an object from a link, as a player does it: the drag key held,
+//! pressed on the link, moved, let go on a place that takes it -- the story's floor, a hand, another object, a
 //! container -- each saying `_drag` without an echo; let go anywhere else,
 //! nothing.
 
@@ -217,7 +216,7 @@ fn armed(scene: &mut Scene) {
     };
 }
 
-/// From a hand (the author: *"Yes drag from hands"*): to the other hand,
+/// From a hand: to the other hand,
 /// to the story's floor; let go on its own hand, nothing.
 #[test]
 fn from_a_hand_it_goes_to_the_other_or_the_floor() {
@@ -357,8 +356,7 @@ fn another_characters_hand_is_no_source() {
     assert!(harness.state().asked.is_empty());
 }
 
-/// A hand is a link (the author, 2026-09-29: *"hands, left, right, and
-/// spell are links"*): a click on what it holds asks for the item's menu,
+/// A hand is a link, as the spell is: a click on what it holds asks for the item's menu,
 /// as a click on it in the story does, and an empty hand is no link.
 #[test]
 fn a_click_on_a_hand_asks_for_its_items_menu() {

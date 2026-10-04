@@ -1,5 +1,5 @@
 //! The quick bar: one widget for the game's three quick bars and the
-//! player's own pages (the author, 2026-10-02).
+//! player's own pages.
 //!
 //! The game sends its bars as dialogs of links -- `quick` (the main one),
 //! `quick-combat` and `quick-simu` -- and says which to show with
@@ -10,7 +10,7 @@
 //! **Which page shows.** The game's switch, until the player picks one; the
 //! pick holds until the game switches again, then the game's shows. A link
 //! sends its command as if typed; a game link whose command is `url:` opens
-//! that page of play.net in the browser instead, as Wrayth does.
+//! that page of play.net in the browser instead.
 
 use hydra_model::GameState;
 use hydra_model::state::dialogs::Part;

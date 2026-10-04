@@ -1,5 +1,4 @@
-//! How each widget draws itself: moved here from the play window's panes,
-//! which each drew several of these at once (`plan/47` steps 4 and 8).
+//! How each widget draws itself.
 
 use egui::{Id, RichText};
 use hydra_model::Hand;
@@ -185,9 +184,8 @@ pub(super) fn draw(
             T::Warning,
         ),
         Widget::Stun => stun(ui, &named("Stun"), state),
-        // Where the character aims, as the game last said (the author,
-        // 2026-09-30); the aim timer it was drawn from has never been seen
-        // in the author's logs.
+        // Where the character aims, as the game last said; the game's aim
+        // timer has not been seen in practice, so it is not drawn from.
         Widget::Aim => line(
             ui,
             match state.and_then(|state| state.aiming.as_deref()) {
@@ -318,7 +316,7 @@ pub(super) fn line(ui: &mut egui::Ui, text: impl Into<egui::WidgetText>) {
 /// A widget whose content may be taller than it is given: it scrolls rather
 /// than growing what holds it, and asks for no height of its own, which is
 /// the layout's to say.
-/// Scrolled as a key asked, when it is the window in use (`plan/52` step 4).
+/// Scrolled as a key asked, when it is the window in use.
 fn scrolled(ui: &mut egui::Ui, id: Id, add: impl FnOnce(&mut egui::Ui)) {
     let scroll = super::split::asked(ui, id);
     egui::ScrollArea::vertical()
@@ -360,9 +358,8 @@ fn field_experience(state: &GameState) -> Option<Vital> {
     )
 }
 
-/// The Betrayer panel's `Blood Points: 50`, out of 100 (the author,
-/// 2026-09-30): a label in the game's `BetrayerPanel` dialog, measured in
-/// the author's logs at 0 to 100.
+/// The Betrayer panel's `Blood Points: 50`, out of 100: a label in the
+/// game's `BetrayerPanel` dialog, seen in game logs from 0 to 100.
 fn blood_points(state: &GameState) -> Option<Vital> {
     let panel = state.dialogs.get("BetrayerPanel")?;
     let points = panel.parts.iter().find_map(|(id, part)| match part {
@@ -376,7 +373,7 @@ fn blood_points(state: &GameState) -> Option<Vital> {
     out_of(points, 100)
 }
 
-/// `bar` as `look` says, its images among it (`plan/49` §2).
+/// `bar` as `look` says, its images among it.
 pub(super) fn as_looks<'a>(ui: &egui::Ui, bar: Bar<'a>, look: Option<&bar::Look>) -> Bar<'a> {
     let Some(look) = look else {
         return bar;
@@ -414,11 +411,11 @@ fn place(ui: &mut egui::Ui, id: Id, onto: &str, hand: Option<&Hand>) -> Option<s
     crate::carry::target(ui, id, onto, holding).map(super::Clicked::Quietly)
 }
 
-/// What a hand holds, after which hand. On the window's `own` character's
-/// it is a link, as the game sends it (the author, 2026-09-29: *"hands,
-/// left, right, and spell are links"*): a click asks for the item's menu,
-/// as a click on it in the story does, and with the drag key held the item
-/// is carried from it (`carry.rs`). The link clicked, if it was.
+/// What a hand holds, after which hand. On the window's `own` character's it is
+/// a link, as the game sends it -- left, right and spell alike: a click asks
+/// for the item's menu, as a click on it in the story does, and with the drag
+/// key held the item is carried from it (`carry.rs`). The link clicked, if it
+/// was.
 fn held(ui: &mut egui::Ui, which: &str, hand: Option<&Hand>, own: bool) -> Option<super::Clicked> {
     let holds = match hand {
         None | Some(Hand::Unknown) => "?",
@@ -536,7 +533,7 @@ fn stun(ui: &mut egui::Ui, label: &str, state: Option<&GameState>) {
 
 /// The names a room list shows, each its runs: its creatures or objects
 /// once the game has said what is here, or its players, each painted by the
-/// character's triggers as Despana paints them ([`hydra_ui::room_player`]).
+/// character's triggers ([`hydra_ui::room_player`]).
 /// `None` until the game has said.
 fn room_list(
     ctx: &egui::Context,
@@ -554,8 +551,8 @@ fn room_list(
                 .collect()
         })
     };
-    // Hostile when the game first said, whatever it says now (the author,
-    // 2026-09-30: a sympathied creature still is).
+    // Hostile when the game first said, whatever it says now: a sympathied
+    // creature still is.
     let hostile = |item: &&RoomItem| {
         item.id
             .parse()

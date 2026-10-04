@@ -1,7 +1,5 @@
-//! End of chunk: the hold, the orphan sinks, the emit.
-//!
-//! `processor.rb:1704-1786`, then `process`'s uid resolution
-//! (`processor.rb:139-147`).
+//! End of chunk: the hold, the orphan sinks, the emit, and resolving each
+//! event's lineage to indices.
 
 use std::collections::BTreeMap;
 
@@ -29,7 +27,7 @@ impl Cursor<'_> {
 
         // Orphaned rolls no attack claimed (trailing rider maneuvers, a
         // bespoke initiation): a synthetic unknown bound to the creature
-        // being fought. Measured at 21% of exchanges lost before this existed.
+        // being fought. Without it, 21% of exchanges were measured lost.
         if !self.pending_resolutions.is_empty() {
             let anchor = self.current_target.clone().or_else(|| {
                 self.events

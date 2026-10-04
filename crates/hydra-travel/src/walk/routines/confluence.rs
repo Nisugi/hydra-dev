@@ -1,9 +1,8 @@
 //! `Routine::Confluence`: the Elemental Confluence (3,234 exits).
 //!
-//! Upstream is one 4 KB script every exit of the plane calls
-//! (`upstream_scripts/confluence_engine.rb`). The plane's rooms keep their
+//! Every exit of the plane is this one routine. The plane's rooms keep their
 //! numbers and **reshuffle their exits**, so no map of it stays true; the
-//! script explores instead:
+//! routine explores instead:
 //!
 //! - it writes down where each exit of each room led ([`Learned::wayto`]),
 //!   and **forgets all of it** the moment a room's exits are not the ones it
@@ -17,16 +16,15 @@
 //!   tranquility* that wanders too. Each is remembered where last seen and
 //!   forgotten when it is seen to be gone.
 //!
-//! A move that fails is answered upstream with `look` and a random exit; here
-//! the exits are already known, so it is the random exit alone.
+//! A move that fails is answered with a random exit; the exits are already
+//! known, so there is no need to look first.
 //!
-//! What upstream keeps in globals for the Lich session is [`Learned`], which
-//! the driver keeps for the trip and lends to each crossing in turn: one
-//! walk through the plane is many of these exits, and each would otherwise
-//! start knowing nothing.
+//! What is learned is [`Learned`], which the driver keeps for the trip and
+//! lends to each crossing in turn: one walk through the plane is many of
+//! these exits, and each would otherwise start knowing nothing.
 //!
-//! Not copied: waiting for an escorted child to catch up (`bounty?`), which
-//! is the bounty behaviour's business when there is one.
+//! Not done here: waiting for an escorted child to catch up, which is the
+//! bounty behaviour's business when there is one.
 
 use std::collections::HashMap;
 
@@ -34,17 +32,16 @@ use cena_map::RoomId;
 
 use super::{Next, Seen, Solver};
 
-/// Moves one crossing may make. Upstream has no bound; the plane has 53
-/// rooms, and this is room to learn it several times over.
+/// Moves one crossing may make. The plane has 53 rooms, and this is room to
+/// learn it several times over.
 const MAX_MOVES: u32 = 500;
-/// How deep the search back from a target goes. Upstream's `30.times`.
+/// How deep the search back from a target goes.
 const MAX_DEPTH: usize = 30;
 
 const TRANQUILITY: &str = "point of elemental tranquility";
 const PIT: &str = "gaping bottomless pit";
 
-/// Which half of the plane a room is in. Upstream's `hot_rooms` and
-/// `cold_rooms`, which are these runs of ids.
+/// Which half of the plane a room is in, by runs of ids.
 fn is_hot(room: RoomId) -> Option<bool> {
     match room.0 {
         23282..=23303 | 23329..=23334 => Some(true),
@@ -138,7 +135,7 @@ impl Learned {
         self.wander.push(at);
     }
 
-    /// Upstream's last two resorts: an exit to somewhere not yet wandered
+    /// The last two resorts: an exit to somewhere not yet wandered
     /// through, and then the neighbour visited longest ago.
     fn wander_from(&self, here: RoomId) -> Option<String> {
         let exits = self.wayto.get(&here)?;
@@ -157,7 +154,7 @@ impl Learned {
 }
 
 pub(in crate::walk) struct Confluence {
-    /// Upstream's `'tranquility'` goal: leave the plane.
+    /// The goal is to leave the plane, by the point of tranquility.
     leave: bool,
     learned: Learned,
     /// The move under way: the room it left, and by which exit.
@@ -184,7 +181,7 @@ impl Confluence {
         Next::Go(dir)
     }
 
-    /// The exit to take from `here`, by everything upstream tries in turn.
+    /// The exit to take from `here`, by everything there is to try, in turn.
     fn choose(&self, here: RoomId, hot: bool, goal: RoomId) -> Option<String> {
         let learned = &self.learned;
         let half = usize::from(hot);
@@ -213,7 +210,7 @@ impl Solver for Confluence {
         let exits = seen.walker.exits.as_deref().unwrap_or(&[]);
         if let Some((from, dir)) = self.moving.take() {
             if !seen.ok {
-                // Upstream looks and takes any exit; the exits are known.
+                // Any exit will do; the exits are known without a look.
                 let Some(any) = pick(exits, seen.random) else {
                     return Next::Failed;
                 };
@@ -302,7 +299,7 @@ mod tests {
     }
 
     #[test]
-    fn the_halves_are_upstreams_lists() {
+    fn the_halves_are_the_known_runs_of_rooms() {
         let hot = (23000..24000).filter(|id| is_hot(RoomId(*id)) == Some(true));
         let cold = (23000..24000).filter(|id| is_hot(RoomId(*id)) == Some(false));
         assert_eq!((hot.count(), cold.count()), (28, 25));

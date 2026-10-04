@@ -1,14 +1,13 @@
-//! A text widget's scrollback split (the author, 2026-09-29): *"scroll up
-//! and screen splits, top is what you're scrolling, top does not scroll when
-//! new lines come in only when you scroll it. bottom sticks to the newest
-//! line as it comes in. the split separator is draggable to adjust their
-//! proportions. there is a button on the separator line that when clicked
-//! scrolls you back to the bottom removing the split."*
+//! A text widget's scrollback split. Scrolling up splits the widget: the
+//! top is what you are scrolling, and it moves only when you scroll it, not
+//! when new lines come in; the bottom sticks to the newest line as it comes
+//! in. The separator is draggable to set their proportions, and a button on
+//! it scrolls back to the bottom, removing the split.
 //!
 //! One pane, stuck to the newest line, until the player scrolls it back:
 //! then two, the top where the player left it and the bottom following the
 //! newest. The top closes the split too when scrolled back down to the
-//! newest, as a split in Mudlet does. The wheel scrolls the top wherever
+//! newest. The wheel scrolls the top wherever
 //! over the widget it is turned, the bottom taking none.
 //!
 //! **The top holds its place when old lines go.** A story keeps its newest
@@ -17,7 +16,7 @@
 //! widget marks where each line starts ([`Tops`]), and each frame the top
 //! moves down by the height of the lines dropped since the last.
 //!
-//! **Keys scroll it too** (`plan/52` step 4): a page or a line back opens
+//! **Keys scroll it too**: a page or a line back opens
 //! the split as the wheel does, and scrolls its top; forward scrolls the top
 //! down, and to the newest line closes it, as its button does. A key's
 //! scroll is asked of a widget by its id ([`ask`]) and done as it is next
@@ -195,8 +194,7 @@ fn both(
         split.place = true;
     }
     // The wheel over the separator or the bottom, which takes none, scrolls
-    // the top as over the top itself (the author, 2026-09-29: *"the location
-    // of the mouse should not matter"*).
+    // the top as over the top itself: where the pointer is does not matter.
     let below = Rect::from_min_max(bar_rect.min, whole.max);
     let wheel = ui.input(|input| {
         input

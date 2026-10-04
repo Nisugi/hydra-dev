@@ -3,32 +3,24 @@
 //!
 //! # Finding ([`Search`])
 //!
-//! Upstream (`errand_giant_to_rr.rb:12-82`, `errand_sword_gorge.rb:77-93`)
-//! opens and looks in the lootsack, then every container `inventory
-//! containers` lists, reading `GameObj#contents` after each. **Here the model
-//! is asked first**, which costs nothing: the hands, the containers whose
-//! windows are open, and the whole-inventory snapshot. Only when none of them
-//! has the thing is the wire asked, as upstream asks it: `inventory
+//! **The model is asked first**, which costs nothing: the hands, the
+//! containers whose windows are open, and the whole-inventory snapshot. Only
+//! when none of them has the thing is the game asked: `inventory
 //! containers`, then `look in #id` for each, opening one that says it is
 //! closed and remembering to close it.
 //!
-//! Deviations, each because the model makes upstream's order moot:
-//! - There is no lootsack. Upstream looks there first only because it is the
-//!   likeliest place; the model is looked through whole.
-//! - A thing is matched by the link's text being exactly the name
-//!   (`GameObj#name`), and in the snapshot -- whose names carry their article
-//!   -- by ending with it.
+//! - No one container is looked in first; the model is looked through whole.
+//! - A thing is matched by the link's text being exactly the name, and in the
+//!   snapshot -- whose names carry their article -- by ending with it.
 //! - At most [`MAX_CONTAINERS`] are looked in.
 //!
 //! # Buying ([`BankRun`])
 //!
-//! Upstream (`errand_giant_to_rr.rb:89-111`): `go2 bank`, `unhide` if hidden
-//! or invisible, withdraw, `go2` the shop, `unhide`, `order N`, `buy`, `go2
-//! bank`, `unhide`, `deposit all`, and `go2` back. A withdrawal the teller
-//! does not answer with `hands you` stops the trip for the player. **The
-//! gorge's script does not check its withdrawal; this does**, the same way,
-//! because walking on to the shop with no silver buys nothing. A walk that
-//! finds no way is [`Next::Failed`].
+//! Walk to the bank, `unhide` if hidden or invisible, withdraw, walk to the
+//! shop, `unhide`, `order N`, `buy`, walk to the bank, `unhide`, `deposit
+//! all`, and walk back. A withdrawal the teller does not answer with `hands
+//! you` stops the trip for the player, because walking on to the shop with
+//! no silver buys nothing. A walk that finds no way is [`Next::Failed`].
 
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
@@ -42,7 +34,7 @@ pub(super) fn step(action: Action) -> Step {
     Step { action, when: None }
 }
 
-/// `$go2_get_silvers`: whether the walker may fetch silver and buy.
+/// Whether the walker may fetch silver and buy: the `get_silvers` setting.
 pub(super) fn may_buy(seen: &Seen<'_>) -> bool {
     crate::settings::on(&seen.walker.settings, crate::settings::GET_SILVERS)
 }
@@ -226,10 +218,10 @@ impl Search {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Purchase {
     pub withdraw: &'static str,
-    /// The shop's tag, as `go2` takes it.
+    /// The shop's map tag, to walk to.
     pub shop: &'static str,
     pub order: &'static str,
-    /// What the shopkeeper says on a sale; `None` when upstream does not look.
+    /// What the shopkeeper says on a sale; `None` when the sale is not checked.
     pub sold: Option<&'static str>,
     pub poor: &'static str,
     pub laden: &'static str,
@@ -274,7 +266,7 @@ impl BankRun {
         }
     }
 
-    /// `fput 'unhide' if hidden? or invisible?`, once at each place.
+    /// `unhide` when hidden or invisible, once at each place.
     fn unhide(&mut self, seen: &Seen<'_>) -> Option<Ran> {
         let unseen = ["hidden", "invisible"]
             .iter()

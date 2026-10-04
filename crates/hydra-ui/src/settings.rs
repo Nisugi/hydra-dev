@@ -1,10 +1,7 @@
-//! A settings page, as a frontend draws it (`plan/50` §7 step 1): in Hydra
-//! so far, a widget's own page.
+//! A settings page, as a frontend draws it.
 //!
-//! Blueprint: Cena's `cena-ui/src/settings.rs`.
-//!
-//! The one menu (the author, 2026-09-27: *"one main settings button to get to
-//! the main settings menu"*) draws pages it is given; it knows no behavior.
+//! There is one settings menu, reached by one button. It draws the pages it
+//! is given; it knows no behavior.
 //! The binary builds each page from a behavior's table of keys and its file,
 //! and applies a change through the writer that behavior's `;` command
 //! uses. So the command and the menu cannot disagree about a value, and a
@@ -44,9 +41,8 @@ pub struct Row {
     /// Whether this page's file sets it, rather than its default.
     pub here: bool,
     /// Where its value came from, when there is more than one place it
-    /// can: a hunt setting's level -- `built in`, `global`, `the profile`,
-    /// `the character's file` (`plan/50` §7 step 6). Shown in place of
-    /// *default*.
+    /// can: a setting's level -- `built in`, `global`, `the profile`, `the
+    /// character's file`. Shown in place of *default*.
     pub from: Option<String>,
 }
 

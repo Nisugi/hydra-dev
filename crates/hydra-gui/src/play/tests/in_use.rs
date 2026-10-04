@@ -1,4 +1,4 @@
-//! The window in use (`plan/52` step 4): the story until another widget is
+//! The window in use: the story until another widget is
 //! clicked in, and what the scrolling and tab keys act on; and the keys'
 //! other actions on the window: the targets, the drawers, Lock and Arrange.
 
@@ -96,7 +96,7 @@ fn the_window_keys_go_round_the_widgets_showing() {
 }
 
 /// Tab and Shift+Tab's actions target the creature after and before the one
-/// the game says is targeted, round its list (`plan/52` step 7).
+/// the game says is targeted, round its list.
 #[test]
 fn the_targets_go_round_the_games_list() {
     let mut harness = harness();
@@ -121,8 +121,7 @@ fn the_targets_go_round_the_games_list() {
 }
 
 /// Hydra's own actions on the window: each drawer opened and shut, Lock
-/// holding every window and ending Arrange, Arrange only while unlocked
-/// (`plan/52` step 8).
+/// holding every window and ending Arrange, Arrange only while unlocked.
 #[test]
 fn the_drawers_lock_and_arrange_by_key() {
     let mut harness = harness();
@@ -155,8 +154,7 @@ fn the_drawers_lock_and_arrange_by_key() {
 /// Ctrl+F's action opens the Find bar over the window in use, the story,
 /// with the keyboard; what is typed is found whatever its case, the latest
 /// first, and the story brought back to it, which splits it; F3's action
-/// goes to the one found before, Shift+F3's after; Escape closes the bar
-/// (`plan/52` step 6).
+/// goes to the one found before, Shift+F3's after; Escape closes the bar.
 #[test]
 fn find_looks_through_the_story() {
     let mut harness = harness();

@@ -1,13 +1,7 @@
 //! The `<dir value=>` tokens inside a `<compass>`.
 //!
-//! Split out of `dispatch.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. That file sat at 728 of 800 and a test module
-//! for this function would not fit; [`directions`] is the part of it that is
-//! not dispatch, taking no `Parser` and emitting no frame.
-//!
-//! It is also **the function PR-10 named as untested**, and the move is what
-//! makes testing it possible rather than a rewrite of a file that is nearly
-//! full.
+//! [`directions`] is apart from dispatch because it is not dispatch: it takes
+//! no `Parser` and emits no frame, and it has tests of its own.
 
 use crate::text;
 
@@ -33,13 +27,11 @@ mod tests {
 
     /// A compass with an arbitrary run of `<dir>` tokens, well-formed or not.
     ///
-    /// **The existing suite could not reach this function at all.** MEASURED
-    /// before writing this: `tests/parser_never_panics.rs` contains the string
-    /// `<dir` **zero times**. `"compass"` is in its `tagish()` name list, but
-    /// a bare `<compass/>` walks this loop zero times, so neither the
-    /// `find('>')`-missing break nor the `attribute`-returns-`None` arm was
-    /// ever executed. The tests passed over code they never ran -- the failure
-    /// mode `CLAUDE.md` names, where the input never reaches the distinction.
+    /// `tests/parser_never_panics.rs` cannot reach this function's loop: it
+    /// never writes `<dir`. `"compass"` is in its `tagish()` name list, but a
+    /// bare `<compass/>` walks this loop zero times, so neither the
+    /// `find('>')`-missing break nor the `attribute`-returns-`None` arm would
+    /// run. A test that passes over code it never runs proves nothing.
     fn compass() -> impl Strategy<Value = String> {
         let token = prop::sample::select(vec![
             "<dir value=\"n\"/>",
@@ -68,7 +60,7 @@ mod tests {
         /// The count can only fall below the number of `<dir ` tokens -- one
         /// without a `value`, or one that never closes, yields nothing. It can
         /// never rise. A compass that reported an exit the game did not send
-        /// would route a behavior into a wall.
+        /// would route a walk into a wall.
         #[test]
         fn directions_never_exceed_the_dir_tokens_present(tag in compass()) {
             let found = directions(&tag);
@@ -121,7 +113,7 @@ mod tests {
 
     #[test]
     fn an_unterminated_dir_stops_the_scan_without_hanging() {
-        // The `break` arm, which nothing reached before this module existed.
+        // The `break` arm.
         assert_eq!(
             directions("<compass><dir value=\"n\"/><dir value=\"e\""),
             ["n"]
@@ -131,14 +123,13 @@ mod tests {
     #[test]
     fn a_dir_without_a_value_yields_nothing_rather_than_an_empty_exit() {
         // The `attribute` -> None arm. An empty string pushed here would be a
-        // direction no behavior could walk.
+        // direction nothing could walk.
         //
-        // **`<dir/>` DOES NOT TEST THIS**, and a mutation proved it: the scan
-        // looks for `"<dir "` WITH a trailing space, so `<dir/>` is never
-        // matched and the loop runs zero times. A first draft asserted exactly
-        // that input, and a mutant pushing `unwrap_or_default()` passed all
-        // sixteen tests green. The assertion was right and the input never
-        // reached the branch -- the third time that failure appeared today.
+        // **`<dir/>` DOES NOT TEST THIS**: the scan looks for `"<dir "` WITH a
+        // trailing space, so `<dir/>` is never matched and the loop runs zero
+        // times. Asserting on that input alone would pass a mutant pushing
+        // `unwrap_or_default()`: the assertion right, and the input never
+        // reaching the branch.
         //
         // `<dir foo="x"/>` is the form that reaches the `attribute` call and
         // gets `None` back.

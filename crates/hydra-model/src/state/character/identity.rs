@@ -2,9 +2,9 @@
 //! (`<app>`), its number (`<playerID>`), and its game's code
 //! (`<settingsInfo>`).
 //!
-//! Moved down out of `character.rs` when the game's code, kept for a Lich
-//! started late (`plan/51` §7, step 4), took that file past its cap
-//! (`plan/05` Rule 4.1: move code down, do not raise the cap).
+//! The game's code is kept for a Lich started late (see `login.rs`). Kept
+//! apart from `character.rs` so that file stays under its cap: move code
+//! down, do not raise the cap.
 
 use super::Character;
 
@@ -46,11 +46,8 @@ impl Character {
     /// fixtures cut from one log (`hydra-protocol/tests/FIXTURES.md`):
     /// `<playerID id='966483'/>` (`login_burst.xml:3`), and the same session's
     /// `info` naming the character `<a exist="-10966483">`
-    /// (`character_info.xml:3`) -- the id Lich's own example gives him too
-    /// (`gemstone/group.rb:482`). INFERRED for everyone else: every player
-    /// link in Lich's examples is `-10` and six digits (`group.rb:417-509`).
-    /// Lich stores the number (`common/xmlparser.rb:910-911`) and never
-    /// compares it with a link, so no source states the rule.
+    /// (`character_info.xml:3`). INFERRED for everyone else: every player
+    /// link seen is `-10` and six digits, and no source states the rule.
     #[must_use]
     pub fn exist_id(&self) -> Option<String> {
         let number: u64 = self.player_id.as_deref()?.parse().ok()?;

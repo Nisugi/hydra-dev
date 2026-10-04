@@ -3,23 +3,17 @@
 //! clocks, the injuries and the rest -- held by windows inside it that drag,
 //! resize and snap, their layout kept by the character's name.
 //!
-//! Blueprint: Cena's `cena-gui/src/play.rs` and `play/*`, as the aborted
-//! Hydra had it with the author's changes (the drag grid in the zone a
-//! window lands in, the widget list in the author's categories, the Quick
-//! widget, tracked effects), the keys' actions (`keyed.rs`) and the Find
-//! bar (`find.rs`). Not here: the Lich switch, Stop, and the log, trigger
-//! and theme windows.
+//! The keys' actions are in `keyed.rs` and the Find bar in `find.rs`.
 //!
-//! The author: *"in my head you have one command input period. sending a
-//! command in it sends a command on that character."* One window per
-//! character; closing it leaves the character running, and the hub opens it
-//! again.
+//! A play window has one command input, and a command sent in it is sent on
+//! that character. One window per character; closing it leaves the character
+//! running, and the hub opens it again.
 //!
 //! What it shows are widgets, each one thing (`crate::widget`), held by
 //! windows inside it -- a standalone window around one, or a custom window
 //! of several, bare (`holders.rs`, `crate::layout`).
 //!
-//! **The focus rule**, `VellumFE`'s: a click nothing else took returns the
+//! **The focus rule**: a click nothing else took returns the
 //! keyboard to the command input, so the player can type without clicking it.
 
 mod arrange;
@@ -58,10 +52,10 @@ pub(crate) enum Asked {
     /// Forget the preset of this name.
     ForgetPreset(String),
     /// Use this macro set over set 0, kept for the character: a key's
-    /// action (`plan/52` step 2).
+    /// action.
     UseSet(u8),
     /// Bring up the play window of the hub's first to ninth character: a
-    /// key's action (`plan/52` step 8).
+    /// key's action.
     Character(u8),
     /// Open the settings menu on this character, at this page when one is
     /// named: its keys, or a widget's own page.
@@ -243,8 +237,7 @@ impl Play {
         }
     }
 
-    /// Put `text` in the command input, not sent: a fill macro's key
-    /// (`plan/52` §2).
+    /// Put `text` in the command input, not sent: a fill macro's key.
     pub(crate) fn fill(&mut self, text: &str) {
         text.clone_into(&mut self.input);
         self.history.reset();

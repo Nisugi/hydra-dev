@@ -1,35 +1,32 @@
 //! The Council of Light: 20 signs, powered by spirit and mana.
 //!
-//! Ports `lib/gemstone/societies/council_of_light.rb` (477 lines).
-//!
 //! # The spirit cost may be owed rather than paid
 //!
-//! Three signs -- Swords, Shields and Dissipation, plus Madness -- have
-//! `cost_type: :dissipates`, which means their spirit is taken **when the
-//! effect expires**, not when the sign goes up. That makes "can I afford this"
-//! a question about the future: a member with 3 spirit and three dissipating
-//! signs already active can put up a fourth and then find themselves at zero.
+//! Three signs -- Swords, Shields and Dissipation, plus Madness -- spend
+//! their spirit **when the effect expires**, not when the sign goes up. That
+//! makes "can I afford this" a question about the future: a member with 3
+//! spirit and three dissipating signs already active can put up a fourth and
+//! then find themselves at zero.
 //!
-//! `affordable?` (`council_of_light.rb:344-372`) handles it by adding
-//! `pending_spirit_loss` -- the spirit owed by every active dissipating sign --
-//! to the cost before comparing. That reads live effect state, so it lives
-//! above the model; what the model owes it is the timing, which
-//! [`CostTiming`] carries on every sign.
+//! So affordability adds the spirit owed by every active dissipating sign to
+//! the cost before comparing. That reads live effect state, so it lives above
+//! the model; what the model owes it is the timing, which [`CostTiming`]
+//! carries on every sign.
 //!
-//! # A spirit check Lich makes strictly and a mana check it does not
+//! # A strict spirit check and a non-strict mana check
 //!
-//! `council_of_light.rb:359` tests `total_spirit < Char.spirit` while `:364`
-//! tests `mana_cost <= Char.mana`. The asymmetry is deliberate and the wiki
-//! explains why: dropping to **half or less** of maximum spirit is visible to
-//! anyone in the room (`Council of Light.txt:103`, "Obvious Spirit Drain"), and
-//! a Council member seen draining spirit in front of a non-member *"will be
-//! stripped of his or her powers for a period of time determined by the
-//! Poohbah"*. Spending your last spirit point is a real risk in a way that
-//! spending your last mana point is not.
+//! Spirit must stay **above** the cost (`<`), while mana may be spent to the
+//! last point (`<=`). The asymmetry is deliberate and the wiki explains why:
+//! dropping to **half or less** of maximum spirit is visible to anyone in
+//! the room ("Obvious Spirit Drain"), and a Council member seen draining
+//! spirit in front of a non-member *"will be stripped of his or her powers
+//! for a period of time determined by the Poohbah"*. Spending your last
+//! spirit point is a real risk in a way that spending your last mana point
+//! is not.
 //!
-//! [`affordable`] keeps both comparisons as Lich has them, and says so, because
-//! a reader who "fixes" the `<` to `<=` is removing a safety margin that the
-//! game enforces socially.
+//! [`affordable`] keeps both comparisons, and says so, because a reader who
+//! "fixes" the `<` to `<=` is removing a safety margin that the game enforces
+//! socially.
 
 use super::{Ability, AbilityKind, Cost, CostTiming};
 use crate::state::character::vocabulary::Society;
@@ -45,13 +42,12 @@ pub fn sign(name: &str) -> Option<&'static Ability> {
 
 /// Can this sign be paid for right now?
 ///
-/// Ports `affordable?` (`council_of_light.rb:344-372`), including its
-/// asymmetric comparisons -- see the module docs, where the wiki's reason is
-/// recorded.
+/// The comparisons are asymmetric -- see the module docs, where the reason
+/// is recorded.
 ///
 /// `pending_spirit` is the spirit already owed by active `Dissipates` signs; a
-/// caller with no effect state passes 0, which is what Lich computes when
-/// nothing is up.
+/// caller with no effect state passes 0, which is what is owed when nothing
+/// is up.
 ///
 /// ```
 /// use hydra_model::state::societies::col;
@@ -78,8 +74,8 @@ pub fn affordable(sign: &Ability, spirit: u16, mana: u16, pending_spirit: u16) -
         if paid_when == Some(CostTiming::Dissipates) {
             owed = owed.saturating_add(pending_spirit);
         }
-        // **Strictly less than**, per `council_of_light.rb:359`. Not a typo for
-        // `<=`; the module docs record why.
+        // **Strictly less than.** Not a typo for `<=`; the module docs record
+        // why.
         if owed >= spirit {
             return false;
         }
@@ -137,9 +133,8 @@ const DISSIPATES: Option<CostTiming> = Some(CostTiming::Dissipates);
 
 /// The 20 signs, in rank order.
 ///
-/// `@@col_signs` (`council_of_light.rb:16-236`). VERIFIED against
-/// `reference/wiki_clean/Council of Light.txt:71-90`: rank, spirit, mana and
-/// cost timing for all twenty, zero disagreements.
+/// VERIFIED against the game wiki's Council of Light page: rank, spirit, mana
+/// and cost timing for all twenty, zero disagreements.
 pub const SIGNS: &[Ability] = &[
     sign_entry(
         1,

@@ -1,6 +1,4 @@
 //! What a session tells its frontends.
-//!
-//! Blueprint: Cena's `cena-session/src/actor/event.rs`.
 
 use std::time::Duration;
 

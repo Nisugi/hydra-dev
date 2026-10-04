@@ -1,25 +1,22 @@
-//! Bounty tasks, against Lich's own spec corpus.
+//! Bounty tasks, against a corpus of real task descriptions.
 //!
-//! The 57 cases below are extracted verbatim from
-//! `reference/lich-5/spec/lib/gemstone/bounty/parser_spec.rb` -- real game
-//! text with real town names, NPC names and the wire's double space after a
-//! period. **AUTHOR, 2026-09-20** approved using them as the corpus, and
-//! `plan/13` §4a asks for the tests to be ported alongside the code.
+//! The 57 cases below are real game text with real town names, NPC names and
+//! the wire's double space after a period.
 //!
-//! They cover all 22 task types. The dev logs reachable from here carry only
-//! `"You are not currently assigned a task."` -- one of the 22 -- so a
+//! They cover all 22 task types. A single character's logs rarely carry more
+//! than `"You are not currently assigned a task."` -- one of the 22 -- so a
 //! wire-cut fixture would have tested 4% of this classifier.
 //!
 //! # What a case asserts
 //!
-//! The kind, the town, and every requirement the spec asserted. Towns are the
+//! The kind, the town, and every requirement the case states. Towns are the
 //! interesting column: five of them are **not** the captured text but an
 //! override keyed on the guard phrasing (`bounty.rs`'s `town_from`), and one
 //! of those five works around a live typo in the game's messaging.
 
 use hydra_model::{TaskKind, state::bounty::classify};
 
-/// `(kind, description, town, requirements)`, from the spec.
+/// `(kind, description, town, requirements)`.
 type Case = (
     TaskKind,
     &'static str,
@@ -467,9 +464,9 @@ const CASES: &[Case] = &[
     ),
 ];
 
-/// Every case classifies to the kind the spec asserts.
+/// Every case classifies to the kind it states.
 #[test]
-fn every_spec_case_classifies() {
+fn every_case_classifies() {
     let mut wrong = Vec::new();
     for (want, description, _, _) in CASES {
         match classify(description) {
@@ -487,9 +484,9 @@ fn every_spec_case_classifies() {
     );
 }
 
-/// Every case resolves the town the spec asserts.
+/// Every case resolves the town it states.
 #[test]
-fn every_spec_case_resolves_its_town() {
+fn every_case_resolves_its_town() {
     let mut wrong = Vec::new();
     for (_, description, want, _) in CASES {
         let Some(want) = want else { continue };
@@ -501,9 +498,9 @@ fn every_spec_case_resolves_its_town() {
     assert!(wrong.is_empty(), "{}\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// Every requirement the spec asserts is captured.
+/// Every requirement a case states is captured.
 #[test]
-fn every_spec_case_captures_its_requirements() {
+fn every_case_captures_its_requirements() {
     let mut wrong = Vec::new();
     for (_, description, _, reqs) in CASES {
         let Some(task) = classify(description) else {
@@ -533,9 +530,9 @@ fn the_corpus_covers_every_task_type() {
 
 /// **The match order decides between overlapping patterns.**
 ///
-/// `:bandit`'s pattern is `:cull`'s with `bandit` substituted for the creature
-/// capture, so a bandit task matches both and only the declaration order picks
-/// one. Same for `DangerousSpawned` before `Dangerous`.
+/// The bandit pattern is the cull pattern with `bandit` substituted for the
+/// creature capture, so a bandit task matches both and only the declaration
+/// order picks one. Same for `DangerousSpawned` before `Dangerous`.
 ///
 /// The module doc promises this; without a test, a future sort or a `HashMap`
 /// would silently reverse it and every other test here would still pass --
@@ -560,7 +557,7 @@ fn the_order_is_load_bearing() {
     );
 }
 
-/// A creature name is normalised (`parser.rb:128-137`).
+/// A creature name is normalised.
 ///
 /// Two families the game qualifies with an adjective that is not part of the
 /// creature's identity for hunting purposes.
@@ -578,7 +575,7 @@ fn creature_names_are_normalised() {
 
 /// Prose that is not a bounty classifies as nothing.
 ///
-/// `state.rs:306-309`'s rule: a player can say anything.
+/// A player can say anything.
 #[test]
 fn prose_is_not_a_bounty() {
     assert_eq!(classify(""), None);
@@ -625,16 +622,16 @@ fn a_count_is_absent_rather_than_zero() {
 
 /// **The town overrides, including the one that works around a live typo.**
 ///
-/// `parser.rb:139-153` overrides the captured town in five cases. Four exist
-/// because the guard phrasing names no town; the fifth is the typo.
+/// The captured town is overridden in five cases. Four exist because the
+/// guard phrasing names no town; the fifth is the typo.
 ///
-/// **Lich's own spec tests none of them**, which mutation found: removing the
-/// typo workaround left the whole 57-case corpus green. The cases below are
-/// constructed from the patterns rather than captured, and are marked as such.
+/// **The 57-case corpus exercises none of them**: removing the typo
+/// workaround leaves it green. The cases below are constructed from the
+/// patterns rather than captured, and are marked as such.
 #[test]
 fn the_town_overrides_fire() {
-    // Four guard phrasings that name no town. Constructed from
-    // `parser.rb:141-147`, not captured -- the spec has no case for them.
+    // Guard phrasings that name no town. Constructed from the patterns, not
+    // captured -- the corpus has no case for them.
     let cases = [
         (
             "You succeeded in your task and should report back to the sentry just outside town.",
@@ -660,14 +657,11 @@ fn the_town_overrides_fire() {
     }
 }
 
-/// **The typo workaround**, which Lich flags and nobody tests.
-///
-/// > *"the latter is a temporary workaround because of an actual typo in the
-/// > messaging that should be removed if it is ever actually fixed"*
-/// > -- `parser.rb:147-148`
+/// **The typo workaround**: a temporary workaround for an actual typo in the
+/// game's messaging, to be removed if the typo is ever fixed.
 ///
 /// The game sends `The gem dealer in has received` -- no town between `in` and
-/// `has`. Lich reads that shape as Contempt. Removing the workaround left the
+/// `has`. That shape is read as Contempt. Removing the workaround left the
 /// 57-case corpus green, so this is what holds it.
 ///
 /// If Simutronics fixes the typo, this test fails and that is the signal to

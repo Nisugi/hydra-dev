@@ -2,19 +2,17 @@
 //!
 //! # Why these live in `src/gemstone/` and not in `tests/`
 //!
-//! Every fixture here spells a game hostname or an `/gs4/` path, and
-//! `cena-arch-tests`' Rule 3.4 scan covers integration tests as well as `src`.
-//! Under `src/gemstone/` they are exempt by path -- the same reason the
-//! instance table is here. See `crate::gemstone`'s header.
+//! Every fixture here spells a game hostname or an `/gs4/` path, and game
+//! hostnames belong under `src/gemstone/` -- the same reason the instance
+//! table is here. See `crate::gemstone`'s header.
 //!
 //! # What these tests are FOR
 //!
 //! Six behaviours in this protocol were only discoverable by running a
-//! non-browser client against several live accounts
-//! (`lich-5/docs/web-login-protocol-analysis.md`). `CLAUDE.md` forbids
-//! re-observing any of them from this workspace, so **these fixtures are the
-//! only record Cena has**, and a test that stops holding here is a signal to go
-//! back to the live protocol doc rather than to edit the assertion.
+//! non-browser client against several live accounts. No test may re-observe
+//! any of them, so **these fixtures are the only record Hydra has**, and a
+//! test that stops holding here is a signal to go back to the live protocol
+//! rather than to edit the assertion.
 
 use super::failure::WebLoginFailure;
 use super::instance::instance_for;
@@ -35,8 +33,8 @@ fn prime() -> &'static super::instance::Instance {
 #[test]
 fn prime_asks_the_web_flow_for_gs4_not_gs3() {
     // **The divergence, and the reason this is a table rather than a
-    // passthrough.** GemStone Prime is `GS3` over eaccess and `GS4` here; Lich
-    // records that `GS3` is simply not accepted by the web layer. Because the
+    // passthrough.** GemStone Prime is `GS3` over eaccess and `GS4` here;
+    // `GS3` is simply not accepted by the web layer. Because the
     // rejection is silent rather than an error, guessing would fail far away
     // from the cause.
     assert_eq!(prime().game_code, "GS3");
@@ -84,8 +82,8 @@ fn each_instance_scrapes_its_own_character_page() {
 
 #[test]
 fn an_unknown_game_code_is_refused_rather_than_guessed() {
-    // Lich raises `UNSUPPORTED_GAME_CODE` rather than assuming passthrough,
-    // because the web layer's codes are not always the eaccess ones. `GSX` is
+    // Refused rather than assumed to pass through, because the web layer's
+    // codes are not always the eaccess ones. `GSX` is
     // the concrete case: GemStone Platinum is RETIRED.
     assert!(instance_for("GSX").is_none());
     assert!(instance_for("DR").is_none(), "DragonRealms is deferred");
@@ -123,9 +121,9 @@ fn the_security_question_page_is_also_a_success() {
 fn the_error_page_means_rejected_whatever_its_query_says() {
     // The two confirmed failure shapes differ ONLY in the query string -- a
     // wrong password gives `returnto=/gs4/`, a nonexistent account
-    // `returnto=/gs4/play/home.asp` -- and mean the same thing. Lich
-    // deliberately classifies both identically rather than reading the body
-    // heading, so a stale saved account name fails fast instead of looping.
+    // `returnto=/gs4/play/home.asp` -- and mean the same thing. Both are
+    // classified identically rather than by reading the body heading, so a
+    // stale saved account name fails fast instead of looping.
     for query in [
         "",
         "?error=&returnto=/gs4/",
@@ -211,8 +209,7 @@ fn a_similar_path_is_not_a_subscription_page() {
         // tail is `/needed.asp`, which matches neither branch), so it does not
         // exercise the guard at all.
         //
-        // FOUND by deleting the guard and watching every test still pass. The
-        // original list looked like it covered this and did not.
+        // Without these two, deleting the guard leaves every test passing.
         "/gs4/play/subscription_to_a/b_needed.asp",
         "/gs4/play/subscription_to_../../evil_needed.asp",
     ] {
@@ -227,7 +224,7 @@ fn a_similar_path_is_not_a_subscription_page() {
 // The character scrape -- the most fragile part of the protocol
 // ---------------------------------------------------------------------------
 
-/// The markup Lich captured live, with a second character added.
+/// The markup as captured live, with a second character added.
 const CHARACTER_PAGE: &str = r#"
 <form name="pickchar">
 <input type=radio name="charID" id="W_TESTACCOUNT_000" value="W_TESTACCOUNT_000" checked  >
@@ -249,8 +246,8 @@ fn a_character_resolves_to_its_own_code() {
 
 #[test]
 fn the_name_match_ignores_case_and_surrounding_space() {
-    // Lich uses `casecmp?` on a stripped name. A player typing `raiyen` must
-    // not be told their character does not exist.
+    // A player typing `raiyen` must not be told their character does not
+    // exist.
     for spelling in ["raiyen", "RAIYEN", "  Raiyen  "] {
         assert_eq!(
             find_char_code(CHARACTER_PAGE, spelling).as_deref(),
@@ -271,9 +268,8 @@ fn a_name_must_match_whole_and_not_merely_start_a_real_one() {
     // get "Raiyen". It also makes two characters whose names share a prefix
     // ambiguous, resolving by page order rather than by name.
     //
-    // FOUND by breaking `find_char_code` into a `starts_with` and watching
-    // every test pass: no fixture name was a prefix of another, so nothing
-    // could tell the two behaviours apart.
+    // A fixture with no name that is a prefix of another could not tell a
+    // `starts_with` match from an exact one; these can.
     assert_eq!(find_char_code(CHARACTER_PAGE, "Rai"), None);
     assert_eq!(find_char_code(CHARACTER_PAGE, "Tan"), None);
 
@@ -304,11 +300,8 @@ fn an_input_without_a_matching_label_does_not_borrow_the_next_name() {
     // markup at all between the two inputs. Without one, "the next span" and
     // "this code's label" happen to coincide and the fixture cannot tell a
     // correct scan from a broken one.
-    //
-    // FOUND by deliberately breaking `character_entries` to take the next
-    // `<span>`: the first version of this test PASSED against that break,
-    // because its orphan had no span. A fixture that cannot distinguish the
-    // behaviours it names is a test that cannot fail (`plan/19` pattern D).
+    // A fixture that cannot distinguish the behaviours it names is a test
+    // that cannot fail.
     let page = r#"
 <input type=radio name="charID" id="W_ACCT_000" value="W_ACCT_000">
 <span class="alert">Slot unavailable</span>
@@ -329,7 +322,7 @@ fn an_input_without_a_matching_label_does_not_borrow_the_next_name() {
 
 #[test]
 fn a_markup_change_yields_no_entries_rather_than_a_wrong_one() {
-    // **The failure Lich warns is silent.** This asserts the shape of that
+    // **The failure that is silent.** This asserts the shape of that
     // silence: nothing is invented. The caller turns an empty result into
     // `CharacterNotFound`, so the protective thing is that the STATUS is
     // checked before the scrape -- see `only_a_200_is_scraped` below.
@@ -416,8 +409,7 @@ fn a_trusted_host_on_the_wrong_port_is_refused() {
 fn a_duplicated_parameter_is_refused() {
     // **The subtlest check here.** Last-value-wins is the ordinary behaviour of
     // a query parser, and it would let a repeated parameter silently override
-    // the real one -- appending `&host=evil` to a legitimate URL. Lich's
-    // `DUPLICATE_QUERY_PARAM`.
+    // the real one -- appending `&host=evil` to a legitimate URL.
     for query in [
         "host=storm.gs4.game.play.net&port=10024&key=abc&host=evil.example.com",
         "host=storm.gs4.game.play.net&port=10024&key=abc&key=other",
@@ -454,8 +446,8 @@ fn a_url_with_no_query_is_refused() {
 }
 
 /// A `%` followed by a character of three bytes is not an escape,
-/// and is not a panic either: the two bytes after it were sliced as text,
-/// on a boundary that need not be one (the review of 2026-09-29).
+/// and is not a panic either: slicing the two bytes after it as text would
+/// cut on a boundary that need not be one.
 #[test]
 fn a_percent_before_a_multibyte_character_is_left_as_it_is() {
     let launch = parse_launch(
@@ -517,7 +509,7 @@ fn a_failure_message_never_carries_the_response_body() {
 }
 
 // ---------------------------------------------------------------------------
-// The selection chain's redirects -- a security boundary too (finding 3)
+// The selection chain's redirects -- a security boundary too
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -539,12 +531,12 @@ fn a_relative_hop_is_followed_on_play_net() {
 
 #[test]
 fn a_redirect_off_play_net_is_refused_not_followed() {
-    // **The defect.** Every one of these was followed before: the loop took
-    // any `Location` starting with `http` verbatim, cookie jar attached.
+    // A loop that took any `Location` starting with `http` verbatim, cookie
+    // jar attached, would follow every one of these.
     for hostile in [
-        // Off-site, with a launch-shaped query so the old recogniser took it.
+        // Off-site, with a launch-shaped query.
         "https://evil.example/play/home.asp?host=h&port=1&key=k",
-        // The downgrade Lich names: plain http to the right host and path.
+        // The downgrade: plain http to the right host and path.
         "http://www.play.net/play/home.asp?host=h&port=1&key=k",
         // A lookalike host, and userinfo smuggling the real one in front.
         "https://www.play.net.evil.example/play/home.asp",
@@ -554,8 +546,8 @@ fn a_redirect_off_play_net_is_refused_not_followed() {
         "https://www.play.net:8443/play/home.asp",
         // A scheme-relative "path" that resolves to another host.
         "//evil.example/includes/common/play/playing_web.asp",
-        // An absolute URL that is not the final page. Lich treats EVERY
-        // absolute Location as the end of the chain, and pins its path.
+        // An absolute URL that is not the final page. EVERY absolute
+        // Location is the end of the chain, and its path is pinned.
         "https://www.play.net/includes/common/play/playing_web.asp",
     ] {
         assert_eq!(

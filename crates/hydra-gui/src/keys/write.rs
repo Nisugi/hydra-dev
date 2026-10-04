@@ -1,7 +1,6 @@
-//! The keys files' writer (`plan/50` §7 step 2), until then a hand edit
-//! only: every character's keybinds file, and a character's own (`plan/52`
-//! step 2). The Keys page's changes are made one at a time to a file's text,
-//! a line at a time, so what a player wrote there by hand -- a comment, the
+//! The keys files' writer: every character's keybinds file, and a
+//! character's own. The Keys page's changes are made one at a time to a
+//! file's text, a line at a time, so what a player wrote there by hand -- a comment, the
 //! order -- is kept. The result is read back before it is saved: a file
 //! this cannot change in place, a `[keys]` written as an inline table say,
 //! is refused rather than mangled.
@@ -88,7 +87,7 @@ pub(crate) fn apply_all(
 /// `taken` to the one at `from`, both read and both changes made before
 /// either is saved. Should the second save fail, the first is put back as
 /// it was, so the key is in the file it started in, not in both with an
-/// error naming one of them (the review of 2026-09-29). Each save is
+/// error naming one of them. Each save is
 /// atomic on its own (`crate::store::save_bytes`); this is the pair.
 ///
 /// # Errors
@@ -167,9 +166,8 @@ fn changed(
         KeyChange::Unbind { key, place } => {
             let gone = chord(key)?;
             // A set from 1 to 9 falls to set 0 for a key it leaves out, so
-            // a key taken out of one is not a key that does nothing: said
-            // so, where this said `does nothing in set 3` of a key that
-            // went on doing set 0's (the review of 2026-09-29).
+            // a key taken out of one is not a key that does nothing: it is
+            // said to fall to set 0, not to do nothing.
             let done = match place.set {
                 0 => format!("{} does nothing", gone.written()),
                 set => format!(

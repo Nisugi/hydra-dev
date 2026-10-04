@@ -4,10 +4,9 @@
 //! whether its creatures' tags are shown (`.targetid`, [`Shown`]), read
 //! with it.
 //!
-//! Blueprint: Cena's `cena-gui/src/app/looks.rs`. The file is the binary's
-//! to write; this reads it, once a second at most and only when its
-//! modified time has moved, and keeps the outfit worked out from it until
-//! the file, Hydra's theme or the themes change.
+//! The file is the binary's to write; this reads it, once a second at most
+//! and only when its modified time has moved, and keeps the outfit worked
+//! out from it until the file, Hydra's theme or the themes change.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -1,11 +1,8 @@
-//! A room of the map in words, for the minimap's Shift+click and Ctrl+click,
-//! as Lich's `;map` says one (`Room#to_s`, `lib/common/map/map_gs.rb`).
-//!
-//! Blueprint: Cena's `crates/cena/src/atlas/room.rs`.
+//! A room of the map in words, for the minimap's Shift+click and Ctrl+click.
 
 use cena_map::{Map, RoomId};
 
-/// Room `id` as `Room#to_s` gives it: its number and uid, its title and
+/// Room `id` in words: its number and uid, its title and
 /// where it is, what it looks like, and its ways out, a line each; `brief`,
 /// its number and title alone. `None` when the map has no such room.
 #[must_use]
@@ -33,9 +30,9 @@ pub fn described(map: &Map, id: u32, brief: bool) -> Option<Vec<String>> {
 mod tests {
     use super::*;
 
-    /// Rawknuckle's in the map Hydra ships, said as Lich says a room.
+    /// Rawknuckle's in the map Hydra ships, said in full.
     #[test]
-    fn a_room_is_said_as_lich_says_it() {
+    fn a_room_is_said_in_full() {
         let map = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("decodes");
         let lines = described(&map, 29877, false).expect("the tavern");
         assert_eq!(lines[0], "#29877 (u7503251):");

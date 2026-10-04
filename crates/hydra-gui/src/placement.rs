@@ -1,9 +1,5 @@
 //! Where each window was, kept: the hub, every play window and every log
-//! window open where the player last left them, at the size they left them
-//! (the author, 2026-09-29: *"next time I open it the size and position have
-//! reset"*).
-//!
-//! Blueprint: Cena's `cena-gui/src/placement.rs`, whole.
+//! window open where the player last left them, at the size they left them.
 //!
 //! One file in the data folder, `windows.json`, a place per window by a key:
 //! `hub`, `settings`, `play:GS3:nisugi`, `log:GS3:nisugi`. A play window is
@@ -106,18 +102,16 @@ impl Placements {
     /// Show the framed window `key`, `size` the first time and where it
     /// was since, `draw` run on each of egui's passes, and say whether the
     /// system asked to close it: its place is noted after the passes, and
-    /// written when it closes. The four windows that did this each in their
-    /// own words (the review of 2026-09-29) do it here.
+    /// written when it closes. Every framed window is shown through here.
     ///
     /// **What every pass asks, `draw` keeps.** egui may draw a window's
     /// frame more than once and keep only the last pass
     /// (`Context::run_ui`), as when a layout settles -- a new window's
-    /// first frame -- and a click or a key is in the first pass alone. The
-    /// settings menu's first opening asked for a character's pages in a
-    /// pass thrown away, noted them as asked for, and waited for pages that
-    /// never came (the author, 2026-09-28: "when clicking on settings for
-    /// the first time it only shows widget settings"). So `draw` adds what
-    /// it asks to something outside itself, and the caller takes it after.
+    /// first frame -- and a click or a key is in the first pass alone. A
+    /// request made in a pass thrown away would be noted as asked for and
+    /// never sent: the settings menu's first opening would wait for a
+    /// character's pages that never come. So `draw` adds what it asks to
+    /// something outside itself, and the caller takes it after.
     pub(crate) fn show(
         &mut self,
         context: &egui::Context,

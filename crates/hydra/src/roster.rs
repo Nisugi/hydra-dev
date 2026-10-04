@@ -1,6 +1,5 @@
 //! Which account each character is on, and which game.
 //!
-//! Blueprint: Cena's `cena/src/roster.rs`, as the aborted Hydra had it.
 //! `hydra gui Nerten` names a character; the login needs its account, and
 //! the keyring holds passwords by account (`account.rs`). This is the
 //! bridge, and what the hub's Not launched tab lists.
@@ -11,9 +10,9 @@
 //!
 //! # A character is named by game and name
 //!
-//! The same name on Prime and on Platinum is two characters (`plan/19`,
-//! `AppInfo`). `Nisugi` finds the one entry by that name; when two games
-//! both have one, `GS3:Nisugi` says which.
+//! The same name on Prime and on Platinum is two characters (the game's
+//! `AppInfo` says which game it is). `Nisugi` finds the one entry by that
+//! name; when two games both have one, `GS3:Nisugi` says which.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -37,8 +36,7 @@ pub(crate) struct Entry {
     pub(crate) account: String,
     /// The game code it logs in to (`GS3` is Prime).
     pub(crate) game_code: String,
-    /// Starred in the window's launcher, which lists it first (`plan/49`
-    /// Stage C). Absent from a roster written before there were favourites.
+    /// Starred in the window's launcher, which lists it first. Absent from a roster written before there were favourites.
     #[serde(default)]
     pub(crate) favourite: bool,
 }
@@ -54,8 +52,7 @@ impl Entry {
         }
     }
 
-    /// This character as the window's launcher shows it (`plan/49` Stage
-    /// C), with `kept`, whether its account's password is: never the
+    /// This character as the window's launcher shows it, with `kept`, whether its account's password is: never the
     /// password.
     pub(crate) fn card(&self, kept: bool) -> hydra_ui::RosterCard {
         hydra_ui::RosterCard {
@@ -196,7 +193,7 @@ pub(crate) fn favourite(dir: &Path, name: &str, star: bool) -> io::Result<Option
 /// game and a name -- and with a password `saved` for its account. Each by
 /// its name, or as `GAME:Name` when the roster has the name on more than one
 /// game. Running is by game and name: a character of one name on another
-/// game is not this one (the crate review of 2026-09-28, R6: it hid it).
+/// game is not this one, and is still offered.
 pub(crate) fn available(
     roster: &[Entry],
     running: &[(String, String)],
@@ -228,8 +225,7 @@ pub(crate) fn available(
 
 /// Run `change` -- a read of the roster, a change and its write -- with no
 /// other change to the file between: a login records its character while
-/// the launcher stars another, and each keeps its change (the crate review
-/// of 2026-09-28, R5). One lock for the process, the roster's one writer.
+/// the launcher stars another, and each keeps its change. One lock for the process, the roster's one writer.
 fn changing<T>(_dir: &Path, change: impl FnOnce() -> T) -> T {
     static ROSTER: Mutex<()> = Mutex::new(());
     let _held = ROSTER.lock().unwrap_or_else(PoisonError::into_inner);
@@ -381,7 +377,7 @@ mod tests {
 
     /// A login's entry, a star and a forgetting, each made while another
     /// change to the roster is being made, wait for it, and every change is
-    /// kept (the crate review of 2026-09-28, R5).
+    /// kept.
     #[test]
     fn a_change_made_meanwhile_waits_and_both_are_kept() -> io::Result<()> {
         let dir = scratch("meanwhile");
@@ -404,7 +400,7 @@ mod tests {
     }
 
     /// A character of one name on two games: the one playing is not
-    /// offered, the other is, by its game (the crate review of 2026-09-28, R6).
+    /// offered, the other is, by its game.
     #[test]
     fn one_name_on_two_games_is_two_characters() {
         let roster = [

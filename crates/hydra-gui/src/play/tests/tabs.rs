@@ -1,4 +1,4 @@
-//! Tab stacks (`plan/49` Stage A step 5), as a player uses and makes them.
+//! Tab stacks, as a player uses and makes them.
 
 use super::*;
 use crate::layout::Holds;
@@ -329,11 +329,10 @@ fn stack_of(harness: &Harness<'_, Scene>, placed: u32) -> (u32, Vec<Widget>) {
         .unwrap_or_default()
 }
 
-/// A tab is added beside a stream from its right-click (the author,
-/// 2026-09-28: *"what about adding/removing tabs/streams to the stream
-/// window?"*): a lone stream becomes a custom window of the two where it
-/// stood, named for the first as a drag names it, the new one showing; another joins the stack; Remove takes one
-/// tab. What is offered is the stream's own group, less what is beside it.
+/// A tab is added beside a stream from its right-click: a lone stream
+/// becomes a custom window of the two where it stood, named for the first
+/// as a drag names it, the new one showing; another joins the stack; Remove
+/// takes one tab. What is offered is the stream's own group, less what is beside it.
 #[test]
 fn a_tab_is_added_and_removed_from_the_menu() {
     let stream = |id: &str| Widget::Stream(id.to_owned());
@@ -419,9 +418,8 @@ fn a_tab_is_added_and_removed_from_the_menu() {
     );
 }
 
-/// Hydra's messages may be a tab beside a stream, and a stream beside them
-/// (the author, 2026-09-30: *"I would like to be able to add hydra and hunt
-/// windows to a tabbed stream window"*); a bar may not.
+/// Hydra's messages may be a tab beside a stream, and a stream beside them,
+/// as may the hunt windows; a bar may not.
 #[test]
 fn hydra_is_a_tab_beside_a_stream() {
     let mut harness = harness();
@@ -441,7 +439,7 @@ fn hydra_is_a_tab_beside_a_stream() {
 
 /// The tab keys turn the stack of the window in use, round, and the one
 /// they show is in use; the unread key shows a tab not showing with lines
-/// unread (`plan/52` step 5).
+/// unread.
 #[test]
 fn the_tab_keys_turn_the_stack_in_use() {
     use crate::keys::Action;

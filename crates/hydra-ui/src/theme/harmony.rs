@@ -1,11 +1,6 @@
 //! The harmony generator: a whole palette from one seed colour against a
-//! background (`plan/57` §2b, §3a).
-//!
-//! **Niffy's work**: the prototype `vellum-palette-harmony.html`, then its
-//! port in `VellumFE` (`reference/VellumFE/src/core/harmony.rs`), brought here
-//! whole and widened from eleven game-text roles to every token of the
-//! palette. The engine is pure: a [`Recipe`] in, a [`Palette`] out, the same
-//! every time.
+//! background, covering every token of the palette. The engine is pure: a
+//! [`Recipe`] in, a [`Palette`] out, the same every time.
 //!
 //! The idea: the seed's hue anchors a [`Scheme`] of hues round the OKLCH
 //! circle, and each *free* token takes a slot in it, nudged in lightness and

@@ -4,17 +4,15 @@
 //! reconnect or remove; *Not launched*, the roster's characters not running;
 //! and *New login*, a login by account (`launch.rs`).
 //!
-//! Blueprint: Cena's `cena-gui/src/hub.rs`, as the aborted Hydra had it,
-//! less the merged feed and the Triggers, Log and Lich buttons, which come
-//! with what they open. A card is drawn from its seat:
+//! A card is drawn from its seat:
 //! who, how it is connected, its four gauges, and what else a player glances
 //! at -- roundtime, the room, the group. Cards tile across the tab, each as
 //! wide as its four bars until a side is dragged, which sets every card's
 //! width.
 //!
 //! *Performance*, in the header, adds to each live card how quick its window
-//! is, stage by stage (`hydra_ui::perf`; the author, 2026-10-03: *"toggled
-//! visible on the hub. Showing each active character when toggled on"*).
+//! is, stage by stage (`hydra_ui::perf`), for every live character while it
+//! is on.
 
 use hydra_model::state::group::Leader;
 use hydra_session::State;
@@ -143,7 +141,7 @@ impl Hub {
             ui.selectable_value(&mut self.tab, Tab::NewLogin, "New login");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // With nothing playing there is nothing to lose, so it does
-                // not ask, as closing the window does not (author, 2026-09-27).
+                // not ask, as closing the window does not.
                 if ui.button("Shut down").clicked() {
                     if playing {
                         self.confirming = true;

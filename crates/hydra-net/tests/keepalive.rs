@@ -3,8 +3,8 @@
 //! # What this can and cannot prove
 //!
 //! It **cannot** prove that a half-open connection is detected -- that needs a
-//! network to sever, and `live.rs` is BUILT, NOT RUN against a real host by any
-//! test in this workspace (`CLAUDE.md`: do not log into a live game service).
+//! network to sever, and no test in this workspace runs `live.rs` against a
+//! real host.
 //!
 //! What it proves is the half that silently fails: that
 //! [`LiveSource::connect`] -- the function production calls -- leaves the
@@ -12,25 +12,23 @@
 //! listener in this process and reads the options back off the socket it was
 //! handed. No game, no network, nothing leaves the machine.
 //!
-//! # This used to test its own copy (review finding 6)
+//! # Why it does not build its own socket
 //!
-//! The test here built its OWN `TcpKeepalive` from the imported constants,
-//! applied it to its own socket, and read that back. It proved socket2 works.
-//! Deleting the `set_keepalive(&stream)` call from `LiveSource::connect` left
-//! it green, which is the only regression it existed to catch. Its header also
-//! said `LiveSource` "ignores the error deliberately" -- true once, and stale
-//! since PL-9 made the failure a warning.
+//! A test that built its OWN `TcpKeepalive` from the imported constants,
+//! applied it to its own socket, and read that back would prove only that
+//! socket2 works: deleting the `set_keepalive(&stream)` call from
+//! `LiveSource::connect` would leave it green, and that is the regression this
+//! file exists to catch.
 //!
 //! # Which values can be read back, and where
 //!
 //! The on/off bit everywhere. The idle time and interval only where socket2
 //! 0.6.5 has a getter, which is not Windows (`tcp_keepalive_time` is
 //! `cfg(not(windows, ...))` in its `socket.rs`). The send timeout only on
-//! Linux and Android, where `live.rs` sets it at all. So on the author's
-//! Windows machine this checks the bit and nodelay, and CI's Linux runner
-//! checks every value. An assertion under a `cfg` is still an assertion, on the
-//! platform it can be made on -- and it is not written for the platform where it
-//! could not, which is the failure `PL-6` was about.
+//! Linux and Android, where `live.rs` sets it at all. So on Windows this checks
+//! the bit and nodelay, and a Linux runner checks every value. An assertion
+//! under a `cfg` is still an assertion, on the platform it can be made on --
+//! and it is not written for the platform where it could not be.
 
 use hydra_net::{KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, LiveSource};
 use std::time::Duration;
@@ -64,8 +62,8 @@ async fn the_game_socket_leaves_connect_with_keepalive_on() {
         sock.keepalive().expect("keepalive must be readable"),
         "LiveSource::connect returned a socket with keepalive OFF. A severed \
          connection -- airplane mode, a dropped VPN -- then never fails a \
-         read, and the session sits in a quiet game forever (live.rs, \
-         MEASURED by the author 2026-09-18)."
+         read, and the session sits in a quiet game forever (see \
+         live.rs's set_keepalive)."
     );
     assert!(
         stream.nodelay().expect("nodelay must be readable"),
@@ -78,7 +76,7 @@ async fn the_game_socket_leaves_connect_with_keepalive_on() {
             sock.tcp_keepalive_time().expect("idle is readable here"),
             KEEPALIVE_IDLE,
             "the idle is the OS default -- two HOURS on most systems -- \
-             rather than Lich's 30s"
+             rather than 30s"
         );
         assert_eq!(
             sock.tcp_keepalive_interval()
@@ -91,9 +89,9 @@ async fn the_game_socket_leaves_connect_with_keepalive_on() {
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[tokio::test]
 async fn the_game_socket_leaves_connect_with_a_send_timeout() {
-    // Finding 7. Keepalive is silent once a command is in flight, because the
-    // connection is not idle; this is what fails THAT write, in Lich's 120s
-    // rather than the kernel's ~15 minutes.
+    // Keepalive is silent once a command is in flight, because the
+    // connection is not idle; this is what fails THAT write, in 120s rather
+    // than the kernel's ~15 minutes.
     let (stream, _listener) = connected().await.expect("loopback connect");
     let sock = socket2::SockRef::from(&stream);
     assert_eq!(
@@ -103,27 +101,23 @@ async fn the_game_socket_leaves_connect_with_a_send_timeout() {
     );
 }
 
-/// The parameters are Lich's, and drifting from them is a decision, not an
-/// accident.
+/// The parameters are known-good values against these servers, and drifting
+/// from them is a decision, not an accident.
 ///
 /// Asserted against the imported constants so they cannot change silently --
 /// the test above proves the socket CARRIES them; this proves they are the
-/// values Lich ships.
+/// chosen values.
 #[test]
-fn the_parameters_are_the_ones_lich_uses() {
-    assert_eq!(
-        KEEPALIVE_IDLE,
-        Duration::from_secs(30),
-        "Lich's games.rb:458 idle"
-    );
+fn the_parameters_are_the_chosen_values() {
+    assert_eq!(KEEPALIVE_IDLE, Duration::from_secs(30), "keepalive idle");
     assert_eq!(
         KEEPALIVE_INTERVAL,
         Duration::from_secs(30),
-        "Lich's games.rb:458 interval"
+        "keepalive interval"
     );
     assert_eq!(
         hydra_net::UNACKED_SEND_TIMEOUT,
         Duration::from_mins(2),
-        "Lich's socketconfigurator.rb:289-292, TCP_USER_TIMEOUT 120000 ms"
+        "TCP_USER_TIMEOUT, 120000 ms"
     );
 }

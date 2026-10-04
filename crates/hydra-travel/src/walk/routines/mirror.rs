@@ -1,15 +1,15 @@
 //! `Routine::Mirror`: the oak-framed mirror of room 16165.
 //!
-//! Upstream (`upstream_scripts/mirror.rb`): `turn mirror right` until it
+//! `turn mirror right` until it
 //! "won't turn any farther to the right". Then `tilt mirror` until the light
 //! falls "from the base of the statue onto the center of the statue". A tilt
 //! that "flips around" has gone past: `turn mirror left` once -- which may
 //! itself find the centre -- and, if that was the left stop, `turn mirror
 //! right` four times before tilting again. Then `move 'go shadow'`.
 //!
-//! Upstream's loops wait for ever on a mirror that never answers; here every
-//! command sent counts toward [`MAX_TURNS`]. `shadow.rb` is another exit's
-//! script and no part of this.
+//! Every command sent counts toward [`MAX_TURNS`], so a mirror that never
+//! answers does not hold the walker for ever. The shadow beyond is another
+//! exit's routine and no part of this.
 
 use super::{MAX_TURNS, Next, Seen, Solver};
 
@@ -17,7 +17,7 @@ const RIGHT_STOP: &str = "The mirror won't turn any farther to the right";
 const LEFT_STOP: &str = "The mirror won't turn any farther to the left";
 const CENTRE: &str = "from the base of the statue onto the center of the statue";
 const FLIPPED: &str = "flips around";
-/// How far back from the left stop upstream turns.
+/// How far back from the left stop to turn.
 const BACK_RIGHT: u32 = 4;
 
 #[derive(Default)]

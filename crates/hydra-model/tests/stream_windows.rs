@@ -1,19 +1,14 @@
 //! The closed-window routing rule: `ifClosed` / `styleIfClosed`.
 //!
-//! The author asked the question that started this:
+//! A stream's `ifClosed` attribute says what to do with that stream's text
+//! when its window is closed.
 //!
-//! > **2026-09-21:** *"When a stream comes in and it has an ifClosed=
-//! > attribute, that attribute tells us what to do with that stream if it's
-//! > stream window is closed. I forget the rules though"*
+//! The rules are the Wrayth protocol's, and the declarations below are the
+//! ones a real login sends -- censused over **208** real game logs,
+//! **157,220** `<streamWindow>` tags.
 //!
-//! The rules are the protocol wiki's
-//! (`reference/wiki_clean/Wrayth protocol.txt:73-79`), and the declarations
-//! below are the ones a real login sends -- censused over the **208** `.xml`
-//! logs in `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`, **157,220**
-//! `<streamWindow>` tags.
-//!
-//! The headline test is [`a_speech_line_is_not_shown_twice`]: the author's own
-//! paste, which is the duplicate that prompted all of this.
+//! The headline test is [`a_speech_line_is_not_shown_twice`]: real traffic
+//! that would otherwise show a line twice.
 
 use hydra_model::GameState;
 use hydra_model::state::stream_windows::{Closed, Destination};
@@ -84,9 +79,8 @@ fn an_empty_if_closed_is_not_an_absent_one() {
 
 /// `thoughts` is Exclusive: ESP falls through to main wearing `thought`.
 ///
-/// **A fixture I wrote by hand claimed `thoughts` sent BOTH `ifClosed=''` and
-/// `styleIfClosed='thought'`, and a test asserted it read as `Drop`.** Checked
-/// against the wire before trusting it:
+/// **`thoughts` does NOT send `ifClosed=''`** beside `styleIfClosed='thought'`,
+/// though a hand-written fixture easily could. The wire:
 ///
 /// ```text
 /// <streamWindow id="thoughts" title="Thoughts" location="center"
@@ -94,9 +88,8 @@ fn an_empty_if_closed_is_not_an_absent_one() {
 /// ```
 ///
 /// No `ifClosed` at all. So it is the wiki's `Exclusive` row, and the inline
-/// `thought` look is exactly what falling through to main is FOR. Had the
-/// invented fixture stood, this test would have asserted that ESP is silently
-/// dropped by a client with no Thoughts window.
+/// `thought` look is exactly what falling through to main is FOR. Reading it
+/// as `Drop` would silently drop ESP for a client with no Thoughts window.
 #[test]
 fn thoughts_falls_through_to_main_wearing_its_style() {
     let state = fed(DECLARATIONS);
@@ -185,8 +178,8 @@ fn the_main_window_is_always_itself() {
 
 /// An undeclared stream goes to main rather than being dropped.
 ///
-/// MEASURED: 16 ids are declared and only 6 are ever pushed to, and `plan/15`
-/// warns a frontend must not assume the set. So an unknown stream is likelier
+/// MEASURED: 16 ids are declared and only 6 are ever pushed to, and a
+/// frontend must not assume the set. So an unknown stream is likelier
 /// to be one this build has not seen than one the server means to suppress, and
 /// showing text in the wrong place is recoverable where dropping it is not.
 #[test]
@@ -226,9 +219,9 @@ fn a_routed_stream_chains_to_its_target() {
 
 /// A cycle among closed windows terminates at main.
 ///
-/// Nothing in the protocol forbids one, and `plan/15` §530 records that
-/// third-party tools inject windows through the same grammar and are
-/// *"indistinguishable from Simutronics traffic by design"* -- so this is a
+/// Nothing in the protocol forbids one, and third-party tools inject windows
+/// through the same grammar, indistinguishable from Simutronics traffic by
+/// design -- so this is a
 /// hostile-input case, not a hypothetical. Without the visited set it hangs.
 #[test]
 fn a_cycle_of_closed_windows_does_not_hang() {
@@ -260,9 +253,9 @@ fn re_declaring_a_window_replaces_what_it_said() {
     );
 }
 
-/// **THE HEADLINE: the author's duplicate, end to end.**
+/// **THE HEADLINE: a duplicated line, end to end.**
 ///
-/// Verbatim from the author (2026-09-21), the wire that started this:
+/// Verbatim real traffic:
 ///
 /// ```text
 /// <pushStream id="speech"/><preset id='speech'>You <a ...>say</a></preset>, "Yep."
@@ -273,8 +266,7 @@ fn re_declaring_a_window_replaces_what_it_said() {
 ///
 /// The same sentence arrives twice. The parser reports both -- correctly, they
 /// are both on the wire -- one tagged `speech` and one on main. A renderer that
-/// shows every line shows the character saying everything twice, which is what
-/// Despana does today.
+/// shows every line shows the character saying everything twice.
 ///
 /// With no speech window open, the rule says the `speech` copy is `Dropped` and
 /// the main copy is `Main`: one line on screen.

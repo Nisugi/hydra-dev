@@ -2,10 +2,9 @@
 //! switched on or off where it is listed; the one chosen, or a new one, in
 //! a form on the right; and a line to try it on.
 //!
-//! Blueprint: Cena's `cena-gui/src/triggers/{editor,form,test}.rs`, their
-//! display and attention alone. Nothing is written here: the editor asks
-//! the app ([`Asked`]), which writes through the one writer `.highlight`
-//! shares (`hydra_ui::highlight::change`).
+//! Nothing is written here: the editor asks the app ([`Asked`]), which
+//! writes through the one writer `.highlight` shares
+//! (`hydra_ui::highlight::change`).
 
 mod form;
 

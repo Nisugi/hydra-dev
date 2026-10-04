@@ -2,9 +2,6 @@
 //! stand-in game: the hands put away for a climb and taken back, a stop's
 //! one take-back, a key taken out and put back, the long way round for a
 //! walker with no key, and a memory kept the moment it is written.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_drive.rs` and
-//! `travel_deeds.rs`, their deed tests.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -29,7 +26,8 @@ const ROPE: &str = r#"[
   {"id":3,"uid":[1003]}
 ]"#;
 
-/// `heavy_key.rb`: 1 -> 3 by the spiked gate; and the long way by 2.
+/// A gate opened by a heavy key: 1 -> 3 by the spiked gate; and the long
+/// way by 2.
 const GATE: &str = r#"[
   {"id":1,"uid":[1001],"exits":[
      {"to":3,"kind":"scripted","cost":1,"steps":[{"take_out":"heavy key"},
@@ -220,9 +218,9 @@ const TRAIL: &str = r#"[
   {"id":3,"uid":[1003]}
 ]"#;
 
-/// Live, 2026-10-03: the climb's prompt came after `look trail` was sent,
-/// was taken for its answer, and `down` went out before the game said which
-/// way the trail runs. Nothing more is sent until a command's own prompt.
+/// A climb's prompt that comes after `look trail` is sent is not taken for
+/// its answer, or `down` would go out before the game said which way the
+/// trail runs. Nothing more is sent until a command's own prompt.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_late_prompt_is_not_taken_for_the_next_commands_answer() {
     let stop = CancellationToken::new();
@@ -250,8 +248,9 @@ async fn a_late_prompt_is_not_taken_for_the_next_commands_answer() {
     );
 }
 
-/// The rope ladder (live, 2026-10-03): `climb down` went into the climb's
-/// ten seconds of roundtime. Nothing is sent until the roundtime is over.
+/// The rope ladder: `climb down` sent into the climb's ten seconds of
+/// roundtime is only told to wait. Nothing is sent until the roundtime is
+/// over.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn nothing_is_sent_into_roundtime() {
     const LADDER: &str = r#"[

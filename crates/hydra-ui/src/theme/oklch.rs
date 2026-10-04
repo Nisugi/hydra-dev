@@ -1,8 +1,7 @@
 //! Colour maths for the harmony generator: sRGB to `OKLab` and OKLCH and
 //! back (Ottosson's transform), a fit into the sRGB gamut that keeps hue and
-//! lightness, WCAG contrast and a perceptual distance. Niffy's, from
-//! `vellum-palette-harmony.html` through `VellumFE`'s `core/harmony.rs`;
-//! over [`Rgb`] rather than hex strings, since that is Hydra's colour.
+//! lightness, WCAG contrast and a perceptual distance; over [`Rgb`] rather
+//! than hex strings, since that is Hydra's colour.
 //!
 //! Equal OKLCH lightness reads equally bright across hues, which is why the
 //! generator works in it: a palette built there keeps every role readable.

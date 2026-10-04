@@ -7,10 +7,8 @@
 //! *Save* writes the theme to the `themes` folder, holding only what
 //! differs from its base; a built-in is never written over.
 //!
-//! Blueprint: Cena's `cena-gui/src/theme_editor.rs` and `theme_editor/`.
-//! Brought ahead of a character's own theme (the author, 2026-10-02: *"I'm
-//! not editing toml's"*), so a theme's shape and type are tried here rather
-//! than in a file.
+//! A theme's shape and type are tried here rather than by editing a TOML
+//! file.
 //!
 //! The editor holds the draft whole, resolved: the recipe with its pins,
 //! the shape and the type, over the base it names. What is saved is the difference
@@ -350,9 +348,8 @@ impl Editor {
     }
 }
 
-/// What the editor does, and how to make a theme with it (the author,
-/// 2026-10-02: *"a How to section that's collapsible, that explains what's
-/// going on"*).
+/// What the editor does, and how to make a theme with it: a collapsible
+/// *How to* section.
 fn how_to(ui: &mut egui::Ui) {
     for (heading, lines) in HOW_TO {
         ui.strong(*heading);

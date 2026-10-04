@@ -1,8 +1,5 @@
 //! One command line, checked before it is sent: typed, bound to a key, or
 //! filled into the input.
-//!
-//! Blueprint: Cena's `cena-ui/src/input.rs`, its `validate_line` alone; the
-//! wire's session and request checks stay with the wire that was left out.
 
 use std::fmt;
 

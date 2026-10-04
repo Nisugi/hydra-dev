@@ -1,36 +1,33 @@
 //! `Routine::MinotaurMaze`: the minotaur maze beneath the Landing.
 //!
-//! Upstream (`upstream_scripts/minotaur_maze.rb`; recogniser `minotaur_maze`
-//! sets `target_room_id`, here always the goal, and `maze_rooms`): remember,
-//! for each room, where each direction led. From a room pick, in order, a
-//! direction known to lead to the target; an exit not yet tried; a direction
-//! leading to a room from which the target is one move; any exit at random.
-//! `move` it, record where it landed, and stop at the target. Landing outside
-//! `maze_rooms` means the walker fell out: go back to the room it left and
-//! carry on. When escorting a child, wait up to five seconds (`50.times {
-//! sleep 0.1 }`) after each move for the child to catch up.
+//! The target is always the goal; the routine names the maze's rooms.
+//! Remember, for each room, where each direction led. From a room pick, in
+//! order, a direction known to lead to the target; an exit not yet tried; a
+//! direction leading to a room from which the target is one move; any exit at
+//! random. `move` it, record where it landed, and stop at the target. Landing
+//! outside the maze's rooms means the walker fell out: go back to the room it
+//! left and carry on. When escorting a child, wait up to five seconds after
+//! each move for the child to catch up.
 //!
-//! **Deviations.** Upstream loops for ever; this stops at `MAX_TURNS` moves.
-//! Upstream remembers in a global for the whole session; what this learns
-//! is kept by the driver for the trip and lent to the next crossing
-//! (`super::Kept`), as the Confluence's is. Upstream goes back by the one
-//! `wayto` of the room it fell into; a solver is not shown the map, so this
-//! asks for `Next::WalkTo` the room it left, and if that fails it ends and
-//! the trip plans again. Upstream tells an escort by the bounty's text; this
-//! tells it by a `child` standing with the walker before the move. A move
-//! that fails is recorded as leading back to the room it was made from, as
-//! upstream records it, so it is not tried twice.
+//! **Bounds and memory.** This stops at `MAX_TURNS` moves. What it learns is
+//! kept by the driver for the trip and lent to the next crossing
+//! (`super::Kept`), as the Confluence's is. A solver is not shown the map, so
+//! going back after a fall asks for `Next::WalkTo` the room it left, and if
+//! that fails it ends and the trip plans again. An escort is told by a
+//! `child` standing with the walker before the move. A move that fails is
+//! recorded as leading back to the room it was made from, so it is not tried
+//! twice.
 
 use cena_map::RoomId;
 
 use super::{MAX_TURNS, Next, Seen, Solver};
 
-/// Upstream's `50.times { ...; sleep 0.1 }`.
+/// Waits for a child after a move: fifty of [`CHILD_WAIT_MS`], five seconds.
 const CHILD_WAITS: u32 = 50;
 const CHILD_WAIT_MS: u64 = 100;
 
-/// Per room, where each direction led, in the order learned. Upstream's
-/// `$minotaur_maze_dirs`, kept between crossings (`super::Kept`).
+/// Per room, where each direction led, in the order learned. Kept between
+/// crossings (`super::Kept`).
 pub(in crate::walk) type Learned = Vec<(RoomId, Vec<(String, RoomId)>)>;
 
 pub(super) struct MinotaurMaze {
@@ -92,7 +89,8 @@ impl MinotaurMaze {
         }
     }
 
-    /// Upstream's four choices, in its order.
+    /// The four choices, in order: known to lead to the target, untried, one
+    /// move from the target, at random.
     fn choose(&self, start: RoomId, seen: &Seen<'_>) -> Option<String> {
         let known = self.from(start);
         let exits = seen.walker.exits.as_deref().unwrap_or(&[]);

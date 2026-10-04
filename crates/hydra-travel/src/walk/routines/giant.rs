@@ -1,13 +1,13 @@
 //! `Errand::GiantToRiversRest` and `Errand::GiantFromRiversRest`: the giant
 //! who throws the walker between the kobold village and River's Rest.
 //!
-//! Upstream (`errand_giant_to_rr.rb`, `errand_giant_from_rr.rb`, which differ
-//! only in the table below): empty the hands; find a `crystal amulet` -- or,
-//! for a citizen of River's Rest, a `piece of sun-washed driftwood`, which is
-//! preferred -- in the walker's containers and `_drag` it to the right hand.
-//! With neither, and `$go2_get_silvers` on, buy one (`shopping::BankRun`) and
-//! come back; with it off, tell the player and stop. Then `put my … in` the
-//! giant's boot or the log, `move` into it, and fill the hands.
+//! The two ways differ only in the table below. Empty the hands; find a
+//! `crystal amulet` -- or, for a citizen of River's Rest, a `piece of
+//! sun-washed driftwood`, which is preferred -- in the walker's containers
+//! and `_drag` it to the right hand. With neither, and the profile's
+//! `get_silvers` on, buy one (`shopping::BankRun`) and come back; with it
+//! off, tell the player and stop. Then `put my … in` the giant's boot or the
+//! log, `move` into it, and fill the hands.
 //!
 //! | | to River's Rest | from River's Rest |
 //! |---|---|---|
@@ -16,14 +16,14 @@
 //! | a citizen buys | amulet: 2000, `alchemist`, `order 10` | driftwood: 600, `general store`, `order 11` |
 //! | anyone else buys | the same amulet | amulet: 2000, `alchemist`, `order 15` |
 //!
-//! Deviations:
-//! - **The walk back is to the room the errand began in**, and to upstream's
-//!   fixed room only when the map could not say where that was. They are the
-//!   same room whenever the exit is used as the map has it.
-//! - From River's Rest upstream sends `buy` a second time after the amulet is
-//!   in hand (`:122`). It buys nothing or a second amulet; it is not sent.
+//! Details:
+//! - **The walk back is to the room the errand began in**, and to the
+//!   table's room only when the map could not say where that was. They are
+//!   the same room whenever the exit is used as the map has it.
+//! - `buy` is not sent again once the amulet is in hand: it would buy
+//!   nothing, or a second amulet.
 //! - Containers the search opened are closed on the way out as well as on
-//!   the refusal; upstream closes them only when it refuses.
+//!   the refusal.
 //! - How things are found: see `shopping`.
 
 use cena_map::{Action, RoomId};
@@ -327,7 +327,7 @@ mod tests {
     #[test]
     fn with_no_amulet_one_is_bought_and_the_walker_comes_back_to_where_it_began() {
         let mut giant = Giant::new(Way::ToRiversRest);
-        // Begun somewhere that is not upstream's fixed room, to tell them apart.
+        // Begun somewhere that is not the table's room, to tell them apart.
         let here = || buying(Scene::at(6000, 1));
         shop(
             &mut giant,
@@ -369,7 +369,7 @@ mod tests {
     }
 
     #[test]
-    fn a_walker_with_no_room_walks_back_to_upstreams() {
+    fn a_walker_with_no_room_walks_back_to_the_tables_room() {
         let mut giant = Giant::new(Way::ToRiversRest);
         let mut nowhere = buying(Scene::at(1, 1));
         nowhere.here = None;

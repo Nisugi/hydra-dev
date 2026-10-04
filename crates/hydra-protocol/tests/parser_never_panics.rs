@@ -1,35 +1,34 @@
-//! The parser never panics. `plan/06` §1.5 calls this non-negotiable:
-//! "hostile or corrupt input must degrade to `Frame::Unknown`, never crash a
-//! session."
+//! The parser never panics: hostile or corrupt input must degrade to an
+//! unknown or malformed frame, never crash a session.
 //!
 //! Three tiers, because random bytes alone are a weak generator: they almost
 //! never produce a *plausible* tag, so they exercise the scanner's reject path
 //! and little else.
 //!
 //! 1. **Real fragments** ([`HOSTILE_FRAGMENTS`]) -- malformations taken from
-//!    the corpus survey and from Vellum's own adversarial fixture, including
-//!    the ones its parser handles badly.
+//!    the corpus survey and known adversarial cases, including the ones a
+//!    naive parser handles badly.
 //! 2. **Structured generation** -- a grammar that emits tag-shaped garbage, so
 //!    the *handlers* are reached rather than only the scanner.
 //! 3. **Arbitrary bytes** -- including invalid UTF-8, which is the real
 //!    CP1252 case.
 //!
-//! A panic anywhere in this crate would kill one session (`plan/12` §5.5 keeps
-//! `panic = "unwind"` so it does not kill the process), but a session dying on
-//! a protocol change is exactly the outcome Rule 2.2 exists to prevent.
+//! A panic anywhere in this crate would kill one session (`panic = "unwind"`
+//! keeps it from killing the process), but a session dying on a protocol
+//! change is exactly the outcome the unknown-tag frames exist to prevent.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
 use proptest::prelude::*;
 
-/// Malformations that really occur, or that the reference mishandles.
+/// Malformations that really occur, or that a naive parser mishandles.
 ///
-/// Sources: the corpus survey (5,079,826 tags sampled), Vellum's
-/// `tests/fixtures/parser_edge_cases.xml`, and the two confirmed reference
-/// bugs. Each is a case where a naive scanner does something wrong rather than
+/// Sources: the corpus survey (5,079,826 tags sampled) and known edge cases.
+/// Each is a case where a naive scanner does something wrong rather than
 /// merely unexpected.
 const HOSTILE_FRAGMENTS: &[&str] = &[
-    // Trailing partial tag -- Vellum smuggles this into prose and desyncs.
+    // Trailing partial tag -- a naive parser smuggles this into prose and
+    // desyncs.
     "A line with trailing partial tag <pushStr",
     "<",
     "<<<<",
@@ -75,7 +74,7 @@ const HOSTILE_FRAGMENTS: &[&str] = &[
     // Control characters and a lone CR.
     "text\u{1}with\u{7f}controls",
     "text\r",
-    // Unknown markup, the Rule 2.2 case.
+    // Unknown markup, which must survive as an unknown tag.
     "<unknownFutureTag attr=\"value\"/>between<anotherNewTag>inner</anotherNewTag>",
     // A prompt with no time, and one that is not a number.
     "<prompt>&gt;</prompt>",
@@ -146,8 +145,7 @@ fn tagish() -> impl Strategy<Value = String> {
         "output",
         "pushBold",
         "inv",
-        // The assembled and captured tags, which the generator never
-        // reached (review 2026-09-23): the two multi-line regions and the
+        // The assembled and captured tags: the two multi-line regions and the
         // envelopes whose bodies are children.
         "settings",
         "inventoryViewItem",
@@ -237,9 +235,9 @@ proptest! {
     }
 
     /// The same recovery, through `push_bytes` -- the entry point a session
-    /// actually uses. Every property above drove `parse_line` alone, and the
-    /// two diverged at least once already: the settings blob's prompt
-    /// barrier held on `parse_line` and was absent on `push_bytes`.
+    /// actually uses. Every property above drives `parse_line` alone, and the
+    /// two can diverge: a prompt barrier held on `parse_line` can be absent on
+    /// `push_bytes`.
     #[test]
     fn tagish_garbage_recovers_through_push_bytes(parts in prop::collection::vec(tagish(), 0..24)) {
         let mut parser = Parser::new();
@@ -320,8 +318,7 @@ proptest! {
 #[test]
 fn a_runaway_line_with_no_newline_does_not_grow_without_bound() {
     // A peer that never sends a newline must cost bounded memory, not the
-    // process. Vellum applies the same guard to multi-line captures
-    // (`src/parser/handlers.rs:199-206`).
+    // process.
     let mut parser = Parser::new();
     let chunk = vec![b'x'; 64 * 1024];
     for _ in 0..16 {
@@ -336,14 +333,13 @@ fn a_runaway_line_with_no_newline_does_not_grow_without_bound() {
 
 #[test]
 fn a_component_that_never_closes_swallows_nothing_at_all() {
-    // This test used to feed 4096 lines of `"x".repeat(256)` and assert that
-    // the parser had recovered by the end. It passed because of its chosen
-    // constant, not because the parser was bounded in any way a player would
-    // notice: 4096 * 256 bytes is comfortably over the old 256 KiB capture
-    // cap, and at a realistic 60-character line the SAME test found 4,297
-    // lines already silently discarded before the cap fired.
+    // Feeding 4096 lines of `"x".repeat(256)` and asserting the parser had
+    // recovered by the end would pass because of the chosen constant, not
+    // because the parser was bounded in any way a player would notice: a
+    // byte-capped capture swallows 4,297 lines at a realistic 60-character
+    // line before the cap fires.
     //
-    // So it now uses a game-prose line length and asserts the real contract:
+    // So this uses a game-prose line length and asserts the real contract:
     // not "recovers eventually" but "loses nothing, starting immediately".
     let mut parser = Parser::new();
     let opened = parser.parse_line("<component id='room objs'>opened and never closed");
@@ -377,11 +373,11 @@ fn a_component_that_never_closes_swallows_nothing_at_all() {
 
 #[test]
 fn an_oversized_line_never_smuggles_markup_into_prose() {
-    // The length guard used to flush at the cap and RE-PARSE from an arbitrary
-    // byte, which is usually mid-tag. `<pushStream id='room'/>` past the cap
-    // became `MalformedTag { raw: "<push" }` plus the literal text
+    // A length guard that flushed at the cap and RE-PARSED from an arbitrary
+    // byte, which is usually mid-tag, would turn `<pushStream id='room'/>`
+    // past the cap into `MalformedTag { raw: "<push" }` plus the literal text
     // `Stream id='room'/>BODY` -- raw markup rendered to the user, which is
-    // the precise bug `parser.rs`'s header says this crate does not inherit.
+    // the precise failure `parser.rs`'s header says this crate avoids.
     let mut oversized = "A".repeat(256 * 1024 - 5);
     oversized.push_str("<pushStream id='room'/>BODY<prompt time='1'>&gt;</prompt>\n");
 
@@ -419,7 +415,7 @@ fn an_oversized_line_never_smuggles_markup_into_prose() {
 #[test]
 fn the_login_settings_blob_survives_being_bigger_than_the_line_cap() {
     // The one legitimate oversized line, and the reason the guard above has an
-    // exception: VERIFIED at 513,700 bytes on one line in the corpus. It is
+    // exception: over 500 KB on one line in the corpus. It is
     // consumed as a region, so it must yield ClientSettings and NOT the
     // MalformedTag an ordinary runaway yields -- crying wolf on every login is
     // the failure the region exists to prevent.

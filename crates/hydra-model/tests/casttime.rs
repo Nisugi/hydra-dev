@@ -1,4 +1,4 @@
-//! A cast roundtime reads as a roundtime does (`plan/30` §3): from the wire's
+//! A cast roundtime reads as a roundtime does: from the wire's
 //! end instant, against the server clock, unknown only when the clock is.
 
 use hydra_model::GameState;
@@ -40,6 +40,6 @@ fn unknown_only_when_the_clock_is() {
     assert_eq!(
         state.in_casttime_after(0),
         Some(false),
-        "one never reported is over, as Lich's 0 start says"
+        "one never reported is over, as if it ended at 0"
     );
 }

@@ -1,6 +1,6 @@
 //! Floating disks, read off the room's objects. Every line here is as the
-//! game wrote it in Hydra's wire logs of 2026-09-23 to 2026-09-30, where no
-//! disk is ever a possessive (`state/disk.rs`, the correction of 2026-10-01).
+//! game writes it in real wire logs, where no disk is ever a possessive
+//! (`state/disk.rs`).
 
 use hydra_model::{Disk, GameState};
 use hydra_protocol::Parser;
@@ -51,8 +51,8 @@ fn the_owner_is_the_name_before_the_noun_whatever_comes_first() {
 
 #[test]
 fn every_one_of_the_eleven_nouns_carries_a_disk() {
-    // `disk.rb:4`, ported whole. A twelfth noun added by the game is a visible
-    // change here rather than a silent miss.
+    // The full list. A twelfth noun added by the game is a visible change
+    // here rather than a silent miss.
     for noun in hydra_model::DISK_NOUNS {
         let state = room_with(&link("-1", noun, &format!("Ryeka {noun}")));
         assert_eq!(state.room.disks().count(), 1, "{noun} should carry a disk");
@@ -82,7 +82,7 @@ fn a_name_before_a_noun_that_is_not_a_disk_is_not_a_disk() {
 
 #[test]
 fn a_possessive_is_not_how_the_game_names_a_disk() {
-    // Lich's `\b([A-Z][a-z]+) disk\b` does not match it either.
+    // A disk's owner is a bare capitalised name before the noun.
     let state = room_with(&link("-1", "disk", "Ryeka's disk"));
     assert_eq!(state.room.disks().count(), 0);
 }
@@ -101,10 +101,9 @@ mod finding {
 
     #[test]
     fn a_prefix_of_an_owners_name_finds_nothing() {
-        // BUG FIX, not a port. Lich matches with `item.name.include?(name)`
-        // (`disk.rb:12`), a SUBSTRING -- so a character called `Rye` looking
-        // for their own disk would find `Ryeka disk` and try to loot a
-        // stranger's property.
+        // The owner's name is matched exactly. A SUBSTRING match would let a
+        // character called `Rye` looking for their own disk find `Ryeka disk`
+        // and try to loot a stranger's property.
         let state = room_with(&link("-1", "disk", "Ryeka disk"));
         assert_eq!(state.room.disk_of("Rye"), None, "not a substring match");
         assert!(state.room.disk_of("Ryeka").is_some(), "guard: it is there");

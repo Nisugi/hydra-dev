@@ -1,25 +1,18 @@
 //! What the game says when a move does not simply work: a **stateless
-//! classifier** over one line of text (`plan/12` §3a), for the Travel
-//! behaviour's move recovery (`plan/24` stage 2).
+//! classifier** over one line of text, for travel's move recovery.
 //!
-//! # Where the lines come from
+//! # The ladder
 //!
-//! Every pattern here is **Lich's**, from `reference/lich-5/lib/common/move.rb`
-//! (the `move` method's `elsif line =~` ladder), in the same order, so a line
-//! two patterns could claim is claimed by the one Lich would have picked.
-//! They are the game's own text, collected by that script's maintainers over
-//! years (author, 2026-09-21); nothing here was invented or cut from a log.
-//! The patterns are Ruby's and are used as written: the two dialects agree on
-//! everything these use.
-//!
-//! Lich also matches the other game's "retreat first" lines in this ladder.
-//! That game is deferred (`CLAUDE.md`), and they are left out.
+//! The patterns are the game's own text, gathered over years of play, and
+//! are tried as an ordered ladder: a line two patterns could claim is claimed
+//! by the earlier one, and the order is deliberate (see
+//! `the_first_pattern_that_matches_wins`).
 //!
 //! # What this does not do
 //!
 //! It names what a line *is*. What to do about it -- which remedy, how many
-//! tries, whether the exit is banned -- is the walker's
-//! (`cena-behavior::travel`), which has the state this file must not.
+//! tries, whether the exit is banned -- is the walker's, which has the state
+//! this file must not.
 
 use std::sync::OnceLock;
 
@@ -34,11 +27,11 @@ pub enum MoveFeedback {
     /// One of several doors: this was the wrong one. Remedy: the next
     /// ordinal (`go door` -> `go second door`).
     WrongDoor,
-    /// **The exit is wrong for the map**: there is no such way from here.
-    /// Lich returns `false`, and a caller may drop the exit.
+    /// **The exit is wrong for the map**: there is no such way from here. A
+    /// caller may drop the exit.
     NoSuchWay,
-    /// Refused, but the exit is real: a guard, a ticket, a closed shop. Lich
-    /// returns `nil` -- keep the exit, give up on it for now.
+    /// Refused, but the exit is real: a guard, a ticket, a closed shop. Keep
+    /// the exit, give up on it for now.
     Denied,
     /// A skill roll failed and may succeed next time: a climb lost, a swim
     /// pushed back, vertigo, fog. Remedy: wait out the roundtime, try again.
@@ -82,12 +75,12 @@ pub enum MoveFeedback {
     Trapped,
     /// Held fast. Remedy: wait to regain control.
     Held,
-    /// No light. **Lich treats this as success**, and is the reference for
-    /// what the wire means (`plan/21` §2c).
+    /// No light. **The move succeeded**: the walker arrived, it just cannot
+    /// see the room.
     PitchDark,
 }
 
-/// Lich's patterns, in Lich's order. `move.rb`, the `loop` in `move`.
+/// The patterns, in the order they are tried. The first match wins.
 const LADDER: &[(&str, MoveFeedback)] = &[
     (
         r"^You can't enter .+ and remain hidden or invisible\.|if he can't see you!$|^You can't enter .+ when you can't be seen\.$|^You can't do that without being seen\.$|^How do you intend to get .*? attention\?  After all, no one can see you right now\.$",
@@ -98,8 +91,8 @@ const LADDER: &[(&str, MoveFeedback)] = &[
         MoveFeedback::WrongDoor,
     ),
     (
-        // Ruby's `(?! as far away as you can get)` lookahead is handled in
-        // `classify`, since this dialect has none.
+        // The `(?! as far away as you can get)` lookahead `^You are already`
+        // needs is handled in `classify`, since Rust's `regex` has none.
         r"^You can't go there|^You can't (?:go|swim) in that direction\.|^Where are you trying to go\?|^What were you referring to\?|^I could not find what you were referring to\.|^How do you plan to do that here\?|^You take a few steps towards|^You cannot do that\.|^You settle yourself on|^You shouldn't annoy|^You can't go to|^That's probably not a very good idea|^Maybe you should look|^You are already|^You walk over to|^You step over to|The [\w\s]+ is too far away|You may not pass\.|become impassable\.|prevents you from entering\.|Please leave promptly\.|is too far above you to attempt that\.$|^Uh, yeah\.  Right\.$|^Definitely NOT a good idea\.$|^Your attempt fails|^There doesn't seem to be any way to do that at the moment\.$",
         MoveFeedback::NoSuchWay,
     ),
@@ -208,8 +201,8 @@ pub fn patterns_compiled() -> (usize, usize) {
     (ladder().len(), LADDER.len())
 }
 
-/// What this line says about a move, if anything. The first pattern of
-/// Lich's ladder that matches wins, as it does there.
+/// What this line says about a move, if anything. The first pattern of the
+/// ladder that matches wins.
 #[must_use]
 pub fn classify(line: &str) -> Option<MoveFeedback> {
     for (pattern, feedback) in ladder() {
@@ -218,7 +211,7 @@ pub fn classify(line: &str) -> Option<MoveFeedback> {
         };
         return Some(match feedback {
             MoveFeedback::Wait(_) => MoveFeedback::Wait(found.get(1)?.as_str().parse().ok()?),
-            // Ruby: `^You are already(?! as far away as you can get)`.
+            // `^You are already(?! as far away as you can get)`.
             MoveFeedback::NoSuchWay
                 if line.starts_with("You are already as far away as you can get") =>
             {
@@ -241,7 +234,7 @@ mod tests {
     }
 
     #[test]
-    fn lines_are_named_as_lich_names_them() {
+    fn lines_are_classified() {
         for (line, expected) in [
             ("You can't go there.", MoveFeedback::NoSuchWay),
             (
@@ -289,7 +282,7 @@ mod tests {
         }
     }
 
-    /// Order is Lich's, and it decides. "appears to be closed, perhaps you
+    /// Order decides. "appears to be closed, perhaps you
     /// should try again later?" is a shop that is shut (keep the exit), not a
     /// door to open -- and only the ladder's order says so.
     #[test]
@@ -301,7 +294,7 @@ mod tests {
     }
 
     #[test]
-    fn rubys_lookahead_is_kept() {
+    fn the_lookahead_is_kept() {
         assert_eq!(
             classify("You are already standing."),
             Some(MoveFeedback::NoSuchWay)

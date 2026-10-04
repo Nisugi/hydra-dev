@@ -18,11 +18,9 @@
 //!
 //! # The dictionary does NOT arrive on the wire
 //!
-//! MEASURED over the author's six most recent logins: `cmdlist=0`, `cli=0`,
-//! while `menu=2` and `mi=60`. It is **static data a client ships**, which is
-//! how the author came to have it and how `VellumFE` uses it
-//! (`src/cmdlist.rs:29`, loaded from disk). `plan/15` records the wiki's
-//! claim to the contrary and why the corpus overrules it.
+//! MEASURED over six recent logins: `cmdlist=0`, `cli=0`, while `menu=2` and
+//! `mi=60`. It is **static data a client ships**, whatever documentation
+//! says to the contrary: the corpus overrules it.
 //!
 //! # Which copy of the dictionary
 //!
@@ -31,15 +29,14 @@
 //! categories, each coordinate unique, `timestamp="1788300900.1.1.1"`
 //! (2026-09-05).
 //!
-//! **Not** the copy `VellumFE` ships (`defaults/globals/cmdlist1.xml`), which
-//! is `timestamp="1069343154.1.1.1"` -- **2003**, 592 entries. That file was
-//! used first and the corpus caught it: 8 of the 60 coordinates in a real
-//! menu were missing from it, every one above `2524,2500`. They are UCS
-//! attacks (`jab`, `grapple`), focused multistrike, and `symbol of sleep` --
-//! a decade and a half of commands the old file predates.
+//! **Not** an older copy: one stamped `timestamp="1069343154.1.1.1"` --
+//! **2003**, 592 entries -- is missing 8 of the 60 coordinates in a real
+//! menu, every one above `2524,2500`. They are UCS attacks (`jab`,
+//! `grapple`), focused multistrike, and `symbol of sleep` -- a decade and a
+//! half of commands the old file predates.
 //!
-//! The wire offers no fallback: MEASURED over all **425** `<mi>` in the
-//! author's September logs, the only attributes are `coord` (425), `noun`
+//! The wire offers no fallback: MEASURED over all **425** `<mi>` in a month
+//! of logs, the only attributes are `coord` (425), `noun`
 //! (10) and `menu_cat` (8). **Zero** carry a label or a command. So a
 //! coordinate the dictionary lacks cannot be resolved at all, which is why
 //! the freshest available copy is the one to ship.
@@ -71,12 +68,9 @@
 //!
 //! # Why this lives in the model
 //!
-//! > **AUTHOR, 2026-09-20:** *"Cena will be building menus, yes menus are
-//! > frontend facing, cena will support multiple frontends and will keep the
-//! > layers separate like vellum does, so we still need menu building code in
-//! > core somewhere that will feed any frontend."*
-//!
-//! So the resolution -- coordinate to label to command -- happens once, here,
+//! Menus are frontend-facing, but Hydra supports more than one frontend and
+//! keeps the layers separate, so the menu building that feeds any frontend
+//! belongs in the core. So the resolution -- coordinate to label to command -- happens once, here,
 //! and every frontend renders the same answer. What a frontend still owns is
 //! presentation: ordering within a category, icons, and how a radial or a
 //! list is drawn.
@@ -165,16 +159,14 @@ pub struct ResolvedItem {
 /// preference, and this is that place.
 ///
 /// It is also a mutable thing, which the shipped table deliberately is not:
-/// `plan/05` Rule 5.2 forbids mutable process globals, so the static holding
+/// mutable process globals are not allowed, so the static holding
 /// the baseline is immutable and this rides beside it, owned by whoever holds
 /// the session rather than by the process.
 ///
 /// # The merge is additive
 ///
-/// A `<cmdlist>` push is a DELTA, not a full dump:
-///
-/// > **AUTHOR, 2026-09-20:** *"makes sense cause it's a lot of commands to
-/// > push."*
+/// A `<cmdlist>` push is a DELTA, not a full dump: it would be a lot of
+/// commands to push.
 ///
 /// The dictionary is 1,106 rows and the one captured push carried 2, which is
 /// consistent with that but does not prove it alone -- only one push has ever
@@ -374,7 +366,7 @@ impl MenuCommands {
 
     /// The command for one coordinate, with placeholders filled.
     ///
-    /// Three placeholders, ported from `VellumFE/src/cmdlist.rs:119-139`:
+    /// Three placeholders:
     ///
     /// * `@` becomes the **noun**, e.g. `"attack @"` -> `"attack kobold"`.
     /// * `#` becomes `#` **followed by the exist id**, e.g. `"attack #"` ->
@@ -385,7 +377,8 @@ impl MenuCommands {
     ///   place when `secondary` is `None`, so a caller can see it is still
     ///   needed rather than sending a malformed command.
     ///
-    /// MEASURED across the 592 entries: 336 use `#`, 120 use `@`, 20 use `%`.
+    /// MEASURED across an older 592-entry copy: 336 use `#`, 120 use `@`, 20
+    /// use `%`.
     #[must_use]
     pub fn command_for(
         &self,
@@ -404,26 +397,23 @@ impl MenuCommands {
     /// An unknown coordinate resolves to an item with no label and no
     /// command rather than to nothing: the game sent it, so the player has
     /// it, and a silently shortened menu is worse than a visibly unnamed
-    /// entry (Rule 2.2).
+    /// entry.
     ///
     /// # Whose noun is which
     ///
     /// `@` is the **object clicked**, `#` its id: *"`@` substitutes the
-    /// object's noun and `#` substitutes its exist id"*
-    /// (`reference/wiki_clean/Wrayth protocol.txt:28`). An `<mi noun=>` is
-    /// the item's **own** word, and it fills `%`: the author's menu sends
-    /// `ask @ about %` (`2524,1906`) three times, as `noun="amplify"`,
-    /// `"codex"` and `"shatter"` (`crates/hydra-protocol/tests/menu_responses.rs:30`),
-    /// so the command is `ask #<id> about amplify`. `VellumFE` reads it so
-    /// (`core/app_core/state/menus.rs`, `substitute_command`). A `secondary`
-    /// the caller supplies wins over the item's word.
+    /// object's noun and `#` substitutes its exist id"*, as the protocol
+    /// documents it. An `<mi noun=>` is the item's **own** word, and it fills
+    /// `%`: a captured menu sends `ask @ about %` (`2524,1906`) three times,
+    /// as `noun="amplify"`, `"codex"` and `"shatter"`
+    /// (`crates/hydra-protocol/tests/menu_responses.rs`), so the command is
+    /// `ask #<id> about amplify`. A `secondary` the caller supplies wins over
+    /// the item's word.
     ///
-    /// **CORRECTED 2026-09-28.** This filled `@` with the `<mi>` noun and
-    /// left `%` for the caller, which built `ask amplify about %` and, for
-    /// the 169 entries whose command has `@` and no `#` (`tell @`,
-    /// `sheathe @`), sent the verb alone on every item without a noun --
-    /// nearly all of them. A test asserted the labels differed, which both
-    /// readings pass.
+    /// Filling `@` with the `<mi>` noun instead would build
+    /// `ask amplify about %` and, for the 169 entries whose command has `@`
+    /// and no `#` (`tell @`, `sheathe @`), send the verb alone on every item
+    /// without a noun -- nearly all of them.
     #[must_use]
     pub fn resolve_item(
         &self,
@@ -444,8 +434,7 @@ impl MenuCommands {
         ResolvedItem {
             needs_secondary: command.as_deref().is_some_and(|c| c.contains('%')),
             // The menu is on the object, so its label names the act, not the
-            // object again: `attack`, `ask about amplify`, as `VellumFE`'s
-            // `format_menu_text` has it.
+            // object again: `attack`, `ask about amplify`.
             label: entry.map(|e| labelled(&e.label, topic)),
             command,
             // **The wire wins.** An `<mi menu_cat=>` is the game saying where

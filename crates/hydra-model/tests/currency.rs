@@ -1,8 +1,8 @@
 //! Silver, notes and the event currencies.
 //!
-//! # The balances are the author's
+//! # The balances are a real character's
 //!
-//! `;infomon show` for Nisugi, 2026-09-20:
+//! One character's stored balances:
 //!
 //! ```text
 //! currency.silver_total : 81
@@ -37,7 +37,7 @@ fn state_after(lines: &[&str]) -> GameState {
 }
 
 #[test]
-fn the_authors_balances_all_arrive() {
+fn a_real_characters_balances_all_arrive() {
     let currency = state_after(&[
         "You are carrying a total of 81 silver.",
         "  General - 17 tickets.",
@@ -59,9 +59,9 @@ fn the_authors_balances_all_arrive() {
 
 #[test]
 fn a_currency_never_earned_is_unknown_rather_than_zero() {
-    // §5.2. The author's store holds six balances and says nothing about
-    // raikhen or aevit, which is different from holding zero of them: a
-    // display should omit a currency the player has never earned rather than
+    // Absent is not zero. The real store holds six balances and says
+    // nothing about raikhen or aevit, which is different from holding zero
+    // of them: a display should omit a currency the player has never earned rather than
     // showing a row of zeroes.
     let currency = state_after(&["  General - 17 tickets."]).character.currency;
     assert_eq!(currency.tickets, Some(17));
@@ -75,8 +75,8 @@ mod silver {
 
     #[test]
     fn the_word_forms_are_numbers() {
-        // The game says "no silver" and "but one silver", not 0 and 1. Lich
-        // maps both (`parser.rb:546-555`); reading them as numbers would store
+        // The game says "no silver" and "but one silver", not 0 and 1. Both
+        // map to numbers; failing to read them as numbers would store
         // NOTHING for a character who is broke, which reads the same as never
         // having asked.
         assert_eq!(
@@ -108,8 +108,7 @@ mod silver {
 
     #[test]
     fn on_your_person_a_container_and_the_total_are_three_facts() {
-        // Three different questions, and Lich keeps three keys
-        // (`parser.rb:556-566`). A consumer asking "can I afford this" wants
+        // Three different questions, kept as three fields. A consumer asking "can I afford this" wants
         // the total; one asking "what is in my purse" wants the first.
         let currency = state_after(&[
             "You have 20 silver with you.",
@@ -120,7 +119,7 @@ mod silver {
         .currency;
         assert_eq!(currency.silver, Some(20));
         assert_eq!(currency.silver_container, Some(61));
-        assert_eq!(currency.silver_total, Some(81), "the author's real total");
+        assert_eq!(currency.silver_total, Some(81), "a real total");
     }
 
     #[test]
@@ -176,9 +175,8 @@ mod singulars {
 
 #[test]
 fn voln_favor_can_be_negative() {
-    // Lich captures `[-\d,]+` (`parser.rb:53`). An unsigned field would fail
-    // to parse and store nothing -- the defect creature health, covert arts
-    // and fame all shared this month.
+    // The game can send a negative figure. An unsigned field would fail to
+    // parse it and store nothing.
     assert_eq!(
         state_after(&["Voln Favor: -1,500"])
             .character
@@ -190,8 +188,8 @@ fn voln_favor_can_be_negative() {
 
 #[test]
 fn redsteel_marks_arrive_in_two_shapes() {
-    // One Lich pattern accepts both (`parser.rb:64`): a carried line and an
-    // indented label in a report.
+    // Both shapes are read: a carried line and an indented label in a
+    // report.
     assert_eq!(
         state_after(&["You are carrying 42 redsteel marks."])
             .character
@@ -256,9 +254,8 @@ mod persistence {
 
 #[test]
 fn a_figure_that_is_not_wholly_a_number_is_not_read() {
-    // Review finding: `number` kept every digit and dropped everything else,
-    // so `12a3` read as 123 -- a balance the wire never stated. The shared
-    // reader (`state/numbers.rs`) refuses a partial number, and `None` says
+    // Keeping every digit and dropping everything else would read `12a3` as
+    // 123 -- a balance the wire never stated. The shared reader (`state/numbers.rs`) refuses a partial number, and `None` says
     // "not understood" where 123 would have said something false.
     let currency = state_after(&[
         "You are carrying a total of 12a3 silver.",

@@ -1,10 +1,11 @@
-//! Three creature facts a hunt needs (`inventory/12` §2): a hazard that is
+//! Three creature facts a hunt needs: a hazard that is
 //! not a target, someone's familiar, companion or summon, and an ending with
 //! no corpse, with a boss's phase beside it.
 //!
-//! Every wire line here is synthetic, built from the scripts' own patterns
-//! (`state/hazard.rs`, `state/creatures/ally.rs`, `state/creatures/prose.rs`
-//! cite them). No committed fixture carries one of these lines.
+//! Every wire line here is synthetic, built from the patterns in
+//! `state/hazard.rs`, `state/creatures/ally.rs` and
+//! `state/creatures/prose.rs`. No committed fixture carries one of these
+//! lines.
 
 use hydra_model::state::combat::event::Fact;
 use hydra_model::state::creatures::ally::classify;
@@ -58,7 +59,7 @@ fn a_wasp_nest_and_a_shimmering_fungus_are_hazards_not_targets() {
     );
     let nest = state.creatures().get(9100).expect("the nest");
     assert!(nest.hazard());
-    // Still hostile and still a valid target by Lich's rule: the hazard is
+    // Still hostile and still a valid target: the hazard is
     // a fact beside those, and skipping it is the hunt's call.
     assert_eq!(nest.hostile(), Some(true));
     assert!(nest.valid_target());
@@ -119,7 +120,7 @@ fn a_familiar_a_companion_and_a_summon_are_read_off_the_name_and_noun() {
         classify("lazy wild brown dog", Some("dog")),
         Some(Ally::Demon)
     );
-    // The Igaesha deviation: a colour of more than one word.
+    // A colour of more than one word.
     assert_eq!(
         classify("cloud of pale grey fog", Some("fog")),
         Some(Ally::Demon)
@@ -132,17 +133,17 @@ fn a_familiar_a_companion_and_a_summon_are_read_off_the_name_and_noun() {
 }
 
 #[test]
-fn the_bestiary_and_recolors_exceptions_outrank_the_tables() {
-    // In xmlpatch's own exclusions, and a template.
+fn the_named_exceptions_outrank_the_tables() {
+    // An excluded name, and a template.
     assert_eq!(classify("mountain snowcat", Some("snowcat")), None);
-    // Templates the frozen exclusions missed: a companion noun, a familiar
+    // Templates a fixed exclusion list misses: a companion noun, a familiar
     // spelling.
     assert_eq!(classify("wharf rat", Some("rat")), None);
     assert_eq!(classify("water hound", Some("hound")), None);
     assert_eq!(classify("large black cat", Some("cat")), None);
     // A template behind a boon adjective.
     assert_eq!(classify("glowing wharf rat", Some("rat")), None);
-    // recolor's named hostile: the demon's `'ra` form.
+    // A named hostile: the demon's `'ra` form.
     assert_eq!(
         classify("lean-bodied deep indigo abyran", Some("abyran")),
         Some(Ally::Demon)
@@ -238,7 +239,7 @@ fn a_vaporized_creature_is_dead_leaves_no_corpse_and_is_counted_once() {
     assert_eq!(unaccounted, [2419]);
 }
 
-/// The blob's own order (`creature_message.rs` quotes the author): the
+/// The blob's own order (see `creature_message.rs`): the
 /// `dead="1"` tag first, the prose after. The flag alone would call it a
 /// corpse; the line says there is nothing to loot.
 #[test]

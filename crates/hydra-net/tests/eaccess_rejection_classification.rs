@@ -1,7 +1,7 @@
-//! **PL-2: an unrecognised `A` reply stranded a session permanently.**
+//! **An unrecognised `A` reply must not strand a session permanently.**
 //!
-//! Every `A` response without `\tKEY\t` was marked **fatal**, which collapses
-//! two cases the supervisor must tell apart:
+//! Marking every `A` response without `\tKEY\t` **fatal** would collapse two
+//! cases the supervisor must tell apart:
 //!
 //! | The server said | Retrying |
 //! |---|---|
@@ -10,18 +10,13 @@
 //!
 //! Fatal is right for the first and **wrong for the second**, in the direction
 //! that strands a live session: a garbled reply during an unattended reconnect
-//! permanently stopped a client whose credentials were good. `wire.rs` itself
-//! calls that direction unsafe, and `retry.rs` quotes `VellumFE` on the opposite
-//! hazard -- *"hammering the auth server with a wrong password ... could lock
-//! the account"*.
+//! would permanently stop a client whose credentials are good. `wire.rs` itself
+//! calls that direction unsafe; the opposite hazard is hammering the auth
+//! server with a wrong password, which could lock the account.
 //!
 //! **Both hazards are real and they point opposite ways.** That is precisely why
 //! the two cases cannot share a verdict, and why this is not a matter of picking
 //! the safer default.
-//!
-//! Lich splits them identically, with the token list taken verbatim
-//! (`lib/common/authentication/eaccess.rb:43`) and the no-raw-body rule from
-//! `docs/eaccess-failure-diagnostics.md:31-35`.
 
 use hydra_net::eaccess::{Rejection, classify_a_rejection};
 
@@ -65,10 +60,9 @@ fn an_empty_reply_is_transient() {
 
 #[test]
 fn the_body_of_an_unrecognised_reply_is_not_carried() {
-    // Lich's rule, and its reasoning: an unrecognised response is "exactly the
-    // case most likely to contain something unexpected (an HTML intercept page
-    // from a WAF, a truncated fragment, etc.) that shouldn't be assumed safe to
-    // log verbatim."
+    // An unrecognised response is exactly the case most likely to contain
+    // something unexpected -- an HTML intercept page from a WAF, a truncated
+    // fragment -- that cannot be assumed safe to log verbatim.
     //
     // So the verdict carries a LENGTH, not the text. The type is what enforces
     // it -- there is nowhere for a body to go.
@@ -100,10 +94,10 @@ fn a_recognised_token_is_carried_because_it_is_useful_and_not_a_secret() {
 
 #[test]
 fn a_token_is_matched_as_a_field_not_as_the_whole_string() {
-    // `contains`, following Lich's `token.include?`. The response is
-    // tab-delimited and the token arrives as one field, so an exact compare
-    // would recognise nothing at all and every rejection would read as
-    // divergence -- failing open, in the account-risking direction.
+    // `contains`: the response is tab-delimited and the token arrives as one
+    // field, so an exact compare would recognise nothing at all and every
+    // rejection would read as divergence -- failing open, in the
+    // account-risking direction.
     assert!(classify_a_rejection("A\tSOMEACCT\tREJECT\textra").is_fatal());
 }
 
@@ -123,11 +117,11 @@ fn a_reply_that_merely_mentions_a_word_in_prose_still_classifies_as_rejection() 
     // classifies as a credential rejection and stops the ladder.
     //
     // That is the SAFE direction of the two: it stops rather than hammering the
-    // auth server, which is the hazard `VellumFE` documents. Fixing it properly
-    // means splitting on tabs and matching a field exactly -- but the observed
-    // shapes vary (`plan/10` §12.1: no terminator, field counts differ), so a
-    // stricter match risks failing open instead. Left as it is, deliberately,
-    // with this test as the record.
+    // auth server, which could lock the account. Fixing it properly means
+    // splitting on tabs and matching a field exactly -- but the observed
+    // shapes vary (no terminator, field counts differ), so a stricter match
+    // risks failing open instead. Left as it is, deliberately, with this test
+    // as the record.
     let verdict = classify_a_rejection("<html>Please check your password and retry</html>");
     assert!(
         verdict.is_fatal(),

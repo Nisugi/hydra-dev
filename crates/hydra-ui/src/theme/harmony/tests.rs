@@ -1,5 +1,4 @@
-//! The generator's promises, `VellumFE`'s tests carried over and widened to
-//! the whole palette: deterministic and complete, every colour clears the
+//! The generator's promises, over the whole palette: deterministic and complete, every colour clears the
 //! floor on a dark and on a light background, tokens in a group stay apart,
 //! a pin survives, an anchored token keeps its hue under every scheme.
 

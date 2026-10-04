@@ -1,20 +1,17 @@
 //! `Puzzle::VaalornDoor`: the door that wants a gem (room 14060).
 //!
-//! Upstream (`upstream_scripts/vaalorn_door.rb`): `open door`. If "That is
-//! already open." go through. If "There doesn't seem to be any way to do
-//! that." the door wants a gem: when `GameObj.right_hand.type` is `gem`, `put`
-//! it `in vaalorn door`; when it is not, upstream pauses and tells the player
-//! to hold a cheap gem. Then `go door`.
+//! `open door`. If "That is already open." go through. If "There doesn't seem
+//! to be any way to do that." the door wants a gem: when the right hand holds
+//! a gem, `put` it `in vaalorn door`. Then `go door`.
 //!
-//! # Where this differs, and why
+//! # How it behaves, and why
 //!
-//! - **The pause is [`Next::Stop`]**: the trip ends, says what to hold, and is
-//!   started again, which comes back here with the gem in hand.
-//! - "Is a gem" is Lich's own type table (`hydra_model::state::gameobj`), as
-//!   `GameObj#type` is. Upstream, once unpaused, puts in whatever the right
-//!   hand then holds; this puts in only a gem, either time.
-//! - Upstream reads lines for ever until one of the two comes. Here an answer
-//!   with neither goes on to `go door`, and the trip looks at where it landed.
+//! - **No gem in hand is [`Next::Stop`]**: the trip ends, says to hold a
+//!   cheap gem, and is started again, which comes back here with the gem in
+//!   hand. Only a gem is ever put in.
+//! - "Is a gem" is the model's item type table (`hydra_model::state::gameobj`).
+//! - An answer to `open door` with neither line goes on to `go door`, and the
+//!   trip looks at where it landed, rather than wait for ever.
 
 use hydra_model::state::gameobj;
 

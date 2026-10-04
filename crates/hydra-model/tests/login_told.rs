@@ -1,4 +1,4 @@
-//! `GameState::login` (Cena's `plan/51` §7, step 4): a login built from what a
+//! `GameState::login`: a login built from what a
 //! state knows, for the player's Lich started late. A fresh model told it
 //! must know what the original did, piece by piece, for everything it tells.
 //!
@@ -114,8 +114,8 @@ fn the_indicators_spell_hands_and_injuries() {
     }
     assert_eq!(original.prepared.as_deref(), Some("Tangleweed"));
     assert_eq!(told.prepared, original.prepared);
-    // The spell hand an object, `#spell`, as the game sends it (the
-    // author, 2026-09-29: *"spell hand is a link as well"*).
+    // The spell hand is an object, `#spell`, as the game sends it: the
+    // spell hand is a link like the other two.
     assert_eq!(original.prepared_id.as_deref(), Some("spell"));
     assert_eq!(told.prepared_id, original.prepared_id, "{login}");
     assert_eq!(

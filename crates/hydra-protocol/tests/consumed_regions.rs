@@ -1,14 +1,11 @@
 //! The two consumed REGIONS: the login `<settings>` blob and the
 //! `<!-- CLIENT -->` echo.
 //!
-//! Split out of `unknown_and_boundary.rs` under Rule 4.1 (`plan/05:352-353`)
-//! -- move code down, do not raise the cap.
-//!
-//! Neither region had a Tier 1 test. An attack on this crate's tests deleted
-//! `self.in_settings = true` and the whole suite stayed green while the login
-//! blob's 26 private element names leaked into `UnknownTag` on every login --
-//! the exact cry-wolf failure the region exists to prevent. Tier 2 does not
-//! cover it either: the default replay slice contains no login blob.
+//! Without these, disabling the settings region would leave the rest of the
+//! suite green while the login blob's private element names leaked into
+//! `UnknownTag` on every login -- the exact cry-wolf failure the region exists
+//! to prevent. The corpus replay does not cover it either: its default slice
+//! contains no login blob.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
@@ -55,7 +52,7 @@ fn the_login_settings_region_is_consumed_whole_and_leaks_no_element_names() {
 
 #[test]
 fn an_unclosed_settings_region_does_not_swallow_the_session() {
-    // The blob spans lines (VERIFIED at 513,700 bytes on one), so the region
+    // The blob can exceed a line (over 500 KB on one), so the region
     // is parser state -- which means a blob whose close never arrives could
     // swallow everything. The prompt breaks it, for the same reason it breaks
     // anything else: it is the resync barrier.

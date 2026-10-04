@@ -1,7 +1,5 @@
 //! The gauges: health, mana, stamina, spirit, and the rest the game draws as
 //! `<progressBar>`.
-//!
-//! Blueprint: Cena's `cena-model/src/state/vitals.rs`.
 
 use std::collections::BTreeMap;
 

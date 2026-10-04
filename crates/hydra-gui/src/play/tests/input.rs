@@ -1,12 +1,11 @@
 //! The command input: Enter sends, and the keys' actions walk and repeat
-//! what was typed (`plan/52` step 3). Moved out of `play/tests.rs` at its
-//! cap.
+//! what was typed.
 
 use super::*;
 use crate::keys::Action;
 
 /// Enter sends and clears; the history's actions walk back through what
-/// was sent, and the sending ones send it again (`plan/52` step 3).
+/// was sent, and the sending ones send it again.
 #[test]
 fn enter_sends_and_the_history_walks_back() {
     let mut harness = harness();
@@ -74,7 +73,7 @@ fn enter_sends_and_the_history_walks_back() {
 }
 
 /// The input's own actions wait while another field has the keyboard, and
-/// act while the input has it (`plan/52` step 3).
+/// act while the input has it.
 #[test]
 fn another_field_with_the_keyboard_is_not_typing() {
     let mut harness = harness();

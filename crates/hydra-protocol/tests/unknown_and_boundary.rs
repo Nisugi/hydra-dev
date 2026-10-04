@@ -1,22 +1,21 @@
-//! Rule 2.2 (unknown tags survive) and the read boundary (split tags rejoin).
+//! Unknown tags survive, and the read boundary rejoins split tags.
 //!
-//! Both are behaviors the reference gets partly wrong, so these are tests of
-//! the rule rather than characterizations of the port. `plan/05` §0: each one
-//! names what makes it go RED.
+//! Both are easy to get partly wrong, so these are tests of the rule rather
+//! than characterizations of the code: each one names what makes it go RED.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
 
 // ---------------------------------------------------------------------------
-// Rule 2.2 -- plan/05:276-283
+// Unknown tags survive
 // ---------------------------------------------------------------------------
 
 #[test]
 fn an_unmodelled_tag_becomes_a_typed_unknown_carrying_its_bytes() {
-    // Vellum's unknown tag becomes a Text element indistinguishable from game
-    // prose (`src/parser.rs:1047-1049`): it has the passthrough but not the
-    // TYPE, so no consumer can tell "the game said something new" from "the
-    // game said hello". This test goes RED if that behavior is reintroduced.
+    // An unknown tag passed through as a Text element would be
+    // indistinguishable from game prose: the passthrough without the TYPE, so
+    // no consumer could tell "the game said something new" from "the game
+    // said hello". This test goes RED if that happens.
     let mut parser = Parser::new();
     let frames = parser.parse_line("<unknownFutureTag attr=\"value\"/>");
     let unknown: Vec<(&str, &str)> = frames
@@ -36,7 +35,7 @@ fn an_unmodelled_tag_becomes_a_typed_unknown_carrying_its_bytes() {
 
 #[test]
 fn an_unknown_tag_never_removes_the_prose_around_it() {
-    // Rule 2.2: never silently dropped. The text on both sides must survive
+    // Never silently dropped. The text on both sides must survive
     // too, or the user loses game output to a protocol change.
     let mut parser = Parser::new();
     let frames =
@@ -67,11 +66,10 @@ fn an_unknown_tag_never_removes_the_prose_around_it() {
 }
 
 #[test]
-fn the_client_injected_tags_cena_does_not_speak_fall_through_to_unknown() {
-    // <vellumImg> is written by VellumFE into its own logs and never sent by
-    // the game (reference/VellumFE/src/core/inline_image.rs:5). Cena does not
-    // inject it, so if one ever arrives it is genuinely unknown -- modelling
-    // it would teach Cena a wire vocabulary that does not exist.
+fn client_injected_tags_fall_through_to_unknown() {
+    // <vellumImg> is written by one client into its own logs and never sent
+    // by the game, so if one ever arrives it is genuinely unknown -- modelling
+    // it would teach the parser a wire vocabulary that does not exist.
     let mut parser = Parser::new();
     for tag in ["<vellumImg src='x.png'/>", "<vellumCmd>x</vellumCmd>"] {
         let frames = parser.parse_line(tag);
@@ -84,10 +82,9 @@ fn the_client_injected_tags_cena_does_not_speak_fall_through_to_unknown() {
 
 #[test]
 fn a_known_but_unhandled_tag_still_produces_a_frame() {
-    // Vellum logs these at debug! and DISCARDS them (`src/parser.rs:1044`) --
-    // roughly 50 of the 116 tags vanish with no user-visible trace. The M1
-    // scope decision says every variant parses and renders, so nothing here
-    // may be dropped.
+    // Discarding known-but-unhandled tags would make dozens of tags vanish
+    // with no user-visible trace. Every variant parses and renders, so
+    // nothing here may be dropped.
     let mut parser = Parser::new();
     for tag in [
         "<indicator id='IconBLEEDING' visible='y'/>",
@@ -100,16 +97,16 @@ fn a_known_but_unhandled_tag_still_produces_a_frame() {
         assert!(
             !frames.is_empty(),
             "{tag} produced no frame at all -- that is the silent drop this \
-             port exists to avoid"
+             parser exists to avoid"
         );
     }
 }
 
 #[test]
-fn the_four_tags_vellum_drops_before_the_unknown_check_are_not_dropped_here() {
-    // `src/parser.rs:1030-1036` discards <compDef, </compDef>, <streamWindow
-    // and <skin with NO log, not even debug!. Two of the four are in M1's room
-    // path. This test goes RED if that branch is ever ported.
+fn a_room_component_is_never_dropped_before_the_unknown_check() {
+    // Dropping <compDef, </compDef>, <streamWindow or <skin early, with no
+    // log, would lose the room path. This test goes RED if such a branch is
+    // ever added.
     let mut parser = Parser::new();
     let frames = parser.parse_line("<compDef id='room desc'>A room.</compDef>");
     assert!(
@@ -172,10 +169,8 @@ fn a_split_at_every_byte_offset_gives_identical_frames() {
 
 #[test]
 fn a_tag_that_never_closes_is_typed_rather_than_smuggled_into_prose() {
-    // Vellum appends the fragment to the text buffer and silently desyncs
-    // (`src/parser.rs:733-736`), with no log and no test. Its own fixture has
-    // this case at `tests/fixtures/parser_edge_cases.xml:31` and asserts
-    // nothing about it. Here it is typed.
+    // Appending the fragment to the text buffer would silently desync the
+    // parser, with no log. Here it is typed.
     let mut parser = Parser::new();
     let frames = parser.parse_line("A line with trailing partial tag <pushStr");
     assert!(
@@ -209,23 +204,21 @@ fn a_malformed_tag_does_not_desync_the_next_line() {
 
 #[test]
 fn an_unclosed_component_is_reported_and_does_not_swallow_the_session() {
-    // This test replaces `a_multi_line_component_is_captured_across_the_line
-    // _boundary`, which asserted that an unclosed `<component>` buffered until
-    // its close arrived. Two measurements retired that behavior:
+    // An unclosed `<component>` is not buffered until its close arrives. Two
+    // measurements say the wire never needs it:
     //
     //   * 447,095 `<compDef` opens across 272 stratified corpus files, and
     //     ZERO with no close on the same line;
     //   * the parser driven over 60 of those files -- 1,230,355 wire lines --
-    //     entering the capture state zero times.
+    //     with no such open.
     //
-    // The old test's own comment claimed "the corpus carries multi-line
-    // <component> bodies". It does not. What the buffering did carry was a
-    // black hole: bounded by 256 KiB of accumulated body rather than by lines,
-    // it silently discarded 4,297 consecutive lines of 60-character game prose
-    // before giving up.
+    // Recorded traffic carries no multi-line <component> bodies, and buffering
+    // would be a black hole: bounded by 256 KiB of accumulated body rather
+    // than by lines, it would silently discard 4,297 consecutive lines of
+    // 60-character game prose before giving up.
     //
-    // So an unclosed paired tag is now a MalformedTag -- Rule 2.2, typed and
-    // surfaced -- and the line after it parses normally.
+    // So an unclosed paired tag is a MalformedTag -- typed and surfaced --
+    // and the line after it parses normally.
     let mut parser = Parser::new();
     let first = parser.parse_line("<component id='room objs'>You also see");
     assert!(
@@ -257,8 +250,7 @@ fn an_unclosed_component_is_reported_and_does_not_swallow_the_session() {
 #[test]
 fn a_component_that_closes_on_its_own_line_still_parses() {
     // The form the wire actually sends, 447,095 times in a 272-file sample:
-    // open and close on one line. Removing the capture path must not have
-    // touched it.
+    // open and close on one line.
     let mut parser = Parser::new();
     let frames = parser.parse_line(
         "<component id='room objs'>You also see a <a exist='1' noun='rock'>rock</a>.</component>",
@@ -273,15 +265,15 @@ fn a_component_that_closes_on_its_own_line_still_parses() {
     assert_eq!(
         body.plain(),
         "You also see a rock.",
-        "the body must arrive parsed, with markup removed (Rule 2.1)"
+        "the body must arrive parsed, with markup removed"
     );
 }
 
 #[test]
 fn cp1252_high_bytes_decode_rather_than_disconnecting() {
     // The game stream is CP1252. `read_line` on a String returns InvalidData
-    // on any non-UTF-8 byte, which used to hard-disconnect Vellum
-    // (`src/network.rs:531`). 0x92 is a right single quote.
+    // on any non-UTF-8 byte, which would hard-disconnect a client. 0x92 is a
+    // right single quote.
     let mut parser = Parser::new();
     let frames = parser.push_bytes(b"Kertigen\x92s Honor\n");
     let text: String = frames

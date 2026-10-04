@@ -1,8 +1,5 @@
 //! The read boundary: raw socket bytes reassembled into whole lines.
 //!
-//! Split out of `parser.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap.
-//!
 //! A [`Parser`] never sees a TCP fragment. Bytes are buffered until a
 //! newline arrives, so a tag split across two reads is rejoined before parsing and
 //! cannot desync the parser. Enforcing that here rather than assuming it of
@@ -58,20 +55,17 @@ impl Parser {
                 // The blob is client configuration rather than game output, so
                 // there is nothing in it to parse -- only its END matters.
                 // Scanning for that end byte by byte means the buffer never
-                // grows, so the cap below is never reached and none of its three
-                // failure modes can occur inside a blob:
+                // grows, so the cap below is never reached inside a blob. Were
+                // the blob fed through the cap, its failure modes would be:
                 //
-                // * the cap branch tested only what the FIRST capped chunk
-                //   started with, so a blob over TWO caps had its second chunk
-                //   reported as a 262,144-byte `MalformedTag` and the rest of the
-                //   line -- INCLUDING `</settings>` -- discarded, leaving the
-                //   region open to swallow the whole login burst;
-                // * the byte that tripped the cap was never stored;
-                // * a `</settings>` straddling a chunk boundary was never
-                //   matched, because each capped chunk was searched alone.
+                // * a blob over TWO caps having its second chunk reported as a
+                //   262,144-byte `MalformedTag` and the rest of the line --
+                //   INCLUDING `</settings>` -- discarded, leaving the region
+                //   open to swallow the whole login burst;
+                // * a `</settings>` straddling a chunk boundary never matched,
+                //   because each capped chunk is searched alone.
                 //
-                // The threshold was 2 x 262,144 + 2 = 524,290 bytes against a
-                // MEASURED blob of 513,700 -- 2.1% under, which is why it shipped.
+                // Blobs over 500 KB are real, close to two caps.
                 //
                 // `settings_tail` holds only the last few bytes, so a close split
                 // across reads still matches. See
@@ -88,11 +82,10 @@ impl Parser {
                     // **A prompt breaks the region here too.** `parse_line`
                     // already ends a blob whose close never came at the first
                     // `<prompt`, but this arm discards bytes before
-                    // `parse_line` sees them, so on the production path the
-                    // barrier never fired and an unclosed blob swallowed the
-                    // rest of the session (VERIFIED: a room, a prompt and
-                    // prose after it all vanished). The prompt's own bytes are
-                    // put back so it parses as the resync point it is.
+                    // `parse_line` sees them, so without this the barrier
+                    // would never fire and an unclosed blob would swallow the
+                    // rest of the session. The prompt's own bytes are put back
+                    // so it parses as the resync point it is.
                     self.settings = SettingsRegion::Outside;
                     self.settings_tail.clear();
                     self.pending.extend_from_slice(PROMPT_OPEN);
@@ -103,10 +96,10 @@ impl Parser {
                 // Runaway line. The buffer must not grow without bound, but it
                 // must also not be re-parsed: the cap falls at an arbitrary
                 // byte, which is usually mid-tag, and feeding that to
-                // `parse_line` split `<pushStream id='room'/>` into a
+                // `parse_line` would split `<pushStream id='room'/>` into a
                 // `MalformedTag { raw: "<push" }` plus the literal text
                 // `Stream id='room'/>BODY` -- raw markup rendered to the user,
-                // the exact bug this parser's header says it does not inherit,
+                // the exact failure this parser's header says it avoids,
                 // merely moved from the tag scanner to the length guard.
                 //
                 // So the oversized buffer is reported once, as one typed
@@ -117,23 +110,23 @@ impl Parser {
                 //
                 // ONE exception, and it is the case that made the cap
                 // necessary: the login `<settings>` blob is legitimately
-                // bigger than the cap -- VERIFIED at 513,700 bytes on one line
-                // -- and is consumed as a region rather than parsed. Handing
-                // it to `parse_line` opens that region and the rest of the
-                // blob is then swallowed by the region, not misread as
-                // markup, so there is nothing to truncate mid-tag. Without
-                // this branch the blob became a MalformedTag on every login,
-                // which is the cry-wolf failure the region exists to prevent.
+                // bigger than the cap -- over 500 KB on one line -- and is
+                // consumed as a region rather than parsed. Handing it to
+                // `parse_line` opens that region and the rest of the blob is
+                // then swallowed by the region, not misread as markup, so
+                // there is nothing to truncate mid-tag. Without this branch
+                // the blob would become a MalformedTag on every login, which
+                // is the cry-wolf failure the region exists to prevent.
                 //
                 // NOTE: with the settings arm above, a blob never reaches
                 // this branch after its FIRST cap -- that arm takes over the
                 // moment `<settings` opens the region. This remains for the
                 // first chunk, which is the one that opens it.
 
-                // **The triggering byte belongs to the line.** The arm above
-                // pushes and this one did not, so one byte was silently lost at
-                // every cap boundary. A parser that reports what it saw must not
-                // quietly drop a byte it saw.
+                // **The triggering byte belongs to the line**, as the arm
+                // above pushes it; otherwise one byte would be silently lost
+                // at every cap boundary. A parser that reports what it saw
+                // must not quietly drop a byte it saw.
                 self.pending.push(byte);
                 let raw = decode_wire_line(&self.pending);
                 self.pending.clear();

@@ -1,7 +1,6 @@
 //! Damage, roll and spell-loss lines, pinned against real messaging.
 //!
-//! Ported from `damage_defs_spec.rb` and `spell_loss_defs_spec.rb`, plus the
-//! roll grammars against the real blob in `inventory/11` §3c.
+//! Damage and spell-loss cases, plus the roll grammars against a real blob.
 
 use hydra_model::state::lines::ChunkLine;
 use hydra_model::{DamageLine, GameState, Resolution, ResolutionKind, SpellLoss};
@@ -85,7 +84,7 @@ fn an_as_ds_roll_folds_into_the_recorder_shape() {
     assert!(!r.kind.precedes_its_line(), "AS/DS follows its attack line");
 }
 
-/// The real SMR from `inventory/11` §3c, the one that PRECEDES its attack.
+/// A real SMR, the one that PRECEDES its attack.
 #[test]
 fn an_smr_roll_from_the_real_blob() {
     let r = Resolution::classify(&line_of("[SMR result: 191 (Open d100: 13, Bonus: 56)]"))
@@ -141,7 +140,7 @@ fn a_fear_roll_is_its_own_grammar() {
 
 #[test]
 fn a_negative_smr_result_is_live() {
-    // "Penalty term and negative results are both live (Rysk logs)".
+    // A penalty term and a negative result are both seen on real feed.
     let r = Resolution::classify(&line_of("[SMR result: -12 (Open d100: 3, Penalty: 40)]"))
         .expect("a roll");
     assert_eq!(r.result, Some(-12));
@@ -216,11 +215,10 @@ fn spirit_warding_ii_107_in_both_observed_forms() {
 
 /// **The unpinned wear-off has no spell number, and says so.**
 ///
-/// `spell_losses.rb:107`: the game's generic "appears somehow different"
-/// line says a spell ended without saying which. Lich keeps it as
-/// `spell: nil, spell_name: 'unknown'` rather than dropping the fact or
-/// guessing a number; the extractor writes `unknown` and the classifier
-/// reads `None`. Two rows, both kept -- a first cut of the loader dropped
+/// The game's generic "appears somehow different" line says a spell ended
+/// without saying which. It is kept as an unknown spell rather than dropping
+/// the fact or guessing a number; the extractor writes `unknown` and the
+/// classifier reads `None`. Two rows, both kept -- a loader must not drop
 /// them for having no name.
 #[test]
 fn the_generic_wear_off_has_no_spell_number() {

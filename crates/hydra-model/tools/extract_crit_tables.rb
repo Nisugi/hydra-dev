@@ -2,39 +2,38 @@
 # frozen_string_literal: true
 
 #
-# Extract Lich's 21 critical-hit tables into the TSV that `hydra-model` ships.
+# Extract the 21 critical-hit tables into the TSV that `hydra-model` ships.
 #
 # Run from the workspace root:
 #
 #   ruby crates/hydra-model/tools/extract_crit_tables.rb \
-#        reference/lich-5/lib/gemstone/critranks \
+#        <critranks directory> \
 #        crates/hydra-model/data/crit_tables.tsv
 #
-# This is a COMMITTED tool, not a throwaway. `plan/13` section 4a names the crit
-# tables as a port target and `plan/13:125` says they "ship as data files"; the
-# data therefore gets re-cut whenever Lich updates its tables, and a script
+# where `<critranks directory>` holds the `*critical_table.rb` files.
+#
+# This is a COMMITTED tool, not a throwaway. The crit tables ship as a data
+# file, so the data gets re-cut whenever the source tables change, and a script
 # nobody kept means the next regeneration is hand work.
 #
-# It needs no Lich runtime. Each `*critical_table.rb` file does nothing but
-# assign into `CritRanks.table[:<type>]`, so a five-line stub of that module is
-# the entire harness -- which is also why `reference/` being gitignored costs
-# nothing: the Rust side consumes the checked-in TSV, never the .rb files, and
-# `cargo test` never shells out to Ruby.
+# It needs no runtime beyond Ruby. Each `*critical_table.rb` file does nothing
+# but assign into `CritRanks.table[:<type>]`, so a five-line stub of that module
+# is the entire harness. The Rust side consumes the checked-in TSV, never the
+# .rb files, and `cargo test` never shells out to Ruby.
 #
 # ## The four data facts this tool normalises, each deliberately
 #
 # Measured over all 2,394 entries (see `crit.rs`'s module docs for the
 # commands). These are NOT silent fixes -- each one is asserted by the parity
-# test, so a future Lich update that removes or multiplies them goes red.
+# test, so a future source change that removes or multiplies them goes red.
 #
 # 1. **Three spellings of one key.** `:type` is written "non-corporeal" and
 #    "ucs-jab" (hyphens) under hash keys `:non_corporeal` / `:ucs_jab`;
 #    `:location` is written "left arm" and "Neck" (space, capital) under keys
 #    `:left_arm` / `:neck`; a secondary wound's location is "right leg" where
-#    the primary location key is `:right_leg`. Lich's own `clean_key`
-#    (reference/lich-5/lib/gemstone/critranks.rb:63-68) is the normaliser --
-#    strip, downcase, `[ -]` -> `_` -- and this tool applies exactly that rule
-#    rather than inventing a second one.
+#    the primary location key is `:right_leg`. Keys are normalised by
+#    `clean_key` below: a Symbol is downcased; a String is stripped, downcased
+#    and has `[ -]` turned into `_`.
 #
 # 2. **`:wound_ranks` (plural), once.** One secondary wound hash spells the key
 #    plural. Read both spellings; the parity test asserts exactly one entry
@@ -50,8 +49,7 @@
 #
 # Both `:type` and `:location` are dropped from the output: the tool ASSERTS
 # each equals its own hash key after cleaning (it does, for all 2,394), so
-# carrying both is the duplication `plan/05` section -1 forbids. The key is the
-# truth.
+# carrying both would only duplicate the key. The key is the truth.
 #
 
 module Lich
@@ -67,7 +65,8 @@ module Lich
 end
 CritRanks = Lich::Gemstone::CritRanks
 
-# Lich's own rule, reference/lich-5/lib/gemstone/critranks.rb:63-68.
+# Normalises a type, location or position key: Symbols are downcased; Strings
+# are stripped, downcased and have spaces and hyphens turned into underscores.
 def clean_key(key)
   return key.to_s.downcase if key.is_a?(Symbol)
 

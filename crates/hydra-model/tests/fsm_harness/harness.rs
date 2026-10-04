@@ -1,10 +1,9 @@
-//! Shared harness for the state-machine spec ports.
+//! Shared harness for the combat state-machine tests.
 //!
 //! A chunk is fed as wire text through the real parser into a `GameState`,
 //! closed by a prompt exactly as the game closes it, and the tracker's facts
-//! are drained. Lich's specs pass an array of raw lines to `parse_events`;
-//! the difference here is that the lines go through `Parser` first, which is
-//! the whole point of the port -- the classifiers read runs, not tags.
+//! are drained. The lines go through `Parser` first rather than being handed
+//! to the classifiers raw, because the classifiers read runs, not tags.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,7 +13,7 @@ use hydra_model::state::combat::{AttackEvent, ChunkFacts};
 use hydra_model::{GameState, OutcomeKind};
 use hydra_protocol::Parser;
 
-/// A bolded creature link, as Lich's specs build one.
+/// A bolded creature link, as the game sends one.
 pub fn bolded(id: i64, noun: &str, name: &str) -> String {
     format!(r#"<pushBold/><a exist="{id}" noun="{noun}">{name}</a><popBold/>"#)
 }

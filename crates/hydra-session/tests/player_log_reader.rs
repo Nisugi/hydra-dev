@@ -1,4 +1,4 @@
-//! `plan/25` step 3: the reader.
+//! The player log's reader.
 //!
 //! Day-files are written by hand, under dates chosen here, because the writer
 //! takes its day from the wall clock and a suite cannot cross midnight. The
@@ -103,8 +103,8 @@ fn the_tail_reaches_back_across_days_and_keeps_order() {
 
 #[test]
 fn a_window_is_chosen_by_stamp_across_midnight_and_excludes_its_end() {
-    // Lichborne's pitfall #92: a window approximated by a line count reached
-    // back 6 of 11 minutes on a busy character. The busy minute here holds
+    // A window approximated by a line count reaches back 6 of 11 minutes on
+    // a busy character. The busy minute here holds
     // more lines than the whole window asked for elsewhere.
     let root = temp_dir("window");
     let mut busy = vec!["[23:50:00.000][main] before"];
@@ -207,7 +207,7 @@ fn search_finds_text_ignoring_case_newest_first() {
 #[test]
 fn a_stream_is_matched_by_either_half_of_its_tag() {
     // `main/combat` is where the game sent it and what our definitions made
-    // of it (`plan/25` step 2b). Asking for `main` must not lose combat, and
+    // of it. Asking for `main` must not lose combat, and
     // asking for `combat` must not bring back the rest of `main`.
     assert!(Streams::only(["main"]).admits("main/combat"));
     assert!(Streams::only(["main"]).admits("main"));
@@ -286,7 +286,7 @@ fn a_search_stops_at_the_cap_and_says_there_was_more() {
     );
 }
 
-/// **Reads flush the writer first** (`plan/25` §5), or a search of the live
+/// **Reads flush the writer first**, or a search of the live
 /// session misses its last second. Time is paused, so the writer's own 1 s
 /// timer cannot be what put the line on disk: were the flush request ignored,
 /// `flush` would wait out its timeout, time would jump, the timer would fire,

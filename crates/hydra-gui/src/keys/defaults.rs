@@ -1,25 +1,19 @@
-//! Hydra's default keys (`plan/52` §3): set 0 as a player first finds it.
-//! They live here, in the code, and the keybinds file holds only what the
-//! player added or changed (the author: *"yes defaults can live in code"*),
-//! so a default added in a later Hydra reaches every player who never
-//! changed that key.
+//! Hydra's default keys: set 0 as a player first finds it. They live here,
+//! in the code, and the keybinds file holds only what the player added or
+//! changed, so a default added in a later Hydra reaches every player who
+//! never changed that key.
 //!
-//! The numpad walks as Wrayth's stock key set has it, and `VellumFE`'s and
-//! Genie's copy it (`plan/52` §1); Shift with it peers that way (the author,
-//! 2026-09-28: *"shift + numpad = peer direction"*). Alt with a digit
-//! chooses that macro set, as Wrayth's does, the one action with a key of
-//! Hydra's (the author: *"sure alt + number = set"*). The sending actions
-//! have Wrayth's keys (`plan/52` §3, step 3): `NumpadEnter` sends or repeats,
-//! Ctrl with an Enter repeats the last command and Alt the one before it,
-//! Up and Down walk what was typed, and Escape clears the input. The window
-//! in use scrolls with the page keys (step 4): a page, with Shift a line,
-//! with Ctrl to the oldest or newest line. Ctrl+Tab turns the tabs of the
-//! window in use, with Shift back (step 5); choosing the window has no key,
-//! a click chooses it (§6 answer 3). Ctrl+F finds, F3 the one found before
-//! and Shift+F3 the one after (step 6). Tab targets the next creature and
-//! Shift+Tab the one before (step 7; the author: *"I prefer tab for
-//! targetting"*). Each later step of the plan adds the
-//! keys of the actions it builds.
+//! The numpad walks as Wrayth's stock key set has it; Shift with it peers
+//! that way. Alt with a digit chooses that macro set, as Wrayth's does, the
+//! one action with a key of Hydra's. The sending actions have Wrayth's
+//! keys: `NumpadEnter` sends or repeats, Ctrl with an Enter repeats the
+//! last command and Alt the one before it, Up and Down walk what was typed,
+//! and Escape clears the input. The window in use scrolls with the page
+//! keys: a page, with Shift a line, with Ctrl to the oldest or newest line.
+//! Ctrl+Tab turns the tabs of the window in use, with Shift back; choosing
+//! the window has no key, a click chooses it. Ctrl+F finds, F3 the one
+//! found before and Shift+F3 the one after. Tab targets the next creature
+//! and Shift+Tab the one before.
 
 use std::collections::BTreeMap;
 

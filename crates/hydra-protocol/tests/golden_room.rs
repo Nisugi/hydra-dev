@@ -1,13 +1,9 @@
-//! Tier 1 goldens for the ROOM fixture -- M1's headline path.
-//!
-//! Split out of `golden_fixtures.rs` under Rule 4.1 (`plan/05:352-353`) --
-//! move code down, do not raise the cap -- when the missing room-exits golden
-//! was added.
+//! Goldens for the ROOM fixture -- the headline path.
 //!
 //! Each test names the fact it protects and fails with that fact in the
 //! message, rather than snapshotting the frame stream: a snapshot goes
-//! *different* on any change and gets regenerated, which is how the reference
-//! waves a parser diff through.
+//! *different* on any change and gets regenerated, which is how a parser
+//! diff gets waved through.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::{Frame, LinkKind};
@@ -48,15 +44,15 @@ fn the_room_fixture_yields_the_room_id() {
     assert_eq!(
         ids,
         vec!["7503251"],
-        "<nav rm=> is the room-change signal; without it a behavior cannot \
-         know it moved"
+        "<nav rm=> is the room-change signal; without it nothing can know \
+         the character moved"
     );
 }
 
 #[test]
 fn room_components_arrive_parsed_rather_than_as_markup() {
-    // The Rule 2.1 fix. Vellum hands the layer above
-    // `"Also here: <a exist=\"-11047747\" ...>Alderin</a>"` as a String.
+    // Not `"Also here: <a exist=\"-11047747\" ...>Alderin</a>"` as a String:
+    // no markup crosses the vocabulary boundary.
     let frames = parse_fixture("room.xml");
     let players: Vec<&Frame> = frames
         .iter()
@@ -79,8 +75,8 @@ fn room_components_arrive_parsed_rather_than_as_markup() {
 
     assert!(
         !occupied.plain().contains('<'),
-        "a component body must reach the caller parsed, never as markup \
-         (Rule 2.1, plan/05:270-274). Got: {:?}",
+        "a component body must reach the caller parsed, never as markup. \
+         Got: {:?}",
         occupied.plain()
     );
     let links: Vec<&LinkKind> = occupied.links().map(|l| &l.kind).collect();
@@ -91,7 +87,7 @@ fn room_components_arrive_parsed_rather_than_as_markup() {
             noun: "Alderin".to_owned(),
         }],
         "the player in the room is a link with an exist id, and that id is \
-         how a behavior targets them"
+         how a command targets them"
     );
 }
 
@@ -142,8 +138,8 @@ fn the_room_stream_is_pushed_and_popped() {
 
 #[test]
 fn exit_links_keep_their_coordinates() {
-    // `<a exist= coord= noun=>` is the movement form; coord is what a Travel
-    // behavior would route on.
+    // `<a exist= coord= noun=>` is the movement form; coord is what a walk
+    // would route on.
     let frames = parse_fixture("room.xml");
     let coords: Vec<&str> = frames
         .iter()
@@ -159,13 +155,11 @@ fn exit_links_keep_their_coordinates() {
 }
 
 #[test]
-fn room_exits_carry_the_command_a_travel_behavior_would_send() {
-    // THE GOLDEN THAT WAS MISSING. `room.xml` has contained
-    // `<compDef id='room exits'>Obvious exits: <d>east</d>, <d>out</d></compDef>`
-    // since it was cut, and nothing asserted on it -- so a bare `<d>` shipping
-    // `LinkKind::Direct { cmd: "" }` went unnoticed on M1's own room path,
-    // against M1's own committed fixture. A Travel behavior reading exits got
-    // two empty strings.
+fn room_exits_carry_the_command_a_click_would_send() {
+    // `room.xml` contains
+    // `<compDef id='room exits'>Obvious exits: <d>east</d>, <d>out</d></compDef>`.
+    // A bare `<d>` read as `LinkKind::Direct { cmd: "" }` would hand anything
+    // reading exits two empty strings.
     //
     // The bare form is not an edge case: 27,527 bare `<d>` against 4,890
     // `<d cmd=>` in a 40-file corpus sample, so 85% of direct links are this
@@ -187,7 +181,7 @@ fn room_exits_carry_the_command_a_travel_behavior_would_send() {
         commands,
         vec!["east", "out"],
         "a bare <d> carries its command as link text; an empty command here \
-         means Travel has nothing to send. Got {:?}",
+         means a click has nothing to send. Got {:?}",
         exits
             .links()
             .map(|l| (&l.kind, l.text.as_str()))

@@ -1,9 +1,8 @@
 //! The parts of a creature: its attacks, what it drops, the lines it prints
 //! and the abilities it declares.
 //!
-//! Moved down out of `creature.rs` (2026-09-24) when the port took everything
-//! a template says and that file passed its split-parent cap; `creature.rs`
-//! re-exports all of it, so every path is unchanged.
+//! Kept apart from `creature.rs` so that file stays under its split-parent
+//! cap; `creature.rs` re-exports all of it.
 
 use super::Stat;
 
@@ -73,9 +72,9 @@ pub struct Attack {
     ///
     /// **Fourteen strengths across the 627 templates are malformed** --
     /// `"566 to"`, `"(lunge) 245-276"`, `"390 UAF"`, `"???"`, `""`. That is
-    /// data-entry damage in Lich's bestiary rather than a shape worth
-    /// modelling, so the text is kept and the number is `None`. Rule 2.2:
-    /// nothing is dropped without saying so, and
+    /// data-entry damage in the bestiary's source rather than a shape worth
+    /// modelling, so the text is kept and the number is `None`. Nothing is
+    /// dropped without saying so, and
     /// [`unparsed_attack_strengths`](super::unparsed_attack_strengths)
     /// counts them.
     pub attack_strength_raw: Option<String>,
@@ -93,8 +92,7 @@ pub struct Attack {
 ///
 /// Its own type rather than fields on [`Creature`](super::Creature): these are one question --
 /// *is this worth killing for loot* -- and a looting consumer wants them
-/// together. `Treasure` is also the name Lich gives the same group
-/// (`creature.rb:816-840`).
+/// together.
 ///
 /// **Every flag is three-valued.** `None` is "nobody recorded it", which the
 /// source says 164 times for boxes alone.
@@ -106,8 +104,8 @@ pub struct Treasure {
     ///
     /// Separate from [`Self::skin`] because the source says four things: a
     /// name (307), nothing (314), `false` (5, it does not skin) and `true` (1,
-    /// it skins into something nobody wrote down). Until 2026-09-24 the last
-    /// two arrived as skin *names*, `"false"` and `"true"`.
+    /// it skins into something nobody wrote down). The last two are flags,
+    /// not skin *names* `"false"` and `"true"`.
     pub skins: Option<bool>,
     /// Drops coins.
     pub coins: Option<bool>,
@@ -170,11 +168,10 @@ pub enum MessageKind {
     /// Idle flavor with no mechanical event: howls, clicking.
     Ambient,
     /// One of its attacks, keyed by the attack's snake-case name; the generic
-    /// weapon swing is `attack` (`_creature_template.rb`).
+    /// weapon swing is `attack`.
     Attack,
     /// A special it does, keyed by the effect: `bind`, `web`, `silence`.
-    /// *"Parsing cues. Keys here are the event ids your runtime
-    /// understands"* (`_creature_template.rb`).
+    /// Parsing cues, keyed by event id.
     Trigger,
 }
 
@@ -195,7 +192,7 @@ impl MessageKind {
         Self::Trigger,
     ];
 
-    /// The TSV spelling, which is Lich's key.
+    /// The TSV spelling.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -242,8 +239,7 @@ pub struct Entry {
 
 /// An ability the bestiary declares, with its effects.
 ///
-/// *"Informational only. Runtime applies effects from code via these ids"*
-/// (`_creature_template.rb`).
+/// Informational only: a runtime applies the effects from code, by these ids.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ability {
     /// The id a runtime would key on: `frenzy`.

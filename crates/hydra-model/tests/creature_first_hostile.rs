@@ -1,7 +1,7 @@
-//! A creature's hostility is what the game first said of it, kept (the
-//! author, 2026-09-30: *"If first time they are seen, they are recorded as
-//! hostile, then that's it, hostile can't change"*): sympathy makes a
-//! hostile creature read not hostile, and it is still a target.
+//! A creature's hostility is what the game first said of it, kept: once a
+//! creature is recorded as hostile on first sight, that does not change.
+//! Sympathy makes a hostile creature read not hostile, and it is still a
+//! target.
 
 use hydra_model::state::GameState;
 use hydra_protocol::Parser;

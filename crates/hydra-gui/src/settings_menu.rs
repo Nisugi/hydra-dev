@@ -1,11 +1,8 @@
-//! The settings menu, the one every way in opens. The author, 2026-09-27:
-//! *"one main settings button to get to the main settings menu. if we add
-//! right click context menu options to open settings for widgets/windows
-//! then they would open the same main settings menu to the correct spot for
-//! that setting."*
+//! The settings menu, the one every way in opens: the main settings button,
+//! and a widget's or window's right-click menu, which opens the same menu
+//! at that setting's page.
 //!
-//! Blueprint: Cena's `cena-gui/src/menu.rs`, its menu around the pages: the
-//! picker of whose settings, the pages down the side, Hydra's own *Window*
+//! The menu around the pages: the picker of whose settings, the pages down the side, Hydra's own *Window*
 //! and *Keys* pages, a character's pages from the binary, and the widgets'
 //! own pages of the character's play window. The page drawing is
 //! [`crate::menu::Menu`]'s.

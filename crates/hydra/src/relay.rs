@@ -1,28 +1,21 @@
 //! `.to <character> <command>` and `.all <command>`: a line typed on one
 //! character and sent on another, or on every one.
 //!
-//! Blueprint: Cena's `crates/cena/src/relay.rs` and `relay/pick.rs`.
-//!
-//! The author, of Cena: *"in my head you have one command input period. sending a
-//! command in it sends a command on that character. if you want to send a
-//! command to another session then you preface it with a command. like the
-//! borg trio of scripts you would `;queen <character> <command>` to send it to
-//! that character and that character send it essentially. or `;queen wall
-//! <command>` to send it to all characters connected to the borg. Our command
-//! wouldn't be ;queen, and what ever it is they'd be able to alias it to
-//! something different when we get the alias system in."*
+//! Each character has one command line, and a line typed in it goes on that
+//! character. To send a line on another character, or on all of them, the
+//! line is prefaced with a command that says which.
 //!
 //! Two words, kept apart, so a character named All is never a broadcast.
 //! The line goes on each character as if typed there: its own command line
-//! first (`.to Baelor .highlight list` runs on Baelor's), then the game. A character is
-//! named in full, or by the start of its name when only one fits; one whose
-//! name is on two games is named with its game, `.to GSF:Baelor look`, and
-//! the name alone is refused rather than sent to either (Cena's crate review of 2026-09-28, R6).
+//! first (`.to Baelor .highlight list` runs on Baelor's), then the game. A
+//! character is named in full, or by the start of its name when only one
+//! fits; one whose name is on two games is named with its game, `.to
+//! GSF:Baelor look`, and the name alone is refused rather than sent to
+//! either.
 //!
-//! **`.all` can leave characters out, or name only some** (the author,
-//! 2026-09-29: *"should probably have an include/exclude list"*):
-//! `.all -Dicate,Maravel stand` sends on everyone but those two, and
-//! `.all +Nisugi,Dicate stand` on those two alone. Each name is picked as
+//! **`.all` can leave characters out, or name only some**: `.all
+//! -Dicate,Maravel stand` sends on everyone but those two, and `.all
+//! +Nisugi,Dicate stand` on those two alone. Each name is picked as
 //! `.to` picks one; one that picks nobody refuses the whole line, so a typo
 //! never sends on the wrong characters.
 //!

@@ -1,8 +1,6 @@
 //! A highlight's sound and notification, played on a thread of its own: the
 //! audio device is opened, and lives, on one thread.
 //!
-//! Blueprint: Cena's `crates/cena/src/attention.rs`.
-//!
 //! **One occurrence, several characters.** Three characters in one room hear
 //! one shout. A call another character made within a second -- the same
 //! highlight, sound and words -- is that occurrence again, and passes
@@ -11,10 +9,9 @@
 //!
 //! **The sound** is found by its file name in the sounds folder,
 //! `<data>/sounds`, as written or with `.wav`, `.mp3`, `.ogg` or `.flac`
-//! after it, as `VellumFE` finds one. A path is never followed
-//! ([`hydra_ui::highlight::sound`]). The audio device is opened at the first
-//! sound, not before: `VellumFE` found opening it can take ten seconds on a
-//! machine with none.
+//! after it. A path is never followed ([`hydra_ui::highlight::sound`]). The
+//! audio device is opened at the first sound, not before: opening it can take
+//! ten seconds on a machine with none.
 
 use std::collections::VecDeque;
 use std::fs::File;
@@ -29,7 +26,7 @@ use hydra_ui::story::Call;
 /// How long one thing seen by several characters counts as one.
 const SAME: Duration = Duration::from_secs(1);
 
-/// The extensions a sound named without one is tried with, `VellumFE`'s.
+/// The extensions a sound named without one is tried with.
 const EXTENSIONS: [&str; 4] = ["wav", "mp3", "ogg", "flac"];
 
 /// One call for attention, and whose.

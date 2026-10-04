@@ -1,10 +1,10 @@
-//! Presets (`plan/49` Stage A step 7): custom windows already put together,
-//! as the author put it -- Hydra's own, such as a row of vitals, and any a
-//! player saved. Not special code: a preset is a custom window kept aside.
+//! Presets: custom windows already put together -- Hydra's own, such as a
+//! row of vitals, and any a player saved. Not special code: a preset is a
+//! custom window kept aside.
 //!
 //! One library every character adds from, in `_presets.json` beside the
 //! layouts; each layout stays its character's own. **Adding a preset places
-//! the character's own copy** (the author, 2026-09-27: *"yep own copy"*):
+//! the character's own copy**:
 //! its widgets get new ids, and nothing done to the copy reaches the preset,
 //! nor anything saved over the preset reaches a copy already placed.
 
@@ -167,7 +167,7 @@ impl Library {
     /// The library kept in `dir`, the layouts folder: empty when there is
     /// none yet, or it cannot be read. One that cannot be read is said, and
     /// kept beside as `.unread` when the next preset is saved, never written
-    /// over (the crate review of 2026-10-01, GU-B-1).
+    /// over.
     pub(crate) fn load(dir: Option<PathBuf>) -> Self {
         let text = dir
             .as_deref()

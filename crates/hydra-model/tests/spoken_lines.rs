@@ -1,9 +1,8 @@
 //! A line a person said is never the game's: not a bounty, an incident, a
-//! shop's offer or a creature's ending (the crate review of 2026-10-01,
-//! pattern 2: MO-B-1, MO-B-4, MO-B-5, MO-B-6, MO-E-1).
+//! shop's offer or a creature's ending.
 //!
 //! Each test feeds the exact spoken line through the parser and the model,
-//! so it reaches the reader the finding names; each has a control line, the
+//! so it reaches the reader under test; each has a control line, the
 //! same words as the game's own prose, that the reader does take.
 
 use hydra_model::state::incident::{Disarm, Incident};
@@ -41,20 +40,24 @@ fn after(wire: &str) -> GameState {
 fn a_spoken_assignment_is_not_the_bounty_task() {
     let line = "It appears they have a bandit problem they'd like you to solve.";
     assert!(after(&prose(line)).bounty.kind().is_some(), "the control");
-    assert_eq!(after(&said(line)).bounty.kind(), None, "MO-B-1");
+    assert_eq!(
+        after(&said(line)).bounty.kind(),
+        None,
+        "spoken, not a bounty"
+    );
 }
 
 #[test]
 fn a_spoken_disarm_is_not_an_incident() {
     let line = "Your sword tears free from your hands and floats away.";
     let mut state = after(&said(line));
-    assert_eq!(state.take_incidents(), [], "MO-B-4");
+    assert_eq!(state.take_incidents(), [], "spoken, not a disarm");
 }
 
 #[test]
 fn the_game_disarming_you_names_the_weapon_after_your() {
-    // Lich's pattern needs the weapon's own link after `Your`
-    // (`combat/defs/messages.rb:94`); the control for the test above.
+    // The game's line has the weapon's own link after `Your`; the control
+    // for the test above.
     let mut state = after(&format!(
         "Your <a exist=\"123\" noun=\"sword\">vultite sword</a> tears free from your hands and floats away!\n{PROMPT}"
     ));
@@ -75,7 +78,11 @@ fn a_spoken_hive_trap_is_not_an_incident() {
         !after(&prose(line)).take_incidents().is_empty(),
         "the control"
     );
-    assert_eq!(after(&said(line)).take_incidents(), [], "MO-B-5");
+    assert_eq!(
+        after(&said(line)).take_incidents(),
+        [],
+        "spoken, not a trap"
+    );
 }
 
 #[test]
@@ -88,7 +95,7 @@ fn a_spoken_collapse_does_not_end_the_captain() {
         &said("the battle-worn Empyrean captain collapses"),
     );
     let captain = state.creatures().get(7001).expect("listed");
-    assert_eq!(captain.ending(), None, "MO-E-1");
+    assert_eq!(captain.ending(), None, "spoken, not an ending");
     assert!(captain.valid_target());
     feed(
         &mut state,
@@ -115,8 +122,8 @@ fn a_spoken_line_is_a_message_and_not_the_commands_answer() {
 }
 
 /// An NPC answering a question is the game's answer: the speaker stands
-/// before the preset, bolded, and the preset holds only the verb (MEASURED,
-/// the meddler's eleven lines in `E:\Gemstone\dev\lich-5\logs`).
+/// before the preset, bolded, and the preset holds only the verb (MEASURED
+/// over real game logs).
 #[test]
 fn an_npcs_reply_stays_the_games() {
     let mut state = GameState::default();

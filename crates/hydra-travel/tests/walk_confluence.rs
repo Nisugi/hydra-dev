@@ -1,8 +1,6 @@
 //! Into the Elemental Confluence, through the real driver and a stand-in
 //! game: the element asked, `attune sense` read, the instability found,
 //! looked at and pushed, and what was learned kept.
-//!
-//! Blueprint: `go2.lic:1609-1830`.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

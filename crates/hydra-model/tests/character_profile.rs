@@ -1,14 +1,12 @@
 //! `profile`, typed: what it shows that nothing else holds.
 //!
-//! `character_profile.xml` is a real `profile` run, cut 2026-09-21 from a live
-//! log. Every assertion here was read off that capture, not imagined: the
+//! `character_profile.xml` is a real `profile` run, cut from a live log.
+//! Every assertion here was read off that capture, not imagined: the
 //! bracketed age, the `Master of` line that carries no number, and the
 //! achievement labels are all the game's own wording.
 //!
 //! **It arrives in the MAIN window**, not in the `charprofile` stream its own
-//! `streamWindow` declares -- see `character/profile.rs`, which records the
-//! measurement, and `FIXTURES.md`. These tests were written against the stream
-//! and all eleven failed; that is what found it.
+//! `streamWindow` declares -- see `character/profile.rs` and `FIXTURES.md`.
 
 use hydra_model::GameState;
 use hydra_model::Society;
@@ -19,7 +17,7 @@ const PROFILE: &str = include_str!("../../hydra-protocol/tests/fixtures/characte
 
 /// The login burst's `<app char=>`, naming the character the fixture's
 /// profile is about: a profile is read only when its `Name:` is the
-/// character's own (MO-C-3).
+/// character's own.
 const LOGIN: &str = "<app char=\"Ashryn\" game=\"GS3\"/>\n";
 
 fn fed(wire: &str) -> GameState {
@@ -47,7 +45,7 @@ fn profile_of(name: &str, affiliations: &str) -> String {
 
 #[test]
 fn another_characters_profile_teaches_this_character_nothing() {
-    // MO-C-3. `profile Bob` prints Bob's profile in the same shape; Bob's
+    // `profile Bob` prints Bob's profile in the same shape; Bob's
     // society, citizenship and age are not Ashryn's.
     let state = fed(&profile_of(
         "Bob",
@@ -74,8 +72,8 @@ fn another_characters_profile_teaches_this_character_nothing() {
 
 #[test]
 fn the_characters_own_profile_is_read_whatever_titles_its_name_carries() {
-    // Lich matches a word of the `Name:` line (`split(' ').include?`), so a
-    // name with a title before it is still ours.
+    // Any word of the `Name:` line may be the name, so a name with a title
+    // before it is still ours.
     let state = fed(&profile_of("Lord Ashryn", "Full citizen of Icemule Trace"));
     assert!(state.character.profile.is_stated());
     assert_eq!(
@@ -94,7 +92,7 @@ fn a_profile_whose_owner_cannot_be_told_is_not_read() {
 
 #[test]
 fn a_members_profile_keeps_the_rank_the_society_report_gave() {
-    // MO-C-4. `Member of the Order of Voln` carries no rank; a rank already
+    // `Member of the Order of Voln` carries no rank; a rank already
     // known for that same society is kept, not erased to unknown.
     let mut state = fed("");
     state.character.standing.society = Some(Some(Society::OrderOfVoln));
@@ -177,7 +175,7 @@ fn the_history_section_is_read() {
 
 #[test]
 fn the_society_and_citizenship_reach_standing_not_a_second_copy() {
-    // Rule 2.2a. `profile` states both, and `Standing` owns both -- so a
+    // One fact has one owner. `profile` states both, and `Standing` owns both -- so a
     // caller asking "what society" gets rank 20 from the SAME place whether
     // the fact came from a chunk or from this stream.
     let state = fed(PROFILE);
@@ -196,8 +194,8 @@ fn the_society_and_citizenship_reach_standing_not_a_second_copy() {
     );
     assert_eq!(state.character.identity.age, Some(36), "routed to Identity");
 
-    // **The rank, from the profile's own line ALONE.** MEASURED by mutation:
-    // the capture also contains the indented `society` report, which fills the
+    // **The rank, from the profile's own line ALONE.** The capture also
+    // contains the indented `society` report, which fills the
     // rank by itself -- so the assertion above passed with the profile
     // reader's rank deleted.
     assert_eq!(
@@ -209,7 +207,7 @@ fn the_society_and_citizenship_reach_standing_not_a_second_copy() {
         }))
     );
     // A member's rank is NOT on this line and must stay unknown rather than
-    // becoming 1 (`plan/dazzling` bug 3).
+    // becoming 1.
     assert_eq!(
         profile_affiliation("Member of the Order of Voln"),
         Some(Affiliation::Society(SocietyEvent::Report {
@@ -236,7 +234,7 @@ fn a_chunk_that_is_not_a_profile_changes_nothing() {
     // than assume one.
     //
     // **The lines must be ones a profile WOULD read**, or this passes with the
-    // header check deleted: MEASURED by mutation. `Title:` and an achievement
+    // header check deleted. `Title:` and an achievement
     // pair, with no `PERSONAL INFORMATION` above them -- which is also a real
     // hazard, since a player can type either into a channel.
     let state = fed(
@@ -277,8 +275,8 @@ fn a_reconnect_forgets_it_because_nothing_resends_it() {
 
 #[test]
 fn the_level_on_the_profession_line_is_not_read_as_anything() {
-    // `blocks.rs:155`: Lich discards `Level:` here and says "do not rely on
-    // it - use XML". The `expr` dialog owns the level.
+    // The `Level:` here is not to be relied on; the `expr` dialog owns the
+    // level.
     let state = fed(PROFILE);
     assert_eq!(state.character.experience.level, None);
 }

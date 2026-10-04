@@ -2,22 +2,21 @@
 //!
 //! # Why this is code and not a checklist
 //!
-//! `druby://` host URIs appear in **2,221 of 10,849** corpus files (20.5%,
-//! `grep -rlI --include='*.xml' 'druby://' . | wc -l` in
-//! `E:\Gemstone\data\log archive`). Lich broadcasts its `DRb` endpoint through
-//! in-game group whispers, so those lines carry the author's real link-local
-//! IPv6 addresses, interface indices and ephemeral ports. The real shape is
-//! `druby://<link-local v6>%<iface>:<port>`; VERIFIED present in the corpus,
-//! but NOT reproduced here -- this file is the thing that removes such
+//! `druby://` host URIs appear in about a fifth of recorded session logs.
+//! Lich broadcasts its `DRb` endpoint through in-game group whispers, so
+//! those lines carry the player's real link-local IPv6 addresses, interface
+//! indices and ephemeral ports. The real shape is
+//! `druby://<link-local v6>%<iface>:<port>`, NOT reproduced here -- this
+//! file is the thing that removes such
 //! addresses, so hardcoding a live one would publish in the fixer the very
 //! datum the fixer exists to delete. Examples below use the RFC 3849
 //! documentation prefix `2001:db8::/32`. At that prevalence a
 //! manual redaction pass will eventually miss one, and fixtures get re-cut.
 //!
 //! So the rule is a function, and `tests/fixtures_are_scrubbed.rs` runs it
-//! over every committed fixture. That test can go RED (plan/05 §0): it was
-//! VERIFIED red by writing an unscrubbed excerpt into the fixture directory,
-//! and it named the file and the pattern.
+//! over every committed fixture. That test can go RED: an unscrubbed excerpt
+//! written into the fixture directory fails it, naming the file and the
+//! pattern.
 //!
 //! # What it does, and the three things it does not
 //!
@@ -55,8 +54,8 @@ const REDACTED_HOST: &str = "druby://redacted.invalid:0";
 
 /// Line-start markers whose whole line is dropped.
 ///
-/// Each is a stream of third-party speech. `preset id="whisper"` and the
-/// `society`/`bounty` streams are named in the corpus findings; the
+/// Each is a stream of third-party speech: `preset id="whisper"` and the
+/// `society`/`bounty` streams among them; the
 /// `whispers` string catches the plain-text form Lich writes when the `DRb`
 /// handshake goes out over a group whisper, which is how the host URIs got
 /// into the corpus in the first place.
@@ -70,19 +69,18 @@ const THIRD_PARTY_MARKERS: &[&str] = &[
     "pushStream id='society'",
     "pushStream id=\"bounty\"",
     "pushStream id='bounty'",
-    // **ESP and speech, which the module doc promised and this list omitted**
-    // (review PR-7). Rule 3 above says private channels are DROPPED rather
-    // than pseudonymised, because consent for a stranger's words is not
-    // obtainable and a pseudonym does not make their sentence publishable.
+    // **ESP and speech.** Item 3 of the module doc says private channels are
+    // DROPPED rather than pseudonymised, because consent for a stranger's
+    // words is not obtainable and a pseudonym does not make their sentence
+    // publishable.
     //
-    // `thoughts` is the ESP/telepathy channel
-    // (`reference/wiki_clean/Wrayth protocol.txt:61`), and the wiki's own
-    // example is a named player's words:
+    // `thoughts` is the ESP/telepathy channel, and it carries a named
+    // player's words:
     //
     //     You hear the faint thoughts of <name> echo in your mind:
     //
-    // It is also an "Exclusive" stream (`:76`), so with the window closed the
-    // text falls through into main wrapped in a style -- which means the
+    // It is also an "Exclusive" stream, so with the window closed the text
+    // falls through into main wrapped in a style -- which means the
     // `pushStream` marker is not always present and the prose form has to be
     // caught too.
     "pushStream id=\"thoughts\"",
@@ -92,7 +90,7 @@ const THIRD_PARTY_MARKERS: &[&str] = &[
     "thoughts of",
     "pushStream id=\"speech\"",
     "pushStream id='speech'",
-    // `voln` routes to `thoughts` when closed (`:77`), so it is the same
+    // `voln` routes to `thoughts` when closed, so it is the same
     // channel arriving under another name.
     "pushStream id=\"voln\"",
     "pushStream id='voln'",
@@ -125,8 +123,7 @@ impl Scrubber {
     ///
     /// Line-oriented: drops third-party lines whole, then rewrites what
     /// remains. Input may be CRLF; output is always LF-terminated with a final
-    /// newline, because a golden carrying `\r` makes every diff unreadable
-    /// (corpus findings, determinism item 4).
+    /// newline, because a golden carrying `\r` makes every diff unreadable.
     #[must_use]
     pub fn scrub(&self, input: &str) -> String {
         let mut out = String::with_capacity(input.len());
@@ -153,27 +150,26 @@ impl Scrubber {
 
 /// Replace every whole-word occurrence of a real name, in **one pass**.
 ///
-/// # The three defects this replaces
+/// # Three traps
 ///
-/// It was `for (real, pseudonym) in &self.names { text = text.replace(..) }`,
-/// and each part of that was wrong (review PR-7):
+/// A loop of `text = text.replace(real, pseudonym)` over the names gets
+/// three things wrong:
 ///
-/// 1. **Chained.** Each pass ran over the previous pass's OUTPUT, so with
-///    `{Al -> Bob, Bob -> Cy}` -- ordinary for a `BTreeMap` -- an `Al` became
-///    `Bob` and then `Cy`, and two players collapsed into one. A fixture that
+/// 1. **Chained.** Each pass runs over the previous pass's OUTPUT, so with
+///    `{Al -> Bob, Bob -> Cy}` -- ordinary for a `BTreeMap` -- an `Al` becomes
+///    `Bob` and then `Cy`, and two players collapse into one. A fixture that
 ///    merges two people is worse than an unscrubbed one, because it looks
 ///    correct.
-/// 2. **Substring.** `Eon` rewrote the inside of `Eonake`, corrupting a name
+/// 2. **Substring.** `Eon` rewrites the inside of `Eonake`, corrupting a name
 ///    that was never registered and producing text no parser should have to
 ///    see.
 /// 3. **Case-sensitive.** The wire capitalises names at the start of a
 ///    sentence and Lich lowercases them in some commands, so a registered
-///    `Alderin` left every `alderin` in place. So did the checker in
-///    `tests/fixtures_are_scrubbed.rs`, which is why nothing caught it.
+///    `Alderin` would leave every `alderin` in place.
 ///
-/// One pass over the input fixes 1. Word boundaries fix 2. Case-insensitive
-/// matching fixes 3, and the pseudonym adopts the case pattern of what it
-/// replaced so a sentence still reads as a sentence.
+/// One pass over the input avoids 1. Word boundaries avoid 2.
+/// Case-insensitive matching avoids 3, and the pseudonym adopts the case
+/// pattern of what it replaced so a sentence still reads as a sentence.
 fn replace_names(text: &str, names: &std::collections::BTreeMap<String, String>) -> String {
     if names.is_empty() {
         return text.to_owned();
@@ -242,10 +238,9 @@ fn match_case(matched: &str, pseudonym: &str) -> String {
 
 /// Remove `<vellumImg .../>` elements.
 ///
-/// VERIFIED client injection, not wire traffic:
-/// `reference/VellumFE/src/core/inline_image.rs:5`. A fixture cut from a log
-/// that a different client wrote would otherwise teach this parser a tag the
-/// game never sends -- the fixture would pass and the wire would not.
+/// A tag one client injects into its own log, not wire traffic. A fixture
+/// cut from a log that client wrote would otherwise teach this parser a tag
+/// the game never sends -- the fixture would pass and the wire would not.
 #[must_use]
 pub fn strip_vellum_images(line: &str) -> String {
     let needle = "<vellumImg";
@@ -270,52 +265,39 @@ pub fn strip_vellum_images(line: &str) -> String {
 
 /// Strip Lich's `HH:MM:SS: ` line prefix.
 ///
-/// > **AUTHOR, 2026-09-19:** *"lich xml file is basically the wire"* ... *"You
-/// > can't just remove the timestamps from the ones you use as a fixture?"*
+/// The XML in a Lich `.xml` log **is** the wire -- Lich does not rewrite
+/// tags -- but it prefixes some lines with a local clock. That prefix is not
+/// wire traffic, and a fixture keeping it teaches the parser a lie:
+/// `01:46:11: <component id='room objs'>a rock</component>` parses as a
+/// spurious `Text("01:46:11: ")` frame followed by the component.
 ///
-/// Both are right, and together they are why this exists. The XML in a Lich
-/// `.xml` log **is** the wire -- Lich does not rewrite tags -- but it prefixes
-/// some lines with a local clock. That prefix is not wire traffic, and a fixture
-/// keeping it teaches the parser a lie: VERIFIED that
-/// `01:46:11: <component id='room objs'>a rock</component>` parses as a spurious
-/// `Text("01:46:11: ")` frame followed by the component.
-///
-/// Removing it is a better answer than skipping such files. MEASURED: of a
-/// 48-file sample across 8 characters, most carry the prefix on some lines, and
-/// `tests/FIXTURES.md`'s original rule -- take only files with **zero**
-/// timestamped lines -- was discarding most of the archive to avoid a
-/// ten-character prefix.
+/// Removing it is a better answer than skipping such files: most logs carry
+/// the prefix on some lines, and taking only files with **zero** timestamped
+/// lines would discard most of them to avoid a ten-character prefix.
 ///
 /// **The exact shape is `HH:MM:SS: `** -- the third colon belongs to Lich's
-/// format, then exactly one space. MEASURED over 12 files across 4 characters:
-/// **83,515** lines match `HH:MM:SS: ` and **zero** match `HH:MM:SS ` without
-/// the trailing colon, so there is one form and this is it.
+/// format, then exactly one space. Recorded logs carry this form and never
+/// `HH:MM:SS ` without the trailing colon, so there is one form and this is
+/// it.
 ///
 /// **Anchored at the start of the line, and only there.** A timestamp inside
 /// prose ("meet me at 01:46:11: sharp") is display text the game sent, and
 /// stripping it would edit the wire rather than unwrap it.
 ///
-/// **THE SECOND SHAPE, added 2026-09-19.** A newer Lich build writes a full
-/// date and a spelled-out zone instead:
+/// **The second shape.** A newer Lich build writes a full date and a
+/// spelled-out zone instead:
 ///
 /// ```text
 /// 2026-09-01 15:13:58 Central Standard Time: <component id='room objs'>...
 /// ```
 ///
-/// MEASURED in `E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi\2026\09\xml`:
-/// **4,427,147** occurrences across the month, one single zone spelling, and in
-/// the largest file **28,879 of 29,122 lines** carry it -- every one of them
-/// line-anchored, zero mid-line (`grep -c 'Central Standard Time: '` equals the
-/// anchored `grep -cE`, both 28,879).
+/// on nearly every line of its logs, always at the start of the line.
 ///
-/// The two shapes are **disjoint by era**, which is why this is not a
-/// duplicate to be folded together: of a 200-file sample of the archive,
-/// **zero** carry either prefix; of the 20 `dev/lich-5` files, all but each
-/// login preamble carry this one. The archive is the older build.
+/// The two shapes come from different Lich builds, which is why they are not
+/// folded together.
 ///
-/// Without this rule those logs are unusable as fixtures, and the failure mode
-/// is the one the `HH:MM:SS: ` docs above already record -- VERIFIED by parsing
-/// a prefixed line, which yielded
+/// Without this rule those logs are unusable as fixtures, and the failure
+/// mode is the one the `HH:MM:SS: ` docs above record: a prefixed line yields
 /// `Text("2026-09-01 15:13:58 Central Standard Time: ")` ahead of the real
 /// component. That is a fact the game never sent, baked into a golden.
 #[must_use]
@@ -349,22 +331,21 @@ fn strip_bare_timestamp(line: &str) -> &str {
 /// `YYYY-MM-DD HH:MM:SS <Zone Name>: ` -- the newer build's prefix.
 ///
 /// The zone is matched as "ASCII letters and spaces, then `: `" rather than
-/// against a list of zone names: the author travels between zones, and a list
-/// would silently stop stripping in a new one. The date and clock are matched
+/// against a list of zone names: a player can travel between zones, and a
+/// list would silently stop stripping in a new one. The date and clock are matched
 /// exactly, so the letters-and-spaces run is only reachable on a line that
 /// already opens with a full timestamp -- which is what keeps this from eating
 /// prose.
 ///
 /// **Every word must be Capitalised**, and that is not cosmetic -- it is what
 /// separates a zone name from a sentence. A letters-and-spaces scan alone
-/// accepted `is when the caravan leaves` and ate the prose after it; the
-/// test `a_date_in_prose_does_not_lose_its_sentence` FAILED on exactly that,
-/// before this condition existed. Zone spellings are title-case without
+/// would accept `is when the caravan leaves` and eat the prose after it
+/// (`a_date_in_prose_does_not_lose_its_sentence`). Zone spellings are title-case without
 /// exception (`Central Standard Time`, `UTC`, `Pacific Daylight Time`), so
 /// requiring an uppercase first letter per word costs nothing and refuses
 /// ordinary prose.
 ///
-/// **Also bounded**, as a second line of defence. MEASURED: `Central Standard
+/// **Also bounded**, as a second line of defence. `Central Standard
 /// Time` is 21 characters; the longest such spelling in use, `Australian
 /// Central Western Standard Time`, is 40. The bound is 48.
 fn strip_zoned_timestamp(line: &str) -> &str {
@@ -457,7 +438,7 @@ pub fn redact_host_uris(line: &str) -> String {
 mod tests {
     #[test]
     fn a_lich_timestamp_prefix_is_stripped() {
-        // The exact shape, MEASURED at 83,515 occurrences against 0 of any other.
+        // The exact shape, and the only one recorded logs carry.
         assert_eq!(
             strip_lich_timestamp("01:46:11: <component id='room objs'>a rock</component>"),
             "<component id='room objs'>a rock</component>"
@@ -481,8 +462,7 @@ mod tests {
 
     #[test]
     fn a_zoned_timestamp_prefix_is_stripped() {
-        // The newer Lich build's shape. MEASURED at 4,427,147 occurrences in
-        // `dev/lich-5/logs/GSIV-Nisugi/2026/09`, every one line-anchored.
+        // The newer Lich build's shape, always line-anchored.
         assert_eq!(
             strip_lich_timestamp(
                 "2026-09-01 15:13:58 Central Standard Time: \
@@ -494,8 +474,8 @@ mod tests {
 
     #[test]
     fn a_zoned_prefix_in_any_zone_is_stripped() {
-        // Matched as letters-and-spaces rather than against a list, because the
-        // author travels and a list would silently stop stripping.
+        // Matched as letters-and-spaces rather than against a list, because a
+        // player can travel and a list would silently stop stripping.
         for zone in [
             "UTC",
             "Pacific Daylight Time",
@@ -527,8 +507,8 @@ mod tests {
     fn a_blank_zone_is_not_a_prefix() {
         // The `b[i - 1] != b' '` guard. Without it a "zone" consisting of
         // nothing but spaces satisfies the scan and the line is stripped --
-        // MEASURED: dropping that condition left the other 15 tests GREEN, so
-        // this case is the only thing enforcing it (plan/05 §0).
+        // and no other test notices, so this case is the only thing
+        // enforcing it.
         for line in [
             "2026-09-01 15:13:58  : <a>x</a>",
             "2026-09-01 15:13:58 Central Standard Time : <a>x</a>",
@@ -560,8 +540,8 @@ mod tests {
 
     #[test]
     fn a_near_miss_shape_is_not_stripped() {
-        // Without the third colon it is not Lich's prefix. MEASURED: zero lines
-        // in the archive take that form, so anything shaped like it is content.
+        // Without the third colon it is not Lich's prefix. No recorded line
+        // takes that form, so anything shaped like it is content.
         assert_eq!(
             strip_lich_timestamp("01:46:11 something"),
             "01:46:11 something"
@@ -589,17 +569,14 @@ mod tests {
 
     #[test]
     fn host_uri_is_redacted_with_its_address_and_port() {
-        // Shape VERIFIED in the corpus:
-        // GSIV-Nisugi/2025/01/xml/2025-01-07_19-35-17.xml
-        // RFC 3849 documentation address, not a real one -- see the module docs.
+        // The shape recorded logs carry, with an RFC 3849 documentation
+        // address, not a real one -- see the module docs.
         let line = "Lich is at druby://2001:db8::1%12:50087. Go.";
         let out = redact_host_uris(line);
-        // **`2001:db8`, the address actually in the input.** This asserted
-        // `!contains("fe80")`, which the input never held -- it could not
-        // fail, and the port assertion below was the only one working
-        // (review PR-7). The real corpus carries link-local `fe80::` URIs;
-        // the fixture uses the RFC 3849 documentation prefix, so the
-        // assertion has to name what the fixture has.
+        // **`2001:db8`, the address actually in the input.** Real logs carry
+        // link-local `fe80::` URIs; this input uses the RFC 3849
+        // documentation prefix, so the assertion has to name what the input
+        // has, or it cannot fail.
         assert!(!out.contains("2001:db8"), "address survived: {out}");
         assert!(!out.contains("::1"), "address tail survived: {out}");
         assert!(!out.contains("50087"), "port survived: {out}");
@@ -631,7 +608,7 @@ mod tests {
     }
 
     #[test]
-    fn vellum_images_are_stripped_because_the_game_never_sends_them() {
+    fn client_injected_images_are_stripped_because_the_game_never_sends_them() {
         let line = "before<vellumImg src='sunset' rows='4' align='left'/>after";
         assert_eq!(strip_vellum_images(line), "beforeafter");
     }

@@ -1,25 +1,19 @@
 //! The four injury predicates, checked against the wiki's own penalty table.
 //!
-//! Ported from `lib/gemstone/injured.rb`, with
-//! `reference/wiki_clean/Wound.txt` as an oracle for what it *states*.
+//! The game wiki's "Wound" page is the reference for what it *states*.
 //!
 //! # The wiki is authoritative where it speaks, and silent elsewhere
 //!
-//! It earned the oracle role by catching a wrong assertion: I had written from
-//! the Ruby that a rank-2 arm blocks casting, and the table says plainly that
-//! it prevents ranged attacks only.
+//! The table says plainly, for example, that a rank-2 arm prevents ranged
+//! attacks only -- not casting.
 //!
 //! It does **not** follow that the table is exhaustive. It omits the
-//! cumulative rules (`injured.rb:128-133`), the per-side arm/hand merge, and
-//! the rank-2 nerves block on ranged -- and that last one the author settled
-//! by testing it:
+//! cumulative rules, the per-side arm/hand merge, and the rank-2 nerves block
+//! on ranged -- and that last one has been confirmed by testing it in the
+//! game.
 //!
-//! > **AUTHOR, 2026-09-20:** *"I personally tested ranged for injured.rb."*
-//!
-//! So a row's absence is not evidence against a rule. That is the same error
-//! as reading absence from the login burst as invalidation
-//! (`plan/15` §2a.4a.3a), and it is worth naming twice because both times the
-//! silent source looked authoritative.
+//! So a row's absence is not evidence against a rule, just as absence from
+//! the login burst is not invalidation.
 //!
 //! The table the last group of tests walks, verbatim from that page:
 //!
@@ -89,8 +83,7 @@ fn a_rank_one_scar_carries_no_penalty() {
 
 /// **A wound and a scar coexist, and the worse one governs.**
 ///
-/// > **AUTHOR, 2026-09-20:** *"R2W -> R1W & R2S -> R0W & R2S -> R1S ->
-/// > Healthy."*
+/// Healing goes `R2W -> R1W & R2S -> R0W & R2S -> R1S -> Healthy`.
 ///
 /// `R1W & R2S` is the state after one herb application. The scar is worse than
 /// the wound now covering it, because the scar records the rank the wound was
@@ -143,12 +136,9 @@ fn the_two_refusals_differ_by_whether_sigil_helps() {
 
 /// **Arm and hand are worst-of-per-side, not summed.**
 ///
-/// `injured.rb:110-117`, and the wiki groups them as *"arm and/or hand"*. A
-/// rank-2 arm and a rank-2 hand on one side is a rank-2 side.
-///
-/// `eherbs.lic:2896-2910` implements this differently -- it sums wound and
-/// scar separately across the pair -- and the author settled which is right:
-/// **"I would say injured.rb implementation is the right one."**
+/// The wiki groups them as *"arm and/or hand"*. A rank-2 arm and a rank-2
+/// hand on one side is a rank-2 side. Summing wound and scar separately
+/// across the pair would be wrong.
 #[test]
 fn an_arm_and_its_hand_are_one_side() {
     // Rank 1 on arm AND hand of one side: worst-of gives that side 1.
@@ -176,8 +166,7 @@ fn an_arm_and_its_hand_are_one_side() {
 /// **The cumulative rule: three across the eyes blocks casting.**
 ///
 /// The wiki gestures at it -- *"In certain cases, having wounds on both sides
-/// of the body also restricts activities"* -- and `injured.rb:128-133` gives
-/// the number.
+/// of the body also restricts activities"* -- and the threshold is 3.
 #[test]
 fn cumulative_eye_injuries_block_casting() {
     let parts = injuries(&[("leftEye", 1, 0), ("rightEye", 1, 0)]);
@@ -227,14 +216,12 @@ fn a_rank_three_head_adds_ranged() {
 
 /// `nervous system | Rank 2: prevents spellcasting, searching` -- **and ranged.**
 ///
-/// The wiki's table omits ranged here. `injured.rb:187` blocks it, and the
-/// author settled which is right by testing it in the game:
-///
-/// > **AUTHOR, 2026-09-20:** *"I personally tested ranged for injured.rb."*
+/// The wiki's table omits ranged here. It is blocked, as confirmed by testing
+/// it in the game.
 ///
 /// So the table is incomplete rather than contradictory, which is consistent
 /// with it also omitting the cumulative rules and the per-side arm/hand merge.
-/// A primary source's silence is not evidence (`inventory/10` §9b).
+/// A primary source's silence is not evidence.
 #[test]
 fn a_rank_two_nervous_system_prevents_casting_and_searching() {
     let parts = injuries(&[("nsys", 2, 0)]);
@@ -244,9 +231,8 @@ fn a_rank_two_nervous_system_prevents_casting_and_searching() {
     assert_eq!(
         state.able_to_use_ranged(),
         Able::NoInjured,
-        "`injured.rb:187` includes nsys in the rank-2 ranged block; the \
-         wiki's table does not mention ranged for nerves. Ported as Lich has \
-         it, per the author's call, and flagged in inventory/10."
+        "nsys is in the rank-2 ranged block, confirmed in the game; the \
+         wiki's table does not mention ranged for nerves."
     );
 }
 
@@ -277,9 +263,9 @@ fn a_rank_two_leg_prevents_sneaking_only() {
 
 /// A rank-3 leg blocks sneaking beyond Sigil's help.
 ///
-/// `injured.rb:143` calls these "NOT critical" while giving them exactly
-/// critical behaviour. **AUTHOR: "Lich quirk -- flag it."** Ported as
-/// [`Able::NoCritical`], because that is what it does.
+/// These are sometimes called "not critical", yet they behave exactly as
+/// critical ones do, so they are [`Able::NoCritical`], because that is what
+/// they do.
 #[test]
 fn a_rank_three_leg_is_beyond_sigil() {
     let parts = injuries(&[("rightFoot", 3, 0)]);
@@ -298,7 +284,7 @@ fn a_rank_two_arm_prevents_ranged() {
     assert_eq!(
         state.able_to_cast(),
         Able::Yes,
-        "casting does NOT block: one side at rank 2 totals 2, under the          cumulative threshold of 3. The wiki agrees -- a rank-2 arm prevents          ranged attacks only. This assertion said NoInjured, guessed from          reading the Ruby rather than the table."
+        "casting does NOT block: one side at rank 2 totals 2, under the          cumulative threshold of 3. The wiki agrees -- a rank-2 arm prevents          ranged attacks only."
     );
     assert_eq!(state.able_to_sneak(), Able::Yes);
     assert_eq!(state.able_to_search(), Able::Yes);
@@ -317,10 +303,9 @@ fn a_rank_three_arm_prevents_casting_and_ranged() {
 
 /// **The parser retains a scar when a new wound arrives.**
 ///
-/// The defect this port found: `apply_injury_image` wrote `scar: 0` on every
-/// `Injury<n>`, so a known scar was erased the moment the part took a fresh
-/// wound. Lich sets the wound alone and leaves the scar
-/// (`xmlparser.rb:811-815`), which is what makes `R1W & R2S` representable.
+/// Writing `scar: 0` on every `Injury<n>` would erase a known scar the moment
+/// the part took a fresh wound. The wound is set alone and the scar left,
+/// which is what makes `R1W & R2S` representable.
 #[test]
 fn a_new_wound_does_not_erase_a_known_scar() {
     let mut parser = hydra_protocol::Parser::new();
@@ -359,7 +344,7 @@ fn a_new_wound_does_not_erase_a_known_scar() {
 
 /// A scar image clears the wound over it.
 ///
-/// The other half of Lich's asymmetry: a scar is only visible once no wound
+/// The other half of the asymmetry: a scar is only visible once no wound
 /// covers it, so a `Scar<n>` image does mean the wound is gone.
 #[test]
 fn a_scar_image_clears_the_wound() {

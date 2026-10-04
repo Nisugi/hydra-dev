@@ -1,21 +1,14 @@
 //! The bounty a character is on, and what the guild will do next.
 //!
-//! [`bounty`](super::bounty) ports Lich's parser and answers *"what does this
-//! sentence say"*. **Nothing called it.** MEASURED 2026-09-21: the only
-//! non-test references to `bounty::` in the crate were inside `bounty.rs`
-//! itself, and `GameState` had no field for one -- so a fully ported,
-//! thoroughly tested classifier was dead code.
+//! [`bounty`](super::bounty) answers *"what does this sentence say"*. This is
+//! the consumer above it: anything needing memory across lines lives above
+//! the classifiers. It holds the current task and the guild's own answers.
 //!
-//! This is the consumer above it (`plan/12` section 3a: one parser, N
-//! classifiers, and anything needing memory across lines lives above the
-//! model). It holds the current task and the guild's own answers.
-//!
-//! # What the parser does not say, and `ebounty.lic` does
+//! # What the task description does not say
 //!
 //! `bounty` reads the task description. A character hunting bounties needs
 //! three more facts, and they arrive as ordinary guild speech rather than in
-//! the task itself. Ported from `ebounty.lic`'s `@taskmaster_responses`
-//! (`:950-961`) and its voucher check (`:2438`):
+//! the task itself:
 //!
 //! | Line | What it means |
 //! |---|---|
@@ -32,9 +25,7 @@
 //! # What this does NOT do
 //!
 //! **It sends nothing.** No `ask about bounties`, no travel, no looting --
-//! that is a behavior's, at M6, and `ebounty.lic` is 3,894 lines of mostly
-//! that. This is the reading half, the same split `stash.rb`, `bank.rb` and
-//! `fog.rb` took (`plan/20` section 0b).
+//! that is a behavior's. This is the reading half.
 
 use super::bounty::{Task, TaskKind};
 
@@ -50,15 +41,14 @@ pub enum Refusal {
         /// The `N` from the message, parsed as an integer.
         minutes: u32,
     },
-    /// `I don't have any tasks for you right now` -- `ebounty.lic:2596` waits
-    /// on it beside the others.
+    /// `I don't have any tasks for you right now`.
     NoneAvailable,
 }
 
 /// The bounty a character is on.
 ///
-/// Every field distinguishes "not told" from a stated absence, per
-/// `plan/12` section 5.2: a character who has never run `bounty` is not a
+/// Every field distinguishes "not told" from a stated absence: a character
+/// who has never run `bounty` is not a
 /// character with no bounty.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct BountyStatus {
@@ -131,9 +121,8 @@ impl BountyStatus {
     }
 }
 
-/// `You have N expedited task reassignment vouchers remaining` --
-/// `ebounty.lic:2438`. The count carries thousands separators in the pattern
-/// there, so they are stripped.
+/// `You have N expedited task reassignment vouchers remaining`. The count may
+/// carry thousands separators, so they are stripped.
 #[must_use]
 pub fn vouchers_remaining(line: &str) -> Option<u32> {
     let rest = line.trim().strip_prefix("You have ")?;
@@ -141,7 +130,7 @@ pub fn vouchers_remaining(line: &str) -> Option<u32> {
     super::numbers::grouped(count)
 }
 
-/// One of the guild's refusals -- `ebounty.lic:950-961`.
+/// One of the guild's refusals.
 #[must_use]
 pub fn classify_refusal(line: &str) -> Option<Refusal> {
     let text = line.trim();

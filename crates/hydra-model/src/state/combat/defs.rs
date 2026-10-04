@@ -1,7 +1,7 @@
-//! The definition tables: four TSVs, compiled once, matched in Lich's order.
+//! The definition tables: four TSVs, compiled once, matched in data order.
 //!
-//! See the parent module for what the files are and how they were cut. This
-//! file owns loading them, substituting the hand-ported patterns, and the one
+//! See the parent module for what the files are and how they were made. This
+//! file owns loading them, substituting the hand-written patterns, and the one
 //! operation every family needs: *the first def in this family that matches
 //! this text, with its captures*.
 //!
@@ -10,9 +10,8 @@
 //! Each family carries a [`RegexSet`] over its compiled patterns. One pass of
 //! the set says *which* defs match a line; only those are then run for their
 //! captures, lowest order first, so first-match-wins is exactly what a linear
-//! scan gives. Lich gates with a union of each pattern's longest literal
-//! (`defs/pattern_gate.rb`) because Ruby has no multi-pattern engine; the set
-//! is the same idea with no literal extraction to get wrong.
+//! scan gives. Gating on a union of each pattern's longest literal would do
+//! the same job; the set does it with no literal extraction to get wrong.
 //!
 //! MEASURED (release, warm, the 85 replay blobs, `first_match` once per
 //! family per line): **105 us/line linear, 3.6 us/line gated**; the `attack`
@@ -23,11 +22,11 @@
 //!
 //! A row whose pattern will not compile under this crate's `regex` is kept
 //! with `regex: None` and listed in [`Defs::compile_failures`]; a flagged
-//! `markup=1` row with no hand-port likewise. Both are counted, and
-//! `tests/combat_defs.rs` asserts the counts are what the port expects --
-//! zero and zero -- so a Lich update that adds a lookbehind or a new
-//! tag-reading pattern goes red rather than silently shrinking the grammar
-//! (Rule 2.2).
+//! `markup=1` row with no hand-written replacement likewise. Both are
+//! counted, and `tests/combat_defs.rs` asserts the counts are what is
+//! expected -- zero and zero -- so a data update that adds a lookbehind or a
+//! new tag-reading pattern goes red rather than silently shrinking the
+//! grammar.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -37,8 +36,8 @@ use regex::{Captures, Regex, RegexSet, RegexSetBuilder};
 const ATTACKS_TSV: &str = include_str!("../../../data/combat_attacks.tsv");
 const RESULTS_TSV: &str = include_str!("../../../data/combat_results.tsv");
 const EFFECTS_TSV: &str = include_str!("../../../data/combat_effects.tsv");
-/// `flare_patterns.rb`'s table, family `flare_mirror`: read only when no
-/// shipped flare matches (`flare.rs`).
+/// The further flare wordings, family `flare_mirror`: read only when no
+/// main flare matches (`flare.rs`).
 const FLARE_MIRROR_TSV: &str = include_str!("../../../data/combat_flare_mirror.tsv");
 
 /// A pattern re-expressed by hand, replacing the data's row at `(family, order)`.
@@ -47,7 +46,7 @@ pub struct HandPort {
     /// The family whose row this replaces.
     pub family: &'static str,
     /// The row's position in that family's lookup, 1-based -- so first-match
-    /// order stays exactly Lich's.
+    /// order stays exactly the data's.
     pub order: u32,
     /// The plain-text pattern.
     pub pattern: &'static str,
@@ -60,24 +59,23 @@ pub struct HandPort {
     pub veto: Option<&'static str>,
 }
 
-/// The nine patterns the extractor could not make plain, and their ports.
+/// The nine patterns the extractor could not make plain, and their
+/// replacements.
 ///
 /// Eight read an `exist` id out of the tag (`markup=1` in the data); the
-/// ninth is the single lookbehind in 954 rows (`statuses.rb:118`,
-/// `inventory/11` §2b). The id each tag-reader needs comes from the line's
-/// links (`target.rs`), which is the point: the pattern finds the sentence,
-/// the runs say who.
+/// ninth is the single lookbehind in 954 rows. The id each tag-reader needs
+/// comes from the line's links (`target.rs`), which is the point: the
+/// pattern finds the sentence, the runs say who.
 ///
-/// | Lich | Here |
+/// | Data | Here |
 /// |---|---|
-/// | `(?<target>.+?</a>) .+?!` (energy, sprite) | `(?<target>[^!]+)!` -- capture to the bang; the link inside it is the target. The original's `</a>` was the boundary; overcapturing the text is harmless because the id is the link's, not the text's. |
+/// | `(?<target>.+?</a>) .+?!` (energy, sprite) | `(?<target>[^!]+)!` -- capture to the bang; the link inside it is the target. The data pattern's `</a>` was the boundary; overcapturing the text is harmless because the id is the link's, not the text's. |
 /// | `Your <a exist="(?<id>\d+)" ...>(?<name>[^<]+)</a>` | `^\*\* Your ` / `^Your ` -- the weapon is the first link whose run follows `Your `; see `flare.rs` |
 /// | the five UCS `<a exist="([0-9]+)"` forms | the sentence without the tag; the creature is the line's first link |
 /// | `(?<target>.+?)(?<! dazed and)(?<! paralyzed and) is (?:knocked\|driven) to ... knees!` | the same without the lookbehinds, plus a veto on `(?:dazed\|paralyzed) and is ...` -- a line where the "target" would have ended in the excluded words is refused whole |
 ///
-/// The orders are read from the data, not remembered: a first draft wrote
-/// 59 and 131 for the two flares from memory, and the loader's own test said
-/// 39 and 90.
+/// The orders are read from the data, not remembered: the loader's own test
+/// checks them.
 pub const HAND_PORTED: &[HandPort] = &[
     HandPort {
         family: "flare",
@@ -135,7 +133,7 @@ pub const HAND_PORTED: &[HandPort] = &[
     },
 ];
 
-/// The `status` row carrying `statuses.rb:118`'s lookbehinds, by position.
+/// The `status` row carrying the lookbehinds, by position.
 ///
 /// Written by the loader's own report (`every_pattern_compiles` names the
 /// row) rather than by hand.
@@ -284,16 +282,16 @@ pub struct Defs {
     failures: Vec<(String, String, String, String)>,
     /// `markup=1` rows with no entry in [`HAND_PORTED`].
     unported: Vec<(String, u32)>,
-    /// `parser.rb:170`'s `SELF_IN_PATTERN`, compiled beside the tables so it
+    /// Whether a pattern addresses us, compiled beside the tables so it
     /// shares their one static rather than owning a second.
     addresses_self: Option<Regex>,
-    /// `parser.rb:252`'s `SWING_WEAPON_PATTERN`, likewise.
+    /// The weapon a swing or fire line names, likewise.
     swing_weapon: Option<Regex>,
-    /// `processor.rb`'s `NARRATION_PATTERN`: creature-linked lines that
-    /// carry no combat fact and must not drive the target switcher.
+    /// Creature-linked lines that carry no combat fact and must not drive
+    /// the target switcher.
     narration: Vec<Regex>,
-    /// `processor.rb:1205`: *"You nock `<ammo>` in your `<bow>`."* -- the only
-    /// clue a pre-empted fire was a fire.
+    /// *"You nock `<ammo>` in your `<bow>`."* -- the only clue a pre-empted
+    /// fire was a fire.
     nock: Option<Regex>,
 }
 
@@ -336,9 +334,9 @@ fn build() -> Defs {
                 .collect();
             let mut pattern = column(&cols, 6).unwrap_or("").to_owned();
 
-            // A hand-ported row is replaced at the same position. A
-            // tag-reading row with no port is a fact, not an error, until the
-            // test says otherwise.
+            // A hand-written row replaces the data's at the same position. A
+            // tag-reading row with no replacement is a fact, not an error,
+            // until the test says otherwise.
             let port = HAND_PORTED
                 .iter()
                 .find(|p| p.family == family && p.order == order);
@@ -398,9 +396,8 @@ fn build() -> Defs {
         family.build_gate();
     }
     out.addresses_self = Regex::new(r"(?i)\b(?:at|towards?|upon|around|near|on)\s+your?\b").ok();
-    // Lich's `(?<weapon>[^<]+?) at (?=<|\S)`: the capture ends at the ` at `
-    // that precedes the target. `[^<]` and the lookahead both existed to stop
-    // at a link tag; in plain text the target simply follows.
+    // The capture ends at the ` at ` that precedes the target. In plain text
+    // the target simply follows; there is no link tag to stop at.
     out.swing_weapon = Regex::new(
         r"^You(?: take aim and)? (?:swing|fire) (?:an? |your |some )?(?<weapon>.+?) at \S",
     )
@@ -409,10 +406,10 @@ fn build() -> Defs {
         r" leaps from the back of .+? as .+? topples, narrowly avoiding being pinned",
         r" looks a little bit more wary after that display!",
         // a hidden creature revealed by an AoE flare: printed BEFORE the
-        // bloom line that names it (hunt log 2026-09-07 22:14:27)
+        // bloom line that names it (seen in a recorded hunt)
         r" is forced out of hiding!",
         r" gurgles out an animalistic shriek of rage, ",
-        // a sanguine ooze splitting on the hit (hunt log 2026-09-07 23:19)
+        // a sanguine ooze splitting on the hit (seen in a recorded hunt)
         r" splatter across the ground, wobbling disconcertingly as they twitch together to form ",
         r" pulses larger, bubbling grotesquely with new mass\.",
         r" pulses monstrously as .+? swells to its full size!",
@@ -467,8 +464,7 @@ impl Defs {
 
     /// The first def in `family` whose pattern matches `text`, with captures.
     ///
-    /// This is `table.lookup.each { |pattern, ...| pattern.match(line) }` in
-    /// every Lich def module: first match wins, in assembly order.
+    /// First match wins, in data order.
     #[must_use]
     pub fn first_match<'t>(&self, family: &str, text: &'t str) -> Option<(&Def, Captures<'t>)> {
         self.candidates(family, text)
@@ -500,7 +496,7 @@ impl Defs {
 
     /// Does a def's own pattern text address us?
     ///
-    /// `parser.rb:170`, `SELF_IN_PATTERN = /\b(?:at|towards?|upon|around|near|on)\s+your?\b/i`,
+    /// `\b(?:at|towards?|upon|around|near|on)\s+your?\b`, case-insensitive,
     /// tested against the def's **source**: some inbound defs name us in the
     /// literal rather than a capture (*"springs from the shadows and strikes
     /// at you!"*), and have an attacker capture and no target capture.
@@ -513,9 +509,9 @@ impl Defs {
 
     /// The weapon a 2p swing or fire line names in prose.
     ///
-    /// `parser.rb:246-256`: swing lines do not capture the weapon in their
-    /// def -- `You swing a kelyn-edged slim short sword at ...` -- and the
-    /// processor needs it *"to claim pre-flares by weapon"*.
+    /// Swing lines do not capture the weapon in their def -- `You swing a
+    /// kelyn-edged slim short sword at ...` -- and the state machine needs it
+    /// to claim pre-flares by weapon.
     #[must_use]
     pub fn swing_weapon(&self, text: &str) -> Option<String> {
         self.swing_weapon
@@ -527,10 +523,9 @@ impl Defs {
 
     /// Is this narration that links a creature but states no combat fact?
     ///
-    /// `processor.rb:335-356`: a rider leaping clear of its toppling mount,
-    /// bystanders growing wary, our own target-set echo. *"Fed to the target
-    /// switcher these split the open attack into phantom per-creature
-    /// events."*
+    /// A rider leaping clear of its toppling mount, bystanders growing wary,
+    /// our own target-set echo. Fed to the target switcher, these would split
+    /// the open attack into phantom per-creature events.
     #[must_use]
     pub fn is_narration(&self, text: &str) -> bool {
         self.narration.iter().any(|re| re.is_match(text))
@@ -547,7 +542,7 @@ impl Defs {
     }
 
     /// The names in an `attack_class` role: which attacks are environmental,
-    /// self-inflicted, or room-targeted (`attacks.rb:601-608`).
+    /// self-inflicted, or room-targeted.
     pub fn attack_class(&self, role: Role) -> impl Iterator<Item = &str> {
         self.family("attack_class")
             .iter()

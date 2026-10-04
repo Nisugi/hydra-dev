@@ -1,6 +1,6 @@
 //! Damage lines, the coup kill line, and the crit lookahead.
 //!
-//! `processor.rb:1582-1690`. ONE record per landed hit, damage bound to the
+//! ONE record per landed hit, damage bound to the
 //! crit it produced: the binding only exists here, where both are in scope.
 
 use crate::crit::Location;
@@ -84,7 +84,7 @@ impl Cursor<'_> {
             (Some(fc), _) => self.flare_mut(fc).hits.push(hit),
             (None, Some(cur)) => self.ev_mut(cur).hits.push(hit),
             // Seeking damage with no event: only reachable after a superseded
-            // cast left nothing open. Lich would raise here; sink it instead.
+            // cast left nothing open. Sink it rather than fail.
             (None, None) => self.orphan_hits.push(hit),
         }
     }

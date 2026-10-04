@@ -2,8 +2,6 @@
 //! as a command ([`Deed`]) -- the hands, a cast, a stance, a language, a key,
 //! the followers. Nothing here decides where to walk; it does what it was
 //! handed, to completion, and says whether it could.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive/deeds.rs`, whole.
 
 use std::time::Duration;
 
@@ -29,8 +27,7 @@ const MAX_WAITS: u32 = 3;
 
 impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Driver<'_, F, W> {
     /// One deed of a crossing. **Every command is sent by [`Self::put`]**,
-    /// Lich's `fput`, which sends again when the game answers with
-    /// roundtime.
+    /// which sends again when the game answers with roundtime.
     pub(super) async fn deed(
         &mut self,
         trip: &mut Trip,
@@ -194,8 +191,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         Ok(answer)
     }
 
-    /// [`Deed::CastAt`]: Phase at an insignia, as the map's own procs have
-    /// it -- wait for the mana, cast, and cast again while armour hinders
+    /// [`Deed::CastAt`]: Phase at an insignia, as the map's steps ask
+    /// for it -- wait for the mana, cast, and cast again while armour hinders
     /// it; each wait bounded. `Err` says why it gave up.
     async fn cast_to_be_carried(
         &mut self,
@@ -232,8 +229,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         )))
     }
 
-    /// Lich's `Spell#affordable?`, as the walker's facts have it. Not known
-    /// is affordable: one refused `prepare` at worst.
+    /// Whether the walker can afford to cast `name`, as its facts have it.
+    /// Not known is affordable: one refused `prepare` at worst.
     fn affords(&self, name: &str, setting: &Setting) -> bool {
         self.walker(setting)
             .affordable_spells

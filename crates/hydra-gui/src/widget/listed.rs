@@ -1,8 +1,7 @@
 //! What is in the room, one kind to a widget: its creatures, its objects,
-//! its players. The author, 2026-09-30: *"the objects window should not say
-//! also here: inside the window, it should just list the items. It's
-//! settings should have an option to list them horizontally separated by
-//! commas or vertically"*, and the same of the players and the creatures.
+//! its players. Each lists just the names, with no "Also here:" label, and
+//! its settings say whether they go across, separated by commas, or down,
+//! one to a line.
 //!
 //! Each name is a link, as in the story and the Room widget (`described.rs`):
 //! a click opens its menu, and an object is carried from it with the drag
@@ -115,7 +114,7 @@ mod tests {
     }
 
     /// Across, the names on one line with commas between; down, one to a
-    /// line; no label either way (the author, 2026-09-30). Unknown and none
+    /// line; no label either way. Unknown and none
     /// say so.
     #[test]
     fn a_room_list_goes_across_or_down() {

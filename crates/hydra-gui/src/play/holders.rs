@@ -1,27 +1,24 @@
-//! A play window's windows, free inside it (`plan/47` step 6, `plan/49`
-//! Stage A): each a standalone window around one widget or a custom window
-//! of several, that drags by its title bar and resizes by its edges, and
-//! lands snapped (`crate::snap`). What each holds scrolls rather than grows,
-//! and a scroll area keeps its own presses, so the title bar is where a
-//! window is moved from.
+//! A play window's windows, free inside it: each a standalone window around
+//! one widget or a custom window of several, that drags by its title bar
+//! and resizes by its edges, and lands snapped (`crate::snap`). What each
+//! holds scrolls rather than grows, and a scroll area keeps its own
+//! presses, so the title bar is where a window is moved from.
 //!
-//! `VellumFE`'s way with egui windows (`reference/VellumFE/src/frontend/gui/app/zones.rs:1927-2084`):
-//! while nobody presses on a window, it is pinned to the rect the layout
-//! keeps -- its position fed and its size held -- because egui's own memory
-//! of a window must never win. From a press that reaches it until the
+//! How egui windows are held: while nobody presses on a window, it is
+//! pinned to the rect the layout keeps -- its position fed and its size
+//! held -- because egui's own memory of a window must never win. From a press that reaches it until the
 //! release, egui owns it and every handle behaves natively; each frame the
 //! rect egui drew is snapped and kept, and the release frame's is where it
 //! lands. Shift snaps to nothing.
 //!
 //! **Every window a press reaches is let go, not only one.** Windows tile,
 //! so two windows' resize handles meet on each shared edge, and it is egui
-//! that picks which of them a press resizes -- the one on top. `VellumFE`
-//! latches one window and needs a page of rules to latch the same one egui
-//! chose (`zones.rs`, `should_claim_latch`); here each window the press
-//! reaches is let go, and whichever egui moved is the one kept. The others,
-//! let go but untouched, stay where they were.
+//! that picks which of them a press resizes -- the one on top. Latching one
+//! window would need a page of rules to latch the same one egui chose; so
+//! each window the press reaches is let go, and whichever egui moved is the
+//! one kept. The others, let go but untouched, stay where they were.
 //!
-//! **Zones** (`plan/49` Stage E): each window lives in the main area or a
+//! **Zones**: each window lives in the main area or a
 //! drawer, drawn inside it (`crate::layout::Zones`). A window moved by a
 //! drag lands in the zone it is let go over, a drawer before the main area
 //! it lies on; one resized stays in its own. While a drag carries a window
@@ -320,8 +317,8 @@ impl Play {
                 continue;
             };
             // The grid shows once a window moves or changes its size under a
-            // drag, never for a click (the author, 2026-09-28: "Clicking is
-            // not an active drag"). The drag is egui's word -- the pointer
+            // drag, never for a click: clicking is not an active drag. The
+            // drag is egui's word -- the pointer
             // past a click's reach -- because a window egui draws off where
             // its layout keeps it has moved, by its rect, at a mere press.
             let moved = (now.min - engaged.start.min).length() > 0.5;
@@ -443,7 +440,7 @@ fn holder_window(
         hydra_ui::theme::TitleAlign::Center => egui::Align::Center,
         hydra_ui::theme::TitleAlign::Right => egui::Align::Max,
     };
-    // Dragged from anywhere, as `VellumFE`'s are: dragged by its title in
+    // Dragged from anywhere: dragged by its title in
     // `TitleBar` mode the fork hands the move over apart from the area, and
     // the rect the window reports stays where the press began, so nothing
     // could be snapped. Content that takes its own presses keeps them.
@@ -472,8 +469,7 @@ fn holder_window(
 /// window whose edges reach it, since a resize handle lies just outside a
 /// window and two meet on a shared edge. A press on anything else on top --
 /// a menu, a popup -- reaches none: without that, choosing from the Layout
-/// menu over a window moved the window beneath. `VellumFE`'s latch asks the
-/// same of `layer_id_at` (`zones.rs`, `should_claim_latch`).
+/// menu over a window moved the window beneath.
 fn reached(
     context: &egui::Context,
     layout: &Layout,

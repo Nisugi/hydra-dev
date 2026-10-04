@@ -1,10 +1,9 @@
 //! [`GameState`]: one character's state, and the one place frames enter it.
 //!
-//! Blueprint: Cena's `cena-model/src/state.rs`. Every area the game states
-//! is kept (the author, 2026-10-02: "I WANT ALL THE DATA"). Not here, by the
-//! plan's leave-out lists: guard words, the herb table and doses, triggers and
-//! their flags, the sorter, the loot ledger, room claiming. Waiting for later
-//! steps: the player's own injuries (the GUI), and the login built for Lich.
+//! Every area the game states is kept: all of the data, not a chosen subset.
+//! Not here, because they are automation rather than game state: guard words,
+//! the herb table and doses, triggers and their flags, the sorter, the loot
+//! ledger, room claiming. Not kept yet: the player's own injuries.
 
 pub mod afflictions;
 pub mod armaments;
@@ -227,7 +226,7 @@ impl GameState {
     }
 
     /// Hidden targets: ids the game offers to attack that the room does not
-    /// show (Lich's `GameObj.hidden_targets`).
+    /// show.
     #[must_use]
     pub fn hidden_targets(&self) -> Vec<i64> {
         let known: Vec<i64> = self.creatures.in_room().map(|c| c.id).collect();

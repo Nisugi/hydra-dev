@@ -1,12 +1,9 @@
 //! One connection's feed into the player log: what is captured, and what a
 //! line is tagged once its chunk is understood.
 //!
-//! Blueprint: Cena's `cena-session/src/player_log/feed.rs` and `tap.rs`.
-//!
-//! > **AUTHOR, 2026-09-21:** *"One of my biggest goals for this program is to be
-//! > able to separate a combat feed out from the main feed ... with enough
-//! > definitions we can have a classifier that classifies a blob as combat if
-//! > it contains one of our defs."*
+//! A goal of the log is a combat feed separable from the main feed: with
+//! enough definitions, a blob is classified as combat when it contains one of
+//! them.
 //!
 //! # A line's class is not known when the line ends
 //!

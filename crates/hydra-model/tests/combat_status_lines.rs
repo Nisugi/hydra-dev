@@ -1,9 +1,9 @@
 //! Status onset and expiry lines, including the one lookbehind in the data.
 //!
-//! `statuses.rb:118` is the single pattern of 954 that Rust's `regex` cannot
-//! compile as written: a `kneeling` onset guarded by two negative lookbehinds,
-//! so that *"X, dazed and is knocked to his knees"* does not read `X, dazed
-//! and` as the target. Ported as a positive match plus a line-level veto
+//! The `kneeling` onset is the single pattern of 954 that Rust's `regex`
+//! cannot compile as written: it is guarded by two negative lookbehinds, so
+//! that *"X, dazed and is knocked to his knees"* does not read `X, dazed and`
+//! as the target. It is written as a positive match plus a line-level veto
 //! (`defs::HAND_PORTED`), the shape `crit/match_index.rs` uses for the one
 //! lookahead in the crit tables.
 
@@ -42,7 +42,7 @@ fn a_knockdown_to_the_knees_is_kneeling_unless_the_veto_fires() {
     assert_eq!(status.target.and_then(|a| a.id), Some(7));
 
     // The lookbehind's case: the words before ` is knocked` are a status
-    // rider, not a name. Lich refuses the match; so does the veto.
+    // rider, not a name. The veto refuses the match.
     let vetoed = line_of("A kobold, dazed and is knocked to his knees!");
     assert_ne!(
         StatusLine::classify(&vetoed).map(|s| s.status),

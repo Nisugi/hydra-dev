@@ -1,10 +1,10 @@
 //! The 71 replay fixtures, through the state machine.
 //!
-//! Lich's `replay_spec.rb` drives each blob through `parse_events` and
-//! asserts the events reproduce the `# expect:` header under the floor
-//! contract: *"numeric: exact. set fields: every expected fact must be
-//! present (extras tolerated -- the header is a floor)."* This is that test
-//! against [`CombatTracker`], with the same `summarize` reduction:
+//! Each blob is driven through [`CombatTracker`], and the events must
+//! reproduce the `# expect:` header under the floor contract: numeric fields
+//! are exact; for set fields every expected fact must be present, and extras
+//! are tolerated -- the header is a floor. The events are reduced to the
+//! header's vocabulary as follows:
 //!
 //! - `attacks`: every event's name, plus `cast` for a `via_cast` event and
 //!   `ambush` for an ambush-flagged one
@@ -114,7 +114,8 @@ fn run(lines: &[String], tables: &Arc<CritTables>) -> ChunkFacts {
     tracker.take_facts().into_iter().next().unwrap_or_default()
 }
 
-/// `replay_spec.rb`'s `summarize`, as `(key, value)` pairs plus the hit count.
+/// The events reduced to the header's vocabulary, as `(key, value)` pairs
+/// plus the hit count.
 fn summarize(facts: &ChunkFacts) -> (BTreeSet<(String, String)>, usize) {
     let mut got = BTreeSet::new();
     let mut dmg = 0;
@@ -165,7 +166,7 @@ fn summarize(facts: &ChunkFacts) -> (BTreeSet<(String, String)>, usize) {
 fn every_replay_blob_reproduces_its_header() {
     let tables = Arc::new(CritTables::load().expect("crit tables load"));
     let blobs = load_blobs();
-    assert!(blobs.len() >= 50, "replay_spec.rb asserts >= 50 blobs");
+    assert!(blobs.len() >= 50, "the curated slice has at least 50 blobs");
     let mut report = Vec::new();
     // One untimed pass first. The tables compile on first touch (~100ms) and
     // `regex` builds each DFA lazily, so a single cold pass measures startup,
@@ -216,8 +217,8 @@ fn every_replay_blob_reproduces_its_header() {
             ));
         }
     }
-    // MEASURED, printed under `--nocapture`: the parser, the chunk and the
-    // state machine together, per real feed line. `plan/06` §1.9.
+    // Measured and printed under `--nocapture`: the parser, the chunk and
+    // the state machine together, per real feed line.
     let elapsed = started.elapsed();
     println!(
         "{} blobs, {total_lines} lines through parser + FSM in {elapsed:?}: {:.0}µs/line",

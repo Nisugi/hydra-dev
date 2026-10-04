@@ -1,15 +1,16 @@
-//! `.go2` and `.route2`: travel on Hydra's command line, go2's own words
+//! `.go2` and `.route2`: travel on Hydra's command line
 //! (`hydra_travel::command`).
 //!
 //! `.go2 <place>` walks there (`hydra_travel::walk`), one walk a character:
 //! another `.go2` stops the first and sets out, and `.go2 stop` and `.stop`
 //! stop it. `.route2` says the route, priced for this character as it is
-//! now, and sends nothing; `.go2 targets`, `list`, `save` and `delete` are
-//! go2's; `.go2 coverage` says how much of the map Hydra walks yet. A route
-//! is drawn on the character's minimap (`hydra_map::show_route`): a walk's
-//! as it goes, a `.route2`'s until `.route2 clear` or the next. The minimap
-//! asks with these words too: `.route2 <room> --brief` for a click on a
-//! room, `.go2 <room>` for one on the goal.
+//! now, and sends nothing; `.go2 targets`, `list`, `save` and `delete` list
+//! the places there are and keep the player's own; `.go2 coverage` says how
+//! much of the map Hydra walks yet. A route is drawn on the character's
+//! minimap (`hydra_map::show_route`): a walk's as it goes, a `.route2`'s
+//! until `.route2 clear` or the next. The minimap asks with these words too:
+//! `.route2 <room> --brief` for a click on a room, `.go2 <room>` for one on
+//! the goal.
 //!
 //! `to <character>`, for `.go2` and `.route2`, is the room another
 //! character running here stands in, as it is when asked: the walk goes
@@ -18,9 +19,6 @@
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
 //! model from the session, its Travel page, and the travel file.
-//!
-//! Blueprint: Cena's `crates/cena/src/travel.rs` and
-//! `cena-behavior/src/travel/desk.rs`.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -215,7 +213,7 @@ async fn go(
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
-    // go2's `--instability=<room>`, and the place without it.
+    // `--instability=<room>`, and the place without it.
     let instability_at = what
         .split_whitespace()
         .find_map(|word| word.strip_prefix("--instability=")?.parse::<u32>().ok());
@@ -291,7 +289,7 @@ async fn go(
 }
 
 /// A room of the Elemental Confluence: the goal a walk into the plane is
-/// given, though go2's words decide where it ends.
+/// given, though the words typed decide where it ends.
 fn plane_room(map: &Map) -> RoomId {
     map.rooms()
         .iter()

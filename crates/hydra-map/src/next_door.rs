@@ -1,8 +1,5 @@
-//! The maps next door (Cena's author, of its `plan/53` §8b: *"let's try the
-//! joins too. We might remove them we might keep them, but might as well
-//! see"*).
-//!
-//! Blueprint: Cena's `crates/cena/src/atlas/next_door.rs`.
+//! The maps next door: a neighbouring area's sheet, drawn beside the one a
+//! character is on.
 //!
 //! Each map keeps its own sheet; one next door is drawn beside it where a
 //! walk joins them: the two rooms of the first compass walk found one

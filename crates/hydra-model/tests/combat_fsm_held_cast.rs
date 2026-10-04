@@ -1,4 +1,4 @@
-//! `processor_inbound_spec.rb`, ported (2 of 3): the bare-cast hold across a
+//! Attribution at the state-machine level: the bare-cast hold across a
 //! chunk boundary, and the glowbark chain (flare-attributed statuses).
 //!
 //! See `combat_fsm_inbound.rs` for the harness contract.

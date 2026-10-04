@@ -1,7 +1,6 @@
-//! The keys' names (`plan/47` step 7): each key by the name winit gives its
+//! The keys' names: each key by the name winit gives its
 //! physical code, which keys type, the numpad's names in the fork, and the
-//! keys egui has no name for, which the fork catches for Hydra. Moved out of
-//! `keys.rs` at its cap.
+//! keys egui has no name for, which the fork catches for Hydra.
 
 use std::collections::HashSet;
 
@@ -82,9 +81,9 @@ pub(super) const NUMPAD: &[(&str, &str)] = &[
     ("NumpadDecimal", "num_decimal"),
 ];
 
-/// Keys egui has no name for, which the author's fork catches before egui
-/// sees them when Hydra asks (`eframe::Frame::set_key_capture`, pinned at
-/// `ed8b264`, `plan/47` step 7): their winit names and codes.
+/// Keys egui has no name for, which Hydra's eframe fork catches before egui
+/// sees them when Hydra asks (`eframe::Frame::set_key_capture`): their
+/// winit names and codes.
 pub(super) const CAPTURED: [(&str, KeyCode); 5] = [
     ("Pause", KeyCode::Pause),
     ("ScrollLock", KeyCode::ScrollLock),
@@ -125,7 +124,7 @@ pub(super) fn known(key: &str) -> Result<String, String> {
         ));
     }
     Err(format!(
-        "{key} is not a key winit names; see the key names in plan/47 step 7."
+        "{key} is not a key winit names; a key is named by its winit code, such as Numpad8, F13 or KeyA."
     ))
 }
 
@@ -166,7 +165,7 @@ pub(crate) fn winit_name(key: Key) -> Option<String> {
 /// Whether the key of this name types something when pressed. A bound
 /// key that does is taken with what it typed: egui sends a letter's text
 /// beside its press unless Ctrl or Cmd is held, so Alt+C did its macro and
-/// typed a `c` as well (the review of 2026-09-29).
+/// typed a `c` as well.
 pub(crate) fn types(key: &str) -> bool {
     TYPING.contains(&key)
 }

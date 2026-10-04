@@ -1,25 +1,24 @@
 //! Bounty tasks: what the Adventurer's Guild has asked for.
 //!
-//! Ports `lib/gemstone/bounty/parser.rb` (165 lines) and the parts of
-//! `task.rb` that answer questions about a parsed task. A stateless classifier
-//! over one command's output, which is the shape `plan/12` §3a asks for and
-//! the shape `skills.rs` and `psm.rs` already take.
+//! The bounty report, and the questions a parsed task answers. A stateless
+//! classifier over one command's output, the shape `skills.rs` and `psm.rs`
+//! already take.
 //!
 //! # Two stages, and the wire distinguishes them
 //!
 //! A bounty has an **assignment** -- "go see the gem dealer" -- and then a
-//! **task** with requirements once you ask about it. `TASK_MATCHERS` covers
+//! **task** with requirements once you ask about it. The matcher table covers
 //! both, which is why there is a `GemAssignment` beside a `Gem`, and why a
 //! caller checking "do I have work to do" wants [`TaskKind::is_actionable`]
 //! rather than merely "is it not `None`".
 //!
 //! # ORDER IS LOAD-BEARING
 //!
-//! `parser.rb:87` walks `TASK_MATCHERS` in declaration order and returns the
-//! first match. That is not incidental: `:bandit` is declared before `:cull`
-//! and its pattern is `:cull`'s with `bandit` substituted for the creature
-//! capture, so a bandit task matches **both** and only the order decides. Same
-//! for `:dangerous_spawned` before `:dangerous`.
+//! The matchers are walked in declaration order and the first match wins.
+//! That is not incidental: `Bandit` is declared before `Cull` and its pattern
+//! is `Cull`'s with `bandit` substituted for the creature capture, so a
+//! bandit task matches **both** and only the order decides. Same for
+//! `DangerousSpawned` before `Dangerous`.
 //!
 //! The matcher table preserves that order and `the_order_is_load_bearing` in the
 //! tests asserts the two pairs specifically, so a future sort or a `HashMap`
@@ -27,8 +26,8 @@
 //!
 //! # The town is not always the captured town
 //!
-//! `determine_town` (`parser.rb:139-153`) overrides the capture in five cases,
-//! four of them because the guard phrasing names no town at all:
+//! The town is overridden in five cases, four of them because the guard
+//! phrasing names no town at all:
 //!
 //! | Phrase | Town |
 //! |---|---|
@@ -38,10 +37,9 @@
 //! | mentions Captain, Reiya, Ataum or Galeb | Contempt |
 //! | `gem dealer in has received` | Contempt |
 //!
-//! **The last is a workaround for a live typo**, and Lich says so: *"a
-//! temporary workaround because of an actual typo in the messaging that should
-//! be removed if it is ever actually fixed."* Ported with the comment, because
-//! a reader who finds it and "fixes" it breaks Contempt gem bounties.
+//! **The last is a workaround for a live typo** in the game's messaging,
+//! to be removed only if the game ever fixes it. Commented where it lives,
+//! because a reader who finds it and "fixes" it breaks Contempt gem bounties.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -159,10 +157,10 @@ pub struct Task {
     /// Every named capture the pattern produced, by name.
     ///
     /// **A map rather than named fields**, and this is the one place in the
-    /// character model where C21 argues the other way: the capture set differs
-    /// per task kind (a skin task has `quality`, a gem task has `gem`, an
-    /// escort has `start` and `destination`), so named fields would be twenty
-    /// mostly-`None` options. `requirements` is Lich's own name for it.
+    /// character model where typed fields lose: the capture set differs per
+    /// task kind (a skin task has `quality`, a gem task has `gem`, an escort
+    /// has `start` and `destination`), so named fields would be twenty
+    /// mostly-`None` options.
     pub requirements: BTreeMap<String, String>,
 }
 
@@ -175,8 +173,7 @@ impl Task {
 
     /// How many of the thing are needed, where the task counts.
     ///
-    /// `parser.rb:113` converts `number` with `to_i`; this returns `None`
-    /// rather than `0` for a task with no count, because "no count" and "zero
+    /// Returns `None` rather than `0` for a task with no count, because "no count" and "zero
     /// left" are different answers.
     #[must_use]
     pub fn number(&self) -> Option<u32> {
@@ -204,7 +201,7 @@ type Matcher = (TaskKind, &'static str);
 
 /// Shared sub-patterns, expanded into the matchers below.
 ///
-/// Named as Lich names them so the two files can be diffed.
+/// Named for what they match.
 mod frag {
     /// The guild's preamble, optional.
     pub const HMM: &str = r"(?:Hmm, I've got a task here from .*?(?P<town>[A-Z].*?)\..*?)?";
@@ -220,8 +217,8 @@ mod frag {
 
 /// Build the ordered matcher table.
 ///
-/// Rust's `regex` crate has no alternation of named groups with the same name,
-/// which Ruby allows -- so the `GUARD` union numbers its town captures
+/// Rust's `regex` crate has no alternation of named groups with the same
+/// name -- so the `GUARD` union numbers its town captures
 /// `town3`..`town10` and [`town_from`] reads whichever fired.
 fn matchers() -> &'static Vec<(TaskKind, Regex)> {
     static MATCHERS: OnceLock<Vec<(TaskKind, Regex)>> = OnceLock::new();
@@ -238,7 +235,7 @@ fn matchers() -> &'static Vec<(TaskKind, Regex)> {
         ];
         // The table is built in two halves only because a `concat!` of
         // runtime strings needs a helper; the ORDER across both is the
-        // declaration order of `parser.rb:25-79` and must not change.
+        // declaration order and must not change.
         let mut out: Vec<(TaskKind, Regex)> = Vec::new();
         for (kind, pattern) in specs {
             if let Ok(re) = Regex::new(pattern) {
@@ -268,9 +265,9 @@ fn concat_frag(prefix: &str, rest: &str) -> &'static str {
 /// Declaration order continues from [`matchers`]; see the module docs on why
 /// it matters.
 fn remaining_specs() -> Vec<(TaskKind, String)> {
-    // Split into three only to respect Rule 4.1's 100-line function cap; the
-    // ORDER across all three is `parser.rb:25-79`'s declaration order and must
-    // not change. See the module docs.
+    // Split into three only to respect the 100-line function cap; the ORDER
+    // across all three is the declaration order and must not change. See the
+    // module docs.
     let mut out = assignment_specs();
     out.extend(terminal_specs());
     out.extend(task_specs());
@@ -410,14 +407,12 @@ fn task_specs() -> Vec<(TaskKind, String)> {
         (
             TaskKind::Cull,
             // **The three "help X by suppressing" variants come FIRST.**
-            // Ruby anchors each with its own trailing phrase (`during the
-            // retrieval effort`), so its lazy `[^.]+?` stops in the right
-            // place whatever order they are tried in. Rust's alternation
-            // takes the leftmost branch that matches at all, so the generic
-            // branch -- which has no trailing phrase -- would win and swallow
-            // `during the retrieval effort` into `area`. Found by the spec
-            // corpus: three cases had `area` = "Old Ta'Faendryl during the
-            // retrieval effort".
+            // Each is anchored by its own trailing phrase (`during the
+            // retrieval effort`). Rust's alternation takes the leftmost branch
+            // that matches at all, so the generic branch -- which has no
+            // trailing phrase -- would otherwise win and swallow `during the
+            // retrieval effort` into `area`, giving `area` = "Old
+            // Ta'Faendryl during the retrieval effort".
             format!(
                 r"^You have been tasked to help (?P<assist2>\w+) rescue a missing child by suppressing (?P<creature2>[^.]+) activity {loc2} during the rescue attempt\.  You need to kill (?P<number2>\d+) (?:more\s+)?of them to complete your task\.$|^You have been tasked to help (?P<assist3>\w+) retrieve an heirloom by suppressing (?P<creature3>[^.]+) activity {loc3} during the retrieval effort\.  You need to kill (?P<number3>\d+) (?:more\s+)?of them to complete your task\.$|^You have been tasked to help (?P<assist4>\w+) kill a dangerous creature by suppressing (?P<creature4>[^.]+) activity {loc4} during the hunt\.  You need to kill (?P<number4>\d+) (?:more\s+)?of them to complete your task\.$|^You have been tasked to(?: help (?P<assist>\w+))? suppress (?P<creature>[^.]+) activity {loc}\.  You need to kill (?P<number>\d+) (?:more\s+)?of them to complete your task\.$",
                 loc2 = loc.replace("(?P<area>", "(?P<area2>").replace("(?P<town2>", "(?P<town2b>"),
@@ -432,7 +427,7 @@ fn task_specs() -> Vec<(TaskKind, String)> {
     ]
 }
 
-/// Normalise a creature name (`parser.rb:128-137`).
+/// Normalise a creature name.
 ///
 /// Two families the game qualifies with an adjective that is not part of the
 /// creature's identity for hunting purposes.
@@ -445,7 +440,7 @@ fn normalize_creature(raw: &str) -> String {
     }
 }
 
-/// Decide the town (`parser.rb:139-153`).
+/// Decide the town.
 ///
 /// Four overrides exist because the guard phrasing names no town; the fifth is
 /// a workaround for a typo in the game's own messaging.
@@ -459,9 +454,9 @@ fn town_from(description: &str, captured: Option<&str>) -> Option<String> {
     if description.ends_with("the elderly guard in the East Guardtower.") {
         return Some("Mist Harbor".to_owned());
     }
-    // **The typo workaround.** Lich: "a temporary workaround because of an
-    // actual typo in the messaging that should be removed if it is ever
-    // actually fixed." Removing it breaks Contempt gem bounties.
+    // **The typo workaround**, for an actual typo in the game's messaging.
+    // Remove it only if the game ever fixes the typo: removing it now breaks
+    // Contempt gem bounties.
     if description.contains("gem dealer in has received") {
         return Some("Contempt".to_owned());
     }
@@ -500,7 +495,7 @@ pub fn classify(description: &str) -> Option<Task> {
             let value = value.as_str();
             // The duplicated-name suffixes exist only because Rust's `regex`
             // forbids two groups of one name in an alternation; strip them so
-            // a caller sees Lich's vocabulary.
+            // a caller sees one name per requirement.
             let key = name.trim_end_matches(|c: char| c.is_ascii_digit());
             if key == "town" {
                 captured_town = Some(value);
@@ -508,9 +503,8 @@ pub fn classify(description: &str) -> Option<Task> {
             }
             let value = match key {
                 "creature" => normalize_creature(value),
-                // `parser.rb:116-117` downcases the action, so a caller
-                // comparing against "loot" does not have to know the wire
-                // shouts it.
+                // The action is downcased, so a caller comparing against
+                // "loot" does not have to know the wire shouts it.
                 "action" => value.to_ascii_lowercase(),
                 _ => value.to_owned(),
             };

@@ -1,17 +1,17 @@
-//! The combat definition tables: they load, whole, in Lich's order.
+//! The combat definition tables: they load, whole, in their lookup order.
 //!
 //! The counts are the extractor's, printed when the TSVs were cut:
 //!
 //! ```text
 //! $ ruby crates/hydra-model/tools/extract_combat_defs.rb \
-//!       C:/Gemstone/lich-5/lib/gemstone/combat/defs crates/hydra-model/data
+//!       <defs dir> crates/hydra-model/data
 //! combat_attacks.tsv: 376 rows
 //! combat_results.tsv: 222 rows
 //! combat_effects.tsv: 356 rows
 //! total: 954 rows
 //!   attack 362  outcome 178  flare 153  status 144  damage 34  spell_loss 18
 //!   assault 16  sequence 15  resolution 9  attack_class 6  ucs 6 ...
-//! patterns kept verbatim with markup=1 (hand-ported in Rust): 8
+//! patterns kept verbatim with markup=1 (hand-written in Rust): 8
 //! ```
 //!
 //! A regeneration that changes them changes these numbers, and that is the
@@ -58,16 +58,15 @@ fn every_family_loads_with_its_count() {
     assert_eq!(
         total,
         954 + 277,
-        "954 rows across Lich's three files, 277 mirror flares"
+        "954 rows across the three def files, 277 mirror flares"
     );
 }
 
 /// **Every pattern compiles under this crate's `regex`.**
 ///
-/// `inventory/11` §2b measured exactly one def needing lookbehind
-/// (`statuses.rb:118`), and `HAND_PORTED` re-expresses it as a positive
-/// pattern plus a veto. A non-empty list here is a Lich update that added a
-/// feature Rust lacks; the row is kept (`regex: None`) rather than dropped,
+/// Exactly one def needs lookbehind, and `HAND_PORTED` re-expresses it as a
+/// positive pattern plus a veto. A non-empty list here is a regenerated table
+/// that uses a feature Rust lacks; the row is kept (`regex: None`) rather than dropped,
 /// so the shortfall is this assertion and not a silent gap.
 #[test]
 fn every_pattern_compiles() {
@@ -84,13 +83,13 @@ fn every_pattern_compiles() {
     );
 }
 
-/// **Every tag-reading pattern has a hand-port, and every port lands.**
+/// **Every tag-reading pattern has a hand-written form, and every one lands.**
 ///
 /// The extractor flagged eight; `HAND_PORTED` must name each by
-/// `(family, order)`, plus the one lookbehind. An unported one is a pattern
-/// silently missing from its family -- the shape of loss Rule 2.2 forbids.
-/// A port at a wrong order silently replaces the WRONG row, which is why the
-/// ported row's original text is checked too: it must have been a row the
+/// `(family, order)`, plus the one lookbehind. A missing one is a pattern
+/// silently missing from its family, and silent loss is never acceptable.
+/// An entry at a wrong order silently replaces the WRONG row, which is why the
+/// replaced row's original text is checked too: it must have been a row the
 /// extractor could not make plain.
 #[test]
 fn every_markup_pattern_is_hand_ported() {
@@ -131,7 +130,7 @@ fn every_markup_pattern_is_hand_ported() {
 
 /// Order is preserved: each family's rows are 1..=n, ascending.
 ///
-/// First-match-wins is only Lich's rule if the order is Lich's.
+/// First-match-wins only means something if the order is the tables' own.
 #[test]
 fn every_family_is_in_lookup_order() {
     let table = defs();
@@ -146,7 +145,7 @@ fn every_family_is_in_lookup_order() {
 
 /// **Every closed vocabulary in the data parses into its enum.**
 ///
-/// A Lich addition -- a new status, a new assault -- would otherwise classify
+/// A table addition -- a new status, a new assault -- would otherwise classify
 /// to `None` silently. This is where it goes red instead.
 #[test]
 fn every_named_kind_in_the_data_has_a_variant() {
@@ -188,9 +187,9 @@ fn every_named_kind_in_the_data_has_a_variant() {
     }
 }
 
-/// The attack classification lists are what `attacks.rb:601-608` declares.
+/// The attack classification lists are the declared ones.
 #[test]
-fn the_attack_classes_match_lich() {
+fn the_attack_classes_are_the_declared_lists() {
     let table = defs();
     let names = |role| table.attack_class(role).collect::<Vec<_>>();
     assert_eq!(names(Role::Environmental), ["frigid_wind"]);
@@ -203,7 +202,7 @@ fn the_attack_classes_match_lich() {
 
 /// **The damage gate is a correctness claim, and it holds.**
 ///
-/// `damage.rb:104-106`: every damage pattern contains `damage` except the
+/// Every damage pattern contains `damage` except the
 /// maneuver `N hits!` form. The classifier skips the scan when neither
 /// substring is present, so a pattern lacking both would be unreachable.
 #[test]

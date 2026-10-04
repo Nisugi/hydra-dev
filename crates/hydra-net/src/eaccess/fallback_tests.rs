@@ -1,20 +1,20 @@
 //! Tests for the fallback decision, without authenticating anything.
 //!
 //! [`authenticate_via`](super::authenticate_via) itself is **never called
-//! here** -- it reaches a live service, which `CLAUDE.md` forbids from this
-//! workspace. What is called is [`decide`], the whole of its logic with the two
-//! providers passed in as stubs. That is where the cost of being wrong lives:
+//! here** -- it reaches a live service, which no test may do. What is called
+//! is [`decide`], the whole of its logic with the two providers passed in as
+//! stubs. That is where the cost of being wrong lives:
 //!
 //! - **whether to fall back at all**, read off `EaccessError::fatal`
 //! - **what to report when both fail**, which must not replace the real cause
 //!
-//! # The first half used to test nothing
+//! # A test of a decision must make the decision
 //!
-//! The three tests that opened this file asserted `.fatal` on errors they had
-//! built themselves -- `err(..)` is transient, `err(..).fatal()` is fatal --
-//! and never called anything that READ the flag. Deleting the rule they were
-//! named after, `if primary.fatal { return Err(primary) }`, left all three
-//! green (review finding 5). A test of a decision must make the decision.
+//! A test that asserts `.fatal` on an error it built itself -- `err(..)` is
+//! transient, `err(..).fatal()` is fatal -- never calls anything that READS
+//! the flag, and stays green with the rule it is named after,
+//! `if primary.fatal { return Err(primary) }`, deleted. So every test here
+//! goes through [`decide`] or [`carry_forward`].
 
 use std::cell::Cell;
 
@@ -73,8 +73,8 @@ async fn run(
 
 #[tokio::test]
 async fn an_unreachable_eaccess_falls_back_to_web_login() {
-    // **The case the module exists for**, and the 2026-09-08 shape: the SYN is
-    // dropped, eaccess never answers, and the website is up the whole time.
+    // **The case the module exists for**: the SYN is dropped, eaccess never
+    // answers, and the website is up the whole time.
     let (result, _, web_calls) = run(Prefer::Eaccess, Err(unreachable()), Ok(web_launch())).await;
     assert_eq!(
         web_calls, 1,
@@ -88,8 +88,8 @@ async fn an_unreachable_eaccess_falls_back_to_web_login() {
 
 #[tokio::test]
 async fn a_credential_refusal_never_reaches_web_login() {
-    // **The rule.** Lich: "WebLogin would reject the same credentials too, so
-    // falling back would just resubmit them to a second system for no benefit."
+    // **The rule.** Web login would reject the same credentials too, so
+    // falling back would only resubmit them to a second system for no benefit.
     // The cost of getting this wrong is a second bad-password strike against
     // the account, on every retry, forever.
     //
@@ -111,13 +111,12 @@ async fn an_unclassified_failure_falls_back() {
     // unclassified error treated as fatal costs the session outright
     // (`wire.rs`, `EaccessError::fatal`).
     //
-    // The price of the other direction is NOT "a bounded ladder", which is
-    // what this comment used to say. `cena-session`'s supervisor retries a
-    // transient connect failure FOREVER, on a backoff capped at 30s
-    // (`SupervisedSession::run`'s docs: "There is deliberately no fourth"
-    // stop). `MAX_UNATTENDED_LOSSES` counts dropped CONNECTIONS, not failed
-    // logins. So a misclassified refusal is a full login every 30 seconds
-    // until someone notices -- which is why findings 1 and 5 matter.
+    // The price of the other direction is NOT "a bounded ladder". The session
+    // supervisor retries a transient connect failure FOREVER, on a backoff
+    // that holds at 30s, and `MAX_UNATTENDED_LOSSES` counts dropped
+    // CONNECTIONS, not failed logins. So a misclassified refusal is a full
+    // login every 30 seconds until someone notices -- which is why a refusal
+    // must be classified fatal and the fallback must read that.
     //
     // Asserted through `decide` because the fallback READS that default, so
     // a change to it silently changes this module's behaviour too.
@@ -136,9 +135,8 @@ async fn a_forced_web_login_never_tries_eaccess() {
 
 #[tokio::test]
 async fn a_forced_web_login_with_a_code_it_cannot_route_is_fatal() {
-    // **Finding 1's second path.** With eaccess out of the picture, "web
-    // login has no route for this code" is decided by a table compiled into
-    // this binary. Nothing a retry does changes it, and a transient verdict
+    // With eaccess out of the picture, "web login has no route for this
+    // code" is decided by a table compiled into this binary. Nothing a retry does changes it, and a transient verdict
     // here is a supervisor re-running it every 30 seconds for good.
     let (result, _, _) = run(
         Prefer::WebOnly,

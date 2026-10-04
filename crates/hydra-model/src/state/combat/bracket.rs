@@ -1,7 +1,6 @@
 //! Brackets: the lines that open and close a multi-part action.
 //!
-//! Two kinds, ported from `defs/assaults.rb` and `defs/sequences.rb`, and the
-//! distinction is the processor's (`assaults.rb:9-20`):
+//! Two kinds, and the distinction is the state machine's:
 //!
 //! - An **assault** is single-target, multi-round: flurry, barrage, pummel,
 //!   guardant thrusts, thrash. The opener names the ONLY target the whole
@@ -11,7 +10,7 @@
 //!   casts (natures fury, earthen fury). Per-target attack events unfold
 //!   inside it; the bracket bounds them and attributes spawned casts.
 //!
-//! Barrage's opener names no target; the processor backfills it from the
+//! Barrage's opener names no target; the state machine backfills it from the
 //! first named line inside the bracket.
 
 use super::defs::{Role, defs};
@@ -59,7 +58,7 @@ impl AssaultName {
 
     /// **Does this assault roll BEFORE each round line?**
     ///
-    /// `processor.rb:44-50`: barrage rolls an aim SMR before each arrow;
+    /// Barrage rolls an aim SMR before each arrow;
     /// every other assault rolls after its round line, fixture-verified. While
     /// a barrage is open a held maneuver roll is ours.
     #[must_use]
@@ -106,7 +105,7 @@ impl SequenceName {
 
     /// **Are this sequence's rounds attack events of the same name?**
     ///
-    /// `processor.rb:64-67`: a volley round that prints no initiation line of
+    /// A volley round that prints no initiation line of
     /// its own (a missed arrow: roll + dodge only) is still one.
     #[must_use]
     pub const fn rounds_are_attacks(self) -> bool {

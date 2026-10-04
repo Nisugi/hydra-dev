@@ -1,7 +1,7 @@
-//! Widgets that are lists of what the character has (`plan/49` Stage B step
-//! 5): the spellbook, the reserve (Saga's R1-R3), and the containers the
-//! game has shown. Each is drawn from a plain list read off the model, so
-//! the list is what it says and nothing else.
+//! Widgets that are lists of what the character has: the spellbook, the reserve
+//! (numbered R1, R2, ...), and the containers the game has shown. Each is drawn
+//! from a plain list read off the model, so the list is what it says and
+//! nothing else.
 
 use egui::RichText;
 use hydra_model::GameState;
@@ -40,7 +40,7 @@ pub(super) fn spells_listed(ui: &mut egui::Ui, spells: &[(u32, &str, Option<&str
     }
 }
 
-/// What the character keeps in reserve, numbered as Saga's R1-R3.
+/// What the character keeps in reserve, numbered R1, R2, and on.
 pub(super) fn reserve(ui: &mut egui::Ui, state: Option<&GameState>) {
     let items: Option<Vec<&str>> = state.and_then(|state| {
         state

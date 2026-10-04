@@ -1,25 +1,20 @@
 //! The eaccess certificate pin: **trust on first use, and refuse on change.**
 //!
 //! eaccess.play.net presents a **self-signed certificate with no chain of
-//! trust** (`plan/10` §2.3), so ordinary verification cannot succeed and
+//! trust**, so ordinary verification cannot succeed and
 //! [`LiveSource::connect_tls`] turns it off. This module is what replaces it:
 //! the first login records the certificate the server presented, and every
 //! later login must present the same one **before a byte of the conversation
 //! is sent** -- the password crosses this connection at `A`.
 //!
-//! # Where this departs from Lich and `VellumFE`, and why
+//! # Why a change is refused rather than re-pinned
 //!
-//! Both pin the same way on first use, into a file named `simu.pem`
-//! (`reference/lich-5/lib/common/authentication/eaccess.rb:90-122`,
-//! `reference/VellumFE/src/network.rs` `ensure_certificate`). Both then
-//! **re-pin silently** when the certificate changes: Lich logs and calls
-//! `download_pem` (`eaccess.rb:125-142`), Vellum refreshes the file when a
-//! handshake fails. `plan/10` §2.3 names the cost: *"An attacker who MITMs one
-//! connection installs a persistent pin"* -- and Lich carries on over the
-//! unverified connection it has already opened, so that session's password
-//! crosses the attacker too.
+//! A pin that is **re-pinned silently** when the certificate changes costs
+//! exactly what the pin is for: an attacker who MITMs one connection installs
+//! a persistent pin. And carrying on over the unverified connection already
+//! opened sends that session's password across the attacker too.
 //!
-//! **Here a mismatch is FATAL, and the file is not touched.** The operator is
+//! **So a mismatch is FATAL, and the file is not touched.** The operator is
 //! told the path and that deleting it trusts the new certificate. Rotation is
 //! rare; a human deciding once is cheap. Fatal rather than transient so that
 //! neither the supervisor's retry ladder nor the web-login fallback
@@ -28,18 +23,16 @@
 //!
 //! # DER, compared whole; PEM, only as the file format
 //!
-//! Lich compares **PEM text** (`peer_cert.to_s == File.read(pem)`), which is
-//! line-ending sensitive: a CRLF-normalised `simu.pem` on Windows never
-//! matches, and Lich re-pins on every login forever (`plan/10` §2.3, and §12.3
-//! lists it under "do not port"). Here the file is decoded to DER and the
-//! bytes are compared. `plan/10` §10.2 suggests a SHA-256 of the DER; equality
-//! of the DER itself is the same test without the hash, and without a
-//! dependency to compute one.
+//! Comparing **PEM text** would be line-ending sensitive: a CRLF-normalised
+//! `simu.pem` on Windows would never match. Here the file is decoded to DER
+//! and the bytes are compared. Equality of the DER itself is the same test as
+//! comparing a SHA-256 of it, without the hash, and without a dependency to
+//! compute one.
 //!
-//! The file stays PEM, named `simu.pem`, so the format is Lich's and Vellum's
-//! and a person can read it with any certificate tool. The PEM framing is
-//! hand-rolled, as Vellum's is: native-tls's `Certificate::from_pem` is a stub
-//! that panics on iOS.
+//! The file stays PEM, named `simu.pem`, the conventional name and format for
+//! this pin, so a person can read it with any certificate tool. The PEM
+//! framing is hand-rolled: native-tls's `Certificate::from_pem` is a stub that
+//! panics on iOS.
 //!
 //! # What is tested, and how
 //!
@@ -61,8 +54,8 @@ use std::path::Path;
 
 /// The pin file's name, inside the data directory.
 ///
-/// Lich's and Vellum's name, so the file is recognisable to anyone who has
-/// used either, and one either wrote could be reused.
+/// The conventional name for this pin, so the file is recognisable, and one
+/// written by another client could be reused.
 pub const PIN_FILENAME: &str = "simu.pem";
 
 const BEGIN: &str = "-----BEGIN CERTIFICATE-----";
@@ -219,8 +212,7 @@ pub(super) fn der_to_pem(der: &[u8]) -> String {
 ///
 /// `str::lines` takes CRLF and LF alike and each line is then trimmed, so a
 /// file git or an editor converted -- or left trailing spaces in -- decodes to
-/// the same bytes. That insensitivity is the point of comparing DER
-/// (`plan/10` §2.3).
+/// the same bytes. That insensitivity is the point of comparing DER.
 ///
 /// # Errors
 ///

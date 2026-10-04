@@ -1,10 +1,10 @@
-//! bigshot's 703 and 1614 lists, kept per creature: Corrupt Essence's blood
-//! red haze and Aura of the Arkati's rebuke (`state/creatures/prose.rs`).
+//! Which creatures carry the marks of spells 703 and 1614, kept per creature:
+//! Corrupt Essence's blood red haze and Aura of the Arkati's rebuke
+//! (`state/creatures/prose.rs`).
 //!
-//! Every wire line here is SYNTHETIC, built from bigshot's own patterns
-//! (`reference/scripts/scripts/bigshot.lic:2767-2774`): each is the creature's
-//! bold link, as bigshot's `<pushBold/>...<a exist=...>` capture requires, and
-//! the phrase. No committed fixture carries one of these lines.
+//! Every wire line here is SYNTHETIC, built from the game's own phrases: each
+//! is the creature's bold link (`<pushBold/>...<a exist=...>`) and the
+//! phrase. No committed fixture carries one of these lines.
 
 use hydra_model::{GameState, SpellMark};
 use hydra_protocol::Parser;
@@ -38,7 +38,7 @@ fn the_blood_red_haze_is_laid_and_lifted_by_the_creatures_own_link() {
     feed(&mut state, &listed(9200, "kobold", "kobold"));
     assert_eq!(marked(&state, 9200, SpellMark::BloodRedHaze), Some(false));
 
-    // bigshot.lic:2767
+    // The haze is laid.
     let kobold = link(9200, "kobold", "kobold");
     feed(
         &mut state,
@@ -51,7 +51,7 @@ fn the_blood_red_haze_is_laid_and_lifted_by_the_creatures_own_link() {
         "one mark says nothing of the other"
     );
 
-    // bigshot.lic:2769: the link comes AFTER the phrase here.
+    // The haze lifts: the link comes AFTER the phrase here.
     feed(
         &mut state,
         &format!("The blood red haze dissipates from around the {kobold}.\n"),
@@ -67,7 +67,7 @@ fn both_rebuke_lines_lay_the_mark_and_recovery_lifts_it() {
     let troll = link(9210, "troll", "troll");
     let orc = link(9211, "orc", "orc");
 
-    // bigshot.lic:2771's two alternatives.
+    // The rebuke's two phrasings.
     feed(
         &mut state,
         &format!("The {troll} is visibly struggling against your radiant aura!\n"),
@@ -79,7 +79,7 @@ fn both_rebuke_lines_lay_the_mark_and_recovery_lifts_it() {
     assert_eq!(marked(&state, 9210, SpellMark::Rebuked), Some(true));
     assert_eq!(marked(&state, 9211, SpellMark::Rebuked), Some(true));
 
-    // bigshot.lic:2773
+    // The rebuke ends.
     feed(
         &mut state,
         &format!("The {troll} recovers from being rebuked.\n"),
@@ -93,7 +93,7 @@ fn both_rebuke_lines_lay_the_mark_and_recovery_lifts_it() {
 }
 
 #[test]
-fn the_phrase_is_matched_in_any_case_as_bigshots_patterns_are() {
+fn the_phrase_is_matched_in_any_case() {
     let mut state = GameState::default();
     feed(&mut state, &listed(9220, "kobold", "kobold"));
     let kobold = link(9220, "kobold", "kobold");
@@ -134,7 +134,7 @@ fn a_line_with_no_creature_link_marks_nothing() {
 }
 
 #[test]
-fn leaving_the_room_forgets_every_mark_as_bigshot_empties_its_lists() {
+fn leaving_the_room_forgets_every_mark() {
     let mut state = GameState::default();
     feed(&mut state, "<nav rm='300'/>\n");
     feed(&mut state, &listed(9240, "kobold", "kobold"));

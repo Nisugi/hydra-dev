@@ -1,7 +1,6 @@
 //! Hydra's windows: egui, drawing each character from its session.
 //!
-//! Blueprint: Cena's `cena-gui`, as the aborted Hydra had it with the
-//! author's changes. Each character has a play window: one command input,
+//! Each character has a play window: one command input,
 //! and its widgets -- the story, the streams, the room, the vitals, the
 //! clocks, the injuries, the effects and the rest -- held by windows inside
 //! it that drag, resize, snap to a grid and sit in drawers, the layout kept

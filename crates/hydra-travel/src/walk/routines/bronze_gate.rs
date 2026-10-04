@@ -1,6 +1,5 @@
 //! `Routine::BronzeGate`: the Graveyard's bronze gate, rooms 4140 and 4141.
 //!
-//! Upstream (`upstream_scripts/bronze_gate_in.rb`, `bronze_gate_out.rb`):
 //! `go gate` until the far room's `Obvious paths` line answers. Between
 //! tries, the first of these:
 //!
@@ -12,14 +11,14 @@
 //! 3. Empty hands, `push bronze gate`, up to 16 seconds for the gate to give,
 //!    and take them back.
 //!
-//! # Where this is not upstream
+//! # Details
 //!
 //! - Being through is *the walker standing at the goal*, as well as the
 //!   `Obvious` line: the room's paths are not always a line of the answer.
-//! - `until` is unbounded upstream; here it is [`MAX_TURNS`] tries.
-//! - The lines that say the gate gave are upstream's regex cut to the
-//!   substrings an [`Next::Await`] can hold; ` open` stands for its first
-//!   alternative, `gate .* open`.
+//! - The tries are bounded by [`MAX_TURNS`].
+//! - The lines that say the gate gave are substrings, which is what an
+//!   [`Next::Await`] can hold; ` open` stands for any line with the gate
+//!   coming open.
 
 use cena_map::{Action, Step};
 
@@ -158,7 +157,7 @@ mod tests {
     #[test]
     fn the_first_known_spell_is_cast_at_it_and_the_gate_tried_again() {
         let mut gate = BronzeGate::new(true);
-        // 304 and 1207 known: 304 is earlier in upstream's list.
+        // 304 and 1207 known: 304 is earlier in the list.
         let knows = || knowing(Scene::at(1, 2), &[1207, 304]);
         assert_eq!(knows().ask(&mut gate), Next::Put("go gate".into()));
         assert_eq!(

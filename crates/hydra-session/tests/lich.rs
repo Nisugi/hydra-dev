@@ -2,8 +2,8 @@
 //! lines written at once, a Lich started late handed a login built from the
 //! model, and nothing sent once the session has ended.
 //!
-//! Blueprint: Cena's `cena-session/tests/lich_late.rs`. No test here reaches
-//! a live service: the game is an `AnsweringSource`, and time is paused.
+//! No test here reaches a live service: the game is an `AnsweringSource`,
+//! and time is paused.
 
 use std::time::Duration;
 

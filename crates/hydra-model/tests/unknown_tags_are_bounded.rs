@@ -1,22 +1,21 @@
-//! **`unknown_tags` was unbounded on the production path.**
+//! **`unknown_tags` is bounded.**
 //!
-//! Criterion 8 requires an unmodelled tag to **survive to display** (`plan/12`
-//! §8, Rule 2.2), so `GameState` keeps them rather than counting and dropping.
-//! It kept them with a bare `Vec::push`, forever, across every reconnect, and
-//! deep-cloned the whole thing on every `subscribe()`
-//! (`supervisor.rs:175`, `actor/handle.rs:145`).
+//! An unmodelled tag must **survive to display**, so `GameState` keeps them
+//! rather than counting and dropping. Kept with a bare `Vec::push`, they would
+//! grow forever, across every reconnect, and the whole list is deep-cloned for
+//! every subscriber.
 //!
-//! That is the same shape as the `Recorder` leak, which was an append-only `Vec`
-//! copying every chunk in a client designed for 3-25 simultaneous characters.
+//! An append-only `Vec` copying every chunk is a leak in a client designed
+//! for 3-25 simultaneous characters.
 //!
 //! # It is latent, not live, and that is why the bound is generous
 //!
-//! MEASURED 2026-09-19 over a 3 MB capture (`GSIV-Getho/2025-09-04_00-27-11`):
+//! MEASURED over a 3 MB capture:
 //! **zero** unknown tags. The tag table covers everything the wire currently
 //! sends, so nothing is growing today.
 //!
 //! The failure needs Simutronics to add one tag that rides every prompt --
-//! which is exactly the event Rule 2.2 exists for, and the one where a client
+//! which is exactly the event keeping unknown tags exists for, and the one where a client
 //! must keep working. At ~86,000 prompts a day per session that is ~86K entries,
 //! each holding the tag's raw bytes, cloned per subscriber, times 25 characters.
 //!
@@ -58,7 +57,7 @@ fn unknown_tags(n: usize) -> Vec<u8> {
 
 #[test]
 fn an_unknown_tag_still_survives_to_display() {
-    // Criterion 8 first: the bound must not become an excuse to drop the thing
+    // Survival first: the bound must not become an excuse to drop the thing
     // the field exists to keep.
     let state = fold(b"<newThing id='1'/>\n");
     assert_eq!(state.unknown_tags.len(), 1);
@@ -133,7 +132,7 @@ fn a_reconnect_keeps_them_because_they_are_about_the_protocol() {
     assert_eq!(
         state.unknown_tags.len(),
         1,
-        "criterion 8's evidence was discarded on reconnect"
+        "unknown-tag evidence was discarded on reconnect"
     );
     assert_eq!(state.unknown_tag_count("newThing"), 1);
 }

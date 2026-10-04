@@ -1,56 +1,40 @@
 //! What kind of thing is this? Type and sellable classification.
 //!
-//! Ports `GameObj#type` and `#sellable` (`lib/common/gameobj.rb:233-286`) over
-//! `data/gameobj-data.tsv`, which is already transcribed, compile-tested
-//! (`tests/gameobj_patterns.rs`) and committed. This is the consumer that
-//! table was prepared for.
+//! Classifies an object by name and noun over `data/gameobj-data.tsv`, which
+//! is compile-tested (`tests/gameobj_patterns.rs`) and committed.
 //!
-//! # The matching rule, and the two arms that never fire
+//! # The matching rule, and the two fields that never fire
 //!
-//! `matching_data_keys` (`gameobj.rb:1504-1512`):
+//! **Match on name OR noun, veto on exclude**, and an object may match
+//! several categories at once. MEASURED against the data, two of the four
+//! fields are dead:
 //!
-//! ```ruby
-//! matches = (@name =~ entry[:name] || @noun =~ entry[:noun] || obj_full_name =~ entry[:full_name])
-//! excluded = entry[:exclude] && @name =~ entry[:exclude]
-//! matches && !excluded
-//! ```
-//!
-//! So: **match on name OR noun, veto on exclude**, and an object may match
-//! several categories at once. MEASURED against the transcribed data, two of
-//! the four fields are dead:
-//!
-//! | Field | Rows | Read by `matching_data_keys`? |
+//! | Field | Rows | Read? |
 //! |---|---|---|
 //! | `name` | 62 | yes |
 //! | `noun` | 26 | yes |
 //! | `exclude` | 23 | yes, as a veto |
 //! | `suffix` | 2 | **no** |
-//! | `full_name` | **0** | yes, but nothing to match |
+//! | `full_name` | **0** | nothing to match |
 //!
 //! `suffix` carries `^(s)$` twice -- plural matching for the furrier and skin
-//! categories -- and `matching_data_keys` never looks at it. `full_name` is
-//! read but the data declares none, so the arm cannot fire. Both are recorded
-//! in `inventory/10` rather than ported: implementing a matcher for data that
-//! does not exist would be inventing behaviour, not porting it.
+//! categories -- and is not read. `full_name` is declared by no row, so it
+//! cannot fire. Implementing a matcher for data that does not exist would be
+//! inventing behaviour.
 //!
-//! # What is NOT ported: the memo cache
+//! # No memo cache
 //!
-//! `gameobj.rb:260` memoizes on `"#{noun}|#{name}|#{full_name}"` because every
-//! call re-scans ~100 regexes and `Inventory::Item` exposes `type` as public
-//! API. That is a real cost in Ruby. Here the scan is over compiled patterns
-//! held in one table, and a cache keyed by object identity would be
-//! per-session state in a crate that holds none -- so a caller that needs it
-//! memoizes at its own layer, where the lifetime is obvious.
+//! The scan is over compiled patterns held in one table, and a cache keyed
+//! by object identity would be per-session state in a crate that holds none
+//! -- so a caller that needs it memoizes at its own layer, where the lifetime
+//! is obvious.
 //!
 //! # Degrading rather than crashing
 //!
-//! Lich's `load_data` nils the table on a missing file and every caller guards
-//! for it, because *"a broken gameobj-data.xml yields nil instead of crashing
-//! every #type caller"*. The equivalent here is that the table is
-//! `include_str!`-ed at compile time, so it cannot be missing -- and a pattern
-//! that fails to compile is skipped rather than panicking, with
-//! [`ObjectTypes::skipped`] reporting how many. Rule 2.2's floor: nothing is
-//! dropped without saying so.
+//! The table is `include_str!`-ed at compile time, so it cannot be missing
+//! -- and a pattern that fails to compile is skipped rather than panicking,
+//! with [`ObjectTypes::skipped`] reporting how many. Nothing is dropped
+//! without saying so.
 
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
@@ -89,7 +73,7 @@ struct Category {
     on_name: Vec<Regex>,
     /// Matched against the object's noun.
     on_noun: Vec<Regex>,
-    /// Vetoes a match, tested against the **name** only (`gameobj.rb:1509`).
+    /// Vetoes a match, tested against the **name** only.
     exclude: Vec<Regex>,
 }
 
@@ -99,9 +83,8 @@ impl Category {
         let hit = self.on_name.iter().any(|re| re.is_match(name))
             || self.on_noun.iter().any(|re| re.is_match(noun));
         // **The veto reads the NAME even when the match came from the noun.**
-        // Faithful to `gameobj.rb:1509`, which tests `@name =~ entry[:exclude]`
-        // unconditionally. Worth stating because it looks like an oversight and
-        // the data relies on it: `alchemy equipment` matches the noun
+        // Worth stating because it looks like an oversight and the data
+        // relies on it: `alchemy equipment` matches the noun
         // `mortar` and excludes the name `small blue clay mortar`.
         hit && !self.exclude.iter().any(|re| re.is_match(name))
     }
@@ -191,9 +174,8 @@ fn build_table() -> Table {
 pub struct ObjectTypes {
     /// Every `type` category matched, ordered.
     ///
-    /// **A set, because an object can be several things.** Lich joins them
-    /// with commas into one string (`gameobj.rb:263`) and callers then
-    /// `split(',')` to ask a question (`type?`); returning the set directly
+    /// **A set, because an object can be several things.** Returning the set
+    /// directly, rather than a comma-joined string a caller must split,
     /// removes a round trip through a format nobody wants.
     pub types: BTreeSet<String>,
     /// Every `sellable` category matched.
@@ -203,7 +185,6 @@ pub struct ObjectTypes {
 impl ObjectTypes {
     /// Is this object of the named type?
     ///
-    /// `GameObj#type?` (`gameobj.rb:270-272`).
     #[must_use]
     pub fn is(&self, type_name: &str) -> bool {
         self.types.contains(type_name)
@@ -225,9 +206,8 @@ impl ObjectTypes {
     ///
     /// Non-zero means a pattern did not compile under this crate's regex
     /// dialect, or a row was malformed, or it was a `suffix` row that
-    /// `matching_data_keys` would not have read anyway. Exposed so a caller
-    /// can report it rather than silently classifying against a partial table
-    /// (Rule 2.2).
+    /// is not read anyway. Exposed so a caller can report it rather than
+    /// silently classifying against a partial table.
     #[must_use]
     pub fn skipped() -> usize {
         table().skipped

@@ -3,22 +3,20 @@
 //! ([`super::super::preflight`], the day pass's readers); this sends,
 //! walks and stops.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive/preflight.rs`, whole.
-//!
-//! # The silver detour (`go2.lic:2217-2299`)
+//! # The silver detour
 //!
 //! Add up what the route's exits charge -- and the way back, if the Travel
 //! page says so -- and compare it with `wealth`. Short, and allowed the bank
 //! (`get_silvers`): walk to the nearest bank the silver in hand can reach,
 //! price the walk again from there, withdraw the difference, and look again.
 //! Short and not allowed: say so, and go; the ferryman will say no soon
-//! enough, and the trip plans round him. **Upstream `exit`s where this
-//! halts**: too poor to reach a bank, or the bank has not enough -- both for
-//! the player to settle.
+//! enough, and the trip plans round him. **The walk halts** when the walker
+//! is too poor to reach a bank, or the bank has not enough -- both for the
+//! player to settle.
 //!
 //! **Silver nobody has stated is not no silver**: if `wealth quiet` leaves
 //! the model unable to say what is carried, this says so and goes, rather
-//! than walk a purse of platinum to the bank (Cena's review, 2026-09-23).
+//! than walk a purse of platinum to the bank.
 
 use cena_map::{RoomId, Target, Uid};
 use hydra_session::{Notice, NoticeKind};
@@ -29,7 +27,7 @@ use super::super::routines::day_pass;
 use super::{Driver, Ended, Setting};
 
 /// The Long Snow's encampment and Cairnfang Manor's attic: the two ends of
-/// the long way to the Hinterwilds (`go2.lic:2192`).
+/// the long way to the Hinterwilds.
 const HINTERWILDS_WAYS: [u32; 2] = [29860, 22154];
 
 impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Driver<'_, F, W> {
@@ -91,9 +89,9 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             .say(Notice::line(NoticeKind::Warn, format!("Travel: {said}")).answering());
     }
 
-    /// Which day passes the walker holds (`day_pass_cost_head.rb`), asked
-    /// once of a walker that uses passes and names the sack they are kept
-    /// in; each that still serves becomes the flag the map asks for.
+    /// Which day passes the walker holds, asked once of a walker that uses
+    /// passes and names the sack they are kept in; each that still serves
+    /// becomes the flag the map asks for.
     async fn day_passes(&mut self, trip: &mut Trip, setting: &Setting) -> Result<(), Ended> {
         let sack = setting.settings.0.get("day_pass_sack");
         let Some(sack) =
@@ -129,9 +127,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         Ok(())
     }
 
-    /// To or from the Hinterwilds by gigas fragments (`go2.lic:2191-2200`,
-    /// `:337-371`): when the route passes the long way's ends, the Travel
-    /// page says so, and `wealth gigas` counts at least the fragments kept
+    /// To or from the Hinterwilds by gigas fragments: when the route passes
+    /// the long way's ends, the Travel page says so, and `wealth gigas` counts at least the fragments kept
     /// back, walk to the teleporter instead -- Ta'Illistim's if the route
     /// passes Seethe Naedal, the Abbey's otherwise -- and `go sliver`; or,
     /// leaving, to Sparkfinger's workroom and `order 3`. Which side was
@@ -200,7 +197,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         for command in commands {
             self.put(trip, command).await?;
         }
-        // Upstream's own rule: remembered only while standing in the workroom.
+        // The side entered by is remembered only when the walker landed in
+        // the workroom; anywhere else it is forgotten.
         let landed = self.locate(map);
         let there = landed.is_some_and(|room| map.ids_for_uid(Uid(WORKROOM)).contains(&room));
         match side.filter(|_| there) {

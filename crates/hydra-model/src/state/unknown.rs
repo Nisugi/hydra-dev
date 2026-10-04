@@ -1,10 +1,8 @@
-//! Unknown tags: criterion 8's evidence, bounded.
+//! Unknown tags: the evidence of a protocol change, bounded.
 //!
-//! Split out of `state.rs` under Rule 4.1 (`plan/05:352-353`) -- and the split
-//! was **demanded by Rule 4.4's own new test** minutes after it was written:
-//! `state.rs` reached 505 lines against its 500 cap when the bound below landed,
-//! and `split_parents_stay_facades` said what Vellum's version says, *"move code
-//! down into a submodule instead of raising the cap"*. Taken as written.
+//! Kept apart from `state.rs` so that file stays under its cap, which
+//! `split_parents_stay_facades` enforces: move code down into a submodule
+//! instead of raising the cap.
 
 use super::GameState;
 
@@ -12,17 +10,16 @@ use super::GameState;
 ///
 /// # Why it is bounded at all
 ///
-/// It was not: a bare `Vec::push` per unknown tag, forever, carried across every
-/// reconnect and deep-cloned by every `subscribe()`. Same shape as the
-/// `Recorder` leak, on the same production path, in a client designed for 3-25
-/// simultaneous characters.
+/// Unbounded, a bare `Vec::push` per unknown tag would grow forever, carried
+/// across every reconnect and deep-cloned by every `subscribe()` -- on the
+/// production path, in a client designed for 3-25 simultaneous characters.
 ///
 /// # Why 512, and why that is generous rather than tight
 ///
-/// MEASURED 2026-09-19 over a 3 MB capture: **zero** unknown tags. The table
-/// covers what the wire sends today, so nothing is growing. The failure needs
-/// Simutronics to add a tag that rides every prompt -- ~86,000 a day per session
-/// -- which is precisely the event Rule 2.2 exists for.
+/// MEASURED over a 3 MB capture: **zero** unknown tags. The table covers what
+/// the wire sends today, so nothing is growing. The failure needs Simutronics
+/// to add a tag that rides every prompt -- ~86,000 a day per session -- which
+/// is precisely the event this evidence exists for.
 ///
 /// 512 distinct raws is far more than a human will read and far less than a day
 /// of one tag. It is a ceiling on a cost we are not yet paying, not a trade

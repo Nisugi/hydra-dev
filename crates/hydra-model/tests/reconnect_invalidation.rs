@@ -1,8 +1,13 @@
-//! `plan/12` §5.2: what a reconnect forgets, and what it keeps.
+//! What a reconnect forgets, and what it keeps.
 //!
-//! The fixtures are the shapes the live server actually sent, from Cena's own
-//! captures of 2026-09-18 — the indicator burst, a real roundtime, a real
-//! effect id, and the vitals the login burst carries.
+//! The rule: a fact is not believed on the strength of an old connection
+//! when it could have changed while disconnected, and unknown is a
+//! first-class value, not a default. A logged-off character is out of the
+//! world, so most facts about it cannot have changed and are kept.
+//!
+//! The fixtures are the shapes the live server actually sent — the
+//! indicator burst, a real roundtime, a real effect id, and the vitals the
+//! login burst carries.
 //!
 //! # Every test here sets the fact before clearing it
 //!
@@ -37,7 +42,7 @@ fn a_fully_known_session() -> GameState {
         "<progressBar id='mana' value='42'/>",
         "<prompt time=\"1789775821\">R&gt;</prompt>\n",
     ));
-    // An effect, in the shape the incant-515 capture carried.
+    // An effect, in the shape a real `incant 515` carried.
     state.effects.insert(
         "515".to_owned(),
         hydra_model::Effect {
@@ -47,7 +52,7 @@ fn a_fully_known_session() -> GameState {
             percent: 100,
         },
     );
-    // An unmodelled tag, criterion 8's evidence.
+    // An unmodelled tag, kept as evidence of what the model does not read.
     state.apply(&Frame::UnknownTag {
         name: "somethingNew".to_owned(),
         raw: "<somethingNew/>".to_owned(),
@@ -57,22 +62,11 @@ fn a_fully_known_session() -> GameState {
 
 /// The facts a new connection has not been told return to `Unknown`.
 ///
-/// # This doc used to name the wrong rule, and two wrong facts
-///
-/// It read: *"the burst carries no `nav rm`, no `compass`, no `prompt`, no
-/// hands, no `roundTime`, no `indicator`..."* -- and **hands and `indicator`
-/// are both in the burst**. `indicator` was corrected in `reconnect.rs`
-/// (review MO-12) and not here; hands were MEASURED 2026-09-20, arriving with
-/// real contents (`plan/15` §2a.4a.3a).
-///
-/// The rule was wrong too, not just the facts:
-///
-/// > **AUTHOR, 2026-09-20:** *"The login burst is all the stuff needed to
-/// > populate the ui on login. It doesn't mean delete stuff."*
-///
-/// The burst is a UI population message. What this test actually asserts is
-/// `plan/12` §5.2's rule -- a fact that **could have changed while
-/// disconnected** is not believed on the strength of the old connection. The
+/// The login burst is not a list of what to forget: it is everything needed
+/// to populate the UI on login, and it carries hands and indicators along
+/// with the rest. What this test asserts is the rule -- a fact that **could
+/// have changed while disconnected** is not believed on the strength of the
+/// old connection. The
 /// room can change (a character can be moved), spells tick down, the clock
 /// drifts. Hands are cleared too, and that one is merely harmless rather than
 /// necessary; see `reconnect.rs`.
@@ -100,12 +94,8 @@ fn facts_the_burst_omits_return_to_unknown() {
 
     state.invalidate_for_reconnect();
 
-    // **KEPT, and this is the 2026-09-20 correction.** These used to assert
-    // `None`, on the stated grounds that "a character can be moved while
-    // disconnected" and that spells "tick down in real time".
-    //
-    // > **AUTHOR:** *"time stops for 99.9% of things when you're offline ...
-    // > you can't really change rooms when you're logged off."*
+    // **KEPT.** Time stops for nearly everything while a character is
+    // offline, and a logged-off character cannot change rooms.
     //
     // A logged-off character is out of the world, so none of these went stale.
     // The burst re-sends all of them regardless (`nav rm`, `left`, `right`,
@@ -127,17 +117,16 @@ fn facts_the_burst_omits_return_to_unknown() {
     // omits (with `compass` and `roundTime`), and it renders the dead
     // connection's last moment rather than a fact about the character.
     assert_eq!(state.prompt, None);
-    // **RETAINED**, and this assertion was flipped deliberately. It read
-    // `None`, encoding §5.2's "roundtime after reconnect is Unknown, never 0"
-    // literally -- but clearing it produced the opposite of Unknown: a review
-    // reproduced `in_roundtime() == Some(false)` with 20 real seconds left,
-    // because `clock.rs`'s `is_some_and` maps a cleared end to "not in
-    // roundtime" the moment a prompt restores the clock.
+    // **RETAINED.** Roundtime after a reconnect must be Unknown, never 0 --
+    // and clearing the end would produce the opposite of Unknown:
+    // `in_roundtime() == Some(false)` with 20 real seconds left, because
+    // `clock.rs`'s `is_some_and` maps a cleared end to "not in roundtime" the
+    // moment a prompt restores the clock.
     //
-    // `roundtime_ends` is an ABSOLUTE SERVER EPOCH, so unlike the room or the
-    // hands it cannot have gone stale while the socket was down. Keeping it is
-    // keeping a true fact; what §5.2 forbids is asserting "not in roundtime" on
-    // no evidence, which the clock's own invalidation below still prevents.
+    // `roundtime_ends` is an ABSOLUTE SERVER EPOCH, so it cannot have gone
+    // stale while the socket was down. Keeping it is keeping a true fact;
+    // what is forbidden is asserting "not in roundtime" on no evidence, which
+    // the clock's own invalidation below still prevents.
     assert_eq!(
         state.roundtime_ends,
         Some(1_789_775_824),
@@ -157,24 +146,17 @@ fn facts_the_burst_omits_return_to_unknown() {
 /// implementation that wrote `false` into every key rather than removing it —
 /// which is a confident belief nobody reported.
 ///
-/// # This test used to assert the opposite, and its premise was wrong
-///
-/// It read: *"cleared indicators are Unknown rather than reported false"* --
-/// on the assumption that a reconnect clears them. It does not, as of
-/// 2026-09-20: indicators describe a character who is out of the world and
-/// cannot have changed, and the burst re-declares all ten anyway.
-///
-/// The DISTINCTION it protected is still worth a test, so it now checks the
-/// same property on a `StatusInfo` cleared directly. That keeps the guard
-/// against "write `false` everywhere" without asserting a reconnect behaviour
-/// that is no longer correct.
+/// A reconnect does not clear indicators: they describe a character who is
+/// out of the world and cannot have changed, and the burst re-declares all
+/// ten anyway. So this checks the property on a `StatusInfo` cleared
+/// directly, guarding against "write `false` everywhere".
 #[test]
 fn a_cleared_status_is_unknown_rather_than_reported_false() {
     let mut state = a_fully_known_session();
     assert!(state.status.is_known("standing"), "guard: it was reported");
 
-    // `StatusInfo::clear` is still the right shape for the paths that DO drop
-    // indicators -- it is simply not the reconnect path any more.
+    // `StatusInfo::clear` is the right shape for the paths that DO drop
+    // indicators -- it is simply not the reconnect path.
     state.status.clear();
 
     assert!(!state.status.standing(), "it no longer reads true");
@@ -184,7 +166,8 @@ fn a_cleared_status_is_unknown_rather_than_reported_false() {
     );
 }
 
-/// Indicators SURVIVE a reconnect, which is the 2026-09-20 correction.
+/// Indicators SURVIVE a reconnect: a character out of the world cannot
+/// change them.
 #[test]
 fn indicators_survive_a_reconnect() {
     let mut state = a_fully_known_session();
@@ -244,7 +227,8 @@ fn vitals_survive_because_the_burst_re_sends_them() {
 
 /// Unknown tags survive: they are a fact about the protocol, not the socket.
 ///
-/// Criterion 8's evidence, and it is most useful *across* a reconnect — a tag
+/// They are evidence of what the model does not read, and most useful
+/// *across* a reconnect — a tag
 /// that appeared before a drop is exactly what a reader needs when working out
 /// why the session dropped.
 #[test]
@@ -257,7 +241,7 @@ fn unknown_tags_survive_because_they_belong_to_the_session() {
     assert_eq!(
         state.unknown_tags.len(),
         1,
-        "criterion 8's evidence belongs to the SESSION, not to one connection"
+        "unknown-tag evidence belongs to the SESSION, not to one connection"
     );
     assert_eq!(state.unknown_tags[0].name, "somethingNew");
 }
@@ -286,18 +270,15 @@ fn invalidation_is_idempotent() {
 }
 
 // ---------------------------------------------------------------------------
-// M3 step 9: the character model is invalidated PER GROUP.
+// The character model is invalidated PER GROUP.
 // ---------------------------------------------------------------------------
 
 /// **Stats survive a reconnect, because a reconnect does not change them.**
 ///
-/// This is the step-9 correction. `invalidate_for_reconnect` did
-/// `*character = Character::default()`, which was right when the struct held
-/// only the four dialogs and became wrong the moment M3 added `stats`.
-///
-/// The change was INVISIBLE to the whole suite when it was made -- every test
-/// here stayed green either way -- which is why this exists. Guard-before-
-/// assert, so it cannot pass against a default.
+/// Resetting the whole character (`*character = Character::default()`)
+/// would wipe `stats` along with everything else, and nothing else in the
+/// suite would notice -- which is why this exists. Guard-before-assert, so
+/// it cannot pass against a default.
 #[test]
 fn stats_survive_a_reconnect() {
     let mut state = GameState::default();
@@ -353,16 +334,12 @@ fn identity_survives_a_reconnect() {
     );
 }
 
-/// The dialog-derived facts survive too, which reverses this test.
+/// The dialog-derived facts survive too.
 ///
-/// It was `the_dialog_facts_are_still_invalidated`, written for step 9 on the
-/// premise that the four dialogs are absent from the burst and therefore
-/// unobserved. MEASURED 2026-09-20: `expr`, `injuries`, `encumlevel` and
-/// `encumblurb` are all in the burst, and only `pbarStance` is absent -- which
-/// under the corrected rule is not a reason to forget it either.
-///
-/// > **AUTHOR, 2026-09-20:** *"time stops for 99.9% of things when you're
-/// > offline"*
+/// MEASURED: `expr`, `injuries`, `encumlevel` and `encumblurb` are all in
+/// the burst, and only `pbarStance` is absent -- which is not a reason to
+/// forget it either, since time stops for nearly everything while a
+/// character is offline.
 #[test]
 fn the_dialog_facts_survive_a_reconnect() {
     let mut state = GameState::default();
@@ -415,9 +392,8 @@ fn the_shroud_does_not_survive_its_own_effect_list() {
 /// **Persistence and reconnect ask DIFFERENT questions**, and `expr` is where
 /// they diverge.
 ///
-/// This test asserted they were the same set, on the step-9 premise that the
-/// `expr` dialog is absent from the burst and therefore invalidated. It is in
-/// the burst (MEASURED 2026-09-20), so the two answers separate:
+/// The `expr` dialog is in the burst (MEASURED), so the two answers
+/// separate:
 ///
 /// | | reconnect | store |
 /// |---|---|---|
@@ -445,13 +421,12 @@ fn persistence_and_reconnect_agree_on_what_a_command_taught() {
     assert!(!state.character.stats.is_empty());
 
     // **Survives the reconnect, and is still not PERSISTED**, which is the
-    // distinction this test now draws. It used to assert `None` here, on the
-    // step-9 premise that `expr` is absent from the burst -- it is not.
+    // distinction this test draws.
     //
     // A reconnect keeps it because nothing invalidated it; the store refuses
     // it because it changes continuously and `<dialogData id='expr'>` is the
-    // live authority (`infomon/parser.rb:246` says the same of `info`'s own
-    // level: captured, but do not rely on it). Those are different questions
+    // live authority (the level `info` prints is likewise a snapshot, not
+    // something to rely on later). Those are different questions
     // with different answers, which is why both halves are asserted.
     assert!(
         state.character.experience.level.is_some(),
@@ -477,11 +452,10 @@ fn persistence_and_reconnect_agree_on_what_a_command_taught() {
 
 /// **What the login burst actually carries, from a real burst.**
 ///
-/// The claim this file and `reconnect.rs` both rested on -- that the burst
-/// omits the hands -- was false, and neither could have caught it: the old
-/// `login_burst.xml` fixture is a partial cut with no hands, no indicators and
-/// no vitals in it at all. A fixture that cannot exhibit the fact cannot
-/// refute a claim about it.
+/// The burst carries the hands. The `login_burst.xml` fixture is a partial
+/// cut with no hands, no indicators and no vitals in it at all, so it cannot
+/// show that: a fixture that cannot exhibit a fact cannot refute a claim
+/// about it.
 ///
 /// `login_burst_full.xml` is cut from `<app>` onward, so it can. What it shows
 /// (MEASURED, and matching a second independent capture):
@@ -492,12 +466,9 @@ fn persistence_and_reconnect_agree_on_what_a_command_taught() {
 ///
 /// # Why this test exists rather than a comment
 ///
-/// > **AUTHOR, 2026-09-20:** *"The login burst is all the stuff needed to
-/// > populate the ui on login. It doesn't mean delete stuff."*
-///
-/// The burst is a UI population message, so what is in it was never the right
-/// basis for deciding what to forget. But the wrong rule was derived from two
-/// wrong facts, and facts are the part a test can pin.
+/// The burst is a UI population message, so what is in it is not the basis
+/// for deciding what to forget. But claims about its contents are easy to
+/// get wrong, and facts are the part a test can pin.
 #[test]
 fn the_login_burst_carries_the_hands() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -511,17 +482,14 @@ fn the_login_burst_carries_the_hands() {
 
     assert!(
         state.left_hand.is_known(),
-        "the burst carries the left hand -- the old table said it did not"
+        "the burst carries the left hand"
     );
     assert!(state.right_hand.is_known(), "and the right");
     assert!(
         state.status.is_known("standing"),
         "and all ten indicators, in one bulk declaration"
     );
-    assert!(
-        state.room.id.is_some(),
-        "and `<nav rm>` -- which the old table also called absent"
-    );
+    assert!(state.room.id.is_some(), "and `<nav rm>`");
 }
 
 /// **The burst declares every indicator, `visible="n"` included.**
@@ -537,7 +505,7 @@ fn the_login_burst_carries_the_hands() {
 ///
 /// MEASURED in two captures. Pinned because "the burst re-declares it" is the
 /// safety argument behind half the keep decisions in `reconnect.rs`, and it is
-/// the kind of claim that was wrong four times before it was measured.
+/// the kind of claim that is easy to state wrongly without measuring.
 #[test]
 fn the_burst_declares_negative_indicators_too() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -569,8 +537,8 @@ fn the_burst_declares_negative_indicators_too() {
 /// A line left half-finished when the connection drops never joins the next
 /// connection's first line.
 ///
-/// Despana's pump used to pin this for its own assembler; since every viewer
-/// draws the model's line (`plan/45` §4a), the model is where it must hold.
+/// Every viewer draws the model's line, so the model is where this must
+/// hold.
 #[test]
 fn a_half_finished_line_does_not_join_the_next_connections_first() {
     // A push interrupts the main line, so "Story " is left unfinished.

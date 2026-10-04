@@ -1,36 +1,33 @@
-//! The player log's writer: **`plan/25` step 2**.
+//! The player log's writer.
 //!
 //! Takes lines off [`super::LogSink`] and puts them on disk, one file
 //! per character per day.
 //!
-//! # The shape, and where it comes from
+//! # The shape
 //!
 //! ```text
 //! <log_dir>/player/<Character>/<Character>_2026-09-21.log
 //! [06:47:12.481][main] You see a rock.
 //! ```
 //!
-//! Both halves are Lichborne's (`src/main/sessionLog.ts`, BSD-3), which ships
-//! this feature for `DragonRealms` and had to answer these questions first:
+//! Three choices make it:
 //!
 //! - **A file per character per day.** A day is the unit a person searches in,
 //!   and it makes rotation implicit rather than a size heuristic that cuts a
 //!   hunt in half.
-//! - **The date is in the filename, not the line.** `sink/config.rs:175`
-//!   reached the same conclusion for the wire log: *"repeating it on 30,000
-//!   lines is waste"*. The stamp is [`hydra_net::line_time`]'s, so the two logs of one
-//!   session line up by eye.
+//! - **The date is in the filename, not the line.** The wire log does the
+//!   same: repeating the date on every line is waste. The stamp is
+//!   [`hydra_net::line_time`]'s, so the two logs of one session line up by
+//!   eye.
 //! - **The stream tag is in brackets.** A reader greps `[death]`; a future
 //!   parser splits on the same bracket. One format serves both.
 //!
 //! # Buffered, and written every few seconds
 //!
 //! A flush hands the lines to the operating system, whose cache decides when
-//! the disk is touched; Lich's own `log.lic` hands it every line as it comes
-//! (`file.sync = true`). Hydra is gentler (the author, 2026-10-02, taking
-//! the recommendation over Lichborne's 1 s and 100 lines): lines gather in a
-//! [`BUFFER`]-byte buffer, which goes to the file when it fills, every
-//! [`FLUSH_EVERY`] while anything waits, when a reader asks first
+//! the disk is touched. Rather than hand it every line as it comes, lines
+//! gather in a [`BUFFER`]-byte buffer, which goes to the file when it fills,
+//! every [`FLUSH_EVERY`] while anything waits, when a reader asks first
 //! ([`PlayerLog::flush`](super::PlayerLog::flush), so the log window never
 //! reads short), and when the session ends. A crash loses at most the last
 //! [`FLUSH_EVERY`]. The timer lives in [`PlayerWriter::run`], which owns the
@@ -42,7 +39,8 @@
 //! the actor's, and keeping that out of here is what lets a test drive the
 //! writer with three synthetic lines and no session at all.
 //!
-//! **It does not compress or prune.** Steps 4 and 5.
+//! **It does not compress or prune.** That is [`super::archive`] and
+//! [`super::retention`].
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
@@ -151,8 +149,7 @@ impl PlayerWriter {
         let Some(file) = self.file.as_mut() else {
             // Unreachable: `roll` sets it or returns an error. Not an
             // `unwrap`, because a panic here would take down the session over
-            // a log line, and `plan/12` §5.5 says a session survives a failed
-            // log.
+            // a log line, and a session survives a failed log.
             return Err(io::Error::other("player log: no open file after roll"));
         };
         writeln!(
@@ -170,7 +167,7 @@ impl PlayerWriter {
     ///
     /// # Two behaviours here are unenforced, and deliberately so
     ///
-    /// MEASURED by mutation (2026-09-21): making this roll only on the FIRST
+    /// MEASURED by mutation: making this roll only on the FIRST
     /// line (`self.day.is_none()`) passes all 14 tests, and so does deleting
     /// the final flush in [`Self::run_reporting`].
     ///
@@ -180,11 +177,10 @@ impl PlayerWriter {
     /// missing explicit flush is invisible whenever the writer is dropped
     /// afterwards -- which every test does.
     ///
-    /// Testing them needs an injected clock, which `plan/25` does not yet call
-    /// for and which would exist only for the test (Rule −1). Recorded here
-    /// rather than covered by a test that would pass either way -- `plan/19`'s
-    /// standing finding is that the dangerous test is the one that cannot
-    /// reach the code it names.
+    /// Testing them needs an injected clock, which nothing else calls for and
+    /// which would exist only for the test. Recorded here rather than covered
+    /// by a test that would pass either way: the dangerous test is the one
+    /// that cannot reach the code it names.
     fn roll(&mut self, day: &str) -> io::Result<()> {
         // Flush the old day BEFORE opening the new one. A line written at
         // 23:59:59 belongs in yesterday's file, and losing it to an
@@ -224,11 +220,10 @@ impl PlayerWriter {
 
     /// Drain a sink until it ends, writing what arrives.
     ///
-    /// **A write failure is counted, not propagated.** `plan/12` §5.5: a
-    /// session survives a failed log. The count reaches
+    /// **A write failure is counted, not propagated**: a session survives a
+    /// failed log. The count reaches
     /// [`PlayerLog::dropped`](super::PlayerLog::dropped), so a frontend can
-    /// say *"your history has a hole in it"* -- which is the whole difference
-    /// between this and the reference implementation, whose write errors go to
+    /// say *"your history has a hole in it"*, rather than the error going to
     /// a console nobody reads.
     pub async fn run(self, sink: LogSink) {
         let _ = self.run_reporting(sink).await;
@@ -355,7 +350,7 @@ fn safe_name(character: &str) -> String {
 /// Which file a line written now belongs in: [`file_key`] of today.
 ///
 /// **This reads a clock rather than the line.** `LogLine::at` is
-/// `HH:MM:SS.mmm` and deliberately carries no date (D2), so there is nothing in
+/// `HH:MM:SS.mmm` and deliberately carries no date, so there is nothing in
 /// the record to take a day from.
 ///
 /// That is right for what this feature does -- lines are written within
@@ -370,7 +365,7 @@ fn today() -> String {
 /// `local_day`, goes to: the local date, and after it the Eastern stretch the
 /// line falls in whenever that is not the local date's own.
 ///
-/// **Why a second part** (`plan/25` D6). The log keeps the player's clock
+/// **Why a second part.** The log keeps the player's clock
 /// and the archives keep the server's: an archive is an Eastern month or a
 /// Sunday-to-Saturday Eastern week, and a file must never straddle two. So
 /// the file is also cut at midnight Eastern wherever a week or a month
@@ -404,7 +399,7 @@ pub fn root() -> PathBuf {
 /// The line one [`LogLine`] becomes on disk, without writing it.
 ///
 /// Exposed so a test can assert the format without a filesystem, and so the
-/// reader (step 3) has one place to look for what it must parse.
+/// reader ([`super::reader`]) has one place to look for what it must parse.
 #[must_use]
 pub fn format_line(line: &LogLine) -> String {
     format!("[{}][{}] {}", line.at, line.stream, line.text)
@@ -413,12 +408,10 @@ pub fn format_line(line: &LogLine) -> String {
 /// Read a written line back into its three parts.
 ///
 /// **Both formats this project will ever write are accepted here, forever.**
-/// Today there is one, which makes this look like speculation -- it is not:
-/// Lichborne's reader carries the same promise (*"Two line formats are
-/// accepted forever"*) because they changed theirs once and a format migration
-/// over years of archive is not a thing anyone wants to write. The place to
-/// add the second is here, and the test that both parse is what makes the
-/// promise real.
+/// Today there is one, which makes this look like speculation -- it is not: a
+/// format changes eventually, and a format migration over years of archive is
+/// not a thing anyone wants to write. The place to add the second is here, and
+/// the test that both parse is what makes the promise real.
 ///
 /// Returns `(time, stream, text)`, or `None` for a line that is not ours.
 #[must_use]

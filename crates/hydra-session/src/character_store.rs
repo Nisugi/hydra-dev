@@ -2,9 +2,8 @@
 //! `wealth` and the rest taught, kept so a restart does not show a character
 //! with no stats until someone types them again.
 //!
-//! Blueprint: Cena's `cena-session/src/character_store.rs` and
-//! `dirty_groups.rs`. The shape on disk is `hydra-model`'s
-//! [`CharacterSnapshot`]; this is the filesystem and when to touch it.
+//! The shape on disk is `hydra-model`'s [`CharacterSnapshot`]; this is the
+//! filesystem and when to touch it.
 //!
 //! # One file per character, by instance and name
 //!
@@ -12,8 +11,8 @@
 //! <data>/<instance>_<character>.json
 //! ```
 //!
-//! Both halves, as Lich keys its table (`infomon.rb:86`): two characters of
-//! one name on different instances are different characters.
+//! Both halves: two characters of one name on different instances are
+//! different characters.
 //!
 //! # Read once a session, at `<app>`
 //!
@@ -24,11 +23,10 @@
 //!
 //! # Written five minutes after it stops changing
 //!
-//! The author, 2026-09-20: *"written to a queue that gets drained 5 minutes
-//! after it stops changing"*, and *"we do want bulk writes"*. A group taught
-//! pushes the write out to five minutes from then; a sync teaches every group
-//! within a second and they collapse into one write. A connection's end
-//! writes what is waiting, whatever the clock says.
+//! Writes are queued and done in bulk, five minutes after the last change. A
+//! group taught pushes the write out to five minutes from then; a sync teaches
+//! every group within a second and they collapse into one write. A connection's
+//! end writes what is waiting, whatever the clock says.
 //!
 //! What is stored is merged into what was: a group this session never taught
 //! keeps the stamp an earlier one wrote.

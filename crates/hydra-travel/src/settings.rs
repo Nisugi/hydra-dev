@@ -1,24 +1,22 @@
-//! The travel settings: go2's, kept in the character's settings file under
-//! [`SECTION`] and shown on its **Travel** page (the author, 2026-10-03,
-//! agreeing they belong in the settings menu like every other setting).
+//! The travel settings, kept in the character's settings file under
+//! [`SECTION`] and shown on its **Travel** page, in the settings menu like
+//! every other setting.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/settings.rs` and the audit of
-//! go2's settings in Cena `plan/24` section 6.
-//!
-//! # Every setting the map asks about, and go2's own
+//! # Every setting the map asks about, and the walker's own
 //!
 //! [`TABLE`] names each once. The map's are every name the built-in map asks
-//! (`Map::setting_names`, held to this table by a test); go2's own are the
-//! ones its walker reads. Upstream spells two of the map's two ways
-//! (`keysack`, `Mularos_Lover`): one row answers to both ([`Key::also`]).
+//! (`Map::setting_names`, held to this table by a test); the walker's own are
+//! the ones Hydra's walk reads and the map never asks. The map spells two of
+//! its names two ways (`keysack`, `Mularos_Lover`): one row answers to both
+//! ([`Key::also`]).
 //!
 //! # Unset is not unknown
 //!
-//! Lich keeps these in `UserVars`, and one never set is `nil`: not `true`,
-//! not set. So a walker is given **every** setting ([`TravelSettings::for_walker`]),
-//! an unset one as its default -- empty for a switch that is off or words
-//! not given, `auto` for the ice -- and the map's questions about them always
-//! have an answer, as they do in Lich.
+//! A setting never set is simply not set: not `true`, and not a question
+//! without an answer. So a walker is given **every** setting
+//! ([`TravelSettings::for_walker`]), an unset one as its default -- empty for
+//! a switch that is off or words not given, `auto` for the ice -- and the
+//! map's questions about them always have an answer.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -27,8 +25,8 @@ use serde::{Deserialize, Serialize};
 /// The section of the character's settings file these are kept in.
 pub const SECTION: &str = "travel";
 
-/// The settings as the file keeps them: each by name, as text, as go2 keeps
-/// them. A switch is `true` when on and absent when off.
+/// The settings as the file keeps them: each by name, as text. A switch is
+/// `true` when on and absent when off.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct TravelSettings(pub BTreeMap<String, String>);
@@ -61,7 +59,7 @@ pub enum KeyKind {
 /// One setting.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Key {
-    /// Its name, as go2 and the map spell it.
+    /// Its name, as the map spells it.
     pub name: &'static str,
     /// Its other spellings in the map, answered by the same value.
     pub also: &'static [&'static str],
@@ -72,7 +70,7 @@ pub struct Key {
     /// What it takes.
     pub kind: KeyKind,
     /// Its value when unset: for a switch, the word the map asks for when
-    /// it is on (`true`, or `yes` where upstream asks for that).
+    /// it is on (`true`, or `yes` where the map asks for that).
     pub default: &'static str,
 }
 
@@ -110,7 +108,7 @@ impl Key {
     }
 }
 
-/// How ice is crossed (`ice_mode`): go2's three.
+/// How ice is crossed (`ice_mode`): the three ways.
 pub const ICE_MODES: &[(&str, &str)] = &[
     ("auto", "Auto: wait on ice when likely to slip"),
     ("run", "Run: never wait"),
@@ -119,8 +117,8 @@ pub const ICE_MODES: &[(&str, &str)] = &[
 
 /// A private property's help, the same for each: the map routes through it
 /// only for a character that may go in.
-const PROPERTY: &str = "A private property the map can route through, as go2's setting of \
-                        this name: set it only if this character may go in.";
+const PROPERTY: &str = "A private property the map can route through: set it only if this \
+                        character may go in.";
 
 /// Every travel setting, in the page's order.
 pub const TABLE: &[Key] = &[
@@ -227,7 +225,7 @@ pub const TABLE: &[Key] = &[
     Key::toggle("elaienaran_haven", "Elaienaran Haven", PROPERTY).also(&["Elaienaran_Haven"]),
     Key::toggle("oleander_house", "Oleander House", PROPERTY).also(&["Oleander_House"]),
     Key::toggle("shivergale", "Shivergale", PROPERTY).also(&["Shivergale"]),
-    // go2's own: what the walker reads, not the map.
+    // The walker's own: what Hydra's walk reads, not the map.
     Key::toggle(
         "get_silvers",
         "Fetch silver from the bank",
@@ -288,8 +286,7 @@ pub const BUY_DAY_PASS: &str = "buy_day_pass";
 pub const FWI_TRINKET: &str = "fwi_trinket";
 
 /// Whether the switch `name` is on among a walker's settings, as a routine
-/// reads them ([`TravelSettings::for_walker`]): `true`, `yes` or `on`, go2's
-/// own reading (`go2.lic:846`).
+/// reads them ([`TravelSettings::for_walker`]): `true`, `yes` or `on`.
 #[must_use]
 pub fn on<S: std::hash::BuildHasher>(settings: &HashMap<String, String, S>, name: &str) -> bool {
     settings
@@ -307,7 +304,8 @@ pub fn key(name: &str) -> Option<&'static Key> {
     })
 }
 
-/// Whether `word` turns a switch on: go2's own reading (`go2.lic:846`).
+/// Whether `word` turns a switch on (`on`, `true`, `yes`) or off (`off`,
+/// `false`, `no`); anything else is neither.
 fn on_word(word: &str) -> Option<bool> {
     match word.trim().to_ascii_lowercase().as_str() {
         "on" | "true" | "yes" => Some(true),
@@ -453,12 +451,12 @@ mod tests {
     }
 
     #[test]
-    fn unset_answers_as_lich_does() {
+    fn unset_is_not_set_and_not_unknown() {
         let walker = cena_map::Walker {
             settings: TravelSettings::default().for_walker(),
             ..cena_map::Walker::default()
         };
-        // nil == true is false in Ruby; nil is not set.
+        // An unset switch is not `true`, and an unset word is not set.
         assert_eq!(
             Cond::Setting("use_urchins".into(), "true".into()).ask(&walker),
             Some(false)

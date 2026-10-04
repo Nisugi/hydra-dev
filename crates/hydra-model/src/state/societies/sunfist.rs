@@ -1,30 +1,25 @@
 //! The Guardians of Sunfist: 20 sigils, powered by stamina and mana.
 //!
-//! Ports `lib/gemstone/societies/guardians_of_sunfist.rb` (407 lines).
-//!
 //! # The simplest of the three
 //!
 //! A sigil costs stamina, mana, or both, and both are paid on use -- there is
 //! no level scaling as Voln has, and no deferred cost as the Council has. So
-//! [`affordable`] is two comparisons, both `>=`
-//! (`guardians_of_sunfist.rb:328-334`), with none of the asymmetry the Council
-//! module has to explain.
+//! [`affordable`] is two comparisons, both `>=`, with none of the asymmetry
+//! the Council module has to explain.
 //!
-//! # Two costs the game varies and neither source pins down
+//! # Costs the game varies and no source pins down
 //!
-//! Lich flags both with a `TODO`:
+//! - **Sigil of Distraction** -- the table holds the single-target cost; the
+//!   room version's cost is not known.
+//! - **Sigil of Escape** -- 75 stamina / 15 mana for the ordinary use; the
+//!   emergency version usable while stunned or bound costs more, by an
+//!   unknown amount.
 //!
-//! - **Sigil of Distraction** (`:99`) -- the table holds the single-target
-//!   cost, and Lich notes *"Figure out how to calc room version cost instead"*.
-//! - **Sigil of Escape** (`:186`) -- 75 stamina / 15 mana for the ordinary use,
-//!   and *"figure out higher cost?"* for the emergency version usable while
-//!   stunned or bound.
-//!
-//! The wiki does not quantify either, and it calls Sigil of Intimidation's mana
-//! cost "Variable" where Lich commits to 5. All three are ported at the value
-//! Lich holds, with the uncertainty recorded here rather than silently baked in
-//! -- a caller comparing a sigil's cost against current stamina should treat
-//! these three as lower bounds.
+//! The wiki does not quantify either, and it calls Sigil of Intimidation's
+//! mana cost "Variable" where the table commits to 5. All three are kept at
+//! the table's value, with the uncertainty recorded here rather than
+//! silently baked in -- a caller comparing a sigil's cost against current
+//! stamina should treat these three as lower bounds.
 
 use super::{Ability, AbilityKind, Cost};
 use crate::state::character::vocabulary::Society;
@@ -40,8 +35,7 @@ pub fn sigil(name: &str) -> Option<&'static Ability> {
 
 /// Can this sigil be paid for right now?
 ///
-/// Ports `affordable?` (`guardians_of_sunfist.rb:319-338`). Both comparisons
-/// are `>=`: a sigil that costs exactly what the member has is affordable.
+/// Both comparisons are `>=`: a sigil that costs exactly what the member has is affordable.
 ///
 /// ```
 /// use hydra_model::state::societies::sunfist;
@@ -94,17 +88,13 @@ const fn sigil_entry(
 
 /// The 20 sigils, in rank order.
 ///
-/// `@@sunfist_sigils` (`guardians_of_sunfist.rb:18-191`). VERIFIED against
-/// `reference/wiki_clean/Guardians of Sunfist.txt:131-149`: rank, stamina and
-/// mana, zero disagreements on every value the wiki states.
+/// VERIFIED against the game wiki's Guardians of Sunfist page: rank, stamina
+/// and mana, zero disagreements on every value the wiki states.
 ///
-/// **`:type` is absent from every Sunfist entry but the first.** Lich declares
-/// `type: :utility` on Recognition and omits the field on the other nineteen,
-/// so `sigil[:type]` is `nil` for them -- which means a caller filtering
-/// Sunfist sigils by kind gets one result. The kinds below are assigned from
-/// each sigil's stated effect (a DS bonus is `Defense`, an AS bonus `Offense`,
-/// an enemy debuff `Attack`), because a table where nineteen of twenty entries
-/// answer `nil` is not worth porting faithfully.
+/// **Every sigil has a kind**, assigned from its stated effect (a DS bonus
+/// is `Defense`, an AS bonus `Offense`, an enemy debuff `Attack`), so a
+/// caller filtering Sunfist sigils by kind gets a useful answer rather than
+/// one result.
 pub const SIGILS: &[Ability] = &[
     sigil_entry(
         1,
@@ -211,7 +201,7 @@ pub const SIGILS: &[Ability] = &[
         "intimidation",
         "Sigil of Intimidation",
         AbilityKind::Attack,
-        // The wiki calls this mana cost "Variable"; Lich commits to 5.
+        // The wiki calls this mana cost "Variable"; the table commits to 5.
         10,
         5,
         9712,

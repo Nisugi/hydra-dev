@@ -3,8 +3,6 @@
 //! Hydra set of the same number. No XML crate: the file is Wrayth's own flat
 //! shape.
 //!
-//! Blueprint: Cena's `cena-gui/src/keys/wrayth.rs`.
-//!
 //! A key is Wrayth's name for it, `Alt-Ctrl-E`, `Keypad 8`, `Page Up`, made
 //! Hydra's. What it does:
 //!
@@ -260,11 +258,11 @@ mod tests {
             .map(|imported| &imported.does)
     }
 
-    /// The author's own Wrayth set, stock set 0 and a set 1 of their own:
-    /// its keys made Hydra's, sending, filling and acting, and what Hydra
-    /// has no action for said, each by name.
+    /// A player's Wrayth set, stock set 0 and a set 1 of their own: its
+    /// keys made Hydra's, sending, filling and acting, and what Hydra has no
+    /// action for said, each by name.
     #[test]
-    fn the_authors_wrayth_set_imports() {
+    fn a_players_wrayth_set_imports() {
         let (keys, said) = read(MNSTR);
         let send = |text: &str| Some(Macro::Send(text.to_owned()));
         assert_eq!(find(&keys, 0, "Numpad8").cloned(), send("n"), "\\x dropped");

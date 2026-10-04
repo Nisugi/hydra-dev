@@ -1,6 +1,6 @@
 //! The always-on fact handlers: statuses, spell losses, UCS.
 //!
-//! `processor.rb:520-661`. These run on every line, in or out of combat,
+//! These run on every line, in or out of combat,
 //! before the event branches -- and each yields a [`Fact`] rather than a
 //! mutation, because the creature registry is the consumer above this one.
 
@@ -17,7 +17,7 @@ use super::cursor::{Cursor, FlareRef, starts_your_or_you};
 
 impl Cursor<'_> {
     /// Which of the open event's flares a status rides on, 1-based
-    /// (`status_flare_seq`, `processor.rb:530-566`).
+    /// (`status_flare_seq`).
     fn status_flare_seq(&self, cid: i64, line: &ChunkLine) -> Option<usize> {
         let cur_id = self.current?;
         let cur = self.ev(cur_id);
@@ -59,7 +59,7 @@ impl Cursor<'_> {
     }
 
     /// The event a status rides on -- ONLY when that event touched the
-    /// subject (`status_event_for`, `processor.rb:575-582`).
+    /// subject.
     fn status_event_for(&self, cid: i64, seq: Option<usize>) -> Option<usize> {
         let cur_id = self.current?;
         if seq.is_some() {
@@ -98,10 +98,9 @@ impl Cursor<'_> {
         } else if let Some(name) = target_named {
             // Name-based fallback: bound to nothing.
             //
-            // Lich takes this branch for ANY captured target, including a
-            // second-person "you", and then drops it in the registry's
-            // name lookup. A self capture falls through to the 2p branch
-            // here instead, so the fact survives (Rule 2.2).
+            // A second-person "you" would be dropped by the registry's
+            // name lookup if it took this branch. A self capture falls
+            // through to the 2p branch instead, so the fact survives.
             self.facts.push(Fact::Status {
                 subject: Subject::Creature(Actor::unlinked(name)),
                 status: st.status,
@@ -156,8 +155,8 @@ impl Cursor<'_> {
         let cause = if self.chunk_dispels.iter().any(|d| d.is_none() || *d == id) {
             Some(LossCause::Dispel)
         } else if id.is_some_and(|i| self.chunk_deaths.contains(&i)) {
-            // Lich also consults the registry's dead flag here; that
-            // arrives with the registry.
+            // This chunk's kills only; the registry's dead flag is not
+            // consulted here.
             Some(LossCause::Death)
         } else {
             None
@@ -170,7 +169,7 @@ impl Cursor<'_> {
         });
     }
 
-    /// A UCS line (`apply_ucs_to_target`, `processor.rb:2304-2339`).
+    /// A UCS line.
     pub fn handle_ucs(&mut self, line: &ChunkLine) {
         let Some(u) = UcsLine::classify(line) else {
             return;

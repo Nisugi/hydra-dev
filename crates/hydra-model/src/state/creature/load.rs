@@ -1,14 +1,12 @@
 //! Reading the bestiary's seven TSVs into [`Creature`]s.
 //!
-//! Moved down out of `creature.rs` when the port took everything a template
-//! says (2026-09-24): the types stay there, the parsing is here, and
-//! `creature.rs` keeps the one `static` that holds the result.
+//! Kept apart from `creature.rs`: the types stay there, the parsing is here,
+//! and `creature.rs` keeps the one `static` that holds the result.
 //!
 //! # By header name, and every column accounted for
 //!
-//! The first port read `creatures.tsv` by position and never read three of
-//! its columns -- `height`, `speed` and `bcs` were extracted, shipped and
-//! lost on this side, with nothing to say so. A [`Table`] looks each column
+//! Read by position, a column the code never asks for is extracted, shipped
+//! and lost on this side, with nothing to say so. A [`Table`] looks each column
 //! up by its header name and remembers which it was asked for. Afterwards,
 //! any column no field took, and any name asked for that the header lacks,
 //! is a problem. So is a row whose kind, category or list does not parse, or

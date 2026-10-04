@@ -1,16 +1,13 @@
 //! What the driver reads for the deeds that keep something to give back: the
-//! language spoken, the key taken out, and the game's id for a named thing
-//! **Pure**: the model and the game's
-//! answer in, a command or a fact out.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/kept.rs`, whole.
+//! language spoken, the key taken out, and the game's id for a named thing.
+//! **Pure**: the model and the game's answer in, a command or a fact out.
 
 use hydra_model::{ChunkLine, GameState};
 use hydra_protocol::frame::LinkKind;
 
 /// What the game calls the tongue `speak <this>` selects, where the two
-/// differ. Upstream's guild door sends `speak wizard` unless the answer to
-/// `speak` was `Guildspeak`.
+/// differ. A guild door's crossing sends `speak wizard` unless the answer
+/// to `speak` was `Guildspeak`.
 const TONGUES: [(&str, &str); 1] = [("wizard", "Guildspeak")];
 
 /// Whether `speaking`, as the game names it, is what `speak <language>` sets.
@@ -34,7 +31,8 @@ pub(super) fn language_in(answer: &[ChunkLine]) -> Option<String> {
 
 /// What `get my heavy key` took, and out of what, as the game's ids: the
 /// first two things linked in `You remove a heavy iron key from in your
-/// cloak.` (`heavy_key.rb`, `lockpick_shed.rb`). `None` for `Get what?`.
+/// cloak.`, as the crossings that borrow a key read it. `None` for
+/// `Get what?`.
 pub(super) fn taken_from(answer: &[ChunkLine]) -> Option<(String, String)> {
     answer.iter().find_map(|line| {
         let text = line.text();
@@ -49,7 +47,7 @@ pub(super) fn taken_from(answer: &[ChunkLine]) -> Option<(String, String)> {
 
 /// `#id` for the thing with exactly this name: on the walker first, then in
 /// the room -- its objects, and what its description links (a building with
-/// a long name). Names are Lich's `GameObj` names: no article.
+/// a long name). Names are as the game links them: no article.
 pub(super) fn item_id(state: &GameState, name: &str) -> Option<String> {
     let carried = state.inventory_snapshot.on_person().find_map(|item| {
         let named = format!("{} {}", item.adjective, item.noun);

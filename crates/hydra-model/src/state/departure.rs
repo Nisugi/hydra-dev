@@ -1,16 +1,10 @@
 //! A creature seen to leave: **read off the markup, not matched against prose.**
 //!
-//! # The author corrected the design, not a detail
+//! # The room gives a link with the id
 //!
-//! This began as a matcher over `creature_messages.tsv`'s 1,067 flee lines,
-//! because `plan/20` said the third condition of the hiding rule needed one and
-//! that 802 of them carry `{direction}`/`{pronoun}` placeholders. That work is
-//! real and is kept (`creature_message.rs`) -- but it is the wrong tool for
-//! *this* question:
-//!
-//! > **AUTHOR, 2026-09-21:** *"the room would be giving a link with the id"*.
-//!
-//! MEASURED on the wire, `GST-Nisugi/2026-08-21`:
+//! The bestiary's 1,067 flee lines, 802 of them with `{direction}`/`{pronoun}`
+//! placeholders, are matchable (`creature_message.rs`) -- but they are the
+//! wrong tool for *this* question. MEASURED on the wire:
 //!
 //! ```text
 //! <pushBold/>A <a exist="8365650" noun="ghast">cadaverous tatterdemalion ghast</a><popBold/>
@@ -32,11 +26,9 @@
 //!
 //! # The markup separates all three, and that is MEASURED
 //!
-//! > **AUTHOR, 2026-09-21:** *"leaving a room indicates a direction in the
-//! > `<d>`. arriving in the room does not. hiding in the room does not."*
-//!
-//! Measured over eight of the author's largest combat logs, counting lines that
-//! carry a creature link:
+//! Leaving a room carries a direction in `<d>`; arriving does not, and
+//! hiding does not. Measured over eight large combat logs, counting lines
+//! that carry a creature link:
 //!
 //! | shape | lines | carry a direction `<d>` |
 //! |---|---|---|
@@ -44,10 +36,8 @@
 //! | arrival | 142 | **0** |
 //! | hide | 38 | **0** |
 //!
-//! So a direction link beside a bolded creature link **is** a departure, and no
-//! prose is needed to tell it from the other two. An earlier version of this
-//! doc said the arrival/departure distinction "stays with
-//! `creature_message.rs`"; the author's rule and this census say otherwise.
+//! So a direction link beside a bolded creature link **is** a departure, and
+//! no prose is needed to tell it from the other two.
 //!
 //! # What this still requires, and why
 //!
@@ -55,7 +45,7 @@
 //! `go bridge` and `climb wall` as well as directions. So [`classify`] requires
 //! **a bolded creature link** *and* a `<d>` whose text is one of the eleven
 //! directions. Bold is the wire's own mark for a creature
-//! (`state/room.rs:207`); an unbolded `<a exist>` is an item or a player.
+//! (`state/room.rs`); an unbolded `<a exist>` is an item or a player.
 
 use hydra_protocol::frame::LinkKind;
 
@@ -109,8 +99,8 @@ pub fn classify(line: &ChunkLine) -> Option<Departure> {
 
 /// Whether a `<d>` link's text is a direction a creature can leave by.
 ///
-/// The list is Lich's (`creature.rb:858`), which includes `out` -- not a
-/// compass point, and its absence there once made every such line unmatchable.
+/// The list includes `out` -- not a compass point, and without it every
+/// such line would be unmatchable.
 /// Checked rather than accepted, because a bare `<d>` also carries `go bridge`,
 /// `climb wall` and worse.
 #[must_use]

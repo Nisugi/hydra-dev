@@ -1,8 +1,6 @@
 //! Who is grouped with you.
 //!
-//! Every wire line here is from Lich's own `@example` comments
-//! (`gemstone/group.rb:418-470`), which carry real captures rather than
-//! invented ones.
+//! Every wire line here is a real capture rather than an invented one.
 
 use hydra_model::GameState;
 use hydra_model::state::group::{Group, Leader, Member};
@@ -30,7 +28,7 @@ fn other(group: &Group) -> Option<&Member> {
     }
 }
 
-/// `group.rb:420`'s example.
+/// Someone joining your group.
 const OREH_JOINS: &str = r#"<a exist="-10467645" noun="Oreh">Oreh</a> joins your group."#;
 const OREH_LEAVES: &str = r#"<a exist="-10467645" noun="Oreh">Oreh</a> leaves your group."#;
 
@@ -50,8 +48,7 @@ fn someone_leaving_is_removed() {
 
 #[test]
 fn joining_twice_is_one_member() {
-    // `AlreadyMember` is a push in Lich too (`group.rb:642`): the game is
-    // stating membership, which is worth believing even though the command
+    // `AlreadyMember` adds the member: the game is stating membership, which is worth believing even though the command
     // failed.
     let group = state_after(&[
         OREH_JOINS,
@@ -75,7 +72,7 @@ fn you_adding_and_removing_are_read() {
     assert!(group.is_empty());
 }
 
-/// `group.rb:469`'s example, and the other three demeanors of the same line.
+/// Taking someone's hand, in all four demeanors of the same line.
 #[test]
 fn taking_a_hand_adds_them_whatever_the_demeanor() {
     const DICATE: &str = r#"<a exist="-10070682" noun="Dicate">Dicate's</a>"#;
@@ -104,17 +101,13 @@ fn taking_a_hand_adds_them_whatever_the_demeanor() {
 fn disbanding_empties_the_group() {
     let group = state_after(&[OREH_JOINS, "You disband your group."]).group;
     assert!(group.is_empty());
-    assert_eq!(
-        *group.leader(),
-        Leader::You,
-        "Lich's `:self` (`group.rb:618`)"
-    );
+    assert_eq!(*group.leader(), Leader::You, "you lead an empty group");
 }
 
 mod leadership {
     use super::{Leader, OREH_JOINS, other, state_after};
 
-    /// `group.rb:438`'s example.
+    /// Someone handing you the lead.
     const ETANAMIR_MAKES_YOU_LEADER: &str = concat!(
         r#"<a exist="-10488845" noun="Etanamir">Etanamir</a> designates you "#,
         "as the new leader of the group.",
@@ -122,16 +115,15 @@ mod leadership {
 
     #[test]
     fn being_made_leader_makes_the_leader_you() {
-        // "You" is prose, not a link, so the LINE says who: Lich's
-        // `GIVEN_LEADERSHIP` (`group.rb:598-600`). This was `None`, which also
-        // meant "nobody has said" (`plan/39` §4, gap 2) -- and setting the
-        // leader to the person who GAVE it away would be wrong.
+        // "You" is prose, not a link, so the LINE says who. It must not read
+        // as unknown, which means "nobody has said" -- and setting the leader
+        // to the person who GAVE it away would be wrong.
         let group = state_after(&[OREH_JOINS, ETANAMIR_MAKES_YOU_LEADER]).group;
         assert_eq!(*group.leader(), Leader::You);
         assert_eq!(group.members().len(), 1, "membership is untouched");
     }
 
-    /// `group.rb:442`'s example.
+    /// One person passing the lead to another.
     const ETANAMIR_TO_ONDREIAN: &str = concat!(
         r#"<a exist="-10488845" noun="Etanamir">Etanamir</a> designates "#,
         r#"<a exist="-10778599" noun="Ondreian">Ondreian</a> as the new leader of the group."#,
@@ -140,8 +132,7 @@ mod leadership {
 
     #[test]
     fn a_swap_names_the_new_leader_not_the_old() {
-        // The pattern whose three duplicate capture-group names are harmless
-        // because Lich reads the LINKS, not the captures (`group.rb:608`).
+        // The LINKS say who, in order: the old leader, then the new.
         let group = state_after(&[JOIN_ETANAMIR, ETANAMIR_TO_ONDREIAN]).group;
         assert_eq!(
             other(&group).map(|m| m.id.as_str()),
@@ -149,17 +140,13 @@ mod leadership {
             "the second link, not the first"
         );
         let ids: Vec<&str> = group.members().iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            ["-10488845", "-10778599"],
-            "both are members (`group.rb:634`)"
-        );
+        assert_eq!(ids, ["-10488845", "-10778599"], "both are members");
     }
 
     #[test]
     fn a_swap_in_a_strangers_group_leaves_ours_alone() {
-        // Lich sets the leader on any swap (`group.rb:635`). Heard in a room
-        // where another group passes the lead, that would make a stranger our
+        // Setting the leader on any swap would be wrong: heard in a room where
+        // another group passes the lead, that would make a stranger our
         // leader, and the hunt's role would read "follow".
         let group = state_after(&[
             r#"You are leading <a exist="-10467645" noun="Oreh">Oreh</a>."#,
@@ -194,7 +181,7 @@ mod leadership {
         )])
         .group;
         assert_eq!(other(&group).map(|m| m.noun.as_str()), Some("Ondreian"));
-        assert_eq!(group.members().len(), 1, "and a member (`group.rb:626`)");
+        assert_eq!(group.members().len(), 1, "and a member");
     }
 }
 
@@ -233,8 +220,8 @@ mod joining_someone_elses {
         // and the prose either side of the middle name is identical -- so the
         // count is what tells them apart.
         //
-        // In Etanamir's group first: Lich adds only when the leader is ours
-        // (`group.rb:636-638`), which the next test pins.
+        // In Etanamir's group first: an add counts only when the leader is
+        // ours, which the next test pins.
         let group = state_after(&[
             ETANAMIR_JOINED,
             concat!(
@@ -257,11 +244,10 @@ mod joining_someone_elses {
 
     #[test]
     fn a_stranger_adding_someone_to_their_own_group_is_not_ours() {
-        // Review finding. `LEADER_ADDED_MEMBER` is `Group.push(added) if
-        // Group.include?(leader)` (`group.rb:636-638`): the line reaches
-        // everyone in the room, so a leader we are not grouped with adding
-        // someone is THEIR news. Pushing unconditionally put strangers on
-        // our roster.
+        // A leader adding someone counts only if the leader is in our group:
+        // the line reaches everyone in the room, so a leader we are not
+        // grouped with adding someone is THEIR news. Adding unconditionally
+        // would put strangers on our roster.
         let group = state_after(&[concat!(
             r#"<a exist="-10488845" noun="Etanamir">Etanamir</a> adds "#,
             r#"<a exist="-10974229" noun="Szan">Szan</a> to "#,
@@ -300,8 +286,8 @@ fn an_unrelated_line_with_a_link_is_not_a_group_event() {
 fn the_group_is_forgotten_on_a_reconnect() {
     // Its members are other people, each held by an `exist` id a behavior can
     // target, and they leave while we are gone -- the same reason
-    // `room.players` is cleared. Lich reaches it from the other side:
-    // `Group.check` CLEARS and re-runs the command (`group.rb:152-157`).
+    // `room.players` is cleared. Asking the game again with `group` rebuilds
+    // it.
     let mut state = state_after(&[OREH_JOINS]);
     assert_eq!(state.group.members().len(), 1, "guard: known first");
     state.invalidate_for_reconnect();
@@ -309,15 +295,14 @@ fn the_group_is_forgotten_on_a_reconnect() {
 }
 
 mod emptied {
-    //! Review finding: nothing but `disband` or a reconnect ever emptied the
-    //! group. Lich clears it on three more signals (`group.rb:603-605`,
-    //! `:617-619`) and replaces it on the `group` command's roster (`:644-645`).
+    //! Besides `disband` and a reconnect, the group empties on three more
+    //! signals, and the `group` command's roster replaces it.
 
     use super::{Leader, OREH_JOINS, other, state_after};
 
     #[test]
     fn the_joined_indicator_going_dark_empties_the_group() {
-        // `GROUP_EMPTIED`: `<indicator id='IconJOINED' visible='n'/>`.
+        // `<indicator id='IconJOINED' visible='n'/>`.
         let group = state_after(&[OREH_JOINS, r#"<indicator id="IconJOINED" visible="n"/>"#]).group;
         assert!(group.is_empty());
         assert_eq!(*group.leader(), Leader::You, "the leader is you again");
@@ -331,14 +316,14 @@ mod emptied {
 
     #[test]
     fn not_being_in_a_group_empties_it() {
-        // `NO_GROUP`, `^You are not currently in a group` (`group.rb:512`).
+        // `^You are not currently in a group`.
         let group = state_after(&[OREH_JOINS, "You are not currently in a group."]).group;
         assert!(group.is_empty());
     }
 
     #[test]
     fn a_player_saying_it_is_not_the_game_saying_it() {
-        // Anchored, as Lich anchors it.
+        // The pattern is anchored at the start of the line.
         let group = state_after(&[
             OREH_JOINS,
             r#"<a exist="-5" noun="Bob">Bob</a> says, "You are not currently in a group.""#,
@@ -349,8 +334,7 @@ mod emptied {
 
     #[test]
     fn the_group_roster_replaces_the_members() {
-        // `MEMBER` (`group.rb:521`) -> `Group.refresh(*people)`: a complete
-        // list, so Oreh -- held from before and not named -- has gone.
+        // The roster is a complete list, so Oreh -- held from before and not named -- has gone.
         let group = state_after(&[
             OREH_JOINS,
             concat!(
@@ -364,7 +348,7 @@ mod emptied {
         assert_eq!(
             other(&group).map(|m| m.noun.as_str()),
             Some("Etanamir"),
-            "`grouped with` names the leader first (`group.rb:610-614`)"
+            "`grouped with` names the leader first"
         );
     }
 

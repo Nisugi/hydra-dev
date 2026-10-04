@@ -2,9 +2,7 @@
 //! edited as its kind is -- a toggle, a choice, a colour, a number, words, a
 //! table of rows.
 //!
-//! Blueprint: Cena's `cena-gui/src/menu.rs`, its page and row drawing alone:
-//! the settings menu around it, its character picker and its *Keys* and
-//! *Window* pages are a later step.
+//! The menu around the pages is `settings_menu.rs`.
 //!
 //! A text setting is typed and committed on Enter, or when the field is
 //! left; a value that is not of its kind is refused here, before anything is
@@ -146,9 +144,8 @@ impl Menu {
                 }
             }
             (RowKind::Choice(choices), value) => {
-                // A list that drops down: the choices side by side wrapped in
-                // the value's narrow column, a letter to a line (the author,
-                // 2026-09-28: *"vitals settings menu is busted looking"*).
+                // A list that drops down: the choices side by side would wrap
+                // in the value's narrow column, a letter to a line.
                 let now = shown(value);
                 let called = choices
                     .iter()
@@ -183,10 +180,9 @@ impl Menu {
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, fonts),
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
-                // character's own setting, or a table of targets, as words
-                // (`cena/src/hunt_pages.rs`). Only nothing is "none": a
-                // non-map value read as none hid the setting in effect (the
-                // crate review of 2026-09-28, R12).
+                // character's own setting, or a table of targets, as words.
+                // Only nothing is "none": a non-map value read as none would
+                // hide the setting in effect.
                 let words = shown(value);
                 let words = if words.is_empty() {
                     "none".to_owned()

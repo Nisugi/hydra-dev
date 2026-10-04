@@ -1,15 +1,13 @@
 //! What the game says you can attack: the `combat` dialog's `dDBTarget`.
 //!
-//! > **AUTHOR, 2026-09-21:** *"if you look at lich dDBTarget is part of the
-//! > equation how it determines an npc is hostile or not, before the hostile
-//! > flag of course."*
+//! `dDBTarget` is part of how a creature is judged hostile or not, before
+//! the hostile flag.
 //!
-//! MEASURED before writing any of this, over one live session:
+//! MEASURED over one live session:
 //!
 //! ```sh
 //! grep -c "<dialogData id='combat'"        -> 2031   # the noisiest dialog
 //! grep -c "dDBTarget"                      -> 1034
-//! grep -rn 'dDBTarget' crates/hydra-model   -> 0      # read by nothing
 //! ```
 //!
 //! The dropdown line here is verbatim from that session.
@@ -57,7 +55,7 @@ fn a_real_dropdown_reaches_the_model() {
 
 #[test]
 fn no_target_is_stated_rather_than_unknown() {
-    // §5.2. `value="none"` with `content_value="target help"` -- neither is an
+    // Stated, not unknown. `value="none"` with `content_value="target help"` -- neither is an
     // id, and the game HAS spoken.
     assert_eq!(GameState::default().targeting.is_targetable(1), None);
     let state = fed(NO_TARGET);
@@ -74,12 +72,11 @@ fn no_target_is_stated_rather_than_unknown() {
 
 #[test]
 fn content_value_is_a_comma_separated_list() {
-    // `xmlparser.rb:776` splits on commas -- and reading it as ONE id was my
-    // first mistake, corrected by that source. A single id is the common case
-    // on the wire, not the shape.
+    // A comma-separated list, not ONE id. A single id is the common case on
+    // the wire, not the shape.
     assert_eq!(parse_ids("#1,#2,#3"), [1, 2, 3]);
     assert_eq!(parse_ids("#94076783"), [94_076_783]);
-    // Lich's pattern is `\#(\-?\d+)`: negative ids are players.
+    // Each entry is `\#(\-?\d+)`: negative ids are players.
     assert_eq!(parse_ids("#-10202515,#42"), [-10_202_515, 42]);
     // Not ids, and not an error -- the wire's empty state.
     assert_eq!(parse_ids("target help"), [] as [i64; 0]);
@@ -90,7 +87,7 @@ fn content_value_is_a_comma_separated_list() {
 
 #[test]
 fn the_current_target_is_the_first_of_the_list() {
-    // `xmlparser.rb:781-785`.
+    // The selection is the list's leading id.
     let mut t = Targeting::default();
     t.read("#7,#8,#9", Some("a kobold"));
     assert_eq!(t.current(), Some(7));
@@ -99,12 +96,10 @@ fn the_current_target_is_the_first_of_the_list() {
 
 #[test]
 fn a_list_that_does_not_start_with_an_id_has_no_current_target() {
-    // Review finding. Lich reads the selection with a SECOND match, anchored
-    // on the raw attribute (`xmlparser.rb:781-785`:
-    // `content_value =~ /^\#(\-?\d+)(?:,|$)/`), not by taking the first id
-    // that survived the split. `none,#123` lists 123 as attackable and
-    // selects nothing -- taking the first surviving id reported 123 as the
-    // current target.
+    // The selection is a SECOND match, anchored on the raw attribute
+    // (`^\#(\-?\d+)(?:,|$)`), not the first id that survived the split.
+    // `none,#123` lists 123 as attackable and selects nothing -- taking the
+    // first surviving id would report 123 as the current target.
     let mut t = Targeting::default();
     t.read("none,#123", Some("none"));
     assert_eq!(t.ids(), [123], "still listed as attackable");
@@ -129,15 +124,14 @@ fn a_restatement_of_the_same_target_is_not_a_change() {
 
 #[test]
 fn a_targetable_id_in_no_room_list_is_something_you_cannot_see() {
-    // The author's point, and Lich's `GameObj.hidden_targets`
-    // (`gameobj.rb:1171`). The room shows one creature; the game offers two
+    // A hidden target: the room shows one creature; the game offers two
     // targets. The second is there and unseen.
     //
     // **The room fixture is the game's full idiom, and it had to be.** A
     // creature joins the roster only when a `<crtrStatus>` vouches for a
     // BOLDED `room objs` link (`state/creatures.rs:11-26`) -- so an unbolded
     // link, and a bolded one with no tag, both leave 111 unregistered and
-    // reported as hidden. This test found that by failing twice.
+    // reported as hidden.
     let wire = concat!(
         "<component id='room objs'>You also see a ",
         "<pushBold/><a exist=\"111\" noun=\"kobold\">kobold</a><popBold/>.",
@@ -193,8 +187,8 @@ fn a_reconnect_forgets_what_you_could_attack() {
 
 #[test]
 fn a_cast_time_is_read_and_is_not_the_action_roundtime() {
-    // `xmlparser.rb:770` keeps `@cast_roundtime_end` beside `@roundtime_end`:
-    // they run at once and expire independently.
+    // The cast time is kept beside the roundtime: they run at once and
+    // expire independently.
     let state = fed("<castTime value='1788719145'/><roundTime value='1788719100'/>\n");
     assert_eq!(state.cast_time_ends, Some(1_788_719_145));
     assert_eq!(state.roundtime_ends, Some(1_788_719_100));

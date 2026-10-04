@@ -1,8 +1,5 @@
 //! One character as a supervised actor: its connection, parser and game
 //! state, a command queue, events for frontends, and reconnect with backoff.
-//!
-//! Step 5 of the plan. Blueprint: Cena's `cena-session`, its actor, queue,
-//! handle and supervisor.
 
 pub mod actor;
 pub mod character_store;

@@ -10,8 +10,8 @@
 //!
 //! The game's paid events each mint their own scrip, and they accumulate: a
 //! character who has attended Duskruin, Reim, Ebon Gate and Rumor Woods carries
-//! four balances that do not convert. MEASURED against the author's store,
-//! which holds five at once:
+//! four balances that do not convert. MEASURED against one character's
+//! store, which holds five at once:
 //!
 //! ```text
 //! currency.silver_total : 81
@@ -22,8 +22,8 @@
 //! currency.gemstone_dust : 7
 //! ```
 //!
-//! So this is a named field per currency rather than a map. C21's rule: a
-//! closed vocabulary gets typed fields, and this vocabulary is closed by what
+//! So this is a named field per currency rather than a map: a closed
+//! vocabulary gets typed fields, and this vocabulary is closed by what
 //! Simutronics has run. A new event adds a field, which is a visible change.
 
 use crate::state::lines::Chunk;
@@ -31,7 +31,7 @@ use crate::state::lines::Chunk;
 /// Every balance a character carries.
 ///
 /// All `Option`: a character who has never been to Duskruin has **unknown**
-/// bloodscrip, not zero (§5.2). That distinction is why a consumer can tell
+/// bloodscrip, not zero. That distinction is why a consumer can tell
 /// "you have none" from "nobody has said", and why a display can omit a
 /// currency the player has never earned rather than showing a row of zeroes.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -44,7 +44,7 @@ pub struct Currency {
     pub silver_total: Option<u64>,
     /// `Total note value: N` -- promissory notes, not coins.
     pub notes: Option<u64>,
-    /// Voln favor. Signed: Lich captures `[-\d,]+` (`parser.rb:53`).
+    /// Voln favor. Signed: the wire can send a negative.
     pub voln_favor: Option<i64>,
     /// Simucoin general tickets.
     pub tickets: Option<u64>,
@@ -68,10 +68,10 @@ pub struct Currency {
     pub redsteel_marks: Option<u64>,
     /// `Dust`, held "in your reserves".
     ///
-    /// **Named for the item, not the game.** Lich's key is `gemstone_dust`
-    /// (`parser.rb:65`), which names the GAME rather than what you are
-    /// carrying -- and Rule 3.4's scanner flags that spelling in a shared
-    /// module, correctly: the wire says only `N Dust in your reserves`, so
+    /// **Named for the item, not the game.** `gemstone_dust` would name the
+    /// GAME rather than what you are carrying -- and the game-name scanner
+    /// flags that spelling in a shared module, correctly: the wire says only `N
+    /// Dust in your reserves`, so
     /// `dust` is both the accurate name and the one that passes.
     pub dust: Option<u64>,
 }
@@ -96,8 +96,8 @@ impl Currency {
 
         // `You have no silver with you.` / `but one` / `N`.
         //
-        // The word forms are the game's, and Lich maps them to 0 and 1
-        // (`parser.rb:546-555`). Reading them as numbers would silently store
+        // The word forms are the game's, and they mean 0 and 1. Reading them
+        // as numbers would silently store
         // nothing for a character who is broke, which reads the same as never
         // having asked.
         if let Some(rest) = line.strip_prefix("You have ")
@@ -140,8 +140,8 @@ impl Currency {
         if let Some(amount) = line.strip_prefix("Voln Favor: ") {
             self.voln_favor = signed(amount);
         }
-        // The indented `Redsteel Marks:` form, which the same Lich pattern
-        // accepts as an alternation (`parser.rb:64`).
+        // The indented `Redsteel Marks:` form, the same line in another
+        // layout.
         if let Some(amount) = line.trim_start().strip_prefix("Redsteel Marks:") {
             self.redsteel_marks = number(amount);
         }

@@ -1,24 +1,21 @@
 //! The closed vocabularies of a character sheet.
 //!
-//! `research/04-inherited-decisions.md:1878` (C21) asks for "typed named fields
-//! for the ~120 closed-vocabulary values". These are the sets that are genuinely
-//! closed -- the game has a fixed list and the wire spells them exactly one way.
+//! Closed-vocabulary values get typed named fields. These are the sets that
+//! are genuinely closed -- the game has a fixed list and the wire spells them
+//! exactly one way.
 //!
-//! # Where these came from
+//! # Why enums
 //!
-//! **Every set below is the alternation of a Lich regex, transcribed verbatim.**
-//! Lich stores them as bare strings, so the enum is Cena's addition, not a port:
-//! it makes a typo a compile error and an unknown value a visible `None` rather
-//! than a row that silently never matches.
+//! **Every set below is the game's own list, spelled as the wire spells it.**
+//! An enum makes a typo a compile error and an unknown value a visible `None`
+//! rather than a row that silently never matches.
 //!
 //! What is NOT here, and deliberately:
 //!
-//! * **Race** -- `parser.rb:10` captures `(?<race>[A-z]+|[A-z]+(?: |-)[A-z]+)`.
-//!   No race list exists anywhere in Lich. Genuinely open.
-//! * **Profession** -- captured as `(?<profession>[-A-z]+)`, and compared as a
-//!   bare string exactly once in the whole tree (`spellsong.rb:27`,
-//!   `Stats.prof != 'Bard'`). Also unenumerated.
-//! * **Citizenship town** -- `(?<town>.*)`. Free text.
+//! * **Race** -- one or two words. No fixed list is worth trusting. Genuinely
+//!   open.
+//! * **Profession** -- one word, hyphens allowed. Also unenumerated.
+//! * **Citizenship town** -- free text.
 //!
 //! Those three stay `String`. Inventing an enum for them would turn a new
 //! Simutronics race into a parse failure, which is worse than a string.
@@ -28,15 +25,15 @@
 //! Each enum carries the `crit/types.rs` trio -- `ALL`, `as_str`, `parse` -- so
 //! round-tripping is testable and the list lives in one place. `parse` is an
 //! inherent fn returning `Option<Self>`, matching `DamageType::parse`
-//! (`crit/types.rs:116`) rather than `FromStr`, because a wire value that is not
+//! (`crit/types.rs`) rather than `FromStr`, because a wire value that is not
 //! in the set is data we have not seen, not an error to propagate.
 
 use std::fmt;
 
 /// How badly death has worn on the character.
 ///
-/// `parser.rb:19`, the `TotalExp` regex:
-/// `Death's Sting: (?<deaths_sting>None|Light|Moderate|Sharp|Harsh|Piercing|Crushing)`.
+/// From the experience report's `Death's Sting:` field: `None`, `Light`,
+/// `Moderate`, `Sharp`, `Harsh`, `Piercing` or `Crushing`.
 ///
 /// Ordered as the game orders it, least to worst, and `Ord` follows that order
 /// so a behavior can ask whether the sting is worse than `Light` without a
@@ -102,13 +99,12 @@ impl fmt::Display for DeathsSting {
 
 /// The three societies a character may belong to.
 ///
-/// `parser.rb:38`, the `Society` regex:
-/// `the (?<society>Order of Voln|Council of Light|Guardians of Sunfist)`.
+/// Printed `Order of Voln`, `Council of Light` or `Guardians of Sunfist`.
 ///
-/// **"Not a member" is absence, not a variant.** Lich stores the string
-/// `'None'` in `society.status` (`parser.rb:410`), which is a sentinel that a
-/// reader must know to special-case; `Option<Society>` says the same thing in
-/// the type. See [`Society::max_rank`] for the one piece of arithmetic the
+/// **"Not a member" is absence, not a variant.** A string sentinel such as
+/// `'None'` is something a reader must know to special-case;
+/// `Option<Society>` says the same thing in the type. See [`Society::max_rank`]
+/// for the one piece of arithmetic the
 /// societies do not share.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
@@ -148,11 +144,10 @@ impl Society {
 
     /// The rank a Master holds, which differs by society.
     ///
-    /// **The wire does not send it.** `parser.rb:38`'s `(?<rank>[0-9]+)` group
-    /// is optional and is absent for a Master -- the line reads "You are a
-    /// Master in the Order of Voln." with no number -- so the rank has to be
-    /// supplied from knowledge of the game. Lich does this at
-    /// `parser.rb:400-407`: Voln 26, the other two 20.
+    /// **The wire does not send it.** The rank is absent for a Master -- the
+    /// line reads "You are a Master in the Order of Voln." with no number --
+    /// so the rank has to be supplied from knowledge of the game: Voln 26,
+    /// the other two 20.
     ///
     /// That asymmetry is real (Voln has 26 steps, the others 20) and is the
     /// reason this is a method rather than one constant.
@@ -173,11 +168,10 @@ impl fmt::Display for Society {
 
 /// The per-profession resource, one each.
 ///
-/// `parser.rb:51-52`, the `Resource` and `Suffused` regexes, which share this
-/// alternation.
+/// Named by the `resource` report's amounts line and its `Suffused` line.
 ///
-/// **The `Resource` line does not say which one it is** -- its alternation is a
-/// non-capturing group, so the type is only learned from a `Suffused` line. A
+/// **The amounts line does not reliably say which one it is**, so the type is
+/// only learned from a `Suffused` line. A
 /// character with no suffused resource has amounts but no type, which is why
 /// the type is stored separately and independently optional.
 #[derive(
@@ -253,18 +247,13 @@ impl fmt::Display for ResourceType {
 
 /// The six Warrior Guild war cries.
 ///
-/// `parser.rb:43`, the `Warcries` regex.
+/// # One identity per war cry
 ///
-/// # Lich stores these under two different key spellings
-///
-/// Learning one writes `warcry.<second word>` -- `parser.rb:379` does
-/// `match[:name].split(' ')[1]`, so "Bertrandt's Bellow" becomes
-/// `warcry.bellow`. Not being a warrior zeroes a *different* set,
-/// `warcry.bertrandts_bellow` and friends (`parser.rb:369-374`).
-///
-/// The two never meet, so in Lich a learned war cry can never be un-learned:
-/// the zeroing writes keys the reader does not consult. A named variant has one
-/// identity and the bug cannot be expressed.
+/// A war cry has two spellings, its full name ("Bertrandt's Bellow") and its
+/// one-word command form (`bellow`). Storing learning under one and
+/// un-learning under the other would mean a learned war cry could never be
+/// un-learned. A named variant has one identity and that bug cannot be
+/// expressed.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -309,8 +298,8 @@ impl Warcry {
 
     /// The one-word command form, e.g. `bellow`.
     ///
-    /// This is Lich's `warcry.<x>` key suffix and the PSM `:short_name` in
-    /// `psms/warcry.rb`. Kept because it is what the player types.
+    /// This is the PSM short name, and what the cost table is keyed by. Kept
+    /// because it is what the player types.
     #[must_use]
     pub const fn short_name(self) -> &'static str {
         match self {
@@ -338,21 +327,16 @@ impl fmt::Display for Warcry {
 
 /// The five PSM categories.
 ///
-/// > **AUTHOR, 2026-09-19:** *"there's a few .. cman, shield, weapon, armor,
-/// > feat are psms"*
-///
-/// This enum had **six** variants, including `Ascension`, taken from
-/// `infomon/cli.rb`'s sync list where six `<x> list all` commands sit together.
-/// That grouping is Lich's sync convenience, not the game's taxonomy, and the
-/// wire agrees with the author -- see [`AscensionTable`](super::psm::AscensionTable) for the three ways
+/// `cman`, `feat`, `armor`, `shield` and `weapon`. Ascension is **not** one,
+/// although its `<x> list all` command sits beside theirs -- see
+/// [`AscensionTable`](super::psm::AscensionTable) for the three ways
 /// ascension's output differs.
 ///
 /// Each PSM has its own `<category> list all` command and its own rank table.
 ///
 /// **The header phrase and the key prefix differ**, and not uniformly:
-/// "Combat Maneuvers" is stored under `cman`. Lich maps between them with a
-/// regex `case` (`parser.rb:205-220`); here they are two methods on one value,
-/// so the pair cannot drift apart.
+/// "Combat Maneuvers" is stored under `cman`. Here they are two methods on
+/// one value, so the pair cannot drift apart.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -379,7 +363,7 @@ impl PsmCategory {
         Self::Weapon,
     ];
 
-    /// The key prefix, e.g. `cman` (`parser.rb:205-220`, lowercased).
+    /// The key prefix, e.g. `cman`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -393,8 +377,7 @@ impl PsmCategory {
 
     /// The phrase the game prints in the `list all` header.
     ///
-    /// `parser.rb:29`, the `PSMStart` regex: "the following
-    /// `<heading>` are available:".
+    /// As in "the following `<heading>` are available:".
     #[must_use]
     pub const fn heading(self) -> &'static str {
         match self {
@@ -427,33 +410,24 @@ impl fmt::Display for PsmCategory {
 
 /// The account's subscription tier.
 ///
-/// `parser.rb:78-79` reads `F2P|Standard|Premium|Platinum` off the wire.
+/// The wire says `F2P`, `Standard`, `Premium` or `Platinum`.
 ///
 /// # This is four wire values, not three
 ///
-/// Lich renames on write (`parser.rb:579-580`): `F2P` -> `Free` and `Standard`
-/// -> `Normal`, upcased, in both places it stores the tier. **`Account.subscription`
-/// also folds `Platinum` into `Premium`** (`:579`), so there a Platinum
-/// subscriber is indistinguishable from a Premium one -- a lossy collapse with
-/// no way back. `account.type` (`:580`) keeps `PLATINUM`.
-///
-/// CORRECTED 2026-09-23: this said `account.type` was the lossy one. It is
-/// `Account.subscription`; `:580` has no `Platinum` substitution.
-///
-/// Cena keeps all four. Platinum is a different game instance with different
-/// mechanics, so conflating it with Premium loses a fact a behavior may need.
+/// All four are kept. Platinum is a different game instance with different
+/// mechanics, so folding it into Premium would lose a fact a behavior may
+/// need, with no way back.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub enum AccountType {
-    /// Wire `F2P`; Lich stores `FREE`.
+    /// Wire `F2P`.
     Free,
-    /// Wire `Standard`; Lich stores `NORMAL`.
+    /// Wire `Standard`.
     Normal,
     /// Wire `Premium`.
     Premium,
-    /// Wire `Platinum`. Lich's `Account.subscription` collapses it into
-    /// `PREMIUM`; kept distinct here.
+    /// Wire `Platinum`. Kept distinct from Premium.
     Platinum,
 }
 
@@ -497,17 +471,12 @@ impl fmt::Display for AccountType {
 
 /// The seventeen Chronicles of Elanthia Houses (CHE).
 ///
-/// `parser.rb:82`, the `ProfileHouseCHE` regex -- whose alternation is repeated
-/// verbatim in three separate patterns there (`:82`, `:83`, `:84`), one per way
-/// of learning the house. Transcribed once here.
+/// There are three ways of learning the house, and all three name it from
+/// this one list.
 ///
-/// **Absence is `Option::None`, not a variant.** Lich stores the string
-/// `'none'` (`parser.rb:596`) for "No House affiliation", the same sentinel
-/// pattern as `society.status`.
-///
-/// The wire form reaches Lich through `Lich::Util.normalize_name`, so the
-/// stored string is already canonical -- which means this set *is* the stored
-/// vocabulary, not merely the wire's.
+/// **Absence is `Option::None`, not a variant**: "No House affiliation" is
+/// not a house, and a `'none'` string sentinel would be one more thing a
+/// reader must special-case.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]

@@ -10,7 +10,7 @@ use hydra_model::state::combat::tracker::MAX_PENDING_CHUNKS;
 /// **Guard before clear**, twice: a held cast is known, then a reconnect
 /// forgets it; a held pre-flare is known, then a reconnect forgets it. Two
 /// states, because a held cast re-opened as the current event CLAIMS the
-/// next chunk's pre-flare (as Lich's does), so one state cannot hold both.
+/// next chunk's pre-flare, so one state cannot hold both.
 #[test]
 fn a_reconnect_forgets_a_held_cast_and_a_held_pre_flare() {
     let zerk = bolded(121_654_846, "berserker", "a tattooed gigas berserker");
@@ -51,7 +51,7 @@ fn a_reconnect_forgets_a_held_cast_and_a_held_pre_flare() {
 }
 
 /// A session with no consumer draining facts does not grow without limit:
-/// the oldest chunk's facts are dropped, and counted (Rule 2.2).
+/// the oldest chunk's facts are dropped, and counted: loss is never silent.
 #[test]
 fn undrained_facts_are_bounded_and_the_drops_are_counted() {
     let orc = bolded(4242, "orc", "a greater orc");

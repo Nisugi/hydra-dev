@@ -1,8 +1,7 @@
 //! The scripted game speaks unasked, as the real one does
 //! (`AnsweringSource`'s module doc): a creature walking in, or a reply later
-//! than the prompt that came before it. Added for the hunt driver's
-//! regression test of 2026-09-30, where a prompt that was not the reply was
-//! taken for it.
+//! than the prompt that came before it. A driver that takes a prompt that was
+//! not its reply for its answer is a defect, and a test needs this to show it.
 
 use std::time::Duration;
 

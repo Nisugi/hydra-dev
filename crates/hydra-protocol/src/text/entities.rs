@@ -1,15 +1,12 @@
 //! XML entities and control characters: wire bytes to display text.
 //!
-//! Split out of `text.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. `text.rs` lexes tags; this decodes what sits
-//! between them, which is a separate concern and the one the layer above
-//! actually reads.
+//! `text.rs` lexes tags; this decodes what sits between them, which is a
+//! separate concern and the one the layer above actually reads.
 
 /// Decode XML entities, exactly once.
 ///
 /// Deliberately **not** idempotent: `&amp;lt;` decodes to `&lt;`, not to `<`.
-/// Vellum pins this in a test (`src/parser/tests.rs:133`) and it is correct --
-/// decoding to a fixed point would let `&amp;lt;script&amp;gt;` on the wire
+/// Decoding to a fixed point would let `&amp;lt;script&amp;gt;` on the wire
 /// become real markup one layer up. Unknown entities such as `&unknown;` are
 /// left alone rather than dropped.
 #[must_use]
@@ -27,10 +24,9 @@ pub fn decode_entities(text: &str) -> String {
         //
         // Scanned over BYTES rather than by slicing to a 12-byte window:
         // `&rest[..12]` panics when byte 12 lands inside a multi-byte
-        // character. A proptest over arbitrary bytes found that immediately
-        // (`&\u{9c}\u{98}...`), which is the whole reason plan/06 section 1.5
-        // calls this generator non-negotiable. Entity names are ASCII, so a
-        // byte scan cannot split one.
+        // character, as a proptest over arbitrary bytes shows at once
+        // (`&\u{9c}\u{98}...`). Entity names are ASCII, so a byte scan cannot
+        // split one.
         let Some(semi) = after.bytes().take(12).position(|b| b == b';') else {
             out.push('&');
             rest = &after[1..];
@@ -87,16 +83,15 @@ pub fn strip_control_chars(text: &str) -> String {
 /// Decode an ATTRIBUTE value: entities once, then control characters out --
 /// except `\n` and `\t`.
 ///
-/// **Attribute values were decoded and never stripped.** Every text path
-/// pairs `decode_entities` with [`strip_control_chars`] (`emit.rs`,
-/// `inner.rs`, the prompt in `dispatch.rs`, found by review PR-9), and the
-/// two attribute readers in `text.rs` did not. So
-/// `<pushStream id='a&#27;]52;c;Zm9v&#7;'/>` put a real ESC and BEL into
-/// `Text.stream`, and `<component id='room&#27;[2J objs'>` into
+/// **Attribute values are stripped as text is.** Every text path pairs
+/// `decode_entities` with [`strip_control_chars`] (`emit.rs`, `inner.rs`, the
+/// prompt in `dispatch.rs`). Without the same here,
+/// `<pushStream id='a&#27;]52;c;Zm9v&#7;'/>` would put a real ESC and BEL
+/// into `Text.stream`, and `<component id='room&#27;[2J objs'>` into
 /// `Component.id` -- strings a frontend prints as a window title or log
 /// line. Entities are decoded HERE, so the control characters do not exist
 /// on the wire for anything upstream to have caught; the game socket is
-/// plain TCP (`plan/10`), so they are modifiable in flight.
+/// plain TCP, so they are modifiable in flight.
 ///
 /// **Why not [`strip_control_chars`] itself:** it drops newlines, on the
 /// grounds that text input is line-framed and none can arrive. An attribute

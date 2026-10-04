@@ -2,15 +2,13 @@
 //!
 //! The injury window reports the nerves as `<image id='nsys' name='Nsys2'>`:
 //! a rank, **not** `Injury2` or `Scar2`, so the image alone does not say which
-//! it is (`reference/lich-5/lib/common/xmlparser.rb:816-872`; `VellumFE`'s
-//! `reference/VellumFE/src/core/messages.rs:35-44`, whose doll "never showed
-//! convulsions" until it read the prefix). Lich sends `health` each time a
-//! rank above 0 arrives and reads one of its six nerve lines
-//! (`xmlparser.rb:843-860`).
+//! it is (a doll that reads only the `Injury`/`Scar` prefix never shows
+//! convulsions). Sending `health` each time a rank above 0 arrives, and
+//! reading its nerve line, would answer it at the cost of a command.
 //!
-//! # Hydra works it out instead (the author, 2026-09-29, `plan/55` §4a)
+//! # Hydra works it out instead
 //!
-//! > *"hydra has something that lich doesn't. It knows EVERYTHING."*
+//! Hydra sees every line, so it can follow the rank as it changes.
 //!
 //! Two facts decide it. **Damage only makes a wound**: lightning, an
 //! overcast, a blow. **Only a herb makes a scar**: eating one heals a wound a
@@ -30,10 +28,9 @@
 //! lines say whether a herb was eaten. Only when that does not explain it --
 //! the first rank after logging in, which may be an old scar; a fall with no
 //! herb, which an empath or a spell may make; a herb step that is not the
-//! next one -- is Hydra **confused**, the rank shown as a wound (the author's
-//! order, wounds over scars) and `health` asked once
-//! ([`Character::take_nerve_question`]). A player's own `health` settles it
-//! the same way.
+//! next one -- is Hydra **confused**, the rank shown as a wound (wounds over
+//! scars) and `health` asked once ([`Character::take_nerve_question`]). A
+//! player's own `health` settles it the same way.
 
 use super::{Character, Injury};
 
@@ -55,7 +52,7 @@ pub struct Nerves {
 }
 
 /// The six lines `health` gives the nerves, each with its kind and rank
-/// (`xmlparser.rb:843-860`, verbatim fragments).
+/// (verbatim fragments).
 const LINES: [(&str, Track, u8); 6] = [
     ("a case of uncontrollable convulsions", Track::Wound, 3),
     ("a case of sporadic convulsions", Track::Wound, 2),
@@ -76,8 +73,7 @@ enum Track {
 /// ones above.
 const TABLE: &str = "Maximum Health Points:";
 
-/// How eating or drinking a herb begins (Cena's herb doses, `doses.rs`, read the same lines for
-/// what is left of it).
+/// How eating or drinking a herb begins.
 const HERB: [&str; 2] = ["You take a bite of your ", "You take a drink from your "];
 
 /// The nerve line among a `health` report's description, if the lines are
@@ -97,8 +93,7 @@ fn nerve_line(lines: &[String]) -> Option<(Track, u8)> {
 }
 
 /// Whether `line` is one of `health`'s six nerve lines about the character:
-/// what a session leaves out of the reply to a `health` it sent itself, as
-/// Lich returns `nil` for them (`xmlparser.rb:843-860`).
+/// what a session leaves out of the reply to a `health` it sent itself.
 #[must_use]
 pub fn is_nerve_line(line: &str) -> bool {
     let line = line.trim_start();
@@ -140,8 +135,8 @@ impl Character {
         // **A herb that leaves the rank showing where the nerves' herb would
         // too** cannot be worked out: a rank-1 wound healed leaves a rank-1
         // scar, `Nsys1` either way, and the herb may have been another
-        // part's. Kept as the wound, the heal ate wound herbs for a scar 20
-        // times (the crate review of 2026-10-01, MO-C-7). Asked instead.
+        // part's. Kept as the wound, a heal would eat wound herbs for a scar
+        // again and again. Asked instead.
         let Injury { wound, scar } = self.nsys();
         if herb
             && !moved
@@ -245,7 +240,7 @@ mod tests {
         assert_eq!(nerve_line(&lines(after)), None);
     }
 
-    /// The author's sequence, step by step, and a step that is not next.
+    /// The healing sequence, step by step, and a step that is not next.
     #[test]
     fn a_herb_takes_the_next_step_or_none() {
         assert_eq!(herb_step(2, 0, 1), Some((1, 2)));

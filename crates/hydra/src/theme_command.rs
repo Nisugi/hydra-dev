@@ -12,8 +12,6 @@
 //!   written over.
 //!
 //! Hydra's own theme is chosen on the *Window* page; this does not reach it.
-//!
-//! Blueprint: Cena's `crates/cena/src/theme_command.rs`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

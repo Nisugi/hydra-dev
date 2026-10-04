@@ -1,8 +1,8 @@
-//! The drawers (`plan/49` Stage E) as a player meets them: a push drawer
+//! The drawers as a player meets them: a push drawer
 //! moving the main area's windows over, a window dragged into a drawer and
 //! kept there, a drawer's edge dragged to size it, and a press on a
 //! drawer's bare backdrop stopped while it hides what is under it and let
-//! through once it hides nothing (`plan/28` §7d.5).
+//! through once it hides nothing.
 
 use super::links::{click_at, heard, rat};
 use super::*;

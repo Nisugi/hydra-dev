@@ -2,8 +2,7 @@
 //! the hub shows of the roster, and the way the hub asks the binary for
 //! something.
 //!
-//! Blueprint: Cena's `cena-gui/src/sessions.rs`, its seats and the hub's
-//! board alone. The binary owns the session table and the roster: it seats a
+//! The binary owns the session table and the roster: it seats a
 //! character as it starts one, unseats one it takes off, and tells the board
 //! the roster, the characters it can start, and an account's listing. The
 //! hub asks it through [`HubControl`], and the answer is shown for a while.

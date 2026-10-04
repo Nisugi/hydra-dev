@@ -1,15 +1,12 @@
 //! `Puzzle::WorkshopPillars`: the wizards' workshop, room 15571.
 //!
-//! Upstream (`upstream_scripts/workshop_pillars.rb`): of air, fire and earth
-//! -- in that order -- take the first whose three spells the walker knows
-//! all of; move twice toward it (north, west, south); and cast each spell at
-//! its pillar, waiting for the mana. Knowing no full set, upstream echoes
-//! and exits: [`Next::Stop`].
+//! Of air, fire and earth -- in that order -- take the first whose three
+//! spells the walker knows all of; move twice toward it (north, west,
+//! south); and cast each spell at its pillar, waiting for the mana. Knowing
+//! no full set is [`Next::Stop`], saying why.
 //!
-//! # Where this is not upstream
-//!
-//! - A move that fails fails the exit; upstream's `move` would carry on and
-//!   cast at pillars that are not there.
+//! - A move that fails fails the exit, rather than cast at pillars that are
+//!   not there.
 //! - A cast hindered too often (`casting`) fails it too.
 
 use super::casting::{self, Casting, Pay, Turn};

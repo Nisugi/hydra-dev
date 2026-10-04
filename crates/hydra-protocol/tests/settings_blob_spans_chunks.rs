@@ -1,40 +1,39 @@
-//! **A `<settings>` blob over twice the line cap ate the login burst.**
+//! **A `<settings>` blob over twice the line cap must not eat the login burst.**
 //!
-//! The login blob is legitimately bigger than `MAX_LINE_BYTES` -- VERIFIED at
-//! **513,700 bytes on one line** -- so `push_bytes` has a branch that recognises
-//! it and hands it to the region parser instead of truncating it. That branch
-//! tested only what the **first** capped chunk started with:
+//! The login blob is legitimately bigger than `MAX_LINE_BYTES` -- over
+//! **500 KB on one line** -- so `push_bytes` recognises it and scans it as a
+//! region instead of truncating it. Fed through the line cap instead, a branch
+//! that tested only what the **first** capped chunk started with:
 //!
 //! ```text
 //! if raw.trim_start().starts_with("<settings") { ... }
 //! ```
 //!
-//! So a blob longer than **two** caps lost everything after the second one:
+//! would lose everything after the second cap of a blob longer than **two**
+//! caps:
 //!
-//! 1. first cap -> `ClientSettings`, `in_settings = true`. Correct.
+//! 1. first cap -> `ClientSettings`, region open. Correct.
 //! 2. second cap -> the chunk does not start with `<settings`, so it becomes a
-//!    `MalformedTag` of 262,144 bytes and `dropping_oversized_line` is set.
+//!    `MalformedTag` of 262,144 bytes and the rest of the line is dropped.
 //! 3. the rest of the line, **including `</settings>`**, is discarded.
-//! 4. `in_settings` is still true, so every following line is swallowed by a
+//! 4. the region is still open, so every following line is swallowed by a
 //!    region that will never close -- until one happens to contain `<prompt`.
 //!
-//! The threshold is `2 * 262,144 + 2` = **524,290 bytes**, and the measured blob
-//! is 513,700 -- **2.1% under**. `parser_never_panics.rs` sizes its blob at
-//! exactly 513,700, so it never reaches a second cap.
+//! The threshold is `2 * 262,144 + 2` = **524,290 bytes**, and a real blob
+//! can come within a few percent of it. A test sized to the measured blob
+//! would never reach a second cap, so these tests are sized at **3x the cap**:
+//! a guard sized to the measurement rather than to the failure proves
+//! nothing.
 //!
-//! **That is `plan/19` pattern C, in its purest form**: a guard sized to the
-//! measurement rather than to the defect. These tests are sized at **3x the cap**
-//! for that reason, not at 2x and not at the measurement.
+//! # Two smaller traps
 //!
-//! # Two smaller defects in the same branch
+//! * **The byte that trips the cap must be stored**, or one byte of the line
+//!   is silently lost at every cap boundary.
+//! * **A `</settings>` straddling a chunk boundary must still match**, which
+//!   a search of each capped chunk in isolation would miss.
 //!
-//! * **The byte that trips the cap is never stored.** The `else if
-//!   self.pending.len() < MAX_LINE_BYTES` arm pushes; the cap arm does not, so
-//!   one byte of the line is silently lost at every cap boundary.
-//! * **A `</settings>` straddling a chunk boundary is never matched**, because
-//!   each capped chunk is searched in isolation.
-//!
-//! Both leave `in_settings` stuck, which is the same swallow by another route.
+//! Either would leave the region stuck open, which is the same swallow by
+//! another route.
 
 use hydra_protocol::{Frame, Parser};
 
@@ -49,7 +48,7 @@ fn blob_then_burst(bytes: usize) -> Vec<u8> {
         wire.push_str("<h id='1' text='highlight string number one'/>");
     }
     wire.push_str("</settings>\n");
-    // What the wire really sends next, and what was being lost.
+    // What the wire really sends next, and what must not be lost.
     wire.push_str("<nav rm='7503251'/>\n");
     wire.push_str("<streamWindow id='room' title='Room'/>\n");
     wire.push_str("You see a room.\n");
@@ -156,8 +155,8 @@ fn a_blob_split_across_reads_is_handled_the_same_way() {
 
 #[test]
 fn a_close_tag_straddling_a_chunk_boundary_still_closes_the_region() {
-    // `</settings>` is 11 bytes. A chunk boundary inside it left the region open
-    // forever, because each capped chunk was searched in isolation.
+    // `</settings>` is 11 bytes. A chunk boundary inside it would leave the
+    // region open forever, were each capped chunk searched in isolation.
     let mut wire = String::from("<settings client='1'>");
     while wire.len() < CAP * 2 + 5 {
         wire.push_str("<h id='1' text='padding padding padding'/>");

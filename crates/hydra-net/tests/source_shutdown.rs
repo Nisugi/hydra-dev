@@ -1,14 +1,14 @@
-//! **PL-6: `AnsweringSource` ignored its own `shutdown`.**
+//! **`AnsweringSource` honours its own `shutdown`.**
 //!
 //! `ReplaySource` and `LiveSource` both treat a shut-down source as closed:
-//! reads report end of stream and writes fail. `AnsweringSource` set a flag and
-//! carried on -- reads stayed parked, writes succeeded.
+//! reads report end of stream and writes fail. An `AnsweringSource` that set a
+//! flag and carried on -- reads parked, writes succeeding -- would be more
+//! permissive than production, in the direction that hides bugs.
 //!
 //! That is not a cosmetic inconsistency. `AnsweringSource` is what most session
 //! tests run against, so a **write-after-shutdown bug in the session would pass
 //! every one of them** while failing against the two sources nothing tests
-//! with. The mock was more permissive than production, in the direction that
-//! hides bugs.
+//! with.
 //!
 //! These tests hold the three sources to the same contract, which is the point:
 //! a mock that does not is a mock that lies.

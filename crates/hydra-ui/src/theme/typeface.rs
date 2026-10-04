@@ -3,10 +3,6 @@
 //! character a font lacks; and a font or size of its own for a kind of
 //! widget.
 //!
-//! Blueprint: Cena's `cena-ui/src/theme/typeface.rs` (the UI's and the
-//! story's fonts and sizes), widened by the author (2026-10-02) with a
-//! fixed-width font, line spacing, fallbacks and a font per kind of widget.
-//!
 //! A font is named by a file in the data folder's `fonts` (its stem:
 //! `Iosevka-Regular.ttf` is `Iosevka-Regular`) or by an installed font's
 //! family (`Consolas`); a name neither knows is egui's own. **Every default

@@ -1,9 +1,9 @@
-//! Regression tests for defects found by attacking this crate.
+//! Tests for parser decisions whose justification lives in the source.
 //!
-//! Each of these fixes had a written justification in the source and **nothing
-//! asserting it**, which `plan/05` §0 calls decoration: a mutation reverting
-//! the fix left the whole suite green. Every test here names the measurement
-//! that made the fix worth making, and goes RED on that mutation.
+//! A justification with **nothing asserting it** is decoration: a change
+//! reverting the decision would leave the suite green. Every test here names
+//! the measurement that makes the decision worth making, and goes RED when it
+//! is reverted.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
@@ -11,12 +11,12 @@ use hydra_protocol::frame::Frame;
 #[test]
 fn a_paired_dialog_data_with_clear_t_still_clears_the_dialog() {
     // `clear='t'` is read on the OPEN tag, and the open tag is PAIRED. Reading
-    // only `ends_with("/>")` meant the form the wire actually sends produced
-    // no frame at all, so a stale buff or cooldown list was never cleared.
+    // only `ends_with("/>")` would leave the form the wire actually sends with
+    // no frame at all, so a stale buff or cooldown list would never be
+    // cleared.
     //
     // Measured over 40 corpus files: 26,745 `clear='t'` opens, of which
-    // **zero** are self-closing. The self-closing form that used to work does
-    // not occur at all.
+    // **zero** are self-closing.
     let mut parser = Parser::new();
     let frames = parser.parse_line("<dialogData id='Buffs' clear='t'></dialogData>");
     assert!(
@@ -57,8 +57,7 @@ fn a_paired_dialog_data_with_clear_t_still_clears_the_dialog() {
 
 #[test]
 fn a_cooldown_bar_carries_its_countdown() {
-    // `time='00:00:37'` was dropped entirely: `ProgressBar` had no field for
-    // it, so a Heal or Hunt behavior could not tell when a cooldown expired.
+    // Without `time='00:00:37'`, nothing could tell when a cooldown expires.
     // 154,313 progress bars carry `time=` in a 40-file sample.
     let mut parser = Parser::new();
     let frames = parser.parse_line(
@@ -92,11 +91,10 @@ fn a_cooldown_bar_carries_its_countdown() {
 
 #[test]
 fn a_pulse_reports_the_mana_flag_the_wire_sent() {
-    // `is_some()` on the attribute made every pulse read `true`, because the
-    // wire always sends the attribute. Measured over 272 corpus files the
-    // split is almost exactly even -- 710 `mana="1"` against 709 `mana="0"` --
-    // so half of all pulses were reported wrongly and the field carried no
-    // information at all.
+    // `is_some()` on the attribute would make every pulse read `true`,
+    // because the wire always sends the attribute. Measured over 272 corpus
+    // files the split is almost exactly even -- 710 `mana="1"` against 709
+    // `mana="0"` -- so half of all pulses would be reported wrongly.
     let mut parser = Parser::new();
     for (tag, expected) in [
         ("<pulse mana=\"1\"/>", true),
@@ -129,8 +127,8 @@ fn a_pulse_reports_the_mana_flag_the_wire_sent() {
 
 #[test]
 fn a_named_pop_stream_closes_the_stream_it_names() {
-    // Popping the innermost entry regardless routed every later line to the
-    // wrong window. Nesting is real -- 151 lines in a 272-file sample carry
+    // Popping the innermost entry regardless would route every later line to
+    // the wrong window. Nesting is real -- 151 lines in a 272-file sample carry
     // two pushes -- and pushStream is not stack-disciplined (19,142 pushes to
     // 14,714 pops), so a mismatch is the expected case.
     let mut parser = Parser::new();
@@ -162,10 +160,10 @@ fn a_named_pop_stream_closes_the_stream_it_names() {
 
 #[test]
 fn prose_containing_an_angle_bracket_is_not_eaten_as_markup() {
-    // Any `<` used to start a tag that ran to the next `>`, so this line
-    // reached a consumer as Text("5 ") + UnknownTag + Text(" 5") and rendered
-    // to the player as "5   5". Absent from live traffic -- latent rather than
-    // live -- but Rule 2.2 is precisely about input the corpus has not seen.
+    // If any `<` started a tag that ran to the next `>`, this line would reach
+    // a consumer as Text("5 ") + UnknownTag + Text(" 5") and render to the
+    // player as "5   5". Absent from live traffic, but surviving input the
+    // corpus has not seen is the point.
     let mut parser = Parser::new();
     let frames = parser.parse_line("5 < 10 and 10 > 5");
     let text: String = frames
@@ -196,16 +194,16 @@ fn prose_containing_an_angle_bracket_is_not_eaten_as_markup() {
         unknown
             .iter()
             .any(|f| matches!(f, Frame::UnknownTag { name, .. } if name == "someNewTag")),
-        "the name-start guard must not weaken Rule 2.2: {unknown:#?}"
+        "the name-start guard must not swallow an unknown tag: {unknown:#?}"
     );
 }
 
 #[test]
 fn a_malformed_attribute_does_not_drop_the_attributes_after_it() {
-    // `attributes` returned early on anything it could not parse, so
-    // `bleeding` and `dead` vanished with no trace. For a Heal or Hunt
-    // behavior reading creature status that is a wrong decision, not a
-    // cosmetic one -- the same severity class as the negative-health bug.
+    // Returning early on anything it could not parse, `attributes` would lose
+    // `bleeding` and `dead` with no trace. For anything reading creature
+    // status that is a wrong decision, not a cosmetic one -- the same
+    // severity class as a lost negative-health sign.
     let mut parser = Parser::new();
     let frames =
         parser.parse_line("<crtrStatus exist='1' stunned='1' bad=unquoted bleeding='1' dead='1'/>");
@@ -223,9 +221,9 @@ fn a_malformed_attribute_does_not_drop_the_attributes_after_it() {
     );
 
     // A valueless attribute is dropped, not merged into the next key.
-    // `("bonfire inside", "1")` is a name no consumer can match, and it took
-    // `inside` down with it. Now that `<roommeta>` is typed, the symptom is
-    // sharper: the compound key means `inside` parses as `None`.
+    // `("bonfire inside", "1")` is a name no consumer can match, and it would
+    // take `inside` down with it: with `<roommeta>` typed, the compound key
+    // would mean `inside` parses as `None`.
     let meta = parser.parse_line("<roommeta weather='0' bonfire inside='1' sanctuary='1'/>");
     let room_meta = meta
         .iter()
@@ -247,9 +245,9 @@ fn a_malformed_attribute_does_not_drop_the_attributes_after_it() {
 
 #[test]
 fn hand_and_world_event_text_arrives_decoded_and_without_markup() {
-    // Rule 2.1 in the thin tier: five fields handed back the raw inner slice,
-    // so `<worldEvent>` reached the caller with `<b>` and `&amp;` intact --
-    // the same violation this crate fixes for `Component` with `Runs`.
+    // No markup crosses the vocabulary boundary, in the thin tier too: five
+    // fields would otherwise hand back the raw inner slice, so `<worldEvent>`
+    // would reach the caller with `<b>` and `&amp;` intact.
     let mut parser = Parser::new();
     let frames = parser.parse_line(
         "<worldEvent realm='Elanthia' expires='30'>A <b>great</b> storm &amp; flood!</worldEvent>",
@@ -263,7 +261,7 @@ fn hand_and_world_event_text_arrives_decoded_and_without_markup() {
         .expect("worldEvent parses");
     assert_eq!(
         text, "A great storm & flood!",
-        "nested markup is flattened and entities decoded (Rule 2.1)"
+        "nested markup is flattened and entities decoded"
     );
 
     let hand = parser.parse_line("<left exist=\"2\" noun=\"pack\">a knight&apos;s pack</left>");
@@ -279,10 +277,8 @@ fn hand_and_world_event_text_arrives_decoded_and_without_markup() {
 
 #[test]
 fn an_inventory_manager_token_comes_from_the_id_attribute() {
-    // It read an attribute called `token`, which the wire does not send, so
-    // the field was always empty and no response could be matched to its
-    // request. VERIFIED against the reference at
-    // `src/parser/handlers.rs:910`: `extract_attribute(tag, "id")`.
+    // The wire sends no attribute called `token`; read from one, the field
+    // would always be empty and no response could be matched to its request.
     let mut parser = Parser::new();
     let frames = parser.parse_line("<inventoryManager id='tok99' room='1'/>");
     assert!(
@@ -295,23 +291,21 @@ fn an_inventory_manager_token_comes_from_the_id_attribute() {
 
 #[test]
 fn a_reward_keeps_its_type_and_amount_instead_of_becoming_an_empty_husk() {
-    // `reward` shared an arm with `celebration` that built an
-    // `ActiveEffect { category, id, text, time }`. The wire sends
-    // `<reward type='fame' amount='20000'/>`: self-closing, no `id`, no
-    // `time`, no body text. So every field that arm read was absent and every
-    // reward became
+    // `celebration`'s arm builds an `ActiveEffect { category, id, text, time }`.
+    // The wire sends `<reward type='fame' amount='20000'/>`: self-closing, no
+    // `id`, no `time`, no body text. In that arm every field would be absent
+    // and every reward would become
     // `ActiveEffect { category: "reward", id: "", text: "", time: None }`,
     // with `type` and `amount` -- the entire payload -- dropped. A handler
-    // that looked like it was handling something was destroying it, which is
-    // worse than not handling it at all: `Frame::UnknownTag` would at least
-    // have carried the raw bytes.
+    // that looks like it is handling something while destroying it is worse
+    // than not handling it at all.
     //
-    // VERIFIED over a 1,547-file corpus sample (stride-7 of 10,824 files):
+    // Over a 1,547-file corpus sample (stride-7 of 10,824 files):
     // 624 `<reward>`, all 624 of the shape `<reward type='X' amount='X'/>`,
     // 0 with `id`, 0 with `time`. `type` is `fame` (312) or `experience`
     // (312).
     //
-    // Goes RED on restoring `reward` to the ActiveEffect arm.
+    // Goes RED on putting `reward` in the ActiveEffect arm.
     let mut parser = Parser::new();
     let frames = parser.parse_line("<reward type='fame' amount='20000'/>");
     let attrs = frames
@@ -341,16 +335,12 @@ fn a_reward_keeps_its_type_and_amount_instead_of_becoming_an_empty_husk() {
 
 #[test]
 fn a_stream_window_keeps_the_attributes_beyond_id_title_and_subtitle() {
-    // The handler lifted exactly `id`, `title` and `subtitle` and discarded
-    // the rest of the tag. A census of a 1,547-file corpus sample (stride-7
+    // The handler lifts `id`, `title` and `subtitle`, and the rest of the tag
+    // must not be discarded. A census of a 1,547-file corpus sample (stride-7
     // of 10,824) found 1,176,686 `<streamWindow>` carrying 15 distinct
-    // attribute names, so 12 were being dropped -- including `location`
-    // (1,169,402 occurrences) and `target` (1,163,813), which ride ~99% of
-    // them, plus `resident` (605,219), `ifClosed` (602,513) and
-    // `styleIfClosed` (1,353).
-    //
-    // `styleIfClosed` is documented by the protocol wiki, so this was a gap
-    // against a source Cena already had rather than a Saga discovery.
+    // attribute names -- including `location` (1,169,402 occurrences) and
+    // `target` (1,163,813), which ride ~99% of them, plus `resident`
+    // (605,219), `ifClosed` (602,513) and `styleIfClosed` (1,353).
     //
     // Goes RED on removing the `attrs` field from the handler.
     let mut parser = Parser::new();
@@ -378,36 +368,34 @@ fn a_stream_window_keeps_the_attributes_beyond_id_title_and_subtitle() {
     assert_eq!(
         value("styleIfClosed"),
         Some("watching"),
-        "wiki-documented, and live on the wire"
+        "documented, and live on the wire"
     );
 }
 
 #[test]
 fn an_object_nested_inside_a_clickable_command_survives() {
-    // **One clickable region can carry two facts, and the parser kept only
-    // one.** `ready list` sends its items wrapped in the command that would
+    // **One clickable region can carry two facts, and the parser keeps
+    // both.** `ready list` sends its items wrapped in the command that would
     // clear them:
     //
     // ```text
     // weapon: <d cmd="store WEAPON clear">a <a exist="208924336" noun="katar">...</a></d>
     // ```
     //
-    // Clicking the katar's own text sends `store WEAPON clear` (author,
-    // 2026-09-20) -- there is ONE clickable region, and the `<d>` is the
-    // command attached to that object's link rather than a separate widget
-    // around it. The markup states two facts about the same span: what the
-    // text NAMES, and what clicking it SENDS.
+    // Clicking the katar's own text sends `store WEAPON clear` -- there is
+    // ONE clickable region, and the `<d>` is the command attached to that
+    // object's link rather than a separate widget around it. The markup
+    // states two facts about the same span: what the text NAMES, and what
+    // clicking it SENDS.
     //
-    // The parser kept a stack of open links and surfaced `first()` -- the
-    // outermost, per Vellum's rule at `src/parser/text.rs:97-106`, which is
-    // right for what a click sends. But the `<a exist=>` inside reached NO
-    // consumer at all, so the object's id and noun were dropped: Rule 2.2a,
-    // the model losing what the parser preserved.
+    // The parser keeps a stack of open links and surfaces `first()` -- the
+    // outermost, which is right for what a click sends. Surfacing only that,
+    // the `<a exist=>` inside would reach NO consumer at all, and the
+    // object's id and noun would be dropped.
     //
-    // MEASURED over the 208 live Lich XML logs: **322 nested
-    // `<d>...<a exist>` occurrences across 62 files.** This is a shape the
-    // wire uses routinely. Found because the `ready list` classifier reported
-    // no item for a row that plainly had one.
+    // Over 208 recorded sessions: **322 nested `<d>...<a exist>`
+    // occurrences across 62 files.** This is a shape the wire uses
+    // routinely.
     let mut parser = Parser::new();
     let frames = parser.parse_line(concat!(
         r#"  weapon: <d cmd="store WEAPON clear">a "#,
@@ -429,8 +417,8 @@ fn an_object_nested_inside_a_clickable_command_survives() {
         },
     );
 
-    // And what a click SENDS is unchanged -- the fix ADDS the second fact
-    // rather than replacing the first.
+    // And what a click SENDS is kept -- the second fact is ADDED rather than
+    // replacing the first.
     let clickable = frames.iter().find_map(|f| match f {
         Frame::Text(t) => t.link.as_ref().map(|l| l.kind.clone()),
         _ => None,
@@ -466,9 +454,9 @@ fn an_unnested_object_is_not_duplicated() {
 fn a_command_nested_inside_an_object_keeps_both_facts_too() {
     // **The mirror of the case above, which the corpus does NOT contain.**
     //
-    // MEASURED by walking a tag stack over every `<a>`/`<d>` in all 208 live
-    // Lich XML logs: the only nesting the wire uses is `cmd` -> `exist`, 322
-    // times. No `exist` inside `cmd`, no `<a>` in `<a>`, no `<d>` in `<d>`.
+    // Walking a tag stack over every `<a>`/`<d>` in 208 recorded sessions:
+    // the only nesting the wire uses is `cmd` -> `exist`, 322 times. No
+    // `exist` inside `cmd`, no `<a>` in `<a>`, no `<d>` in `<d>`.
     //
     // So this test is not evidence about the wire. It pins that the RESOLVER
     // does not depend on the order -- `object()` answers the object and
@@ -499,21 +487,17 @@ fn a_command_nested_inside_an_object_keeps_both_facts_too() {
 
 #[test]
 fn a_nested_object_carries_its_own_text_not_an_empty_string() {
-    // **The other half of the nesting fix, and it shipped broken first.**
+    // **The other half of the nesting.**
     //
-    // Surfacing the inner `<a exist=>` gave a consumer the id and noun, but
-    // its `text` was empty: display text accumulated only onto
-    // `links.first_mut()`, the outermost. Vellum does that
-    // (`src/parser/text.rs:97-106`) because only one link surfaces there.
+    // Surfacing the inner `<a exist=>` gives a consumer the id and noun, but
+    // its `text` would be empty if display text accumulated only onto
+    // `links.first_mut()`, the outermost.
     //
     // An id with no name is useless for the case this exists for. `ready
-    // list` resolved to `ItemRef { id: "333", text: "" }`, so a caller could
-    // not tell two katars apart -- which is the whole reason for reading the
-    // object rather than the command.
-    //
-    // Found by a GUARD assertion in an unrelated ordering test, not by the
-    // tests written for the nesting fix: every one of those checked the id
-    // and none checked the text.
+    // list` would resolve to `ItemRef { id: "333", text: "" }`, so a caller
+    // could not tell two katars apart -- which is the whole reason for
+    // reading the object rather than the command. Checking the id alone
+    // would not catch it.
     let mut parser = Parser::new();
     let frames = parser.parse_line(concat!(
         r#"<d cmd="store WEAPON clear">a "#,
@@ -532,7 +516,7 @@ fn a_nested_object_carries_its_own_text_not_an_empty_string() {
     );
 
     // The outermost still accumulates everything, so nothing that reads
-    // `link` changed.
+    // `link` is affected.
     let outer = frames
         .iter()
         .filter_map(|f| match f {
@@ -541,14 +525,14 @@ fn a_nested_object_carries_its_own_text_not_an_empty_string() {
         })
         .next_back()
         .expect("the command link");
-    assert_eq!(outer.text, "a mithril katar", "the whole run, as before");
+    assert_eq!(outer.text, "a mithril katar", "the whole run");
 }
 
 #[test]
 fn end_setup_is_its_own_frame_as_the_login_burst_sends_it() {
-    // The session keys `Ready` on the first prompt after `<endSetup/>`
-    // (`cena-session`, `actor/readiness.rs`). As a `WindowHints` bag it could
-    // be recognised only by its id string. Read from the committed login
+    // The session keys `Ready` on the first prompt after `<endSetup/>`. As a
+    // `WindowHints` bag it could be recognised only by its id string. Read
+    // from the committed login
     // fixture, where it shares a line with `<app>` exactly as the wire sends
     // it, so the test cannot pass on a shape the game never produces.
     let path =
@@ -568,6 +552,6 @@ fn end_setup_is_its_own_frame_as_the_login_burst_sends_it() {
         !frames
             .iter()
             .any(|f| matches!(f, Frame::WindowHints { id, .. } if id == "endSetup")),
-        "endSetup is still ALSO emitted as a WindowHints bag"
+        "endSetup is ALSO emitted as a WindowHints bag"
     );
 }

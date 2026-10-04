@@ -1,10 +1,6 @@
 //! Experience and encumbrance: the `expr` and `encum` dialogs, and the
 //! `experience` command's report.
 //!
-//! Blueprint: Cena's `cena-model/src/state/character.rs` (`Experience`,
-//! `apply_bar`, `apply_label`), `character/mind_bar.rs`,
-//! `character/training.rs` and `character/experience_report.rs`.
-//!
 //! ```text
 //! expr:  <label id='yourLvl' value='Level 100'/>
 //!        <progressBar id='mindState' value='100' text='saturated' field_exp='1445'
@@ -30,8 +26,8 @@
 //! ```
 //!
 //! Below the level cap the last lines are `Exp until lvl:` instead; at it,
-//! `Exp to next TP:` and `PTPs/MTPs:`. Every line is kept, the ones Lich
-//! matches and throws away included.
+//! `Exp to next TP:` and `PTPs/MTPs:`. Every line is kept, including the ones
+//! that look disposable.
 
 use hydra_protocol::frame::ProgressBar;
 
@@ -50,8 +46,8 @@ pub struct Experience {
     pub next_level: Option<String>,
     /// `nextLvlPB`'s `value=`.
     pub next_level_percent: Option<u32>,
-    /// How many times `nextLvlPB`'s text has changed this session: Lich's
-    /// gift pulse (`xmlparser.rb:751`). A count, not minutes left: nothing on
+    /// How many times `nextLvlPB`'s text has changed this session: the gift
+    /// pulse. A count, not minutes left: nothing on
     /// the wire says when the gift began.
     pub gift_pulses: u32,
     /// `PTPs`: physical training points.
@@ -80,7 +76,7 @@ pub struct Experience {
     pub fashlonae: Option<u32>,
     /// The report's `Level:`.
     pub report_level: Option<u32>,
-    /// `Fame:`. Signed, as Lich reads it.
+    /// `Fame:`. Signed.
     pub fame: Option<i64>,
     /// `Recent Deaths:`.
     pub recent_deaths: Option<u32>,
@@ -151,7 +147,7 @@ impl Experience {
     }
 
     /// `mindState`'s own attributes. An attribute a tag leaves out keeps the
-    /// last value, except the three Lich treats as present-or-not.
+    /// last value, except the three that are present-or-not.
     fn mind_attrs(&mut self, attrs: &[(String, String)]) {
         let attr = |name: &str| {
             attrs

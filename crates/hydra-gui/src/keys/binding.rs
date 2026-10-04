@@ -1,15 +1,13 @@
-//! What a key does (`plan/52` §2): a **macro** sends commands to the game,
-//! fills the command input, or performs one of Hydra's actions. The author:
-//! *"a macro is a keybind to send one or more commands ... send to game,
-//! fill command input, or perform hydra action."*
+//! What a key does: a **macro** is a keybind that sends one or more
+//! commands to the game, fills the command input, or performs one of
+//! Hydra's actions.
 //!
-//! A send macro's text is cut into commands as `VellumFE` cuts it
-//! (`reference/VellumFE/src/core/app_core/commands.rs:180-238`): at each
-//! `\r`, each piece one command, empty pieces dropped, and a piece that is
-//! `s` and a number of seconds (`s1.5`) a wait before the rest. Each command
-//! is one line, as the crate review's R10 asked of every key
-//! (`hydra_ui::validate_line`). Unlike Vellum, a trailing `\r` means nothing:
-//! a macro's kind, not its last character, says whether it is sent.
+//! A send macro's text is cut into commands at each `\r`, each piece one
+//! command, empty pieces dropped, and a piece that is `s` and a number of
+//! seconds (`s1.5`) a wait before the rest. Each command is one line, as
+//! every key's must be (`hydra_ui::validate_line`). A trailing `\r` means
+//! nothing: a macro's kind, not its last character, says whether it is
+//! sent.
 
 use std::time::Duration;
 
@@ -29,15 +27,15 @@ pub enum Macro {
     Act(Action),
 }
 
-/// One of Hydra's actions a key performs (`plan/52` §3). Each step of the
-/// plan adds its own, so none is named before it does something.
+/// One of Hydra's actions a key performs. None is named before it does
+/// something.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Action {
-    /// Use this macro set, 1 to 9, over set 0; set 0 alone for 0 (`plan/52`
-    /// step 2). Kept for the character.
+    /// Use this macro set, 1 to 9, over set 0; set 0 alone for 0. Kept for
+    /// the character.
     Set(u8),
     /// Send what is typed; on an empty line, the last command again
-    /// (Wrayth's `{ReturnOrRepeatLast}`, `plan/52` step 3).
+    /// (Wrayth's `{ReturnOrRepeatLast}`).
     SendOrRepeat,
     /// Send the last command typed again.
     RepeatLast,
@@ -49,7 +47,7 @@ pub enum Action {
     HistoryForward,
     /// Empty the command input.
     ClearInput,
-    /// Scroll the window in use back a page (`plan/52` step 4).
+    /// Scroll the window in use back a page.
     ScrollPageUp,
     /// Forward a page.
     ScrollPageDown,
@@ -61,7 +59,7 @@ pub enum Action {
     ScrollTop,
     /// To its newest line.
     ScrollBottom,
-    /// Make the next window the one in use (`plan/52` step 5).
+    /// Make the next window the one in use.
     NextWindow,
     /// The window before.
     PreviousWindow,
@@ -71,20 +69,19 @@ pub enum Action {
     PreviousTab,
     /// Show the first tab, anywhere in the play window, with lines unread.
     NextUnreadTab,
-    /// Open the Find bar over the window in use (`plan/52` step 6).
+    /// Open the Find bar over the window in use.
     Find,
     /// Go to the line found before.
     FindNext,
     /// Go to the line found after.
     FindPrevious,
-    /// Target the next creature the game lists as one to attack, round
-    /// (`plan/52` step 7).
+    /// Target the next creature the game lists as one to attack, round.
     TargetNext,
     /// The one before.
     TargetPrevious,
     /// Target nothing: `target clear`.
     TargetClear,
-    /// Open the top drawer, or shut it (`plan/52` step 8).
+    /// Open the top drawer, or shut it.
     DrawerTop,
     /// The bottom drawer.
     DrawerBottom,
@@ -450,7 +447,7 @@ mod tests {
     }
 
     /// A send macro is cut at each `\r` (or line end) into commands and
-    /// waits, in order, empty pieces dropped, as `VellumFE` cuts it.
+    /// waits, in order, empty pieces dropped.
     #[test]
     fn a_send_macro_is_cut_into_commands_and_waits() {
         let steps = Macro::Send("stance off\r\rprep 118\r s1.5 \rcast\r".to_owned()).steps();

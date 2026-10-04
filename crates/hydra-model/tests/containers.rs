@@ -1,8 +1,8 @@
 //! The stow and ready lists.
 //!
-//! Every wire line here is reconstructed from the patterns in
-//! `infomon/xmlparser.rb:514-527` -- each one is that regex with its optional
-//! groups taken, so a line that fails here would have failed Lich too.
+//! Most wire lines here are reconstructed from the game's row and
+//! confirmation shapes, with their optional parts taken; the `ready list`
+//! rows are copied from real wire.
 
 use hydra_model::{GameState, ReadySlot, StoreMode, StowSlot};
 use hydra_protocol::Parser;
@@ -31,7 +31,7 @@ mod stow {
 
     const OPENER: &str = "You have the following containers set as stow targets:";
 
-    /// One `stow list` row, per `StowListContainer` (`xmlparser.rb:516`).
+    /// One `stow list` row.
     fn row(id: &str, noun: &str, text: &str, slot: &str) -> String {
         format!("  a {} ({slot})", link(id, noun, text))
     }
@@ -65,14 +65,14 @@ mod stow {
 
     #[test]
     fn a_category_the_list_omits_is_unknown_not_empty() {
-        // §5.2. `stow list` prints only the categories that are SET, so an
+        // Unknown is not empty. `stow list` prints only the categories that are SET, so an
         // absent row means "nothing set", and there is no row that says so.
         assert_eq!(listed().containers.stow(StowSlot::Box), None);
     }
 
     #[test]
     fn restating_the_list_forgets_what_it_no_longer_names() {
-        // Lich's `reset` at the opener (`xmlparser.rb:589`). A category the
+        // The opener resets the list. A category the
         // game stops listing has been cleared, and keeping it would report a
         // container that is not a stow target any more.
         let mut state = listed();
@@ -98,7 +98,7 @@ mod stow {
 
     #[test]
     fn every_one_of_the_fourteen_categories_is_read() {
-        // `stowlist.rb:6`, ported whole. A fifteenth category added by the
+        // All fourteen. A fifteenth category added by the
         // game is a visible failure here rather than a silent miss.
         for slot in StowSlot::ALL {
             let state = state_after(&[&row("-1", "sack", "a sack", slot.as_str())]);
@@ -112,7 +112,7 @@ mod stow {
 
     #[test]
     fn a_stow_set_confirmation_teaches_one_category() {
-        // `StowSetContainer1` (`xmlparser.rb:517`), which SHOUTS the category
+        // The confirmation SHOUTS the category
         // where the list whispers it.
         let state = state_after(&[&format!(
             "Set \"a {}\" to be your STOW GEM container.",
@@ -130,7 +130,7 @@ mod stow {
 
     #[test]
     fn the_default_container_has_its_own_wording() {
-        // `StowSetContainer2` (`xmlparser.rb:518`) -- the game says
+        // The game says
         // "your default STOW container", not "your STOW DEFAULT container".
         let state = state_after(&[&format!(
             "Set \"a {}\" to be your default STOW container.",
@@ -176,18 +176,17 @@ mod ready {
     /// One `ready list` row for a slot that IS set, and one for a slot that
     /// is not.
     ///
-    /// **Copied from real wire**, not from `ReadyListNormal`'s regex: the two
-    /// forms differ in a way the pattern's optional `\(?` hides. MEASURED in
-    /// `E:/Gemstone/dev/lich-5/logs`, `2026-09-01_10-04-51`:
+    /// **Copied from real wire**, not reconstructed from a pattern: the two
+    /// forms differ in a way an optional `\(?` in a pattern hides. Real game
+    /// output:
     ///
     /// ```text
     ///   weapon: <d cmd="store WEAPON clear">a <a exist="208924336" ...>...</a></d> (<d cmd='store set'>put in sheath</d>)
     ///   shield: (<d cmd='ready SHIELD'>none</d>) (<d cmd='store set'>put in sheath</d>)
     /// ```
     ///
-    /// A set row has NO parentheses around its item; an unset one does. An
-    /// earlier draft of these tests parenthesised both, which is the shape
-    /// the wire never sends.
+    /// A set row has NO parentheses around its item; an unset one does.
+    /// Parenthesising both would be a shape the wire never sends.
     fn row(label: &str, cmd: &str, item: &str, store: &str) -> String {
         format!(
             "  {label}: <d cmd=\"store {cmd} clear\">{item}</d> (<d cmd='store set'>{store}</d>)"
@@ -235,9 +234,8 @@ mod ready {
 
     #[test]
     fn the_list_is_checked_only_once_its_closing_line_arrives() {
-        // **Lich's rule, and it is the right one** (`xmlparser.rb:609`). A
-        // list cut off by a disconnect halfway is not a list you have read,
-        // and `checked` is what a consumer asks before trusting a gap.
+        // A list cut off by a disconnect halfway is not a list you have
+        // read, and `checked` is what a consumer asks before trusting a gap.
         let cut_short = state_after(&[
             OPENER,
             &row(
@@ -259,7 +257,7 @@ mod ready {
 
     #[test]
     fn a_sheath_row_carries_no_store_mode() {
-        // `ReadyListSheathsSet` (`xmlparser.rb:524`) has no `(store)` group,
+        // A sheath row has no `(store)` part,
         // because a sheath IS where something is stored. Asking where to
         // store the sheath is not a question the game offers.
         let state = state_after(&[
@@ -278,15 +276,12 @@ mod ready {
             Some("777".to_owned())
         );
         assert_eq!(state.containers.store_mode(ReadySlot::Sheath), None);
-        assert!(
-            !ReadySlot::Sheath.has_store_mode(),
-            "and the type says so, per readylist.rb:22"
-        );
+        assert!(!ReadySlot::Sheath.has_store_mode(), "and the type says so");
     }
 
     #[test]
     fn every_one_of_the_nine_slots_is_read() {
-        // `readylist.rb:6`, ported whole.
+        // All nine.
         for slot in ReadySlot::ALL {
             let state = state_after(&[&format!(
                 "  {}: (<d cmd='ready X clear'>a {}</d>) (<d cmd='store set'>stowed</d>)",
@@ -303,10 +298,9 @@ mod ready {
 
     #[test]
     fn clearing_a_slot_clears_its_store_mode_too() {
-        // **A FIX, not a port.** Lich's `ReadyItemClear` handler
-        // (`xmlparser.rb:611-613`) writes only the item and leaves the mode
-        // behind, so a slot with no item still reports where that item would
-        // be stored -- an answer about nothing. A consumer asking "where does
+        // Clearing only the item and leaving the mode behind would leave a
+        // slot with no item still reporting where that item would be
+        // stored -- an answer about nothing. A consumer asking "where does
         // my shield go" gets `stowed` for a shield it does not have.
         let state = state_after(&[
             OPENER,
@@ -329,7 +323,6 @@ mod ready {
 
     #[test]
     fn a_ready_confirmation_teaches_one_slot() {
-        // `ReadyItemSet` (`xmlparser.rb:527`).
         let state = state_after(&[&format!(
             "Setting a {} to be your default ranged weapon.",
             link("222", "bow", "composite bow")
@@ -370,11 +363,9 @@ mod store_mode {
     #[test]
     fn the_two_vocabularies_read_to_one_value() {
         // **THE DEFECT THIS TYPE EXISTS FOR.** `ready list` and `store set`
-        // word the same three states differently -- `ReadyListNormal`
-        // (`xmlparser.rb:522`) against `ReadyStoreSet` (`:526`) -- and Lich
-        // stores whichever string arrived last (`:605`, `:617`), so a
-        // consumer comparing it gets a different answer depending on which
-        // message happened to teach it.
+        // word the same three states differently, and storing whichever
+        // string arrived last would give a consumer comparing it a different
+        // answer depending on which message happened to teach it.
         for (from_list, from_confirmation, expected) in [
             (
                 "worn if possible, stowed otherwise",
@@ -414,7 +405,7 @@ mod store_mode {
 
     #[test]
     fn a_store_set_confirmation_teaches_the_mode_alone() {
-        // `ReadyStoreSet` (`xmlparser.rb:526`) names no item.
+        // The `store set` confirmation names no item.
         let state = state_after(&[
             &format!(
                 "Setting a {} to be your default weapon.",
@@ -442,9 +433,8 @@ fn an_unrelated_line_with_a_link_is_not_a_container_event() {
     assert_eq!(state.containers, hydra_model::Containers::default());
 }
 
-/// The crate review of 2026-10-01, MO-A-1: every item id changes at a login
-/// (`plan/59` §1b), so a kept list sent loot to a bag id that no longer
-/// existed. Both lists lapse, unchecked, and loot asks `stow list` again.
+/// Every item id changes at a login, so a kept list would send loot to a bag
+/// id that no longer exists. Both lists lapse, unchecked, and loot asks `stow list` again.
 #[test]
 fn both_lists_lapse_at_a_reconnect() {
     let mut state = state_after(&[
@@ -467,11 +457,11 @@ fn both_lists_lapse_at_a_reconnect() {
     assert!(!state.containers.stow_checked(), "to be asked again");
 }
 
-mod anchored_as_lich_anchors {
-    //! Review finding: the stow-row and ready-row fallbacks matched the
-    //! TRIMMED text of any main-window line. Lich's row patterns all open
-    //! `^  ` (`xmlparser.rb:516`, `:522-524`), and the ready rows also require
-    //! the row's own `<d cmd='store ...'>`/`<d cmd='ready ...'>` link.
+mod rows_are_anchored {
+    //! The stow-row and ready-row fallbacks must not match the TRIMMED text
+    //! of any main-window line. Every row opens with two spaces, and the
+    //! ready rows also carry the row's own `<d cmd='store ...'>`/
+    //! `<d cmd='ready ...'>` link.
 
     use super::{ReadySlot, StowSlot, link, state_after};
 
@@ -498,8 +488,7 @@ mod anchored_as_lich_anchors {
 
     #[test]
     fn a_row_that_names_no_item_does_not_clear_one() {
-        // `unless match[:id].nil?` (`xmlparser.rb:600`): Lich writes a slot
-        // only when the row named something. A confirmation taught the shield;
+        // A slot is written only when the row named something. A confirmation taught the shield;
         // a stray `none` row with no opener before it is not evidence enough
         // to forget it.
         let state = state_after(&[

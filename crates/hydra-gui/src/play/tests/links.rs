@@ -1,6 +1,5 @@
-//! A link clicked in the story, as a player clicks one (the author,
-//! 2026-09-28: *"links using the preset highlights, clickable with their
-//! menus popping up"*): an object asks the game for its menu, which pops up
+//! A link clicked in the story, as a player clicks one: an object asks the
+//! game for its menu, which pops up
 //! when the game answers; a command link sends its command.
 
 use super::*;
@@ -178,8 +177,7 @@ fn an_object_naming_its_own_command_sends_it() {
 }
 
 /// A reconnect closes an object's menu, open or asked for: the object's id
-/// and the game's answer were the old connection's (the crate review of
-/// 2026-09-28, R13).
+/// and the game's answer were the old connection's.
 #[test]
 fn a_reconnect_closes_an_objects_menu() {
     let mut harness = harness();
@@ -254,9 +252,8 @@ fn dragged_and_copied(
 
 /// A line with a link in it is selected as any other: a drag across it
 /// selects its words, the link's among them, and a selection runs on from a
-/// plain line into it; a drag is not a click on the link (the author,
-/// 2026-09-28: *"It selects lines with just normal text, but I think links
-/// in the lines break text selection"*).
+/// plain line into it; a drag is not a click on the link, so a link never
+/// breaks text selection.
 #[test]
 fn a_line_with_a_link_is_selected_and_copied() {
     let mut harness = harness();

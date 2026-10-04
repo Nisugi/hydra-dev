@@ -1,10 +1,8 @@
 //! `current/max` extraction from a progress bar's `text=` attribute.
 //!
-//! # Why this is not a port
+//! # Two traps
 //!
-//! Vellum's `parse_progress_numbers` (`reference/VellumFE/src/parser/numbers.rs:9-31`)
-//! has two defects, both confirmed by **compiling that exact function and
-//! running it**, not by reading it:
+//! A simple splitter gets two things wrong:
 //!
 //! ```text
 //! health -10/125  pct=0   -> (10, 125)     // sign discarded
@@ -13,14 +11,14 @@
 //! numbed          pct=90  -> (90, 100)     // max fabricated
 //! ```
 //!
-//! 1. **The sign is discarded.** It splits on non-digits, so `-10` becomes
-//!    `10`. A character at -10 health -- dying -- reports as +10. A Heal
-//!    behavior reading that concludes the character is fine while they bleed
-//!    out, which for Cena is the difference between a curated behavior that
-//!    works and one that kills people. So [`Amount::current`] is `i32`.
-//! 2. **A maximum is invented.** A label-only bar (`text='numbed'`) returns
-//!    `(percentage, 100)`, a max the wire never sent, indistinguishable from a
-//!    real one. So the return is `Option`: absent means absent.
+//! 1. **The sign is discarded.** Splitting on non-digits makes `-10` into
+//!    `10`. A character at -10 health -- dying -- reports as +10, and anything
+//!    watching health concludes the character is fine while they bleed out.
+//!    So [`Amount::current`] is `i32`.
+//! 2. **A maximum is invented.** Answering a label-only bar
+//!    (`text='numbed'`) with `(percentage, 100)` gives a max the wire never
+//!    sent, indistinguishable from a real one. So the return is `Option`:
+//!    absent means absent.
 //!
 //! The `value=` attribute does not rescue either case -- it is a **percentage**
 //! (`text='health 213/223'` ships `value='95'`), and at negative health it
@@ -60,12 +58,12 @@ pub fn parse_amount(text: &str) -> Option<Amount> {
 
 /// Parse a `time=` countdown into whole seconds.
 ///
-/// Buffs, debuffs and cooldowns carry `time='00:00:37'`, and a behavior that
+/// Buffs, debuffs and cooldowns carry `time='00:00:37'`, and a consumer that
 /// wants to know when a cooldown expires needs a duration rather than the
-/// string. Rule 2.1 (`plan/05:270-274`) puts that conversion here.
+/// string. Parsing belongs in this crate, so the conversion is here.
 ///
-/// The wire form is uniform: every one of 55,444 `time=` values in a 20-file
-/// corpus census matches `HH:MM:SS`. `MM:SS` is accepted too, because it costs
+/// The wire form is uniform: every `time=` value seen in recorded sessions
+/// matches `HH:MM:SS`. `MM:SS` is accepted too, because it costs
 /// one line and the alternative is silently returning `None` if the game ever
 /// drops the hour. Anything else is `None` rather than a guess -- a fabricated
 /// duration is the same class of lie as the fabricated maximum above.
@@ -100,15 +98,14 @@ fn tokens(input: &str) -> impl DoubleEndedIterator<Item = &str> {
 
 /// A whole token parsed as a signed integer.
 ///
-/// Two deliberate strictnesses, each of which a first draft got wrong and a
-/// test caught:
+/// Two deliberate strictnesses:
 ///
-/// 1. **The sign survives.** Vellum splits on every non-digit, which is what
-///    discards the minus in `-10` and is the whole negative-health bug.
+/// 1. **The sign survives.** Splitting on every non-digit would discard the
+///    minus in `-10`, which is the whole negative-health trap.
 /// 2. **The token must be a number end to end.** Trimming stray characters
 ///    off the ends turns `12a` into `12` -- a partial parse of something
-///    unexpected, which is precisely how a wrong number reaches a behavior
-///    that acts on it. `str::parse` already rejects `12a`, so the correct
+///    unexpected, which is precisely how a wrong number reaches code that
+///    acts on it. `str::parse` already rejects `12a`, so the correct
 ///    implementation is to not "help" it.
 fn signed(token: &str) -> Option<i32> {
     if token.is_empty() {
@@ -139,8 +136,8 @@ mod tests {
 
     #[test]
     fn negative_health_keeps_its_sign() {
-        // Vellum returns (10, 125) here. VERIFIED by running its function.
-        // A dying character must not read as healthy.
+        // A splitter on non-digits returns (10, 125) here. A dying character
+        // must not read as healthy.
         assert_eq!(
             parse_amount("health -10/125"),
             Some(Amount {
@@ -166,7 +163,7 @@ mod tests {
 
     #[test]
     fn a_label_only_bar_has_no_amount_rather_than_a_fabricated_one() {
-        // Vellum returns (percentage, 100) for all of these.
+        // Not (percentage, 100): that maximum would be invented.
         assert_eq!(parse_amount("numbed"), None);
         assert_eq!(parse_amount("becoming numbed"), None);
         assert_eq!(parse_amount("43904921 experience"), None);
@@ -177,9 +174,8 @@ mod tests {
     #[test]
     fn the_last_slash_is_the_separator_not_the_first() {
         // `parse_amount` uses `rfind`, and the comment says why: "a label may
-        // itself contain a slash". Nothing asserted it, so `find` passed the
-        // whole suite -- an attack on this crate's tests found exactly that.
-        // With `find`, the first slash splits and the pair is misread.
+        // itself contain a slash". With `find`, the first slash splits and
+        // the pair is misread.
         assert_eq!(
             parse_amount("a/b 213/223"),
             Some(Amount {
@@ -227,8 +223,8 @@ mod tests {
 
     #[test]
     fn the_numbers_must_abut_the_slash() {
-        // Review 2026-09-23: `find_map` over every token read the first of
-        // these as 100/200, pairing a stray number with a denominator.
+        // A search over every token would read the first of these as
+        // 100/200, pairing a stray number with a denominator.
         assert_eq!(parse_amount("stamina 100 foo/200"), None);
         assert_eq!(parse_amount("stamina 100/foo 200"), None);
         // The shapes that must keep working.

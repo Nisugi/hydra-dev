@@ -1,30 +1,25 @@
 //! `Errand::SwordInTheGorge`: the gorge's rim, reached through a pool by
 //! prying a gap with a short sword.
 //!
-//! Upstream (`errand_sword_gorge.rb`): empty the hands; find a `short sword`
-//! in the walker's containers and `_drag` it to the right hand, or -- with
-//! `$go2_get_silvers` on -- buy one (`withdraw 200`, `weaponshop`, `order 3`)
-//! and come back to the room the errand began in. Cast Sigil of Resolve if it
-//! is known, affordable and not running. Then, until the pry lands the walker
-//! somewhere that is not the pool's floor (room 22229): `go pool`, `swim
-//! down`, `kneel`, wait half a second, `pry gap`; a sword that "tumbles out
-//! of your hand" is got back with `recover item` before prying again; `swim
-//! up`, `go shore`, and round again. Out: stand, put the sword back where it
-//! came from (else the stow container, else each container in turn but a
-//! locket), close what was opened, fill the hands. Upstream sets
-//! `$go2_restart`; here that is [`Next::Done`], as for every routine.
+//! Empty the hands; find a `short sword` in the walker's containers and
+//! `_drag` it to the right hand, or -- with the `get_silvers` setting on --
+//! buy one (`withdraw 200`, `weaponshop`, `order 3`) and come back to the
+//! room the errand began in. Cast Sigil of Resolve if it is known, affordable
+//! and not running. Then, until the pry lands the walker somewhere that is
+//! not the pool's floor (room 22229): `go pool`, `swim down`, `kneel`, wait
+//! half a second, `pry gap`; a sword that "tumbles out of your hand" is got
+//! back with `recover item` before prying again; `swim up`, `go shore`, and
+//! round again. Out: stand, put the sword back where it came from (else the
+//! stow container, else each container in turn but a locket), close what was
+//! opened, fill the hands, and [`Next::Done`], as for every routine.
 //!
-//! Deviations:
 //! - **The dives are bounded** at [`MAX_DIVES`] and the stands at
-//!   [`MAX_STANDS`]; upstream's loops are not. Past the bound the sword is
-//!   still put away and the exit given up.
-//! - Upstream kills the `disarmed` script for the crossing. There is no such
-//!   script here.
+//!   [`MAX_STANDS`]. Past the bound the sword is still put away and the exit
+//!   given up.
 //! - The sword put away is whichever a hand holds by the noun `sword`: the
-//!   hands were emptied, so it is the one. Upstream tracks an id it never
-//!   sets for a bought sword and falls back to the same thing.
+//!   hands were emptied, so it is the one, whether found or bought.
 //! - The withdrawal is checked, and a sword not in hand after `buy` stops the
-//!   trip; upstream walks on to pry with nothing. See `shopping`.
+//!   trip rather than walk on to pry with nothing. See `shopping`.
 
 use cena_map::{Action, Cond, RoomId, Step};
 
@@ -33,7 +28,7 @@ use super::{Next, Seen, Solver};
 
 /// The pool's floor: prying has worked when the walker is anywhere else.
 const POOL_FLOOR: RoomId = RoomId(22229);
-/// Upstream's room for the exit, for a walker the map could not place.
+/// The exit's room, for a walker the map could not place.
 const GORGE: RoomId = RoomId(6955);
 /// Dives before the exit is given up: the walker's stop, not an estimate.
 pub(super) const MAX_DIVES: u32 = 20;
@@ -123,7 +118,7 @@ impl SwordGorge {
         }
     }
 
-    /// One turn of upstream's loop, from the answer to `pry gap` on.
+    /// One turn of the dive, from the answer to `pry gap` on.
     fn pried(&mut self, seen: &Seen<'_>) -> Next {
         if seen.answered("tumbles out of your hand") {
             self.recovering = true;

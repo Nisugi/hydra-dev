@@ -1,15 +1,13 @@
-//! `.history`, the player log read back on Hydra's command line (`plan/25`
-//! step 3): the days kept, the tail, a time window, and search.
+//! `.history`, the player log read back on Hydra's command line: the days
+//! kept, the tail, a time window, and search.
 //!
-//! Blueprint: Cena's `crates/cena/src/history.rs`. The join only: the reads
-//! are `hydra_session::player_log::reader`'s, and what is known here is where the
-//! log is and how a read looks on the command line. Each read asks the writer
-//! to flush first, then runs on a blocking task, since it is file I/O that
-//! may cover a year (`plan/25` §5).
+//! The join only: the reads are `hydra_session::player_log::reader`'s, and
+//! what is known here is where the log is and how a read looks on the
+//! command line. Each read asks the writer to flush first, then runs on a
+//! blocking task, since it is file I/O that may cover a year.
 //!
-//! **Not `.log`**, which is the word the player log was named by: `log.lic`
-//! is elanthia-online's logging script, and once Lich runs behind Hydra a
-//! word of Hydra's must not shadow a script's.
+//! **Not `.log`**: a widely used Lich logging script is named `log`, and
+//! once Lich runs behind Hydra a word of Hydra's must not shadow a script's.
 //!
 //! What it shows is said with `say_unlogged`: said the ordinary way, every
 //! search would write its hits into today's log for the next one to find.

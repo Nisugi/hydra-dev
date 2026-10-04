@@ -1,51 +1,38 @@
 //! The six statuses that arrive only as **text**, never as an indicator.
 //!
-//! # Why this exists, and how it was found
+//! # Why this exists
 //!
-//! > **AUTHOR, 2026-09-21:** *"This is also why I expected you to sleuth
-//! > through the lich parser, xmlparser, and all of it's related things to see
-//! > what else is missing rather than just looking at what my character only
-//! > sees"*.
-//!
-//! Censusing one live log finds what that character did. The author's own
-//! character earns **ascension** experience, so its training points never
-//! change and the game never resends them -- which I had misread as "the login
-//! burst sends them once". A log is evidence of one character's session; the
-//! parser is evidence of what the game can send at all.
-//!
-//! Censusing `infomon/parser.rb` and `infomon/xmlparser.rb` for every
-//! `Infomon.set` key found **38 distinct keys**, all modelled here except
-//! these six:
+//! [`StatusInfo`](crate::StatusInfo) holds the 11 status indicators plus
+//! `poisoned`/`diseased`. Six more statuses exist that **no indicator
+//! carries**:
 //!
 //! ```text
-//! status.bound  status.calmed  status.cutthroat
-//! status.silenced  status.sleeping  status.thorned
+//! bound  calmed  cutthroat  silenced  sleeping  thorned
 //! ```
 //!
-//! `CLAUDE.md` already records the distinction that makes this a real gap:
-//! *"the indicator-vs-text-derived split in `lib/gemstone/infomon/status.rb`"*.
-//! [`StatusInfo`](crate::StatusInfo) holds the 11 `ICONMAP` indicators plus
-//! `poisoned`/`diseased`; **no indicator exists for any of these six**, so a
-//! client that reads only `<indicator>` cannot know a character is silenced,
-//! bound, asleep or bleeding out from a thorn.
+//! So a client that reads only `<indicator>` cannot know a character is
+//! silenced, bound, asleep or bleeding out from a thorn. They are read from
+//! the lines that state them.
 //!
-//! # Every pattern is Lich's, and the anchors are load-bearing
+//! A single character's logs are not a census of what the game can send: a
+//! character who earns ascension experience never sees its training points
+//! change, for one. The list here is every text-only status, not only those
+//! one character happened to meet.
 //!
-//! Ported from `infomon/parser.rb:87-102`. The patterns are anchored to the
-//! start of a line there, and that is not cosmetic: a player can type *"A calm
-//! washes over you."* into a channel. One exception is Lich's own and is
-//! marked in its source -- `CutthroatActiveMid` is *"mid-line: cannot be part
-//! of the anchored fast path"*, because the wire sends
-//! `<creature> slices deep into your vocal cords!` with the attacker first.
+//! # The anchors are load-bearing
+//!
+//! The patterns are anchored to the start of a line, and that is not
+//! cosmetic: a player can type *"A calm washes over you."* into a channel.
+//! One exception is mid-line by necessity: the wire sends `<creature> slices
+//! deep into your vocal cords!` with the attacker first.
 //!
 //! # Thorn poison has five ways to say yes
 //!
-//! `ThornPoisonStart`, five `Progression` lines and four `Deprogression` lines
-//! all mean *still poisoned*; only `ThornPoisonEnd` clears it. Lich groups them
-//! into one `true` arm with a `# TODO: refactor / streamline?` above it. Ported
-//! as the same grouping, because the grouping is the fact: a deprogression line
-//! is the poison **weakening, not gone**, and treating it as an end is the bug
-//! that TODO is inviting someone to introduce.
+//! The start line, five progression lines and four deprogression lines all
+//! mean *still poisoned*; only the end line clears it. They are grouped into
+//! one `true` arm, because the grouping is the fact: a deprogression line is
+//! the poison **weakening, not gone**, and treating it as an end would be a
+//! bug.
 
 /// A status the game reports only in prose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -77,9 +64,8 @@ impl Affliction {
 
     /// The id this is stored under in [`StatusInfo`](crate::StatusInfo).
     ///
-    /// Lich's own key without its `status.` prefix, so
-    /// `status.silenced` is `silenced` -- the same shape `StatusInfo` already
-    /// normalises `IconSTUNNED` to.
+    /// A bare lowercase word, e.g. `silenced` -- the same shape `StatusInfo`
+    /// already normalises `IconSTUNNED` to.
     #[must_use]
     pub const fn id(self) -> &'static str {
         match self {
@@ -98,22 +84,21 @@ impl Affliction {
 /// `(affliction, active)`: `true` began or continues, `false` ended.
 #[must_use]
 pub fn classify(line: &str) -> Option<(Affliction, bool)> {
-    // Mid-line FIRST, because Lich does not anchor these at the start
-    // (`parser.rb:95`, and one alternative of `:101` below). Checked before
-    // the anchored set so a line that is both cannot be taken for the other.
-    // This said "only this one", which missed the thorn line.
+    // Mid-line FIRST, because these two are not anchored at the start (the
+    // cutthroat line, and one thorn line below). Checked before the anchored
+    // set so a line that is both cannot be taken for the other.
     if line.ends_with("slices deep into your vocal cords!") {
         return Some((Affliction::Cutthroat, true));
     }
-    // The other unanchored one: `ThornPoisonDeprogression`'s second
-    // alternative has `$` and no `^` (`parser.rb:101`), unlike its three
-    // siblings. A deprogression line is the poison weakening, so `true`.
+    // The other unanchored one: one thorn deprogression line is anchored at
+    // its end and not its start, unlike its three siblings. A deprogression
+    // line is the poison weakening, so `true`.
     if line.trim_end().ends_with(THORN_EASING) {
         return Some((Affliction::Thorned, true));
     }
     let text = line.trim_start();
-    // `ThornPoisonStart` (`parser.rb:99`) has a wildcard in the MIDDLE --
-    // `^One of the vines surrounding .*? lashes out at you, driving a thorn`
+    // The thorn start line has a wildcard in the MIDDLE --
+    // `One of the vines surrounding ... lashes out at you, driving a thorn`
     // -- so it is a prefix AND a suffix, not a prefix alone. The prefix alone
     // matched any line that began by describing someone else's vines.
     if let Some(rest) = text.strip_prefix(THORN_START.0)
@@ -129,23 +114,22 @@ pub fn classify(line: &str) -> Option<(Affliction, bool)> {
     None
 }
 
-/// `ThornPoisonStart` (`parser.rb:99`): the text either side of its `.*?`.
+/// The thorn start line: the text either side of its wildcard.
 ///
-/// Two spaces after `skin!`, as the regex writes them.
+/// Two spaces after `skin!`, as the game writes them.
 const THORN_START: (&str, &str) = (
     "One of the vines surrounding ",
     " lashes out at you, driving a thorn into your skin!  You feel poison coursing through your veins.",
 );
 
-/// `ThornPoisonDeprogression`'s unanchored alternative (`parser.rb:101`).
+/// The thorn deprogression line that is not anchored at its start.
 const THORN_EASING: &str = "Although you can't seem to move as quickly as you usually can, you're feeling better than you were just moments ago.";
 
-/// The prefixes, from `infomon/parser.rb:87-102`.
+/// The prefixes.
 ///
-/// Prefixes rather than whole-line equality: Lich anchors the start and most of
-/// its patterns end with `$`, but several do not (`^You are awoken`,
-/// `^You awake`), and a prefix match satisfies both without a regex engine in
-/// this crate.
+/// Prefixes rather than whole-line equality: most of these lines are whole,
+/// but several are not (`You are awoken`, `You awake`), and a prefix match
+/// satisfies both without a regex engine in this crate.
 type Table = &'static [(Affliction, bool, &'static [&'static str])];
 
 const TABLE: Table = &[

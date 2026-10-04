@@ -1,16 +1,12 @@
 //! The six combat stances, and the percent bands they occupy.
 //!
-//! Ports `NAMES`, `BANDS` and `normalize` from `gemstone/stance.rb:26-115`
-//! (172 lines). **The sending half is not here** — `change`, `safest`,
-//! `ACCEPTED`/`DECLINED`/`CONFIRM` and the `dothistimeout` wait all need the
-//! authority token and roundtime, so they are M6, the same split `stash.rb`,
-//! `bank.rb`, `fog.rb` and `move.rb` took (`plan/20` §0b).
+//! The names, the bands and reading a name. **The sending half is not
+//! here** — changing stance, and waiting for the game to accept or decline,
+//! needs a connection and roundtime, so it belongs above this crate.
 //!
-//! `plan/20` §0c already recorded this gap: *"a verbatim string today…
-//! nothing needs it until a behavior SETS stance, which is M6"*. That was
-//! right about the sender and wrong about the reader — the band table is
-//! needed to answer "am I in the stance I asked for?", which a behavior must
-//! do **before** it sends anything.
+//! The reader is needed before any sender: the band table answers "am I in
+//! the stance I asked for?", which a behavior must do **before** it sends
+//! anything.
 //!
 //! # What the wire actually sends
 //!
@@ -18,7 +14,7 @@
 //! <progressBar id='pbarStance' value='100' text='defensive (100%)'/>
 //! ```
 //!
-//! MEASURED over the 208 live Lich XML logs — **four distinct `(value, text)`
+//! MEASURED over 208 recorded sessions — **four distinct `(value, text)`
 //! pairs in 19,526 readings**:
 //!
 //! | value | text | count |
@@ -30,14 +26,13 @@
 //!
 //! `value=` and the percent inside `text=` agreed in **all 19,526**, so
 //! [`Stance::from_percent`] over either gives the same answer. Only three of
-//! the six names appear; the other three are Lich's, and a character who never
-//! stood in them cannot evidence them.
+//! the six names appear; the other three are the game's too, and a character
+//! who never stood in them cannot evidence them.
 //!
 //! # READING ACCEPTS ANY PERCENT; SETTING IS RESTRICTED TO TENS
 //!
-//! Lich's `normalize_percent` (`stance.rb:163-170`) **raises** unless the
-//! percent is a multiple of ten. That is a rule about what you may ASK FOR,
-//! and porting it into the reader would reject a real game state.
+//! A stance you may ASK FOR is a multiple of ten. That is a rule about
+//! setting, and putting it in the reader would reject a real game state.
 //!
 //! The corpus proves it: `defensive (99%)` occurs, and both readings come from
 //! the same moment — a `gold-bristled hinterboar feints to the left. You spot
@@ -46,14 +41,14 @@
 //! would have called that unknown, or worse, snapped it to 100.
 //!
 //! So [`Stance::from_percent`] takes any `0..=100`, and the multiple-of-ten
-//! rule belongs with `change` in M6 where it is a caller-argument check.
+//! rule belongs with the sender, where it is a caller-argument check.
 
 use std::fmt;
 
 /// A combat stance.
 ///
-/// The six of `NAMES` (`stance.rb:26`), ordered **most offensive first**,
-/// which is the order Lich lists them and the order the bands ascend in.
+/// The six, ordered **most offensive first**, which is the order the bands
+/// ascend in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Stance {
     /// 0% to defense.
@@ -96,7 +91,7 @@ impl Stance {
 
     /// The percent-of-defense band this stance occupies.
     ///
-    /// `BANDS` (`stance.rb:31-38`). Contiguous and total over `0..=100`,
+    /// Contiguous and total over `0..=100`,
     /// which a test asserts rather than trusting — a gap would make some real
     /// game state nameless, and an overlap would make [`Self::from_percent`]
     /// depend on declaration order.
@@ -127,11 +122,11 @@ impl Stance {
 
     /// Read a stance name, or a prefix of one.
     ///
-    /// `normalize`'s string arm (`stance.rb:100-106`): **at least three
-    /// characters**, matched as a prefix, case-insensitively. `off`, `adv`,
+    /// **At least three characters**, matched as a prefix,
+    /// case-insensitively. `off`, `adv`,
     /// `for`, `neu`, `gua`, `def` are what scripts actually type.
     ///
-    /// The three-character floor is Lich's and it is load-bearing: `"o"` would
+    /// The three-character floor is load-bearing: `"o"` would
     /// match `offensive` alone today, but `"f"` already matches `forward` only
     /// by accident of the list, and a future stance would silently change what
     /// a one-letter abbreviation means.

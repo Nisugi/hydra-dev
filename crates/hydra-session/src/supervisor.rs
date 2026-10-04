@@ -1,7 +1,5 @@
 //! [`SupervisedSession`]: a session that outlives its connections.
 //!
-//! Blueprint: Cena's `cena-session/src/supervisor.rs` and `supervisor/`.
-//!
 //! A [`Session`](crate::Session) is one connection. This opens connections,
 //! runs one actor over each, and decides whether to open another. Between
 //! two, in order:

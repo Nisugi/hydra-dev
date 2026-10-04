@@ -1,8 +1,6 @@
 //! The Lich relay: the player's own Lich, for one character, with Hydra
 //! keeping the game's connection.
 //!
-//! Blueprint: Cena's `cena-agent/src/lich.rs` (`plan/51` there).
-//!
 //! [`run`] starts Lich in pipe mode, pointed at a port it holds:
 //!
 //! ```text
@@ -10,9 +8,9 @@
 //! ```
 //!
 //! Lich reads a key and a version line from its standard input, as a
-//! frontend sends them, and writes both to that port before anything else
-//! (lich-5 `lib/main/main.rb`). The key is a new token, and only a
-//! connection that says it first is taken: until Lich connects, anything on
+//! frontend sends them, and writes both to that port before anything else.
+//! The key is a new token, and only a connection that says it first is
+//! taken: until Lich connects, anything on
 //! this machine could reach the port, and what comes through it goes to the
 //! game. It is not the game's key, which Hydra has already given. **Lich
 //! never holds a credential**, nor does its environment ([`crate::child`]).
@@ -21,7 +19,7 @@
 //!
 //! - the game's bytes, as they came, go to it ([`LichDoor::attach`]);
 //! - what it writes back goes to the game ([`LichDoor::send`]). A line with
-//!   Lich's `<c>` is one of its scripts' (`$cmd_prefix`); one without is what
+//!   Lich's `<c>` is one of its scripts'; one without is what
 //!   the player typed, passed on after Lich's own hooks;
 //! - what the player types that Hydra does not take goes to its standard
 //!   input, as a frontend's typing does, and Hydra's own lines that start
@@ -29,9 +27,9 @@
 //! - what it would show a frontend comes out of its standard output, always
 //!   read, so Lich never waits to write it, and is shown
 //!   ([`LichDoor::show`]). Lich is asked to mark the lines it forwards from
-//!   the game (`--sentinel`, the author's pull request of 2026-10-03), so a
-//!   window can tell them from its own; a Lich without that flag ignores it,
-//!   as it ignores any flag it does not know.
+//!   the game (`--sentinel`), so a window can tell them from its own; a Lich
+//!   release without that flag ignores it, as it ignores any flag it does
+//!   not know.
 //!
 //! Closing its standard input stops it.
 //!
@@ -43,13 +41,12 @@
 //!
 //! # Hydra is `stormfront`
 //!
-//! Pipe mode tells Lich its frontend is `unknown` (lich-5 `main.rb`), so a
-//! script's text would come out unescaped and the ~350 scripts that ask for
-//! `stormfront` would take another branch. Hydra speaks Wrayth's protocol,
-//! which Lich calls `stormfront`: Lich is started with `--stormfront`, and,
-//! until a Lich release keeps that flag in pipe mode (the author's pull
-//! request, 2026-10-03), [`STORMFRONT`] puts `unknown` back to `stormfront`
-//! whenever Lich sets it.
+//! Pipe mode tells Lich its frontend is `unknown`, so a script's text would
+//! come out unescaped and the many scripts that ask for `stormfront` would
+//! take another branch. Hydra speaks Wrayth's protocol, which Lich calls
+//! `stormfront`: Lich is started with `--stormfront`, and, for a Lich release
+//! that drops that flag in pipe mode, [`STORMFRONT`] puts `unknown` back to
+//! `stormfront` whenever Lich sets it.
 
 use std::collections::VecDeque;
 use std::ffi::OsString;
@@ -68,8 +65,8 @@ use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio_util::sync::CancellationToken;
 
-/// How long Lich has to connect once started. Cena's spike measured 3.3 to
-/// 4.8 s without its windows; with them, and on a slower machine, it takes
+/// How long Lich has to connect once started. It takes about 3 to 5 s
+/// without its windows; with them, and on a slower machine, it takes
 /// longer. Lich allows itself 30 s to reach a game.
 pub const CONNECT_DEADLINE: Duration = Duration::from_mins(1);
 
@@ -78,7 +75,7 @@ pub const CONNECT_DEADLINE: Duration = Duration::from_mins(1);
 const KEY_DEADLINE: Duration = Duration::from_secs(5);
 
 /// How long Lich has to exit once its standard input closes before it is
-/// killed. Cena's spike measured 0.65 to 0.71 s.
+/// killed. It usually takes under a second.
 const STOP_DEADLINE: Duration = Duration::from_secs(5);
 
 /// How many of Lich's last lines of standard error are kept to say why it

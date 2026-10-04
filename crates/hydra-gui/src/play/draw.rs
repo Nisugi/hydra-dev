@@ -1,6 +1,6 @@
 //! What a play window draws: its top bar, and what each of its windows
 //! holds -- one widget, framed by its window, or a custom window's widgets,
-//! bare in their cells (`plan/49` §2).
+//! bare in their cells.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -49,10 +49,9 @@ pub(super) struct Drawing<'a> {
     /// A setting a widget changed on its own page this frame: the placed
     /// id, the key, the value (`Clicked::Set`).
     pub(super) set: Option<(u32, String, String)>,
-    /// The window in use, by placed id, which is marked (`plan/52` step 4).
+    /// The window in use, by placed id, which is marked.
     pub(super) in_use: Option<u32>,
-    /// Arrange is on: a window resized leaves its widgets their size (the
-    /// author, 2026-09-30).
+    /// Arrange is on: a window resized leaves its widgets their size.
     pub(super) arranging: bool,
     /// The widget pressed in this frame, by placed id: the window in use
     /// from now.
@@ -212,8 +211,8 @@ pub(super) fn top(
                 }
             });
             // On the bar, lit while it is on, so the mode is seen and left in
-            // one click: a new custom window turns it on (the author,
-            // 2026-09-28, stuck in it with the switch in the Layout menu).
+            // one click: a new custom window turns it on, and with the switch
+            // only in the Layout menu a player could be left stuck in it.
             ui.add_enabled_ui(!*locked, |ui| {
                 ui.toggle_value(arranging, "Arrange")
                     .on_hover_text("Move, resize and drag widgets in and out of custom windows");
@@ -262,7 +261,7 @@ pub(super) fn holder(
             // back from the scaling at its smallest, not its width.
             // Resized with Arrange on, a window leaves its widgets their
             // size, room made or taken for arranging them; with it off they
-            // scale with the window (the author, 2026-09-30).
+            // scale with the window.
             if ui.is_sizing_pass() {
             } else if drawing.arranging {
                 custom.keep(inside.size());

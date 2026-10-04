@@ -1,15 +1,10 @@
 //! What the player's Lich shows: its standard output, parsed as a frontend
 //! would parse it, each frame marked with whose line it came from.
 //!
-//! Blueprint: Cena's `cena-session/src/script/lich/text.rs`, less its
-//! matching of a quiet command's report, which Hydra has no quiet commands
-//! for.
-//!
 //! Lich prefixes each line it forwards from the game with `\x1f` for a
-//! frontend that asks (lich-5 `lib/games.rb`, `prefix_origin_sentinel`):
-//! for Hydra, `--sentinel`, the author's pull request of 2026-10-03. Its own
-//! lines -- a script's `respond`, its `[script]>command` echoes -- are left
-//! unmarked. A Lich without that flag marks nothing, and which line is whose
+//! frontend that asks; Hydra asks with `--sentinel`. Its own lines -- a
+//! script's `respond`, its `[script]>command` echoes -- are left unmarked.
+//! A Lich without that flag marks nothing, and which line is whose
 //! is [`Mark::Unsure`]: the story then guesses, by the game's own lines.
 
 use hydra_protocol::{Frame, Parser};

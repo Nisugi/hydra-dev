@@ -1,30 +1,27 @@
-//! The route, shown and not walked: the port of `route2.lic`, and where a
-//! target is.
+//! The route, shown and not walked (`.route2`), and where a target is.
 //!
-//! > *"It's like go2 but instead of sending you on the route, it displays the
-//! > route to you."* -- the author, of route2, in Cena. Its own header says
-//! > what it is for: **troubleshooting mapDB issues.**
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/itinerary.rs`.
+//! Showing the way rather than walking it is how a wrong or missing exit in
+//! the map is found: the table says, room by room, what would be taken and
+//! what was not.
 //!
 //! # One pricing for every route
 //!
 //! The way shown, the way walked and "the nearest bank" are all priced by
 //! [`pricing`]: an exit is open only when **this character can take it** --
 //! the map's own questions about it, a soulstone, a profession, a setting --
-//! **and Hydra walks it** ([`crate::coverage::walked`]). The author,
-//! 2026-10-03: *"finding the nearest anything or any route period should
-//! only try paths that the user can take"*. What Hydra does not walk yet is
-//! shut, and said so under the room it leaves.
+//! **and Hydra walks it** ([`crate::coverage::walked`]). Finding the nearest
+//! anything, or any route at all, tries only paths this character can
+//! actually take. What Hydra does not walk yet is shut, and said so under
+//! the room it leaves.
 //!
-//! # Where this sees and route2 does not
+//! # What the table shows
 //!
-//! route2 prints `(StringProc)` for a scripted exit and leaves a scripted
-//! cost out of its total. Here a crossing is a list of steps and a cost is a
-//! question asked of the walker, so both are shown and the total is the real
-//! one. And it says **what it did not take**: at each room on the way, every
-//! exit shut to *this* walker, with the reason -- a fact the game has not
-//! told yet, a fact that says no, or no cost in the map.
+//! A scripted exit is shown as its steps, and a scripted cost is counted:
+//! a crossing is a list of steps and a cost is a question asked of the
+//! walker, so both are shown and the total is the real one. And it says
+//! **what it did not take**: at each room on the way, every exit shut to
+//! *this* walker, with the reason -- a fact the game has not told yet, a
+//! fact that says no, or no cost in the map.
 //!
 //! **Pure**: a map and a walker in, rows out. [`table`] lays them out as
 //! text for a notice; the minimap takes the rooms.
@@ -78,7 +75,7 @@ pub enum ShutWhy {
     SaysNo,
     /// This character could take it; Hydra does not walk it yet.
     NotBuiltYet,
-    /// The map gives it no cost, as upstream's `timeto` of `nil`.
+    /// The map gives it no cost: not a route for anyone.
     NoCost,
 }
 
@@ -107,14 +104,14 @@ pub fn here(map: &Map, state: &hydra_model::GameState, last_room: Option<u32>) -
 pub enum Meant {
     /// This room.
     Room(RoomId),
-    /// Words that fit several rooms: these. go2 lists them and asks.
+    /// Words that fit several rooms: these, listed for the player to choose.
     Several(Vec<RoomId>),
     /// Nowhere the map knows, or nowhere this walker can reach.
     Nowhere,
 }
 
-/// The room a player means by `what`, standing in `from`. **go2's order**
-/// (`go2.lic:1855-1880`):
+/// The room a player means by `what`, standing in `from`, tried in this
+/// order, the most exact first:
 ///
 /// 1. **A number**: the map's own id, or the game's with a `u` (`u7120`)
 ///    when it names one room.
@@ -192,11 +189,10 @@ pub fn destination(
     }
 }
 
-/// The rooms a player may mean by words from a title or a description
-/// (`go2.lic:2062-2065`): any title or description that holds the text,
-/// without regard to case -- or, of a description, any one of the pieces
-/// its full stops divide it into, so a description pasted with its `...`
-/// still finds its room.
+/// The rooms a player may mean by words from a title or a description:
+/// any title or description that holds the text, without regard to case --
+/// or, of a description, any one of the pieces its full stops divide it
+/// into, so a description pasted with its `...` still finds its room.
 #[must_use]
 pub fn described(map: &Map, what: &str) -> Vec<RoomId> {
     let whole = what.trim().to_lowercase();
@@ -337,10 +333,9 @@ fn named(routine: &Routine) -> String {
     said
 }
 
-/// The rows as a table of text, route2's columns: step, trip time, this
-/// step's time, the move, the room, its name and where it is. A rule every
-/// ten rows, as route2 has it; and the shut exits under the row that left
-/// them behind.
+/// The rows as a table of text, in columns: step, trip time, this step's
+/// time, the move, the room, its name and where it is. A rule every ten
+/// rows; and the shut exits under the row that left them behind.
 #[must_use]
 pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
     const MOVE_WIDTH: usize = 28;
@@ -412,8 +407,7 @@ pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
     lines
 }
 
-/// The tags go2 lists as places to go (`go2.lic:1013`, `gs_interesting_tags`),
-/// in its order.
+/// The tags listed as places to go, in the order they are listed.
 pub const PLACES: [&str; 45] = [
     "advguard",
     "advguard2",
@@ -462,13 +456,13 @@ pub const PLACES: [&str; 45] = [
     "wizardguild",
 ];
 
-/// go2's `targets` (`go2.lic:1010-1046`): town by town, the places the map
+/// The places to go (`.go2 targets`): town by town, the places the map
 /// names near each -- **which are targets already**, with nothing saved.
 /// Under each town, one line for each of [`PLACES`] that has a room whose
 /// nearest town it is. Then the names the player chose (`named`).
 ///
 /// "Nearest" is by what this walker would pay. A town tagged `closed` is
-/// not listed, as upstream has it.
+/// not listed.
 #[must_use]
 pub fn places(map: &Map, walker: &Walker, named: &BTreeMap<String, Vec<u32>>) -> Vec<String> {
     let has = |room: &Room, tag: &str| room.tags.iter().any(|is| is == tag);
@@ -485,7 +479,7 @@ pub fn places(map: &Map, walker: &Walker, named: &BTreeMap<String, Vec<u32>>) ->
                 .routes(room.id, Target::Nearest(&town_ids), pricing(walker))
                 .reached();
             let Some(town) = nearest else { continue };
-            // The first room of a kind stands for it, as upstream has it.
+            // The first room of a kind stands for it.
             near.entry(town).or_default().entry(tag).or_insert_with(|| {
                 let title = room.title.first().map_or("", String::as_str);
                 let title = title.trim_start_matches('[').trim_end_matches(']');

@@ -1,17 +1,14 @@
 //! A creature's boons: what its name's adjectives say it can do.
 //!
-//! bigshot's `initialize_boon_data` (`bigshot.lic:3147-3182`), whole: 34
-//! traits, each with the adjectives that name it. The feed shows a boon
-//! only as an adjective before the creature's name, and `assess` lists
-//! them (`The <creature> appears to be flickering and robust.`,
-//! `check_boons`, `:8085-8120`), so the table is how a trait is known at
-//! all. [`assessed`] reads that line.
+//! 34 traits, each with the adjectives that name it. The feed shows a boon
+//! only as an adjective before the creature's name, and `assess` lists them
+//! (`The <creature> appears to be flickering and robust.`), so the table is
+//! how a trait is known at all. [`assessed`] reads that line.
 //!
-//! The adjectives the bestiary strips before a lookup
-//! (`instance.rs`'s `BOON_ADJECTIVES`, from `creature.rb`) are a different
-//! list: Lich's, for finding the template, where this is bigshot's, for
-//! knowing the trait. They mostly agree and are kept apart because each
-//! is its source's.
+//! The adjectives the bestiary strips before a lookup (`instance.rs`'s
+//! `BOON_ADJECTIVES`) are a different list, for finding the template, where
+//! this one is for knowing the trait. They mostly agree and are kept apart
+//! because they answer different questions.
 
 /// Each trait, with the adjectives that name it.
 pub const TRAITS: &[(&str, &[&str])] = &[
@@ -65,8 +62,7 @@ pub fn trait_of(adjective: &str) -> Option<&'static str> {
 
 /// The traits an `assess` line names, in order and once each: `The
 /// <creature> appears to be flickering, robust and keen.` `None`: not
-/// such a line. An adjective the table does not know is skipped, as
-/// bigshot's `compact` skips it.
+/// such a line. An adjective the table does not know is skipped.
 #[must_use]
 pub fn assessed(line: &str) -> Option<Vec<&'static str>> {
     let (_, rest) = line.split_once("appears to be ")?;

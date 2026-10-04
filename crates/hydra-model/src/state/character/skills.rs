@@ -1,14 +1,14 @@
 //! The 46 skills and the 12 spell circles, and the classifier that reads a
 //! `skills` table row.
 //!
-//! M3 step 5. Like [`stats`](super::stats) these are C21's typed named fields
-//! (`research/04-inherited-decisions.md:1878`), and like that module the
-//! classifier is stateless: one reassembled line in, a typed `Option` out.
+//! Like [`stats`](super::stats) these are typed named fields, because the
+//! vocabulary is closed, and like that module the classifier is stateless:
+//! one reassembled line in, a typed `Option` out.
 //!
 //! # The table, MEASURED
 //!
-//! Cut from `GSIV-Nisugi/2026/09/2026-09-18_15-49-13.xml:11197-11266` and
-//! committed as `character_skills.xml`. The command was `skills full`:
+//! Cut from a recorded session and committed as `character_skills.xml`. The
+//! command was `skills full`:
 //!
 //! ```text
 //!   Skill Name                         | Current Current
@@ -31,7 +31,7 @@
 //!
 //! **1. The columns are `Bonus` then `Ranks`** -- the reverse of how skills are
 //! spoken about, and the reverse of the order this module's types list them in.
-//! `infomon/parser.rb:23` names them the same way. This is exactly the hazard
+//! This is exactly the hazard
 //! [`stats`](super::stats) hit from the other direction, where the column
 //! meaning changes between `info` and `info full`; the header line is in the
 //! fixture so the order is under test rather than in a comment.
@@ -42,15 +42,9 @@
 //! [`SkillSet::clear`] before applying a table safe, and necessary: it is the
 //! only way a skill that *dropped* to zero is ever recorded.
 //!
-//! > This corrects a recommendation made before the capture was read. I argued
-//! > absent rows should be left alone, reasoning from `InfoReport::merge_into`'s
-//! > `normal` column. The author chose clear-before-apply; the capture shows why
-//! > that is right and the analogy was wrong. `info` genuinely omits a column;
-//! > `skills full` omits nothing.
-//! >
-//! > **CORRECTED 2026-09-25:** this said `skills` omits nothing. Plain `skills`
-//! > omits the untrained ones -- see the last section -- so
-//! > [`SkillSet::replace`] records every skill a table left out as zero.
+//! Unlike `info`, which genuinely omits a column, `skills full` omits nothing.
+//! Plain `skills` omits the untrained ones -- see the last section -- so
+//! [`SkillSet::replace`] records every skill a table left out as zero.
 //!
 //! **3. Bold marks enhancement per CELL, not per row.** Both numbers are
 //! individually wrapped, and the fragments arrive with their leading spaces
@@ -60,50 +54,41 @@
 //!
 //! **4. Spell circles are NOT rows of the skill table.** Each gets its own
 //! `Spell Lists` header and a row carrying **one** number, in the Ranks column,
-//! with Bonus blank. Lich discriminates by regex field count and by clause
-//! order -- `Pattern::Skill` is tried before `Pattern::SpellRanks`, and must be,
-//! because `SpellRanks` (`parser.rb:24`) would otherwise match a skill row and
-//! take its *bonus* as the rank.
+//! with Bonus blank. A pattern for the circle row would also match a skill
+//! row and take its *bonus* as the rank, if it were tried first.
 //!
-//! This module does not rely on that ordering. [`SkillLine::classify`] counts
-//! the numeric fields itself, so a circle row and a skill row are distinguished
-//! by their own shape rather than by which pattern was tried first. That is
-//! `plan/12` §3a's stateless-classifier rule doing real work: a classifier that
-//! needed to know what had already been tried would not be one.
+//! So this module does not rely on trying patterns in an order.
+//! [`SkillLine::classify`] counts the numeric fields itself, so a circle row
+//! and a skill row are distinguished by their own shape rather than by which
+//! pattern was tried first. A classifier that needed to know what had already
+//! been tried would not be stateless.
 //!
-//! # Why the names come from `SKILL_NAME_MAP`
+//! # The names
 //!
-//! `lib/attributes/enhancive.rb:42-88` is the **only** place in Lich where the
-//! 46 wire strings are written down; `attributes/skills.rb:39` has just the
-//! symbols. The port takes the display names from there, and
-//! `tests/character_skills.rs` asserts every one of the 46 appears in the real
+//! The 46 display names are written down in [`SkillKind::display_name`], and
+//! `tests/character_skills.rs` asserts every one of them appears in the real
 //! capture -- so a typo is a test failure, not a skill that silently never
 //! parses.
 //!
-//! # Folded from the wire by [`read_table`], since 2026-09-25
+//! # Folded from the wire by [`read_table`]
 //!
-//! **Nothing folded a table into the model before then.** The classifier was
-//! built and tested in M3 and the sync sends `skills full`, but every
-//! [`SkillSet::apply`] call was in a test: `Character::consume_chunk` read
-//! `info`, the profile, standing, currency, the PSMs and experience, and
-//! `character.skills` stayed empty in live play. Found for the hunt, whose
-//! `mstrike` reads `Skills.multiopponentcombat` (`bigshot.lic:6184`, `:6201`).
+//! The sync sends `skills full`, and `Character::consume_chunk` folds the
+//! table into `character.skills`, which the hunt reads (multi-opponent
+//! combat, for `mstrike`).
 //!
-//! A table is Lich's three lines (`infomon/parser.rb:22-25`): the header
-//! `<Name> (at level N), your current skill bonuses and ranks`, the rows, and
-//! the `Training Points: N Phy N Mnt` footer that commits them. Only a table
-//! with both ends is folded, because the next point needs a complete one.
+//! A table is three parts: the header `<Name> (at level N), your current
+//! skill bonuses and ranks`, the rows, and the `Training Points: N Phy N Mnt`
+//! footer that commits them. Only a table with both ends is folded, because
+//! the next point needs a complete one.
 //!
 //! **`skills` and `skills full` print the same header and differ in the rows.**
-//! `SKILLS - Display your current skills known`; `SKILLS FULL - Display
-//! current value of all skills`, *"including those not trained in"*
-//! (`reference/wiki_clean/Verb_SKILLS.txt:9-11`, `:97`; its plain example,
-//! `:21-37`, has 14 rows and no zero). So a skill a complete plain table does
-//! not list is recorded untrained -- `Some(0)` -- rather than left unknown:
-//! INFERRED from the wiki, and Lich's reading too, since its `Skills.x` is
-//! `Infomon.get(...).to_i` and a skill no table wrote reads 0. `SKILLS BASE`
-//! has its own header (`your base skill bonuses, ranks and goals are:`,
-//! `:61`) and is never read as this table.
+//! The game's help: `SKILLS - Display your current skills known`; `SKILLS
+//! FULL - Display current value of all skills`, *"including those not trained
+//! in"*; its plain example has 14 rows and no zero. So a skill a complete
+//! plain table does not list is recorded untrained -- `Some(0)` -- rather than
+//! left unknown: INFERRED from the help text. `SKILLS BASE` has its own header
+//! (`your base skill bonuses, ranks and goals are:`) and is never read as this
+//! table.
 
 use std::collections::BTreeMap;
 
@@ -144,8 +129,7 @@ impl Skill {
 
 /// The 46 skills, in the wire's print order.
 ///
-/// Ported from `lib/attributes/enhancive.rb:42-88` (`SKILL_NAME_MAP`). The
-/// order is the capture's, which is also the map's.
+/// The order is the capture's.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
 )]
@@ -353,14 +337,12 @@ impl SkillKind {
         }
     }
 
-    /// The Lich key spelling, e.g. `two_weapon_combat`.
+    /// The snake-case key spelling, e.g. `two_weapon_combat`.
     ///
-    /// This is `SKILL_NAME_MAP`'s *value*, and it is also what
-    /// `Infomon._key` (`lib/gemstone/infomon.rb:132`) normalises the display
-    /// name into: `downcase`, then `tr(' -', '_')`, then collapse runs. So
-    /// `Elemental Lore - Air` and `elemental_lore_air` are the same key in
-    /// Lich, which is why its writer can push a display name and its reader a
-    /// symbol without them disagreeing.
+    /// The display name lowercased, with spaces and hyphens turned to
+    /// underscores and runs of them collapsed. So `Elemental Lore - Air` and
+    /// `elemental_lore_air` are the same key, and a display name and a key
+    /// never disagree.
     #[must_use]
     pub fn key(self) -> String {
         let name = self.display_name().to_ascii_lowercase();
@@ -413,8 +395,8 @@ pub enum SkillLine {
     ///
     /// The name is a `String` because the circles are an open set in practice
     /// -- `Minor Spiritual`, `Ranger`, and every profession's own list -- and
-    /// C21 reserves typed fields for closed vocabularies. `spells.rs` will add
-    /// the typed circle enum; this variant carries what the row said.
+    /// typed fields are for closed vocabularies. This variant carries what the
+    /// row said.
     SpellCircle {
         /// The circle's printed name, e.g. `Minor Spiritual`.
         name: String,
@@ -438,9 +420,9 @@ impl SkillLine {
     ///
     /// # The discriminator is the field count
     ///
-    /// Two numbers after the pipe is a skill; one is a spell circle. This is
-    /// `parser.rb:23` vs `:24`, but decided by counting rather than by which
-    /// regex was tried first -- see the module docs for why that matters.
+    /// Two numbers after the pipe is a skill; one is a spell circle. Decided
+    /// by counting rather than by which pattern was tried first -- see the
+    /// module docs for why that matters.
     #[must_use]
     pub fn classify(line: &str) -> Option<Self> {
         let (name, numbers) = line.split_once(ROW_SEPARATOR)?;
@@ -452,9 +434,8 @@ impl SkillLine {
         let mut fields = numbers.split_whitespace();
         let first: u16 = fields.next()?.parse().ok()?;
         let second = fields.next();
-        // A third number means this is not a row shape we know. Refusing is
-        // Rule 2.2: better to report nothing than to guess which two of three
-        // columns were meant.
+        // A third number means this is not a row shape we know. Better to
+        // report nothing than to guess which two of three columns were meant.
         if fields.next().is_some() {
             return None;
         }
@@ -482,7 +463,7 @@ impl SkillLine {
 
     /// Classify a row and decide whether its numbers arrived bolded.
     ///
-    /// Bold is the enhancement signal (`plan/15` §2c).
+    /// Bold is the enhancement signal.
     ///
     /// # Both cells are checked, and the match trims
     ///
@@ -514,14 +495,14 @@ impl SkillLine {
 ///
 /// # `BTreeMap`, not 46 named fields
 ///
-/// C21 asks for typed named fields, and [`SkillKind`] is that type -- the
+/// A closed vocabulary gets a typed name, and [`SkillKind`] is that type -- the
 /// vocabulary is closed and checked at compile time. The *storage* is a map
 /// keyed by that enum, which keeps the 46 accessors from being 46 hand-written
 /// struct fields plus 46 lines of `merge`, without giving up any typing: there
 /// is no way to write a key that is not one of the 46.
 ///
 /// Ordered, per `Vitals`' reason: a `HashMap`'s iteration order varies run to
-/// run, and criterion 7 requires a replay to be deterministic.
+/// run, and a replay must be deterministic.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SkillSet {
     skills: BTreeMap<SkillKind, Skill>,
@@ -539,12 +520,11 @@ impl SkillSet {
         self.skills.get(&kind)
     }
 
-    /// Ranks in one skill, with every modifier the table included: Lich's
-    /// `Skills.<name>` (`attributes/skills.rb:42-46`).
+    /// Ranks in one skill, with every modifier the table included.
     ///
     /// **`None` means no `skills` table has been read**; after one, every skill
-    /// answers, an untrained one `Some(0)`. Lich cannot tell those apart: its
-    /// accessor is `.to_i`, so "never synced" reads 0.
+    /// answers, an untrained one `Some(0)`. "Never synced" and "untrained"
+    /// must not both read 0.
     #[must_use]
     pub fn ranks(&self, kind: SkillKind) -> Option<u16> {
         self.skills.get(&kind)?.ranks
@@ -569,16 +549,13 @@ impl SkillSet {
 
     /// Forget everything, so a fresh table is not merged onto a stale one.
     ///
-    /// **Called before applying a table, by the author's decision**, and the
-    /// capture supports it: all 46 rows arrive every time, so nothing is lost,
-    /// and a skill that *dropped* to zero is only ever recorded this way.
+    /// **Called before applying a table**, and the capture supports it: all 46
+    /// rows arrive every time, so nothing is lost, and a skill that *dropped*
+    /// to zero is only ever recorded this way.
     ///
-    /// This is the same argument `enhancive.rb:368` makes in a comment --
-    /// *"Resets all enhancive values to 0/empty // Critical because game output
-    /// only shows non-zero values"* -- reaching the opposite conclusion from the
-    /// opposite premise. There, output omits zeros, so a reset is needed to
-    /// avoid keeping stale non-zeros. Here, output includes zeros, so a reset is
-    /// free. Both end at "clear first".
+    /// Where output omits zeros (the enhancive totals), a reset is needed to
+    /// avoid keeping stale non-zeros. Here, output includes zeros, so a reset
+    /// is free. Both end at "clear first".
     pub fn clear(&mut self) {
         self.skills.clear();
         self.circles.clear();
@@ -588,7 +565,7 @@ impl SkillSet {
     ///
     /// Clears first, per [`Self::clear`], then records every skill the rows
     /// did not name as **untrained**: a complete `skills` table omits exactly
-    /// those (the module docs cite the wiki), and `skills full` names all 46,
+    /// those (see the module docs), and `skills full` names all 46,
     /// so for it the fill does nothing.
     pub fn replace(&mut self, rows: &[(SkillLine, bool)]) {
         self.clear();
@@ -630,12 +607,11 @@ impl SkillSet {
 /// Ashryn (at level 100), your current skill bonuses and ranks (including all modifiers) are:
 /// ```
 ///
-/// Lich's `SkillStart` (`infomon/parser.rb:22`): one word, then
-/// `(at level N)`, then the phrase. The name must be one word, so a player
-/// who *says* the line (`Bob says, "Ashryn (at level ...`) opens nothing.
-/// Leading whitespace is allowed: Lich's pattern requires one, and the
-/// committed capture's header was cut from the front of a longer line
-/// (`crates/cena-protocol/tests/FIXTURES.md`), so which is true is UNVERIFIED.
+/// One word, then `(at level N)`, then the phrase. The name must be one word,
+/// so a player who *says* the line (`Bob says, "Ashryn (at level ...`) opens
+/// nothing. Leading whitespace is allowed: the committed capture's header was
+/// cut from the front of a longer line, so whether the live header is
+/// indented is UNVERIFIED.
 #[must_use]
 pub fn is_table_header(line: &str) -> bool {
     let Some((before, _)) = line
@@ -653,8 +629,8 @@ pub fn is_table_header(line: &str) -> bool {
 
 /// The line that closes a table: `Training Points: 3673 Phy 0 Mnt ...`.
 ///
-/// Lich's `SkillEnd` (`infomon/parser.rb:25`), which is where it commits the
-/// rows it held. Both forms print it (`Verb_SKILLS.txt:48`, and the capture).
+/// This is what commits the rows held. Both forms print it (the game's help
+/// example, and the capture).
 #[must_use]
 pub fn is_table_end(line: &str) -> bool {
     let Some(rest) = line.strip_prefix("Training Points: ") else {

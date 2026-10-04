@@ -1,4 +1,4 @@
-//! The player's own Lich, run behind Hydra: the relay (plan step 8).
+//! The player's own Lich, run behind Hydra: the relay.
 //!
 //! Hydra keeps each character's game connection; Lich, one process per
 //! character that wants it, takes Hydra as its game. This crate starts that
@@ -16,8 +16,6 @@ pub use relay::{Ended, Launch, run};
 
 /// The player's Ruby: `ruby` on the `PATH`, else the newest under Lich's
 /// Windows install, `C:\Ruby4Lich5`. `None` when there is neither.
-///
-/// Blueprint: Cena's `cena-agent/src/scripts/runner.rs`, `find_ruby`.
 #[must_use]
 pub fn find_ruby() -> Option<PathBuf> {
     let name = if cfg!(windows) { "ruby.exe" } else { "ruby" };

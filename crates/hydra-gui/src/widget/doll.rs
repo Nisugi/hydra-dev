@@ -1,16 +1,11 @@
-//! The injury doll (`plan/55`): the Injuries widget.
+//! The injury doll: the Injuries widget.
 //!
-//! This is its first style, the **Doll**, over a body drawn in code (the
-//! author: *"hydra should draw a body in code"*): each hurt part a dot at its
-//! place, coloured by what shows there and numbered with its rank. Both
-//! tracks show always, the wound first (*"wounds > scars > nothing"*), and a
-//! foot is folded into its leg (*"rolled into legs everywhere"*).
+//! This is its first style, the **Doll**, over a body drawn in code: each
+//! hurt part a dot at its place, coloured by what shows there and numbered
+//! with its rank. Both tracks show always, a wound over a scar over nothing,
+//! and a foot is folded into its leg everywhere.
 //!
-//! The body's shapes, the parts' places and the palette are `VellumFE`'s
-//! (`reference/VellumFE/src/frontend/gui/app/widgets/injury.rs:253-370`,
-//! `reference/VellumFE/src/config/skins.rs:616-631`,
-//! `reference/VellumFE/src/config/widgets.rs:863-871`). Unlike `VellumFE`,
-//! the dots take the palette's colour for their level, not one colour for
+//! The dots take the palette's colour for their level, not one colour for
 //! every wound, and a part's tooltip is built only while it is pointed at.
 
 use std::collections::BTreeMap;
@@ -49,9 +44,8 @@ impl Shown {
     }
 }
 
-/// The palette's tokens by level: whole, three wounds, three scars
-/// (`VellumFE`'s palette, brown to red and light to dark grey, is what
-/// they hold before a theme).
+/// The palette's tokens by level: whole, three wounds, three scars (brown
+/// to red and light to dark grey before a theme).
 const LEVELS: [T; 7] = [
     T::Unhurt,
     T::Wound1,
@@ -104,7 +98,7 @@ pub(crate) struct Part {
     shape: Shape,
 }
 
-/// The parts, in `VellumFE`'s order: head before the eyes, so the eyes draw
+/// The parts, in drawing order: head before the eyes, so the eyes draw
 /// over it.
 pub(crate) const PARTS: [Part; 14] = [
     part(
@@ -332,7 +326,7 @@ impl Backdrop {
     }
 }
 
-/// An Injuries widget's style (`plan/55` §2a).
+/// An Injuries widget's style.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Style {
@@ -551,7 +545,7 @@ fn dot(painter: &egui::Painter, center: Pos2, dots: &Dots<'_>, shows: Shown) {
     let numeral = readable_on(level);
     let edge = readable_on(numeral).gamma_multiply(dots.opacity);
     painter.circle(center, dots.radius, fill, Stroke::new(1.0, edge));
-    // The rank, when there is room to read it (`VellumFE`'s threshold).
+    // The rank, when there is room to read it.
     if dots.radius >= 5.5 {
         painter.text(
             center,
@@ -661,8 +655,8 @@ mod tests {
         harness.snapshot("injuries_hurt");
     }
 
-    /// A picture of the test's own, calibrated beside it as `VellumFE`
-    /// keeps its working copy: its dots where the calibration says, sized
+    /// A picture of the test's own, with its calibration file beside it:
+    /// its dots where the calibration says, sized
     /// and faded as it says.
     #[test]
     fn a_dot_for_each_hurt_part_on_a_picture_where_it_is_calibrated() {

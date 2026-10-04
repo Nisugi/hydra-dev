@@ -2,19 +2,20 @@
 # frozen_string_literal: true
 
 #
-# Extract Lich's combat definition grammar into the TSV that `hydra-model` ships.
+# Extract the combat definition grammar into the TSVs that `hydra-model` ships.
 #
-# Run from the workspace root, against the author's LIVE Lich (the reference/
-# snapshot is identical for these files -- `inventory/11` §0):
+# Run from the workspace root:
 #
 #   ruby crates/hydra-model/tools/extract_combat_defs.rb \
-#        C:/Gemstone/lich-5/lib/gemstone/combat/defs \
+#        <combat defs directory> \
 #        crates/hydra-model/data
 #
+# where `<combat defs directory>` holds `pattern_gate.rb`, `attacks.rb`,
+# `flares.rb` and the other combat definition files.
+#
 # A COMMITTED tool, for the reason `extract_crit_tables.rb` records: the defs
-# grow with every hunt log the author mines (`COMBAT_DEFS_ONBOARDING.md` lists
-# a 5,083-template backlog), and a script nobody kept means the next
-# regeneration is hand work.
+# keep growing as more hunt logs are mined, and a script nobody kept means the
+# next regeneration is hand work.
 #
 # ## Why Ruby
 #
@@ -26,10 +27,10 @@
 #
 # ## THE ONE TRANSFORMATION: markup tolerance is stripped
 #
-# Lich's patterns run against the RAW XML feed, so 178 of them carry `MK_PRE`
-# (`(?:<pushBold/>)?(?:<a [^>]*>)?`) and `MK_POST` (`(?:</a>)?(?:<popBold/>)?`)
-# at every place a link or bold tag may fall inside the text
-# (`pattern_gate.rb:25-32`). Cena's classifiers run against a `ChunkLine`'s
+# The source patterns run against the RAW XML feed, so 178 of them carry
+# `MK_PRE` (`(?:<pushBold/>)?(?:<a [^>]*>)?`) and `MK_POST`
+# (`(?:</a>)?(?:<popBold/>)?`) at every place a link or bold tag may fall
+# inside the text. Hydra's classifiers run against a `ChunkLine`'s
 # PLAIN text -- the parser already removed the markup and kept every link on
 # the line as a typed `Run` -- so those optional groups can never match and
 # are removed here. That is the only edit made to any pattern, and it is a
@@ -40,24 +41,22 @@
 # A few patterns read the `exist` id OUT OF THE TAG -- `<a exist="(?<id>\d+)"`
 # -- which plain text cannot satisfy. They are written with `markup=1` in the
 # `extra` column and left verbatim: the Rust side counts and skips them, and
-# each is hand-ported to a text capture plus a link-position lookup, which is
-# what "no second parser" means in practice. MEASURED at extraction time and
-# printed; see the summary this tool prints.
+# each is written by hand in Rust as a text capture plus a link-position
+# lookup, so the markup is never parsed a second time. MEASURED at extraction
+# time and printed; see the summary this tool prints.
 #
 # Deliberately NOT extracted:
 #   - `messages.rb`: its defs carry a Ruby lambda per row that builds the
-#     event payload, and it is a separate hook the combat FSM never reads
-#     (`combat/messages.rb`). A later pass, if a consumer wants it.
-#   - `supplements.rb`: player-supplied YAML defs. `plan/12`'s settled
-#     decisions rule out user-authored automation; whether pattern supplements
-#     count is an author question, not one this tool should answer by
-#     including them.
+#     event payload, and it is a separate hook the combat FSM never reads.
+#     A later pass, if a consumer wants it.
+#   - `supplements.rb`: player-supplied YAML defs. Only the shipped tables
+#     are extracted, without any user-authored additions.
 #
 # ## Order is load-bearing and is written down
 #
 # Every family is first-match-wins (`Attacks::ALL_ATTACKS` is assembled in a
 # deliberate order: priority defs before generic swings, second-person before
-# third-person -- `attacks.rb:762-777`). The `order` column is each pattern's
+# third-person). The `order` column is each pattern's
 # position in its family's lookup, and the Rust loader sorts by it.
 
 require 'fileutils'
@@ -70,12 +69,12 @@ defs_dir = File.expand_path(src_dir)
 # The harness
 # ---------------------------------------------------------------------------
 
-# The def files `require_relative 'supplements'`, which pulls in YAML and
-# Lich's UserDefs. Marking the file as already loaded makes that require a
+# The def files `require_relative 'supplements'`, which pulls in YAML and the
+# user-defs loader. Marking the file as already loaded makes that require a
 # no-op, and the stub below answers the ten calls the defs make on it with
-# "no supplements" -- which is byte-for-byte the shipped table
-# (`supplements.rb:14-16`: "With no file present every reader returns an empty
-# frozen array, so the assembled tables are byte-identical").
+# "no supplements" -- which is byte-for-byte the shipped table: with no
+# supplements file every reader returns an empty array, so the assembled
+# tables come out identical.
 $LOADED_FEATURES << File.join(defs_dir, 'supplements.rb')
 
 module Lich
@@ -145,7 +144,7 @@ add_row = lambda do |family, name, role, order, regex, extra = {}|
   if plain.match?(RESIDUAL_MARKUP)
     extra = extra.merge(markup: 1)
     markup_rows << [family, name, source]
-    plain = source # verbatim: the Rust side hand-ports these
+    plain = source # verbatim: the Rust side handles these by hand
   end
   names = source.scan(/\(\?<([A-Za-z_]\w*)>/).flatten
   dups = names.tally.select { |_, c| c > 1 }.keys
@@ -159,14 +158,14 @@ end
 # --- attacks ---------------------------------------------------------------
 # Walked group by group rather than through ALL_ATTACKS, so each row records
 # WHICH group it came from (`group=`): `attackerless_line?` is defined over
-# the ENVIRONMENTAL_ATTACKS group (`attacks.rb:615`), and the assembly order
-# is the priority rule (`attacks.rb:762-777`). The concatenation is asserted
-# equal to ALL_ATTACKS so a Lich reorder cannot pass through silently.
+# the ENVIRONMENTAL_ATTACKS group, and the assembly order is the priority
+# rule. The concatenation is asserted equal to ALL_ATTACKS so a reorder in the
+# source cannot pass through silently.
 ATTACK_GROUPS = %w[PRIORITY_ATTACKS BASIC_ATTACKS SPELL_ATTACKS WIKI_SPELL_ATTACKS
                    MANEUVER_ATTACKS WEAPON_ATTACKS SHIELD_ATTACKS COMPANION_ATTACKS
                    ENVIRONMENTAL_ATTACKS THIRD_PERSON_SPELL_ATTACKS THIRD_PERSON_ATTACKS].freeze
 assembled = ATTACK_GROUPS.flat_map { |g| D::Attacks.const_get(g) }
-raise 'ATTACK_GROUPS no longer matches ALL_ATTACKS -- Lich reordered the assembly' unless
+raise 'ATTACK_GROUPS no longer matches ALL_ATTACKS -- the source reordered the assembly' unless
   assembled == D::Attacks::ALL_ATTACKS
 
 order = 0
@@ -242,8 +241,8 @@ order = 0
 D::SpellLosses::SPELL_LOSSES.each do |d|
   d.patterns.each do |rx|
     # One def has `spell: nil` -- the game's generic "appears somehow
-    # different" wear-off, which Lich deliberately pins to no number
-    # (`spell_losses.rb:107`). Its name is `unknown` rather than an empty
+    # different" wear-off, which the source deliberately pins to no spell
+    # number. Its name is `unknown` rather than an empty
     # column, so the loader keeps the row and the Rust side reads `None`.
     add_row.call('spell_loss', d.spell || 'unknown', '', order += 1, rx, spell_name: d.spell_name)
   end
@@ -277,10 +276,8 @@ FileUtils.mkdir_p(out_dir)
 
 # Three files, split by what part of an exchange the family describes:
 # what STARTS an attack, what RESOLVES it, and what rides on or follows it.
-# Each is a real seam a reader would open on its own, and each stays under
-# the workspace's 800-line file cap without a fifth exception -- one file
-# would be 955 lines, and `caps.baseline` says the exception count should
-# travel down, not up.
+# Each is a real seam a reader would open on its own, and splitting keeps
+# each file a readable size -- one file would be 955 lines.
 FILES = {
   'combat_attacks.tsv' => %w[attack attack_class coup_kill ambush_prefix reaction_prefix redirect_prefix],
   'combat_results.tsv' => %w[damage resolution crit_rider outcome],
@@ -304,7 +301,7 @@ end
 counts = rows.group_by(&:first).transform_values(&:length)
 warn "total: #{rows.length} rows"
 counts.sort_by { |_, c| -c }.each { |f, c| warn format('  %-18s %4d', f, c) }
-warn "patterns kept verbatim with markup=1 (hand-ported in Rust): #{markup_rows.length}"
+warn "patterns kept verbatim with markup=1 (handled by hand in Rust): #{markup_rows.length}"
 markup_rows.each { |f, n, s| warn "  #{f}/#{n}: #{s[0, 100]}" }
 unless duplicate_names.empty?
   warn 'DUPLICATE NAMED GROUPS (Rust regex rejects these; rename before compiling):'

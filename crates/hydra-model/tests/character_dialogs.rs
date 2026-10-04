@@ -1,27 +1,23 @@
-//! **M2 step 3: experience, injuries, stance and encumbrance.**
+//! **Experience, injuries, stance and encumbrance.**
 //!
-//! All four are wire-driven attributes with no regex anywhere, which is the
-//! finding `plan/18` §1 records: Lich scrapes experience and injuries out of
-//! prose *and* reads the dialog (`common/xmlparser.rb:725-735`), so reading its
-//! directory names would have deferred both to the text-scraped half. Reading the
-//! wire puts them here.
+//! All four are wire-driven attributes with no regex anywhere: the game sends
+//! each in a dialog, so they are read from the wire rather than scraped out of
+//! prose.
 //!
-//! MEASURED over 24 files across 6 characters, `<dialogData id=>`: `combat`
+//! Counted over 24 files across 6 characters, `<dialogData id=>`: `combat`
 //! 5,869, `minivitals` 5,235, `expr` 2,439, `injuries` 1,892, `encum` 941,
-//! `stance` 377. The effect dialogs are `plan/17`'s; `combat` and `quick*` are UI
-//! affordances (`plan/18` §2b defers them).
+//! `stance` 377. The effect dialogs are read elsewhere; `combat` and `quick*`
+//! are UI affordances.
 //!
-//! # `plan/18` guessed the injuries shape wrong, and the wire corrected it
+//! # The injuries shape
 //!
-//! §2b said *"per-body-part injury and scar, 16 parts, named on the wire"* and
-//! assumed `<progressBar>`, the shape that carries everything else. MEASURED: the
+//! It is not the `<progressBar>` shape that carries everything else: the
 //! `injuries` dialog carries only a `health2` bar. The body parts arrive as
 //! `<image id="leftArm" name="Injury1"/>`, where **`name` equal to `id` means
 //! unhurt**.
 //!
-//! VERIFIED against Lich, which reads it identically and supplies two facts the
-//! wire alone does not (`lib/common/xmlparser.rb:809-822`): a scar CLEARS the
-//! wound, because a scar is what a healed wound leaves; and `nsys` -- the nervous
+//! Two facts the wire alone does not make obvious: a scar CLEARS the wound,
+//! because a scar is what a healed wound leaves; and `nsys` -- the nervous
 //! system -- is one of the parts rather than a separate mechanism.
 
 use hydra_model::GameState;
@@ -36,7 +32,7 @@ fn fold(wire: &[u8]) -> GameState {
     state
 }
 
-/// The `expr` dialog, verbatim from `GSIV-Zoleta`.
+/// The `expr` dialog, verbatim from a real capture.
 const EXPR: &[u8] = b"<dialogData id='expr'>\
 <label id='yourLvl' value='Level 100' top='0' left='0' align='n' width='160' height='15'/>\
 <progressBar id='mindState' value='0' text='clear as a bell' top='45' left='3' width='160'/>\
@@ -69,7 +65,7 @@ fn the_level_is_kept_as_the_wire_wrote_it() {
 
 #[test]
 fn an_expr_bar_does_not_become_a_vital() {
-    // The routing hazard this step introduces: one `<progressBar>` shape carries
+    // The routing hazard: one `<progressBar>` shape carries
     // gauges, stance, encumbrance AND advancement. `mindState` landing in
     // `vitals` would show up as a health-like gauge that nothing owns.
     let state = fold(EXPR);
@@ -93,14 +89,13 @@ fn the_players_own_vitals_still_land_in_vitals() {
 
 #[test]
 fn a_bar_with_the_right_id_in_the_wrong_dialog_is_not_the_players() {
-    // **The test the first fifteen did not have.** Dropping the dialog check
-    // from bar routing -- matching on `id` alone -- passed all of them, because
-    // every one sends its bar inside the correct dialog. Review pattern (C) in
-    // `plan/19`, caught by falsifying.
+    // Dropping the dialog check from bar routing -- matching on `id` alone --
+    // passes every other test here, because each sends its bar inside the
+    // correct dialog. This one falsifies it.
     //
     // The hazard is real and the model already fights it elsewhere: an appraisal
-    // opens `<dialogData id="injuries-{existID}">` carrying its OWN bars (wiki
-    // `:243`), which is how a target's health once overwrote the player's.
+    // opens `<dialogData id="injuries-{existID}">` carrying its OWN bars, which
+    // is how a target's health could overwrite the player's.
     let state = fold(
         b"<dialogData id='injuries-12345'><progressBar id='mindState' value='99' text='someone else'/></dialogData>
 ",
@@ -118,15 +113,13 @@ fn a_bar_with_the_right_id_in_the_wrong_dialog_is_not_the_players() {
 
 #[test]
 fn the_stance_bar_is_the_stance_from_either_dialog_that_carries_it() {
-    // **A test premise the corpus corrected.** This file first asserted that a
-    // `pbarStance` outside the `stance` dialog must be ignored. MEASURED over 15
-    // files: `pbarStance` arrives in BOTH `stance` and `combat`, 130 times each,
-    // with identical values -- one fact shown in two windows.
+    // `pbarStance` arrives in BOTH `stance` and `combat` (130 times each over
+    // 15 files), with identical values -- one fact shown in two windows.
     //
-    // Rejecting the `combat` copy did not drop it; it fell through to `vitals`,
-    // where a real capture showed `pbarStance: 0` sitting beside health. So this
-    // routes by ID, which is safe because nothing else on the wire is named
-    // `pbarStance`, and the end-to-end check on a real capture is what caught it.
+    // Rejecting the `combat` copy would not drop it; it would fall through to
+    // `vitals` and show up as `pbarStance: 0` beside health. So this routes by
+    // ID, which is safe because nothing else on the wire is named
+    // `pbarStance`.
     let state = fold(
         b"<dialogData id='combat'><progressBar id='pbarStance' value='80' text='guarded (80%)' tooltip='Percent of stance contributing to defense'/></dialogData>
 ",
@@ -209,7 +202,7 @@ fn healing_removes_the_part_from_the_map() {
 
 #[test]
 fn a_scar_clears_the_wound() {
-    // Lich's rule (`xmlparser.rb:813-816`), and it is not obvious from the wire:
+    // Not obvious from the wire:
     // a scar is what a HEALED wound leaves behind, so reporting rank 2 wound AND
     // rank 1 scar would double-count one injury.
     let state = fold(
@@ -232,8 +225,8 @@ fn a_scar_clears_the_wound() {
 #[test]
 fn the_nervous_system_is_a_body_part_like_any_other() {
     // `nsys` appears 29 times in the sample as an ordinary body-part image.
-    // Lich gives it special handling for its own nerve tracker; the fact itself
-    // is the same shape.
+    // A nerve tracker may treat it specially; the fact itself is the same
+    // shape.
     let state =
         fold(b"<dialogData id='injuries'><image id=\"nsys\" name=\"Injury3\"/></dialogData>\n");
     assert_eq!(
@@ -245,8 +238,8 @@ fn the_nervous_system_is_a_body_part_like_any_other() {
 #[test]
 fn an_image_outside_the_injuries_dialog_is_not_an_injury() {
     // 1,313 of 2,155 `<image>` tags in the sample are `nomap.jpg` map tiles.
-    // Before `Frame::InjuryImage` carried its dialog, every one of them was
-    // reported as a body part.
+    // Were `Frame::InjuryImage` not to carry its dialog, every one of them
+    // would be reported as a body part.
     let state = fold(
         b"<image id='nomap' name='nomap.jpg'/>\n\
           <dialogData id='mapViewMain'><image id='head' name='Injury3'/></dialogData>\n",
@@ -275,8 +268,8 @@ fn a_label_outside_a_dialog_is_ignored() {
 #[test]
 fn a_partial_dialog_leaves_the_rest_unknown() {
     // The dialogs are partial: a burst may carry the level and not the mind
-    // state. `None` is "not yet told", which `plan/12` §5.2 makes a first-class
-    // value rather than a default.
+    // state. `None` is "not yet told", a first-class value rather than a
+    // default.
     let state =
         fold(b"<dialogData id='expr'><label id='yourLvl' value='Level 42'/></dialogData>\n");
     assert_eq!(
@@ -289,21 +282,12 @@ fn a_partial_dialog_leaves_the_rest_unknown() {
 
 /// **The character model survives a reconnect**, except the shroud flag.
 ///
-/// This test was `a_reconnect_forgets_all_four`, and its comment read:
-/// *"MEASURED (`plan/15` §2b): NONE of the four dialogs is in the login
-/// burst."* §2b is about `crtrStatus` gaining health and says nothing about
-/// the burst -- a citation that resolves to a real section not supporting the
-/// claim, which is `CLAUDE.md`'s `styleIfClosed` hazard in its harder form. The
-/// claim is false -- MEASURED 2026-09-20 from `<app>` to the first client
+/// The login burst does restate them: from `<app>` to the first client
 /// command, `dialogData id='expr'`, `id='injuries'`, `encumlevel` and
 /// `encumblurb` are all present with real values. Only `pbarStance` is absent.
 ///
-/// The rule was wrong too:
-///
-/// > **AUTHOR, 2026-09-20:** *"time stops for 99.9% of things when you're
-/// > offline ... you can't really change rooms when you're logged off."*
-///
-/// A logged-off character is out of the world, so nothing re-stances them,
+/// Time stops for nearly everything while a character is offline. A
+/// logged-off character is out of the world, so nothing re-stances them,
 /// wounds them, or changes what they carry. Absence from the burst means the
 /// server had no need to restate a fact that never stopped being true.
 #[test]
@@ -362,8 +346,8 @@ fn the_shroud_flag_does_not_outlive_its_effect_list() {
     assert!(!state.character.shrouded);
 }
 
-/// The mind bar with the experience the game puts on it, verbatim from
-/// `crates/cena-behavior/tests/fixtures/arch_kill.xml`.
+/// The mind bar with the experience the game puts on it, verbatim from a real
+/// capture.
 const MIND_BAR: &[u8] = b"<dialogData id='expr'>\
 <progressBar id='mindState' value='25' text='fresh and clear' top='45' left='3' field_exp='270' max_field_exp='1403' ascension_exp='24899176' fashlonae='1' lumnis='4' exp='43904921' until_next='79' align='n' width='160' height='15'/>\
 </dialogData>\n";
@@ -386,8 +370,8 @@ fn the_mind_bar_carries_experience() {
 
 #[test]
 fn a_mind_bar_without_the_gift_says_it_is_gone() {
-    // Lumnis, rpa and fashlonae are sent only while they apply
-    // (`lib/common/xmlparser.rb:733-740`); the numbers are only ever set.
+    // Lumnis, rpa and fashlonae are sent only while they apply; the numbers
+    // are only ever set.
     let mut wire = MIND_BAR.to_vec();
     wire.extend_from_slice(
         b"<dialogData id='expr'><progressBar id='mindState' value='30' text='fresh and clear' top='45' left='3' rpa='1.5' align='n' width='160' height='15'/></dialogData>\n",
@@ -408,8 +392,7 @@ fn a_mind_bar_without_the_gift_says_it_is_gone() {
 
 #[test]
 fn the_injury_window_says_its_mode_by_the_radio_set() {
-    // Lich's reading (`lib/common/xmlparser.rb:884-891`): of the three
-    // radios, the one with `value='1'` is the mode.
+    // Of the three radios, the one with `value='1'` is the mode.
     let wire = b"<dialogData id='injuries'>\
 <radio id='injrRad' value='0' text='Injuries'/><radio id='scarRad' value='0' text='Scars'/>\
 <radio id='bothRad' value='1' text='Both'/></dialogData>\n";

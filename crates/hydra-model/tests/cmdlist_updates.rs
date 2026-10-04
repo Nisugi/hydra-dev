@@ -14,9 +14,9 @@
 //! `%APPDATA%/Wrayth/GS4/cmdlist1.xml`, which is what identifies the file as
 //! a cache rather than a shipped asset.
 //!
-//! Both rows arrived as separate `Frame::WindowHints` bags before this --
-//! carrying every attribute, so nothing was lost, but with nothing joining
-//! them and no consumer reading them.
+//! The parser alone hands both rows over as separate `Frame::WindowHints`
+//! bags, carrying every attribute; the model is what joins them and reads
+//! them.
 
 use hydra_model::GameState;
 use hydra_protocol::Parser;
@@ -61,7 +61,7 @@ fn the_version_is_recorded() {
 
 #[test]
 fn nothing_is_claimed_before_the_server_states_it() {
-    // §5.2: the shipped table has its own version, and claiming it as the
+    // The shipped table has its own version, and claiming it as the
     // session's would make a stale cache look current.
     let fresh = GameState::default();
     assert_eq!(fresh.learned_commands.version(), None);

@@ -1,7 +1,5 @@
 //! What a new connection has not been told: the reconnect invalidation.
 //!
-//! Blueprint: Cena's `cena-model/src/state/reconnect.rs`.
-//!
 //! A dropped connection is followed by a new one whose login burst restates
 //! most of the character, but not all of it, and not at once. Anything that
 //! could have changed while the character was out of the world, and that the
@@ -9,7 +7,7 @@
 //! "not told", never as what was true before the drop. What the character is
 //! (stats, skills, standing, the world around it) is kept.
 //!
-//! The session's supervisor calls this when it reconnects (step 5).
+//! The session's supervisor calls this when it reconnects.
 
 use super::GameState;
 use super::group::Group;

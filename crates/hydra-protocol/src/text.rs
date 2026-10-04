@@ -1,13 +1,10 @@
 //! Tag lexing: finding markup, naming it, and reading its attributes.
 //!
-//! Ported from `reference/VellumFE/src/parser/text.rs`, minus everything that
-//! resolves colour -- that is presentation and Rule 2.1 (`plan/05:270-274`)
-//! keeps it above this crate.
+//! Nothing here resolves colour: that is presentation, and it belongs above
+//! this crate.
 //!
-//! Entity decoding and control-character stripping live in `entities`, split
-//! out under Rule 4.1 (`plan/05:352-353`) when this file went over its cap:
-//! move code down, do not raise the cap. They are re-exported here because
-//! every caller reaches them through `text::`.
+//! Entity decoding and control-character stripping live in `entities`. They
+//! are re-exported here because every caller reaches them through `text::`.
 
 mod entities;
 #[cfg(test)]
@@ -22,10 +19,9 @@ use crate::frame::{Link, LinkKind};
 /// A `<` preceded by `$` is the game's own broken escaping: ability HELP text
 /// ships `$<a href=$Q...$>...$</a$>`. Interpreting such a tag can corrupt
 /// parser state -- imagine a mangled `$<pushStream>` -- so mangled markup
-/// renders as literal text instead. Ported from
-/// `reference/VellumFE/src/parser/text.rs:143-154`; the corpus survey found 0
-/// occurrences in a 968K-line sample, but the failure mode when it does arrive
-/// is a link colour bleeding over everything after it.
+/// renders as literal text instead. It is rare in recorded traffic, but the
+/// failure mode when it does arrive is a link colour bleeding over everything
+/// after it.
 #[must_use]
 pub fn find_tag_start(s: &str) -> Option<usize> {
     let bytes = s.as_bytes();
@@ -46,20 +42,20 @@ pub fn find_tag_start(s: &str) -> Option<usize> {
 
 /// Does what follows a `<` actually begin markup?
 ///
-/// Without this guard any `<` started a tag that ran to the next `>`, so the
-/// prose `"5 < 10 and 10 > 5"` became `Text("5 ")`, `UnknownTag { name: "",
-/// raw: "< 10 and 10 >" }`, `Text(" 5")` -- and a consumer rendering text and
-/// logging unknown tags, which is the documented intent, showed the player
-/// `"5   5"`. It also produced `UnknownTag { name: "" }` for `<>` and `</>`,
-/// an element name that cannot exist.
+/// Without this guard any `<` would start a tag that ran to the next `>`, so
+/// the prose `"5 < 10 and 10 > 5"` would become `Text("5 ")`, `UnknownTag {
+/// name: "", raw: "< 10 and 10 >" }`, `Text(" 5")` -- and a consumer
+/// rendering text and logging unknown tags would show the player `"5   5"`.
+/// It would also produce `UnknownTag { name: "" }` for `<>` and `</>`, an
+/// element name that cannot exist.
 ///
 /// An XML name starts with a letter, `_` or `:`; `/` opens a close tag and
 /// `!` a comment or declaration, both of which the caller handles. Everything
 /// else after a `<` is prose and stays prose.
 ///
-/// This costs nothing the corpus relies on: `grep -h -coE '[a-z] < '` over 272
-/// stratified files returns 0, so the shape is absent from live traffic. The
-/// live cousin, `<#>` in Lich error echoes, still reaches the user correctly
+/// This costs nothing recorded traffic relies on: prose `<` followed by a
+/// space is absent from it. The live cousin, `<#>` in Lich error echoes,
+/// still reaches the user correctly
 /// -- `#` is not a name-start char, so the whole thing stays text rather than
 /// becoming `UnknownTag { name: "#" }`.
 fn opens_markup(after: &[u8]) -> bool {
@@ -90,8 +86,7 @@ pub fn tag_name(tag: &str) -> &str {
 
 /// Is this a closing tag?
 ///
-/// Tolerates the game's `$`-mangled form `</a$>`
-/// (`reference/VellumFE/src/parser/text.rs:241`).
+/// Tolerates the game's `$`-mangled form `</a$>`.
 #[must_use]
 pub fn is_close_tag(tag: &str) -> bool {
     tag.starts_with("</")
@@ -114,8 +109,7 @@ pub fn attribute(tag: &str, name: &str) -> Option<String> {
     //
     // `None` is the honest answer rather than a panic. There is no attribute
     // with no name, so "not found" is exactly true, and a parser whose stated
-    // contract is that it never panics (`plan/06` 1.5, "Non-negotiable") must
-    // not gain a panic at a leaf. Found by review (PR-11).
+    // contract is that it never panics must not gain a panic at a leaf.
     //
     // (The walker below no longer searches for the name at all, so an empty
     // name cannot hang it; the check stays, as the contract it states.)
@@ -130,13 +124,12 @@ pub fn attribute(tag: &str, name: &str) -> Option<String> {
     // reads as a legitimate push to the main window.
     //
     // Closing it properly means `attribute` returning a three-way
-    // answer (absent / malformed / value) and all 46 of its call sites
+    // answer (absent / malformed / value) and all of its call sites
     // deciding what to do with the middle case. That is a large change
-    // for a shape the corpus survey measured at **0 occurrences in
-    // 5,079,826 tags**, and `plan/05` §-1 says build the simplest
-    // thing that works.
+    // for a shape recorded traffic has never carried (**0 occurrences in
+    // over five million tags**), so the simplest thing that works stays.
     //
-    // UPGRADE TRIGGER: the Tier 2 replay reporting any unquoted
+    // UPGRADE TRIGGER: the corpus replay reporting any unquoted
     // attribute value, or a single real `StreamPush { id: "" }` that
     // is not a bare `<pushStream/>`. Until then this crate claims
     // only that it handles the wire it has seen.
@@ -149,13 +142,12 @@ pub fn attribute(tag: &str, name: &str) -> Option<String> {
 
 /// Each `key='value'` pair of a raw tag, in wire order, undecoded.
 ///
-/// The one walk both [`attribute`] and [`attributes`] read by. `attribute`
-/// had its own: a search for `name=` anywhere in the tag, preceded by a
-/// space, which found one inside another attribute's quoted value
-/// (`<a text="say id=5" id='7'>` answered `5` for `id`) where `attributes`
-/// walked past it (the review of 2026-09-29). A key is the last token
-/// before its `=`, so a valueless attribute is dropped rather than merged
-/// into the next key; an unquoted value is skipped to the next space.
+/// The one walk both [`attribute`] and [`attributes`] read by, so they
+/// agree: a search for `name=` anywhere in the tag would find one inside
+/// another attribute's quoted value (`<a text="say id=5" id='7'>` answering
+/// `5` for `id`). A key is the last token before its `=`, so a valueless
+/// attribute is dropped rather than merged into the next key; an unquoted
+/// value is skipped to the next space.
 fn pairs(tag: &str) -> impl Iterator<Item = (&str, &str)> {
     let body = tag
         .trim_start_matches('<')
@@ -176,18 +168,17 @@ fn pairs(tag: &str) -> impl Iterator<Item = (&str, &str)> {
             else {
                 // A malformed pair: SKIP IT and keep going, rather than
                 // returning what has been collected so far. Returning early
-                // silently dropped every attribute after the bad one --
+                // would silently drop every attribute after the bad one --
                 // `<crtrStatus exist='1' stunned='1' bad=unquoted bleeding='1'
-                // dead='1'/>` yielded only `exist` and `stunned`, losing
-                // `bleeding` and `dead` with no trace. For a Heal or Hunt
-                // behavior reading creature status that is a wrong decision,
-                // not a cosmetic one.
+                // dead='1'/>` would yield only `exist` and `stunned`, losing
+                // `bleeding` and `dead` with no trace. For anything reading
+                // creature status that is a wrong decision, not a cosmetic
+                // one.
                 //
-                // The corpus survey measured 0 unquoted attribute values in
-                // 5,079,826 tags, so this is about what happens when the wire
-                // changes, not about traffic seen today -- which is exactly
-                // what Rule 2.2 (`plan/05:276-283`) is for. An unterminated
-                // quote has no next pair to find, so the walk ends.
+                // Recorded traffic has no unquoted attribute values, so this
+                // is about what happens when the wire changes, not about
+                // traffic seen today. An unterminated quote has no next pair
+                // to find, so the walk ends.
                 let space = trimmed[eq..].find(char::is_whitespace)?;
                 rest = &trimmed[eq + space..];
                 continue;
@@ -209,8 +200,7 @@ pub fn attribute_u32(tag: &str, name: &str) -> Option<u32> {
 
 /// Every attribute in a raw tag, in wire order.
 ///
-/// The shape Vellum uses for `crtrStatus` and `roommeta` and states the
-/// principle for at `src/parser.rs:134-137`: keep them raw, so the layer above
+/// The shape `crtrStatus` and `roommeta` are kept in: raw, so the layer above
 /// owns the flag-name mapping. This crate does not know what `stunned` means.
 #[must_use]
 pub fn attributes(tag: &str) -> Vec<(String, String)> {
@@ -221,8 +211,7 @@ pub fn attributes(tag: &str) -> Vec<(String, String)> {
 
 /// Build a [`Link`] from an `<a>` or `<d>` tag.
 ///
-/// The kind is decided by what the wire actually carries, replacing Vellum's
-/// `_direct_` / `_url_` string sentinels with [`LinkKind`].
+/// The kind is decided by what the wire actually carries, as a [`LinkKind`].
 #[must_use]
 pub fn link_from_tag(tag: &str) -> Option<Link> {
     let coord = attribute(tag, "coord");
@@ -334,10 +323,10 @@ mod tests {
                 ("bleeding".to_owned(), "0".to_owned()),
             ]
         );
-        // A malformed pair is SKIPPED, not a full stop. Stopping dropped
-        // every attribute after it: `bleeding` and `dead` below vanished
-        // silently, and a Heal behavior reading creature status would then act
-        // on a corpse it believed to be alive.
+        // A malformed pair is SKIPPED, not a full stop. Stopping would drop
+        // every attribute after it: `bleeding` and `dead` below would vanish
+        // silently, and anything reading creature status would then act on a
+        // corpse it believed to be alive.
         assert_eq!(
             attributes("<x a=1 b='2'/>"),
             vec![("b".to_owned(), "2".to_owned())]

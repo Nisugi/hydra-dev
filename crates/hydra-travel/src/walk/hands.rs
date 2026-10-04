@@ -2,26 +2,22 @@
 //!
 //! # Stored, not stowed
 //!
-//! The author, 2026-09-21: the word is *stored*, because it is the opposite of
-//! *ready*, and the game already knows where each readied thing goes -- a
-//! sheath, a container, or **worn**. `store right` asks the game to do what
+//! The word is *stored*, because it is the opposite of *ready*, and the game
+//! already knows where each readied thing goes -- a sheath, a container, or
+//! **worn**. `store right` asks the game to do what
 //! the player set up with `store set`; `stow right` would put a shield in a
-//! cloak that its owner wears on the shoulder. Both verbs are in use upstream
-//! (`grep -rhoE "(stow|store) (right|left)" reference/scripts`).
+//! cloak that its owner wears on the shoulder.
 //!
-//! **And only an armament can be stored** (author, same day): a weapon, a
-//! runestaff, a shield. Whatever else is in a hand is stowed.
+//! **And only an armament can be stored**: a weapon, a runestaff, a shield.
+//! Whatever else is in a hand is stowed.
 //!
 //! # Taking back is one command
 //!
-//! Lich's `stash.rb:173-193` takes a worn thing back with `remove #id` and
-//! anything else with `get #id`, then polls the hands and swaps. This sends
-//! the one command and **stops** (author): the character may not be able to
-//! hold a shield where it now stands, and a trip that ends by insisting is
-//! worse than one that ends by saying what is still stored.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/hands.rs`, whole; the
-//! author's rulings in it are Cena's, 2026-09-21.
+//! A worn thing is taken back with `remove #id` and anything else with
+//! `get #id`. This sends the one command and **stops**, without polling the
+//! hands or swapping them: the character may not be able to hold a shield
+//! where it now stands, and a trip that ends by insisting is worse than one
+//! that ends by saying what is still stored.
 
 use hydra_model::state::gameobj;
 use hydra_model::{GameState, Hand, ReadySlot, StoreMode, spell_named};
@@ -36,12 +32,12 @@ pub struct Stored {
 }
 
 /// The lowest spell number that is a society's power rather than a spell:
-/// those are used by name (`effect-list.xml`'s `cast-proc` for 9704 is
-/// `sigil of resolve`), where a spell is `incant`ed by number.
+/// those are used by name (9704 is used as `sigil of resolve`), where a
+/// spell is `incant`ed by number.
 const FIRST_SOCIETY_POWER: u16 = 9700;
 
-/// The nouns Lich takes for a shield (`stash.rb:173`), less the bows it lists
-/// beside them: those are weapons, and the type table says so.
+/// The nouns that name a shield. Bows are not here: those are weapons, and
+/// the type table says so.
 const SHIELD_NOUNS: [&str; 10] = [
     "shield",
     "buckler",
@@ -56,9 +52,9 @@ const SHIELD_NOUNS: [&str; 10] = [
 ];
 
 /// Whether the game will `store` this: a weapon (a runestaff is one, in the
-/// type table) or a shield. **Only armaments can be stored** (author,
-/// 2026-09-21); anything else -- a gem, a gift, a lockpick -- is refused by
-/// `store` and has to be stowed.
+/// type table) or a shield. **Only armaments can be stored**;
+/// anything else -- a gem, a gift, a lockpick -- is refused by `store` and
+/// has to be stowed.
 #[must_use]
 pub fn is_armament(noun: &str, name: &str) -> bool {
     SHIELD_NOUNS.contains(&noun) || gameobj::classify(noun, name).is("weapon")

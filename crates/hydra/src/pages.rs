@@ -3,11 +3,7 @@
 //! whether creatures' tags are shown (`.targetid`);
 //! *Player log*, which feeds are written and how old days are kept; and
 //! *Theme*, the theme its window wears and its own accent; and *Travel*,
-//! go2's settings (`hydra_travel::settings`).
-//!
-//! Blueprint: Cena's `crates/cena/src/general.rs`, `pages.rs` and
-//! `theme_page.rs`, their *General*, *Player log* and *Theme* pages; the sorter, `.targetid` and recording
-//! come with what they switch.
+//! travel's settings (`hydra_travel::settings`).
 //!
 //! A character is named as the roster names it, `GAME:Name`, running or not:
 //! its file is named by the instance its game calls itself. A file there

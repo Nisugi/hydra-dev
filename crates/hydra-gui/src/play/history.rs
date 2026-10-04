@@ -1,10 +1,10 @@
 //! What was sent from a play window, kept per character so a restart does
-//! not lose it, as Vellum keeps it: one line a command, oldest first, in the
-//! layouts folder beside the character's layout, `<game>_<name>.txt`.
+//! not lose it: one line a command, oldest first, in the layouts folder
+//! beside the character's layout, `<game>_<name>.txt`.
 //!
-//! Blueprint: Cena's `cena-gui/src/play/history.rs`, its file; the walking
-//! is `hydra_ui::History`'s. A file that cannot be read starts the history
-//! empty, and the next line sent writes it anew.
+//! This is its file; the walking is `hydra_ui::History`'s. A file that
+//! cannot be read starts the history empty, and the next line sent writes
+//! it anew.
 
 use std::path::{Path, PathBuf};
 

@@ -1,23 +1,21 @@
 //! **A frame boundary is not a line boundary**, and a consumer has to be able
 //! to tell them apart.
 //!
-//! # The two bugs this sits between
+//! # The two traps this sits between
 //!
 //! The parser emits one text run per markup boundary, and `push_bytes` strips
 //! the newline. So a consumer has neither fact for free, and both naive readings
-//! were shipped:
+//! are wrong:
 //!
-//! * **one line per frame** printed the author's worn inventory as
+//! * **one line per frame** prints a worn inventory line as
 //!   `  a` / `pebbled grey leather doublet`, because an `<a exist=...>` link sits
 //!   between those two runs;
-//! * **accumulate until a newline** joined every line in the room together,
+//! * **accumulate until a newline** joins every line in the room together,
 //!   because no newline ever reaches a frame.
 //!
-//! `TextFrame::ends_line` is the missing fact. `VellumFE` never needed it: its
-//! public API is `parse_line`, so its caller splits with `data.lines()` and knows
-//! every boundary implicitly (`src/core/app_core/state.rs:1472`). Cena moved the
-//! split inside `push_bytes` -- which is what lets it handle a chunk ending
-//! mid-line -- and this restores what that hid.
+//! `TextFrame::ends_line` is the missing fact. The parser splits lines inside
+//! `push_bytes` -- which is what lets it handle a chunk ending mid-line -- and
+//! this field is how the boundary reaches the consumer.
 
 use hydra_protocol::{Frame, Parser};
 
@@ -40,7 +38,7 @@ fn display_lines(chunk: &[u8]) -> Vec<String> {
     lines
 }
 
-/// **The author's own inventory line**, from the live capture of 2026-09-18.
+/// **A real inventory line**, from a live capture.
 ///
 /// The leading text and the link text are separate runs on one wire line.
 #[test]

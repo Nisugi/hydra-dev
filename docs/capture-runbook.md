@@ -1,118 +1,122 @@
-# Step 0 — Capture a Lich login
+# Capturing a session
 
-**Zero Rust. One evening.** Settles three of the four wire unknowns blocking the login
-implementation (`plan/10` §12.1). Do this before writing any protocol code.
+Two kinds of capture, for two purposes:
 
-Tooling is ready (verified 2026-09-18): **TShark 4.6.0**, Npcap installed, and
-`C:\Program Files\Wireshark` added to the **user PATH** — `tshark` works in any new shell.
-
----
-
-## What this answers
-
-| # | Question | How this capture answers it | Blocks |
-|---|---|---|---|
-| **S1** | Does Lich send SNI? | read the `ClientHello` | **the highest-value unknown** — rustls sends SNI by default; if `eaccess.play.net`'s load balancer routes on it, Cena reaches a different backend than Lich |
-| **S2** | What TLS version is negotiated? | read the `ServerHello` | the `rustls` vs `native-tls` decision |
-| **S4** | Per-response terminators; does the `K` response end with `\n`? | needs **plaintext**, see §3 | framed reads; a Rust port that mishandles this diverges only for long passwords |
-| S3 | Out-of-range password bytes | **not answerable by capture.** Ruby raises before sending, so Lich has never emitted one. `10` §12.1 stands; Cena replicates Ruby's failure rather than wrapping. | — |
+- **The game stream**, recorded by Hydra itself: every byte the game sent and every line sent
+  to it, replayable through the parser. This is what bugs are reproduced from and what test
+  fixtures are cut from.
+- **The login on the wire**, captured with TShark: the TLS handshake with
+  `eaccess.play.net`, for checking what Hydra's login actually sends and negotiates.
 
 ---
 
-## 1. Capture
+## 1. Recording the game stream
+
+### With `hydra login`
+
+```powershell
+hydra login <character> [--account <account>] [--game <code>]
+```
+
+Logs one character in and prints the raw stream, tags and all. Each typed line is sent as a
+command. Everything, both directions, is recorded to `logs/<date>/<character>-<stamp>.bytes`,
+with a small `.log` beside it holding lifecycle and errors (things that are not on the wire).
+Ctrl-C sends `quit` and waits for the game to close the connection; a second Ctrl-C drops it.
+
+### From the windows (`hydra`, `hydra gui`) or `hydra play`
+
+Each session records its stream to the same place when **Record sessions** is on (the
+*Window* page of the settings menu). It is on in a development build and off in a release
+build until switched. `HYDRA_RECORD=1` or `HYDRA_RECORD=0` overrides the switch for a run from
+the terminal.
+
+### Where it goes
+
+| Variable | Controls | Default |
+|---|---|---|
+| `HYDRA_LOG_DIR` | where logs are written | `./logs` |
+| `HYDRA_LOG_LINES` | writes before a file rolls to the next part | 30,000 |
+| `HYDRA_LOG_TIMESTAMPS` | stamp the `.bytes` file | off |
+
+The account name and the launch key are redacted before anything is written. The file still
+holds character names and private play: `/logs/` and `*.bytes` are gitignored, and a recording
+is never committed whole.
+
+### Reading it back
+
+```powershell
+hydra replay <file.bytes> [--summary | --text]
+```
+
+Runs the recording through the parser and prints one frame per line, then a summary of frame
+kinds and unknown tags. `--text` prints what `hydra play` would have shown; `--summary` the
+summary alone. A Lich `logxml` `.xml` file has the same framing and replays the same way.
+
+### Turning it into a fixture
+
+A bug seen in live play becomes a replay fixture before it is fixed ([rules.md](rules.md)).
+Cut the smallest excerpt that shows it, scrub names and anything private, and put it in the
+crate's `tests/fixtures`. Keep the bytes as recorded: chunk boundaries and all.
+
+---
+
+## 2. Capturing the login on the wire
+
+Needs TShark (Wireshark's command line) and Npcap, with the Wireshark folder on `PATH`.
+
+### Capture
 
 ```powershell
 tshark -D                      # list interfaces; note the number for your NIC
+tshark -i <N> -f "port 7910 or port 7900" -w capture\eaccess.pcapng
 ```
 
-Then, capturing only EAccess traffic so the file stays small and contains nothing else:
+Start the capture, run `hydra login <character>`, and stop with Ctrl+C once the game
+connects.
 
-```powershell
-tshark -i <N> -f "port 7910 or port 7900" -w E:\Cena\capture\eaccess.pcapng
-```
-
-Start the capture, run a normal Lich login, stop with `Ctrl+C` once the game connects.
-
-> **Filter on PORT, not host.** A host filter resolves the name once at start time, and
-> `eaccess.play.net` is an AWS load balancer that resolved to two addresses
-> (`3.22.54.28`, `18.118.231.211`) on 2026-09-18 — a name-based filter can miss the connection
-> entirely and produce a 0-packet file. EAccess uses **:7910 (TLS)** and **:7900 (cleartext
-> fallback)**, so a port filter catches it regardless of which IP answers, and still records
-> nothing else.
+> **Filter on port, not host.** A host filter resolves the name once, at start.
+> `eaccess.play.net` is a load balancer that answers on more than one address, so a
+> name-based filter can miss the connection and produce an empty file. eAccess uses **:7910
+> (TLS)** and **:7900 (cleartext)**; a port filter catches either, whichever address
+> answers, and records nothing else.
 >
-> **Check the interface before capturing.** `Find-NetRoute -RemoteIPAddress 3.22.54.28` names
-> the adapter traffic will actually use; a VPN going up or down changes it. A capture on the
-> wrong interface yields 0 packets, and `tshark -r <file> | Measure-Object -Line` is how you
-> confirm that before reading anything into a blank result. The file still contains your encrypted login — treat it as sensitive and do not
-> commit it. `capture/` is gitignored.
+> **Check the interface first.** `Find-NetRoute -RemoteIPAddress <address>` names the adapter
+> the traffic will use; a VPN going up or down changes it. A capture on the wrong interface
+> yields 0 packets: `tshark -r <file> | Measure-Object -Line` confirms the file is not empty
+> before anything is read into a blank result.
 
-## 2. Read the answers — S1 and S2
-
-**S1, SNI:**
+### What the client sent: SNI
 
 ```powershell
-tshark -r E:\Cena\capture\eaccess.pcapng `
+tshark -r capture\eaccess.pcapng `
   -Y "tls.handshake.type == 1" `
   -T fields -e tls.handshake.extensions_server_name
 ```
 
-- **Blank** → Lich sends no SNI, confirming the spec's reading of `eaccess.rb` (it never sets
-  `ssl_socket.hostname`). **Then Cena must suppress SNI too**, or accept that it may land on a
-  different backend. With `rustls` that means a custom `ServerName` path or `dangerous()`
-  config; `native-tls`/OpenSSL makes it easier.
-- **`eaccess.play.net`** → the spec's reading is wrong and Rust's default is correct. Amend
-  `10` §2 and delete the concern.
+Blank means no server name was sent.
 
-**S2, negotiated TLS version and cipher:**
+### What was negotiated: TLS version and cipher
 
 ```powershell
-tshark -r E:\Cena\capture\eaccess.pcapng `
+tshark -r capture\eaccess.pcapng `
   -Y "tls.handshake.type == 2" `
   -T fields -e tls.handshake.version -e tls.handshake.ciphersuite
 ```
 
-If it negotiates below TLS 1.2, `rustls` will not talk to it at all and the decision is made
-for us.
+`eaccess.play.net` negotiates TLS 1.2 with a static-RSA cipher (`0x009c`,
+AES128-GCM-SHA256); see [eaccess-spec.md](eaccess-spec.md). A different answer means the
+server has changed.
 
-## 3. S4 — terminators, which needs plaintext
+### What the capture cannot show
 
-The capture is encrypted, so the handshake bytes are not directly readable. Two ways, in order
-of preference:
-
-**(a) Instrument Lich (simplest, most reliable).** In `reference/lich-5/lib/common/authentication/eaccess.rb`,
-`EAccess.read(conn)` is the single funnel for every response. Add a temporary debug line that
-writes `response.inspect` to a file — `.inspect` escapes `\n`, `\r` and `\t` visibly, which is
-exactly what S4 needs. Run one login, read the file, revert the change.
-
-This yields the terminator for **every** response (`K`, `A`, `M`, `F`, `G`, `C`, `L`), not just `K`.
-
-**(b) Keylog + Wireshark decryption**, if you would rather not touch Lich:
-
-```powershell
-$env:SSLKEYLOGFILE = "E:\Cena\capture\keys.log"
-```
-…then point Wireshark at it (*Preferences → Protocols → TLS → (Pre)-Master-Secret log*). Ruby's
-OpenSSL does not honor `SSLKEYLOGFILE` by default, so **(a) is the realistic route.**
-
-## 4. Record the results
-
-Amend `plan/10` §12.1, changing each of S1, S2, S4 from **UNVERIFIED** to **VERIFIED** with the
-observed value, per the evidence rules (`05` §−2: cite the measurement, not the memory).
-
-**Done when:** S1, S2 and S4 are VERIFIED or amended, and S3 is explicitly recorded as
-unobservable-by-design.
-
-## 5. Then
-
-- **Step 1** — the login spike (`plan/10` §11).
-- **Step 2** — the Milestone 1 slice (`plan/12` §7, narrowed by §9c).
+The exchange after the handshake is encrypted. The commands and responses themselves
+(`K`, `A`, `M`, `F`, `G`, `P`, `C`, `L`) are described in [eaccess-spec.md](eaccess-spec.md);
+Hydra reports each stage of its login as it goes (`[login] ...` on the terminal).
 
 ---
 
 ## Safety
 
-- The capture contains a real login. **Do not commit it** (`capture/` is gitignored) and delete
-  it once the four answers are recorded.
-- Use the free-to-play test account rather than a main account.
-- If you instrument `eaccess.rb`, **revert it** — that tree is a read-only reference clone and a
-  stray debug write would contaminate later greps.
+- A login capture holds a real, if encrypted, login. Treat it as sensitive, keep it out of
+  the repository, and delete it once it has been read.
+- Use a free-to-play test account rather than a main account where you can.

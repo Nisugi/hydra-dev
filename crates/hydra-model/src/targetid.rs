@@ -1,17 +1,13 @@
-//! Creature tags: `targetid.lic`'s idea (the author, 2026-09-30: *"it adds a
-//! unique identifier to each creature and shows it after their name. It's a
-//! way to distinguish them apart since you can't see their id and their id is
-//! just a string of numbers"*).
+//! Creature tags: a short unique label shown after each creature's name, so
+//! creatures with the same name can be told apart. The game's own id cannot
+//! serve: the player never sees it, and it is just a string of numbers.
 //!
-//! Blueprint: Cena's `cena-model/src/targetid.rs`, its data side.
-//!
-//! **A tag is handed out, not worked out from the id.** The author: *"the
-//! first character being unique is more important, so you don't have to base
-//! the tag off their id, just assign it to their id and make sure it's unique
-//! with a unique starting character. creatures that get cleaned up release
-//! their tag."* So each creature is given a [`Mark`] when the registry first
-//! sees it: a character no other creature in the room has, and random ones,
-//! kept in its instance and gone with it.
+//! **A tag is handed out, not worked out from the id.** What matters most is
+//! that the first character is unique in the room, so a tag need not be
+//! derived from the id; it is assigned to it. Each creature is given a
+//! [`Mark`] when the registry first sees it: a character no other creature in
+//! the room has, and random ones, kept in its instance and released when the
+//! creature is cleaned up.
 //!
 //! **What a tag shows is the player's to choose** ([`Style`]): three slots,
 //! each the unique character, a random one, a separator of the player's
@@ -119,9 +115,8 @@ impl Health {
 }
 
 /// A character's settings file's `targetid` section: whether its creatures'
-/// tags are shown (`.targetid`, the General page). Only the switch so far
-/// (the author, 2026-10-02: *"targetid, just the switch for now"*); the
-/// look is [`Style`]'s default.
+/// tags are shown (`.targetid`, the General page). Only the switch so far;
+/// the look is [`Style`]'s default.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Shown {
     /// Shown; off when unset.
@@ -238,7 +233,7 @@ mod tests {
         assert_eq!(assign(99, []).random, assign(99, []).random);
     }
 
-    /// The author's shapes: the slots in order, a separator as given,
+    /// The shapes a player may choose: the slots in order, a separator as given,
     /// nothing for none, the health three digits before or after.
     #[test]
     fn a_tag_is_its_slots_and_its_health() {

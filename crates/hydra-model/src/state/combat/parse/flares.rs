@@ -1,6 +1,4 @@
 //! Flare announces, sequence brackets, assault brackets.
-//!
-//! `processor.rb:663-816`.
 
 use crate::state::combat::bracket::{assault_end, assault_start, sequence_end, sequence_start};
 use crate::state::combat::damage::DamageLine;
@@ -71,7 +69,7 @@ impl Cursor<'_> {
         // interrupted: resume it. Anything the swing could own resumes it --
         // breeze and arcane reflex name no weapon.
         //
-        // Not a `flare_patterns.rb` flare on a creature's attack: that table
+        // Not a `flare_mirror` flare on a creature's attack: that table
         // has the procs the attack itself sets off -- a block, a parry, bark
         // absorbing the blow -- and resuming on one handed the creature's
         // damage to our swing (`tests/combat_flare_mirror.rs`). It stays on

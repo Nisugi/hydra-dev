@@ -1,8 +1,5 @@
 //! The command queue: one round trip at a time.
 //!
-//! Blueprint: Cena's `cena-session/src/queue.rs`, without the command
-//! authority (step 11 brings it if it is needed).
-//!
 //! A round trip owns what the game sends from the moment its line is written
 //! until the next prompt, which is its terminator. Prompts are not a
 //! heartbeat -- the game prompts in response -- so a command waits for its

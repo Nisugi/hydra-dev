@@ -1,7 +1,7 @@
-//! The bestiary, spot-checked against the Ruby source.
+//! The bestiary, spot-checked against known values.
 //!
-//! The oracle is `reference/lich-5/lib/gemstone/creatures/`, read with Ruby
-//! rather than by eye or from the TSV this port generated:
+//! The expected values were read from the bestiary's source data directly,
+//! rather than by eye or from the TSV generated from it:
 //!
 //! ```text
 //! albino_tomb_spider: level=8 hp=83 noun="spider" family="Arachnid"
@@ -33,11 +33,9 @@ use hydra_model::state::creature::{
 fn every_table_loads() {
     assert_eq!(creatures().count(), 627, "627 creature templates");
     // **604 templates name an area; only 584 give a room UID.** The other 20
-    // are wiki presence info with no measured rooms, which
-    // `_creature_template.rb` calls out explicitly: *"Empty uids = wiki
-    // presence info without measured room data."* Only spans are loaded, so
-    // 584 is the right number here -- an earlier draft of this test asserted
-    // 604 and was wrong about which quantity it was counting.
+    // are wiki presence info with no measured rooms: an empty UID list means
+    // presence without measured room data. Only spans are loaded, so 584 is
+    // the right number here, not 604.
     assert_eq!(
         creatures().filter(|c| !c.areas.is_empty()).count(),
         584,
@@ -76,15 +74,15 @@ fn every_table_loads() {
 
 /// **Nothing shipped goes unread.**
 ///
-/// The first port extracted `height`, `speed` and `bcs` into `creatures.tsv`
-/// and never read them here, with nothing to say so. The loader now reports
-/// every column no field takes and every row it cannot place.
+/// A column extracted into `creatures.tsv` and never read here would go
+/// unnoticed, so the loader reports every column no field takes and every
+/// row it cannot place.
 #[test]
 fn every_column_and_row_is_read() {
     assert!(load_problems().is_empty(), "{:#?}", load_problems());
 }
 
-/// One creature's scalars match the Ruby.
+/// One creature's scalars match the source data.
 #[test]
 fn a_creature_carries_its_stats() {
     let Some(spider) = creature("albino_tomb_spider") else {
@@ -157,8 +155,8 @@ fn target_defense_is_per_profession() {
 
 /// **The tri-state is preserved, and `None` means nobody measured it.**
 ///
-/// `_creature_template.rb`: *"true/false/nil if unknown"*. MEASURED across the
-/// 627: `sleepable` is unknown for **342**, `limbs` for 298, `blood` for 161.
+/// Each flag is true, false, or unknown. MEASURED across the 627: `sleepable`
+/// is unknown for **342**, `limbs` for 298, `blood` for 161.
 /// Collapsing unknown to false would tell a sorcerer that 342 creatures resist
 /// Sleep when the truth is that nobody has tried.
 #[test]
@@ -237,10 +235,10 @@ fn attacks_carry_their_strength() {
 /// **Fourteen strengths are malformed IN THE SOURCE and are kept.**
 ///
 /// `"566 to"`, `"(lunge) 245-276"`, `"390 UAF"`, `"???"`, `""`. Data-entry
-/// damage in Lich's bestiary rather than a shape worth modelling -- so the
+/// damage in the bestiary data rather than a shape worth modelling -- so the
 /// text is kept verbatim, the number is `None`, and the count is reportable
-/// rather than silent (Rule 2.2). Six are physical attacks; the other eight
-/// are in the spell categories, which were not carried before 2026-09-24.
+/// rather than silent. Six are physical attacks; the other eight are in the
+/// spell categories.
 #[test]
 fn a_malformed_attack_strength_is_kept_not_dropped() {
     assert_eq!(

@@ -1,19 +1,17 @@
 //! `Routine::SearchRooms`: a portal or a doorframe that wanders.
 //!
-//! Upstream (`upstream_scripts/bleak_portal.rb`, `doorframe.rb`; recogniser
-//! `wandering_way`): for each room of a list, `go2` there -- unless already
-//! there -- and look at `GameObj.loot`; stop at the first room that shows the
-//! thing, and `move` into it. The portal's rooms are the game's numbers
-//! (`Room["u#{r}"].id`), resolved against the map once, in [`resolve`]; the
-//! portal ends with `$go2_restart = true`, which is `Next::Done`.
+//! For each room of a list, walk there -- unless already there -- and look at
+//! the things lying in the room; stop at the first room that shows the
+//! thing, and `move` into it. The portal's rooms are the game's numbers,
+//! resolved against the map once, in [`resolve`]; the portal ends with
+//! `Next::Done`, and the trip looks again.
 //!
-//! **Deviations.** Upstream tells the portal by its whole name and the
-//! doorframe by its noun; `cena_map::Routine::SearchRooms` has one `sees`, so
-//! a thing matches when its name holds `sees` or its noun is `sees`. When no
-//! room shows it upstream sends the move anyway, which can only fail; this
-//! gives the exit up without sending it. A uid the map does not know is
-//! skipped, where upstream would raise on `nil.id`. A `go2` that fails is
-//! treated as upstream treats it: look where the walker stands and go on.
+//! The routine has one `sees` for both the portal (known by its whole name)
+//! and the doorframe (known by its noun), so a thing matches when its name
+//! holds `sees` or its noun is `sees`. When no room shows it the exit is
+//! given up without sending the move, which could only fail. A uid the map
+//! does not know is skipped. A walk that fails is not the end: look where the
+//! walker stands and go on.
 
 use cena_map::{Map, RoomId, Uid};
 
@@ -115,7 +113,7 @@ mod tests {
     #[test]
     fn it_walks_the_list_until_a_room_shows_it_and_goes_in() {
         let mut search = portal();
-        // Already in the first room: upstream's `unless Room.current.id == r`.
+        // Already in the first room: it is only looked at, not walked to.
         assert_eq!(Scene::at(1, 9).ask(&mut search), Next::WalkTo(RoomId(2)));
         assert_eq!(Scene::at(2, 9).ask(&mut search), Next::WalkTo(RoomId(3)));
         assert_eq!(

@@ -1,6 +1,4 @@
 //! One area laid out by the engine, as the minimap's [`MapScene`].
-//!
-//! Blueprint: Cena's `crates/cena/src/atlas/scene.rs`.
 
 use std::collections::{HashMap, HashSet};
 
@@ -37,8 +35,7 @@ pub(crate) fn places(map: &Map, rooms: &[RoomId], placeable: &HashSet<RoomId>) -
 }
 
 /// A place entered, named `key`: opened on its area's sheet `area` where
-/// its dot is, at half the streets' scale (`cena_map_layout::open`,
-/// `plan/53` §8a), or, with no dot of `area`'s leading in, on a sheet of
+/// its dot is, at half the streets' scale (`cena_map_layout::open`), or, with no dot of `area`'s leading in, on a sheet of
 /// its own.
 pub(crate) fn open_place(
     map: &Map,
@@ -157,8 +154,7 @@ pub(crate) fn convert(map: &Map, area: &str, scene: &cena_map_layout::MapScene) 
     }
 }
 
-/// What room `id` is, as Despana marks places (`preferences.mjs:2-16`):
-/// its map tags' kinds of place, each once.
+/// What room `id` is: its map tags' kinds of place, each once.
 fn marks(map: &Map, id: RoomId) -> Vec<String> {
     let mut marks: Vec<String> = map
         .room(id)

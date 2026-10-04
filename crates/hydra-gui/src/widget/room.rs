@@ -1,6 +1,5 @@
-//! Widgets of the room as a picture (`plan/49` Stage B step 3): a compass
-//! of its ways out, and who is fighting in it -- friends and foes with their
-//! statuses and health, as Saga's Combat panel shows them.
+//! Widgets of the room as a picture: a compass of its ways out, and who is
+//! fighting in it -- friends and foes with their statuses and health.
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
 use hydra_model::{CreatureInstance, GameState};
@@ -127,8 +126,7 @@ impl Fighter {
     }
 }
 
-/// Who is fighting here, as Saga's Combat panel shows it: the character
-/// and its friends, then its foes.
+/// Who is fighting here: the character and its friends, then its foes.
 pub(super) fn combat(ui: &mut egui::Ui, state: Option<&GameState>) {
     let Some(state) = state else {
         ui.weak("Combat unknown");

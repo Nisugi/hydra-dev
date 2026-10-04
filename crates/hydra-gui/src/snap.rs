@@ -1,18 +1,15 @@
-//! Where a pane lands when it is dragged or resized (`plan/47` step 6): its
-//! moving edges pulled to the play window's edges, to the other panes'
-//! edges, and to the grid, when one is near.
+//! Where a pane lands when it is dragged or resized: its moving edges
+//! pulled to the play window's edges, to the other panes' edges, and to the
+//! grid, when one is near.
 //!
-//! A port of `VellumFE`'s snap engine (`reference/VellumFE/src/frontend/gui/app/snap.rs`),
-//! its pure half: the gesture read per axis from the totals since it began
-//! (`classify_axis`), the candidates (`axis_candidates`), and the nearest
-//! legal one winning, ties to the more meaningful target (`snap_1d`,
-//! `kind_priority`). Two of its field lessons come with it: a window's
-//! centre pairs only with centre lines, never with an edge or the grid, or
-//! a move lands with both edges off the grid; and a resize that would take
-//! a pane below its smallest is skipped before the nearest is chosen, so an
-//! illegal near candidate never hides a legal one. Left out: its anchors
-//! (the author's container window replaces what they served, `plan/28` §7d)
-//! and centre lines, which are off by default there.
+//! Pure geometry: the gesture read per axis from the totals since it began
+//! ([`classify`]), the candidates, and the nearest legal one winning, ties
+//! to the more meaningful target (`snap_1d`, [`Target`]'s order). Two rules
+//! keep it sane: a window's centre pairs only with centre lines, never with
+//! an edge or the grid, or a move lands with both edges off the grid; and a
+//! resize that would take a pane below its smallest is skipped before the
+//! nearest is chosen, so an illegal near candidate never hides a legal one.
+//! There are no anchors and no centre lines.
 
 use egui::{Rect, Vec2};
 
@@ -21,7 +18,7 @@ pub(crate) const RADIUS: f32 = 8.0;
 
 /// What an edge can snap to, in the order ties are given: the play
 /// window's edge beats a pane flush with it, which beats a grid line
-/// running through both (`VellumFE`'s `kind_priority`).
+/// running through both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Target {
     /// The area's own edge.
@@ -46,8 +43,7 @@ pub(crate) enum Gesture {
     MaxEdge,
 }
 
-/// Movement below this is rounding, not a gesture (`VellumFE`'s
-/// `MOVED_EPS`).
+/// Movement below this is rounding, not a gesture.
 const MOVED: f32 = 0.6;
 
 /// Read one axis's gesture from how far its two edges have moved in all.

@@ -1,7 +1,7 @@
 //! The hydra-mapper commit `Cargo.lock` holds, handed to the build as
 //! `HYDRA_MAPPER_COMMIT`: the layout cache is named by it (`atlas.rs`), so a
 //! newer engine lays the map out again and never reads an older one's
-//! areas. Blueprint: Cena's `crates/cena/build.rs`.
+//! areas.
 
 fn main() {
     let lock = std::path::Path::new(&std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default())

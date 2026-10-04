@@ -1,8 +1,7 @@
 //! What the map may ask of a character, read from its model: a
 //! [`Walker`].
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/facts.rs`, whole, with the
-//! account, the month and the settings' defaults added. **Pure**: a state
+//! **Pure**: a state
 //! and the travel settings and memories in, a `Walker` out, so every line is
 //! tested without a game.
 //!
@@ -12,8 +11,8 @@
 //! it then has no answer: an exit priced on it is shut, which is safe and
 //! not free. So nothing here defaults: a status never reported is not
 //! `false`, and no effect ever listed is "not told", not "nothing is up".
-//! The settings are the exception, and not one: unset there is go2's
-//! default, as in Lich ([`crate::settings`]).
+//! The settings are the exception, and not one: an unset setting is not
+//! set, which is an answer ([`crate::settings`]).
 //!
 //! | walker fact | from |
 //! |---|---|
@@ -28,14 +27,14 @@
 //! | `encumbrance` | `character.encumbrance.percent` |
 //! | `active_spells` | effects still running at the game's clock |
 //! | `skills` | the 46 by name, and the circles by theirs ([`crate::knows`]) |
-//! | `known_spells`, `affordable_spells` | Lich's `known?` and `affordable?` |
+//! | `known_spells`, `affordable_spells` | the circles' ranks and the gauges ([`crate::knows`]) |
 //! | `society`, `society_rank`, `citizenship` | `character.standing` |
 //! | `worn`, `worn_nouns` | what the inventory lists `worn` on the player |
 //! | `month` | the game's clock |
 //!
 //! **Not yet**, and so unknown: `invisible`, `mounted` (learned from a
 //! refusal on the road), `hunting`, `own_disk_here`, `leading_group`, and the
-//! day passes held -- each is the walk's to learn, from stage 2 on.
+//! day passes held -- each is the walk's to learn.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -162,7 +161,7 @@ fn flags(state: &GameState, settings: &TravelSettings, now: Option<u32>) -> Hash
         ("stunned", status.stunned()),
         ("hidden", status.hidden()),
         ("urchin_access", urchins),
-        // Lich's `Account.subscription` counts Platinum as Premium.
+        // Platinum counts as Premium: it has everything Premium has.
         (
             "premium_account",
             account.map(|is| matches!(is, AccountType::Premium | AccountType::Platinum)),
@@ -174,7 +173,7 @@ fn flags(state: &GameState, settings: &TravelSettings, now: Option<u32>) -> Hash
     .collect()
 }
 
-/// Names as Lich's `GameObj` has them, which is how the map asks: no article.
+/// Names as the map asks for them: adjective and noun, no article.
 fn names_of(worn: &[&InventoryItem]) -> HashSet<String> {
     worn.iter()
         .map(|item| {
@@ -191,8 +190,8 @@ fn level_in(label: &str) -> Option<u32> {
 }
 
 /// The calendar month, 1 to 12, of `seconds` since 1970 (UTC): the days to
-/// a civil date, Howard Hinnant's `civil_from_days`. Upstream asks Ruby's
-/// `Time.now.month` for Ebon Gate's October; the game's clock is the same
+/// a civil date, Howard Hinnant's `civil_from_days`. The map asks the
+/// month for Ebon Gate's October; the game's clock is the real-world
 /// calendar, and a replay reads it the same.
 fn month_of(seconds: u32) -> u32 {
     let days = i64::from(seconds / 86_400) + 719_468;
@@ -371,7 +370,7 @@ mod tests {
         );
     }
 
-    /// `spell.rb:597`: spirit must be left with one to spare.
+    /// Spirit must be left with one to spare: the last spirit kills.
     #[test]
     fn the_last_spirit_is_not_spent() {
         let mut state = GameState::default();

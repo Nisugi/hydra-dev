@@ -5,14 +5,13 @@
 //! Three buffers drop their oldest entry at a cap -- the stream scrollback
 //! ([`MAX_STREAM_LINES`](super::streams::MAX_STREAM_LINES), 2,000), the
 //! prompt chunk ([`MAX_CHUNK_LINES`](super::lines::MAX_CHUNK_LINES), 200) and
-//! the message log (200) -- and all three did it with `Vec::remove(0)`, which
-//! shifts every remaining element. Found by review: once the main scrollback is
-//! full, **every** line routed moved 1,999 others to make room, on the hot path
-//! every byte of game text takes.
+//! the message log (200). `Vec::remove(0)` shifts every remaining element:
+//! once the main scrollback is full, **every** line routed would move 1,999
+//! others to make room, on the hot path every byte of game text takes.
 //!
 //! A `VecDeque` makes the drop O(1), but a deque is not a slice, and all three
 //! hand callers a `&[T]` -- `GameState::stream`, `Chunk::lines`,
-//! `Messages::all` -- that other crates read (`cena-session`'s actor calls
+//! `Messages::all` -- that other crates read (`hydra-session`'s actor calls
 //! `.last()` on a stream). Changing those signatures would ripple for no gain
 //! to the caller.
 //!
@@ -22,7 +21,7 @@
 //! the first time the buffer fills, so the ring wraps -- and pays one rotation
 //! -- once per `cap` pushes rather than once per push. Amortised O(1).
 //!
-//! Three users, so the rule of three is met (`plan/05` §−1).
+//! Three users, so the rule of three is met.
 
 use std::collections::VecDeque;
 
@@ -42,8 +41,8 @@ impl<T> Default for Ring<T> {
 
 impl<T> Ring<T> {
     /// Append, dropping the oldest if `cap` is reached. Returns whether one
-    /// was dropped, so the caller can count it (Rule 2.2: nothing is dropped
-    /// without saying so).
+    /// was dropped, so the caller can count it: nothing is dropped without
+    /// saying so.
     pub(crate) fn push(&mut self, item: T, cap: usize) -> bool {
         let dropped = self.items.len() >= cap && self.items.pop_front().is_some();
         // Room for a second cap's worth, once, so the deque wraps once per

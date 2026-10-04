@@ -1,7 +1,5 @@
 //! One piece of styled text, as a frontend draws it, and what a click on it
 //! does.
-//!
-//! Blueprint: Cena's `cena-ui/src/view.rs` (`StyledRun`, `RunLink`).
 
 use hydra_protocol::frame::{Link, LinkKind};
 use hydra_protocol::runs::Run;
@@ -42,8 +40,7 @@ impl StyledRun {
 }
 
 /// What a click on a run does: the game's `<a>` and `<d>` links as a
-/// frontend acts on them, `VellumFE`'s `LinkData` (`parser/links.rs`). The
-/// outermost link is the one a click takes.
+/// frontend acts on them. The outermost link is the one a click takes.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RunLink {

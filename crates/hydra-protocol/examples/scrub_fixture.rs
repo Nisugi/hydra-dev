@@ -2,11 +2,9 @@
 //! --example scrub_fixture -- <path>...`
 //!
 //! `tests/fixtures_are_scrubbed.rs` says *"re-cut it through
-//! `hydra_protocol::scrub::Scrubber`, do not edit it by hand"* and names
-//! `examples/cut_fixtures.rs` as the tool -- which did not exist (MEASURED
-//! 2026-09-21: the only reference to that path was the comment). This is that
-//! tool, kept minimal: the pseudonym table is the test's, because the test is
-//! what proves the names are absent.
+//! `hydra_protocol::scrub::Scrubber`, do not edit it by hand"*. This is the
+//! tool for that, kept minimal: the pseudonym table is the test's, because
+//! the test is what proves the names are absent.
 
 use hydra_protocol::scrub::Scrubber;
 
@@ -28,8 +26,7 @@ const PSEUDONYMS: &[(&str, &str)] = &[
     ("Nisugi", "Ashryn"),
     ("Nerten", "Baelor"),
     // A player passing through the Runed Arch in
-    // `cena-behavior/tests/fixtures/arch_kill.xml`, from
-    // `GSIV-Nisugi/2026/09/2026-09-21_21-49-41.xml:2798`.
+    // `hydra-model/tests/fixtures/arch_kill.xml`.
     ("Edrys", "Lorwyn"),
 ];
 

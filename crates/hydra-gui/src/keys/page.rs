@@ -1,22 +1,22 @@
-//! The settings menu's *Keys* page (`plan/50` §7 step 2, `plan/52` step 1):
-//! every key in effect, Hydra's defaults among them, each with what it does
-//! -- commands sent, the input filled, or an action -- and where that came
-//! from, as `plan/50` asks of every setting (*"the value in effect and where
-//! it came from"*). A key is set by pressing it rather than typing its name,
-//! and a key that types is refused, as the file refuses it. While the page
+//! The settings menu's *Keys* page: every key in effect, Hydra's defaults
+//! among them, each with what it does -- commands sent, the input filled, or
+//! an action -- and where that came from, as every setting shows the value
+//! in effect and where it came from. A key is set by pressing it rather
+//! than typing its name, and a key that types is refused, as the file
+//! refuses it. While the page
 //! waits for a key, the window opens the fork's channel to every numpad key
 //! and every key egui has no name for, and hands the press here, so a numpad
 //! key is never taken for its digit and Pause can be bound.
 //!
 //! A send macro's commands are typed with `\r` between them, as the file
-//! writes them and Wrayth's and `VellumFE`'s players write them.
+//! writes them and Wrayth's players write them.
 //!
-//! **Every character's keys, or one character's** (`plan/52` step 2): the
+//! **Every character's keys, or one character's**: the
 //! page is Hydra's, and changes every character's keybinds file, or a
 //! character's, where a key added is the character's own unless *global* is
-//! ticked, and each key from a file has *global* to move it between the two
-//! (the author: *"The macro is character by default with a global
-//! toggle"*). Either shows one of the ten macro sets at a time; a
+//! ticked, and each key from a file has *global* to move it between the
+//! two: a macro is the character's by default, with a global toggle.
+//! Either shows one of the ten macro sets at a time; a
 //! character's page also chooses the set it uses.
 
 use std::collections::HashMap;

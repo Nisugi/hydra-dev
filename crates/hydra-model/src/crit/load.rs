@@ -1,12 +1,8 @@
 //! Parsing `data/crit_tables.tsv` into `CritEntry` values.
 //!
-//! Split from `crit.rs` under Rule 4.1 (`plan/05:352-353`) -- move code down,
-//! do not raise the cap.
-//!
 //! # Why a data file and not a `const` array
 //!
-//! `plan/13:125` already answers this for this exact row of its port table:
-//! crit tables are "static data; **ships as data files**". The measurement
+//! Crit tables are static data, so they ship as a data file. The measurement
 //! that makes it more than a preference is rustfmt:
 //!
 //! ```text
@@ -53,9 +49,8 @@ const COLUMNS: [&str; 19] = [
 
 /// Why a line of the data file could not be read.
 ///
-/// A `Result` rather than a panic: `plan/06` §1.5 calls the parser never
-/// panicking non-negotiable, and `plan/12` §5.5 says a panic kills one session
-/// rather than the process. The shipped file is generated and tested, so these
+/// A `Result` rather than a panic: the model must never panic, and a panic
+/// would take down a session. The shipped file is generated and tested, so these
 /// are reachable only through a bad regeneration -- but a bad regeneration is
 /// exactly when a message naming the line is worth having.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,9 +89,8 @@ pub fn shipped_entries() -> Result<Vec<CritEntry>, LoadError> {
 
 /// Parse TSV text in the extractor's format.
 ///
-/// Public to the crate so the parity test can feed it a deliberately corrupted
-/// copy and assert the failure, which is what stops this being decoration
-/// (`plan/05` §0).
+/// Public so the digest test can feed it a deliberately corrupted copy and
+/// assert the failure; without that, the checks here would go untested.
 ///
 /// # Errors
 ///

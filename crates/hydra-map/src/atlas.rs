@@ -1,8 +1,5 @@
-//! Every area laid out at launch, shared by every character (Cena's author,
-//! 2026-09-29: *"it just loads 1 map for all characters yeah? So why not
-//! just load the entire thing right then and there"*).
-//!
-//! Blueprint: Cena's `crates/cena/src/atlas/service.rs`.
+//! Every area laid out at launch, shared by every character: there is one
+//! map for everyone, so it is laid out whole, once, up front.
 //!
 //! One [`Atlas`] per Hydra. Started with the map,
 //! it lays out every area on the spare cores in the background, and keeps
@@ -414,13 +411,11 @@ mod tests {
     }
 
     /// A room its area's sheet leaves off is shown with its place opened on
-    /// the area's sheet where its dot was, the street still there
-    /// (`plan/53` §8a): Rawknuckle's tavern, entered off Cold River's
-    /// thoroughfare, where the author stood and saw no map (2026-09-29),
-    /// then only the tavern (*"I don't want a 2 room minimap"*). Asked for once
-    /// every area is laid out and the workers have nothing left, as the
-    /// author walked in, it is laid out still: they waited for the ask,
-    /// where they had gone and "206 of 206" stood for good.
+    /// the area's sheet where its dot was, the street still there:
+    /// Rawknuckle's tavern, entered off Cold River's thoroughfare, is not
+    /// shown as a bare two-room map of its own. Asked for once every area is
+    /// laid out and the workers have nothing left, it is laid out still: the
+    /// workers wait for the ask rather than stopping at "206 of 206".
     #[test]
     fn a_room_inside_is_on_its_place_s_own_sheet() {
         let whole = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("decodes");
@@ -471,7 +466,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Cold River is on the Hinterwilds' map (the author, 2026-09-29), and
+    /// Cold River is on the Hinterwilds' map, and
     /// the Issenflow's current, drawn only as dots at the banks it is
     /// entered from, gives that map with those dots.
     #[test]

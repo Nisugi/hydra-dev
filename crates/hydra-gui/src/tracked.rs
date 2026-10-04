@@ -1,6 +1,5 @@
-//! Tracked effects, as Saga keeps them (`C:\Gemstone\saga-research`,
-//! changelog 0.4.2, 0.5.12, 0.6+): the effects a character watches, one list
-//! for the four effect lists, each with what the player gave it.
+//! Tracked effects: the effects a character watches, one list for the four
+//! effect lists, each with what the player gave it.
 //!
 //! A tracked effect is right-clicked into the list from any effect widget, or
 //! written in on a settings page. Each may have a colour for its row, a short

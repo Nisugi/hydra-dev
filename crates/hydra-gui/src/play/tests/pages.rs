@@ -1,7 +1,5 @@
-//! A widget's own page, which its right-click opens (`plan/50` §7 step 8,
-//! as the author corrected it): a bar's look and a Room widget's parts,
-//! each kept with the layout by the widget's id. Moved out of `arrange.rs`
-//! as it neared its cap.
+//! A widget's own page, which its right-click opens: a bar's look and a
+//! Room widget's parts, each kept with the layout by the widget's id.
 
 use super::*;
 use crate::layout::Holds;
@@ -247,9 +245,8 @@ fn with_the_room_widget<'a>() -> (Harness<'a, Scene>, u32, String) {
     (harness, room, format!("widget:{room}"))
 }
 
-/// The Room widget's right-click opens its own page (the author,
-/// 2026-09-28: *"it should take you to pick which streams show in the room
-/// window"*): each part, all on, and the creatures not apart.
+/// The Room widget's right-click opens its own page, to pick which streams
+/// show in the Room window: each part, all on, and the creatures not apart.
 #[test]
 fn the_rooms_right_click_opens_its_page() {
     use hydra_ui::settings::Value;
@@ -398,8 +395,8 @@ fn keys(harness: &Harness<'_, Scene>, page: &str) -> Vec<String> {
 }
 
 /// The story's own page, which its right-click opens, says how it draws its
-/// lines (the author, 2026-09-28: *"timestamp should also offer the
-/// granularity, XX:XX, XX:XX:XX, XX:XX:XX AM/PM, 12/24 hour"*): a change is
+/// lines -- its timestamp's granularity among them, `XX:XX`, `XX:XX:XX`,
+/// `XX:XX:XX AM/PM`, 12 or 24 hour: a change is
 /// drawn at once, a value it does not take is refused, and all back as it
 /// was keeps nothing. A stream's page is the same less the story's own two.
 #[test]
@@ -594,8 +591,7 @@ fn skin_kept(harness: &mut Harness<'_, Scene>, page: &str, doll: u32) {
     assert_eq!(kept.facing, Some(-90));
 }
 
-/// Stance is a bar as a vital is (the author, 2026-09-29: *"It's basically
-/// a progress bar right?"*): the same page, with the game's word where a
+/// Stance is a bar as a vital is: the same page, with the game's word where a
 /// vital has current/max, and its label, word and percent in any
 /// combination.
 #[test]
@@ -647,9 +643,8 @@ fn stance_is_a_bar_with_its_word() {
     );
 }
 
-/// The injury doll's Text style, chosen on its page (the author,
-/// 2026-09-29: *"injury doll needs a text version, added to the
-/// dropdown"*): a line a part, drawn at once.
+/// The injury doll's Text style, chosen from the dropdown on its page: a
+/// line a part, drawn at once.
 #[test]
 fn the_injury_doll_as_text() {
     let mut harness = harness();

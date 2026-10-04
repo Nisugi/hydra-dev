@@ -53,8 +53,8 @@ fn a_short_area_keeps_the_room_and_hydra() {
     }
 }
 
-/// Every window and every widget placed has an id of its own (`plan/28`
-/// §7c), and the vitals are four widgets, a bar each (`plan/49` §1 row 1).
+/// Every window and every widget placed has an id of its own, and the
+/// vitals are four widgets, a bar each.
 #[test]
 fn every_window_and_widget_has_an_id_of_its_own() {
     let layout = Layout::with_room_parts(Vec2::new(900.0, 600.0));
@@ -183,8 +183,7 @@ fn a_characters_file_is_its_name_in_lower_case() {
 
 /// A layout is kept by game and name: the same name on another game is
 /// another layout. One kept under the name alone, as layouts were before,
-/// is taken as the first, and saving keeps the game's own from then on
-/// (`plan/50` §6 item 6).
+/// is taken as the first, and saving keeps the game's own from then on.
 #[test]
 fn a_layout_is_kept_by_game_and_name() {
     let dir = std::env::temp_dir().join(format!("hydra-layout-game-{}", std::process::id()));
@@ -736,7 +735,7 @@ fn a_custom_window_is_renamed_and_a_widget_unfollowed() {
 }
 
 /// The first layout's Room window is the one Room widget, the room as the
-/// game describes it (the author, 2026-09-28), not the room in its parts.
+/// game describes it, not the room in its parts.
 #[test]
 fn the_first_layouts_room_is_one_widget() {
     let layout = Layout::fitted(Vec2::new(900.0, 600.0));

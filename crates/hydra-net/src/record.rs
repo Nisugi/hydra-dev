@@ -1,7 +1,7 @@
 //! The recorder: what a session did, in enough detail to run it again.
 //!
-//! Criterion 7 (`plan/12:551`) is "the whole session is **recorded and replays
-//! deterministically** in a test, with no network".
+//! A whole session is **recorded and replays deterministically** in a test,
+//! with no network.
 //!
 //! # What is recorded: BYTES, not frames
 //!
@@ -24,17 +24,13 @@
 //! drives `Parser::push_bytes`'s partial-line path with a real boundary rather
 //! than an invented one -- the failure `push_bytes` exists to prevent.
 //!
-//! # On `bytes: Vec<u8>` and Rule 2.1
+//! # On `bytes: Vec<u8>`
 //!
-//! Rule 2.1 (`plan/05:270-274`) is "nothing **above** `cena-protocol` ever
-//! sees a raw byte". Its architecture test
-//! (`crates/cena-arch-tests/tests/file_rules.rs:358-364`) scans only
-//! `crates/cena-protocol/src/`, so this field is outside it. That is the
-//! correct scope and not a loophole: `hydra-net` is *below*
-//! `cena-protocol` (`plan/12:75-77`), and a transport that could not name a
-//! byte could not be a transport. Nothing above protocol ever receives one of
-//! these -- `cena-session` sees `Frame`s, and the recorder it owns is fed by
-//! the same code that feeds the parser.
+//! Nothing **above** `hydra-protocol` sees raw wire bytes. That is not broken
+//! here: `hydra-net` is *below* `hydra-protocol`, and a transport that could
+//! not name a byte could not be a transport. Nothing above protocol ever
+//! receives one of these -- the session sees `Frame`s, and the recorder it
+//! owns is fed by the same code that feeds the parser.
 
 /// One thing that crossed the session boundary.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -74,10 +70,10 @@ impl RecordedEvent {
 ///
 /// # Why this is bounded at all
 ///
-/// It was not, and that is a leak on the production path: an append-only `Vec`
+/// Unbounded, it would be a leak on the production path: an append-only `Vec`
 /// that **copies every chunk**, carried across every generation, in a client
-/// designed for 3-25 simultaneous characters. A long session held every byte it
-/// had ever read, in memory, for the life of the process.
+/// designed for 3-25 simultaneous characters. A long session would hold every
+/// byte it had ever read, in memory, for the life of the process.
 ///
 /// The `.bytes` sink has already written all of it to disk, so the in-memory
 /// copy buys nothing a file cannot answer -- which is what makes bounding it
@@ -85,11 +81,10 @@ impl RecordedEvent {
 ///
 /// # Why 8 MiB, and what it costs
 ///
-/// MEASURED: the author's live sessions log 64-80 KB of inbound traffic per few
-/// minutes, so 8 MiB is hours of play per session and 200 MiB across a full
-/// 25-character load. That is a ceiling rather than a target: sessions that stay
-/// under it behave exactly as before, and criterion 7's replays are fixtures
-/// measured in kilobytes.
+/// Measured: live sessions log 64-80 KB of inbound traffic per few minutes, so
+/// 8 MiB is hours of play per session and 200 MiB across a full 25-character
+/// load. That is a ceiling rather than a target: sessions that stay under it
+/// lose nothing, and replay tests use fixtures measured in kilobytes.
 ///
 /// What it costs is that a session **longer than the bound cannot be replayed
 /// from its start** -- [`Recorder::events`] no longer begins at `seq` 0. That is
@@ -100,8 +95,8 @@ pub const MAX_RECORDED_BYTES: usize = 8 * 1024 * 1024;
 
 /// Bounded log of one session's wire traffic, oldest dropped first.
 ///
-/// Held by value inside the session actor -- Rule 5.2 (`plan/05:400-408`), no
-/// process globals -- so 25 sessions record 25 independent transcripts.
+/// Held by value inside the session actor -- no process globals -- so 25
+/// sessions record 25 independent transcripts.
 #[derive(Debug, Default)]
 pub struct Recorder {
     events: std::collections::VecDeque<RecordedEvent>,
@@ -169,10 +164,8 @@ impl Recorder {
     /// complete record; this is the recent window.
     /// Returns a **slice**, which is why this takes `&mut self`:
     /// `VecDeque::make_contiguous` is what lets a bounded ring keep the flat
-    /// `&[RecordedEvent]` its callers already use. Returning an iterator instead
-    /// churned every call site for no gain -- `to_vec`, `iter`, `is_empty` all
-    /// stopped compiling -- and a recorder is read a handful of times per
-    /// session, so one rotation costs nothing.
+    /// `&[RecordedEvent]` its callers use, and a recorder is read a handful of
+    /// times per session, so one rotation costs nothing.
     pub fn events(&mut self) -> &[RecordedEvent] {
         self.events.make_contiguous()
     }
@@ -207,9 +200,8 @@ impl Recorder {
     /// since dropped**.
     ///
     /// A counter rather than a scan. The supervisor uses this to decide whether a
-    /// connection was "attended", and it used to `filter().count()` the whole log
-    /// twice per connection -- O(session length) on a hot path, and now simply
-    /// wrong, because a bounded log forgets the early writes it was counting.
+    /// connection was "attended"; counting the log would be O(session length) on
+    /// a hot path, and wrong, because a bounded log forgets its early writes.
     #[must_use]
     pub const fn outbound_count(&self) -> u64 {
         self.outbound_count

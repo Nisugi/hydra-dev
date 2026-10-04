@@ -1,7 +1,5 @@
 //! The session actor: one character's connection, parser and game state.
 //!
-//! Blueprint: Cena's `cena-session/src/actor.rs` and `actor/{io,ending}.rs`.
-//!
 //! One actor is one connection. It reads what the game sends, folds it into
 //! the game state, and publishes it; it writes what the queue lets through;
 //! and it answers its handles. [`SessionActor::run`] consumes the actor, so a

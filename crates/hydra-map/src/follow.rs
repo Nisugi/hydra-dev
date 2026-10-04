@@ -1,13 +1,10 @@
 //! Where a character is on the map: the game's room number, then its
 //! title, description and exits, with memory guarded.
 //!
-//! Blueprint: Cena's `room_of` (`cena-behavior/src/travel/drive.rs`) and
-//! `crates/cena/src/atlas/follow.rs`, less the route.
-//!
 //! **A room with no number yet is still looked for**, by its title,
 //! description and exits: on a login the game describes the room long
-//! before it sends `<nav rm>` (MEASURED in Cena: the title at frame 11, the
-//! number at frame 378).
+//! before it sends `<nav rm>` (measured on a real login: the title at frame
+//! 11, the number at frame 378).
 //!
 //! **Memory, guarded.** Where the character just was settles a room that
 //! reads like others, but only when its arrivals rose by exactly one since

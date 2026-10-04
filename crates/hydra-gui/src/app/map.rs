@@ -1,9 +1,6 @@
 //! The map, for the minimaps: loaded on a thread of its own the first time
 //! a play window has a minimap, every area then laid out on the spare cores
 //! (`hydra_map::Atlas`); and each character followed across it.
-//!
-//! Blueprint: Cena's `crates/cena/src/play.rs`, where it starts the atlas,
-//! and `map_context.rs`.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};

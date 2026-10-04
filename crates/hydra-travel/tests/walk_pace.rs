@@ -1,8 +1,6 @@
-//! Batched travel (`travel/pace.rs`; the author's rule, `plan/16` §5.2g):
-//! plain moves sent ahead of the walker, 1 + the typeahead at a time, the
-//! typeahead learned from the game's refusal.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_pace.rs`.
+//! Batched travel (`walk/pace.rs`): plain moves sent ahead of the walker,
+//! 1 + the typeahead at a time, the typeahead learned from the game's
+//! refusal.
 
 use cena_map::{Map, Room, RoomId, Walker};
 use hydra_travel::walk::{GAP_MS, Now, SETTLE_MS, Said, Trip};
@@ -11,7 +9,7 @@ use hydra_travel::walk::{GAP_MS, Now, SETTLE_MS, Said, Trip};
 ///   1 -e- 2 -e- 3 -e- 4 -n- 5 -n- 6 -n- 7 -go door- 8
 /// ```
 /// `go door` is a plain move too; 7 -> 8 by a scripted crossing, which
-/// stage 2 does not walk, so the trips here go to 7.
+/// is not batched, so the trips here go to 7.
 const ROOMS: &str = r#"[
   {"id":1,"exits":[{"to":2,"kind":"cardinal","cmd":"east","cost":1}]},
   {"id":2,"exits":[{"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
@@ -55,8 +53,8 @@ fn all(lines: &[&str]) -> Said {
     )
 }
 
-/// The first move goes alone (go2 1.2); then three at a time on the
-/// author's typeahead of 2, topped up as they land, to the goal.
+/// The first move goes alone; then three at a time on the default
+/// typeahead of 2, topped up as they land, to the goal.
 #[test]
 fn plain_moves_go_ahead_three_at_a_time_after_the_first() {
     let map = map().unwrap();
@@ -117,8 +115,8 @@ fn a_room_off_the_way_stops_sending_and_plans_again() {
     );
 }
 
-/// go2's own `typeahead` setting is the batch's size; `0`, and go2's
-/// `delay`, send one move at a time.
+/// The walker's `typeahead` setting is the batch's size; `0`, and a
+/// `delay` setting, send one move at a time.
 #[test]
 fn the_walkers_typeahead_sets_the_size_and_zero_or_a_delay_turns_it_off() {
     let map = map().unwrap();

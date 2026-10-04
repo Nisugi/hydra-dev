@@ -1,7 +1,7 @@
 //! `GameState.room` tracks WHERE THE CHARACTER IS, not what they last read.
 //!
 //! The game emits a room in two shapes and they are not interchangeable
-//! (author, 2026-09-18, from live traffic):
+//! (seen in live traffic):
 //!
 //!   * `<compDef id='room desc'>` feeds the room window and is truth for
 //!     location -- and for the creatures, objects and players in the room.

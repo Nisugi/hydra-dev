@@ -1,20 +1,13 @@
 //! `<inventoryManager>`: a whole-inventory snapshot and its `<i>` item rows.
 //!
-//! Split out of `dispatch.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. Adding these helpers put that file at 805 of
-//! 800.
-//!
-//! # Why this was worth building
+//! # Why this is worth building
 //!
 //! The response carries the player's ENTIRE nested item tree -- every
 //! container's contents, each item's weight and capacity, and its
-//! closed/locked state -- none of which the passive stream provides. MEASURED
-//! in the author's September logs: 36 snapshots, 5,364 rows, ~149 items each.
+//! closed/locked state -- none of which the passive stream provides. A
+//! snapshot is ~150 items.
 //!
-//! Every one of those rows used to be lost. `<i>` sat in the parser's STYLING
-//! arm, on the assumption that it was an italic tag, so each row degraded to
-//! `Frame::Structural` with its attributes trapped in an unparsed string. See
-//! `super::markup::is_markup` for the census that settled it.
+//! `<i>` here is an item row, not italics: see `super::markup::is_markup`.
 
 use super::text;
 use crate::frame::Frame;
@@ -23,8 +16,8 @@ use crate::parser::inner::{children, open_tag};
 /// Assemble an `<inventoryManager>` and the `<i>` rows in its body.
 ///
 /// `<continuation>` rows are separated out: they are cursors saying the
-/// snapshot is truncated, not items. None appear in the author's logs, but
-/// treating one as an item would put a cursor in the inventory tree.
+/// snapshot is truncated, not items. None have been seen yet, but treating
+/// one as an item would put a cursor in the inventory tree.
 pub(super) fn inventory_manager(tag: &str) -> Frame {
     let items = children(tag, "i")
         .iter()
@@ -38,8 +31,8 @@ pub(super) fn inventory_manager(tag: &str) -> Frame {
         })
         .collect();
     // The envelope's OWN attributes, read from its open tag only. Read from
-    // the whole string, a `<continuation root='777'/>` child supplied `root`
-    // to an envelope that sent none. See `open_tag`.
+    // the whole string, a `<continuation root='777'/>` child would supply
+    // `root` to an envelope that sent none. See `open_tag`.
     let envelope = open_tag(tag);
     Frame::InventoryManager(crate::frame::InventoryResponse {
         token: text::attribute(envelope, "id").unwrap_or_default(),
@@ -55,8 +48,7 @@ pub(super) fn inventory_manager(tag: &str) -> Frame {
 /// One `<i>` item row.
 ///
 /// `None` only when `id` or `loc` is missing: an item that cannot be anchored
-/// in the tree. Ported from `VellumFE/src/core/state.rs:1212`, which is
-/// likewise lenient everywhere else -- a malformed field degrades to a
+/// in the tree. Lenient everywhere else -- a malformed field degrades to a
 /// default rather than losing the item.
 fn inventory_item(tag: &str) -> Option<crate::frame::InventoryItem> {
     let id = text::attribute(tag, "id")?;

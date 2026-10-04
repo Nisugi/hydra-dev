@@ -179,12 +179,12 @@ fn an_import_writes_a_theme_and_never_over_one_there() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The five skins the author keeps, when they are there (not in CI), read
-/// as the author sees them (2026-10-02): *stealth* burnt orange on black,
+/// Five real skins, when they are on this machine (not in CI), read as
+/// Wrayth shows them: *stealth* burnt orange on black,
 /// *stealthblue* blue, *storm* navy.
 #[test]
-#[ignore = "reads the author's skins"]
-fn the_authors_skins_read() {
+#[ignore = "reads skins kept outside the repository"]
+fn real_skins_read() {
     let folder = Path::new(r"E:\Gemstone\dev\Wrayth Skins");
     for name in ["NishiFront21", "stealth", "stealthblue", "storm", "Brute"] {
         let bytes = std::fs::read(folder.join(format!("{name}.skn"))).unwrap();

@@ -1,8 +1,6 @@
-//! Crossings that are lists of steps: `cena_behavior::travel`, stage 3
-//! (`plan/24` §3). The steps are written as the converter writes them, in
-//! JSON, so these tests start from what the map will actually hold.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_steps.rs`.
+//! Crossings that are lists of steps: `hydra_travel::walk`. The steps are
+//! written as the converter writes them, in JSON, so these tests start from
+//! what the map will actually hold.
 
 use cena_map::{Map, Room, RoomId, Walker};
 use hydra_travel::walk::{Deed, EXCHANGE_TIMEOUT_MS, Now, Said, Trip};
@@ -236,7 +234,7 @@ fn full_hands_are_emptied_for_the_move_and_given_back_after() {
     );
 }
 
-/// Too injured to climb: Lich casts Sigil of Resolve, if the walker has it.
+/// Too injured to climb: Sigil of Resolve is cast, if the walker has it.
 #[test]
 fn resolve_is_cast_for_a_walker_too_injured_to_climb() {
     let map = map(r#"[{"move":"climb rope"}]"#).unwrap();
@@ -309,7 +307,7 @@ fn a_language_changed_is_owed_back_like_a_stance() {
 const HEAVY_KEY: &str = r#"[{"take_out":"heavy key"},{"put":"unlock gate with my heavy key"},
     {"put_back":null},{"move":"go gate"}]"#;
 
-/// `heavy_key.rb`: a walker with no key is told so before anything is
+/// A door opened with a borrowed heavy key: a walker with no key is told so before anything is
 /// unlocked, and the trip goes the long way.
 #[test]
 fn a_walker_with_no_key_goes_round() {
@@ -344,7 +342,7 @@ fn a_key_taken_out_is_put_back_before_the_gate_is_gone_through() {
 
 const TRAIL: &str = r#"[{"ask":["look trail","the trail heads off to the "]},{"move":"{told}"}]"#;
 
-/// `trail.rb`: the way on changes, and looking at the trail says which.
+/// A trail: the way on changes, and looking at the trail says which.
 #[test]
 fn what_the_game_told_the_walker_is_the_way_it_goes() {
     let map = map(TRAIL).unwrap();
@@ -371,7 +369,7 @@ fn a_walker_told_nothing_does_not_guess() {
 const CARAVAN: &str = r#"[{"order_by_name":"the Sea of Fire"},{"put":"order confirm"},
     {"await_arrival":null}]"#;
 
-/// `caravan_to_sos.rb`: the list is renumbered between visits.
+/// A caravan: its list of stops is renumbered between visits.
 #[test]
 fn a_caravan_is_ordered_by_the_number_beside_its_name() {
     let map = map(CARAVAN).unwrap();
@@ -414,7 +412,7 @@ fn an_item_is_left_for_the_driver_to_name() {
     assert_eq!(trip.tick(&map, &walker, at(1, 10)), send("east"));
 }
 
-/// Upstream's `$go2_restart`: the crossing may land somewhere else.
+/// A `replan` step: the crossing may land somewhere else.
 #[test]
 fn replan_plans_again_unless_the_walker_is_where_it_meant_to_be() {
     let map = map(r#"[{"move":"jump"},{"replan":null}]"#).unwrap();
@@ -426,8 +424,8 @@ fn replan_plans_again_unless_the_walker_is_where_it_meant_to_be() {
     assert_eq!(trip.replans(), 1);
 }
 
-/// Upstream climbs a ledge with empty hands and only fills them at the top of
-/// the *next* climb. What one crossing owes, the next inherits -- and the
+/// A ledge is climbed with empty hands, and they are only filled at the top
+/// of the *next* climb. What one crossing owes, the next inherits -- and the
 /// trip does not give the hands back in between.
 #[test]
 fn what_one_crossing_owes_the_next_one_can_pay() {
@@ -480,11 +478,9 @@ fn the_last_crossing_is_finished_before_arriving() {
 /// Two things owed when the trip arrives: **both** are given back, one a
 /// tick, before it says it is over.
 ///
-/// Review finding (2026-09-23): `tick` called `owed()` and kept only the
-/// first deed -- but `owed` clears every flag as it lists them, so the stance
-/// came back, the hands were forgotten, and the trip said `Arrived` with the
-/// sword still put away. Reproduced before the fix: `FillHands` was never
-/// asked for.
+/// `owed` clears every flag as it lists them, so a `tick` that kept only
+/// the first deed would bring the stance back, forget the hands, and say
+/// `Arrived` with the sword still put away: `FillHands` never asked for.
 #[test]
 fn everything_owed_at_the_end_is_given_back_not_just_the_first() {
     let steps = r#"[{"stance":"defensive"},{"empty_hands":null},{"move":"climb rope"}]"#;

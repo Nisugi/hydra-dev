@@ -1,14 +1,12 @@
 //! The Travel widget: the names `.go2 save` keeps, to go to by a click, as
-//! the minimap goes to a room (the author, 2026-10-03: *"a widget is ok to
-//! add, but may not be used"*: most go by `.go2 <name>`).
+//! the minimap goes to a room. Most players go by typing `.go2 <name>`; the
+//! widget is there for those who would rather click.
 //!
 //! A click on a name shows the way there in a line (`.route2 <name>
 //! --brief`), and the name whose rooms hold the goal shown is picked out; a
 //! click on it walks (`.go2 <name>`). While a way is shown, where it goes
 //! and how far, with Stop (`.go2 stop`) and Clear (`.route2 clear`). Its
 //! clicks are the typed commands, with the character's own symbol.
-//!
-//! No Cena blueprint: Cena kept saved names in commands alone.
 
 use std::sync::Arc;
 

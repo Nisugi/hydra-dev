@@ -4,28 +4,26 @@
 //! driver that feeds it the game and sends what it asks is [`drive`], thin
 //! by design.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel.rs` (`Trip`), with its
-//! `steps`, `mover`, `recovery`, `standing`, `pace` and `routines`: plain
-//! exits, passes through an urchin hub, **every list of steps** -- the
-//! mapdb's stringprocs, converted -- and **every named routine**: the
+//! It crosses plain exits, passes through an urchin hub, **every list of
+//! steps** the map gives an exit, and **every named routine**: the
 //! searches, puzzles and errands no list of steps can say. A routine is a
 //! pure solver ([`routines`]); the driver runs it, and its moves come back
 //! through the trip as steps beside the plan ([`Trip::aside`]).
 //!
 //! # Arrival is where the walker *is*, not what the game said
 //!
-//! A move has arrived when the located room is the one expected (Vellum,
-//! `executor.rs:1035`). Landing anywhere else is a fact to plan from: the
-//! trip plans again from wherever it now is.
+//! A move has arrived when the located room is the one expected. Landing
+//! anywhere else is a fact to plan from: the trip plans again from wherever
+//! it now is.
 //!
 //! # When a move does not simply work
 //!
 //! The driver hands every line [`hydra_model::movement`] can name to
 //! [`Trip::heard`]. Nothing is done with it there: it waits for the next
 //! tick, **so that a room change is always looked at first**. A failure
-//! line that raced an arrival belongs to a move that worked, and Vellum
-//! recorded acting on one as a live bug. The remedies and their budgets are
-//! Lich's ([`recovery`]); the rules round them are Vellum's lessons:
+//! line that raced an arrival belongs to a move that worked, and acting on
+//! one sends the walker somewhere it never meant to go. The remedies and
+//! their budgets are in [`recovery`]; the rules round them:
 //!
 //! - **what is sent again is what was sent**, never the map's text, since a
 //!   remedy may have rewritten it;
@@ -77,7 +75,7 @@ pub use standing::{MAX_STANDS, STAND_TIMEOUT_MS};
 pub const MAX_REPLANS: u32 = 20;
 
 /// After giving an exit up, how long lines are ignored: they are about the
-/// move just abandoned. Vellum's orphan window.
+/// move just abandoned: the orphan window.
 pub const ORPHAN_MS: u64 = 1500;
 
 /// What the trip asks of whoever drives it.
@@ -86,7 +84,7 @@ pub enum Said {
     /// Send this, and tick again.
     Send(String),
     /// Send these together, plain moves sent ahead of the walker
-    /// (`travel/pace.rs`); then let this many milliseconds pass, folding what
+    /// (the `pace` module); then let this many milliseconds pass, folding what
     /// comes, and tick again.
     SendAll(Vec<String>, u64),
     /// Do this to completion, and tick again.
@@ -161,12 +159,12 @@ pub struct Trip {
     /// `stand`s sent before the crossing about to begin.
     stands: u32,
     /// When the last of them went out, while it is still unanswered by the
-    /// walker's posture. Vellum's `Step::AwaitStand`.
+    /// walker's posture.
     stand_sent: Option<u64>,
     /// No `stand` before this: the game asked for roundtime to pass.
     stand_rt_until: u64,
     /// The game said the walker cannot stand here: move without it. Cleared
-    /// once the walker is seen on its feet, as Vellum's `stand_waived` is.
+    /// once the walker is seen on its feet.
     stand_waived: bool,
     /// What the crossings have changed and not yet put back.
     owes: Owes,
@@ -351,9 +349,9 @@ impl Trip {
     /// the hands as they are.
     ///
     /// Separate from `owed` because `tick` hands the driver one deed at a
-    /// time. It used to call `owed()` and keep `.next()` -- and `owed` takes
+    /// time. Calling `owed()` and keeping `.next()` will not do: `owed` takes
     /// *every* flag as it builds the list, so a trip owing a stance and the
-    /// hands restored the stance, dropped the hands on the floor and said
+    /// hands would restore the stance, drop the hands on the floor and say
     /// `Arrived` with the sword still stored.
     fn next_owed(&mut self) -> Option<Deed> {
         let owes = &mut self.owes;
@@ -394,8 +392,8 @@ impl Trip {
         let to = to.unwrap_or(RoomId(u32::MAX));
         // What an earlier crossing owes is this run's too, as a planned
         // crossing's is (`step_from`): begun with nothing owed, its first
-        // tick wrote that over the trip's, and hands put away for a ledge
-        // before a routine were never filled (the review of 2026-09-29).
+        // tick would write that over the trip's, and hands put away for a ledge
+        // before a routine would never be filled.
         let mut run = Run::new(here, here, to, steps);
         run.owes = self.owes;
         self.run = Some(run);
@@ -596,8 +594,8 @@ impl Trip {
             self.ahead.remove(0);
             self.stands = 0;
             self.stand_sent = None;
-            // What an earlier crossing changed is still owed: upstream climbs
-            // a ledge with empty hands and fills them at the top of the next.
+            // What an earlier crossing changed is still owed: a ledge may be
+            // climbed with empty hands that are filled at the top of the next.
             let mut run = Run::new(here, leaving, next, steps);
             run.owes = self.owes;
             self.run = Some(run);

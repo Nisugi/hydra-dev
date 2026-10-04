@@ -1,18 +1,15 @@
 //! What a chunk of combat yields: attack events and the facts beside them.
 //!
-//! The shape is Lich's `:attack` payload (`processor.rb`, the `current_event`
-//! hash) and its per-fact emits (`:status`, `:spell_loss`, `:ucs`), typed.
-//! A recorder or a highlighter reads these; nothing here is a creature's
-//! running state -- that is the registry's, applied from these.
+//! An attack event and its per-fact companions (statuses, spell losses, UCS),
+//! typed. A recorder or a highlighter reads these; nothing here is a
+//! creature's running state -- that is the registry's, applied from these.
 //!
 //! # Lineage is by index into the chunk's event list
 //!
-//! Lich links a blob's spawn tree with object references (`root_ref`,
-//! `parent_ref`) and resolves them to per-chunk uids at emit time. Here an
-//! event's [`AttackEvent::root`] and [`AttackEvent::parent`] are indices into
-//! the same [`ChunkFacts::events`] list, resolved the same way: a reference to
-//! an event that was not emitted degrades to self-root / no parent, exactly as
-//! `process` does (`processor.rb:139-147`).
+//! A blob's spawn tree is recorded as indices: an event's
+//! [`AttackEvent::root`] and [`AttackEvent::parent`] are indices into the
+//! same [`ChunkFacts::events`] list. A reference to an event that was not
+//! emitted degrades to self-root / no parent.
 
 use super::attack::AmbushKind;
 use super::outcome::OutcomeKind;
@@ -56,13 +53,11 @@ impl EventTarget {
 
 /// A critical, as recorded on the hit that produced it.
 ///
-/// The crit table entry's facts without its pattern: Lich keeps *"the whole
-/// `CritRanks` hash ... `:regex` is dropped"* (`processor.rb:1697-1707`), and
-/// this is that. The coup de grace has no table row -- its success line IS
-/// the killing blow -- and is recorded as a synthetic fatal at the struck
-/// location (owner ruling 2026-09-07).
+/// The crit table entry's facts, without its pattern. The coup de grace has
+/// no table row -- its success line IS the killing blow -- and is recorded
+/// as a synthetic fatal at the struck location.
 // `struct_excessive_bools` is right that this usually means a missing
-// enum. These are Lich's flags, each an independent fact a recorder
+// enum. These are the table's flags, each an independent fact a recorder
 // reads by name; an enum would encode a hierarchy the game does not have.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,9 +158,9 @@ impl Crit {
 
 /// One landed hit: its damage, bound to the crit it produced.
 ///
-/// *"ONE record per landed hit, damage bound to the crit it produced.
+/// ONE record per landed hit, damage bound to the crit it produced.
 /// Parallel arrays could not express the pairing: their counts differ on
-/// 28.7% of events and 48.5% of flares"* (`processor.rb:1674-1679`). `crit`
+/// 28.7% of events and 48.5% of flares (MEASURED). `crit`
 /// stays `None` when the lookahead finds none -- which IS the concussion
 /// marker: holy fire prints *"ravaged for 65"* then *"... 5 points of
 /// damage!"*, and only the 5 carries the fire crit.
@@ -233,7 +228,7 @@ pub struct Redirect {
     pub intended: String,
     /// The attack actually resolved against the guardian. `false` for the
     /// UAC shape, where the announce follows the attack line and the roll
-    /// still lands on the intended creature (`attacks.rb` corpus: 21 of 130).
+    /// still lands on the intended creature (MEASURED: 21 of 130 in a corpus).
     pub honored: bool,
 }
 
@@ -388,11 +383,9 @@ pub enum LossCause {
 
 /// A fact recognised while parsing, beside the attacks.
 ///
-/// Lich emits these on its event board (`emit_fact`) **after** the chunk's
-/// attacks, so a recorder keying on the open attack files them correctly
-/// (`processor.rb:158-166`). Here they are simply listed after
-/// [`ChunkFacts::events`], and each carries the event it rode, when it rode
-/// one.
+/// Listed after [`ChunkFacts::events`], so a recorder keying on the open
+/// attack files them correctly, and each carries the event it rode, when it
+/// rode one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fact {
     /// A status began or ended.
@@ -430,7 +423,7 @@ pub enum Fact {
     },
     /// A crit table's stun estimate, beside the `Stunned` status it implies.
     ///
-    /// Produced by the registry, not the parse (`processor.rb:2258`): the
+    /// Produced by the registry, not the parse: the
     /// table's row says how long, which no message does.
     Stun {
         /// The creature stunned.
@@ -442,7 +435,7 @@ pub enum Fact {
         /// The 1-based flare on that event, for a flare's crit.
         flare_seq: Option<usize>,
     },
-    /// A crit table's roundtime, in seconds (`processor.rb:2267`).
+    /// A crit table's roundtime, in seconds.
     Roundtime {
         /// The creature slowed.
         creature: Actor,
@@ -480,9 +473,9 @@ pub enum UcsKind {
 ///
 /// # One per chunk, never one per fact
 ///
-/// Lich emits six topics and its recorder reassembles the chunk from them with
-/// per-chunk uids, a batch id and an emit-order rule; several bugs recorded in
-/// `recorder.rb` are reassembly bugs. A consumer of `Event::Combat` reads the
+/// Splitting a chunk into separate topics would make every consumer
+/// reassemble it with per-chunk uids, a batch id and an emit-order rule,
+/// and reassembly is where bugs live. A consumer of `Event::Combat` reads the
 /// chunk the state machine produced instead, and an event's index is its
 /// identity.
 pub struct ChunkFacts {

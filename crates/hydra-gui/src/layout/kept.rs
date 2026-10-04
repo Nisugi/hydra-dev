@@ -1,6 +1,5 @@
 //! Where a play window's layout is kept, and reading and writing it: a file
-//! per character, by game and name (`plan/50` §6 item 6). Moved out of
-//! `layout.rs` when the window lock took it past its cap.
+//! per character, by game and name.
 
 use std::path::{Path, PathBuf};
 
@@ -9,7 +8,7 @@ use super::{Layout, VERSION};
 impl Layout {
     /// `character`'s saved layout on `instance` in `dir`: by game and name,
     /// so a character on Prime and one of the same name on Shattered each
-    /// keep their own (`plan/50` §6 item 6). One saved under the name alone,
+    /// keep their own. One saved under the name alone,
     /// as layouts were kept before, is taken as the first. `None` when there
     /// is none, or it cannot be read, when a fitted one does.
     pub(crate) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Option<Self> {
@@ -26,8 +25,8 @@ impl Layout {
     /// Save this as `character`'s layout on `instance` in `dir`. **A file
     /// already there that [`Layout::load`] could not read is kept**, beside
     /// it as `.unread`: a hand edit that broke it, or a later build's
-    /// layout, was fitted over and then written over by the first window
-    /// dragged (the review of 2026-09-29). The keys' writer refuses such a
+    /// layout, would otherwise be fitted over and then written over by the
+    /// first window dragged. The keys' writer refuses such a
     /// file; a layout is saved on every drag, so this one steps round it.
     ///
     /// # Errors
@@ -49,8 +48,7 @@ impl Layout {
 }
 
 /// The file at `path` moved beside itself when it is there and does not
-/// read as this build's: the layout's, and the preset library's (the crate
-/// review of 2026-10-01, GU-B-1).
+/// read as this build's: the layout's, and the preset library's.
 pub(super) fn keep_unread(path: &Path, reads: impl Fn(&str) -> bool) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,

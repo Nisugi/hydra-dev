@@ -3,8 +3,6 @@
 //! Plain data, no engine type and no egui, so the painter is a pure
 //! function of it.
 //!
-//! Blueprint: Cena's `cena-ui/src/map_scene.rs`, less the route.
-//!
 //! Cells are the layout's sheet cells: one step between two street rooms is
 //! several cells, so a building's rooms fit between them. A point is a cell
 //! position that need not be a cell's centre: a bend, or a dot beside a room.
@@ -83,7 +81,7 @@ pub struct SceneRoom {
     /// for the card a hover shows.
     #[serde(default)]
     pub paths: String,
-    /// What it is, as Despana marks places: `bank`, `healer`, `gemshop`...
+    /// What kind of place it is: `bank`, `healer`, `gemshop`...
     #[serde(default)]
     pub marks: Vec<String>,
 }

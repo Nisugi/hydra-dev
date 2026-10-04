@@ -2,50 +2,40 @@
 //!
 //! Two halves that do not touch each other:
 //!
-//! - **[`Creature`]** -- static game knowledge for 627 creatures, ported from
-//!   `lib/gemstone/creatures/` (3.3 MB of Ruby) via
-//!   `tools/extract_creatures.rb`. **Everything a template says**: levels,
+//! - **[`Creature`]** -- static game knowledge for 627 creatures, generated
+//!   by `tools/extract_creatures.rb`. **Everything a template says**: levels,
 //!   hit points, every attack and its strength, every defense, the room UIDs
 //!   each is found in, what it drops, its abilities, and every line it prints
 //!   -- arrival, attack, casting, standing up, shaking off a stun, dying.
 //! - **[`status::CreatureStatus`]** -- a stateless classifier over `<crtrStatus>`,
 //!   which the wire sends continuously during a fight.
 //!
-//! `plan/13` §4a names creature templates as a port-aggressively target, for
-//! the reason this data makes obvious: none of it is derivable. Somebody cast
-//! Limb Disruption at 329 creatures to find out which have limbs.
+//! None of this data is derivable, which is why it is carried whole.
+//! Somebody cast Limb Disruption at 329 creatures to find out which have
+//! limbs.
 //!
-//! # All of it, and why that was not always so
+//! # All of it
 //!
-//! > **AUTHOR, 2026-09-24:** *"The reason it was all there was multiple
-//! > reasons, one of which is a comprehensive beastiary, the other is the
-//! > messages have uses just because they haven't been made apparent yet. For
-//! > example when get to implementing kswole's behaviors that requires their
-//! > casting prep line."*
+//! Every message kind and every field is kept: a comprehensive bestiary, and
+//! messages whose uses are not all apparent yet. A behavior that answers a
+//! creature's casting preparation needs exactly the
+//! [`MessageKind::SpellPrep`] lines -- **281 lines across 169 creatures** --
+//! rather than a hand-written list of its own. The extractor aborts on any
+//! key it does not read, and [`load_problems`] reports any row or column this
+//! side does not.
 //!
-//! The first port (2026-09-20) kept 4 of the 13 message kinds and a subset of
-//! the rest, on the grounds that data with no consumer rots. It does not: the
-//! extractor regenerates it from upstream. The case the author names is exact
-//! -- `kswole.lic` keeps **134 hand-written regexes** of creature casting
-//! preparations (`kswole.lic:104-296`), and the bestiary's
-//! [`MessageKind::SpellPrep`] is **281 lines across 169 creatures**, dropped
-//! until 2026-09-24. The extractor now aborts on any key it does not read, and
-//! [`load_problems`] reports any row or column this side does not.
+//! # Not here: the live registry
 //!
-//! # NOT ported: the live registry
-//!
-//! `creature_base.rb` (748 lines) and `CreatureInstance` (`creature.rb:322-710`)
-//! track per-fight state -- accumulated damage, stun estimates, amputated body
-//! parts, a room roster with eviction and housekeeping. That is a **stateful
-//! consumer** in `plan/12` §3a's sense, and it overlaps the combat tracker the
-//! author deferred. What lives here is the classifier it would sit on.
+//! Per-fight state -- accumulated damage, stun estimates, amputated body
+//! parts, a room roster with eviction and housekeeping -- is a **stateful
+//! consumer**, and lives in `state/creatures.rs`. What lives here is the
+//! classifier it sits on.
 //!
 //! # The tri-state flags are measured facts, and absence is a third answer
 //!
-//! `_creature_template.rb` is explicit: *"true/false/nil if unknown"*, and for
-//! `limbs`, *"'has no limbs left!' after repeated casts = true; a refusal on
-//! the very first cast = false"*. Those were measured in game, one creature at
-//! a time.
+//! Each flag is true, false, or unknown. For `limbs`, "has no limbs left!"
+//! after repeated casts is true, and a refusal on the very first cast is
+//! false. Those were measured in game, one creature at a time.
 //!
 //! MEASURED across the 627 templates:
 //!
@@ -59,9 +49,8 @@
 //! So [`Creature::sleepable`] is `None` for **342 of 627**. A sorcerer asking
 //! "can I Sleep this" must be able to tell "measured, and no" from "nobody has
 //! tried" -- the same three-valued discipline as `PsmSet::has_table` and
-//! `Effects::active_in`. The treasure flags were read as plain `bool` until
-//! 2026-09-24, which told a looter that 164 creatures carry no boxes when
-//! nobody had looked.
+//! `Effects::active_in`. Read as a plain `bool`, the treasure flags would
+//! tell a looter that 164 creatures carry no boxes when nobody had looked.
 //!
 //! # A defense is usually a RANGE
 //!
@@ -81,7 +70,7 @@ use std::sync::OnceLock;
 
 /// A number the bestiary states as a range, a scalar, or not at all.
 ///
-/// `(106..116)` in the Ruby. A creature's attack strength and defenses vary
+/// `106..116` as a range. A creature's attack strength and defenses vary
 /// between spawns, and the templates record the observed span; a few are known
 /// exactly, and many are not recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -220,8 +209,7 @@ pub struct Creature {
     ///
     /// A map rather than twelve named fields: a caster wants their own
     /// circle's number, and a consumer asking for one it does not know about
-    /// should get `None` rather than fail to compile. Until 2026-09-24 four
-    /// of the twelve were not carried.
+    /// should get `None` rather than fail to compile.
     pub target_defense: BTreeMap<String, Stat>,
     /// Spells it has up in its own defense.
     pub defensive_spells: Vec<String>,
@@ -356,7 +344,7 @@ pub fn in_room(room_uid: u32) -> Vec<&'static Creature> {
 /// source is malformed.
 ///
 /// Fourteen, across every attack category. Exposed so a caller can report
-/// the shortfall rather than silently reading `None` (Rule 2.2).
+/// the shortfall rather than silently reading `None`.
 #[must_use]
 pub fn unparsed_attack_strengths() -> usize {
     bestiary().unparsed_strengths
@@ -366,9 +354,9 @@ pub fn unparsed_attack_strengths() -> usize {
 /// field takes, a row whose kind, category or list is unknown, a row naming
 /// a creature that does not exist.
 ///
-/// **Empty, and a test holds it there.** The first port shipped `height`,
-/// `speed` and `bcs` in `creatures.tsv` and never read them; a non-empty
-/// list is that failure, reported instead of silent.
+/// **Empty, and a test holds it there.** A column shipped in `creatures.tsv`
+/// and never read would be lost silently; a non-empty list is that failure,
+/// reported instead.
 #[must_use]
 pub fn load_problems() -> &'static [String] {
     &bestiary().problems

@@ -1,6 +1,4 @@
 //! The minimap's tests: its pictures, its clicks, its camera.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap/tests.rs`.
 
 use std::sync::Arc;
 

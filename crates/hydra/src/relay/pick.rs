@@ -21,8 +21,8 @@ pub(crate) enum Who {
 /// # Errors
 ///
 /// What to tell the player: nobody fits, or more than one does -- a whole
-/// name on two games among them, which went to the first found
-/// (Cena's crate review of 2026-09-28, R6).
+/// name on two games among them, rather than sending to whichever is found
+/// first.
 pub(crate) fn pick<'a>(typed: &str, running: &'a [Running]) -> Result<&'a Running, String> {
     let (game, name) = match typed.split_once(':') {
         Some((game, name)) => (Some(game.trim()), name.trim()),

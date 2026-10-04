@@ -1,8 +1,7 @@
 //! Attack initiations, pinned against real game messaging.
 //!
-//! Ported from `spec/lib/gemstone/combat/attack_defs_spec.rb`, whose cases are
-//! *"lines lifted from GSIV session logs, XML links intact where the game
-//! sends them"*. Each line is fed through the real parser, so the link and
+//! The cases are lines lifted from GSIV session logs, XML links intact where
+//! the game sends them. Each line is fed through the real parser, so the link and
 //! bold facts the classifier reads are the parser's, not a struct literal's.
 
 use hydra_model::state::lines::ChunkLine;
@@ -25,7 +24,7 @@ fn line_of(wire: &str) -> ChunkLine {
         .unwrap_or_default()
 }
 
-/// The spec's `bolded(id, noun, name)`: a creature link as the game wraps it.
+/// A creature link as the game wraps it.
 fn bolded(id: i64, noun: &str, name: &str) -> String {
     format!("<pushBold/><a exist=\"{id}\" noun=\"{noun}\">{name}</a><popBold/>")
 }
@@ -49,7 +48,7 @@ fn the_summoned_briar_dragging_its_victim_to_the_ground() {
 }
 
 #[test]
-fn the_briar_to_the_floor_variant_from_2026_01_logs() {
+fn the_briar_to_the_floor_variant() {
     let line = line_of(&format!(
         "The lashing emerald briar lashes out violently at {}, dragging it to the floor!",
         bolded(452_443_346, "warg", "a niveous giant warg")
@@ -82,7 +81,7 @@ fn the_briar_entangle_variants() {
 }
 
 /// Environmental / self-inflicted damage: no attacker, no `you` capture, yet
-/// the damage is ours to take (real-feed 2026-09-07).
+/// the damage is ours to take (real feed).
 #[test]
 fn a_frigid_wind_cold_tick_is_inbound_damage_to_us() {
     let line = line_of("The burn of the cold tears precious warmth from your flesh.");
@@ -198,9 +197,8 @@ fn ambient_spell_messaging_with_no_caster_is_not_claimed() {
 }
 
 // Inbound attacks (creature -> us). The only creature link on such a line is
-// the ATTACKER; before this, Lich's line-scan fallback installed it as its
-// own target and applied the damage it dealt US to IT -- 268 self-attributed
-// attacks across the log archive.
+// the ATTACKER; a line-scan fallback would install it as its own target and
+// apply the damage it dealt US to IT.
 
 #[test]
 fn a_swing_at_us_never_resolves_the_attacker_as_its_own_target() {
@@ -229,7 +227,8 @@ fn a_natural_weapon_attack_against_us_is_inbound() {
 }
 
 /// Defs that name us in the pattern LITERAL, not a capture: an attacker
-/// capture and no target capture, which also fell through to the line scan.
+/// capture and no target capture, which must not fall through to the line
+/// scan.
 #[test]
 fn an_inbound_def_that_names_us_in_its_literal_is_inbound() {
     let line = line_of(&format!(
@@ -250,10 +249,10 @@ fn our_own_outbound_attack_still_resolves_a_creature_target() {
     let attack = AttackLine::classify(&line).expect("an attack");
     assert!(!attack.inbound);
     assert_eq!(target_id(&attack), Some(4242));
-    // The generic swing def captures no weapon; Lich reads it separately
-    // (`parse_swing_weapon`) to claim pre-flares by weapon.
+    // The generic swing def captures no weapon; it is read separately to
+    // claim pre-flares by weapon.
     assert_eq!(attack.weapon, None, "the def itself names no weapon");
-    // Lich's pattern consumes the article: `(?:an? |your |some )?` precedes
+    // The pattern consumes the article: `(?:an? |your |some )?` precedes
     // the capture, so "a kelyn-edged..." reads as "kelyn-edged...".
     assert_eq!(
         hydra_model::state::combat::attack::swing_weapon(&line).as_deref(),
@@ -303,8 +302,8 @@ fn a_creature_attacking_another_creature_resolves_both() {
     assert_eq!(attack.attacker.as_ref().and_then(|a| a.id), Some(7));
 }
 
-/// `:tremors` has an attacker capture and no target capture, so the line scan
-/// returned the attacker. Nothing can attack itself.
+/// `tremors` has an attacker capture and no target capture, so a line scan
+/// would return the attacker. Nothing can attack itself.
 #[test]
 fn a_self_referential_target_on_an_untargeted_aoe_is_dropped() {
     let line = line_of(&format!(
@@ -341,8 +340,7 @@ fn positioning_strike_third_party_form_is_a_foreign_target() {
     );
 }
 
-// UCS inbound positioning -- `parser_inbound_spec`'s cases for the hand-ported
-// tag-reading patterns.
+// UCS inbound positioning -- the hand-written tag-reading patterns.
 
 #[test]
 fn the_creature_tier_against_us_line_parses() {
@@ -424,16 +422,15 @@ fn dispel_flux_matches_all_three_sphere_nouns() {
     }
 }
 
-// The three re-scanning bugs `state/chunks.rs` records, as guards on the
-// link-position rules that replace the re-scan.
+// Three re-scanning bugs, as guards on the link-position rules that replace
+// a re-scan.
 
 /// **The attacker is the LAST link in its capture.**
 ///
-/// `parser.rb:196-214`: a flavour prefix can carry the attacker's own pronoun
-/// link first -- *"Froth bubbling on `<his>` lips, `<a tattooed gigas
-/// berserker>` swings..."* -- and taking the first recorded the attacker as
-/// "his" (hunt log 2026-09-07). Same id either way; the NAME is what the bug
-/// got wrong.
+/// A flavour prefix can carry the attacker's own pronoun link first --
+/// *"Froth bubbling on `<his>` lips, `<a tattooed gigas berserker>`
+/// swings..."* -- and taking the first records the attacker as "his". Same id
+/// either way; the NAME is what that gets wrong.
 #[test]
 fn the_attacker_is_the_last_link_in_its_capture() {
     let line = line_of(&format!(
@@ -449,12 +446,11 @@ fn the_attacker_is_the_last_link_in_its_capture() {
 
 /// **A possessive INSIDE the link still resolves the target.**
 ///
-/// `parser.rb:198-205`, `OPEN_LINK_TAIL_PATTERN`: the game writes
-/// `<a>grim gigas skald's</a> open wound`, so a `(?<target>.+?)'s` capture
-/// ends at the apostrophe, inside the link, and Lich's first pass found no
-/// link at all -- *"10 bleed ticks on named creatures, all unattributed"*
-/// (Rysk logs 2026-09-11). A byte span that ends inside a run still overlaps
-/// it, so here it is the same lookup.
+/// The game writes `<a>grim gigas skald's</a> open wound`, so a
+/// `(?<target>.+?)'s` capture ends at the apostrophe, inside the link, and a
+/// lookup for a link that starts and ends with the capture finds none -- the
+/// bleed tick goes unattributed. A byte span that ends inside a run still
+/// overlaps it, so here it is the same lookup.
 #[test]
 fn a_possessive_inside_the_link_still_resolves() {
     let line = line_of(&format!(
@@ -475,8 +471,8 @@ fn a_possessive_inside_the_link_still_resolves() {
 
 /// **Only a BOLDED link is a line-scan target.**
 ///
-/// `parser.rb:325-343`: *"Non-bolded links are equipment, objects, or other
-/// non-combatants."* A flurry round line names our own blade as an unbolded
+/// Non-bolded links are equipment, objects, or other non-combatants. A
+/// flurry round line names our own blade as an unbolded
 /// link and captures nothing; the line scan must not make the blade the
 /// target.
 #[test]

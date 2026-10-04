@@ -1,47 +1,39 @@
 //! `CritEntry`: one row of one critical-hit table.
 //!
-//! Split from `crit/types.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. That file reached 401 lines against the 400
-//! default, and the seam it offered was the obvious one: the enums are the
-//! vocabulary, this is the record built out of them.
+//! The enums in `crit/types.rs` are the vocabulary; this is the record built
+//! out of them.
 //!
-//! The field set is Lich's, minus `:type` and `:location`, which are carried
-//! by `damage_type` and `location`. Lich stores each twice -- once as a hash
-//! key and once inside the record -- and the extractor asserts the two agree
-//! for all 2,394 entries before dropping the duplicate (`plan/05` §-1, DRY).
+//! The source tables give the damage type and location twice -- once as a
+//! table key and once inside the record. The extractor asserts the two agree
+//! for all 2,394 entries and keeps one copy, in `damage_type` and `location`.
 
 use super::types::{DamageType, Location, Position, SecondaryWound};
 
 /// The sentinel `stunned` value meaning "this crit stuns, for an unknown
 /// number of rounds".
 ///
-/// Lich's own template states the convention
-/// (`generic_critical_table.rb:23`: "use 999 for unknown").
+/// 999 is the convention the source tables use for "unknown".
 pub const STUN_UNKNOWN: u16 = 999;
 
 /// One row of one critical-hit table: what this crit does, and the message
 /// that announces it.
 ///
-/// The field set is Lich's, minus `:type` and `:location`, which are carried
-/// by `damage_type` and `location` here. Lich stores each twice -- once as a
-/// hash key and once inside the record -- and the extractor asserts the two
-/// agree for all 2,394 entries before dropping the duplicate
-/// (`plan/05` §-1, DRY).
-// Eight of Lich's nineteen fields are booleans, and clippy's
+/// The damage type and location appear once, in `damage_type` and
+/// `location`; the extractor checked that the source's duplicate copies agree.
+// Eight of the nineteen fields are booleans, and clippy's
 // `struct_excessive_bools` is right that this usually means a missing enum.
 // Here it does not: these eight are INDEPENDENT effects that co-occur -- a
 // single crit can be fatal and amputate and stun and silence at once, and 255
 // entries do set `amputated` alongside other flags. Collapsing them into an
-// enum would forbid combinations the data contains. The schema is also not
-// ours to redesign: it is Lich's, documented at generic_critical_table.rb:19-36,
-// and the parity test asserts field-for-field equality with it, so a "tidier"
-// shape here would mean the port no longer matches what it ported.
+// enum would forbid combinations the data contains. The fields also mirror
+// the source tables one for one, and the digest test asserts field-for-field
+// equality with them, so a "tidier" shape here would stop matching the data.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CritEntry {
-    /// Which table this row is from: column 1 of the TSV, Lich's level-1 key.
+    /// Which table this row is from: column 1 of the TSV.
     pub damage_type: DamageType,
-    /// Where the hit landed: Lich's level-2 key within the table.
+    /// Where the hit landed: the row's key within its table.
     pub location: Location,
     /// Measured 0..=11.
     pub rank: u8,
@@ -59,22 +51,21 @@ pub struct CritEntry {
     /// without saying for how long. A caller that treats this as a duration
     /// will wait a very long time, so `stun_is_known` exists to ask.
     pub stunned: u16,
-    /// The crit severs the limb at `location` (Lich: "the LOCATION to be
-    /// severed").
+    /// The crit severs the limb at `location`.
     pub amputated: bool,
-    /// **`false` in all 2,394 entries.** Kept because it is part of the schema
-    /// Lich documents (`reference/lich-5/lib/gemstone/critranks/generic_critical_table.rb:25`) and a future table may
-    /// set it, but it carries no information today. Measured:
+    /// **`false` in all 2,394 entries.** Kept because it is part of the table
+    /// schema and a future table may set it, but it carries no information
+    /// today. Measured:
     /// `cut -f9 crates/hydra-model/data/crit_tables.tsv | tail -n +2 | sort -u`
     /// prints `0` and nothing else.
     pub crippled: bool,
     /// The crit leaves the target unconscious or asleep.
     pub sleeping: bool,
-    /// The crit leaves the target dazed; Lich's template ties this to
+    /// The crit leaves the target dazed; the tables use this for
     /// unarmed-combat crits.
     pub dazed: bool,
-    /// The target favors the wounded limb. Lich's template marks the meaning
-    /// "true false or location tbd", so read it as a bare flag only.
+    /// The target favors the wounded limb. The tables leave its finer meaning
+    /// undecided, so read it as a bare flag only.
     pub limb_favored: bool,
     /// Extra roundtime in seconds. Measured domain {0, 2, 5, 10, 20}.
     pub roundtime: u8,
@@ -86,10 +77,11 @@ pub struct CritEntry {
     pub wound_rank: u8,
     /// A second wound at another location; `None` for all but 156 entries.
     pub secondary_wound: Option<SecondaryWound>,
-    /// The regex source that matches this crit's message, as Lich writes it.
+    /// The regex source that matches this crit's message, as the table
+    /// writes it.
     ///
     /// Kept beside the compiled form so a caller can report *why* a line
-    /// matched, and so the parity test can compare against the TSV.
+    /// matched, and so the digest test can compare against the TSV.
     pub pattern: String,
 }
 

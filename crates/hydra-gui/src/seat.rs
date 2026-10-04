@@ -1,8 +1,6 @@
 //! One character as its windows see it: what its feed heard and the last
 //! snapshot, and the way to send it a line.
 //!
-//! Blueprint: Cena's `cena-gui/src/sessions.rs` (the seat) and `feed.rs`.
-//!
 //! The window has the main thread; the feed runs on the binary's runtime,
 //! beside the session. It hears each event into the story, asks for a fresh
 //! snapshot at most every 100 ms while events come, and wakes the hub and the

@@ -1,10 +1,9 @@
-//! [`ReplaySource`]: the second [`ByteSource`] implementor, and the one
-//! criterion 7 is about.
+//! [`ReplaySource`]: the second [`ByteSource`] implementor, which plays a
+//! recorded session back.
 //!
-//! `plan/12:551`: "The whole session is recorded and replays deterministically
-//! in a test, **with no network**." This type touches no socket, no DNS and no
-//! TLS, which is the literal content of "with no network" -- it cannot reach
-//! one, rather than being asked not to.
+//! A recorded session replays deterministically in a test, **with no
+//! network**. This type touches no socket, no DNS and no TLS -- it cannot
+//! reach a network, rather than being asked not to.
 //!
 //! # Chunk boundaries are the point
 //!
@@ -17,8 +16,8 @@
 //!
 //! It keeps them. A replay has no peer to answer, so a write cannot change
 //! what comes back -- the recording already fixed that. Keeping them is what
-//! lets a test assert the session sent what the behavior asked it to, which is
-//! how criterion 3's "goes through the same queue" is observed without a game.
+//! lets a test assert the session sent what it was asked to, which is how
+//! "every command goes through the same queue" is observed without a game.
 
 use crate::bytes::ByteSource;
 use std::io;
@@ -59,8 +58,9 @@ impl ReplaySource {
         &self.written
     }
 
-    /// Whether [`ByteSource::shutdown`] has been called. Criterion 6 asserts
-    /// on this: "no leaked sockets" is, for a replay, "the source was closed".
+    /// Whether [`ByteSource::shutdown`] has been called. A clean-disconnect
+    /// test asserts on this: "no leaked sockets" is, for a replay, "the source
+    /// was closed".
     #[must_use]
     pub fn is_shutdown(&self) -> bool {
         self.shutdown

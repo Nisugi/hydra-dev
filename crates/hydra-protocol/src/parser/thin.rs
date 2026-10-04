@@ -1,15 +1,8 @@
-//! The thin tier: a typed frame for every wire tag M1 does not model.
+//! The thin tier: a typed frame for every wire tag not modelled in depth.
 //!
-//! Split out of `dispatch.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap.
-//!
-//! `plan/12` section 7.1 scopes M1 to room, prompt and vitals; those have real
-//! handlers in `dispatch.rs`. Everything else lands here, and the scope
-//! decision is that it still **parses and renders**: a typed variant carrying
-//! the wire's own attributes, never a `todo!()` and never a drop. Vellum
-//! swallows roughly 50 of its known tags at `debug!` level
-//! (`src/parser.rs:1044`); this module is the deliberate refusal to inherit
-//! that.
+//! Room, prompt and vitals have real handlers in `dispatch.rs`. Everything
+//! else lands here, and it still **parses and renders**: a typed variant
+//! carrying the wire's own attributes, never a `todo!()` and never a drop.
 
 use super::inner::inner_display_text;
 use crate::frame::{ActiveEffect, Attrs, DialogWidgets, Frame};
@@ -18,11 +11,10 @@ use crate::text;
 
 /// Shortest interval between mana/health pulses, in seconds.
 ///
-/// The wire sends `<pulse mana="1"/>` bare -- VERIFIED as the only form in a
-/// 272-file corpus sample, 1,419 of 1,419 occurrences -- so the interval is
-/// implied rather than stated and a default is the only way to have one.
-/// Vellum's (`src/parser/handlers.rs:761-765`); `0` would claim the pulse is
-/// instantaneous.
+/// The wire sends `<pulse mana="1"/>` bare -- the only form in a 272-file
+/// corpus sample, 1,419 of 1,419 occurrences -- so the interval is implied
+/// rather than stated and a default is the only way to have one. `0` would
+/// claim the pulse is instantaneous.
 const PULSE_MIN_SECS: u32 = 46;
 
 /// Longest interval between mana/health pulses, in seconds. See
@@ -31,18 +23,17 @@ const PULSE_MAX_SECS: u32 = 75;
 
 /// The thin tier: a typed frame carrying the wire's own attributes.
 ///
-/// Rule 2.2's second half lives here. A name in [`tags::is_known`] gets its
+/// A name in [`tags::is_known`] gets its
 /// variant; a name that is not gets [`Frame::UnknownTag`] with the raw bytes,
 /// so a protocol change announces itself instead of being swallowed.
 pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
     // Built on demand, not up front. Most arms never read the bag -- the
-    // hands, the timers, `indicator` -- and building it eagerly walked every
-    // attribute of every one of them into owned strings only to drop them.
-    // MEASURED 2026-09-23, release build, 1M `parse_line` calls over
-    // `<indicator>`, `<roundTime>`, `<left>` and `<spell>` in rotation, three
-    // runs each: 864/750/736 ms eager, 475/480/479 ms lazy. The paired ones
-    // were worse than wasted: `attributes` over `<left exist=..>sword</left>`
-    // walks the body too.
+    // hands, the timers, `indicator` -- and building it eagerly would walk
+    // every attribute of every one of them into owned strings only to drop
+    // them: in a release build, 1M `parse_line` calls over `<indicator>`,
+    // `<roundTime>`, `<left>` and `<spell>` take ~800 ms eager against
+    // ~480 ms lazy. The paired ones are worse than wasted: `attributes` over
+    // `<left exist=..>sword</left>` walks the body too.
     let attrs = || -> Attrs { text::attributes(tag) };
     let id = || text::attribute(tag, "id").unwrap_or_default();
     match name {
@@ -60,8 +51,8 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
         },
         // A timer whose value is not a number -- absent, negative, too large,
         // or words -- is a tag that cannot be read, not a timer of zero: a
-        // zero ends a roundtime the game never ended (the crate review of 2026-09-28, R9).
-        // The frame keeps its bytes, and the model leaves the timer as it was.
+        // zero ends a roundtime the game never ended. The frame keeps its
+        // bytes, and the model leaves the timer as it was.
         "roundTime" | "castTime" | "timer" => {
             let Some(value) = text::attribute_u32(tag, "value") else {
                 return Frame::MalformedTag {
@@ -87,7 +78,7 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
         //   $ grep -h -o '</label>' <272 stratified files> | wc -l  ->       0
         //
         // 1,486,284 opens, zero closes. Every one is self-closing with
-        // `value=`. UPGRADE TRIGGER: a non-zero `</label>` count in the Tier 2
+        // `value=`. UPGRADE TRIGGER: a non-zero `</label>` count in the corpus
         // replay means adding `"label"` to `is_paired` in `parser.rs`.
         "label" => Frame::Label {
             id: id(),
@@ -120,13 +111,11 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
             dialog: dialog.map(str::to_owned),
             attrs: attrs(),
         },
-        // The `Icon` prefix is kept, deliberately, where Vellum strips it
-        // (`src/parser/handlers.rs:427`). The wire id IS `IconSTUNNED` in all
-        // 22,749 occurrences across a 272-file sample, and stripping is a
-        // rename: it makes the frame disagree with the bytes for the benefit
-        // of a presentation layer that does not exist yet. Rule 2.1 puts
-        // parsing here and naming above; the layer that wants `STUNNED` can
-        // strip five characters.
+        // The `Icon` prefix is kept, deliberately. The wire id IS
+        // `IconSTUNNED` in all 22,749 occurrences across a 272-file sample,
+        // and stripping is a rename: it makes the frame disagree with the
+        // bytes. Parsing is here and naming above; the layer that wants
+        // `STUNNED` can strip five characters.
         //
         // `visible=` absent is treated as inactive, and that is safe rather
         // than merely convenient: the attribute is present in all 22,749 of
@@ -138,8 +127,7 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
         // `<objectives>` has NO arm here, deliberately. It is a paired tag,
         // so every form of it -- self-closing, empty, or carrying rows --
         // reaches `dispatch::objectives` and never this function. An arm
-        // here was unreachable, and a mutation test proved it: hard-coding
-        // its action to `FullRefresh` broke nothing, because nothing ran it.
+        // here would be unreachable code that nothing tests.
         //
         // A stray `<objective>` outside any envelope IS reachable: typed as
         // itself rather than falling through to the placement-attrs bag.
@@ -211,13 +199,9 @@ fn thin_frame_rest(name: &str, tag: &str) -> Frame {
         "cmdtimestamp" => Frame::CmdTimestamp {
             version: text::attribute(tag, "data").unwrap_or_default(),
         },
-        // The token is carried in `id=`, not in an attribute called `token`:
-        // VERIFIED against `reference/VellumFE/src/parser/handlers.rs:910`,
-        // `token: Self::extract_attribute(tag, "id")`. Reading `token` meant
-        // the field was always empty, so no response could be matched to its
-        // request. The tag is absent from a 272-file corpus sample, so this
-        // was latent rather than live -- but an always-empty named field is a
-        // claim the type makes and does not keep.
+        // An inventory response's token is carried in `id=`, not in an
+        // attribute called `token`: reading `token` would leave the field
+        // always empty, so no response could be matched to its request.
         // `inventoryManager` and `inventoryViewItem` are assembled rather
         // than thinned -- one in `dispatch.rs` (its body is `<i>` children on
         // one line), one in `view_item.rs` (its body spans lines). Neither
@@ -227,17 +211,14 @@ fn thin_frame_rest(name: &str, tag: &str) -> Frame {
                 .or_else(|| text::attribute(tag, "url"))
                 .unwrap_or_default(),
         },
-        // `mana` is the attribute's VALUE, not its presence. `is_some()` made
-        // the field carry no information at all: the wire always sends the
-        // attribute, so every pulse read `true`. Measured over 272 corpus
-        // files, the split is almost exactly even -- 710 `mana="1"` against
-        // 709 `mana="0"` -- so half of all pulses were reported wrongly.
-        // Vellum reads the value (`src/parser/handlers.rs:761`).
+        // `mana` is the attribute's VALUE, not its presence. Presence carries
+        // no information at all: the wire always sends the attribute, and
+        // over 272 corpus files the split is almost exactly even -- 710
+        // `mana="1"` against 709 `mana="0"`.
         //
-        // The `min`/`max` defaults of 46/75 are load bearing and are Vellum's:
-        // VERIFIED that every `<pulse>` in that sample is bare
-        // (`<pulse mana="1"/>`), so the wire states the alternation and leaves
-        // the interval implied.
+        // The `min`/`max` defaults of 46/75 are load bearing: every `<pulse>`
+        // in that sample is bare (`<pulse mana="1"/>`), so the wire states
+        // the alternation and leaves the interval implied.
         "pulse" => Frame::Pulse {
             mana: text::attribute(tag, "mana").as_deref() == Some("1"),
             min: text::attribute_u32(tag, "min").unwrap_or(PULSE_MIN_SECS),
@@ -251,13 +232,12 @@ fn thin_frame_rest(name: &str, tag: &str) -> Frame {
         "PantheonStatus" => Frame::PantheonStatus {
             value: text::attribute_u32(tag, "value").unwrap_or_default(),
         },
-        // `dynaStream` and `clearDynaStream` were here and are NOT window
-        // declarations -- they feed and clear a streamBox control
-        // (`Wrayth protocol.txt:169-170`). Handled in `dispatch.rs` beside
-        // `<stream>`, which had the identical bug (review PR-4). `stream`
-        // itself is gone from this arm for the same reason: every form of it
-        // is handled in `dispatch.rs`, and a name left here only invites the
-        // next caller of `thin_frame` to declare a window nobody sent.
+        // `dynaStream` and `clearDynaStream` are NOT window declarations --
+        // they feed and clear a streamBox control -- and are handled in
+        // `dispatch.rs` beside `<stream>`. `stream` itself is not in this arm
+        // for the same reason: every form of it is handled in `dispatch.rs`,
+        // and a name here would only invite the next caller of `thin_frame`
+        // to declare a window nobody sent.
         "streamId" => Frame::StreamWindow {
             id: id(),
             title: text::attribute(tag, "title"),
@@ -268,7 +248,7 @@ fn thin_frame_rest(name: &str, tag: &str) -> Frame {
         // row when it looks like one, otherwise a window hint carrying its
         // attributes. Nothing is dropped.
         _ if tags::is_known(name) => known_fallback(name, tag),
-        // Rule 2.2: unmodelled markup, carried whole, never dropped.
+        // Unmodelled markup, carried whole, never dropped.
         _ => Frame::UnknownTag {
             name: name.to_owned(),
             raw: tag.to_owned(),
@@ -288,7 +268,7 @@ fn known_fallback(name: &str, tag: &str) -> Frame {
             id: text::attribute(tag, "id").unwrap_or_default(),
         },
         // Typed for the same reason: a Lich started late is told its game
-        // by it (`plan/51` §7, step 4).
+        // by it.
         "settingsInfo" => Frame::SettingsInfo {
             instance: text::attribute(tag, "instance"),
             attrs,
@@ -298,25 +278,17 @@ fn known_fallback(name: &str, tag: &str) -> Frame {
             id: name.to_owned(),
             attrs,
         },
-        // `reward` was here and was destroying its own payload. The wire
+        // `reward` is NOT here, though it looks like an effect row. The wire
         // sends `<reward type='fame' amount='20000'/>` -- self-closing, with
-        // neither `id` nor `time` nor body text. Every field this arm reads
-        // was therefore absent, and the result was
-        // `ActiveEffect { category: "reward", id: "", text: "", time: None }`:
-        // an empty husk, with `type` and `amount` dropped on the floor. That
-        // is the drop-nothing rule (`plan/05` Rule 2.2) violated by a handler
-        // that looked like it was handling something.
+        // neither `id` nor `time` nor body text -- so every field this arm
+        // reads would be absent, and the result an empty husk with `type`
+        // and `amount` dropped on the floor. In a 1,547-file corpus sample
+        // every `<reward>` has that shape, `type` being `fame` or
+        // `experience`.
         //
-        // VERIFIED against the corpus, 1,547-file stride-7 sample: 624
-        // `<reward>`, **all 624** of the shape `<reward type='X' amount='X'/>`,
-        // **0** carrying `id`, **0** carrying `time`. `type` is `fame` (312)
-        // or `experience` (312).
-        //
-        // The fix is to delete it from this arm, not to grow the arm: falling
-        // through to `WindowHints` below carries `attrs` whole, which keeps
-        // `type` and `amount` and anything Simutronics adds later. Saga's
-        // own parser reads a third form, `<reward type='custom' label='...'/>`
-        // (`plan/15` §6.4); an `attrs` bag needs no change to carry it.
+        // Falling through to `WindowHints` below carries `attrs` whole, which
+        // keeps `type` and `amount` and anything Simutronics adds later, such
+        // as a `<reward type='custom' label='...'/>`.
         "celebration" => Frame::ActiveEffect(ActiveEffect {
             category: name.to_owned(),
             id: text::attribute(tag, "id").unwrap_or_default(),

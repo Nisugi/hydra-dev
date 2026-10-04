@@ -3,36 +3,28 @@
 //! # A disk is a room object named for someone
 //!
 //! `Bagagwa disk`, `fiery red Vasstryke disk`, `four-toned Desorceri coffret`.
-//! Eleven nouns carry them (`gemstone/disk.rb:4`), and the display text puts
-//! the owner's name, capitalised, right before the noun -- which is what makes
-//! a disk findable without the game ever labelling one as such. Lich reads it
-//! so: `thing.name =~ /\b([A-Z][a-z]+) #{Regexp.union(NOUNS)}\b/`
-//! (`disk.rb:7`). Here the noun comes typed off the link, so only the owner's
-//! word is read: the word before the noun, `[A-Z][a-z]+` as Lich has it. A
-//! name may not be any other shape:
+//! Eleven nouns carry them ([`DISK_NOUNS`]), and the display text puts the owner's
+//! name, capitalised, right before the noun -- which is what makes a disk
+//! findable without the game ever labelling one as such. The noun comes
+//! typed off the link, so only the owner's word is read: the word before the
+//! noun, a capital then lowercase letters (`[A-Z][a-z]+`). The game allows no
+//! other shape of name: no `McTavish`, no `D'iel`.
 //!
-//! > **AUTHOR, 2026-09-20:** *"you're making up names now, Gemstone doesn't let
-//! > you do McTavish or D'iel as a name."*
-//!
-//! > **CORRECTED 2026-10-01.** This read the owner off a possessive,
-//! > `Ryeka's disk`, and every test here was written in that form. The game
-//! > never sends one. MEASURED over Hydra's 45 wire logs of 2026-09-23 to
-//! > 2026-09-30 (`logs/**/*.bytes`, every `<a ... noun="<disk noun>">...</a>`):
-//! > 2,953 links, 83 distinct; **0** possessive, 76 a capitalised name before
-//! > the noun (`Bagagwa disk`, `rusty iron Duffield disk`), and 7 furniture or
-//! > loot (`iron-bound walnut chest`, `crimson sphere`). The author's own room
-//! > in `tests/claim.rs` already said it: `faenor Demandred disk`. So this
-//! > found no disk at all on the wire, and the hunt's rule that a stranger's
-//! > disk holds a room (`hunt/engine.rs`, `hold_room`) never fired. The test
-//! > was the bug's twin: an invented line agrees with the code that was
-//! > written from it.
+//! **There is no possessive.** MEASURED over 45 wire logs (`logs/**/*.bytes`,
+//! every `<a ... noun="<disk noun>">...</a>`): 2,953 links, 83 distinct;
+//! **0** possessive (`Ryeka's disk`), 76 a capitalised name before the noun
+//! (`Bagagwa disk`, `rusty iron Duffield disk`), and 7 furniture or loot
+//! (`iron-bound walnut chest`, `crimson sphere`). A test written from an
+//! invented possessive line would agree with code written from the same
+//! invention and find no disk on the wire; the tests here use the wire's
+//! shape (`faenor Demandred disk`).
 
 use super::room::RoomItem;
 
 /// The eleven nouns a floating disk can be.
 ///
-/// `gemstone/disk.rb:4`, verbatim and in its order. A twelfth would be a
-/// visible change here rather than a silent miss.
+/// All eleven. A twelfth would be a visible change here rather than a
+/// silent miss.
 pub const DISK_NOUNS: [&str; 11] = [
     "cassone", "chest", "coffer", "coffin", "coffret", "disk", "hamper", "saucer", "sphere",
     "trunk", "tureen",
@@ -70,7 +62,7 @@ impl Disk {
 }
 
 /// `"fiery red Vasstryke disk"` -> `"Vasstryke"`, given the noun: the word
-/// before it, when it is a name, `[A-Z][a-z]+` (`disk.rb:7`).
+/// before it, when it is a name, `[A-Z][a-z]+`.
 fn owner_of(text: &str, noun: &str) -> Option<String> {
     let before = text.strip_suffix(noun)?.strip_suffix(' ')?;
     let owner = before.rsplit(' ').next()?;
@@ -91,9 +83,8 @@ impl crate::state::Room {
 
     /// The disk belonging to `owner`, if it is here.
     ///
-    /// Exact, not a substring. Lich matches with `item.name.include?(name)`
-    /// (`disk.rb:12`), so a character called `Rye` would find `Ryeka disk`
-    /// and try to loot a stranger's property.
+    /// Exact, not a substring: with a substring match a character called
+    /// `Rye` would find `Ryeka disk` and try to loot a stranger's property.
     #[must_use]
     pub fn disk_of(&self, owner: &str) -> Option<Disk> {
         self.disks().find(|disk| disk.owner == owner)

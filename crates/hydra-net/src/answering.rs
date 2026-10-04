@@ -4,21 +4,19 @@
 //!
 //! The two answer different questions and have opposite end-of-stream
 //! behaviour, which is the whole reason they are separate types rather than
-//! one type with a mode field (Rule -1's "no config option with one value"
-//! cuts both ways -- a field with two values that select two unrelated
-//! behaviours is two types wearing a trench coat).
+//! one type with a mode field: a field with two values that select two
+//! unrelated behaviours is two types wearing a trench coat.
 //!
 //! - `ReplaySource` is a **transcript**. It hands back exactly the chunks a
-//!   real session read, in order, and then **ends the stream**. Criterion 7
-//!   ("the whole session is recorded and replays deterministically") is about
-//!   reproducing a past session, and a transcript that never ended would never
-//!   finish replaying.
+//!   real session read, in order, and then **ends the stream**. It exists to
+//!   reproduce a past session deterministically, and a transcript that never
+//!   ended would never finish replaying.
 //! - `AnsweringSource` is a **stand-in for the game**. It emits its canned
 //!   reply when a command is written and otherwise **stays pending forever**,
 //!   because a real game does not hang up when it has nothing to say. That is
-//!   what criteria 3, 4 and 5 need: a session that is still alive in the
-//!   middle of a behavior, so there is a midpoint to interleave into and
-//!   something to stop.
+//!   what tests of interleaving and cancellation need: a session that is
+//!   still alive in the middle of a behavior, so there is a midpoint to
+//!   interleave into and something to stop.
 //!
 //! An `AnsweringSource` that returned `Ok(0)` when idle would end the session
 //! before a behavior's second iteration, and every cancellation test built on
@@ -26,8 +24,8 @@
 //!
 //! # Why the reply is keyed to a write
 //!
-//! `plan/12` §4.4's attribution rule is temporal: "a round trip owns the frame
-//! stream from the moment its bytes are written until its terminator". A
+//! Attributing frames to a command is temporal: a round trip owns the frame
+//! stream from the moment its bytes are written until its terminator. A
 //! source that emitted its prompt on a timer instead would close windows that
 //! no command opened -- and a test built on it would be testing the timer.
 //!
@@ -36,10 +34,10 @@
 //! The real game is not keyed to writes: it sends a prompt after everything
 //! it says, asked for or not, so a creature walking in ends in a prompt
 //! exactly as the reply to `fire` does. A prompt that is not the reply is
-//! the game's, not a mis-attribution to design out of the double, and the
-//! hunt's 2026-09-30 defect was a driver that took one for its answer
-//! (`cena-behavior`'s `hunt/answer.rs`). `say` delivers bytes owed to no
-//! write, when the test says so: never on a timer.
+//! the game's, not a mis-attribution to design out of the double, and a
+//! driver that takes one for its answer is a real defect a test must be able
+//! to show. `say` delivers bytes owed to no write, when the test says so:
+//! never on a timer.
 
 use crate::bytes::ByteSource;
 use std::io;
@@ -50,27 +48,27 @@ use tokio::sync::Notify;
 /// What an [`AnsweringSource`] saw and said. Shared, so a test can read it
 /// while the actor owns the source.
 ///
-/// This is **not** a process global (Rule 5.2, `plan/05:400-408`): it is an
-/// owned `Arc` handed to one source, with no `static` behind it, so N of these
-/// coexist in one process without seeing each other.
+/// This is **not** a process global: it is an owned `Arc` handed to one
+/// source, with no `static` behind it, so N of these coexist in one process
+/// without seeing each other.
 #[derive(Debug, Default)]
 pub struct Transcript {
     /// Every message written, in order, newline included.
     pub written: Vec<Vec<u8>>,
-    /// Whether the source was shut down. Criterion 6 reads this.
+    /// Whether the source was shut down.
     pub shutdown: bool,
     /// While true, a write is recorded but **no reply is queued**.
     ///
-    /// This is what lets a test hold a round-trip window OPEN. Criterion 5 is
-    /// about a command typed *mid-behavior*, and "mid" means the behavior's
-    /// own command is on the wire with its terminator still to come -- not
-    /// that the behavior happens to be parked between iterations. A test
-    /// without this switch can only reach the second state, and would pass on
-    /// an implementation that preempted a genuinely in-flight command.
+    /// This is what lets a test hold a round-trip window OPEN. A command typed
+    /// *mid-behavior* means the behavior's own command is on the wire with
+    /// its terminator still to come -- not that the behavior happens to be
+    /// parked between iterations. A test without this switch can only reach
+    /// the second state, and would pass on an implementation that preempted a
+    /// genuinely in-flight command.
     ///
-    /// VERIFIED necessary: the interleave test was written without it, and
-    /// the falsification (manual admission interrupts the in-flight command,
-    /// which is the superseded plan/12 4.1 design) left it GREEN.
+    /// VERIFIED necessary: an interleave test written without it stayed GREEN
+    /// against an implementation in which a typed command interrupts the
+    /// in-flight one.
     hold_replies: bool,
     /// Replies withheld while held, owed to the reader.
     owed: Vec<Vec<u8>>,
@@ -78,22 +76,21 @@ pub struct Transcript {
     ///
     /// `release_replies` lifts the hold entirely, which delivers everything at
     /// once and makes "two responses arriving in order" indistinguishable from
-    /// "two arriving together". That distinction is the subject of review
-    /// SE-5, so a test needs to let exactly one through and check what
-    /// happened before the next.
+    /// "two arriving together". A test of that ordering needs to let exactly
+    /// one through and check what happened before the next.
     release_budget: usize,
     /// While true, the next `read` that finds nothing pending returns `Ok(0)`
     /// instead of parking: the peer has hung up.
     ///
-    /// Added for `plan/16` §5b's orderly shutdown, which needs a source that
-    /// closes **because it was asked to**. A quit sent to a server that never
-    /// EOFs is the timeout case; a quit to one that does is the acknowledged
-    /// case, and without this switch only the first is reachable.
+    /// An orderly shutdown needs a source that closes **because it was asked
+    /// to**. A quit sent to a server that never EOFs is the timeout case; a
+    /// quit to one that does is the acknowledged case, and without this
+    /// switch only the first is reachable.
     ///
-    /// **Not a fourth `ByteSource`.** Rule -1 forbids a trait implementor that
-    /// exists to vary one behaviour, and hanging up is something this double
-    /// already almost does -- it owns the read side and decides what a read
-    /// sees. Note the ordering: pending bytes drain FIRST, so a server's
+    /// **Not a fourth `ByteSource`.** A trait implementor that exists only to
+    /// vary one behaviour is a mode switch in disguise, and hanging up is
+    /// something this double already almost does -- it owns the read side and
+    /// decides what a read sees. Note the ordering: pending bytes drain FIRST, so a server's
     /// goodbye text is still delivered before the close.
     hung_up: bool,
     /// Replies that answer one named command, once each, in the order given.
@@ -113,9 +110,8 @@ pub struct Transcript {
 ///
 /// Holds the `Notify` as well as the data, because a parked `read` has to be
 /// **woken** when replies are released: without it the reader sits in
-/// `future::pending` forever and the released bytes never arrive. That was a
-/// live bug in the first version of this type and it presented as a hang, not
-/// a wrong answer.
+/// `future::pending` forever and the released bytes never arrive, a bug that
+/// presents as a hang, not a wrong answer.
 #[derive(Clone, Debug)]
 pub struct TranscriptHandle {
     inner: Arc<Mutex<Transcript>>,
@@ -126,7 +122,7 @@ impl TranscriptHandle {
     /// Read the transcript under its lock.
     ///
     /// A poisoned lock means a thread panicked while holding it, and this
-    /// crate denies `expect_used` (`Cargo.toml`, `plan/06` §1.5), so the
+    /// crate denies `expect_used`, so the
     /// poison is recovered from rather than re-panicked on. Every caller here
     /// only reads or sets a flag; there is no invariant a panicking writer
     /// could have left half-built.
@@ -155,7 +151,7 @@ impl TranscriptHandle {
         self.with(|t| t.written.len())
     }
 
-    /// Whether the source was shut down. Criterion 6 reads this.
+    /// Whether the source was shut down.
     #[must_use]
     pub fn is_shutdown(&self) -> bool {
         self.with(|t| t.shutdown)
@@ -176,10 +172,10 @@ impl TranscriptHandle {
     ///
     /// `release_replies` delivers everything at once, which makes two
     /// responses arriving in order indistinguishable from two arriving
-    /// together. That distinction is the whole subject of review SE-5: a
-    /// `send_now` prompt must not close the window belonging to a later
-    /// command, and with every reply released simultaneously a test cannot
-    /// tell a correct implementation from the defect.
+    /// together. That distinction matters: a `send_now` prompt must not close
+    /// the window belonging to a later command, and with every reply released
+    /// simultaneously a test cannot tell a correct implementation from the
+    /// defect.
     ///
     /// `owed` is already a queue, so one reply is the front of it.
     pub fn release_one(&self) {
@@ -227,8 +223,8 @@ pub struct AnsweringSource {
 impl AnsweringSource {
     /// Answer every written command with these bytes.
     ///
-    /// The canonical `reply` is a prompt, because `plan/12` §4.4 makes
-    /// `Frame::Prompt` the terminator that closes a round-trip window.
+    /// The canonical `reply` is a prompt, because `Frame::Prompt` is the
+    /// terminator that closes a round-trip window.
     #[must_use]
     pub fn new(reply: &[u8]) -> (Self, TranscriptHandle) {
         let transcript = TranscriptHandle {
@@ -248,10 +244,10 @@ impl AnsweringSource {
     /// [`Self::new`], but the source first says [`LOGIN_BURST`] unprompted,
     /// as the game does on connect.
     ///
-    /// A session is `Ready` only at the first prompt after `<endSetup/>`
-    /// (`cena-session`'s `actor/readiness.rs`), and a source that speaks only
-    /// when spoken to never sends one -- so a test that runs a behavior needs
-    /// this, and a test about a pre-`Ready` session needs [`Self::new`].
+    /// A session is `Ready` only at the first prompt after `<endSetup/>`, and
+    /// a source that speaks only when spoken to never sends one -- so a test
+    /// that runs a behavior needs this, and a test about a pre-`Ready`
+    /// session needs [`Self::new`].
     #[must_use]
     pub fn logged_in(reply: &[u8]) -> (Self, TranscriptHandle) {
         let (mut source, transcript) = Self::new(reply);
@@ -297,12 +293,11 @@ impl ByteSource for AnsweringSource {
             // before the close, as it does on a real socket.
             //
             // **A shut-down source is at end of stream too**, for the same
-            // reason `ReplaySource::read` says so (`replay.rs:72-76`): without
-            // it, a session that closed its own source parks here forever
-            // instead of ending. Review finding PL-6 -- this source enforced
-            // neither half of `shutdown`, so a bug that kept reading or writing
-            // after close passed under it while failing against the other two
-            // sources.
+            // reason `ReplaySource::read` says so: without it, a session that
+            // closed its own source parks here forever instead of ending. A
+            // source that enforced neither half of `shutdown` would let a bug
+            // that kept reading or writing after close pass under it while
+            // failing against the other two sources.
             if self.transcript.with(|t| t.hung_up || t.shutdown) {
                 return Ok(0);
             }
@@ -310,8 +305,8 @@ impl ByteSource for AnsweringSource {
             // never `Ok(0)`. A game with nothing to say does not hang up, and
             // a source that did would end the session in the middle of the
             // behavior every cancellation test is about. The caller's
-            // `tokio::time::timeout` is what bounds this wait (`plan/12`
-            // §5.5: every wait has a deadline).
+            // `tokio::time::timeout` is what bounds this wait: every wait has
+            // a deadline.
             woken.await;
         }
         let n = self.pending.len().min(buf.len());
@@ -322,9 +317,9 @@ impl ByteSource for AnsweringSource {
 
     async fn write_all(&mut self, message: &[u8]) -> io::Result<()> {
         // Writing to a closed socket is an error on a real one and on
-        // `ReplaySource` (`replay.rs:89-94`). Silently succeeding here let a
+        // `ReplaySource`. Silently succeeding here would let a
         // write-after-shutdown bug in the session pass every test that used
-        // this source -- PL-6.
+        // this source.
         if self.transcript.with(|t| t.shutdown) {
             return Err(io::Error::new(
                 io::ErrorKind::NotConnected,

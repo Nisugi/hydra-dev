@@ -5,10 +5,7 @@
 //! `pushStream`:`popStream` imbalance of 1.301 harmless and bounds state
 //! corruption to one round.
 //!
-//! Two properties make that work, and neither was asserted. Both were found by
-//! review (PR-12 and PR-9) and both are pinned here, in a new file because
-//! `fixed_defects.rs` is at 379 of its 400 lines and `plan/05` Rule 4.1 says
-//! move code down rather than raise the cap.
+//! Two properties make that work, and both are pinned here.
 
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
@@ -17,9 +14,7 @@ use hydra_protocol::frame::Frame;
 ///
 /// A consumer snapshotting on `Frame::Prompt` -- the documented round boundary
 /// -- otherwise snapshots with streams still open and sees them close *after*
-/// the boundary they define. Vellum emits them first
-/// (`reference/VellumFE/src/parser/handlers.rs:306-314,328`); this crate
-/// emitted them after, with nothing recording the divergence as deliberate.
+/// the boundary they define.
 #[test]
 fn forced_stream_pops_precede_the_prompt_that_forces_them() {
     let mut parser = Parser::new();
@@ -53,15 +48,14 @@ fn forced_stream_pops_precede_the_prompt_that_forces_them() {
 ///
 /// # Why this is a security property and not a tidiness one
 ///
-/// The game socket is **plain TCP**. `run.rs` prints the prompt straight to
-/// stderr with `eprintln!("{text}")`. Entities are decoded inside `prompt()`,
+/// The game socket is **plain TCP**, and a prompt can be printed straight to
+/// a terminal. Entities are decoded inside `prompt()`,
 /// so `&#27;` becomes a real ESC *here* -- it does not exist as a control
 /// character anywhere upstream for something else to have caught.
 ///
 /// `&#27;]52;c;<base64>&#7;` is OSC-52: a clipboard write into whoever is
-/// running the client. The three other text paths (`emit.rs:48`,
-/// `emit.rs:135`, `inner.rs:63`) all pair `decode_entities` with
-/// `strip_control_chars`. This one did not.
+/// running the client. The other text paths (`emit.rs`, `inner.rs`) all pair
+/// `decode_entities` with `strip_control_chars`, and so must this one.
 #[test]
 fn the_prompt_text_cannot_carry_a_terminal_escape() {
     let mut parser = Parser::new();
@@ -106,6 +100,6 @@ fn an_ordinary_prompt_is_unchanged() {
             f,
             Frame::Prompt { time, text } if time == "1789775821" && text == ">"
         )),
-        "the live shape from the 2026-09-18 capture must round-trip: {frames:?}"
+        "the live shape from a real capture must round-trip: {frames:?}"
     );
 }

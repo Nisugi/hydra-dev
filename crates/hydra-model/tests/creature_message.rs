@@ -1,9 +1,8 @@
 //! Matching a line against the bestiary: arrival, flee, death, decay.
 //!
-//! MEASURED before writing any of this: `creature_messages.tsv` holds 3,863
-//! lines and `Creature::messages_of` had **no caller**. The table was loaded
-//! and entirely unread, which is why `plan/20`'s third hiding condition --
-//! "not seen to leave" -- could not be written.
+//! `creature_messages.tsv` holds 3,863 lines. Matching against them is what
+//! lets the model tell a creature that was "not seen to leave" from one that
+//! left, which the hiding inference needs.
 //!
 //! The sweep at the bottom is the real test: every templated line in the whole
 //! table, rendered with each of its placeholder's forms, must match itself.
@@ -26,8 +25,8 @@ fn a_direction_placeholder_captures_the_direction() {
         match_template(t, "An Agresh bear lumbers north."),
         Some(Some("north".to_owned()))
     );
-    // `out` is a direction in Lich's list and is not a compass point. Its
-    // absence once made every such line unmatchable (`creature.rb:852`).
+    // `out` is a direction and is not a compass point. Leaving it out would
+    // make every such line unmatchable.
     assert_eq!(
         match_template(t, "An Agresh bear lumbers out."),
         Some(Some("out".to_owned()))
@@ -89,9 +88,8 @@ fn two_placeholders_in_one_line_both_bind() {
 
 #[test]
 fn a_wildcard_stops_at_the_next_literal_run() {
-    // `{weapon}` is Lich's `RAW:.+?`, lazy. `{target}` is absent from Lich's
-    // map entirely, so its 24 lines are unmatchable there; we treat it as a
-    // wildcard, which is a deliberate divergence.
+    // `{weapon}` is a lazy wildcard, `.+?`. `{target}` is treated as a
+    // wildcard too, so its 24 lines are matchable.
     let t = "A hunch-backed dogmatist trots in with {pronoun} {weapon}!";
     assert_eq!(
         match_template(
@@ -154,7 +152,7 @@ fn an_arrival_is_told_from_a_flee() {
 ///
 /// This is what makes the placeholder vocabularies honest. A form missing from
 /// `PRONOUN` or `DIRECTION` makes an otherwise-correct message unmatchable, and
-/// Lich's own comment says that happened to it -- so the test renders each
+/// nothing else would notice -- so the test renders each
 /// template with *every* form of *every* placeholder it carries, and requires
 /// all of them back.
 /// `he` as it opens a sentence: `He`. Eight attack lines start with one.
@@ -202,7 +200,7 @@ fn every_templated_message_in_the_table_matches_its_own_renderings() {
     let mut failures = Vec::new();
 
     for creature in creature::creatures() {
-        // Every kind, since 2026-09-24: attacks, triggers and casting
+        // Every kind: attacks, triggers and casting
         // preparations carry most of the placeholders now in the table.
         for kind in MessageKind::ALL {
             for message in creature.messages_of(kind) {

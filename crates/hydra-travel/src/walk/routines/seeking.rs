@@ -1,38 +1,36 @@
 //! `Routine::Seeking`: the Order of Voln's symbol of seeking.
 //!
-//! Upstream (`upstream_scripts/seeking_engine.rb`): up to twenty times, `put
-//! "symbol of seeking"` and read the room name the vision shows, less a
-//! trailing ` (12345)`. The name that is one of the destination's titles ends
-//! the asking; the first name coming round again means the destination is not
-//! on offer, and upstream says so and kills the trip. Then `symbol of seeking
-//! confirm`, and wait for `Your surroundings blur into a white fog`.
+//! Up to twenty times, `symbol of seeking` and read the room name the vision
+//! shows, less a trailing ` (12345)`. The name that is one of the
+//! destination's titles ends the asking; the first name coming round again
+//! means the destination is not on offer, and the trip stops saying so
+//! ([`Next::Stop`]). Then `symbol of seeking confirm`, and wait for `Your
+//! surroundings blur into a white fog`.
 //!
 //! The vision's room name is told from the rest of the answer by its markup,
-//! `<style id="roomName" />`, as upstream's pattern tells it -- here read from
-//! the parsed runs, not scanned for. It may come after the prompt that ends
-//! the command's answer (upstream waits six seconds for it), so an answer
-//! without one is followed by one wait for a line holding `[`.
+//! `<style id="roomName" />` -- read from the parsed runs, not scanned for.
+//! It may come after the prompt that ends the command's answer, so an answer
+//! without one is followed by one wait, of up to six seconds, for a line
+//! holding `[`.
 //!
-//! # Where this leaves upstream, and why
+//! # How it behaves, and why
 //!
-//! - **Nothing is confirmed that was not seen to be the destination.**
-//!   Upstream falls out of its twenty tries and confirms whatever was offered
-//!   last -- or nothing it ever read. This gives the exit up instead.
-//! - **The memory is written after arriving**, not before confirming
-//!   (`cena_map::Routine::Seeking`): a confirm that fails leaves no false
-//!   memory. It is written only when the walker is seen at the goal.
-//! - **`set roomname on`/`off` is not sent.** Upstream finds out that room
-//!   names are off by scanning the server buffer, which a solver is not shown.
-//!   A walker with room names off never sees a name, and the exit is given up
-//!   after twenty tries.
-//! - **An offer is read from its own vision on** ([`Next::Ask`], the crate
-//!   review of 2026-10-01, BE-D-9). Upstream waits for `Your vision is
-//!   pulled away` (`seeking_engine.rb:24-26`); read up to the first prompt, a
-//!   stranger's prompt ended the answer before the vision, and the vision
-//!   came in the next offer's answer, so a destination was confirmed one
-//!   offer late and the walker taken somewhere it did not choose. The answer
-//!   now starts at this offer's vision, so an earlier one's name is never
-//!   read for it.
+//! - **Nothing is confirmed that was not seen to be the destination.** Twenty
+//!   tries without it give the exit up, rather than confirm whatever was
+//!   offered last.
+//! - **The memory is written after arriving**, not before confirming: a
+//!   confirm that fails leaves no false memory. It is written only when the
+//!   walker is seen at the goal.
+//! - **`set roomname on`/`off` is not sent.** Telling that room names are off
+//!   would need the server buffer, which a solver is not shown. A walker with
+//!   room names off never sees a name, and the exit is given up after twenty
+//!   tries.
+//! - **An offer is read from its own vision on** ([`Next::Ask`]), starting at
+//!   `Your vision is pulled away`. Read up to the first prompt, a stranger's
+//!   prompt could end the answer before the vision, and the vision then came
+//!   in the next offer's answer, so a destination was confirmed one offer
+//!   late and the walker taken somewhere it did not choose. Starting at this
+//!   offer's vision, an earlier one's name is never read for it.
 
 use cena_map::{Action, Step};
 use hydra_model::ChunkLine;
@@ -45,9 +43,9 @@ const VISION: Answer = Answer {
     test: |line| line.starts_with("Your vision is pulled away"),
 };
 
-/// Upstream's `20.times`.
+/// Offers asked for before the exit is given up.
 const MAX_OFFERS: u32 = 20;
-/// Upstream's `matchtimeout(6, …)` and `dothistimeout(…, 6, …)`.
+/// How long to wait for a vision's room name, and for the fog.
 const WAIT_MS: u64 = 6000;
 const FOG: &str = "Your surroundings blur into a white fog";
 

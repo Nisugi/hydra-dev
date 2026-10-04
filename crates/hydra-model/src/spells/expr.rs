@@ -1,8 +1,8 @@
 //! A small evaluator for the Ruby the spell table's durations and costs are
-//! written in (`plan/37` Stage 2).
+//! written in.
 //!
-//! Lich evaluates each `<duration>` and `<cost>` as Ruby against the
-//! character. The measured vocabulary is small -- numbers, arithmetic,
+//! Each `<duration>` and `<cost>` is a Ruby expression over the character.
+//! The measured vocabulary is small -- numbers, arithmetic,
 //! comparison, `?:` and one-line `if/elsif/else/end`, `.to_i`, `.to_f`,
 //! `.round`, `[a, b].min`, and a handful of names (`Spells.minorspiritual`,
 //! `Stats.level`, `Skills.slreligion`, `Society.rank`, `Spellsong.timeleft`,

@@ -1,9 +1,8 @@
 //! `Routine::Patrol`: the Rift's ways out (570 exits).
 //!
-//! Upstream (`recognise/routines.rs`, `patrol`): find the walker's place on
-//! the circuit -- its room's position in `starts` is the position in `dirs` to
-//! begin from -- and `move dirs[index]`, round and round, until `checkloot`
-//! shows a landmark. Some must be worked open first: up to five times, stand
+//! Find the walker's place on the circuit -- its room's position in `starts`
+//! is the position in `dirs` to begin from -- and `move dirs[index]`, round
+//! and round, until `checkloot` shows a landmark. Some must be worked open first: up to five times, stand
 //! if knocked down and `push fissure` until it "cannot be opened any
 //! farther". Then go through, send what comes `after`, and plan again: where
 //! the way out lands is not known in advance.

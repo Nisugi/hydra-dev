@@ -102,9 +102,9 @@ fn the_window_shows_what_a_player_glances_at() {
     );
 }
 
-/// A bar's right-click opens its own page (the author, 2026-09-28: *"It
-/// should take you to settings to edit that bar"*) in the settings menu,
-/// where every way in opens it; a widget with no settings of its own
+/// A bar's right-click opens its own page, to edit that bar, in the
+/// settings menu, where every way in opens it; a widget with no settings of
+/// its own
 /// offers none.
 #[test]
 fn a_widget_opens_its_own_settings() {
@@ -138,8 +138,8 @@ fn a_widget_opens_its_own_settings() {
     );
 }
 
-/// The author's complaint about Despana, and `VellumFE`'s answer: a click
-/// that nothing else took puts the keyboard back in the command input.
+/// A click that nothing else took puts the keyboard back in the command
+/// input.
 #[test]
 fn a_click_nothing_took_returns_the_keyboard_to_the_input() {
     let mut harness = harness();

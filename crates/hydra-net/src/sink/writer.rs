@@ -1,10 +1,8 @@
 //! The writer itself: two files per session, and the redaction applied on the
 //! way to them.
 //!
-//! Split from [`super`] under `plan/05` Rule 4.4 -- a `mod.rs` re-exports and
-//! wires, it does not implement. The architecture test caught this code
-//! sitting in the facade and named the rule, exactly as it did for
-//! `eaccess/mod.rs` earlier the same day.
+//! Kept out of [`super`] because a `mod.rs` re-exports and wires; it does not
+//! implement.
 //!
 //! Read [`super`] for what these files are for, why the recorder does not own
 //! one, and why a session log is a private development artifact rather than
@@ -20,9 +18,9 @@ use std::path::{Path, PathBuf};
 
 /// Two files for one session: the raw wire, and what we did.
 ///
-/// Holds its own handles rather than reaching a global. `plan/05` Rule 5.2 --
-/// no process globals, none -- and 25 sessions must write 25 independent
-/// transcripts without contending on one logger.
+/// Holds its own handles rather than reaching a global: there are no process
+/// globals, and 25 sessions must write 25 independent transcripts without
+/// contending on one logger.
 #[derive(Debug)]
 pub struct SessionSink {
     bytes: BufWriter<File>,
@@ -33,7 +31,7 @@ pub struct SessionSink {
     lines_written: u64,
     /// `<dir>/<char>-<stamp>`, shared by every part of this session.
     stem: PathBuf,
-    /// Which part is open. 0 is the unnumbered first file.
+    /// Which part is open. 0 is the first file.
     part: u32,
     /// Lines before rolling. Read once at creation, for the same reason
     /// `stamp_bytes` is: a threshold that changed mid-session would produce
@@ -55,10 +53,8 @@ pub struct SessionSink {
     stamp_bytes: bool,
     /// Whether the next byte written to the bytes file begins a line: the
     /// last written was a newline, or nothing has been. A stamp goes only
-    /// there. It was written before every inbound chunk, so a read boundary
-    /// inside a tag put `HH:MM:SS.mmm: ` between `id=` and `'room'`: the
-    /// corruption the newline append above `inbound_chunk` was taken out
-    /// for, by another road (the review of 2026-09-29).
+    /// there: stamped before every inbound chunk, a read boundary inside a tag
+    /// would put `HH:MM:SS.mmm: ` between `id=` and `'room'`.
     at_line_start: bool,
 }
 
@@ -111,7 +107,7 @@ impl SessionSink {
     ///
     /// Taking the value is also simply better design -- the threshold is a
     /// property of this sink, and reading it from the environment at the point
-    /// of use was a hidden input.
+    /// of use would be a hidden input.
     ///
     /// # Errors
     ///
@@ -141,16 +137,12 @@ impl SessionSink {
         // `<char>-<stamp>` is the stem every part of this session shares, and
         // **every part is numbered, including the first**.
         //
-        // The first version left part 0 unnumbered -- `Tester-stamp.bytes`,
-        // then `Tester-stamp-001.bytes` -- on the reasoning that a short
-        // session should have no suffix to explain. That sorts WRONG:
-        // lexicographically `-` (0x2D) precedes `.` (0x2E), so the unnumbered
-        // first part sorts AFTER every numbered one, and reading a directory
-        // in name order replays the session out of order.
-        //
-        // Caught by the reassembly assertion in `sink_redaction.rs`, not by
-        // the part-count one -- every part existed and held the right bytes,
-        // and only their order was wrong.
+        // An unnumbered first part -- `Tester-stamp.bytes`, then
+        // `Tester-stamp-001.bytes` -- sorts WRONG: lexicographically `-`
+        // (0x2D) precedes `.` (0x2E), so it would sort AFTER every numbered
+        // one, and reading a directory in name order would replay the session
+        // out of order. The reassembly assertion in `sink_redaction.rs` pins
+        // this.
         let safe_stem = format!("{safe}-{stamp}");
         let bytes_path = dir.join(format!("{safe_stem}-000.bytes"));
         let events_path = dir.join(format!("{safe_stem}.log"));
@@ -165,13 +157,11 @@ impl SessionSink {
         // exist when the file is created. So this header must describe what was
         // registered AT CREATION and point at the in-band marker for the rest.
         //
-        // FIXED 2026-09-19, found by the first live web-login run. It used to
-        // say "redacted: NO -- nothing was registered, treat this file as raw"
-        // whenever the creation-time set was empty -- which is EVERY live
-        // session, since the key arrives later. The body of that same file then
-        // showed `redaction registered (session key)`, so the header
-        // contradicted its own contents and did so in the dangerous direction:
-        // it told a future reader to treat a redacted log as raw.
+        // A header claiming "nothing was registered, treat this file as raw"
+        // whenever the creation-time set is empty would be wrong for EVERY
+        // live session, since the key arrives later: the body of that same
+        // file would then show `redaction registered (session key)`, and the
+        // header would contradict its own contents in the dangerous direction.
         writeln!(
             events,
             "# Hydra session log -- PRIVATE DEVELOPMENT LOG, not automatically shareable.\n\
@@ -180,7 +170,7 @@ impl SessionSink {
              # look for `redaction registered (session key)` below. Everything\n\
              # before that line predates its redaction.\n\
              # OTHER PLAYERS' NAMES ARE NOT REDACTED. Cut fixtures through\n\
-             # cena_protocol::scrub with the names named, as CLAUDE.md requires.",
+             # hydra_protocol::scrub::Scrubber with the names named.",
             if redactions.is_empty() {
                 "none -- no account was registered".to_owned()
             } else {
@@ -208,8 +198,8 @@ impl SessionSink {
 
     /// Append raw wire bytes, redacted, marking the direction.
     ///
-    /// **The framing is `logxml.lic`'s, not a new one.** Inbound bytes are
-    /// written verbatim; client input is wrapped in `<!-- CLIENT -->` /
+    /// **The framing is the usual `GemStone` XML log's, not a new one.** Inbound
+    /// bytes are written verbatim; client input is wrapped in `<!-- CLIENT -->` /
     /// `<!-- ENDCLIENT -->`. No sequence number: that format carries none, and
     /// [`Recorder`](crate::record::Recorder) already owns ordering, so writing
     /// one here would be a second source of truth for the same fact.
@@ -236,8 +226,8 @@ impl SessionSink {
             // The server's bytes before the command reached this file split
             // wherever a TCP read ended -- or wherever the redaction hold cut
             // them, which with any secret registered is every chunk. Writing
-            // the command at once spliced it into the middle of a line, even
-            // a tag. VERIFIED before this fix:
+            // the command at once would splice it into the middle of a line,
+            // even a tag:
             //
             // ```text
             // <prompt ti<!-- CLIENT -->look<!-- ENDCLIENT -->
@@ -245,11 +235,9 @@ impl SessionSink {
             // ```
             //
             // That is not a parseable file, and this is the file fixtures are
-            // cut from. `logxml.lic`, whose framing this copies, is written a
-            // line at a time and so never splits one; interleaving at the next
-            // line end is the same granularity. The command moves by at most
-            // the rest of one line, and `Recorder` keeps the exact order for
-            // replay.
+            // cut from. Interleaving at the next line end keeps every line
+            // whole. The command moves by at most the rest of one line, and
+            // `Recorder` keeps the exact order for replay.
             //
             // It also makes the flush below safe for redaction: the held-back
             // tail ends in a newline, and no secret spans one.
@@ -261,19 +249,15 @@ impl SessionSink {
             }
         }
         // **NOTHING is appended to inbound bytes**, and that fidelity is this
-        // file's whole purpose. This used to add a newline to any chunk that did
-        // not end in one, which splits a tag straddling a read: a boundary
-        // inside `<pushStream id='room'/>` was written with a newline in the
-        // middle of the attribute, so a replay parsed something the live session
-        // never saw.
+        // file's whole purpose. Adding a newline to a chunk that did not end in
+        // one would split a tag straddling a read: a boundary inside
+        // `<pushStream id='room'/>` would be written with a newline in the
+        // middle of the attribute, so a replay would parse something the live
+        // session never saw.
         //
-        // `wire`'s own doc says chunk boundaries are preserved because replaying
-        // the real split drives `Parser::push_bytes`'s partial-line path with a
-        // real boundary. The append contradicted the sentence above it.
-        //
-        // The `.bytes` file is what M2's golden corpus is cut from and what
-        // criterion 7 replays, so a byte invented here is inherited by every
-        // future fixture. Found by review.
+        // The `.bytes` file is what golden fixtures are cut from and what
+        // replay tests replay, so a byte invented here is inherited by every
+        // future fixture.
         self.lines_written += 1;
         if self.lines_written >= self.rotate_after {
             self.roll()?;
@@ -354,24 +338,20 @@ impl SessionSink {
         if self.stamp_bytes {
             record.extend_from_slice(format!("{}: ", line_time()).as_bytes());
         }
-        // Client input is WRAPPED, not prefixed -- the same markers
-        // `logxml.lic` uses ("Messages from the client will be wrapped in
-        // <!-- CLIENT -->...<!-- ENDCLIENT --> tags"). That script produced
-        // the 49.55 GB corpus every fixture in this repo came from, so
-        // matching it means a Cena capture can be read by anything that
-        // already reads those, and vice versa. Inventing a private framing
-        // here would have made our own logs the odd ones out.
+        // Client input is WRAPPED, not prefixed -- the same
+        // `<!-- CLIENT -->...<!-- ENDCLIENT -->` markers GemStone XML logs
+        // conventionally use, so a Hydra capture can be read by anything that
+        // already reads those, and vice versa. A private framing would make
+        // Hydra's logs the odd ones out.
         record.extend_from_slice(CLIENT_OPEN);
         record.extend_from_slice(redacted.trim_ascii_end());
         record.extend_from_slice(CLIENT_CLOSE);
         // **The wrapper gets its own terminator, unconditionally**, because
         // the command's own newline was just trimmed off. Without it the
         // next inbound line is glued to `ENDCLIENT -->` and a reader
-        // splitting on lines sees one line where there were two.
-        //
-        // The old check tested `redacted` -- the UNTRIMMED buffer -- while
-        // writing the trimmed one, so a command ending in a newline took the
-        // "already terminated" branch and got nothing.
+        // splitting on lines sees one line where there were two. (Testing
+        // whether the UNTRIMMED buffer ends in a newline would be wrong: the
+        // trimmed one is what is written.)
         record.push(b'\n');
         record
     }
@@ -379,13 +359,12 @@ impl SessionSink {
     /// Redact `bytes`, carrying a tail forward so a secret cannot hide in a
     /// chunk boundary.
     ///
-    /// # The bug this exists for
+    /// # The failure this exists for
     ///
     /// `apply_bytes` sees one `read` at a time, and a TCP read boundary falls
-    /// wherever the network puts it. A launch key split across two reads
-    /// matched neither half and was **written in the clear** -- the live
-    /// credential, in a file on disk. Review finding PL-5, which noted "No test
-    /// covers it."
+    /// wherever the network puts it. A launch key split across two reads would
+    /// match neither half and be **written in the clear** -- the live
+    /// credential, in a file on disk.
     ///
     /// # How the tail works, and why it is bounded
     ///
@@ -428,12 +407,9 @@ impl SessionSink {
         // **And do not cut through a secret that is ALREADY whole.** Holding
         // back `hold` bytes stops an INCOMING boundary from splitting a secret,
         // but the cut made here is a second boundary, and a naive one lands
-        // mid-secret just as easily.
-        //
-        // Found by the straddle test still failing after the hold was added:
-        // the key was whole in `pending` and got sliced at byte 17 of 48, so
-        // neither piece matched. Walk the cut backwards past any secret that
-        // spans it.
+        // mid-secret just as easily: a key whole in `pending` sliced at byte
+        // 17 of 48 leaves neither piece matching. Walk the cut backwards past
+        // any secret that spans it.
         safe = self.cut_clear_of_secrets(safe);
         if safe == 0 {
             return None;
@@ -513,26 +489,24 @@ impl SessionSink {
     /// # Errors
     ///
     /// Any failure to flush the old part or create the new one. The caller
-    /// swallows it -- a session must survive a failed log (`plan/12` §5.5) --
+    /// swallows it -- a session must survive a failed log --
     /// but it is returned rather than hidden so the caller *can* report it.
     fn roll(&mut self) -> io::Result<()> {
-        // **The pending suffix is NOT drained here**, and that reverses what
-        // this line used to do.
+        // **The pending suffix is NOT drained here.**
         //
-        // It read `self.drain_pending()?`, on the reasoning that those bytes
-        // arrived while this part was open and belong in it. True, and it
-        // defeats the buffer's whole purpose: `pending` holds back a suffix
-        // precisely because it might be the FIRST HALF of a registered
-        // secret. Found by review -- with `SECRET` registered and a rotation
-        // between a chunk ending `SEC` and one starting `RET`, both fragments
-        // were written unredacted, one per part.
+        // Those bytes arrived while this part was open, so draining them into
+        // it is tempting, and it defeats the buffer's whole purpose: `pending`
+        // holds back a suffix precisely because it might be the FIRST HALF of
+        // a registered secret. With `SECRET` registered and a rotation between
+        // a chunk ending `SEC` and one starting `RET`, both fragments would be
+        // written unredacted, one per part.
         //
-        // Carrying it across costs the ordering guarantee its comment claimed:
-        // at most `hold` bytes move from the end of one part to the start of
-        // the next. That is the right trade. A part boundary that falls a few
-        // bytes early is a cosmetic imprecision in a log; a secret written in
-        // clear is not recoverable, and the whole point of this file's
-        // redaction is that it never happens.
+        // Carrying it across costs a little ordering: at most `hold` bytes
+        // move from the end of one part to the start of the next. That is the
+        // right trade. A part boundary that falls a few bytes early is a
+        // cosmetic imprecision in a log; a secret written in clear is not
+        // recoverable, and the whole point of this file's redaction is that
+        // it never happens.
         //
         // Reassembly is unaffected: concatenating the parts in order still
         // reproduces the stream exactly, because the bytes are not lost, only
@@ -546,7 +520,7 @@ impl SessionSink {
         // cannot then tell a transient ENOSPC from a part that was written and
         // later deleted -- and for a capture format whose whole claim is that
         // it is the wire verbatim, "a file is missing here" must mean exactly
-        // one thing. Found by review (PL-8).
+        // one thing.
         let next_part = self.part + 1;
         let next = self.stem.with_file_name(format!(
             "{}-{:03}.bytes",
@@ -568,8 +542,7 @@ impl SessionSink {
     /// A command, a frame or a line of game text is already in the `.bytes`
     /// file, byte-for-byte as the server saw it. Writing it again here makes
     /// two records of one fact that can disagree, and doubles the disk to do
-    /// it. Author's call: *"we don't need duplicate lines timestamped, the
-    /// .bytes is the whole point."*
+    /// it. The `.bytes` file is the whole point.
     ///
     /// The readable timestamped view of a session is the **user log**, a
     /// different artifact above the parser. This is not a down-payment on it.
@@ -594,8 +567,8 @@ impl SessionSink {
     /// # Why a sink outlives the secret it was opened with
     ///
     /// **One log spans every generation**, and a reconnect is a full re-login
-    /// (`plan/10` §4.6: the SGE connection is *"strictly single-use per
-    /// auth"*), so **every connection has a different launch key**. A sink
+    /// (the SGE connection is strictly single-use per authentication), so
+    /// **every connection has a different launch key**. A sink
     /// whose redaction set was fixed at creation would write generation 2's
     /// key verbatim into a file opened during generation 1 -- the one secret
     /// the `.bytes` file would otherwise carry in the clear, unredacted,
@@ -631,8 +604,8 @@ impl SessionSink {
     /// Any flush failure.
     pub fn flush(&mut self) -> io::Result<()> {
         // A flush that left the straddle tail in memory would be a lie: the
-        // caller flushes to make the file complete, and `plan/12` §5.5 wants a
-        // session that panics to still leave the log explaining why.
+        // caller flushes to make the file complete, and a session that panics
+        // should still leave the log explaining why.
         self.drain_pending()?;
         self.bytes.flush()?;
         self.events.flush()

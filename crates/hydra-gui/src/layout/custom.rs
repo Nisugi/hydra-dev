@@ -1,13 +1,13 @@
-//! A custom window's inside (`plan/49` §2): its widgets held bare, each in a
-//! cell -- a free rect, kept from the inside's top left -- the play window's
-//! own model one level down (`plan/28` §7d).
+//! A custom window's inside: its widgets held bare, each in a cell -- a
+//! free rect, kept from the inside's top left -- the play window's own model
+//! one level down.
 //!
 //! When the window is resized its cells follow: across, each scales with the
 //! inside's width, so a row of bars stays as wide as the window and two
 //! clocks side by side stay halves; down, a cell on the bottom edge keeps to
 //! it, so the last list takes the new room and a line stays a line. That is
-//! the one anchor a custom window needs, where Vellum solved a graph of them
-//! per frame for its drawers (`plan/28` §7d, the cost table).
+//! the one anchor a custom window needs; no graph of anchors is solved per
+//! frame.
 
 use egui::{Pos2, Rect, Vec2, pos2};
 use serde::{Deserialize, Serialize};
@@ -33,7 +33,7 @@ pub(crate) struct Custom {
 }
 
 /// One place in a custom window: a widget, or a tab stack of several with
-/// one showing (`plan/49` §2).
+/// one showing.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Cell {
     /// Its rect from the inside's top left: x, y, width, height.
@@ -292,8 +292,7 @@ pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32) -> (Vec<Rect>, R
         .collect();
     (rects, body)
 }
-/// Every widget placed in a layout, and its tabs turned (moved here from
-/// `layout.rs` at its cap).
+/// Every widget placed in a layout, and its tabs turned.
 impl Layout {
     /// Every widget showing, in the order the windows are drawn: a
     /// standalone one, and the tab showing in each cell.
@@ -360,8 +359,7 @@ impl Layout {
 }
 
 impl Holds {
-    /// Every widget this holds: the one, or each cell's tabs in turn. The
-    /// walk six places wrote for themselves (the review of 2026-09-29).
+    /// Every widget this holds: the one, or each cell's tabs in turn.
     pub(crate) fn placed(&self) -> Box<dyn Iterator<Item = &Placed> + '_> {
         match self {
             Self::One(placed) => Box::new(std::iter::once(placed)),

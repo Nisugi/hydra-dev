@@ -1,4 +1,4 @@
-//! `plan/25` step 4: where the writer cuts a day, and the archives.
+//! The player log: where the writer cuts a day, and the archives.
 //!
 //! September 2026: the 1st is a Tuesday, the Sundays are 6, 13, 20 and 27,
 //! and October begins on a Thursday. Eastern is on daylight time throughout.

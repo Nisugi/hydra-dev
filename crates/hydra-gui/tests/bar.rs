@@ -1,4 +1,4 @@
-//! `plan/47` step 10: the progress bar, to the author's spec -- both ways of
+//! The progress bar: both ways of
 //! filling, any size, an overlay, and its text inside, on any side, or none,
 //! saying any mix of label, numbers and percent. The last test renders every
 //! kind at once and compares it with `tests/snapshots/bars.png`.
@@ -191,10 +191,8 @@ fn the_bars_as_drawn() {
 }
 
 /// Fitted, a bar takes the room it is given, across or upright: the whole
-/// room, so the space is its shape (the author, 2026-09-28: *"if I make a
-/// progress bar horizontal fill and make it taller, the bar doesn't get
-/// taller, it should"*); with its text outside, the text's room is left for
-/// it (`plan/49` §2, a bar widget's options).
+/// room, so the space is its shape: a bar filling across and made taller
+/// grows taller. With its text outside, the text's room is left for it.
 #[test]
 fn a_fitted_bar_takes_its_room() {
     let room = Vec2::new(160.0, 100.0);
@@ -277,8 +275,7 @@ fn round_art(ctx: &egui::Context) -> [egui::TextureHandle; 3] {
     [liquid, glass, rim]
 }
 
-/// Orbs and rings (the author, 2026-09-28: *"we also need circle progress
-/// bars (health/mana orbs!)"*): plain, with art under, in and over the fill,
+/// Orbs and rings, as health and mana orbs: plain, with art under, in and over the fill,
 /// a thicker ring on glass, an orb in a wide space, round in its middle, and
 /// a bar across with the same art, its liquid uncovered, not squeezed.
 fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) {

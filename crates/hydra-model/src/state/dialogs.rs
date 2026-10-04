@@ -1,24 +1,24 @@
 //! The game's own dialogs that nothing else in the model reads: what they
-//! hold, kept so a viewer can draw them (`inventory/15-vellum-gaps.md` §4).
+//! hold, kept so a viewer can draw them.
 //!
-//! The parser already types every dialog frame (`plan/28-gui-inventory.md` §6),
-//! and the model read a few by name: the vitals, experience, stance,
+//! The parser already types every dialog frame, and the model reads a few
+//! by name: the vitals, experience, stance,
 //! encumbrance, the injuries and the effects, each into its own place. The
-//! rest reached the catch-all in [`GameState::apply`](super::GameState::apply)
-//! and were lost: the Betrayer panel's blood points and items, the combat
+//! rest reach the catch-all in [`GameState::apply`](super::GameState::apply):
+//! the Betrayer panel's blood points and items, the combat
 //! panel's buttons, and any panel an event adds. Here each is kept by its
 //! id, its title, and its parts in the order they came, as the wire said
 //! them: a label's text, a bar's percent and words, and any other widget as
 //! its attributes (`cmdButton`, `link`, `dropDownBox`, `image`, ...).
 //!
-//! **Only dialogs no one else claims** (`plan/28` §6b: *"Claim exact ids
-//! only... Anything else must fall through to a generic renderer."*). A
-//! claimed dialog has a better home already, and keeping it twice would
-//! keep the busiest frames on the wire twice.
+//! **Only dialogs no one else claims**: a reader claims exact ids only, and
+//! anything else falls through to a generic renderer. A claimed dialog has a
+//! better home already, and keeping it twice would keep the busiest frames
+//! on the wire twice.
 //!
 //! The aim timer is the one dialog read as a fact rather than kept: its
 //! `<timer>` is an absolute server end time, `0` once it is over, as the
-//! cast time is (`reference/VellumFE/src/parser/dialogs.rs:160-170`).
+//! cast time is.
 //!
 //! Bounded: [`MAX_DIALOGS`] dialogs, the one changed longest ago let go
 //! first, and [`MAX_PARTS`] parts in each.

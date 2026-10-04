@@ -1,8 +1,5 @@
 //! The walk over a real session: a stand-in game that answers each move
 //! with the room it lands in.
-//!
-//! Blueprint: Cena's `cena-behavior/tests/travel_drive.rs` and its
-//! `drive_support` harness, as far as stage 2 goes.
 
 use std::time::Duration;
 
@@ -123,7 +120,7 @@ async fn a_stop_ends_the_walk_and_sends_nothing_more() {
 }
 
 /// One of the player's Lich scripts moves the character: Hydra lets go,
-/// rather than walk against a script that will go on calling its own go2.
+/// rather than walk against a script that will go on moving the character.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn a_lich_script_that_moves_takes_the_walk_over() {
     let stop = CancellationToken::new();

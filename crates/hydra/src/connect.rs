@@ -1,6 +1,6 @@
 //! `hydra login`: log one character in and show the raw game stream.
 //!
-//! Step 1's proof of the login and the connection: the bytes as received,
+//! The login and the connection, shown bare: the bytes as received,
 //! tags and all, each typed line sent as a command, everything recorded to
 //! `logs/<date>/<char>-<stamp>.bytes`. Ctrl-C sends `quit` and waits for the
 //! game to close the connection; a second Ctrl-C drops it. `hydra play`

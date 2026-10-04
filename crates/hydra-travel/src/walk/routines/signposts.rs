@@ -1,12 +1,11 @@
 //! `Routine::Signposts`: the underwater route off River's Rest (75 exits).
 //!
-//! Upstream (`recognise/routines.rs`, `signposts`): empty the hands if the
-//! walk starts in one of a few rooms; then, until at the goal, `put "swim
-//! <the direction this room says>"`, wait a second and the roundtime out. A
-//! current may carry the walker elsewhere on the route, which is why the
-//! direction is looked up afresh each stroke. A room with no signpost means
-//! the walker is lost: upstream swims at random, **which is not copied**
-//! (`cena_map::Routine::Signposts`) -- the routine ends and the trip replans.
+//! Empty the hands if the walk starts in one of a few rooms; then, until at
+//! the goal, `swim <the direction this room says>`, wait a second and the
+//! roundtime out. A current may carry the walker elsewhere on the route,
+//! which is why the direction is looked up afresh each stroke. A room with no
+//! signpost means the walker is lost: rather than swim at random, the
+//! routine ends and the trip replans.
 
 use cena_map::{Action, RoomId, Step};
 

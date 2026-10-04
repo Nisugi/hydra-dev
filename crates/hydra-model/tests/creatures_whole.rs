@@ -1,13 +1,11 @@
-//! The bestiary carries **everything a template says** (2026-09-24).
+//! The bestiary carries **everything a template says**.
 //!
-//! > **AUTHOR, 2026-09-24:** *"The reason it was all there was multiple
-//! > reasons, one of which is a comprehensive beastiary, the other is the
-//! > messages have uses just because they haven't been made apparent yet."*
+//! It is meant to be a comprehensive bestiary, and the messages have uses
+//! even where none has been made apparent yet, so nothing is trimmed.
 //!
-//! The first port kept 4 of the 13 message kinds and a subset of the rest.
-//! Every value below was read from `reference/lich-5/lib/gemstone/creatures/`
-//! with Ruby, not from the TSVs this port generated, so a test here fails if
-//! the extractor or the loader loses something the source has.
+//! Every value below was read from the bestiary's source data directly, not
+//! from the generated TSVs, so a test here fails if the extractor or the
+//! loader loses something the source has.
 
 use hydra_model::state::creature::{AttackCategory, MessageKind, Stat, creature, creatures};
 use hydra_model::state::creature_message::classify;
@@ -38,10 +36,9 @@ fn every_message_kind_is_carried() {
     }
 }
 
-/// **`kswole.lic`'s case: the casting preparation, before the cast lands.**
+/// **The casting preparation, recognised before the cast lands.**
 ///
-/// `kswole.lic` keeps 134 hand-written regexes of these (`:104-296`). The
-/// bestiary has 281 lines across 169 creatures, and `{target}` is a wildcard
+/// The bestiary has 281 lines across 169 creatures, and `{target}` is a wildcard
 /// here, so `arctic_titan`'s `gestures at {target}!` matches a real line.
 #[test]
 fn a_casting_preparation_is_recognised_before_the_cast() {
@@ -105,8 +102,7 @@ fn an_attack_line_names_its_attack() {
 
 /// **Line breaks survive.** 26 descriptions and 13 tips are paragraphs or
 /// bulleted lists, and 7 attack and trigger messages are two game lines.
-/// Flattened to spaces, which is what the first port did, the bullets ran
-/// together.
+/// Flattened to spaces, the bullets would run together.
 #[test]
 fn a_line_break_in_the_source_is_kept() {
     let multi_line = creatures()
@@ -122,9 +118,9 @@ fn a_line_break_in_the_source_is_kept() {
     assert!(tip.contains("\n* Open with Hand of Tonis"), "{tip}");
 }
 
-/// **Unknown treasure is `None`, not `false`.** The first port wrote an
-/// unrecorded flag as `false`, telling a looter that 164 creatures carry no
-/// boxes when nobody had looked.
+/// **Unknown treasure is `None`, not `false`.** Writing an unrecorded flag
+/// as `false` would tell a looter that 164 creatures carry no boxes when
+/// nobody had looked.
 #[test]
 fn unrecorded_treasure_is_none_not_false() {
     let unknown = |f: fn(&hydra_model::Treasure) -> Option<bool>| {
@@ -136,7 +132,7 @@ fn unrecorded_treasure_is_none_not_false() {
     assert_eq!(unknown(|t| t.magic_items), 176);
 
     // `skin: false` is "does not skin", and `skin: true` is "skins, into
-    // something unrecorded" -- not skin NAMES, which is how they arrived.
+    // something unrecorded" -- not skin NAMES.
     for id in [
         "behemothic_gorefrost_golem",
         "bloody_halfling_cannibal",
@@ -159,8 +155,7 @@ fn unrecorded_treasure_is_none_not_false() {
     assert!(creatures().all(|c| !matches!(c.treasure.skin.as_deref(), Some("true" | "false"))));
 }
 
-/// All twelve target defenses, and the fields the first port shipped in
-/// `creatures.tsv` and never read.
+/// All twelve target defenses, and every scalar field in `creatures.tsv`.
 #[test]
 fn every_target_defense_and_every_scalar_is_read() {
     let spider = creature("albino_tomb_spider").expect("in the bestiary");

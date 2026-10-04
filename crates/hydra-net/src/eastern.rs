@@ -1,12 +1,8 @@
 //! The game's calendar: Eastern time, from Unix seconds, with no time crate.
 //!
-//! The game's clock is Eastern. The loot cap resets on the first of the month
-//! at midnight Eastern and `;loot`'s *today* starts at midnight Eastern
-//! (loottracker's `month_start_eastern`, `eastern_offset`); the player log's
-//! archives are Eastern months and Sunday-to-Saturday Eastern weeks (`plan/25`
-//! D6, the author: *"backup system should be in eastern time like the
-//! server"*). Moved down from the binary's `loot/period.rs` when the log became
-//! its second reader, rather than copied.
+//! The game's clock is Eastern: its day starts at midnight Eastern and its
+//! month on the first at midnight Eastern. The player log follows the game,
+//! so its archives are Eastern months and Sunday-to-Saturday Eastern weeks.
 //!
 //! Civil-date arithmetic is Howard Hinnant's `days_from_civil` and its
 //! inverse; the Eastern offset is the US rule since 2007: daylight time from

@@ -1,19 +1,15 @@
 //! A widget: one thing a player reads about one character, drawn bare -- no
-//! title, no frame -- into the space it is given (`plan/49` §2). Its frame
-//! comes from what holds it: a standalone window gives it one, and a custom
-//! window holds it bare beside others (`plan/28` §7d, §7d.3).
+//! title, no frame -- into the space it is given. Its frame comes from what
+//! holds it: a standalone window gives it one, and a custom window holds it
+//! bare beside others.
 //!
-//! The author: *"individual things, a bar for health is a widget, a bar for
-//! stamina is a widget, each hands are their own widget"* (`plan/49` §1). So
-//! the catalog is of small things, and Saga's composite panels are presets
-//! built from them.
+//! Widgets are individual things: a bar for health is a widget, a bar for
+//! stamina is another, and each hand is its own. So the catalog is of small
+//! things, and composite panels are presets built from them.
 //!
 //! A closed enum, not a trait: every kind lives here, and a trait object
-//! would buy nothing (`plan/05` §−1). Each kind says its name, the size it
-//! would like, and draws itself; what holds it decides where.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget.rs`, as the aborted Hydra had it.
-//! Not here: the minimap and the hunt pane, and the Find bar.
+//! would buy nothing. Each kind says its name, the size it would like, and
+//! draws itself; what holds it decides where.
 
 mod character;
 mod described;
@@ -58,10 +54,10 @@ pub(crate) struct Seen<'a> {
     /// Its story and Hydra's messages.
     pub(crate) story: &'a Story,
     /// Whose it is, when the widget follows another character than its
-    /// window's, which it then names (`plan/49` §1 row 3).
+    /// window's, which it then names.
     pub(crate) who: Option<&'a str>,
     /// The streams a widget in this window shows, whose lines the story
-    /// then leaves out (`plan/49` Stage B step 4).
+    /// then leaves out.
     pub(crate) open: &'a [String],
     /// A Hydra widget in this window shows Hydra's messages, which the
     /// story then leaves out; without one the story shows them.
@@ -77,9 +73,9 @@ pub(crate) struct Seen<'a> {
     pub(crate) travel: Option<&'a travel::TravelView>,
 }
 
-/// Another character running in this Hydra, as a widget that follows it
-/// sees it: a party's vitals, say, in the Advanced place (`plan/49` §1 row
-/// 3). Never its story, which no other window shows.
+/// Another character running in this Hydra, as a widget that follows it sees
+/// it: a party's vitals, say, in the Advanced place. Never its story, which no
+/// other window shows.
 #[derive(Clone, Debug)]
 pub(crate) struct Character {
     /// Its name.
@@ -92,7 +88,7 @@ pub(crate) struct Character {
 
 impl Widget {
     /// How much it has said, ever, when it is a stream of lines: a tab not
-    /// showing counts what came since it last did (`plan/49` §2). `None`
+    /// showing counts what came since it last did. `None`
     /// for the rest, which have nothing to count.
     pub(crate) fn count(&self, seen: &Seen<'_>) -> Option<u64> {
         match self {

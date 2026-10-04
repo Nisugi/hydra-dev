@@ -1,15 +1,14 @@
 //! `<inventoryManager>` and `<inventoryViewItem>` reach the model typed.
 //!
-//! Both were untyped attribute bags carrying only their envelope. The
-//! snapshot's 149 item rows fell out separately as `Frame::Structural`,
-//! because `<i>` sat in the parser's STYLING arm on the assumption that it is
-//! an italic tag -- it is not, and `GemStone` has no italic tag. The detail
-//! response's `<result>` sections landed in `Frame::WindowHints`, the window
-//! placement bag.
+//! As untyped attribute bags carrying only their envelope, the snapshot's
+//! ~150 item rows would fall out separately as `Frame::Structural` were
+//! `<i>` read as styling -- it is not, and `GemStone` has no italic tag --
+//! and the detail response's `<result>` sections would land in
+//! `Frame::WindowHints`, the window placement bag.
 
 use hydra_protocol::{Frame, InventoryResponse, Parser};
 
-/// A real snapshot, trimmed from the author's September logs. The shapes that
+/// A real snapshot, trimmed from a recorded session. The shapes that
 /// matter are all here: a worn item, a container with `in_max`, an item
 /// nested inside that container, a `long` description with `$_` markers, and
 /// a closed flag.
@@ -68,9 +67,9 @@ mod manager {
 
     #[test]
     fn an_item_row_is_not_a_structural_frame() {
-        // The regression this whole file exists for. `<i>` was in
-        // `is_markup`, so each row degraded to `Frame::Structural` with
-        // every attribute trapped in an unparsed string.
+        // The case this whole file exists for. With `<i>` in `is_markup`,
+        // each row would degrade to `Frame::Structural` with every
+        // attribute trapped in an unparsed string.
         let strays = frames(&[SNAPSHOT])
             .iter()
             .filter(|f| matches!(f, Frame::Structural { name, .. } if name == "i"))
@@ -112,7 +111,7 @@ mod manager {
 
     #[test]
     fn the_name_is_three_comma_fields_and_rejoins_for_display() {
-        // MEASURED: all 149 names in the sampled snapshot carry exactly two
+        // All 149 names in a sampled snapshot carry exactly two
         // commas, so the three-field split is the wire's own convention --
         // not a guess. The first field absorbs leading adjectives.
         let items = snapshot_items(&[SNAPSHOT]);
@@ -157,7 +156,7 @@ mod manager {
 
     #[test]
     fn an_unstated_field_is_none_rather_than_zero() {
-        // §5.2: absent is not a fabricated zero. A weight of 0 is real --
+        // Absent is not a fabricated zero. A weight of 0 is real --
         // rings and coins carry it -- so a missing weight must be
         // distinguishable from a stated one.
         let items = snapshot_items(&[SNAPSHOT]);
@@ -182,13 +181,11 @@ mod manager {
 
     #[test]
     fn flags_are_split_and_answerable() {
-        // TWO flags, comma-separated. A mutation survived a single-flag
-        // fixture: with only `closed` present, splitting on `,` and splitting
-        // on `;` are indistinguishable, so the test proved nothing about the
-        // separator. The wire sends `closed` alone in this corpus, but Lich
-        // documents the attribute as `["closed", "locked"]`
-        // (`reference/lich-5/lib/common/inventory.rb:188`), so the list form
-        // is the shape to pin.
+        // TWO flags, comma-separated. With only `closed` present, splitting
+        // on `,` and splitting on `;` are indistinguishable, so a single-flag
+        // input proves nothing about the separator. Recorded traffic sends
+        // `closed` alone, but the attribute is a list (`closed`, `locked`),
+        // so the list form is the shape to pin.
         let items = snapshot_items(&[concat!(
             r"<inventoryManager id='im1' room='1'>",
             r#"<i id='1' loc='worn,player' name="a,locked,chest" weight='9' flags='closed,locked'/>"#,
@@ -268,7 +265,7 @@ mod manager {
 
     #[test]
     fn a_continuation_is_a_cursor_not_an_item() {
-        // Absent from the author's logs, and typed anyway: treating one as an
+        // Not yet seen on the wire, and typed anyway: treating one as an
         // item would put a cursor in the inventory tree, and dropping it
         // would silently truncate the snapshot at a page boundary.
         let snap = snapshot(&[concat!(
@@ -359,11 +356,10 @@ mod view_item {
 
     #[test]
     fn the_first_section_is_not_lost_to_the_window_bag() {
-        // The defect this test was written from. The envelope opened the
-        // capture, but the REST of that same line kept parsing normally, so
-        // `<result command='look'>` routed to `Frame::WindowHints` and its
-        // section vanished -- MEASURED against a real block, 39 sections
-        // captured where the wire sent 52: exactly one lost per response.
+        // The envelope opens the capture, and the REST of that same line
+        // belongs to it. Were it to keep parsing normally,
+        // `<result command='look'>` would route to `Frame::WindowHints` and
+        // its section vanish: exactly one lost per response.
         let strays = frames(DETAIL)
             .iter()
             .filter(|f| matches!(f, Frame::WindowHints { id, .. } if id == "result"))
@@ -378,9 +374,9 @@ mod view_item {
 
     #[test]
     fn a_section_keeps_its_links_rather_than_flattening_them() {
-        // `VellumFE` flattens these to plain text. This parser already types
-        // links, so a frontend can make the nouns in a description
-        // clickable, exactly as the game intends.
+        // Not flattened to plain text. This parser already types links, so
+        // a frontend can make the nouns in a description clickable, exactly
+        // as the game intends.
         let results = detail(DETAIL).results;
         let links: Vec<&str> = results
             .first()
@@ -413,8 +409,8 @@ mod view_item {
 
     #[test]
     fn a_closed_container_is_flagged_by_presence() {
-        // The value is irrelevant; the wire sends `closed='1'` and Saga's own
-        // client checks only whether the attribute is there.
+        // The value is irrelevant; the wire sends `closed='1'`, and only
+        // whether the attribute is there carries meaning.
         assert!(
             detail(&[
                 r"<inventoryViewItem id='iv1' exist='9' closed='1'><result command='look'>Nothing unusual.",
@@ -485,8 +481,8 @@ mod view_item {
     #[test]
     fn a_second_envelope_surfaces_the_first_rather_than_merging() {
         // An open capture owns the line before dispatch sees it, so without
-        // an explicit arm the second envelope was flattened into the first
-        // block's prose and lost entirely.
+        // an explicit arm the second envelope would be flattened into the
+        // first block's prose and lost entirely.
         let seen: Vec<(String, Option<String>)> = details(&[
             r"<inventoryViewItem id='iv1' exist='1'><result command='look'>First.",
             r"<inventoryViewItem id='iv2' exist='2'><result command='look'>Second.",
@@ -519,10 +515,9 @@ mod view_item {
 
     #[test]
     fn an_unterminated_block_is_bounded_by_lines() {
-        // The MULTI-LINE CAPTURES note requires this: the removed capture
-        // path was bounded by BYTES and could swallow 4,297 consecutive
-        // lines of game text before the cap fired. MEASURED span of a real
-        // block is 7 to 50 lines.
+        // The MULTI-LINE CAPTURES note requires this: a capture bounded by
+        // BYTES could swallow 4,297 consecutive lines of game text before
+        // the cap fired. A real block spans 7 to 50 lines.
         let mut lines =
             vec![r"<inventoryViewItem id='iv1' exist='9'><result command='look'>Start."];
         lines.extend(std::iter::repeat_n("more text", 260));
@@ -537,11 +532,11 @@ mod view_item {
 
     #[test]
     fn many_captures_on_one_line_do_not_grow_the_stack() {
-        // Each open/close used to be a nested call -- `parse_line` into the
-        // capture, and the close back into `parse_line`. MEASURED: 2,000
-        // pairs on one 92 KB line (under the 256 KB line cap) overflowed a
-        // 2 MiB stack in release, and 500 did in debug. An overflow aborts
-        // the process rather than panicking, so every session died with it.
+        // Were each open/close a nested call -- `parse_line` into the
+        // capture, and the close back into `parse_line` -- 2,000 pairs on one
+        // 92 KB line (under the 256 KB line cap) would overflow a 2 MiB stack
+        // in release, and 500 would in debug. An overflow aborts the process
+        // rather than panicking, so every session would die with it.
         //
         // Run on a deliberately SMALL stack, so a regression aborts this test
         // binary at any build profile rather than depending on the default.
@@ -573,8 +568,8 @@ mod view_item {
     #[test]
     fn text_after_a_self_closing_second_envelope_is_not_dropped() {
         // A torn block followed by a complete, empty response on the same
-        // line. The rest of the line was fed onward only if the new capture
-        // stayed open, so after a self-closing envelope it vanished.
+        // line. The rest of the line must be fed onward whether or not the
+        // new capture stays open.
         let out = frames(&[
             r"<inventoryViewItem id='1' exist='9'><result command='look'>Torn.",
             r"<inventoryViewItem id='2' exist='9'/>You also see a rock.",

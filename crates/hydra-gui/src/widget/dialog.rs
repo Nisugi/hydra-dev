@@ -2,12 +2,11 @@
 //! (`hydra_model::state::dialogs`): the Betrayer panel's blood points and
 //! items, the combat panel's buttons, a panel an event adds.
 //!
-//! Drawn in the order its parts came, one to a line: a label's text, a
-//! bar, a button, a link or a drop-down that sends its command. Not where
-//! the game places each part: its anchors, percent coordinates and
-//! `justify` bitfield (`plan/28-gui-inventory.md` §6a) are for a later
-//! step. A part that sends nothing and says nothing, an edit box or a
-//! skin, is left out.
+//! Drawn in the order its parts came, one to a line: a label's text, a bar, a
+//! button, a link or a drop-down that sends its command. Not where the game
+//! places each part: its anchors, percent coordinates and `justify` bitfield
+//! are not used yet. A part that sends nothing and says nothing, an edit box or
+//! a skin, is left out.
 //!
 //! A command starting `_` is the client's own and is sent without an echo,
 //! as a dragged item is (`crate::carry`); any other is sent as typed. A
@@ -96,7 +95,7 @@ fn draw_part(ui: &mut egui::Ui, id: &str, part: &Part) -> Option<String> {
             .then(|| command.to_owned()),
         // An image with a command is a button: the combat panel's
         // sheathe and shield. Its picture is a skin's, which Hydra draws
-        // as words (`plan/28` §6b).
+        // as words.
         "image" => {
             let words = get("tooltip").or(get("echo")).unwrap_or(id);
             ui.button(words).clicked().then(|| command.to_owned())

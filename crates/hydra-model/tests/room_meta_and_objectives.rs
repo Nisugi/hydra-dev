@@ -1,15 +1,13 @@
 //! `<roommeta>` and `<objectives>` reach the model typed.
 //!
-//! Both were parsed into untyped attribute bags that **no consumer read**:
-//! `Frame::RoomMeta { attrs }` and `Frame::ObjectivesUpdate { entries:
-//! Vec<Attrs> }`, with zero `Frame::` arms in `hydra-model`. The game was
-//! handing us the room's environment and the character's whole quest list as
-//! anonymous string pairs.
+//! The game hands over the room's environment and the character's whole
+//! quest list as attributes. Left as untyped attribute bags they would be
+//! anonymous string pairs nobody reads, so the model types them.
 //!
-//! Worse for objectives: `<objectives>` was not a paired tag, so each
-//! `<objective>` tokenized separately and landed in `Frame::WindowHints` --
-//! the *window placement* bag -- while the action that says what to do with
-//! them arrived on a frame of its own.
+//! For objectives, `<objectives>` must be read as a paired tag: if each
+//! `<objective>` tokenized separately it would land in `Frame::WindowHints`
+//! -- the *window placement* bag -- while the action that says what to do
+//! with them arrived on a frame of its own.
 
 use hydra_model::GameState;
 use hydra_protocol::{ObjectivesAction, Parser};
@@ -25,7 +23,7 @@ fn state_after(lines: &[&str]) -> GameState {
     state
 }
 
-/// A real `<roommeta>`, verbatim from the author's September logs. All eight
+/// A real `<roommeta>`, verbatim from real game logs. All eight
 /// attributes, every time -- 2,043 occurrences, 2,043 of each.
 const META: &str = r#"<roommeta weather="0" bonfire="1" inside="0" water="0" sanctuary="1" realm="15" climate="2" terrain="13"/>"#;
 
@@ -59,7 +57,7 @@ mod room_meta {
 
     #[test]
     fn unstated_is_none_rather_than_zero() {
-        // §5.2: `Unknown` is not a fabricated zero. A tag that omits an
+        // `Unknown` is not a fabricated zero. A tag that omits an
         // attribute has not said it is 0 -- and 0 is a meaningful value
         // here, since `sanctuary="0"` means "not a sanctuary".
         let meta = state_after(&[r#"<roommeta sanctuary="0"/>"#])
@@ -90,7 +88,7 @@ mod room_meta {
 mod objectives {
     use super::*;
 
-    /// A real update, trimmed to three rows from the author's logs. The
+    /// A real update, trimmed to three rows from real game logs. The
     /// shapes that matter are all here: a bare `BOUNTY` with only an id and
     /// a type, and full `QUEST` rows with and without a location.
     pub(super) const REFRESH: &str = concat!(
@@ -172,7 +170,7 @@ mod objectives {
     fn an_unknown_action_changes_nothing() {
         // Guessing could delete a list the server meant to extend. The frame
         // still reached every observer, which is how the change stays
-        // visible (Rule 2.2).
+        // visible.
         assert_eq!(
             ObjectivesAction::parse("reticulate"),
             ObjectivesAction::Other("unrecognised")
@@ -187,7 +185,7 @@ mod objectives {
 
     #[test]
     fn an_empty_list_the_game_stated_is_not_an_unasked_one() {
-        // §5.2 again, in the shape `Effects::active_in` needed: "the game
+        // Unknown is not empty, in the shape `Effects::active_in` needed: "the game
         // said you have no quests" and "nobody has asked" are different.
         let unasked = GameState::default();
         assert!(!unasked.objectives.is_known() && unasked.objectives.is_empty());

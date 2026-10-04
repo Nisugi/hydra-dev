@@ -1,29 +1,28 @@
 //! `Puzzle::CrownDoor`: the stone crown and its door (room 2677).
 //!
-//! Upstream (`upstream_scripts/crown_door.rb`): `go door`, and if that works
-//! there is nothing to solve. Otherwise `push tine` until the ring stops "with
-//! the tine set with the" one of six named stones, or the tine "won't even
-//! budge" -- which means the door is already worked, and only `go door` is
-//! left. With a stone set and a hundred mana in hand, a hundred mana is cast
-//! at the crown: the dearest known spell that does not overshoot, else the
-//! cheapest that does; or, under Rapid Fire (515), any known five-mana spell
-//! again and again. A cast that is hindered is cast again. Then `release` what
-//! Rapid Fire left prepared, `touch crown`, `say Aenatumgana`, half a second,
-//! and `go door`.
+//! `go door`, and if that works there is nothing to solve. Otherwise `push
+//! tine` until the ring stops "with the tine set with the" one of six named
+//! stones, or the tine "won't even budge" -- which means the door is already
+//! worked, and only `go door` is left. With a stone set and a hundred mana in
+//! hand, a hundred mana is cast at the crown: the dearest known spell that does
+//! not overshoot, else the cheapest that does; or, under Rapid Fire (515), any
+//! known five-mana spell again and again. A cast that is hindered is cast
+//! again. Then `release` what Rapid Fire left prepared, `touch crown`, `say
+//! Aenatumgana`, half a second, and `go door`.
 //!
-//! # Where this differs, and why
+//! # Details, and why
 //!
-//! - **The cast is `incant <number> crown`.** Upstream's `Spell#cast('crown')`
-//!   is Lich choosing between `prepare`/`cast` and `incant`; [`Action::Cast`]
-//!   has no target, and `CastAt` expects to be carried off. UNVERIFIED live.
+//! - **The cast is `incant <number> crown`.** [`Action::Cast`] has no target,
+//!   and `CastAt` expects to be carried off. Not yet checked against live
+//!   game output.
 //! - A spell's cost is the spell table's `mana`, else its number's last two
-//!   digits -- which is what upstream sorts by.
-//! - Upstream's sort leaves spells of equal rank in no stated order; here the
-//!   higher number goes first, so a replay casts the same.
+//!   digits, and spells are ranked by it.
+//! - Spells of equal rank go higher number first, so a replay casts the
+//!   same.
 //! - The model does not say what is prepared, so `release` is sent whenever
-//!   Rapid Fire is up, where upstream also asks `checkprep`.
-//! - Upstream pushes, and recasts a hindered spell, without end.
-//!   [`MAX_TURNS`] bounds the pushes and [`MAX_CASTS`] the casts.
+//!   Rapid Fire is up.
+//! - [`MAX_TURNS`] bounds the pushes and [`MAX_CASTS`] the casts, so a door
+//!   that never gives cannot hold the walker for ever.
 //!
 //! [`Action::Cast`]: cena_map::Action::Cast
 
@@ -132,7 +131,7 @@ impl CrownDoor {
         let spell = if self.needed <= 0 || self.casts >= MAX_CASTS {
             None
         } else if let (true, Some(small)) = (rapid_fire(seen), known(seen, &MANA_5).last()) {
-            // Upstream takes the first listed, which is the lowest numbered.
+            // The lowest numbered known five-mana spell.
             Some(*small)
         } else {
             let castables = known(seen, &CASTABLES);

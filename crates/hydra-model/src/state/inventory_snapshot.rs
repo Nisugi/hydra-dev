@@ -16,11 +16,10 @@
 //!
 //! The cost of that completeness is freshness: nothing here tracks a later
 //! get, put, loot or hand change. A consumer asking "what am I holding right
-//! now" wants the passive model. Lich draws the same line, in the same words
-//! (`reference/lich-5/lib/common/inventory.rb:20-31`).
+//! now" wants the passive model.
 //!
-//! MEASURED over the author's September logs: 36 snapshots, 5,364 item rows,
-//! about 149 items each.
+//! MEASURED over a month of logs: 36 snapshots, 5,364 item rows, about 149
+//! items each.
 
 use std::collections::BTreeMap;
 
@@ -32,14 +31,14 @@ use hydra_protocol::{Continuation, InventoryItem, ItemDetail};
 pub struct InventorySnapshot {
     /// Items by exist id.
     ///
-    /// `BTreeMap` for criterion 7, as everywhere else in this crate: a replay
+    /// `BTreeMap` for determinism, as everywhere else in this crate: a replay
     /// iterating a `HashMap` would be non-deterministic.
     items: BTreeMap<String, InventoryItem>,
     /// The room the snapshot was taken in.
     room: Option<String>,
     /// Cursors the server sent saying the snapshot is incomplete.
     ///
-    /// **Absent from the author's logs** -- 0 across 36 snapshots -- but kept,
+    /// **Absent from the recorded logs** -- 0 across 36 snapshots -- but kept,
     /// because a truncated snapshot that claims to be whole is worse than one
     /// that says so. See [`Self::is_complete`].
     pending: Vec<Continuation>,
@@ -95,8 +94,8 @@ impl InventorySnapshot {
 
     /// Forget the tree at a reconnect: every id in it died with the login.
     ///
-    /// MEASURED over the author's two logins of 2026-09-09: 82 of 82 items
-    /// came back under new ids (`plan/59` §1b). The items are the same; the
+    /// MEASURED over two consecutive logins: 82 of 82 items came back under
+    /// new ids. The items are the same; the
     /// ids that name them are not, so keeping the tree would hand a consumer
     /// an id the game no longer knows. Unknown until the next snapshot.
     pub(super) fn lapse(&mut self) {
@@ -207,9 +206,9 @@ impl InventorySnapshot {
 impl super::GameState {
     /// Apply either inventory response.
     ///
-    /// Split out of [`GameState::apply`](super::GameState::apply) under Rule
-    /// 4.1 (`plan/05:352-353`) -- move code down, do not raise the cap. The
-    /// two arms together put that function at 113 of 100 lines.
+    /// Kept out of [`GameState::apply`](super::GameState::apply) -- move code
+    /// down, do not raise the cap: the two arms would put that function over
+    /// its 100 lines.
     pub(super) fn apply_inventory(&mut self, frame: &hydra_protocol::Frame) {
         match frame {
             hydra_protocol::Frame::InventoryManager(snap) => {

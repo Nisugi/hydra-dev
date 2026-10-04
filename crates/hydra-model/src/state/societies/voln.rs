@@ -1,51 +1,38 @@
 //! The Order of Voln: 26 symbols, powered by favor.
 //!
-//! Ports `lib/gemstone/societies/order_of_voln.rb` (540 lines).
-//!
 //! # Favor cost is level-scaled, and the table is the game's
 //!
 //! Every symbol costs a fraction of one number: the favor cost of Symbol of
 //! Return at the member's character level. [`BASE_FAVOR_COST_BY_LEVEL`] is that
-//! number for levels 3..=100, and each symbol carries the fraction. Lich does
-//! the same (`order_of_voln.rb:279-285`) and cites its source at line 10:
-//! <https://gswiki.play.net/Favor#Symbol_Use_Favor_Cost>.
+//! number for levels 3..=100, and each symbol carries the fraction. The table
+//! is the game wiki's: <https://gswiki.play.net/Favor#Symbol_Use_Favor_Cost>.
 //!
-//! **That citation was checked rather than trusted.** The page is in
-//! `reference/wiki_clean/Favor.txt`, section `==Symbol Use Favor Cost==`, and
-//! all 98 of its values match Lich exactly. The wiki also states that levels 3
-//! to 42 and level 100 are measured in game and 43-99 are interpolated,
-//! *"accurate to within 1 or 2 favor"* -- so [`favor_cost`] is an estimate in
-//! that band, and a caller deciding whether a symbol is affordable should
-//! leave itself that margin.
+//! **All 98 values were checked against that page.** The wiki also states
+//! that levels 3 to 42 and level 100 are measured in game and 43-99 are
+//! interpolated, *"accurate to within 1 or 2 favor"* -- so [`favor_cost`] is
+//! an estimate in that band, and a caller deciding whether a symbol is
+//! affordable should leave itself that margin.
 //!
-//! # The one place Lich and the wiki disagree
-//!
-//! **Symbol of Retribution has two costs and Lich models one.**
+//! # Symbol of Retribution has two costs
 //!
 //! The wiki's factor table lists `Retribution (attack version)` at 0.04 and
-//! `Retribution (self-cast version)` at 0.30. `order_of_voln.rb:182` stores
-//! 0.04 and writes the other in a comment -- `# attack version, 0.30 for
-//! selfcast` -- but, unlike Symbol of Blessing three hundred lines above, never
-//! puts it in an `alt_cost_modifier` field. So `OrderOfVoln.affordable?`
-//! reports a self-cast Retribution as costing an eighth of what it does, and at
-//! level 100 that is 87 favor against a true 653.
+//! `Retribution (self-cast version)` at 0.30. A table that kept only the
+//! attack cost would report a self-cast Retribution as costing an eighth of
+//! what it does: at level 100, 87 favor against a true 653.
 //!
-//! This is ported as a **fix, not a reproduction**: the alternate is in the
-//! table, and `retribution_has_both_costs` in the tests asserts it. The
-//! structure Lich already has for Blessing is the structure this needed;
-//! nothing was invented to hold it.
+//! So both are in the table, as an alternate cost the way Symbol of Blessing
+//! carries its own, and `retribution_has_both_costs` in the tests asserts it.
 //!
 //! # Free is not the same as unknown
 //!
 //! Five symbols cost nothing and one costs nothing *because it does nothing*.
 //! Recognition, Kai's Strike, Kai's Smite and Seeking are [`Cost::Free`] with a
-//! `cost_modifier` of 0.00 in Lich. **Symbol of Thought is different**: its
-//! modifier is `nil`, and `calculate_cost` returns `nil` for it
-//! (`order_of_voln.rb:280`), because the symbol was retired -- its own summary
-//! says it *"is no longer required and will be replaced in the future"*. Both
-//! are `Free` here, since a retired symbol that cannot be used costs nothing to
-//! not use, and the distinction a caller actually wants is carried by the
-//! summary text rather than by a third cost state.
+//! modifier of 0.00. **Symbol of Thought is different**: it has no modifier
+//! at all, because the symbol was retired -- its own summary says it *"is no
+//! longer required and will be replaced in the future"*. Both are `Free`
+//! here, since a retired symbol that cannot be used costs nothing to not use,
+//! and the distinction a caller actually wants is carried by the summary text
+//! rather than by a third cost state.
 
 use super::{Ability, AbilityKind, AlternateCost, Cost};
 use crate::state::character::vocabulary::Society;
@@ -54,10 +41,9 @@ use crate::state::character::vocabulary::Society;
 ///
 /// Index 0, 1 and 2 are `None`: the Order does not admit characters below
 /// level 3, so there is no cost for those levels rather than a cost of zero.
-/// Lich writes the same three as `nil` (`order_of_voln.rb:264`).
 ///
-/// VERIFIED against `reference/wiki_clean/Favor.txt`, section
-/// `==Symbol Use Favor Cost==`: 98 values, zero disagreements.
+/// VERIFIED against the game wiki's Favor page, section `Symbol Use Favor
+/// Cost`: 98 values, zero disagreements.
 pub const BASE_FAVOR_COST_BY_LEVEL: [Option<u16>; 101] = {
     let mut table = [None; 101];
     let costs: [u16; 98] = [
@@ -84,8 +70,7 @@ pub const MASTER_RANK: u8 = 26;
 
 /// What one use of a symbol costs, at this character level.
 ///
-/// Ports `calculate_cost` (`order_of_voln.rb:279-285`), including its rounding:
-/// Ruby's `.ceil` on the product, so a cost is never rounded down in the
+/// The product is rounded up, so a cost is never rounded down in the
 /// member's favour.
 ///
 /// Returns `None` when the symbol is free, when the level is outside 3..=100,
@@ -127,7 +112,7 @@ fn favor_cost_with(modifier: f64, level: usize) -> Option<u32> {
         return None;
     }
     let base = f64::from(*BASE_FAVOR_COST_BY_LEVEL.get(level)?.as_ref()?);
-    // Ruby's `(base * modifier).to_f.ceil`. The product of a value under 2200
+    // Rounded up. The product of a value under 2200
     // and a modifier at most 1.0 cannot leave u32.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     Some((base * modifier).ceil() as u32)
@@ -177,10 +162,10 @@ const fn favor(modifier: f64) -> Cost {
 
 /// The 26 symbols, in rank order.
 ///
-/// `@@voln_symbols` (`order_of_voln.rb:22-259`). The `:summary` and `:duration`
-/// lambdas are **not** ported: they are display strings built from live rank
-/// and level, which is a presentation concern above the model, and every one of
-/// them is a formula a caller can apply itself from `rank`.
+/// Summaries and durations are **not** here: they are display strings built
+/// from live rank and level, which is a presentation concern above the
+/// model, and every one of them is a formula a caller can apply itself from
+/// `rank`.
 pub const SYMBOLS: &[Ability] = &[
     symbol_entry(
         1,
@@ -191,8 +176,8 @@ pub const SYMBOLS: &[Ability] = &[
         9801,
     ),
     Ability {
-        // **Blessing has two costs and Lich models both** -- the structure that
-        // Retribution below needed and did not get.
+        // **Blessing has two costs** -- the same structure Retribution below
+        // uses.
         cost: Cost::Favor {
             modifier: 0.20,
             alternate: Some(AlternateCost {
@@ -214,7 +199,7 @@ pub const SYMBOLS: &[Ability] = &[
         "thought",
         "Symbol of Thought",
         AbilityKind::Utility,
-        // Retired. Lich stores `cost_modifier: nil`; see the module docs.
+        // Retired, with no modifier; see the module docs.
         Cost::Free,
         9803,
     ),
@@ -279,8 +264,8 @@ pub const SYMBOLS: &[Ability] = &[
         "sleep",
         "Symbol of Sleep",
         AbilityKind::Attack,
-        // Base cost. The mass version costs more per target, which neither
-        // Lich nor the wiki quantifies.
+        // Base cost. The mass version costs more per target, by an amount
+        // no source quantifies.
         favor(0.20),
         9811,
     ),
@@ -309,9 +294,8 @@ pub const SYMBOLS: &[Ability] = &[
         9814,
     ),
     Ability {
-        // **THE FIX.** Lich stores only the attack cost and writes the
-        // self-cast one in a comment (`order_of_voln.rb:182`); the wiki lists
-        // both. See the module docs.
+        // **Two costs**: attack and self-cast, as the wiki lists them. See
+        // the module docs.
         cost: Cost::Favor {
             modifier: 0.04,
             alternate: Some(AlternateCost {

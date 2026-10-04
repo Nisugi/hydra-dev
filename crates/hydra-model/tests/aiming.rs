@@ -1,6 +1,5 @@
-//! Where the character aims, as the game last said it (the author,
-//! 2026-09-30, with the game's own lines: *"aim right eye"*), kept by the
-//! model for the Aim widget.
+//! Where the character aims (`aim right eye`), as the game last said it, kept
+//! by the model for the Aim widget.
 
 use hydra_model::state::GameState;
 use hydra_protocol::Parser;

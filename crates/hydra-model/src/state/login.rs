@@ -1,28 +1,23 @@
 //! A login built from what this state knows, as of now: what a reader of the
-//! game's stream who starts late is told (Cena's `plan/51` §7, step 4).
+//! game's stream who starts late is told.
 //!
 //! That reader is the player's own Lich, switched on mid-session. It knows
-//! only what it reads, and it missed the login. The author, 2026-09-28:
-//! *"We know what the login blob consists of, so we can just build it in the
-//! moment and send accurate info."* So it is told the character as this state
-//! has it now, in the tags a login would have told it with, and in the order
-//! Lich needs them: the game's code before the character's name (Lich keys
-//! the character's folder on both, `reference/lich-5/lib/common/xmlparser.rb:918-938`),
-//! the room's number before its parts, the prompt last.
+//! only what it reads, and it missed the login. The login blob's contents are
+//! known, so it can be built in the moment with accurate information: the
+//! character as this state has it now, in the tags a login would have told
+//! it with, and in the order Lich needs them: the game's code before the
+//! character's name (Lich keys the character's folder on both), the room's
+//! number before its parts, the prompt last.
 //!
-//! What it tells is what Lich keeps and a script reads. Lich pushes the same
-//! list to a frontend attached late, from its own model
-//! (`reference/lich-5/lib/gemstone/detachable_client_init.rb`: vitals, spell,
-//! hands, indicators, stance, mind, encumbrance, injuries, compass); this adds
-//! who and where the character is, the room's parts, the effects, the
-//! timers, and what it wears.
+//! What it tells is what Lich keeps and a script reads: vitals, spell, hands,
+//! indicators, stance, mind, encumbrance, injuries, compass; and also who and
+//! where the character is, the room's parts, the effects, the timers, and
+//! what it wears.
 //!
 //! **What it cannot tell**, because this state does not keep it: the room's
-//! styled name (Lich reads it from `style id='roomName'`, and the title says
-//! the same), a creature's status flags (`crtrStatus`), the nervous system's
-//! rank, and the target list, which the game sends again with every round.
-//!
-//! Blueprint: Cena's `cena-model/src/state/login.rs`.
+//! styled name (`style id='roomName'`; the title says the same), a
+//! creature's status flags (`crtrStatus`), the nervous system's rank, and the
+//! target list, which the game sends again with every round.
 //!
 //! Each tag is written by `hydra_protocol::write`, so nothing here spells
 //! markup but tag and attribute names; and what it writes, this model reads
@@ -33,9 +28,8 @@ use hydra_protocol::write::{element, empty, escape, runs};
 use super::GameState;
 use super::hands::Hand;
 
-/// The indicators Lich keeps, as it spells them, told whether lit or not:
-/// its own list for a frontend attached late
-/// (`reference/lich-5/lib/gemstone/detachable_client_init.rb:17-18`).
+/// The indicators a late-starting Lich is told, as the game spells them,
+/// each told whether lit or not.
 const INDICATORS: [&str; 13] = [
     "IconBLEEDING",
     "IconPOISONED",

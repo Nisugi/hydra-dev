@@ -1,7 +1,7 @@
 //! `Puzzle::FamiliarDoors`: the stone doors a familiar opens, room 6486.
 //!
-//! Upstream (`upstream_scripts/familiar_doors.rb`): `go stone doors`, and if
-//! that lands, done. Otherwise, for a walker who knows Call Familiar (920):
+//! `go stone doors`, and if that lands, done. Otherwise, for a walker who
+//! knows Call Familiar (920):
 //!
 //! 1. A familiar already out is told to `return`, and waited on for up to
 //!    fifteen seconds to show among the room's creatures; else 920 is cast.
@@ -11,20 +11,20 @@
 //!    `nw,w,w,n` after), on through the four ring doors, `get rocks`, back
 //!    out, `drop basket`. Each `go` the familiar cannot make sense of marks
 //!    the run failed, and **the list it is in is still finished** before the
-//!    laps stop (upstream's `next`, then `break if fail`). A door it cannot
+//!    laps stop. A door it cannot
 //!    enter has it `get` that door's ring -- bronze and copper are crossed --
 //!    and go again.
-//! 4. With `mapdb_hate_familiar` set, the familiar is sent home to stay.
+//! 4. With the `mapdb_hate_familiar` setting on, the familiar is sent home
+//!    to stay.
 //! 5. `go doors`, whatever happened. A walker without 920 does only this.
 //!
-//! # Where this is not upstream
+//! # Details
 //!
 //! - An answer to `go` is looked for in what came back, and only then waited
-//!   for, upstream's fifteen seconds.
-//! - The familiar is looked for every half second, not every tenth.
-//! - A `return` that is not understood kills upstream's script (`nil` has no
-//!   `captures`), as does a door with no ring in the table. Here neither is
-//!   waited on, and the routine goes on.
+//!   for, up to fifteen seconds.
+//! - The familiar is looked for every half second.
+//! - A `return` that is not understood, or a door with no ring in the table,
+//!   is not waited on, and the routine goes on.
 //! - The wait for mana is bounded (`casting`).
 
 use std::collections::VecDeque;
@@ -74,7 +74,7 @@ enum Going {
     Waited,
     /// The ring was sent for.
     Ring,
-    /// Gone again, whose answer upstream does not read.
+    /// Gone again, whose answer is not read.
     Again,
 }
 

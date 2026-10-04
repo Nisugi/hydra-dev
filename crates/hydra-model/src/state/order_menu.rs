@@ -1,7 +1,7 @@
-//! A shop's `order` menu: what each item is ordered by (`plan/36` Stage 4).
+//! A shop's `order` menu: what each item is ordered by.
 //!
-//! eherbs' `read_menu` (`eherbs.lic:3312-3325`) sends `order` and reads each
-//! `<d cmd='order 12'>some acantha leaf</d>` as a name and its number. The
+//! `order` lists each item as `<d cmd='order 12'>some acantha leaf</d>`: a
+//! name and its number. The
 //! links are the parser's `Direct` kind, so this reads them off the chunk: a
 //! chunk that lists any replaces the menu, since a menu is restated whole.
 

@@ -1,14 +1,12 @@
 //! The stat classifier, against the real `info` blob.
 //!
-//! M3 step 3. The fixture is `character_info.xml`, cut from
-//! `GSIV-Nisugi/2026/09/xml/2026-09-01_15-13-56.xml:28249-28266` and scrubbed
+//! The fixture is `character_info.xml`, cut from a real capture and scrubbed
 //! (`crates/hydra-protocol/tests/FIXTURES.md`).
 //!
 //! # Why a fixture and not snippets
 //!
-//! `plan/18`'s own lesson: `pbarStance` shipped in `vitals` past 17 green tests
-//! because every model test used hand-written strings. A hand-written stat line
-//! would also have quietly had the wrong number of spaces, or no `<pushBold/>`,
+//! Hand-written strings let a model pass its tests while misreading the wire.
+//! A hand-written stat line would quietly have had the wrong number of spaces, or no `<pushBold/>`,
 //! and the enhancement rule would have been tested against fiction.
 
 use hydra_model::{StatKind, StatLine, StatValue};
@@ -17,7 +15,7 @@ use hydra_protocol::frame::Frame;
 
 /// The reassembled lines of the `info` fixture, in order.
 ///
-/// **This is the reassembly the consumer will own** (`plan/12` §3a): a frame
+/// **This is the reassembly the consumer will own**: a frame
 /// boundary is not a line boundary, so runs are joined until `ends_line`. Doing
 /// it here, in the test, is what proves the classifier's input contract before
 /// the consumer exists to provide it.
@@ -145,9 +143,9 @@ fn a_two_column_line_has_no_normal_value() {
 
 #[test]
 fn a_three_column_line_fills_normal_and_shifts_the_rest() {
-    // `info full`. Lich's regex handles both with an optional FIRST group
-    // (`parser.rb:14`), so the column meanings shift rather than extend: with
-    // three columns the middle one is ascended, not the first.
+    // `info full`. The extra column is an optional FIRST group, so the
+    // column meanings shift rather than extend: with three columns the middle
+    // one is ascended, not the first.
     let stat =
         StatLine::classify("    Strength (STR):   110 (30)    ...  115 (32)    ...  120 (35)")
             .expect("the three-column form classifies");
@@ -180,10 +178,8 @@ fn a_three_column_line_fills_normal_and_shifts_the_rest() {
 
 #[test]
 fn a_negative_bonus_survives() {
-    // `parser.rb:14` captures `(?<bonus>-?[0-9]+)` and Lich's own fixture
-    // asserts `Aura (AUR): 100 (-35)` -> -35
-    // (`spec/lib/gemstone/infomon_spec.rb:91`). An unsigned field would wrap
-    // this into 65,501.
+    // A bonus can be negative: `Aura (AUR): 100 (-35)` is -35. An unsigned
+    // field would wrap this into 65,501.
     let stat = StatLine::classify("        Aura (AUR):   100 (-35)    ...  100 (-35)")
         .expect("a negative bonus classifies");
     assert_eq!(
@@ -198,10 +194,8 @@ fn a_negative_bonus_survives() {
 
 #[test]
 fn the_bold_runs_are_the_enhancement_signal() {
-    // **The measurement this whole step exists for.**
-    //
-    // The wire bolds an enhanced number. MEASURED through Cena's parser, the
-    // Intuition line is FIVE frames, only the last with `ends_line`:
+    // The wire bolds an enhanced number. Through the parser, the Intuition
+    // line is FIVE frames, only the last with `ends_line`:
     //
     //   bold=0 ends=false "   Intuition (INT):    98 (24)    ...  "
     //   bold=1 ends=false "106"
@@ -209,8 +203,8 @@ fn the_bold_runs_are_the_enhancement_signal() {
     //   bold=1 ends=false "28"
     //   bold=0 ends=true  ")"
     //
-    // So bold survives into the frames and needs no regex, which is `plan/12`
-    // §3a's bargain: every fact the markup encodes reaches the classifier.
+    // So bold survives into the frames and needs no regex: every fact the
+    // markup encodes reaches the classifier.
     let with_bold = info_lines_with_bold();
 
     let enhanced: Vec<(&str, &Vec<String>)> = with_bold
@@ -300,10 +294,9 @@ fn a_line_that_is_not_a_stat_line_classifies_as_none() {
 
 #[test]
 fn a_mismatched_name_and_code_is_refused() {
-    // **A player can type anything.** `state.rs:306-309` records the rule for
-    // the idle warning -- `trim() ==` rather than `contains`, because otherwise
-    // "a player can say anything, and a `contains` would let one make the
-    // supervisor stop reconnecting by typing it."
+    // **A player can type anything.** The idle warning is matched with
+    // `trim() ==` rather than `contains` for that reason: a `contains` would
+    // let a player make the supervisor stop reconnecting by typing it.
     //
     // Same hazard here: an echoed line could carry a plausible stat shape. The
     // long name and the three-letter code must agree, which a forgery has to
@@ -350,7 +343,7 @@ fn a_malformed_column_refuses_the_whole_line() {
 
 #[test]
 fn stat_kinds_round_trip_through_both_spellings() {
-    // Two namespaces -- the Lich key (`strength`) and the wire code (`STR`) --
+    // Two namespaces -- the key (`strength`) and the wire code (`STR`) --
     // on one value, so they cannot drift.
     for kind in StatKind::ALL {
         assert_eq!(StatKind::parse(kind.as_str()), Some(kind));
@@ -374,7 +367,7 @@ fn stat_kinds_round_trip_through_both_spellings() {
 
 #[test]
 fn an_unknown_stat_is_none_rather_than_zero() {
-    // `plan/12` §5.2: "`Unknown` is a first-class value, not a default." A
+    // `Unknown` is a first-class value, not a default. A
     // zeroed StatValue is indistinguishable from a real stat of 0.
     let stat = hydra_model::Stat::default();
     assert!(!stat.is_known(), "a default Stat has been told nothing");

@@ -1,31 +1,29 @@
 //! `Routine::Trinket`: the Mist Harbor trinket (31 exits).
 //!
-//! Upstream (`upstream_scripts/fwi_trinket.rb`): the trinket is the thing the
-//! profile names as `fwi_trinket`. If `GameObj` cannot already see it -- worn,
-//! or in a hand -- then free a hand when both are full, `get my <trinket>`,
-//! and note the container the game says it came out of; no trinket is the end
-//! of it. Write down the room being left as `fwi_return_room` -- or clear it,
-//! when leaving Mist Harbor -- then `turn #<id>`. A trinket that was taken out
-//! goes back where it came from, the hands are filled again, and
-//! `$go2_restart`: arrival in Mist Harbor is a random room, so the trip looks
-//! at where it landed.
+//! The trinket is the thing the profile names as `fwi_trinket`. If the model
+//! cannot already see it -- worn, or in a hand -- then free a hand when both
+//! are full, `get my <trinket>`, and note the container the game says it
+//! came out of; no trinket is the end of it. Write down the room being left
+//! as `fwi_return_room` -- or clear it, when leaving Mist Harbor -- then
+//! `turn #<id>`. A trinket that was taken out goes back where it came from,
+//! the hands are filled again, and the routine is done: arrival in Mist
+//! Harbor is a random room, so the trip looks at where it landed.
 //!
 //! Taking out, putting back and the hands are the trip's own steps
 //! (`Action::TakeOut`, `Action::PutBack`, `Action::EmptyHands`,
 //! `Action::FillHands`), so what is owed back is known to the trip that owes
 //! it, and is paid even if this routine is stopped half-way.
 //!
-//! # Where this leaves upstream, and why
+//! # How it behaves, and why
 //!
 //! - **Which way the trinket is going is told by the goal**, not by where the
 //!   walker stands: a solver is not shown the map, so it cannot ask the
 //!   location of its own room. A goal in Mist Harbor is a town being left,
 //!   and any other goal is Mist Harbor being left. The two agree wherever no
 //!   trinket exit runs from the island to the island.
-//! - **Both hands are emptied** where upstream empties one: the trip's step
-//!   for it has no one-handed form.
-//! - **`turn my <trinket>`** when the model holds no id for it; upstream
-//!   would raise on `nil.id`.
+//! - **Both hands are emptied**, not one: the trip's step for it has no
+//!   one-handed form.
+//! - **`turn my <trinket>`** when the model holds no id for it.
 
 use cena_map::{Action, Step};
 
@@ -87,8 +85,8 @@ impl Trinket {
         steps(Action::TakeOut(name.to_owned()))
     }
 
-    /// `UserVars.mapdb_fwi_return_room = …`, before the turn as upstream has
-    /// it.
+    /// Remember the room being left as `fwi_return_room`, or forget it, before
+    /// the turn.
     fn note(&mut self, seen: &Seen<'_>) -> Next {
         self.at = At::Noted;
         match seen.here {
@@ -178,7 +176,7 @@ impl Solver for Trinket {
                 Some(name) => self.take_out(&name.clone()),
                 None => Next::Failed,
             },
-            // `fail "could not find your fwi trinket"`. The hands are the
+            // No trinket to take out: the exit fails. The hands are the
             // trip's to give back.
             At::TakenOut if !seen.ok => Next::Failed,
             At::TakenOut => self.note(seen),

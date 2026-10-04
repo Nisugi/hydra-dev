@@ -1,12 +1,8 @@
 //! Why a move did not happen.
 //!
-//! Every wire line marked MEASURED below was taken from the 208 live Lich XML
-//! logs; the rest are Lich's own `CAUSES` phrases (`move.rb:61-75`), which the
-//! author confirmed as real game behavior (2026-09-21) after the corpus was
-//! found unable to speak to nine of the fourteen:
-//!
-//! > *"we can take those 9 as being real. They weren't just added there by a
-//! > hallucinating llm."*
+//! Every wire line marked MEASURED below was taken from real game logs; the
+//! rest are the game's known failure phrases for the causes those logs are
+//! too thin to show (nine of the fourteen). They are real game behaviour.
 
 use hydra_model::state::movement::{
     MAX_REMEDIES, MAX_ROLLS, MoveFailure, classify, roll_cause, stand_failure_cause,
@@ -14,7 +10,7 @@ use hydra_model::state::movement::{
 
 #[test]
 fn the_three_causes_the_corpus_confirms() {
-    // MEASURED after a movement command in the 208 live logs: Map 39,
+    // MEASURED after a movement command in real logs: Map 39,
     // Roundtime 95, Closed 1. These are the exact lines that were found.
     assert_eq!(classify("You can't go there."), MoveFailure::Map);
     assert_eq!(classify("Where are you trying to go?"), MoveFailure::Map);
@@ -29,7 +25,7 @@ fn the_three_causes_the_corpus_confirms() {
 fn the_nine_the_corpus_could_not_confirm_still_classify() {
     // Zero occurrences after a move in this corpus -- because 386 movement
     // commands in 4.4M lines is a character standing still, not because the
-    // phrases are wrong. One per cause, from Lich's table.
+    // phrases are wrong. One per cause.
     for (line, expected) in [
         (
             "You are in far too much agony to do that.",
@@ -94,7 +90,7 @@ mod the_false_positives_the_corpus_found {
 
 #[test]
 fn roundtime_is_anchored_where_every_other_pattern_is_not() {
-    // `move.rb:74` anchors this one with `^` alone. A line merely CONTAINING
+    // This one is anchored at the start of the line. A line merely CONTAINING
     // "wait 4" is not the game telling us to wait -- and without the anchor
     // any sentence mentioning a wait would stall a router.
     assert_eq!(classify("...wait 4 seconds."), MoveFailure::Roundtime);
@@ -108,7 +104,7 @@ fn roundtime_is_anchored_where_every_other_pattern_is_not() {
 
 #[test]
 fn order_decides_when_a_line_satisfies_two_causes() {
-    // First match wins (`move.rb:59-60`), and these are the real collisions.
+    // First match wins, and these are the real collisions.
     //
     // `Map` holds "too far away"; `Engaged` holds the bare "engaged". A line
     // with both must answer Engaged, because Engaged is listed first -- and
@@ -123,8 +119,8 @@ fn order_decides_when_a_line_satisfies_two_causes() {
 
 #[test]
 fn only_a_map_failure_invalidates_the_exit() {
-    // `move`'s tri-state return (`move.rb:11-13`): false means the exit is
-    // wrong and a caller MAY DROP IT; nil means blocked for now, keep it.
+    // A move's outcome is three-way: a map failure means the exit is
+    // wrong and a caller MAY DROP IT; anything else means blocked for now, keep it.
     //
     // Getting this backwards silently corrupts the map -- an exit deleted
     // because the character was in combat is a route never found again.
@@ -143,14 +139,14 @@ mod a_stand_that_keeps_failing {
     //! The line cannot say why, so the character must.
     //!
     //! *"You struggle, but fail to stand" is the same text for a heavy pack
-    //! and for leg wounds* (`move.rb:105-107`). A port reading only the line
+    //! and for leg wounds*. A classifier reading only the line
     //! answers `Position` for an overburdened character, and the caller then
     //! retries standing forever instead of dropping something.
     use super::{MoveFailure, stand_failure_cause};
 
     #[test]
     fn overburdened_outranks_wounds() {
-        // Lich tests encumbrance first (`move.rb:110`), so a character who is
+        // Encumbrance is tested first, so a character who is
         // both gets Encumbered.
         assert_eq!(
             stand_failure_cause(true, true),
@@ -167,14 +163,14 @@ mod a_stand_that_keeps_failing {
 
     #[test]
     fn neither_falls_back_to_position() {
-        // Lich's default, and the one thing true whatever else is: the
+        // The default, and the one thing true whatever else is: the
         // character is down.
         assert_eq!(stand_failure_cause(false, false), MoveFailure::Position);
     }
 }
 
 mod the_skill_roll_branch {
-    //! `roll_cause` (`move.rb:100-103`).
+    //! `roll_cause`: the cause of a failed skill roll on a climb or swim.
     use super::{MoveFailure, roll_cause};
 
     #[test]
@@ -220,7 +216,7 @@ fn every_cause_round_trips_through_its_symbol() {
 fn the_table_is_complete_and_has_no_duplicates() {
     // Keyed off ALL so a variant added without a symbol is a failure rather
     // than a silent gap.
-    assert_eq!(MoveFailure::ALL.len(), 14, "move.rb lists fourteen causes");
+    assert_eq!(MoveFailure::ALL.len(), 14, "there are fourteen causes");
     let mut seen: Vec<&str> = MoveFailure::ALL.iter().map(|c| c.as_str()).collect();
     seen.sort_unstable();
     let before = seen.len();
@@ -230,13 +226,13 @@ fn the_table_is_complete_and_has_no_duplicates() {
 
 #[test]
 fn the_retry_budgets_differ_because_the_failures_differ() {
-    // A remedy either works or does not (`move.rb:47-50`); a skill roll
-    // legitimately fails several times first (`:52-56`). Collapsing these to
+    // A remedy either works or does not; a skill roll
+    // legitimately fails several times first. Collapsing these to
     // one number would either give up on a climb or hammer a locked door.
     // The relation, as a compile-time check rather than a runtime one.
     // `assert!(MAX_ROLLS > MAX_REMEDIES)` on two consts is decoration --
-    // clippy says so ("this assertion has a constant value"), and it is the
-    // `plan/05` §0 failure from the other side: a test that cannot fail.
+    // clippy says so ("this assertion has a constant value"): a test that
+    // cannot fail.
     // A const item makes the same claim bind at compile time, where it
     // actually stops someone swapping the two numbers.
     const _: () = assert!(MAX_ROLLS > MAX_REMEDIES);

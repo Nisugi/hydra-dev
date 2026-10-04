@@ -1,10 +1,9 @@
-//! The group lines Lich reads that the port did not (`plan/39` §4, gap 3),
-//! and the eight `HOLD_*` lines it set aside -- which the dead member's
-//! recovery needs, because taking their hand is how it groups them (`plan/39`
-//! §8, question 10).
+//! The less common group lines: status, refusals, joins to another's group,
+//! and the eight hand-holding lines -- which the dead member's recovery
+//! needs, because taking their hand is how it groups them.
 //!
-//! Every wire line is written from Lich's patterns and `@example` comments
-//! (`gemstone/group.rb:418-529`), names and ids included.
+//! Every wire line is written from real game captures, names and ids
+//! included.
 
 use hydra_model::GameState;
 use hydra_model::state::group::{self, GroupEvent, GroupStatus, Leader, Member};
@@ -46,8 +45,8 @@ const OPEN: &str = "Your group status is currently open.";
 const JOIN_ETANAMIR: &str = r#"You join <a exist="-10488845" noun="Etanamir">Etanamir</a>."#;
 const OREH_JOINS: &str = r#"<a exist="-10467645" noun="Oreh">Oreh</a> joins your group."#;
 
-/// `STATUS`, `^Your group status is currently (?<status>open|closed)\.`
-/// (`group.rb:525`), and Lich's `checked` flag, which it sets.
+/// `^Your group status is currently (?<status>open|closed)\.`, and the
+/// `checked` flag, which it sets.
 mod status {
     use super::{JOIN_ETANAMIR, OPEN, OREH_JOINS, state_after};
     use hydra_model::state::group::GroupStatus;
@@ -61,7 +60,7 @@ mod status {
 
     #[test]
     fn unstated_until_the_game_says() {
-        // Lich starts at `:closed` (`group.rb:23`): a default, not a fact.
+        // Closed would be a default, not a fact.
         let group = state_after(&[]).group;
         assert_eq!(group.status(), None);
         assert!(!group.checked());
@@ -91,8 +90,8 @@ mod status {
 
     #[test]
     fn joining_someone_puts_the_roster_in_doubt() {
-        // `checked = false` (`group.rb:629`): the new group's other members
-        // are not named.
+        // The new group's other members are not named, so the roster is in
+        // doubt.
         assert!(state_after(&[OPEN]).group.checked(), "guard: checked first");
         assert!(!state_after(&[OPEN, JOIN_ETANAMIR]).group.checked());
         let added = concat!(
@@ -116,7 +115,7 @@ mod status {
     }
 }
 
-/// `NO_GROUP_TO_DISBAND`, `^You have no group to disband\.` (`group.rb:516`).
+/// `^You have no group to disband\.`
 mod no_group_to_disband {
     use super::{JOIN_ETANAMIR, OPEN, other, state_after};
 
@@ -124,8 +123,8 @@ mod no_group_to_disband {
 
     #[test]
     fn a_follower_keeps_the_group_and_doubts_it() {
-        // Lich's own comment (`group.rb:514-515`): a follower hears it too,
-        // so it cannot clear membership, only the check (`:620-621`).
+        // A follower hears it too, so it cannot clear membership, only the
+        // check.
         let state = state_after(&[JOIN_ETANAMIR, OPEN, NONE_TO_DISBAND]);
         assert!(state.group.contains("-10488845"), "the members stay");
         assert_eq!(other(&state).map(|m| m.noun.as_str()), Some("Etanamir"));
@@ -139,14 +138,13 @@ mod no_group_to_disband {
     }
 }
 
-/// `<X>'s group status is closed`: the refusal `Group.add` and `Group.join`
-/// read (`group.rb:307-309`, `:349-351`).
+/// `<X>'s group status is closed`: the refusal to an add or a join.
 mod refused {
     use super::{GroupEvent, OREH_JOINS, event_of, state_after};
 
     #[test]
     fn whoever_refuses_is_not_in_the_group() {
-        // `Group.delete(member)` on it (`group.rb:317-319`).
+        // The refuser is removed.
         for refusal in [
             r#"<a exist="-10467645" noun="Oreh">Oreh's</a> group status is closed."#,
             r#"<a exist="-10467645" noun="Oreh">Oreh</a>'s group status is closed."#,
@@ -178,7 +176,7 @@ mod refused {
     }
 }
 
-/// `OTHER_JOINED_GROUP`, `<X> joins <Y's> group.` (`group.rb:507-509`).
+/// `<X> joins <Y's> group.`
 mod joins_another {
     use super::{GroupEvent, JOIN_ETANAMIR, event_of, state_after};
 
@@ -195,7 +193,7 @@ mod joins_another {
 
     #[test]
     fn someone_joining_a_stranger_is_not_ours() {
-        // `Group.push(added) if Group.include?(leader)` (`group.rb:655-657`).
+        // Added only if the leader is in our group.
         assert!(state_after(&[ZOLETA_JOINS_ETANAMIR]).group.is_empty());
     }
 
@@ -220,7 +218,7 @@ mod joins_another {
     }
 }
 
-/// The eight `HOLD_*_SECOND` and `_THIRD` (`group.rb:481-505`).
+/// The eight hand-holding lines: someone taking your hand, or another's.
 mod hands {
     use super::{JOIN_ETANAMIR, Leader, OPEN, OREH_JOINS, other, state_after};
 
@@ -229,7 +227,7 @@ mod hands {
 
     #[test]
     fn someone_taking_your_hand_leads_you_whatever_the_demeanor() {
-        // `group.rb:648-651`: pushed, made leader, and the roster doubted.
+        // Added, made leader, and the roster doubted.
         for tail in [
             " grabs your hand.",
             " reaches out and holds your hand.",
@@ -257,7 +255,7 @@ mod hands {
 
     #[test]
     fn the_name_must_take_the_hand() {
-        // Lich's pattern puts the link right before the verb; an emote that
+        // The link comes right before the verb; an emote that
         // ends the same way is someone else's sentence.
         let state = state_after(&[&format!("{ETANAMIR} smiles and grabs your hand.")]);
         assert_eq!(*state.group.leader(), Leader::Unknown);
@@ -265,7 +263,7 @@ mod hands {
 
     #[test]
     fn our_leader_taking_a_hand_adds_its_owner_whatever_the_demeanor() {
-        // `group.rb:652-654`: pushed if the taker is in our group.
+        // Added if the taker is in our group.
         for (verb, end) in [
             (" grabs ", " hand."),
             (" reaches out and holds ", " hand."),
@@ -298,7 +296,7 @@ mod hands {
 
     #[test]
     fn more_words_are_another_line() {
-        // `^...$`, both ends (`group.rb:496`): the same verb and ending, with
+        // `^...$`, both ends: the same verb and ending, with
         // words before the taker, is someone else's sentence.
         let line = format!("Laughing, {ETANAMIR} grabs {SZAN} hand.");
         let group = state_after(&[JOIN_ETANAMIR, &line]).group;

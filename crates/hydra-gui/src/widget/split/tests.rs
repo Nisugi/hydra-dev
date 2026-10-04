@@ -129,7 +129,7 @@ fn the_top_holds_its_lines_as_old_ones_go() {
 }
 
 /// The wheel over the bottom pane scrolls the top as over the top: where
-/// the pointer is does not matter (the author, 2026-09-29).
+/// the pointer is does not matter.
 #[test]
 fn the_wheel_below_the_separator_scrolls_the_top() {
     let mut harness = story_of(200);
@@ -184,8 +184,7 @@ fn the_separator_drags_and_its_button_goes_back() {
     assert!(!split(&harness).open, "and it stays one, at the newest");
 }
 
-/// Scrolled back down to the newest line, the top closes the split, as a
-/// split in Mudlet does.
+/// Scrolled back down to the newest line, the top closes the split.
 #[test]
 fn the_top_scrolled_to_the_newest_closes_the_split() {
     let mut harness = story_of(80);
@@ -237,7 +236,7 @@ fn keyed(harness: &mut Harness<'_, Story>, scroll: super::Scroll) {
 /// A key back a page splits as the wheel does, the top a page above the
 /// newest; a line back from there is a line higher; to the top is the
 /// oldest line; forward pages to the newest close the split, and so does
-/// the key to the newest (`plan/52` step 4).
+/// the key to the newest.
 #[test]
 fn keys_scroll_the_split() {
     use super::Scroll;
@@ -356,8 +355,8 @@ fn a_catalog_widget_takes_its_key() {
 }
 
 /// A line selected stays the line selected as new lines drop old ones, and
-/// Ctrl+C copies it (the author, 2026-09-29: *"Texting coming in changes
-/// which lines are selected"*, *"cannot copy/paste"*).
+/// Ctrl+C copies it: text coming in does not change which lines are
+/// selected, and a selection can be copied.
 #[test]
 fn a_selection_holds_its_line_as_old_ones_go() {
     let mut harness = story_of(MAX_STORY);

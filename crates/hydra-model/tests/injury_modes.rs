@@ -1,9 +1,7 @@
 //! What the injury window's mode hides, the model keeps; and the nerves'
-//! rank, which the window gives without saying wound or scar (`plan/55`
-//! §1a, step 0).
+//! rank, which the window gives without saying wound or scar.
 //!
-//! The wire shapes are the author's captures
-//! (`E:\Gemstone\dev\lich-5\logs\GSIV-Nisugi`, 2026-09): the radios arrive in
+//! The wire shapes are from real game captures: the radios arrive in
 //! the window's `openDialog`, and a hand wounded and scarred shows `Injury1`
 //! under Both and `Scar1` under Scars.
 
@@ -104,7 +102,7 @@ fn nsys(state: &GameState) -> Injury {
     injury(state, "nsys")
 }
 
-/// The author's sequence (`nerves.rs`): damage makes a wound, each herb a
+/// The healing sequence (`nerves.rs`): damage makes a wound, each herb a
 /// step down, the scar showing once the wound is gone; nothing asked.
 #[test]
 fn a_nerve_wound_healed_by_herbs_is_worked_out_step_by_step() {
@@ -132,10 +130,10 @@ fn a_nerve_wound_healed_by_herbs_is_worked_out_step_by_step() {
     );
 }
 
-/// The crate review of 2026-10-01, MO-C-7: a herb on a rank-1 wound leaves
-/// `Nsys1` showing either way (the wound gone, a rank-1 scar), so the rank
-/// cannot say whether it was the nerves' herb. Kept as "wound 1", the heal ate
-/// nerve-wound herbs for a scar 20 times. It is asked instead, whether the
+/// A herb on a rank-1 wound leaves `Nsys1` showing either way (the wound
+/// gone, a rank-1 scar), so the rank cannot say whether it was the nerves'
+/// herb. Kept as "wound 1", a heal would eat nerve-wound herbs for a scar
+/// over and over. It is asked instead, whether the
 /// game sent the rank again or not.
 #[test]
 fn a_herb_that_leaves_a_rank_one_showing_asks() {

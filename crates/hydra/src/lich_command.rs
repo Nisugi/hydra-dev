@@ -1,7 +1,5 @@
 //! `.lich`: the player's own Lich for a character, switched on and off.
 //!
-//! Blueprint: Cena's `crates/cena/src/lich.rs` (`plan/51` §7, step 5 there).
-//!
 //! `.lich on` starts the character's Lich through the relay (`hydra_lich`)
 //! and keeps it on, so it starts again whenever the character does; `.lich
 //! off` stops it and keeps it off. Off until asked. Kept in the character's

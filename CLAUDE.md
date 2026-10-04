@@ -3,11 +3,7 @@
 A multi-session GemStone IV client in Rust. One process holds every character's game
 connection, parses the stream and keeps each character's game state. Automation is done by
 **Lich**, run per character behind Hydra, with Hydra giving Lich scripts live access to
-every companion's state.
-
-This is a rebuild of **Cena** (`G:\dev\Cena`, read-only reference). Cena's login, parser and
-game-state model were good and are ported from it; its hand-written Rust behaviors were not
-and are not carried over.
+every companion's state. Hydra's own travel (`.go2`, `.route2`) walks the built-in map.
 
 ## Read
 
@@ -15,20 +11,34 @@ and are not carried over.
 - [docs/](docs/): protocol knowledge (eAccess login, the Wrayth XML stream).
 - The plan: `C:\Users\shawn\.claude\plans\ok-i-think-we-polished-mitten.md`.
 
+## Code comments
+
+Comments and docs describe Hydra on its own terms: no pointers to other codebases or to
+documents outside this repo, no design history or dated quotes. Keep the *why* as a plain
+statement. Lich, the game and the Wrayth protocol are named where Hydra works with them.
+
 ## Crates (lowest first)
 
-| Crate | Layer | Ported from |
-|---|---|---|
-| `hydra-net` | eAccess login, game connection, recording | `cena-platform` (minus web-login, Eastern calendar) |
-| `hydra-protocol` | bytes → `Frame` (stateful parser) | `cena-protocol` (unchanged) |
-| `hydra` | the binary: `hydra login` (raw), `hydra play` (text), `hydra replay` | new |
+| Crate | Layer |
+|---|---|
+| `hydra-net` | eAccess login, game connection, recording and replay |
+| `hydra-protocol` | bytes → `Frame` (stateful parser) |
+| `hydra-model` | `GameState`: what each character knows, from the frames |
+| `hydra-session` | one character: connection, parser, state, command queue, events |
+| `hydra-host` | many sessions in one process |
+| `hydra-lich` | the Lich process behind a character, and its relay |
+| `hydra-map` | the built-in map, its layout and the minimap's views |
+| `hydra-travel` | routes and walking them (`.go2`, `.route2`) |
+| `hydra-ui` | toolkit-free views |
+| `hydra-gui` | the egui front end |
+| `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, the GUI |
 
 ## Known issues
 
 - Corpus test `no_line_is_left_open_at_a_prompt_on_real_traffic` fails on 2024 archive files
-  whose lines carry a `HH:MM:SS: ` log-timestamp prefix. Fails identically in Cena; not a
-  parser regression. Run: `HYDRA_CORPUS='E:\Gemstone\data\log archive' cargo test -p
-  hydra-protocol --test corpus_replay -- --include-ignored`.
+  whose lines carry a `HH:MM:SS: ` log-timestamp prefix; not a parser regression. Run:
+  `HYDRA_CORPUS='E:\Gemstone\data\log archive' cargo test -p hydra-protocol --test
+  corpus_replay -- --include-ignored`.
 
 ## How work happens
 

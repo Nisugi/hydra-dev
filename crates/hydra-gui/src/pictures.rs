@@ -1,11 +1,10 @@
 //! Pictures the window draws from the player's files: a bar's images, a
-//! doll's picture and its overlays (`plan/55` §2d).
+//! doll's picture and its overlays.
 //!
-//! One cache for all of them, kept by egui per path. The bar's own cache
-//! read a file once and kept the answer for the rest of the run: a picture
-//! the player changed stayed as it was, and one that failed to load -- not
-//! there yet, or half copied -- never loaded (`plan/55` §1a). This one looks
-//! at the file's modification time, **at most once a second** per picture,
+//! One cache for all of them, kept by egui per path. A picture the player
+//! changes is read again, and one that failed to load -- not there yet, or
+//! half copied -- is tried again: the cache looks at the file's
+//! modification time, **at most once a second** per picture,
 //! and reads it again only when that changed. A draw costs a stat a second
 //! at most, never a read of an unchanged file.
 
@@ -99,7 +98,7 @@ fn kept_watching_at<T: Clone + Send + Sync + 'static>(
 }
 
 /// Whether the picture at `path` has been read: for a test that a picture
-/// not shown is never decoded (`plan/55` §2d).
+/// not shown is never decoded.
 #[cfg(test)]
 pub(crate) fn was_read(context: &egui::Context, path: &str) -> bool {
     let id = egui::Id::new(("picture", path));
@@ -110,8 +109,7 @@ pub(crate) fn was_read(context: &egui::Context, path: &str) -> bool {
 fn read(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
     let bytes = std::fs::read(Path::new(path)).ok()?;
     let mut image = image::load_from_memory(&bytes).ok()?;
-    // **No larger than a texture can be** (the crate review of 2026-10-01,
-    // GU-C-1): egui asserts it and the GPU refuses it, either way on the
+    // **No larger than a texture can be**: egui asserts it and the GPU refuses it, either way on the
     // window thread, which every character's session shares.
     let most = u32::try_from(context.input(|input| input.max_texture_side)).unwrap_or(u32::MAX);
     if image.width() > most || image.height() > most {
@@ -172,10 +170,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The crate review of 2026-10-01, GU-C-1: a picture wider than the
-    /// largest texture the window can hold killed the window thread, and with
-    /// it every character; its path is saved, so again at every start. It is
-    /// shrunk to fit.
+    /// A picture wider than the largest texture the window can hold would
+    /// kill the window thread, and with it every character; its path is
+    /// saved, so again at every start. It is shrunk to fit.
     #[test]
     fn a_picture_too_big_for_a_texture_is_shrunk_to_fit() {
         let dir = folder("big");

@@ -3,15 +3,15 @@
 //! The frames below are folded through the real parser rather than hand-built,
 //! and the attribute vocabulary is taken from the committed fixture
 //! `crates/hydra-protocol/tests/fixtures/creature_status.xml`, which was cut
-//! from live traffic. MEASURED there:
+//! from live traffic. Counted there:
 //!
 //! ```text
 //! 12 exist=   7 inferior=   2 prone=   2 hostile=
 //!  2 flying=  1 stunned=    1 rooted=  1 immobile=   1 dead=
 //! ```
 //!
-//! **Every one of those is in Lich's two flag tables**, including `immobile`,
-//! which Lich renames to `immobilized` on the way in.
+//! **Every one of those is in the two flag tables**, including `immobile`,
+//! which is renamed to `immobilized` on the way in.
 
 use hydra_model::state::creature::status::{Classification, CreatureStatus, Status};
 use hydra_protocol::{Frame, Parser};
@@ -51,9 +51,9 @@ fn a_real_frame_classifies() {
 
 /// **`immobile` on the wire becomes `Immobilized`.**
 ///
-/// `creature_base.rb:113` maps it, because Lich's message parser produces the
-/// longer word and the two detections have to reconcile into one status.
-/// MEASURED: the fixture carries `immobile` and never `immobilized`.
+/// Combat messages produce the longer word, and the two detections have to
+/// reconcile into one status. The fixture carries `immobile` and never
+/// `immobilized`.
 #[test]
 fn the_wire_says_immobile_and_the_model_says_immobilized() {
     let statuses = classify(b"<crtrStatus exist=\"1\" immobile=\"1\"/>\n");
@@ -107,7 +107,7 @@ fn the_camel_cased_flags_are_matched_exactly() {
 
 /// **Statuses and classifications are separate vocabularies.**
 ///
-/// Lich keeps them in two hashes read through different predicates, and the
+/// They are kept apart and read through different predicates, and the
 /// distinction is what makes a target check legible: `stunned` is worth
 /// attacking, `dead` is not.
 #[test]
@@ -128,8 +128,7 @@ fn a_status_is_not_a_classification() {
 ///
 /// A `<crtrStatus>` is a delta. "The game said it is not stunned" and "the
 /// game did not mention stunned" are different facts, and a consumer
-/// accumulating across frames must not read the second as the first --
-/// `plan/12` §5.2 applied to combat.
+/// accumulating across frames must not read the second as the first.
 #[test]
 fn a_cleared_flag_is_stated_rather_than_absent() {
     let statuses = classify(b"<crtrStatus exist=\"1\" stunned=\"0\"/>\n");
@@ -154,7 +153,7 @@ fn a_cleared_flag_is_stated_rather_than_absent() {
 
 /// **A muckle stops the creature acting; a posture does not.**
 ///
-/// Lich's `muckled?` (`creature.rb:658`). A prone creature still attacks, so
+/// A prone creature still attacks, so
 /// `Prone` is not a muckle -- and neither are `Kneeling`, `Sitting`, `Flying`,
 /// `Hovering` or `Hidden`.
 #[test]
@@ -204,7 +203,7 @@ fn a_dead_creature_is_not_attackable() {
 
 /// **An unrecognised flag is kept and reported, not dropped.**
 ///
-/// Rule 2.2. A silently ignored attribute is how a client stops noticing that
+/// A silently ignored attribute is how a client stops noticing that
 /// creatures can now be, say, `feared` -- the table was cut at one moment and
 /// the game keeps moving.
 #[test]
@@ -244,9 +243,8 @@ fn a_bare_frame_classifies_to_nothing() {
 /// the tables missed would show up as a non-empty `unknown`.
 #[test]
 fn the_committed_fixture_classifies_cleanly() {
-    // `include_str!`, not `include_bytes!`: the latter is banned because the
-    // arch-test harness reads sources as UTF-8, so a non-UTF-8 payload would
-    // be a file no scan can see (`file_rules.rs:386`).
+    // `include_str!`, not `include_bytes!`: the fixture is UTF-8 text, and
+    // reading it as such keeps it greppable and diffable.
     let wire = include_str!("../../hydra-protocol/tests/fixtures/creature_status.xml");
     let statuses = classify(wire.as_bytes());
 

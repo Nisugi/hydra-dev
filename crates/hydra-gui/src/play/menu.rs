@@ -1,19 +1,19 @@
-//! A play window's two menus (`plan/49` Stage A step 6).
+//! A play window's two menus.
 //!
 //! **Add a widget**, from the Layout menu: every kind in one list, found by
-//! typing, grouped as `plan/49` §3 sorts Saga's panels (Saga's *"Find a
-//! panel..."*), each saying whether one is shown already. A click adds it in
-//! a standalone window of its own. Above them the presets, Hydra's and those
-//! saved (step 7): a click places a copy. At the bottom, closed, the **Advanced**
-//! place (§1 row 8): the character what is added follows, when another than
-//! the window's own -- a party's vitals in one window, say (§1 row 3).
+//! typing, grouped by what they show, each saying whether one is shown
+//! already. A click adds it in a standalone window of its own. Above them
+//! the presets, Hydra's and those saved: a click places a copy. At the
+//! bottom, closed, the **Advanced** place: the character what is added
+//! follows, when another than the window's own -- a party's vitals in one
+//! window, say.
 //!
 //! **A right-click** on a window or a widget in one opens its menu: remove
 //! it, or add a tab beside it of a kind of its own group (a stream beside a
 //! stream); rename, save as a preset or remove a custom window; and one
 //! **Advanced** entry, closed,
 //! for the character the widget follows. Neither menu offers a story to
-//! another character: no window mixes two characters' story (§1 row 7).
+//! another character: no window mixes two characters' story.
 
 use std::collections::HashSet;
 
@@ -504,7 +504,7 @@ fn widget_items(
 /// Every kind: the catalog's, the streams named among them, and any other
 /// stream or game dialog this character has `received`: a stream that
 /// comes with a position the game gives appears for the characters that
-/// hold it (`plan/49` §3), and a dialog once the game has sent it.
+/// hold it, and a dialog once the game has sent it.
 fn kinds(received: &[Widget]) -> Vec<Widget> {
     let mut every = Widget::all();
     for kind in received {

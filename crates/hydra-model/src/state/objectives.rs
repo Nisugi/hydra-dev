@@ -8,7 +8,7 @@
 //! treated every update as a snapshot would show one quest after a patch,
 //! and one that appended everything would never lose a completed one.
 //!
-//! MEASURED over the author's September logs: 1,067 rows, of which 945 are
+//! MEASURED over a month of logs: 1,067 rows, of which 945 are
 //! full quest entries and the rest bare `BOUNTY` ids.
 
 use std::collections::BTreeMap;
@@ -24,7 +24,7 @@ pub struct Objectives {
     entries: BTreeMap<String, Objective>,
     /// Whether the game has ever stated the list.
     ///
-    /// Empty-and-never-said is not empty-and-said-so: §5.2's `Unknown`.
+    /// Empty-and-never-said is not empty-and-said-so.
     known: bool,
 }
 
@@ -38,10 +38,10 @@ impl Objectives {
                 self.known = true;
             }
             ObjectivesAction::Patch | ObjectivesAction::Delete => {}
-            // An action this port does not know. Applying a guess could
+            // An action this code does not know. Applying a guess could
             // delete a list the server meant to extend, so it changes
             // nothing -- and `Frame::ObjectivesUpdate` still reached every
-            // observer, which is how it stays visible (Rule 2.2).
+            // observer, which is how it stays visible.
             ObjectivesAction::Other(_) => return,
         }
         for entry in entries {

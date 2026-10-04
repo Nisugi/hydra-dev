@@ -1,21 +1,16 @@
-//! Carrying an object from a link: the author, 2026-09-28, *"holding
-//! modifier key (default ctrl) + left mouse down and drag on a link that is
-//! an object is considered a drag and drop. Dropping it in a blank area of
-//! the story window actually drops the item. Dragging it onto a hand widget
-//! puts it in that hand, dragging it to a container widget or container
-//! link, puts it into that container. using _drag command."*
+//! Carrying an object from a link. Holding the drag key and dragging a link
+//! that is an object carries it: dropped on a blank area of the story it is
+//! dropped on the ground, onto a hand widget it goes into that hand, onto a
+//! container widget or container link it goes into that container. Each
+//! move is the game's `_drag` command.
 //!
-//! As `VellumFE` carries one (`frontend/gui/widgets/links_bars.rs`,
-//! `frontend/gui/app.rs`): egui's drag and drop holds the object from the
-//! press, once the pointer has moved; each place that takes one asks for
-//! it as the pointer lets go, and says `_drag #<item> <onto>`, as Lich's
-//! `stash.rb` does (`_drag #item #bag`). Where `VellumFE` drops the item on
-//! the ground when let go anywhere else, here nothing happens: only the
-//! story's blank area is the floor.
+//! egui's drag and drop holds the object from the press, once the pointer
+//! has moved; each place that takes one asks for it as the pointer lets go,
+//! and says `_drag #<item> <onto>` (`_drag #item #bag`). Let go anywhere
+//! else, nothing happens: only the story's blank area is the floor.
 //!
 //! An object is carried from a link in the story or a stream, from a hand,
-//! or from a container's contents (the author: *"Yes drag from hands, drag
-//! from containers. The point of it is to move items around."*), never
+//! or from a container's contents, so items can be moved around; never
 //! from a widget showing another character's, whose ids are not this
 //! character's to send.
 
@@ -43,8 +38,8 @@ pub(crate) fn key(context: &egui::Context) -> Modifiers {
         .unwrap_or(Modifiers::ALT)
 }
 
-/// Whether the drag key is held, and nothing else with it: `VellumFE`'s
-/// `matches_exact`, so Ctrl and Shift together, or `AltGr`, is not it.
+/// Whether the drag key is held, and nothing else with it
+/// (`matches_exact`), so Ctrl and Shift together, or `AltGr`, is not it.
 pub(crate) fn held(ui: &egui::Ui) -> bool {
     let key = key(ui.ctx());
     ui.input(|input| input.modifiers.matches_exact(key))
@@ -91,7 +86,7 @@ pub(crate) fn dropped(
 }
 
 /// While an object is carried, what it is, beside the pointer, with the
-/// grabbing hand: `VellumFE`'s `Dragging: ...`.
+/// grabbing hand: `Dragging: ...`.
 pub(crate) fn show(context: &egui::Context, session: u32) {
     let Some(carried) = egui::DragAndDrop::payload::<Carried>(context) else {
         return;

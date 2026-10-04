@@ -2,10 +2,8 @@
 //! when they come -- colour them or their whole line, hide the line, play a
 //! sound, raise a banner, show a notification.
 //!
-//! Blueprint: Cena's triggers (`cena-model/src/trigger.rs`,
-//! `cena-behavior/src/triggers.rs`, `plan/45`), their display and attention
-//! alone: conditions, sends, substitutions, redirects and flags are
-//! automation, and automation is Lich's (the author, 2026-10-02).
+//! Display and attention alone: conditions, sends, substitutions, redirects
+//! and flags are automation, and automation is Lich's job.
 //!
 //! # The file
 //!

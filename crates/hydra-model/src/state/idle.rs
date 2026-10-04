@@ -1,8 +1,7 @@
 //! The server's idle warning: reading it, and clearing it.
 //!
-//! Split out of `state.rs` beside [`clock`](super::clock) and
-//! [`reconnect`](super::reconnect), under Rule 4.1 (`plan/05:352-353`) -- move
-//! code down, do not raise the cap.
+//! Kept apart from `state.rs` beside [`clock`](super::clock) and
+//! [`reconnect`](super::reconnect) -- move code down, do not raise the cap.
 //!
 //! # What this is for
 //!
@@ -12,9 +11,8 @@
 //! it reconnects at the one-second rung, idles for another 30 minutes, and is
 //! kicked again. The cap stops that only after two full cycles.
 //!
-//! The server announces it in advance, in plain text. Lich strips the bells and
-//! discards the line; `VellumFE` never mentions it. Full evidence and rationale
-//! in `crates/hydra-model/tests/idle_warning.rs`.
+//! The server announces it in advance, in plain text. Full evidence and
+//! rationale in `crates/hydra-model/tests/idle_warning.rs`.
 //!
 //! # The three states, and why the field is private
 //!
@@ -25,25 +23,21 @@
 //! | `true` | `Some(t)` | warned at server second `t` |
 //!
 //! Three states, held in a named `IdleWarning` enum rather than an
-//! `Option<Option<u32>>` -- that was the first shape and clippy's `option_option`
-//! objected, correctly. Review pattern (A) in `plan/19` is an `Option` read as
-//! two states where three exist, and a nested one makes a reader decode the
-//! nesting to find the third. The field stays private and these methods are the
-//! contract.
+//! `Option<Option<u32>>`, which clippy's `option_option` rightly objects to: a
+//! nested `Option` makes a reader decode the nesting to find the third state.
+//! The field stays private and these methods are the contract.
 
 use super::GameState;
 
 /// Whether the server has warned about idling, and when.
 ///
-/// **Three states, so a named enum rather than `Option<Option<u32>>`.** That was
-/// the first shape here and clippy's `option_option` objected, correctly: the
-/// review pattern `plan/19` (A) records is an `Option` read as two states where
-/// three exist, and a nested one makes a reader decode the nesting to find the
-/// third. Naming them costs nine lines and removes the decoding.
+/// **Three states, so a named enum rather than `Option<Option<u32>>`**, which
+/// clippy's `option_option` rightly objects to: an `Option` read as two
+/// states where three exist, nested, makes a reader decode the nesting to
+/// find the third. Naming them costs nine lines and removes the decoding.
 ///
-/// Moved here from `state.rs` on 2026-09-20 under Rule 4.1, when `pub mod
-/// combat;` took that file to 551 of its 550-line cap: the type lives with the
-/// three methods that read it.
+/// The type lives here, with the three methods that read it, rather than in
+/// `state.rs`, which is at its line cap.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum IdleWarning {
     /// Never warned, or warned and since answered by an outbound command.
@@ -89,7 +83,7 @@ impl GameState {
     /// outbound command answers an idle warning** and this model is inbound-only.
     ///
     /// The obvious alternative -- clear it on the next `<prompt>` -- is wrong, and
-    /// measurably so: on `GSIV-Dicate` (2024-10-12) the session idled on for
+    /// measurably so: in a recorded session the character idled on for
     /// minutes after the warning while prompts arrived every few seconds, driven
     /// by `dialogData id='Buffs'` refreshes and a bystander's emote. A prompt
     /// means something happened, not that the player did something.
@@ -104,23 +98,23 @@ impl GameState {
 /// The server's idle warning, exactly as it arrives once the parser has stripped
 /// the bell characters that wrap it on the wire.
 ///
-/// MEASURED 2026-09-19: 6 occurrences across 6 characters in the log archive,
+/// MEASURED: 6 occurrences across 6 characters in a log archive,
 /// byte-identical every time. Matched whole, never as a substring -- see
 /// `GameState::apply`.
 ///
 /// # Nothing inbound clears it
 ///
 /// A measurement rather than an omission. The obvious guess -- "the next
-/// prompt means the player answered" -- is false: MEASURED on `GSIV-Dicate`
-/// (2024-10-12), the session idled on for minutes after the warning with
+/// prompt means the player answered" -- is false: MEASURED in a recorded
+/// session, which idled on for minutes after the warning with
 /// prompts arriving every few seconds, driven by `dialogData id='Buffs'`
 /// refreshes and by a bystander emoting. **A prompt is sent when ANYTHING
 /// happens, not when the player acts.**
 ///
 /// Only an OUTBOUND command answers an idle warning, and this model is
-/// inbound-only by design. So the actor clears it on write --
-/// `cena-session/src/actor/io.rs`, in `write_bounded`, which is the one
-/// chokepoint all three send paths pass through.
+/// inbound-only by design. So the session's actor clears it on write
+/// ([`GameState::answer_idle_warning`], called from its one write path,
+/// which every send passes through).
 ///
 /// # Why this one line is text-derived
 ///

@@ -1,7 +1,5 @@
 //! The theme Hydra wears, as its own settings choose it, and the theme
 //! editor's window.
-//!
-//! Blueprint: Cena's `cena-gui/src/app/theme_window.rs`.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime};

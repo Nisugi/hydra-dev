@@ -1,9 +1,8 @@
 //! Wire framing below the tag level: line decoding, and the two regions that
 //! are not markup.
 //!
-//! Split out of `parser.rs` under Rule 4.1 (`plan/05:352-353`) -- move code
-//! down, do not raise the cap. These are the pieces that answer "what are
-//! these bytes" rather than "what does this tag mean".
+//! These are the pieces that answer "what are these bytes" rather than "what
+//! does this tag mean".
 
 use crate::frame::Frame;
 use crate::text;
@@ -18,8 +17,6 @@ pub(super) const COMMENT_CLOSE: &str = "-->";
 pub(super) const SETTINGS_CLOSE: &str = "</settings>";
 
 impl super::Parser {
-    // Moved here from `parser.rs` when that file passed its 500-line facade
-    // cap: the settings blob is a wire region, like the client region below.
     /// Consume a line belonging to an open login `<settings>` blob.
     ///
     /// Returns what is left to parse: the whole line when no blob is open,
@@ -36,10 +33,8 @@ impl super::Parser {
         }
         // Whichever comes FIRST ends the region, and a prompt ends it AT the
         // prompt: what precedes it on the line is still blob. Both are what
-        // `push_bytes` does, scanning byte by byte, and this used to differ
-        // on each -- checking the close before the prompt regardless of
-        // order, and re-parsing the blob's bytes before a prompt as game
-        // text. Found by `push_bytes_and_parse_line_agree`.
+        // `push_bytes` does, scanning byte by byte, and the two must agree
+        // (`push_bytes_and_parse_line_agree`).
         let close = line.find(SETTINGS_CLOSE);
         let prompt = line.find("<prompt");
         match (close, prompt) {
@@ -69,10 +64,10 @@ pub(super) enum SettingsRegion {
     ///
     /// That line's blob bytes were never buffered, so at its newline
     /// `pending` holds only what followed `</settings>` -- nothing, when the
-    /// close ended the line -- and parsing that empty remainder emitted a
-    /// BLANK LINE that `parse_line` never produced for the same bytes. Found
-    /// by `push_bytes_and_parse_line_agree` on its first run. A third state
-    /// rather than a fourth `bool` on `Parser`: the two cannot both hold.
+    /// close ended the line -- and parsing that empty remainder would emit a
+    /// BLANK LINE that `parse_line` never produces for the same bytes
+    /// (`push_bytes_and_parse_line_agree`). A third state rather than a fourth
+    /// `bool` on `Parser`: the two cannot both hold.
     ClosedThisLine,
 }
 
@@ -105,8 +100,7 @@ pub(super) fn client_region(tail: &str) -> (Option<Frame>, &str) {
 ///
 /// The game stream is really CP1252. Trying UTF-8 first is safe rather than
 /// ambiguous: a stray CP1252 high byte is structurally invalid UTF-8, so a
-/// line cannot be misclassified. Ported from
-/// `reference/VellumFE/src/network.rs:488`.
+/// line cannot be misclassified.
 pub(super) fn decode_wire_line(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {
         Ok(s) => s.to_owned(),

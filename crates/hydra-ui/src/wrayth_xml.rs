@@ -1,10 +1,8 @@
 //! Wrayth's settings file, read without an XML library: the few functions
 //! the theme's preset import and the highlights' import share.
 //!
-//! Blueprint: Cena's `cena-behavior/src/triggers/wrayth.rs`, its reader.
-//! A Wrayth settings file is one `<settings>` element. MEASURED over the
-//! author's exports (2026-09-27, Cena): no CDATA, processing instructions
-//! or doctype; every element inside `<strings>`, `<names>`, `<ignores>`,
+//! A Wrayth settings file is one `<settings>` element. Real exports have no
+//! CDATA, processing instructions or doctype; every element inside `<strings>`, `<names>`, `<ignores>`,
 //! `<palette>` and `<presets>` closes itself; values are quoted, single or
 //! double. Comments are taken out first: a player who comments an entry
 //! out by hand means it gone.

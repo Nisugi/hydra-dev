@@ -1,19 +1,16 @@
 //! `Puzzle::MuralOfDeities`: the mural of room 6897.
 //!
-//! Upstream (`upstream_scripts/mural_of_deities.rb`): `touch mural`, and read
-//! every line until "The face falls quiet and goes still.", matching each
-//! verse the face recites to its deity -- 108 verses for 20 deities, copied
-//! here whole and in upstream's order. Then `touch <deity>` for each, in the
-//! order recited.
+//! `touch mural`, and read every line until "The face falls quiet and goes
+//! still.", matching each verse the face recites to its deity -- 108 verses
+//! for 20 deities, in [`VERSES`]. Then `touch <deity>` for each, in the order
+//! recited.
 //!
 //! The recital outlasts the prompt that answers `touch mural`, so what the
 //! answer leaves unsaid is waited for: [`WAIT_MS`] at a time, [`MAX_WAITS`]
-//! times. Upstream waits for ever; both numbers are this port's guess.
+//! times. Both numbers are a guess, not measured.
 //!
-//! Deviations: upstream sends the touches without waiting when the character
-//! is one named player, which is not copied. A recital in which no verse was
-//! known ends upstream having done nothing; here that is [`Next::Failed`],
-//! which gives the exit up as the trip would have anyway.
+//! A recital in which no verse was known is [`Next::Failed`], which gives the
+//! exit up as the trip would have anyway.
 
 use super::{Next, Seen, Solver};
 
@@ -24,7 +21,7 @@ const WAIT_MS: u64 = 30_000;
 /// How many such waits before the mural is given up.
 const MAX_WAITS: u32 = 10;
 
-/// Each deity and the verses that are theirs, as upstream lists them.
+/// Each deity and the verses that are theirs.
 const VERSES: &[(&str, &[&str])] = &[
     (
         "Andelas",
@@ -236,7 +233,7 @@ const VERSES: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// Whose verse this line holds. The first listed wins, as upstream's `elsif`.
+/// Whose verse this line holds. The first listed wins.
 fn deity_of(line: &str) -> Option<&'static str> {
     VERSES
         .iter()

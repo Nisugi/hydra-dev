@@ -1,6 +1,6 @@
-//! A Survivalist's Kit, as `analyze` and `look in` describe it (`plan/36`
-//! Stage 3): eherbs' `determine_survival_kit`, `survival_contents` and
-//! `distill` (`eherbs.lic:2981-3076`, `:2469-2518`), read from the chunk.
+//! A Survivalist's Kit, as `analyze` and `look in` describe it, read from
+//! the chunk: whether a container is a kit, what it holds, and its
+//! extractor.
 //!
 //! A kit is not an ordinary container. It holds herbs as doses it counts,
 //! listed in one line per form -- *The kit contains DOSEs acantha leaf (12),

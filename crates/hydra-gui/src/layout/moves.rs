@@ -1,9 +1,9 @@
-//! What arranging does to a layout (`plan/49` Stage A steps 4 and 5): a
+//! What arranging does to a layout: a
 //! custom window made empty; a widget, or a whole tab stack, dragged out of
 //! one into a window of its own or into another custom window; a standalone
 //! window's widget dropped into one; and two standalone windows made one tab
 //! stack. Chrome follows each move: a widget that leaves a custom window
-//! gets a frame of its own, and one that joins loses it (`plan/28` §7d.3).
+//! gets a frame of its own, and one that joins loses it.
 //!
 //! Where anything lands, the rule is one: onto a widget, it joins that
 //! widget's tab stack; onto empty space, it takes a place of its own.
@@ -24,7 +24,7 @@ const NEW_SIZE: Vec2 = vec2(300.0, 200.0);
 const ADDED_STEP: f32 = 24.0;
 
 /// How much of a standalone window's top is its title bar, which another
-/// dropped there stacks onto (`plan/49` §2).
+/// dropped there stacks onto.
 const TITLE: f32 = 32.0;
 
 /// What is taken out of a custom window: one tab of a stack, or a whole
@@ -65,9 +65,8 @@ impl Layout {
     /// `widget` as a new tab beside widget `beside` in window `holder`, and
     /// the one shown: in its cell's tab stack in a custom window, or, in a
     /// standalone window, that window made a custom one of the two, where it
-    /// stood (the author, 2026-09-28: *"what about adding/removing
-    /// tabs/streams to the stream window?"*). It follows whom `beside`
-    /// follows. Its id; `None` when `beside` is not there.
+    /// stood. It follows whom `beside` follows. Its id; `None` when
+    /// `beside` is not there.
     pub(crate) fn add_tab(&mut self, holder: u32, beside: u32, widget: Widget) -> Option<u32> {
         let placed = self.place(widget);
         let id = placed.id;
@@ -303,11 +302,10 @@ impl Layout {
 }
 
 /// What a layout is asked of its windows: the streams its widgets show, and
-/// for a test, where a window is and which one has a title. Moved down from
-/// `layout.rs` when it reached its cap.
+/// for a test, where a window is and which one has a title.
 impl Layout {
     /// The streams a widget here shows, showing or a tab behind another:
-    /// the story leaves their lines out (`plan/49` Stage B step 4).
+    /// the story leaves their lines out.
     pub(crate) fn streams(&self) -> Vec<String> {
         self.placed()
             .into_iter()

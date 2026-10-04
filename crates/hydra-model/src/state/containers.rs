@@ -2,44 +2,37 @@
 //!
 //! Two lists the game keeps for you, taught by `stow list` and `ready list`
 //! and by the one-line confirmations that follow a `stow set` or `ready`.
-//! Ports `gemstone/stowlist.rb` (78 lines), `gemstone/readylist.rb` (96) and
-//! the twelve patterns in `infomon/xmlparser.rb:514-527` that actually fill
-//! them -- the two class files hold no patterns of their own.
 //!
-//! # The port is shorter for §3a's reason, again
+//! # Patterns match the prose, not the markup
 //!
-//! Every one of Lich's patterns here matches **raw XML**, because `GameObj`
-//! does not hand it the link. `StowListContainer` (`xmlparser.rb:516`) spends
-//! 80 of its 190 characters re-tokenizing `<a exist= noun=>`, and the same
-//! fragment is repeated in six more patterns. Cena's parser already did that:
-//! [`ChunkLine::links`] yields [`LinkKind::Exist`] typed, so a pattern here
-//! only has to say **which slot** a line is about.
+//! Each line names its container or item as a link. [`ChunkLine::links`]
+//! yields [`LinkKind::Exist`] typed, so a pattern here only has to say
+//! **which slot** a line is about; nothing re-tokenizes `<a exist= noun=>`.
 //!
-//! # A defect the typed port makes unrepresentable
+//! # One store-mode, two spellings
 //!
-//! Lich stores the store-mode as a **raw captured string**, and the two
-//! messages that teach it disagree about its wording:
+//! The two messages that teach the store-mode disagree about its wording:
 //!
-//! | Taught by | Pattern | "wear it if you can" is spelled |
-//! |---|---|---|
-//! | `ready list` | `ReadyListNormal` (`:522`) | `worn if possible, stowed otherwise` |
-//! | `store set` | `ReadyStoreSet` (`:526`) | `worn if possible and stowed if not` |
+//! | Taught by | "wear it if you can" is spelled |
+//! |---|---|
+//! | `ready list` | `worn if possible, stowed otherwise` |
+//! | `store set` | `worn if possible and stowed if not` |
 //!
-//! Same state, two spellings, both written to the same key
-//! (`xmlparser.rb:605` and `:617`). A consumer comparing that string gets a
-//! different answer depending on which message happened to teach it last.
-//! The sheath spelling splits the same way -- `put in secondary sheath`
-//! against `stored in your secondary sheath`. [`StoreMode`] reads both and
-//! stores one value, so the question "will this be worn?" has one answer.
+//! Same state, two spellings. Kept as a raw string, a consumer comparing it
+//! would get a different answer depending on which message happened to teach
+//! it last. The sheath spelling splits the same way -- `put in secondary
+//! sheath` against `stored in your secondary sheath`. [`StoreMode`] reads
+//! both and stores one value, so the question "will this be worn?" has one
+//! answer.
 //!
-//! # What is deliberately NOT ported
+//! # What is deliberately NOT here
 //!
-//! `valid?` (`stowlist.rb:45`, `readylist.rb:59`) re-checks every held id
-//! against `GameObj.inv` and clears the `checked` flag if one has gone. That
-//! is a *cache-coherence* check, and it belongs to whoever owns inventory --
-//! not to a record of what the game said. `Containers`'s `checked` flag reports
-//! whether the list was ever taught; a consumer that needs "and the items
-//! still exist" asks inventory, which is the layer that knows.
+//! Re-checking every held id against the inventory, and clearing the
+//! `checked` flag if one has gone, is a *cache-coherence* check, and it
+//! belongs to whoever owns inventory -- not to a record of what the game
+//! said. `Containers`'s `checked` flag reports whether the list was ever
+//! taught; a consumer that needs "and the items still exist" asks inventory,
+//! which is the layer that knows.
 
 use hydra_protocol::frame::LinkKind;
 
@@ -63,7 +56,7 @@ impl ItemRef {
     /// text is clickable and clicking it sends `store WEAPON clear`, so the
     /// markup states both what the text NAMES and what a click SENDS. `links`
     /// gives the command; `objects` gives the thing. Asking for links here
-    /// reported no item at all -- which is how the parser's loss was found.
+    /// would report no item at all.
     fn first_on(line: &ChunkLine) -> Option<Self> {
         line.objects().find_map(|link| match &link.kind {
             LinkKind::Exist { id, noun } => Some(Self {
@@ -78,7 +71,7 @@ impl ItemRef {
 
 /// A stow category: which container a kind of loot goes into.
 ///
-/// `stowlist.rb:6`'s `ORIGINAL_STOW_LIST`, ported whole. A fourteenth
+/// All of the game's categories. A new
 /// category added by the game is a compile error at [`StowSlot::parse`]'s
 /// match rather than a silent miss.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -109,13 +102,13 @@ pub enum StowSlot {
     Forageable,
     /// `collectible`: collectibles.
     Collectible,
-    /// Where anything uncategorised goes -- and what `bank.rb:155` reaches
-    /// for when it needs somewhere to put your notes.
+    /// Where anything uncategorised goes -- and where the bank's notes go
+    /// when nothing better is set.
     Default,
 }
 
 impl StowSlot {
-    /// Every slot, in `stowlist.rb:6`'s order.
+    /// Every slot, in the game's order.
     pub const ALL: [Self; 14] = [
         Self::Box,
         Self::Gem,
@@ -158,9 +151,8 @@ impl StowSlot {
     ///
     /// **Case-insensitive**, because the game shouts it in one message and
     /// whispers it in the other: `stow list` prints `(box)` and the
-    /// confirmation prints `your STOW BOX container` (`xmlparser.rb:516`
-    /// against `:517`). Lich downcases at the call site
-    /// (`xmlparser.rb:593`); doing it here keeps the knowledge in the type.
+    /// confirmation prints `your STOW BOX container`. Folding case here
+    /// rather than at each call site keeps the knowledge in the type.
     #[must_use]
     pub fn parse(word: &str) -> Option<Self> {
         Self::ALL
@@ -171,7 +163,7 @@ impl StowSlot {
 
 /// A ready slot: which item comes to hand for a job.
 ///
-/// `readylist.rb:6`'s `ORIGINAL_READY_LIST`, ported whole.
+/// All nine of the game's slots.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ReadySlot {
     /// `shield`. Has a store-mode.
@@ -195,7 +187,7 @@ pub enum ReadySlot {
 }
 
 impl ReadySlot {
-    /// Every slot, in `readylist.rb:6`'s order.
+    /// Every slot, in the game's order.
     pub const ALL: [Self; 9] = [
         Self::Shield,
         Self::Weapon,
@@ -226,10 +218,8 @@ impl ReadySlot {
 
     /// Read a slot from the wire's phrase.
     ///
-    /// Lich reaches the same key through `Util.normalize_name`
-    /// (`util/util.rb:59`), which downcases and turns spaces into
-    /// underscores -- `"ammo bundle"` into `:ammo_bundle`. The mapping is the
-    /// same; here it is a table rather than a string rewrite, so a phrase the
+    /// A table rather than a string rewrite (downcasing and turning spaces
+    /// into underscores, `"ammo bundle"` into `ammo_bundle`), so a phrase the
     /// game adds later returns `None` instead of inventing a key nothing
     /// reads.
     #[must_use]
@@ -241,7 +231,7 @@ impl ReadySlot {
 
     /// Whether this slot has a store-mode.
     ///
-    /// `readylist.rb:22`'s `@store_list` holds six of the nine: the two
+    /// Six of the nine have one: the two
     /// sheaths and the second ammo bundle are *where things go*, so asking
     /// where to store them is not a question the game offers.
     #[must_use]
@@ -261,8 +251,8 @@ impl ReadySlot {
 /// Where an item goes when you store it.
 ///
 /// **Three states, two vocabularies.** See the module doc: `ready list` and
-/// `store set` word the same fact differently, and Lich keeps whichever
-/// string arrived last. This type reads both spellings into one value.
+/// `store set` word the same fact differently. This type reads both
+/// spellings into one value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum StoreMode {
     /// Worn if it can be, stowed if not.
@@ -375,13 +365,12 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<ContainerEve
         });
     }
 
-    // **The two list rows are INDENTED, and Lich requires it.** Both
-    // `StowListContainer` (`xmlparser.rb:516`) and the three `ReadyList*`
-    // row patterns (`:522-524`) open with `^  `: two spaces, the listing's
-    // own layout. The port matched the trimmed text, so any main-window line
-    // ending `(gem)` with a link on it taught a stow container, and any line
-    // shaped `shield: ...` taught a ready slot (review). Indentation is what
-    // separates the listing from prose that happens to look like a row.
+    // **The two list rows are INDENTED, and that is required.** Both
+    // listings open each row with two spaces, their own layout. Matching the
+    // trimmed text would let any main-window line ending `(gem)` with a link
+    // on it teach a stow container, and any line shaped `shield: ...` teach a
+    // ready slot. Indentation is what separates the listing from prose that
+    // happens to look like a row.
     let indented = text.starts_with("  ");
 
     // A `stow list` row: `  <a ...>my backpack</a> (gem)`. The category is
@@ -394,9 +383,7 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<ContainerEve
     }
 
     // `Set "<a ...>a pouch</a>" to be your STOW GEM container.` and the
-    // `default` spelling, which `xmlparser.rb:518` splits into a second
-    // pattern only because the game omits `^` on that one line. Both begin
-    // `Set "` in Lich (`:517` anchored, `:518` not), so both require it here.
+    // `default` spelling. Both begin `Set "`, so both require it here.
     if trimmed.contains("Set \"")
         && trimmed.contains("\" to be your ")
         && trimmed.ends_with(" STOW container.")
@@ -422,8 +409,8 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<ContainerEve
 
     // `Setting <a ...>a sword</a> to be your default weapon.`
     //
-    // `ReadyItemSet` (`xmlparser.rb:527`) requires the link, so a line with
-    // none is not this event -- `?`, not an `Option` that would clear.
+    // The link is required, so a line with none is not this event -- `?`, not
+    // an `Option` that would clear.
     if trimmed.starts_with("Setting ")
         && let Some((_, tail)) = trimmed.rsplit_once(" to be your default ")
     {
@@ -439,9 +426,8 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<ContainerEve
     // sheaths and the second ammo bundle.
     //
     // Indented, and carrying the row's own `<d cmd='store ...'>` or
-    // `<d cmd='ready ...'>` link around the item or the `none`: every one of
-    // Lich's three row patterns requires that command (`xmlparser.rb:522-524`),
-    // and it is what makes the row a row of THIS listing.
+    // `<d cmd='ready ...'>` link around the item or the `none`: that command
+    // is what makes the row a row of THIS listing.
     if !indented || !has_slot_command(line) {
         return None;
     }
@@ -487,8 +473,7 @@ pub struct Containers {
 impl Containers {
     /// A new connection: every id in both lists is dead (every item id
     /// changes at a login), so both are emptied and unchecked, to be asked
-    /// again. The store modes are settings and are kept
-    /// (`reconnect.rs`, MO-A-1).
+    /// again. The store modes are settings and are kept (`reconnect.rs`).
     pub(super) fn lapse(&mut self) {
         self.stow.clear();
         self.ready.clear();
@@ -500,8 +485,7 @@ impl Containers {
     pub fn apply(&mut self, event: &ContainerEvent) -> bool {
         let before = self.clone();
         match event {
-            // A restated list replaces the old one. Lich's `reset`
-            // (`stowlist.rb:57`) for the same reason: a slot the game no
+            // A restated list replaces the old one: a slot the game no
             // longer lists has been cleared, and keeping it would report a
             // container that is not a target any more.
             ContainerEvent::StowListBegins => {
@@ -513,18 +497,16 @@ impl Containers {
                 self.store.clear();
                 self.ready_checked = false;
             }
-            // Lich sets `checked` at the START of `ready list` only via the
-            // closing line (`xmlparser.rb:609`), which is the better rule: a
-            // list cut off by a disconnect is not a list you have read.
+            // `checked` is set by the listing's closing line, not its start:
+            // a list cut off by a disconnect is not a list you have read.
             ContainerEvent::ReadyListEnds => self.ready_checked = true,
             ContainerEvent::StowSet { slot, item } => set(&mut self.stow, *slot, item.clone()),
             ContainerEvent::ReadySet { slot, item, store } => {
-                // **A row with no item leaves the slot as it was**, as Lich
-                // does: `unless match[:id].nil?` (`xmlparser.rb:600`) writes
+                // **A row with no item leaves the slot as it was**: it writes
                 // only when the row named something. A `none` row inside a
                 // listing finds the slot already emptied by the opener, so
                 // nothing is lost; outside one, it is not evidence enough to
-                // throw away an item a confirmation taught (review).
+                // throw away an item a confirmation taught.
                 if let Some(item) = item {
                     set(&mut self.ready, *slot, item.clone());
                 }
@@ -532,10 +514,9 @@ impl Containers {
                     set(&mut self.store, *slot, *store);
                 }
             }
-            // **Clearing an item clears its store-mode too.** Lich leaves the
-            // mode behind (`xmlparser.rb:613` writes only the item), so a
-            // slot with no item still reports where that item would be
-            // stored -- an answer about nothing.
+            // **Clearing an item clears its store-mode too.** Leaving the
+            // mode behind would have a slot with no item still report where
+            // that item would be stored -- an answer about nothing.
             ContainerEvent::ReadyCleared(slot) => {
                 self.ready.retain(|(held, _)| held != slot);
                 self.store.retain(|(held, _)| held != slot);
@@ -579,7 +560,7 @@ impl Containers {
         self.ready_checked
     }
 
-    /// Forget everything, as `Infomon.reset` does.
+    /// Forget everything.
     ///
     /// Both lists are per-character settings the game holds, so a reconnect
     /// does **not** clear them -- they are re-taught by the sync, not

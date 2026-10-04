@@ -1,23 +1,15 @@
 //! Reading a command report out of a completed chunk.
 //!
-//! M3 step 4, **rewritten as a chunk consumer** (author's call, 2026-09-19):
+//! A chunk consumer: the prompt is the report's boundary (see
+//! `state/chunks.rs`), and the chunk holds parsed lines with `exist`, `noun`
+//! and bold already typed, so this file needs no pattern for markup at all.
 //!
-//! > *"The combat tracker parser, it chunks items and then parses the blob it
-//! > chunked. Could it not use the same concept? same parser even?"*
+//! # No block state machine
 //!
-//! The concept, yes -- see `state/chunks.rs` for the three places Lich uses the
-//! prompt as a boundary. The *parser*, no: Lich's combat parser re-scans raw XML
-//! to recover `exist`, `noun` and bold, and four of its recorded bugs come from
-//! exactly that. Cena's frames carry those typed, so a chunk here holds parsed
-//! lines and this file needs no pattern for markup at all.
-//!
-//! # What that removed
-//!
-//! The first version of this file owned a buffer and a `Block` state machine:
-//! lines were offered one at a time, an opener set `open = Block::Info`, and a
-//! terminator committed. All of it is gone. **The chunk is already the report's
-//! boundary**, so "which block is open" is answered by looking at the chunk's
-//! own lines rather than remembered across them.
+//! **The chunk is already the report's boundary**, so "which block is open"
+//! is answered by looking at the chunk's own lines rather than remembered
+//! across them. There is no buffer, no opener that sets an open block, no
+//! terminator that commits one.
 //!
 //! What remains is a pure function of one chunk, which is a better shape for
 //! the same reason a classifier is: same chunk in, same answer out, and nothing
@@ -40,8 +32,8 @@ impl InfoReport {
     /// Read an `info` report out of a chunk, or `None` if it is not one.
     ///
     /// **The header is required.** `Name: ... Race: ... Profession: ...` is
-    /// `info`'s first line of prose and Lich's own opener
-    /// (`infomon/parser.rb:10`'s `CharRaceProf`). Without it, a chunk that
+    /// `info`'s first line of prose and the report's opener. Without it, a
+    /// chunk that
     /// merely contains a stat-shaped line -- a player typing one into a channel
     /// -- is not a report. That is the rule `state.rs:306-309` records for the
     /// idle warning: *"a player can say anything"*.
@@ -116,14 +108,13 @@ impl InfoReport {
 ///
 /// # Three things deliberately not taken from this line
 ///
-/// * **The name.** `infomon/parser.rb:237` says so outright: *"name captured
-///   here, but do not rely on it - use XML instead"*. `<playerID>` and the
-///   `<a exist>` link are authoritative.
-/// * **`(shown as: Hero)`.** A title, not a profession, and Lich strips it too.
+/// * **The name.** `<playerID>` and the `<a exist>` link are authoritative;
+///   this line is not.
+/// * **`(shown as: Hero)`.** A title, not a profession, so it is stripped.
 /// * **Anything at all, while Shroud of Deception is up.** The spell falsifies
-///   race, profession, gender and age, and Lich refuses to store them while
-///   spell 1212 is active (`parser.rb:243`, `:249`) -- while still storing the
-///   numbers, which the shroud does not touch. **This function cannot see the
+///   race, profession, gender and age, so they are not stored while spell
+///   1212 is active -- while the numbers, which the shroud does not touch,
+///   still are. **This function cannot see the
 ///   effect list, so the caller enforces it**; see `Character::consume_chunk`.
 fn classify_identity(line: &str) -> Option<Identity> {
     let rest = line.strip_prefix("Name: ")?;
@@ -152,9 +143,8 @@ fn classify_identity(line: &str) -> Option<Identity> {
 /// Gender: Male    Age: 36    Expr: 43,904,921    Level:  100
 /// ```
 ///
-/// **`Expr:` and `Level:` are read and discarded**, as Lich discards them
-/// (`parser.rb:246`: *"level captured here, but do not rely on it - use XML
-/// instead"*). They change continuously and `info` is a snapshot;
+/// **`Expr:` and `Level:` are read and discarded.** They change continuously
+/// and `info` is a snapshot;
 /// `<dialogData id='expr'>` carries the live values.
 fn classify_gender_age(line: &str) -> Option<(String, u32)> {
     let rest = line.strip_prefix("Gender: ")?;

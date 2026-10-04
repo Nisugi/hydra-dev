@@ -2,16 +2,16 @@
 //!
 //! **This parser's only multi-line capture**, and it is deliberate.
 //!
-//! MULTI-LINE CAPTURES in `parser.rs` records that an earlier, unbounded
-//! capture path was measured and removed: 0 occurrences in 1,230,355 wire
-//! lines, against a window in which 4,297 consecutive lines of game text
-//! could be swallowed silently. That note leaves an explicit upgrade trigger
-//! for the day the wire does send a tag spanning lines.
+//! MULTI-LINE CAPTURES in `parser.rs` records why there is no general
+//! capture path: 0 occurrences in 1,230,355 wire lines, against a window in
+//! which 4,297 consecutive lines of game text could be swallowed silently.
+//! That note leaves an explicit upgrade trigger for the day the wire does
+//! send a tag spanning lines.
 //!
-//! This tag does. MEASURED over the author's September logs: 13 blocks, each
-//! spanning 7 to 50 lines, with four `<result>` sections apiece. The note's
-//! condition is honoured -- this is bounded by **lines**, not bytes, so the
-//! worst case is a countable and small loss rather than an open-ended one.
+//! This tag does: in recorded sessions each block spans 7 to 50 lines, with
+//! four `<result>` sections apiece. The note's condition is honoured -- this
+//! is bounded by **lines**, not bytes, so the worst case is a countable and
+//! small loss rather than an open-ended one.
 
 use std::ops::ControlFlow;
 
@@ -22,9 +22,9 @@ use crate::text;
 /// How many lines one `<inventoryViewItem>` may span before the capture is
 /// abandoned.
 ///
-/// MEASURED maximum is 50. The bound is 200 -- four times observed, and small
+/// The longest seen is 50. The bound is 200 -- four times observed, and small
 /// enough that a torn block costs at most 200 lines of game text rather than
-/// the 4,297 the old byte-bounded path could swallow.
+/// the thousands a byte-bounded capture could swallow.
 pub(super) const MAX_VIEWITEM_LINES: u32 = 200;
 
 /// The `<inventoryViewItem>` block currently being captured.
@@ -64,7 +64,7 @@ impl Parser {
         // A physical line boundary inside a section IS a newline in its
         // text: `analyze` and `inspect` arrive formatted with indented
         // tables and blank separators, and flattening them runs the
-        // paragraphs together (`VellumFE/src/parser/handlers.rs:779-783`).
+        // paragraphs together.
         if view.current.is_some() {
             view.append_text("\n");
         }
@@ -155,7 +155,7 @@ impl Parser {
             //
             // The rest of the line goes on in whichever mode that leaves: the
             // new capture if it is open, ordinary feed if the envelope was
-            // self-closing. It used to be dropped in the second case.
+            // self-closing.
             ("inventoryViewItem", false) => {
                 frames.push(self.finish_view_item(Some("malformed")));
                 self.open_view_item(tag, frames);
@@ -186,11 +186,10 @@ impl Parser {
                 self.view_item_text("\n");
                 ControlFlow::Continue(())
             }
-            // An item link inside the prose. VellumFE flattens these away
-            // (`src/parser/handlers.rs:866`); this parser already types
+            // An item link inside the prose. This parser already types
             // links, so the noun in a description stays clickable.
             // `open_link`, not `link_from_tag`: a bare `<d>` has no `cmd=`,
-            // so `link_from_tag` answers `None` and the link used to be lost
+            // so `link_from_tag` answers `None` and the link would be lost
             // here while the same `<d>` anywhere else became `DirectText`.
             ("a" | "d", false) => {
                 if let Some(view) = self.view_item.as_mut() {
@@ -212,14 +211,13 @@ impl Parser {
             (name, _) if super::markup::is_markup(name) || name.starts_with('!') => {
                 ControlFlow::Continue(())
             }
-            // **Everything else still happens.** This arm used to read
-            // "every other inline tag is styling" and flatten it -- which
-            // was true of `<b>` and false of `<pushStream>`, `<popStream>`,
-            // `<progressBar>`, `<dialogData>`, `<nav>`, `<roundTime>` and
-            // `<indicator>`, all of which vanished if they arrived while a
-            // block was open. The stream stack never saw the push, so the
-            // matching pop after the capture popped the WRONG stream (review
-            // 2026-09-23).
+            // **Everything else still happens.** "Every other inline tag is
+            // styling" is true of `<b>` and false of `<pushStream>`,
+            // `<popStream>`, `<progressBar>`, `<dialogData>`, `<nav>`,
+            // `<roundTime>` and `<indicator>`, all of which would vanish if
+            // they arrived while a block was open. Were the stream stack not
+            // to see the push, the matching pop after the capture would pop
+            // the WRONG stream.
             //
             // `dispatch` is the one answer for a tag, wherever it sits. The
             // capture keeps its own text semantics because the buffer it is

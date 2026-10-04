@@ -1,19 +1,15 @@
-//! Wrayth's colours as a theme (`plan/57` step 8): the preset colours of a
-//! Wrayth settings file or of a Wrayth skin become pins on the tokens that
-//! mean the same. A skin with window colours of its own gives the theme its
+//! Wrayth's colours as a theme: the preset colours of a Wrayth settings
+//! file or of a Wrayth skin become pins on the tokens that mean the same. A skin with window colours of its own gives the theme its
 //! background, its seed and its text, and the rest is generated round them;
 //! anything else is laid over Despana. Colours alone: a skin's fonts and
-//! pictures are not carried (the author, 2026-10-02).
-//!
-//! Blueprint: Cena's `cena-ui/src/theme/wrayth.rs` and the `<presets>`
-//! reader in `cena-behavior/src/triggers/wrayth.rs`; the skin reader is new.
+//! pictures are not carried.
 //!
 //! # A settings file
 //!
 //! One `<settings>` element; its `<presets>` hold a `<p id color>` each,
 //! the colour `#rrggbb`, `@N` for entry N of its `<palette>`, or `skin` for
-//! the skin's. Read without an XML library, as Cena read it: every element
-//! inside closes itself, and the values are quoted.
+//! the skin's. Read without an XML library (`crate::wrayth_xml`): every
+//! element inside closes itself, and the values are quoted.
 //!
 //! # A skin
 //!
@@ -22,10 +18,8 @@
 //! property's name in UTF-16 with its terminator, a `u32` size and the
 //! value. `m_bstrName` names the object the properties after it belong to;
 //! `m_TextStyle` holds its text colour at byte 8, `m_BackColor` its ground
-//! at byte 4, each as blue, green, red, 0: read red first, *stealth*, a
-//! burnt orange skin, came out blue, and *stealthblue* orange (the author,
-//! 2026-10-02). MEASURED over five skins (2026-10-02): every one has the
-//! ten `preset*` objects, and an object the skin leaves alone is black on
+//! at byte 4, each as blue, green, red, 0: read red first, a burnt orange
+//! skin comes out blue. Real skins all have the ten `preset*` objects, and an object the skin leaves alone is black on
 //! white. The window colours are its side panels' ground (`LeftPanel`,
 //! else `PanelBackground`), a stream window's text (`expand`, whose
 //! caption is *Default stream window text colors*) and its interface's

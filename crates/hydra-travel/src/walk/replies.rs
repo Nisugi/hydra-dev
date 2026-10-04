@@ -1,12 +1,10 @@
 //! What a crossing reads out of the game's answer: a word, a number.
 //!
-//! Upstream does both with a regex over the next lines (`trail.rb`,
-//! `caravan_to_sos.rb`). Here the lines are the model's, already whole.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/replies.rs`, whole.
+//! The lines read are the model's, already whole, not raw text matched as it
+//! arrives.
 
 /// The word that follows `after` in any of these lines: `look trail`, and
-/// `...the trail heads off to the northeast.` Upstream's `matchfindword`.
+/// `...the trail heads off to the northeast.`
 pub(super) fn word_after(lines: &[String], after: &str) -> Option<String> {
     lines.iter().find_map(|line| {
         let (_, rest) = line.split_once(after)?;

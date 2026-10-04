@@ -1,8 +1,5 @@
 //! Text frames into lines, and lines into the prompt-bounded chunk.
 //!
-//! Blueprint: Cena's `cena-model/src/line.rs` (`Unfinished`) and
-//! `cena-model/src/state/chunks.rs`.
-//!
 //! # A frame is not a line
 //!
 //! The parser gives one text frame per markup boundary, and marks the last
@@ -175,8 +172,7 @@ impl super::GameState {
 
     /// A prompt closed the chunk: every reader takes what it recognises.
     ///
-    /// Lich's `process` for combat: parse, apply to the creatures, then
-    /// publish.
+    /// For combat: parse, apply to the creatures, then publish.
     pub(super) fn close_chunk(&mut self) {
         let chunk = std::mem::take(&mut self.chunk);
         let at = self.game_time;

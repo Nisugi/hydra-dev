@@ -1,4 +1,4 @@
-//! Blueprint: Cena's `cena-session/src/script/lich.rs` tests.
+//! The relay's rules for whose a line is, with no actor behind the handle.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -175,7 +175,7 @@ async fn the_symbol_and_the_typist_say_whose_a_line_is() {
 
 /// A Hydra command Lich writes is Lich's to Hydra's command line, even one
 /// Lich says the player typed: the player's own Hydra commands never reach
-/// Lich (Cena's crate review of 2026-10-01, BI-B-2).
+/// Lich.
 #[tokio::test]
 async fn a_hydra_command_lich_writes_is_heard_as_lichs() {
     let (handle, mut around) = character();

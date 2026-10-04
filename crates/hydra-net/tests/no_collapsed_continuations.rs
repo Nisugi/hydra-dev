@@ -1,16 +1,14 @@
 //! No string literal in this crate carries a collapsed line continuation.
 //!
-//! # The defect this guards (review finding 14)
+//! # The defect this guards
 //!
 //! A `\` continuation in a Rust string joins two source lines and eats the
 //! second line's indent. When the backslash and newline are lost -- an editing
 //! tool that rewrote the file, a paste -- the indent is NOT lost: it lands in
-//! the string. `live.rs`'s keepalive warning printed "The              session
-//! continues", and its release-build TLS warning, the one `cena-arch-tests`
-//! insists exists, printed four such gaps. The code compiled, every test
-//! passed, and the operator read the damage.
+//! the string, and a warning prints "The              session continues". The
+//! code compiles, every test passes, and the operator reads the damage.
 //!
-//! It happened more than once in one session, so it is checked rather than
+//! It is easy to do and easy to miss, so it is checked rather than
 //! remembered: a run of NINE or more spaces between two non-space characters
 //! on a line that is inside a string literal. Nine because a continuation's
 //! indent is at least that deep in this codebase's style (`eprintln!(` inside
@@ -19,8 +17,8 @@
 //!
 //! Comments are skipped: tables in comments align columns deliberately.
 //!
-//! **Scope is this crate.** The same scan belongs in `cena-arch-tests` for the
-//! workspace; that crate was out of scope for the fix that added this.
+//! **Scope is this crate.** The same scan would serve the rest of the
+//! workspace.
 
 use std::path::{Path, PathBuf};
 
@@ -65,7 +63,7 @@ fn collapsed(line: &str) -> bool {
 
 #[test]
 fn the_detector_recognises_the_real_damage() {
-    // Verbatim shape of the keepalive warning as it was found.
+    // The shape of a damaged keepalive warning.
     assert!(collapsed(
         r#"            "[socket] WARNING: TCP keepalive could not be set ({e}). The              session continues""#
     ));

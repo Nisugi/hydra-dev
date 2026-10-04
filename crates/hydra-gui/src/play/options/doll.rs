@@ -1,5 +1,4 @@
-//! The Injuries widget's page: its rows and a change to its look. Split
-//! out of `options.rs` at its cap (`plan/05` Rule 4.1).
+//! The Injuries widget's page: its rows and a change to its look.
 
 use std::path::PathBuf;
 
@@ -79,7 +78,7 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> 
         rows.push(Row {
             key: "backdrop".to_owned(),
             label: "Backdrop".to_owned(),
-            help: "What the puppet stands in front of: a day sky, gs_studio's dark display, \
+            help: "What the puppet stands in front of: a day sky, a dark display, \
                    black, or a colour of your own."
                 .to_owned(),
             kind: RowKind::Choice(

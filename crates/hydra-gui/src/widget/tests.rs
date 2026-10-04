@@ -766,9 +766,8 @@ fn an_overlay_is_read_from_its_file() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Field experience and the betrayer's Blood Points as bars (the author,
-/// 2026-09-30): the mind bar's pair, and the Betrayer panel's label out of
-/// 100.
+/// Field experience and the betrayer's Blood Points as bars: the mind bar's
+/// pair, and the Betrayer panel's label out of 100.
 #[test]
 fn field_experience_and_blood_points_are_bars() {
     let mut ashryn = crate::fixture::snapshot();
@@ -787,8 +786,7 @@ fn field_experience_and_blood_points_are_bars() {
 }
 
 /// The pulse as a clock: seconds to its earliest, then below zero until it
-/// comes (the author, 2026-09-30: *"20 and be counting down then after 20
-/// seconds it would be 0, -1, -2, -3, until the pulse"*).
+/// comes: 20 counting down to 0, then -1, -2, -3, until the pulse.
 #[test]
 fn the_pulse_clock_counts_below_zero() {
     let pulse = hydra_model::state::world::Pulse {

@@ -1,24 +1,24 @@
 //! `<crtrStatus health= maxhealth=>`: the game's own answer to a question
-//! Cena was inferring.
+//! that would otherwise be inferred.
 //!
-//! Both attributes fell into `CreatureStatus::unknown` -- the map that means
-//! "the game added a flag since this table was cut". Meanwhile the registry
-//! estimated the same number from a bestiary template and a damage tally,
+//! Neither attribute may fall into `CreatureStatus::unknown` -- the map that
+//! means "the game added a flag since this table was cut". The registry can
+//! also estimate the same number from a bestiary template and a damage tally,
 //! which is what a combat tracker had to do before the game reported hit
 //! points at all.
 //!
-//! MEASURED over the author's September logs: health appears in 2 files of
-//! 127, both 2026-09-19 or later, and in **zero** older ones -- including a
-//! session carrying 11,414 `<crtrStatus>` tags and none. The same creature
-//! appears 236 times without it and 7 times with, so it is a protocol
-//! feature that turned on, not a property of particular creatures.
+//! In real game logs, health appears only in recent sessions and in none of
+//! the older ones -- including a session carrying 11,414 `<crtrStatus>` tags
+//! and no health. The same creature appears 236 times without it and 7 times
+//! with, so it is a protocol feature that turned on, not a property of
+//! particular creatures.
 
 // `Classification` is deliberately not re-exported from the crate root: it
 // collides with `gameobj::Classification` (`lib.rs:49-50`).
 use hydra_model::CreatureStatus;
 use hydra_model::state::creature::status::{Classification, Status};
 
-/// Real rows, verbatim from the author's 2026-09-19 and 2026-09-20 logs.
+/// Real rows, verbatim from game logs.
 mod wire {
     /// A hostile creature at full health.
     pub const HEALTHY: &[(&str, &str)] = &[
@@ -88,13 +88,11 @@ fn a_health_of_zero_is_a_value_not_an_absent_flag() {
 
 #[test]
 fn a_dead_creature_has_negative_health() {
-    // **The field must be SIGNED.** An unsigned version failed to parse this
-    // and silently reported `None`, so a creature flagged `dead` carried no
-    // health information at all -- the opposite of what the row states.
-    //
-    // Found by driving a real log: the unsigned code reported 327 of 331
-    // hostile rows carrying health where raw `grep` counted 331. The four it
-    // lost were the dead ones.
+    // **The field must be SIGNED.** An unsigned field would fail to parse
+    // this and silently report `None`, so a creature flagged `dead` would
+    // carry no health information at all -- the opposite of what the row
+    // states. In a real log, 4 of 331 hostile rows carrying health are dead
+    // ones like this.
     let s = status(wire::DEAD);
     assert_eq!(s.health, Some(-10));
     assert_eq!(s.max_health, Some(360));
@@ -109,7 +107,7 @@ fn negative_health_reports_zero_percent_rather_than_underflowing() {
 
 #[test]
 fn a_creature_with_no_hp_model_has_no_percentage() {
-    // 42 such rows in the author's logs, every one non-hostile. Reporting
+    // 42 such rows in real logs, every one non-hostile. Reporting
     // 0% for a shopkeeper would read as "nearly dead" to a target-picker,
     // and dividing by zero would be worse.
     assert_eq!(status(wire::NO_MODEL).health_percent(), None);
@@ -117,7 +115,7 @@ fn a_creature_with_no_hp_model_has_no_percentage() {
 
 #[test]
 fn a_maxhealth_of_zero_does_not_mean_not_hostile() {
-    // The author's reading holds one way -- all 42 zero-max rows are
+    // "Zero max means non-hostile" holds one way -- all 42 zero-max rows are
     // non-hostile -- but it does NOT invert. The jeweler Etaenia is not
     // hostile and carries a real 240/240, so "no HP model" and "not a
     // combatant" are different facts and only the first is what 0 states.
@@ -128,8 +126,8 @@ fn a_maxhealth_of_zero_does_not_mean_not_hostile() {
 
 #[test]
 fn unstated_hit_points_stay_none() {
-    // §5.2: most of the corpus predates this feature entirely, so "the
-    // server did not say" has to survive as its own answer.
+    // Absent is not zero: most recorded traffic predates this feature
+    // entirely, so "the server did not say" has to survive as its own answer.
     let s = status(&[("hostile", "1"), ("stunned", "1")]);
     assert_eq!((s.health, s.max_health), (None, None));
     assert_eq!(s.health_percent(), None);
@@ -162,7 +160,7 @@ mod registry {
     #[test]
     fn an_unreported_creature_still_uses_the_tally() {
         // The inference is not removed -- it is right for every creature the
-        // server says nothing about, which is most of them before 2026-09-19.
+        // server says nothing about, which is most of them in older traffic.
         let mut c = creature();
         c.add_damage(50);
         assert!(!c.hp_is_stated());
@@ -212,7 +210,7 @@ mod registry {
 
     #[test]
     fn agreement_between_our_tally_and_the_server_is_zero() {
-        // The author's design: the tally stops being the HP source and
+        // By design, the tally stops being the HP source and
         // becomes a check on the combat parser.
         let mut c = creature();
         c.sync_crtr_status(&status(wire::WOUNDED), None);
@@ -275,15 +273,12 @@ mod registry {
 /// `<crtrStatus>` is a binary switch: it says a creature *is* stunned and
 /// never says for how long. The duration comes from elsewhere -- the crit
 /// table knows a stun's rounds, some statuses have fixed durations
-/// (`StatusName::duration`), and others are message-driven.
+/// (`StatusName::duration`), and others are message-driven. `<crtrStatus>`
+/// gives the status; combat tracking adds detail about it.
 ///
-/// > **AUTHOR, 2026-09-20:** *"while crtrStatus gives us status now, Combat
-/// > Tracking can give us more detail about that status."*
-///
-/// The ordering that matters, and the one these tests pin:
-///
-/// > **AUTHOR, 2026-09-20:** *"if they had stun and then we get a crtrStatus
-/// > without stun, then they are no longer stunned regardless of any timer."*
+/// The ordering that matters, and the one these tests pin: if a creature was
+/// stunned and a `<crtrStatus>` then arrives without stun, it is no longer
+/// stunned, regardless of any timer.
 ///
 /// An estimate can never outlive the fact. The server is the authority on
 /// *whether*, so a tag that omits the flag retires the estimate however much
@@ -358,9 +353,9 @@ mod estimates_never_outlive_the_feed {
         assert_eq!(c.stunned_for(Some(101)), 0);
     }
 
-    /// The crate review of 2026-10-01, MO-D-1: the crit table's 999 means
-    /// "stunned, for how long unsaid", and was applied as 999 rounds:
-    /// `stunned_for` said about 83 minutes. Stunned, with no estimate.
+    /// The crit table's 999 means "stunned, for how long unsaid". Applied as
+    /// 999 rounds, `stunned_for` would say about 83 minutes. It is stunned,
+    /// with no estimate.
     #[test]
     fn a_stun_of_unknown_length_is_stunned_with_no_estimate() {
         let c = stunned_with_estimate(hydra_model::crit::STUN_UNKNOWN, 100);
@@ -384,13 +379,10 @@ mod estimates_never_outlive_the_feed {
     fn a_stun_break_message_retires_the_estimate_too() {
         // The same rule from the other side. Durations are an estimate and
         // things shorten them -- resistances, and creatures with stun breaks.
+        // A stun break is caught by the combat tracker when it has a
+        // definition for the message.
         //
-        // > **AUTHOR, 2026-09-20:** *"There are things that reduce stun
-        // > durations, creatures have stun breaks, etc. but a stun break
-        // > would be caught by the combat tracker if we have the def for
-        // > it."*
-        //
-        // We have 11 of them: `combat_effects.tsv:263-273`, `status stunned
+        // There are 11 of them: `combat_effects.tsv:263-273`, `status stunned
         // remove`, covering "shakes off the stun", "regains its composure",
         // "is no longer stunned" and the rest. They route through
         // `remove_status`, which is the same door the tag uses -- so a break

@@ -1,13 +1,10 @@
-//! "Am I the leader?" -- three answers, not two (`plan/39` §4 gap 2, §8).
+//! "Am I the leader?" -- three answers, not two.
 //!
-//! Lich's `@@leader` is `nil`, `:self` or a `GameObj`
-//! (`gemstone/group.rb:21`, `:266-286`). This model spelled the first two
-//! alike, as `None`, so a consumer asking "is it me?" could not tell "yes"
-//! from "nobody has said" -- and every group role is read off this fact
-//! (`plan/39` §8, questions 2 and 8).
+//! The leader is unknown, you, or someone else. Spelling the first two alike
+//! would leave a consumer asking "is it me?" unable to tell "yes" from
+//! "nobody has said" -- and every group role is read off this fact.
 //!
-//! Wire lines are written from Lich's patterns and `@example` comments
-//! (`group.rb:418-529`). The character is the committed fixtures' own:
+//! Wire lines are written from real game captures. The character is the committed fixtures' own:
 //! `<playerID id='966483'/>` (`hydra-protocol/tests/fixtures/login_burst.xml:3`),
 //! and `Ashryn`, the name the scrubber gave him in `character_info.xml`.
 
@@ -42,7 +39,7 @@ fn other(group: &Group) -> Option<&Member> {
 const I_AM: &str = "<playerID id='966483'/>";
 /// The same character as the game's links name him.
 const ME: &str = r#"<a exist="-10966483" noun="Ashryn">Ashryn</a>"#;
-/// `group.rb:438`'s example.
+/// Someone handing you the lead.
 const ETANAMIR_MAKES_YOU_LEADER: &str = concat!(
     r#"<a exist="-10488845" noun="Etanamir">Etanamir</a> designates you "#,
     "as the new leader of the group.",
@@ -66,7 +63,7 @@ fn the_three_answers_are_three() {
     let someone = state_after(&[JOIN_ETANAMIR]).group;
     assert_eq!(*you.leader(), Leader::You);
     assert_eq!(other(&someone).map(|m| m.noun.as_str()), Some("Etanamir"));
-    assert_ne!(unknown.leader(), you.leader(), "the gap `plan/39` §4 named");
+    assert_ne!(unknown.leader(), you.leader(), "unknown is not you");
     assert_ne!(unknown.leader(), someone.leader());
 }
 
@@ -96,8 +93,8 @@ mod reconnect {
 
     #[test]
     fn the_indicator_going_dark_afterwards_says_you() {
-        // `GROUP_EMPTIED` (`group.rb:603-605`): the game saying you are in
-        // no group is the game saying who leads.
+        // The joined indicator going dark: the game saying you are in no
+        // group is the game saying who leads.
         let mut state = state_after(&[JOIN_ETANAMIR]);
         state.invalidate_for_reconnect();
         let mut parser = hydra_protocol::Parser::new();

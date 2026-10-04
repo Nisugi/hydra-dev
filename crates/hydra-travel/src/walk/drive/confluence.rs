@@ -1,12 +1,11 @@
-//! Into the Elemental Confluence, as go2 goes (`go2.lic:1609-1830`):
-//! find an instability of the walker's element and push it with a
-//! soulstone. The reading is pure ([`super::super::instability`]); this
-//! asks, walks and looks.
+//! Into the Elemental Confluence: find an instability of the walker's
+//! element and push it with a soulstone. The reading is pure
+//! ([`super::super::instability`]); this asks, walks and looks.
 //!
-//! In go2's order:
+//! In this order:
 //!
 //! 1. The walker's element: kept as the memory `element`, else `attune`.
-//! 2. The instability go2 was told (`--instability=<room>`), if it was.
+//! 2. The instability `.go2` was told (`--instability=<room>`), if it was.
 //! 3. An instability of that element seen in the last six hours, within ten
 //!    seconds' walk.
 //! 4. Else `attune sense`, up to twice -- walking to the nearest room it
@@ -16,8 +15,8 @@
 //! 6. Found: `push instability with my soulstone`, and the room it was in
 //!    kept as the memory `last_instability`, which prices the way out.
 //!
-//! go2's `set description on` around `attune sense` is not copied: Hydra's
-//! story always has the room's description.
+//! Nothing turns room descriptions on around `attune sense`: Hydra's story
+//! always has the room's description.
 
 use std::collections::BTreeMap;
 
@@ -30,14 +29,13 @@ use super::super::instability::{
 };
 use super::{Driver, Ended, Setting};
 
-/// The rooms one search may look in: the walker's stop, above go2's, which
-/// has none.
+/// The rooms one search may look in: a stop, so a search that keeps finding
+/// rooms to look in does not walk for ever.
 const MAX_LOOKS: usize = 200;
 
-/// The memory the walker's element is kept under: go2's `element`.
+/// The memory the walker's element is kept under.
 pub const ELEMENT: &str = "element";
-/// The memory the instability the walker entered by is kept under: go2's
-/// `$mapdb_last_instability`.
+/// The memory the instability the walker entered by is kept under.
 pub const LAST_INSTABILITY: &str = "last_instability";
 
 impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
@@ -111,7 +109,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         }
     }
 
-    /// Go2's search, to a room with an instability of `element`. `false`:
+    /// The search, to a room with an instability of `element`. `false`:
     /// none was found.
     async fn find_instability(
         &mut self,
@@ -225,8 +223,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             .reached()
     }
 
-    /// Whether the room shows an instability of `element`: go2's
-    /// `check_instability`. Each one seen is kept, whatever its element;
+    /// Whether the room shows an instability of `element`. Each one seen is kept, whatever its element;
     /// a room that shows none is forgotten as one.
     async fn look_for(&mut self, trip: &mut Trip, map: &Map, element: &str) -> Result<bool, Ended> {
         let Some(here) = self.locate(map) else {
@@ -263,8 +260,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         Ok(given == element)
     }
 
-    /// The nearest room of the hot half, or the cold, from inside: go2's
-    /// huge elementals.
+    /// The nearest room of the hot half, or the cold, from inside: the rooms
+    /// of its huge elementals ([`half_tag`]).
     fn nearest_half(&self, trip: &Trip, map: &Map, setting: &Setting, hot: bool) -> Option<RoomId> {
         let tagged: Vec<RoomId> = map
             .rooms()

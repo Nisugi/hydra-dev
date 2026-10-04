@@ -1,4 +1,4 @@
-//! `.highlight` (or `.trigger`, Cena's word): the highlights on the command
+//! `.highlight` (or `.trigger`): the highlights on the command
 //! line, through the same writer as the editor (`hydra_ui::highlight::change`).
 //!
 //! - `list [words]`: the categories, or the highlights whose name, category
@@ -10,8 +10,6 @@
 //!
 //! The highlights live in `highlights.toml` in the data folder, where every
 //! character's window reads them again within a second of a change.
-//!
-//! Blueprint: Cena's `crates/cena/src/triggers/*.rs`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};

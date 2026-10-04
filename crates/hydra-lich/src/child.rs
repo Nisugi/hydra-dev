@@ -1,7 +1,5 @@
 //! The player's own Lich, started as a child of Hydra.
 //!
-//! Blueprint: Cena's `cena-agent/src/child.rs`.
-//!
 //! **It is never handed a password.** It runs code Hydra did not write: any
 //! script can read its environment (`ENV[...]` in Ruby). A password given
 //! through the environment, `HYDRA_PASSWORD_<ACCOUNT>` (the binary's

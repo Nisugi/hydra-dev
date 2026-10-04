@@ -2,8 +2,8 @@
 //! and the stream together (`SessionHandle::join`), and writes its own lines
 //! at once (`SessionHandle::write`).
 //!
-//! Blueprint: Cena's `SessionObserver::subscribe`. No test here reaches a
-//! live service: the game is an `AnsweringSource`, and time is paused.
+//! No test here reaches a live service: the game is an `AnsweringSource`,
+//! and time is paused.
 
 use std::time::Duration;
 

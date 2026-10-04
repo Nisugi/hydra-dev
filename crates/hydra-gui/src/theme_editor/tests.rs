@@ -1,7 +1,5 @@
 //! The editor: a draft over a built-in, saved as only what differs; a
 //! built-in's name refused; the draft worn while editing.
-//!
-//! Blueprint: Cena's `cena-gui/src/theme_editor/tests.rs`.
 
 use egui_kittest::Harness;
 use hydra_ui::theme::{Scheme, Theme, Themes, Token};

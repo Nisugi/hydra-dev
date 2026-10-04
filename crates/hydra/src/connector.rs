@@ -1,7 +1,5 @@
 //! The live connector: log in and open the game connection, once per
 //! connection the session asks for.
-//!
-//! Blueprint: Cena's `cena/src/connector.rs`.
 
 use hydra_net::{Credentials, EaccessError, LiveSource, Prefer, Provider};
 use hydra_session::{ConnectError, Connector, Retryability};

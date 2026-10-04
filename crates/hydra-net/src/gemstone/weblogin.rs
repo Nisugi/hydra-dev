@@ -2,12 +2,9 @@
 //!
 //! # Why this exists
 //!
-//! **It is the outage path.** `plan/10`'s incident timeline records 2026-09-08:
-//! `nc -vz eaccess.play.net 7910` exited 124 -- the SYN silently dropped, no
-//! RST -- while *"website auth and Play-in-Browser stayed up throughout"*. The
-//! author put it plainly (2026-09-19): they have been *"having issues with the
-//! normal login, and the web one seems to stay up during these times allowing
-//! access to the game."*
+//! **It is the outage path.** eaccess has gone down -- `eaccess.play.net:7910`
+//! silently dropping the SYN, no RST -- while website sign-in and
+//! Play-in-Browser stayed up throughout.
 //!
 //! So this is not a nicety. When it matters, it is the only way in.
 //!
@@ -32,15 +29,14 @@
 //! field and security rests entirely on TLS. It is recorded so nobody ports
 //! eaccess's hashing here expecting it to apply, and so the cert verification
 //! is never relaxed the way [`live`](crate::live) deliberately relaxes it for
-//! eaccess -- **VERIFIED 2026-09-19**: `www.play.net` negotiates TLS 1.3 with
-//! a valid chain, so none of those weakenings have a reason to travel.
+//! eaccess -- `www.play.net` negotiates TLS 1.3 with a valid chain, so none of
+//! those weakenings have a reason to travel.
 //!
-//! # The knowledge here was paid for live, and cannot be re-derived offline
+//! # Behaviours that cannot be re-derived offline
 //!
-//! Six behaviours in this flow were invisible in a browser capture and only
-//! surfaced by building a standalone client and testing several accounts
-//! (`lich-5/docs/web-login-protocol-analysis.md`, "Implementation Status").
-//! They are ported deliberately, each at the place it bites:
+//! Six behaviours in this flow are invisible in a browser capture and only
+//! surface from a standalone client run against several accounts. Each is
+//! handled at the place it bites:
 //!
 //! 1. a browser-like **`User-Agent` is mandatory on every request**, including
 //!    the first GET -- play.net's WAF returns a bare 500 otherwise ([`http`]).
@@ -55,9 +51,9 @@
 //! 6. that redirect's path is **instance-specific**, so it is matched by shape
 //!    ([`scrape`]).
 //!
-//! `CLAUDE.md` forbids logging into a live service from this workspace, so none
-//! of these can be re-observed here. Every one is therefore a **test against a
-//! recorded fixture**, and the fixtures are the record.
+//! No test logs into a live service, so none of these can be re-observed by
+//! the test suite. Every one is therefore a **test against a recorded
+//! fixture**, and the fixtures are the record.
 //!
 //! # Layout
 //!
@@ -79,7 +75,7 @@ mod scrape_tests;
 // Only what crosses this module's boundary. The rest -- the redirect
 // classifier, the scraper, the instance lookup -- is reached by path from
 // `http` and from the tests, and re-exporting it here would be a second name
-// for one item (`plan/05` Rule 3.3).
+// for one item.
 pub use failure::WebLoginFailure;
 pub use http::{WebLoginRequest, authenticate_via_web};
 pub use scrape::Launch;

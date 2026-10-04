@@ -1,6 +1,6 @@
 //! `Puzzle::RuneStaircase`: the dwarven runes of room 18178.
 //!
-//! Upstream (`upstream_scripts/rune_staircase.rb`): `look staircase`; if "you
+//! `look staircase`; if "you
 //! could easily scramble up them to the ledge above", it is already formed.
 //! Otherwise, until it is: empty the hands if both are full; `look runes` to
 //! learn which rune the fifth "is directly under"; and `press` the rune that
@@ -11,13 +11,11 @@
 //! rune." lowered the lot, and the runes are looked at again. A "complete
 //! staircase" ends it: hands back, `go staircase`.
 //!
-//! Deviations. When `look runes` cannot be read upstream sets the rune to a
-//! lower-case `e`, which is in no table, and sends `press  rune`; here the
-//! runes are looked at again instead. A rune that is in no table is where
-//! upstream pauses with "something went wrong", and is [`Next::Stop`] here.
-//! Upstream's loop is unbounded; every command sent here counts toward
-//! [`MAX_TURNS`]. "complete staircase" is looked for in all the press says
-//! before "Curiously", where upstream looks only in its middle sentence.
+//! When `look runes` cannot be read, the runes are looked at again. A rune
+//! that is in no table is [`Next::Stop`]: something is wrong that the walker
+//! cannot fix. Every command sent counts toward [`MAX_TURNS`]. "complete
+//! staircase" is looked for in all the press says before "Curiously", not in
+//! one sentence of it, so the wording may move.
 
 use cena_map::{Action, Step};
 use hydra_model::ChunkLine;
@@ -33,7 +31,7 @@ const NOTHING: &str = "Nothing happens";
 const LOWERED: &str = "You touch the E rune.";
 const COMPLETE: &str = "complete staircase";
 
-/// Under this rune, press that one. Upstream's `runes`, in its order.
+/// Under this rune, press that one.
 const PRESS: &[(char, char)] = &[('O', 'R'), ('R', 'S'), ('Z', 'Z'), ('S', 'O'), ('E', 'E')];
 
 fn press_under(under: char) -> Option<char> {

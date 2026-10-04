@@ -1,17 +1,15 @@
 //! The enhancive classifier, against both captured report forms.
 //!
-//! M3 step 7. The fixtures are `enhancive_totals.xml` and
-//! `enhancive_details.xml`, cut from a `--psm` capture the author ran on
-//! 2026-09-19.
+//! The fixtures are `enhancive_totals.xml` and `enhancive_details.xml`, cut
+//! from a real `--psm` capture.
 //!
 //! # Why both forms
 //!
-//! They are not the same report with more words. MEASURED (`plan/15` §2b.4):
-//! the details form attributes each bonus to the item granting it, and it
-//! **inverts the martial line** from `name: +N ranks` to `+N Ranks name:
-//! <item>`. Lich's `EnhanciveMartialSkill` matches only the first, so a
-//! `TOTALS DETAILS` parse drops every martial enhancive. Testing one form
-//! would have reproduced that.
+//! They are not the same report with more words: the details form
+//! attributes each bonus to the item granting it, and it **inverts the
+//! martial line** from `name: +N ranks` to `+N Ranks name: <item>`. A reader
+//! that matches only the first drops every martial enhancive from a
+//! `TOTALS DETAILS` report. Testing one form would miss that.
 
 use hydra_model::{EnhanciveLine, EnhanciveTotals, Resource, Section, SkillKind, StatKind};
 use hydra_protocol::Parser;
@@ -51,12 +49,12 @@ fn read(fixture: &str) -> EnhanciveTotals {
 
 /// All six sections appear, in the order the WIRE prints them.
 ///
-/// **Not the order `parser.rb` declares.** Lich lists Martial before Spells;
+/// **Not a fixed declaration order.** Martial might be expected before Spells;
 /// the wire prints Spells first. A reader that assumed declaration order would
 /// mis-section every martial row, which is the whole reason the section is a
 /// parameter to the classifier rather than something it remembers.
 #[test]
-fn the_wire_order_is_not_lichs_declaration_order() {
+fn the_wire_order_is_not_a_declaration_order() {
     let order: Vec<Section> = lines_of("enhancive_totals.xml")
         .iter()
         .filter_map(|l| Section::classify(l))
@@ -103,12 +101,11 @@ fn the_short_form_reads_every_section() {
     assert_eq!(totals.statistic("Total Enhancive Amount"), Some(63));
 }
 
-/// **The details form yields the same facts, which Lich cannot manage.**
+/// **The details form yields the same facts.**
 ///
-/// Its martial line is `+2 Ranks Coup de Grace: <item>`, which
-/// `EnhanciveMartialSkill` (`parser.rb:123`) cannot match -- it requires
-/// `name: +N ranks`. So Lich parsing a `TOTALS DETAILS` report silently loses
-/// every martial enhancive. This asserts we do not.
+/// Its martial line is `+2 Ranks Coup de Grace: <item>`, which a pattern
+/// requiring `name: +N ranks` cannot match, silently losing every martial
+/// enhancive in a `TOTALS DETAILS` report. This asserts we do not.
 #[test]
 fn the_details_form_yields_the_same_facts() {
     let short = read("enhancive_totals.xml");
@@ -127,7 +124,7 @@ fn the_details_form_yields_the_same_facts() {
     assert_eq!(
         details.martial("Coup de Grace"),
         Some(2),
-        "the inverted martial line is the one Lich drops"
+        "the inverted martial line is the one easily dropped"
     );
     assert_eq!(
         details.statistic("Total Enhancive Amount"),
@@ -214,8 +211,7 @@ fn skill_bonus_and_ranks_do_not_collide() {
 /// A line is classified against the section it arrived in, not guessed at.
 ///
 /// The same text means different things under different headers, and this is
-/// what `plan/12` §3a's "the consumer owns what spans lines" buys: the
-/// classifier cannot mis-section a row because it is never asked to decide.
+/// what "the consumer owns what spans lines" buys: the classifier cannot mis-section a row because it is never asked to decide.
 #[test]
 fn the_section_decides_the_meaning() {
     let line = "  Max Stamina: 6/300";
@@ -253,11 +249,10 @@ fn headers_classify_and_prose_does_not() {
     }
 }
 
-/// `Default` IS the zeroing Lich needs 191 explicit writes for.
+/// `Default` IS the reset between reports.
 ///
-/// `enhancive.rb:368`: *"Resets all enhancive values to 0/empty // Critical
-/// because game output only shows non-zero values."* A fresh `EnhanciveTotals`
-/// reports `None` everywhere, so a removed item's bonus cannot survive into the
+/// The reset is critical because game output only shows non-zero values. A
+/// fresh `EnhanciveTotals` reports `None` everywhere, so a removed item's bonus cannot survive into the
 /// next report.
 #[test]
 fn a_fresh_report_carries_nothing_from_the_last() {
@@ -282,8 +277,7 @@ fn a_fresh_report_carries_nothing_from_the_last() {
 ///
 /// The clique means absence is normal: a character with no enhancive skills has
 /// no `Skills:` section at all. "Section absent" and "section present but
-/// empty" are different facts, and `saw_section` is what tells them apart --
-/// the MO-3 distinction again.
+/// empty" are different facts, and `saw_section` is what tells them apart.
 #[test]
 fn an_empty_section_differs_from_an_absent_one() {
     let totals = EnhanciveTotals::read(["Stats:", "  Wisdom (WIS): 15/40", "Resources:"])
@@ -329,7 +323,7 @@ fn sections_may_arrive_in_any_order() {
 
 /// An unrecognised statistic name is refused, not stored.
 ///
-/// The three names are a closed vocabulary (`parser.rb:124`). Storing a fourth
+/// The three names are a closed vocabulary. Storing a fourth
 /// would put a key in the map that no accessor names.
 #[test]
 fn an_unknown_statistic_is_refused() {
@@ -339,9 +333,8 @@ fn an_unknown_statistic_is_refused() {
     );
 }
 
-/// The report, folded by the model where the game sends it: nothing called
-/// `EnhanciveTotals::read` outside this file before 2026-09-26, so a live
-/// session never held its enhancives.
+/// The report, folded by the model where the game sends it, so a live
+/// session holds its enhancives.
 #[test]
 fn the_report_fills_the_character_and_marks_it_taught() {
     use hydra_model::state::character::snapshot::Group;

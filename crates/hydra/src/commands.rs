@@ -1,11 +1,8 @@
 //! Hydra's own command line: every line that starts with the command symbol,
 //! `.` (`hydra_session::claimant`).
 //!
-//! Blueprint: Cena's `crates/cena/src/commands.rs`, its routing alone: the
-//! starters, stoppers and batches it carried come with the families that
-//! start something (`.multi`, travel). **Installed when the session is
-//! built, before it connects** (the author, 2026-09-23: the command line is
-//! *"something loaded on startup by default"*).
+//! **Installed when the session is built, before it connects**: the command
+//! line is there from the start, not something the player turns on.
 //!
 //! The symbol decides and the word routes: a line marked as Hydra's goes to
 //! the first family that knows its word, and a word nobody knows is answered
@@ -30,7 +27,7 @@ pub(crate) const HELP: &[&str] = &[
     "to <name> <line>     send a line on another character, as if typed there",
     "all <line>           on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
-    "doll face <deg>      turn this window's doll; doll import <folder>, your VellumFE dolls into Hydra's",
+    "doll face <deg>      turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
     "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
     "go2 help         travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
@@ -88,8 +85,8 @@ fn help(handle: SessionHandle) -> Handler {
     })
 }
 
-/// `.stop`: everything on this character stops (the author, 2026-10-03:
-/// *"Kill scripts + clear queue"*). Its Lich is handed its own kill-all,
+/// `.stop`: everything on this character stops: its scripts are killed and
+/// its queue cleared. Its Lich is handed its own kill-all,
 /// `ka`, which spares the scripts Lich protects; the commands still waiting
 /// to be sent are dropped, and a walk under way stops. The one already
 /// written waits for its answer.

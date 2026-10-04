@@ -1,34 +1,29 @@
-//! A play window's drawers (`plan/49` Stage E): a main area and four
-//! drawers, top, bottom, left and right, each holding windows as the main
-//! area does, their edges on the same grid (`plan/28` §7d, the author:
-//! *"The main area has a grid and snap system, so do the drawers"*).
+//! A play window's drawers: a main area and four drawers, top, bottom,
+//! left and right, each holding windows as the main area does, their edges
+//! on the same grid and snapping as the main area's do.
 //!
-//! The author's three asks (`plan/28` §7d.5): *"drawers should have the
-//! option to clip or push the center area over, same as vellum, drawers
-//! should be able to go fully translucent, clicking in the drawer where
-//! there is no window and it is translucent should click through."*
+//! A drawer can clip or push the main area, can go fully translucent, and
+//! where it is translucent and has no window a click goes through it.
 //!
 //! - **Push** takes the drawer's strip from the main area, whose windows
-//!   are drawn inside what is left (`VellumFE`'s `Reserve`). **Clip** lays
-//!   the drawer over the main area, which does not move (`Overlay`).
+//!   are drawn inside what is left. **Clip** lays the drawer over the main
+//!   area, which does not move.
 //! - **Opacity** is the backdrop's, and a clip drawer's only: a push drawer
-//!   has nothing behind it to show (`VellumFE`'s `zones.rs:326-340`).
-//! - **Click-through is not a setting.** It follows from opacity, by the
-//!   author's rule: *"the goal is to be able to see what you're clicking."*
-//!   Below [`CLEAR`], the backdrop hides nothing, so a press on it reaches
-//!   what is under it; a press on a window in the drawer is the window's.
-//!   A drop is another question with another answer (§7d.5): it lands in
-//!   the drawer under the pointer however clear it is ([`Zones::at`]).
+//!   has nothing behind it to show.
+//! - **Click-through is not a setting.** It follows from opacity, so the
+//!   player can always see what they are clicking. Below [`CLEAR`], the
+//!   backdrop hides nothing, so a press on it reaches what is under it; a
+//!   press on a window in the drawer is the window's. A drop is another
+//!   question with another answer: it lands in the drawer under the pointer
+//!   however clear it is ([`Zones::at`]).
 //!
 //! A window's rect is kept from its zone's top left, so the windows in a
 //! drawer travel with it. **A push drawer squeezes the main area**: its
 //! windows are drawn in what is left, in proportion, so windows that tiled
-//! it still tile it (`VellumFE`: *"center windows displace/squeeze while
-//! the zone is open"*); moving each over instead pushed the right-hand
+//! it still tile it; moving each over instead would push the right-hand
 //! column back across the story. What is kept is not changed, so shutting
 //! the drawer puts every window back: a window made narrow for a moment
-//! must not lose its layout (`VellumFE`'s `squeezed_sidebar_widths`, whose
-//! lesson this keeps). A window is always drawn inside its zone
+//! must not lose its layout. A window is always drawn inside its zone
 //! ([`Zones::fit`]).
 
 use egui::{Pos2, Rect, Vec2, pos2};
@@ -37,7 +32,7 @@ use serde::{Deserialize, Serialize};
 use super::SMALLEST;
 
 /// A backdrop less opaque than this hides nothing: a press on it passes
-/// through. A tuning value, not a design question (`plan/28` §7d.5).
+/// through. A tuning value, not a design question.
 pub(crate) const CLEAR: f32 = 0.2;
 
 /// The narrowest a drawer is drawn, whatever it was dragged to.
@@ -129,8 +124,7 @@ impl Default for Drawer {
 impl Drawer {
     /// Its backdrop's opacity as drawn: solid when it pushes, since nothing
     /// is behind it, and solid for a value no slider gives -- a hand-edited
-    /// layout must not make a drawer unseen and unrecoverable (`VellumFE`,
-    /// `zone_opacity`).
+    /// layout must not make a drawer unseen and unrecoverable.
     pub(crate) fn shown_opacity(&self) -> f32 {
         match self.mode {
             Mode::Clip if self.opacity.is_finite() => self.opacity.clamp(0.0, 1.0),
@@ -309,8 +303,8 @@ impl Zones {
     }
 
     /// The zone a window let go at `at` lands in: an open drawer there,
-    /// however clear, over the main area it lies on (`plan/28` §7d.5: a
-    /// drop *"targets what the pointer visually sits on"*).
+    /// however clear, over the main area it lies on: a drop targets what
+    /// the pointer visually sits on.
     pub(crate) fn at(&self, at: Pos2) -> Zone {
         self.open
             .iter()
@@ -414,8 +408,7 @@ fn squeezed(whole: f32, least: f32, a: f32, b: f32) -> (f32, f32) {
     (a * share, b * share)
 }
 
-/// A window's place among the zones: where it is drawn, moved and let go
-/// (moved here from `layout.rs` at its cap).
+/// A window's place among the zones: where it is drawn, moved and let go.
 impl super::Layout {
     /// Where window `id` is drawn in `zones`, from the play area's top left:
     /// inside its zone ([`Zones::fit`]); `None` when it is not here or its

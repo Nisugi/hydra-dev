@@ -1,16 +1,11 @@
-//! A progress bar, to the author's spec (`plan/47` step 10): *"vertical and
-//! horizontal filling progress bars. We want their height and width to be
-//! adjustible. We want them to accept an overlay. We want them to be able to
-//! have text inside them, outside them at any of the four sides, or no text.
-//! text being numbers, percents, labels, or any combination."*
+//! A progress bar: it fills across or upright (or as an orb or a ring), its
+//! height and width adjustable, with an overlay laid over it, and text
+//! inside it, outside it on any of the four sides, or none -- the text
+//! numbers, a percent, a label, or any mix of them.
 //!
-//! `VellumFE`'s bars are the start (`reference/VellumFE/src/frontend/gui/app/widgets/vitals.rs`):
-//! its four vitals' colours, its skin frame painted over the bar
-//! (`overlay_progress_frame`, a nine-slice from `skin.rs`'s
-//! `nine_slice_patches_impl`, ported here as [`Overlay::framed`]), and its fix
-//! for egui's bar, which paints a sliver of fill at zero. Its bars fill one
-//! way and hold their text inside; these fill any of four ways and put their
-//! text on any side.
+//! An overlay may be a skin's frame painted over the bar, a nine-slice
+//! ([`Overlay::framed`]). Unlike egui's own bar, an empty bar paints no
+//! sliver of fill at zero.
 
 use egui::{Align2, Color32, Sense, Vec2, WidgetInfo, WidgetType};
 
@@ -72,9 +67,8 @@ pub struct Says {
     pub percent: bool,
     /// What the game calls its state, after the label: "offensive",
     /// "Light", "clear as a bell". Only a bar the game words has any: stance,
-    /// encumbrance, the mind and the next level (the author, 2026-09-29:
-    /// *"just percentage, stance word (offensive/defensive), label
-    /// (stance:), or any combination of the three"*).
+    /// encumbrance, the mind and the next level. With the label and the
+    /// percent, any mix of the three can be shown.
     #[serde(default)]
     pub words: bool,
 }
@@ -94,8 +88,7 @@ impl Default for Says {
 /// How a bar widget draws its bar: which way it fills, where its text goes,
 /// what the text says, its colour, and an image laid over it. The player
 /// picks it on the widget's own page in the settings menu, which its
-/// right-click opens, and it is kept with the layout (`plan/49` §2, a
-/// widget's options).
+/// right-click opens, and it is kept with the layout.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Look {
     /// Which way it fills.
@@ -105,7 +98,7 @@ pub struct Look {
     /// What its text says.
     pub says: Says,
     /// Its fill's colour, red, green and blue, when the player chose one;
-    /// none is the theme's for its kind (`plan/57` §3c).
+    /// none is the theme's for its kind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<[u8; 3]>,
     /// An image laid over it, stretched, by its file's path; none unset.
@@ -124,7 +117,7 @@ pub struct Look {
     pub ring: u8,
     /// A clock in place of the bar, for a bar that counts down to
     /// something: the pulse's seconds to its earliest, then below zero
-    /// until it comes (the author, 2026-09-30).
+    /// until it comes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clock: bool,
 }
@@ -136,7 +129,7 @@ impl Look {
     /// A saved colour that is the one its kind had before Hydra had themes
     /// (`token.bare()`) is read as none: a layout saved then held every
     /// bar's colour whether the player chose it or not, and a theme could
-    /// not have changed it (`plan/57` step 0).
+    /// not have changed it.
     #[must_use]
     pub fn themed(mut self, token: hydra_ui::theme::Token) -> Self {
         if self.color == Some(token.bare()) {
@@ -293,8 +286,7 @@ impl<'a> Bar<'a> {
 
     /// Sized to what `ui` has left, its text outside it counted: as wide and
     /// as tall as the room, across or upright, so the space it is given is its
-    /// shape (the author, 2026-09-28: *"if I make a progress bar horizontal
-    /// fill and make it taller, the bar doesn't get taller, it should"*).
+    /// shape: a bar filling across and made taller grows taller.
     pub fn fitted(mut self, ui: &egui::Ui) -> Self {
         let room = ui.available_size();
         let words = self.words();

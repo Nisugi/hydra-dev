@@ -1,25 +1,16 @@
-//! **`Frame::InjuryImage` claimed a scope the parser did not check.**
+//! **`Frame::InjuryImage` carries the dialog that enclosed it.**
 //!
-//! The variant's own documentation said *"`<image id= name=>` inside the
-//! injuries dialog"*, and the parser emitted it for **every** `<image>` tag on
-//! the wire.
+//! The parser emits it for **every** `<image>` tag on the wire, and most are
+//! not injuries: over 24 files across 6 characters, **2,155** `<image>` tags,
+//! of which **1,313** are `nomap.jpg` map tiles and a further ~50 are the
+//! weapon and shield buttons (`SwordBtn`, `ShieldBtn`, `NoSwordBtn`,
+//! `NoShieldBtn`). Fewer than 300 are body parts. A consumer trusting the
+//! name alone would read `id: "nomap", name: "nomap.jpg"` as a body part.
 //!
-//! MEASURED over 24 files across 6 characters: **2,155** `<image>` tags, of which
-//! **1,313** are `nomap.jpg` map tiles and a further ~50 are the weapon and
-//! shield buttons (`SwordBtn`, `ShieldBtn`, `NoSwordBtn`, `NoShieldBtn`). Fewer
-//! than 300 are body parts. So the overwhelming majority of `InjuryImage` frames
-//! described no injury at all, and a consumer trusting the name would have read
-//! `id: "nomap", name: "nomap.jpg"` as a body part.
-//!
-//! Lich scopes it explicitly -- `if (name == 'image') and
-//! @active_ids.include?('injuries')` (`reference/lich-5/lib/common/
-//! xmlparser.rb:809`) -- which is the same check by a different mechanism: it
-//! walks a stack of open element ids, Cena carries the enclosing `dialogData` id
-//! on the frame.
-//!
-//! That is the pattern `ProgressBar` already uses, and for the identical reason:
-//! the same tag shape means different things depending on which dialog encloses
-//! it, and keying on the tag alone let a target's health overwrite the player's.
+//! So the frame carries the enclosing `dialogData` id. That is the pattern
+//! `ProgressBar` already uses, and for the identical reason: the same tag
+//! shape means different things depending on which dialog encloses it, and
+//! keying on the tag alone would let a target's health overwrite the player's.
 
 use hydra_protocol::{Frame, Parser};
 
@@ -38,7 +29,7 @@ fn images(wire: &[u8]) -> Vec<(String, String, Option<String>)> {
 
 #[test]
 fn an_image_inside_the_injuries_dialog_carries_that_dialog() {
-    // The real wire shape, from `GSIV-Getho`.
+    // The real wire shape.
     let found = images(
         b"<dialogData id='injuries'><image id=\"leftArm\" name=\"Injury1\" height=\"0\" width=\"0\"/></dialogData>\n",
     );

@@ -1,30 +1,25 @@
-//! The PSM tables: an **open set**, per C21.
+//! The PSM tables: an **open set**.
 //!
-//! M3 step 6. The five categories -- `cman`, `feat`, `armor`, `shield`,
-//! `weapon` -- each print a table of mnemonics and ranks. What each costs, and
-//! Lich's `available?` over the ranks, the gauges and the effects, is [`cost`].
-//!
-//! > **AUTHOR, 2026-09-19:** *"there's a few .. cman, shield, weapon, armor,
-//! > feat are psms"*
+//! The five categories -- `cman`, `feat`, `armor`, `shield`, `weapon` -- each
+//! print a table of mnemonics and ranks. What each costs, and whether one can
+//! be used now given the ranks, the gauges and the effects, is [`cost`].
 //!
 //! # Why this is a `BTreeMap` where `skills` is an enum
 //!
-//! `research/04-inherited-decisions.md:1878` (C21) reserves typed named fields
-//! for **closed** vocabularies and a map with `is_known` for open ones. The 46
-//! skills are closed: the game has printed the same 46 for years. The PSMs are
-//! not. Lich's own tables carry 80 combat maneuvers, 33 feats, 33 shield, 24
-//! weapon and 11 armor specializations (MEASURED by counting the hash literals
-//! in `lib/gemstone/psms/*.rb`), and Simutronics adds to them.
+//! Typed named fields are for **closed** vocabularies, and a map with
+//! `is_known` for open ones. The 46 skills are closed: the game has printed
+//! the same 46 for years. The PSMs are not: there are 80 combat maneuvers, 33
+//! feats, 33 shield, 24 weapon and 11 armor specializations today, and
+//! Simutronics adds to them.
 //!
-//! So a mnemonic the port has never heard of must still be **stored and
-//! reported**, not dropped. That is Rule 2.2, and it is the defect
-//! `inventory/10` §8 records against Lich's enhancive parser, which silently
-//! discards unrecognised names.
+//! So a mnemonic Hydra has never heard of must still be **stored and
+//! reported**, not dropped. Silently discarding unrecognised names would
+//! lose a PSM the game added.
 //!
 //! # The table, MEASURED
 //!
-//! Cut from `GSIV-Nisugi/2025/03/xml/2025-03-20_06-02-48.xml:24722-24762` and
-//! committed as `psm_list.xml`. The command was `cman list`:
+//! Cut from a recorded session and committed as `psm_list.xml`. The command
+//! was `cman list`:
 //!
 //! ```text
 //!   Skill                Mnemonic        Ranks Type           Category        Subcategory
@@ -49,10 +44,10 @@
 //! "bold = maxed" reading. The game bolds what the character has actually
 //! trained.
 //!
-//! Lich reads the fraction instead (`parser.rb:362`). Both work; bold is the
-//! same structural signal [`stats`](super::stats) and [`skills`](super::skills)
+//! The fraction says the same thing. Both are read; bold is the same
+//! structural signal [`stats`](super::stats) and [`skills`](super::skills)
 //! already read, so this module takes it and checks it against the fraction --
-//! a disagreement would mean one of the two readings is wrong, and the port
+//! a disagreement would mean one of the two readings is wrong, and Hydra
 //! should find out rather than pick.
 //!
 //! ## Bold spans WRAP across rows
@@ -66,20 +61,19 @@
 //! ```
 //!
 //! A consumer that reset bold state at `ends_line` would mis-attribute every
-//! row after the first. Cena's parser tracks `bold_depth` across frames, so
-//! this is handled -- but it is the reason the fixture exists rather than a
+//! row after the first. The parser tracks `bold_depth` across frames, so this
+//! is handled -- but it is the reason the fixture exists rather than a
 //! hand-written table.
 //!
 //! ## The mnemonic is a link, not plain text
 //!
 //! Each sits inside `<d cmd='cman HELP acrobatsleap'>acrobatsleap</d>`. The
-//! parser strips the markup, so a classifier here sees the display text -- the
-//! `plan/12` §3a bargain again, and the reason this file has no pattern for
-//! markup.
+//! parser strips the markup, so a classifier here sees the display text, and
+//! this file has no pattern for markup.
 //!
-//! **VERIFIED that the mnemonic column IS Lich's `short_name`** (`plan/15`
-//! §2b.2): 27/27 combat maneuvers match `cman.rb` exactly. So the wire's own
-//! column is the key, and the port does not need Lich's table to read a table.
+//! **The mnemonic column is the PSM's short name**, the same one the cost
+//! table is keyed by. So the wire's own column is the key, and no outside
+//! table is needed to read a table.
 
 use std::collections::BTreeMap;
 
@@ -102,8 +96,8 @@ pub struct PsmRanks {
 impl PsmRanks {
     /// Trained at all.
     ///
-    /// Reads the **fraction**, which is Lich's signal. [`Self::disagrees`] is
-    /// what checks it against bold rather than assuming they agree.
+    /// Reads the **fraction**. [`Self::disagrees`] is what checks it against
+    /// bold rather than assuming they agree.
     #[must_use]
     pub const fn is_known(&self) -> bool {
         self.ranks > 0
@@ -119,8 +113,8 @@ impl PsmRanks {
     ///
     /// MEASURED as never true in the capture, and asserted so by
     /// `tests/psm_list.rs`. It is exposed rather than `debug_assert`ed because
-    /// a future table where they diverge is a fact about the wire the port
-    /// should surface, not a crash -- Rule 2.2 again.
+    /// a future table where they diverge is a fact about the wire Hydra
+    /// should surface, not a crash.
     #[must_use]
     pub const fn disagrees(&self) -> bool {
         self.is_known() != self.known_by_bold
@@ -141,9 +135,8 @@ pub struct PsmLine {
     pub ranks: PsmRanks,
     /// `Passive`, `Setup`, `Attack`, `Buff`, `Concentration`, `Martial Stance`.
     ///
-    /// A `String` because the capture shows six values and Lich's tables carry
-    /// `:type` as a free symbol -- an open set, per C21, and nothing in the
-    /// port branches on it yet.
+    /// A `String` because the capture shows six values and the set is open,
+    /// and nothing branches on it yet.
     pub kind: String,
     /// `Warrior Guild`, `Rogue Guild`, or empty.
     pub category: String,
@@ -156,13 +149,8 @@ pub struct PsmLine {
 /// <Name>, your Combat Maneuvers are as follows:             <- INFO
 /// ```
 ///
-/// **Lich reads only the first** (`parser.rb:29`'s `PSMStart` requires
-/// `the following ... are available:`; `grep -c "as follows"` over the whole
-/// parser returns 0). So `CMAN INFO` output is silently dropped: its rows would
-/// parse fine, but no accumulator is ever opened.
-///
-/// This port reads both, because they carry the same table and dropping one is
-/// a defect rather than a decision.
+/// Both are read, because they carry the same table: reading only the first
+/// would silently drop `CMAN INFO` output, whose rows parse fine.
 #[must_use]
 pub fn classify_header(line: &str) -> Option<PsmCategory> {
     let rest = line.split_once(", ")?.1;
@@ -178,8 +166,8 @@ pub fn classify_header(line: &str) -> Option<PsmCategory> {
 
 /// The line that closes a `LIST`-form table.
 ///
-/// `parser.rb:31`'s `PSMEnd`, the literal `   Subcategory: all` with three
-/// leading spaces. **The `INFO` form has no terminator at all** -- it simply
+/// The literal `   Subcategory: all` with three leading spaces. **The `INFO`
+/// form has no terminator at all** -- it simply
 /// stops -- which is why the chunk's prompt boundary is the real close and this
 /// is only a hint.
 #[must_use]
@@ -251,13 +239,9 @@ impl PsmLine {
 /// Every PSM table one chunk holds: its header, then its rows, until the
 /// `Subcategory:` footer or the chunk's end (the `INFO` form has no footer).
 ///
-/// **Nothing folded these into the model before 2026-09-25.** The classifiers
-/// above were built and tested in M3, and the sync sends every
-/// `<category> list all all` (`snapshot.rs`, `Group::sync_commands`), but no
-/// consumer called [`PsmSet::replace_category`]: `Character::consume_chunk`
-/// read `info`, the profile, standing, currency and experience, and the PSM
-/// ranks reached the model only by restoring a stored snapshot that nothing
-/// had filled. Found building `cost.rs`, whose `known` read `None` forever.
+/// The sync sends every `<category> list all all` (`snapshot.rs`,
+/// `Group::sync_commands`); this is what folds the answers into the model via
+/// [`PsmSet::replace_category`], so [`cost`]'s `known` test has ranks to read.
 #[must_use]
 pub fn read_tables(chunk: &Chunk) -> Vec<(PsmCategory, Vec<PsmLine>)> {
     let mut tables: Vec<(PsmCategory, Vec<PsmLine>)> = Vec::new();
@@ -299,7 +283,7 @@ impl super::Character {
 /// Every PSM the character has been told about, by category.
 ///
 /// Open set: keyed by the wire's own mnemonic, so a PSM added to the game after
-/// this port was written is stored and reported rather than dropped.
+/// this code was written is stored and reported rather than dropped.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PsmSet {
     by_category: BTreeMap<PsmCategory, BTreeMap<String, PsmRanks>>,
@@ -309,8 +293,7 @@ impl PsmSet {
     /// Ranks for one mnemonic in one category.
     ///
     /// `None` means the table has not been read, **or** the mnemonic is not in
-    /// it. Those differ, and [`Self::has_table`] is what tells them apart --
-    /// the distinction MO-3 exists because `Effects` lacks.
+    /// it. Those differ, and [`Self::has_table`] is what tells them apart.
     #[must_use]
     pub fn get(&self, category: PsmCategory, mnemonic: &str) -> Option<PsmRanks> {
         self.by_category.get(&category)?.get(mnemonic).copied()
@@ -368,11 +351,10 @@ impl PsmSet {
 
 /// Ascension is **not** a PSM, and the wire says so three ways.
 ///
-/// It is grouped with them in `infomon/cli.rb`'s sync list -- six `<x> list
-/// all` commands together -- which is where this port first got it wrong, and
-/// the author corrected it. The table's *layout* is shared; nothing else is.
+/// Its `<x> list all` command sits naturally beside the five PSM ones, and the
+/// table's *layout* is shared; nothing else is.
 ///
-/// MEASURED in `2025-03-20_06-02-48.xml`:
+/// MEASURED in a recorded session:
 ///
 /// | | PSM (`cman list`) | Ascension |
 /// |---|---|---|
@@ -384,14 +366,11 @@ impl PsmSet {
 /// *skill* names this crate already models in [`skills`](super::skills), which
 /// is why they are not maneuver mnemonics and why a shared type would be wrong.
 ///
-/// **Lich has never stored these.** `PSMStart` matches only `are available:`,
-/// so the `as follows:` form opens no accumulator. Whether
-/// `ascension list all all` prints the other form is **UNVERIFIED** -- across
-/// five archive files, `the following Ascension Abilities are available:`
-/// appears zero times (`plan/15` §2b.2). A capture is pending from the author.
+/// Whether `ascension list all all` prints the `are available:` form is
+/// **UNVERIFIED** -- across five recorded sessions, `the following Ascension
+/// Abilities are available:` appears zero times. A capture is still needed.
 ///
 /// Deliberately a marker with no fields yet: the shape is known, the data is
-/// not, and inventing an interface for an unmeasured table is what
-/// `plan/18`'s `pbarStance` lesson warns against.
+/// not, and an interface invented for an unmeasured table would be a guess.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct AscensionTable;

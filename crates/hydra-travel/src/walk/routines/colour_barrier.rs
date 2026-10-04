@@ -1,25 +1,23 @@
 //! `Routine::ColourBarrier`: the barrier of room 30850.
 //!
-//! Upstream (`upstream_scripts/colour_barrier.rb`): the room's description
-//! shows a blue, black, yellow or red barrier, and the colour says which walk
-//! leads to its grotto. Walk it, `go grotto`, `touch crystal`, `out`, walk
-//! back -- the same moves reversed, each turned about -- and `go barrier`.
+//! The room's description shows a blue, black, yellow or red barrier, and
+//! the colour says which walk leads to its grotto. Walk it, `go grotto`,
+//! `touch crystal`, `out`, walk back -- the same moves reversed, each turned
+//! about -- and `go barrier`.
 //!
-//! The colour is read from what the description links (`Walker::sees`,
-//! upstream's `GameObj.room_desc`) and, failing that, from the description's
-//! own words. Upstream tries the four colours in the order its pattern lists
-//! them, and so does this.
+//! The colour is read from what the description links (`Walker::sees`)
+//! and, failing that, from the description's own words. The four colours
+//! are tried in a fixed order.
 //!
-//! Deviations: with no barrier of a known colour upstream raises an error;
-//! here that is [`Next::Failed`]. Upstream walks on whatever a move does; a
-//! walk that fails here ends the routine, and the trip plans again from
-//! wherever it stopped.
+//! With no barrier of a known colour the routine is [`Next::Failed`]. A walk
+//! that fails ends the routine, and the trip plans again from wherever it
+//! stopped.
 
 use cena_map::{Action, Step};
 
 use super::{Next, Seen, Solver};
 
-/// The colours in the order upstream's pattern tries them, and each one's
+/// The colours in the order they are tried, and each one's
 /// walk from the barrier to the room its grotto opens off.
 const WALKS: &[(&str, &[&str])] = &[
     ("blue", &["n", "sw", "sw"]),
@@ -28,7 +26,7 @@ const WALKS: &[(&str, &[&str])] = &[
     ("red", &["n", "se", "se"]),
 ];
 
-/// Upstream's `reverse_direction`, for the directions the walks use.
+/// The direction turned about, for the directions the walks use.
 fn turned_about(dir: &str) -> Option<&'static str> {
     Some(match dir {
         "n" => "s",
@@ -144,8 +142,8 @@ mod tests {
         scene
     }
 
-    /// Every row, written out in full rather than derived: what upstream's
-    /// `split`, `reverse` and `reverse_direction` come to.
+    /// Every row, written out in full rather than derived: each walk there,
+    /// and the same walk reversed with each move turned about.
     const ROUND_TRIPS: &[(&str, &[&str], &[&str])] = &[
         (
             "blue",

@@ -1,18 +1,15 @@
-//! Society membership lines, and the two Lich bugs this port does not inherit.
+//! Society membership lines, and two traps in reading them.
 //!
-//! The wire strings below are the patterns' own literals from
-//! `reference/lich-5/lib/gemstone/infomon/parser.rb:38-42`, which is the only
-//! record of this messaging anywhere in the reference -- there is no spec
-//! corpus for society parsing, unlike bounty. Where a line is reconstructed
-//! from a pattern rather than observed, the test says so.
+//! The wire strings below are the game's membership messages. Few of them
+//! show up in ordinary logs, so where a line is reconstructed rather than
+//! observed, the test says so.
 
 use hydra_model::Society;
 use hydra_model::state::societies::membership::MembershipLine;
 
 /// The standing line, with a rank.
 ///
-/// `parser.rb:38`. Both `rank` and `step` appear in the alternation, because
-/// Voln calls its ranks steps.
+/// Both `rank` and `step` are read, because Voln calls its ranks steps.
 #[test]
 fn a_standing_line_gives_society_and_rank() {
     assert_eq!(
@@ -40,9 +37,8 @@ fn a_standing_line_gives_society_and_rank() {
 
 /// **A Master's line carries no number.**
 ///
-/// `parser.rb:38`'s rank group is optional and is absent for a Master; Lich
-/// supplies the number from knowledge of the game (`parser.rb:400-407`). The
-/// classifier keeps "the wire said 26" and "the wire said Master" distinct, and
+/// The rank is absent for a Master, and the number comes from knowledge of
+/// the game: each society's maximum. The classifier keeps "the wire said 26" and "the wire said Master" distinct, and
 /// [`MembershipLine::rank`] does the substitution in one place.
 #[test]
 fn a_master_has_no_stated_rank_and_gets_the_societys_maximum() {
@@ -78,16 +74,13 @@ fn the_no_society_line_is_recognised() {
     assert_eq!(line.society(), None, "it names no society, by definition");
 }
 
-/// **THE BUG: joining the Council of Light records nothing in Lich.**
+/// **THE TRAP: the Council of Light's join line never says "Council".**
 ///
-/// `parser.rb:413-425` scans the matched line for `/Order|Council|Guardians/`
-/// and then branches on `'Lodge'` for the Council. The word `Lodge` is in the
-/// wire text -- the Poohbah says "Welcome to the Lodge" -- but the scan looks
-/// for `Council`, which that line never contains, so the branch is unreachable
-/// and a new Council member's status and rank are never written.
+/// The Poohbah says "Welcome to the Lodge". A reader that finds the society
+/// by scanning the line for `Order`, `Council` or `Guardians` never sees this
+/// one, and a new Council member's status and rank are never written.
 ///
-/// `inventory/10` §8. This asserts the fix directly: the Council join line
-/// classifies, with the right society.
+/// This asserts the Council join line classifies, with the right society.
 #[test]
 fn joining_the_council_of_light_is_recorded() {
     let line = MembershipLine::classify(
@@ -101,20 +94,20 @@ fn joining_the_council_of_light_is_recorded() {
             society: Society::CouncilOfLight,
             rank: 1,
         },
-        "Lich reaches an unreachable branch here and records nothing"
+        "the Council join line must record the Council"
     );
 
-    // The line genuinely does not contain the word Lich scans for, which is
-    // the whole mechanism of the bug.
+    // The line genuinely does not contain the society's name, which is the
+    // whole trap.
     let wire = r#"The Grand Poohbah smiles broadly.  "Welcome to the Lodge," he cries"#;
     assert!(
         !wire.contains("Council"),
-        "if this ever contains 'Council', Lich's scan would have worked"
+        "if this ever contains 'Council', a name scan would work"
     );
     assert!(wire.contains("Lodge"));
 }
 
-/// The other two joins, which Lich does record.
+/// The other two joins.
 ///
 /// Asserted beside the Council so all three fail together if the shape breaks.
 #[test]
@@ -140,7 +133,7 @@ fn the_other_two_joins_are_recorded_too() {
 
 /// **A new Guardian starts at rank 0 and the other two at rank 1.**
 ///
-/// `parser.rb:417-421`. Worth asserting on its own: it looks like an
+/// Worth asserting on its own: it looks like an
 /// off-by-one and is not, and a rank-0 Guardian knows no sigils, which is
 /// correct -- `Sigil of Recognition` is rank 1.
 #[test]
@@ -173,11 +166,10 @@ fn sunfist_starts_a_rank_below_the_others() {
     );
 }
 
-/// **THE SECOND BUG: advancement carries no number, deliberately.**
+/// **THE SECOND TRAP: advancement carries no number, deliberately.**
 ///
-/// `parser.rb:428` is `Infomon.set('society.rank', Infomon.get('society.rank') + 1)`,
-/// which raises when the stored rank is `nil` -- the state before anything has
-/// taught Lich the character's rank.
+/// Adding one to a stored rank fails when no rank is stored yet -- the state
+/// before anything has said what the character's rank is.
 ///
 /// [`MembershipLine::Advanced`] states *that* a rank was gained and not *which*
 /// rank, so a consumer with no current rank cannot compute a wrong one. It also
@@ -203,7 +195,7 @@ fn advancement_states_a_change_not_a_value() {
 
 /// Every advancement phrasing classifies.
 ///
-/// Nine NPCs plus two impersonal forms (`parser.rb:40`). A dropped alternative
+/// Nine NPCs plus two impersonal forms. A dropped alternative
 /// would silently stop recording advancement for one society.
 #[test]
 fn every_advancement_phrasing_is_recognised() {

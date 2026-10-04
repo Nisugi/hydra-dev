@@ -1,12 +1,11 @@
 //! Which characters a spell has locked out.
 //!
-//! Ports the tracking half of Lich PR #1597, *"track spell cooldowns on the
-//! characters a spell locks out"* (`gemstone/group.rb:168-250`).
+//! Tracks the spell cooldowns a casting puts on the characters it lands on.
 //!
 //! # Two cast mechanics, two ways of learning the target
 //!
-//! > *"the ones looking at member are ones that are self cast but affect your
-//! > group."* — the author, 2026-09-20
+//! The spells that look at the group members are the ones that are self cast
+//! but affect your group.
 //!
 //! | Kind | Cast | How the target is learned |
 //! |---|---|---|
@@ -21,35 +20,30 @@
 //!
 //! The caster's **only** notice that a group casting landed is a clause inside
 //! their own start message — each of the three is one pattern with `your
-//! group` as an optional alternation, and `parser.rb:662` tells the two views
-//! apart with `line.include?('your group')`.
+//! group` as an optional part, and the presence of `your group` tells the two
+//! views apart.
 //!
-//! So everyone grouped at the time is stamped, and Lich's comment
-//! (`group.rb:170`) records what that costs and why it is acceptable:
+//! So everyone grouped at the time is stamped. A member who was out of range,
+//! or who was already on cooldown from an earlier casting, gets a stamp that
+//! is too early — the next casting corrects it, so the error is bounded by
+//! one cooldown and does not accumulate.
 //!
-//! > *"A member who was out of range, or who was already on cooldown from an
-//! > earlier casting, gets a stamp that is too early — the next casting
-//! > corrects it, so the error is bounded by one cooldown and does not
-//! > accumulate."*
-//!
-//! **A member still locked out is skipped rather than re-stamped**
-//! (`group.rb:201`): they did not receive this casting, so their own cooldown
-//! keeps running. Porting that wrong would extend a cooldown every time
-//! someone else got a buff.
+//! **A member still locked out is skipped rather than re-stamped**: they did
+//! not receive this casting, so their own cooldown keeps running. Getting
+//! that wrong would extend a cooldown every time someone else got a buff.
 //!
 //! # Keyed by noun, and the target case needs no group
 //!
-//! `record_target_cooldown` (`group.rb:212`) counts whoever the spell landed
-//! on, in or out of the group — Lich's comment says *"seeing someone else put
-//! a target on cooldown is as useful as doing it yourself"*.
+//! A target cooldown counts whoever the spell landed on, in or out of the
+//! group: seeing someone else put a target on cooldown is as useful as doing
+//! it yourself.
 //!
-//! # What this does NOT port
+//! # Nothing here sends
 //!
-//! Lich records on the parser thread and takes care to call `_members` rather
-//! than `members`, because `members` would send `GROUP` and block waiting for
-//! a reply only that thread can parse (`group.rb:198`). Cena has no such
-//! hazard — nothing here sends anything — but the reason is recorded because
-//! it is the kind of constraint a port silently loses.
+//! Reading the group's members must never send `GROUP` and wait for a reply
+//! that only the reading thread could parse. Nothing here sends anything, so
+//! the hazard does not arise -- but it is the kind of constraint worth
+//! keeping in mind for any caller.
 
 use std::collections::BTreeMap;
 
@@ -59,7 +53,7 @@ use crate::state::group::Member;
 
 /// When each character becomes castable again, by spell number then noun.
 ///
-/// `@@spell_cooldowns` (`group.rb:24`), which is keyed the same way.
+/// Expiries in server seconds.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cooldowns {
     /// Spell number -> member noun -> the server second it expires.
@@ -109,8 +103,8 @@ impl Cooldowns {
 
     /// Seconds before a character can receive this spell again.
     ///
-    /// **Zero when nothing is recorded**, which is Lich's answer
-    /// (`group.rb:235`) and the right one: a character nobody has seen
+    /// **Zero when nothing is recorded**, which is the right answer: a
+    /// character nobody has seen
     /// buffed is castable, and `None` would make every caller handle a case
     /// that means "yes".
     #[must_use]
@@ -148,15 +142,11 @@ impl GameState {
     ///
     /// # What drives [`Cooldowns`]
     ///
-    /// > **CORRECTED 2026-09-23 (review).** `record_group` and
-    /// > `record_target` had NO production caller -- only `tests/cooldowns.rs`
-    /// > -- so the map stayed empty in a real session and
-    /// > [`Self::spell_cooldown_ready`] named every member castable. A
-    /// > cooldown tracker that is never fed answers "ready" forever, which is
-    /// > the one answer that makes a buff behavior waste casts.
+    /// This is the production caller of `record_group` and `record_target`.
+    /// A cooldown tracker that is never fed answers "ready" forever, which is
+    /// the one answer that makes a buff behavior waste casts.
     ///
-    /// The input is Lich's own (`infomon/parser.rb:647-674`): the caster's
-    /// start message, when it says `your group`, and the third-person
+    /// The input is the caster's start message, when it says `your group`, and the third-person
     /// message naming a target. [`crate::spells::cooldown_landing`] reads
     /// both from the spell table's messages, and `close_chunk` calls this per
     /// line, after that line's group event. `now` is the prompt's server
@@ -175,7 +165,7 @@ impl GameState {
 
     /// Which of the current group a spell would actually affect.
     ///
-    /// `spell_cooldown_ready` (`group.rb:255`). Empty when the group is
+    /// Empty when the group is
     /// empty or every member is locked out — and **also** when the server
     /// time is unknown, because a cooldown cannot be judged without a clock.
     #[must_use]
@@ -192,7 +182,7 @@ impl GameState {
 
     /// Seconds before a character can receive this spell again.
     ///
-    /// `None` when the server time is unknown: §5.2, and distinct from the
+    /// `None` when the server time is unknown, which is distinct from the
     /// `0` that means "ready now".
     #[must_use]
     pub fn spell_cooldown_left(&self, spell: u16, noun: &str) -> Option<u32> {

@@ -1,15 +1,12 @@
 //! A bard's song: how long it lasts, what it costs, what it is worth.
 //!
-//! Ports `attributes/spellsong.rb` (190 lines). `plan/20`'s audit called it
-//! *"1 pattern — the rest is arithmetic"*, and that is exactly right: there is
-//! **no classifier here at all.** Every function is a formula over facts the
-//! model already holds — level, Elemental Lore - Air, Mental Lore - Telepathy,
-//! and ranks in the Bard circle.
+//! **There is no classifier here at all.** Every function is a formula over
+//! facts the model already holds — level, Elemental Lore - Air, Mental Lore -
+//! Telepathy, and ranks in the Bard circle.
 //!
-//! That makes it the cleanest port in this milestone and the one most worth
-//! getting numerically exact, because nothing in the wire will ever correct a
-//! wrong constant. A duration that is ten seconds out just quietly renews the
-//! song too late.
+//! That makes it the module most worth getting numerically exact, because
+//! nothing in the wire will ever correct a wrong constant. A duration that is
+//! ten seconds out just quietly renews the song too late.
 //!
 //! # The inputs, and the one that needed parsing
 //!
@@ -23,15 +20,13 @@
 //! where a failure is visible as `None` rather than defaulting to level 0 —
 //! which would silently give every bard the shortest possible song.
 //!
-//! # Where the other two went
+//! # Time left and renewal cost
 //!
-//! `Spellsong.timeleft` and `renew_cost` (`spellsong.rb:26`, `:60`) read the
-//! effects list and the spell table, which a character alone does not hold,
-//! so they are [`GameState::spellsong_timeleft`] and
-//! [`GameState::spellsong_renew_cost`] (`state/spell_time.rs`). `timeleft`
-//! there reads the game's own time left on an active song rather than a
-//! timestamp a script sets, which is what Lich's `sync` re-aligns its clock
-//! to anyway.
+//! These read the effects list and the spell table, which a character alone
+//! does not hold, so they are [`GameState::spellsong_timeleft`] and
+//! [`GameState::spellsong_renew_cost`] (`state/spell_time.rs`). Time left
+//! there reads the game's own time left on an active song, rather than a
+//! timestamp kept on the side that would need re-aligning to it.
 //!
 //! [`GameState::spellsong_timeleft`]: crate::state::GameState::spellsong_timeleft
 //! [`GameState::spellsong_renew_cost`]: crate::state::GameState::spellsong_renew_cost
@@ -40,7 +35,7 @@ use crate::state::character::skills::{SkillKind, SkillSet};
 
 /// Bard song arithmetic over a character's current facts.
 ///
-/// Every method returns `Option` where an input may be unknown. §5.2: a
+/// Every method returns `Option` where an input may be unknown: a
 /// character whose skills have never been read has **no** song duration, and
 /// reporting the base 120 seconds would be inventing one.
 #[derive(Clone, Copy, Debug)]
@@ -63,24 +58,20 @@ impl<'a> Spellsong<'a> {
         Some(Self {
             level: level_of(character.experience.level.as_deref()?)?,
             skills: &character.skills,
-            // `Spells.bard` (`spells.rb:63`) is the Bard spell circle's
-            // ranks, which arrive as a circle row of the `spell` table.
+            // The Bard spell circle's ranks, which arrive as a circle row of
+            // the `spell` table.
             bard: character.skills.circle("Bard").unwrap_or(0),
         })
     }
 
     /// The base song duration in seconds, before renewal.
     ///
-    /// `duration` (`spellsong.rb:35`):
-    ///
     /// ```text
     /// base(level) + LOG bonus + (INF bonus * 3) + (Telepathy ranks * 2)
     /// ```
     ///
-    /// **`None` when a term is unknown**, which is Lich's rule too: it
-    /// returns the cached `@@song_duration` if any input is `nil`
-    /// (`spellsong.rb:36`). The difference is that Lich's cache starts at 120
-    /// and is therefore an *answer*, where this is honest that it has none.
+    /// The level is required to build a [`Spellsong`] at all, so there is no
+    /// answer without it, rather than a default of 120 seconds.
     #[must_use]
     pub fn duration(&self, logic_bonus: i16, influence_bonus: i16) -> u32 {
         let telepathy = self
@@ -103,11 +94,10 @@ impl<'a> Spellsong<'a> {
     /// The bonus Air ranks confer.
     ///
     /// Prefers the **game's own figure** from the skill table, falling back to
-    /// [`to_bonus`] only when the table has not stated one. Lich computes it
-    /// unconditionally (`spellsong.rb:76` calls `Skills.to_bonus(Skills.elair)`),
-    /// which throws away the real number in favour of a reconstruction — and
-    /// the two disagree whenever an enhancive is on, because the table's bonus
-    /// includes it and the curve cannot.
+    /// [`to_bonus`] only when the table has not stated one. Always computing
+    /// it would throw away the real number in favour of a reconstruction —
+    /// and the two disagree whenever an enhancive is on, because the table's
+    /// bonus includes it and the curve cannot.
     fn air_bonus(&self) -> u16 {
         self.skills
             .get(SkillKind::ElementalLoreAir)
@@ -115,28 +105,25 @@ impl<'a> Spellsong<'a> {
             .unwrap_or_else(|| to_bonus(self.air()))
     }
 
-    /// Sonic Armor's durability (`spellsong.rb:75`).
+    /// Sonic Armor's durability.
     #[must_use]
     pub fn sonic_armor_durability(&self) -> u32 {
         210 + u32::from(self.level / 2) + u32::from(self.air_bonus())
     }
 
-    /// Sonic Blade's durability (`spellsong.rb:79`).
-    ///
-    /// `sonicweapondurability` (`:83`) is an alias for this in Lich; an alias
-    /// with one caller is not carried over (Rule −1).
+    /// Sonic Blade's durability. Also called sonic weapon durability.
     #[must_use]
     pub fn sonic_blade_durability(&self) -> u32 {
         160 + u32::from(self.level / 2) + u32::from(self.air_bonus())
     }
 
-    /// Sonic Shield's durability (`spellsong.rb:87`).
+    /// Sonic Shield's durability.
     #[must_use]
     pub fn sonic_shield_durability(&self) -> u32 {
         125 + u32::from(self.level / 2) + u32::from(self.air_bonus())
     }
 
-    /// The haste bonus from Tonis, which is **negative** (`spellsong.rb:91`).
+    /// The haste bonus from Tonis, which is **negative**.
     ///
     /// Starts at −1 and improves by one at 30 and 75 ranks of Air.
     #[must_use]
@@ -145,7 +132,7 @@ impl<'a> Spellsong<'a> {
         -1 - i16::from(air >= 30) - i16::from(air >= 75)
     }
 
-    /// Tonis's dodge bonus (`spellsong.rb:118`).
+    /// Tonis's dodge bonus.
     ///
     /// 20, plus one for each of twenty Air thresholds passed.
     #[must_use]
@@ -157,7 +144,7 @@ impl<'a> Spellsong<'a> {
         20 + u16::try_from(THRESHOLDS.iter().filter(|&&t| air >= t).count()).unwrap_or(0)
     }
 
-    /// How far Depression pushes down (`spellsong.rb:98`).
+    /// How far Depression pushes down.
     #[must_use]
     pub fn depression_pushdown(&self) -> u16 {
         20 + self
@@ -166,7 +153,7 @@ impl<'a> Spellsong<'a> {
             .unwrap_or(0)
     }
 
-    /// Depression's slow, which is **negative** (`spellsong.rb:102`).
+    /// Depression's slow, which is **negative**.
     #[must_use]
     pub fn depression_slow(&self) -> i16 {
         const THRESHOLDS: [u16; 5] = [10, 25, 45, 70, 100];
@@ -177,23 +164,21 @@ impl<'a> Spellsong<'a> {
         -2 - i16::try_from(THRESHOLDS.iter().filter(|&&t| telepathy >= t).count()).unwrap_or(0)
     }
 
-    /// How many targets Holding Song can hold (`spellsong.rb:110`).
+    /// How many targets Holding Song can hold: `1 + (Bard ranks - 1) / 7`.
     ///
-    /// **Lich underflows here.** `1 + ((Spells.bard - 1) / 7).truncate` with
-    /// zero Bard ranks is `1 + (-1/7).truncate`, and Ruby truncates toward
-    /// zero, so it is `1 + 0 = 1`. Correct by accident: the same expression in
-    /// a language that floors would give `1 + (-1) = 0`. Written here so the
-    /// zero case is explicit rather than relying on a rounding convention.
+    /// **Zero ranks is one target.** The subtraction saturates, so the zero
+    /// case is explicit rather than relying on how a negative quotient
+    /// rounds (toward zero gives 1; flooring would give 0).
     #[must_use]
     pub fn holding_targets(&self) -> u16 {
         1 + self.bard.saturating_sub(1) / 7
     }
 
-    /// Mirrors' dodge bonus (`spellsong.rb:114`).
+    /// Mirrors' dodge bonus.
     ///
-    /// **Saturating below 19 Bard ranks.** Lich computes
-    /// `20 + ((Spells.bard - 19) / 2).round`, which goes *negative* for a bard
-    /// with fewer than 19 ranks — a dodge bonus of 15 at rank 9. The spell
+    /// **Saturating below 19 Bard ranks.** Unclamped,
+    /// `20 + (Bard ranks - 19) / 2` falls below 20 for a bard with fewer than
+    /// 19 ranks — a dodge bonus of 15 at rank 9. The spell
     /// cannot be cast without the ranks to know it, so the expression is
     /// unreachable in play; clamping makes that explicit rather than
     /// propagating a number that means nothing.
@@ -202,38 +187,38 @@ impl<'a> Spellsong<'a> {
         20 + self.bard.saturating_sub(19) / 2
     }
 
-    /// Mirrors' cost as `(to cast, to renew)` (`spellsong.rb:118`).
+    /// Mirrors' cost as `(to cast, to renew)`.
     #[must_use]
     pub fn mirrors_cost(&self) -> (u16, u16) {
         let over = self.bard.saturating_sub(19);
         (19 + over / 5, 8 + over / 10)
     }
 
-    /// The shared sonic bonus, `Bard ranks / 2` (`spellsong.rb:130`).
+    /// The shared sonic bonus, `Bard ranks / 2`.
     #[must_use]
     pub fn sonic_bonus(&self) -> u16 {
         self.bard / 2
     }
 
-    /// Sonic Armor's bonus (`spellsong.rb:134`).
+    /// Sonic Armor's bonus.
     #[must_use]
     pub fn sonic_armor_bonus(&self) -> u16 {
         self.sonic_bonus() + 15
     }
 
-    /// Sonic Blade's bonus (`spellsong.rb:138`).
+    /// Sonic Blade's bonus.
     #[must_use]
     pub fn sonic_blade_bonus(&self) -> u16 {
         self.sonic_bonus() + 10
     }
 
-    /// Sonic Shield's bonus (`spellsong.rb:146`).
+    /// Sonic Shield's bonus.
     #[must_use]
     pub fn sonic_shield_bonus(&self) -> u16 {
         self.sonic_bonus() + 10
     }
 
-    /// Valor's bonus (`spellsong.rb:150`).
+    /// Valor's bonus.
     ///
     /// Capped by whichever is lower, Bard ranks or level.
     #[must_use]
@@ -241,21 +226,19 @@ impl<'a> Spellsong<'a> {
         10 + self.bard.min(self.level).saturating_sub(10) / 2
     }
 
-    /// Valor's cost as `(to cast, to renew)` (`spellsong.rb:154`).
+    /// Valor's cost as `(to cast, to renew)`.
     #[must_use]
     pub fn valor_cost(&self) -> (u16, u16) {
         let bonus = self.valor_bonus();
         (10 + bonus / 2, 3 + bonus / 5)
     }
 
-    /// Luck's cost as `(to cast, to renew)` (`spellsong.rb:158`).
+    /// Luck's cost as `(to cast, to renew)`.
     ///
-    /// **Lich's second term is a bug, and it is ported as written.**
-    /// `(6 + ((Spells.bard - 6) / 4) / 2).round` applies `/ 2` to the inner
-    /// quotient only, so the renew cost is `6 + over/8` and not
-    /// `(6 + over/4) / 2` as the parallel with every other `*_cost` implies.
-    /// Changing it would be a guess at the game's real number; the comment is
-    /// the fix until someone can measure it in play.
+    /// **The renew term is UNVERIFIED.** It is `6 + over/8`, the `/ 2`
+    /// applying to the inner quotient only, and not `(6 + over/4) / 2` as the
+    /// parallel with every other `*_cost` would suggest. Changing it would be
+    /// a guess at the game's real number until someone measures it in play.
     #[must_use]
     pub fn luck_cost(&self) -> (u16, u16) {
         let over = self.bard.saturating_sub(6);
@@ -263,7 +246,7 @@ impl<'a> Spellsong<'a> {
     }
 }
 
-/// The songs whose cost is a plain constant (`spellsong.rb:162-186`).
+/// The songs whose cost is a plain constant.
 ///
 /// `(to cast, to renew)`, in mana.
 pub mod cost {
@@ -281,12 +264,12 @@ pub mod cost {
     pub const SWORD: (u16, u16) = (25, 15);
 }
 
-/// The base duration for a level, in seconds (`spellsong.rb:41`).
+/// The base duration for a level, in seconds.
 ///
-/// A four-band piecewise curve. **Lich logs and returns 120 above level 100**
-/// (`spellsong.rb:54`), treating it as unhandled; the bands are cumulative and
-/// the last one continues cleanly, so it is extended rather than cut off — a
-/// level 101 bard is not a level 0 bard.
+/// A four-band piecewise curve. **Above level 100 the last band continues**:
+/// the bands are cumulative and the last one continues cleanly, so it is
+/// extended rather than cut off or reset to 120 — a level 101 bard is not a
+/// level 0 bard.
 #[must_use]
 pub fn base_duration(level: u16) -> u32 {
     let level = u32::from(level);
@@ -298,12 +281,12 @@ pub fn base_duration(level: u16) -> u32 {
     }
 }
 
-/// The bonus a count of ranks confers (`attributes/skills.rb:9`).
+/// The bonus a count of ranks confers.
 ///
 /// The game's cost curve: the first ten ranks are worth five points each and
 /// every further band is worth one less, flattening to one point per rank past
 /// forty. **Not bard-specific** — it lives here because spellsong is its first
-/// caller, and it moves when a second one appears (Rule −1, rule of three).
+/// caller, and it moves when a second one appears.
 ///
 /// Prefer a skill's own `bonus` when the table has stated one: this
 /// reconstruction cannot see an enhancive, and the table can.

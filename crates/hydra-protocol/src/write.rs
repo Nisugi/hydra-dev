@@ -4,10 +4,9 @@
 //! The one parser reads the game's markup into frames; this writes the few
 //! tags a reader of the game's stream needs to be told again. Its reader is
 //! the player's own Lich started mid-session, which Hydra tells what it
-//! missed with a login built from its model, as of the moment it attaches
-//! (`plan/51` §7, step 4; the author, 2026-09-28: *"We know what the login
-//! blob consists of, so we can just build it in the moment and send
-//! accurate info"*).
+//! missed with a login built from its model, as of the moment it attaches.
+//! What a login consists of is known, so it can be built in the moment from
+//! accurate state.
 //!
 //! Here, with the parser, because the markup is this crate's: nothing above
 //! it spells a tag. What is written is read back by the parser to what it
@@ -17,7 +16,7 @@ use crate::frame::{Link, LinkKind};
 use crate::runs::{Run, Runs};
 
 /// `text` with the XML entities escaped: all five, since Lich's attribute
-/// reader decodes all five (`reference/lich-5/lib/common/xmlparser.rb:366`).
+/// reader decodes all five.
 #[must_use]
 pub fn escape(text: &str) -> String {
     let mut escaped = String::with_capacity(text.len());

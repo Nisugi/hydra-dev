@@ -1,4 +1,4 @@
-//! `flare_patterns.rb`'s flares, family `flare_mirror`: the table loads whole,
+//! The mirror flare table, family `flare_mirror`: the table loads whole,
 //! every message it knows is read as a flare, and the flares it adds carry
 //! their damage through the state machine.
 //!
@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! $ ruby crates/hydra-model/tools/extract_flare_mirror.rb \
-//!       reference/lich_repo_mirror/lib/flare_patterns.rb crates/hydra-model/data
+//!       <flare patterns file> crates/hydra-model/data
 //! combat_flare_mirror.tsv: 277 rows, 458 message alternatives
 //!   under a shipped flare's name: 75; new names: 202
 //!   damaging: 148
@@ -15,11 +15,10 @@
 //! ```
 //!
 //! Of the source's 465 alternatives, one is `Infusion_GS`'s non-damaging
-//! pattern, which the two scripts that load the file never run: both merge
-//! the two hashes, and the damaging hash's placeholder replaces it. Six are a
-//! line of a proc a shipped flare already counts -- the spirit animal's
-//! prefix, ensorcell's benefit -- found by the table reading Lich's own replay
-//! fixtures (`the_replay_fixtures_gain_three_flares`, and
+//! pattern, which is unreachable: the damaging and non-damaging sets are
+//! merged, and the damaging set's placeholder replaces it. Six are a line of
+//! a proc a shipped flare already counts -- the spirit animal's prefix,
+//! ensorcell's benefit (`the_replay_fixtures_gain_three_flares`, and
 //! `tools/extract_flare_mirror.rb`'s `NOT_PORTED`).
 //!
 //! # The samples are built from the patterns
@@ -113,7 +112,7 @@ const ATTACK_LINES: &[(&str, &str)] = &[
     ("FAura1706", "flaming_aura"),
 ];
 
-/// The table is `flare_patterns.rb` whole: every row compiled, every message.
+/// The table is loaded whole: every row compiled, every message.
 #[test]
 fn the_table_loads_whole() {
     let rows = mirror();
@@ -121,7 +120,7 @@ fn the_table_loads_whole() {
     let alts: usize = rows.iter().map(|d| alternatives(&d.pattern).len()).sum();
     assert_eq!(
         alts, 458,
-        "465 alternatives less Infusion_GS's unreachable one and six not ported"
+        "465 alternatives less Infusion_GS's unreachable one and six left out"
     );
     for d in rows {
         assert!(d.regex.is_some(), "{} did not compile", d.name);
@@ -135,7 +134,7 @@ fn the_table_loads_whole() {
     );
 }
 
-/// **A shipped name keeps its flags** (`supplements.rb:778-798`): a custom
+/// **A shipped name keeps its flags**: a custom
 /// acid text must not make `acid` a buff. A new name has the supplement
 /// default, not single-target or spawning.
 #[test]
@@ -160,7 +159,7 @@ fn a_reused_name_keeps_the_shipped_flags() {
 }
 
 /// **Every message the table knows is read as its flare** -- all 458, less
-/// the two lines Lich's attack grammar owns.
+/// the two lines the attack grammar owns.
 ///
 /// Also the gap, measured by the classifier rather than by pattern text:
 /// how many of the samples the shipped flares alone read, and how many are
@@ -210,7 +209,7 @@ fn a_mirror_row_never_reads_an_attack_or_a_damage_line() {
     assert!(defs().first_match("flare_mirror", &wither.text()).is_some());
     assert_eq!(FlareLine::classify(&wither), None);
 
-    // `damage.rb:41`'s bleed tick, which Sanguine Sacrifice's row also reads
+    // The bleed tick, which Sanguine Sacrifice's row also reads
     let tick = line_of(&format!("{orc} suffers an additional 3 damage!"));
     assert_eq!(DamageLine::classify(&tick).map(|d| d.amount), Some(3));
     let text = tick.text();
@@ -240,7 +239,7 @@ fn the_shipped_flare_wins_a_line_both_tables_read() {
     }
 }
 
-/// **Weapon flares in either verb number** (`inventory/12` pile 2 §8): the
+/// **Weapon flares in either verb number**: the
 /// shipped magma flare is plural with a target, the shipped fire flare
 /// singular.
 #[test]
@@ -265,7 +264,7 @@ fn a_weapon_flare_is_read_in_either_verb_number() {
 
 /// **One ensorcell proc is one flare.** The benefit line after the shipped
 /// `ensorcell` line is the same proc (`attack.txt`, and three more replay
-/// fixtures), so the table's `Ensorcell_*` rows are not ported.
+/// fixtures), so the table's `Ensorcell_*` rows are left out.
 #[test]
 fn an_ensorcell_proc_is_one_flare() {
     let orc = bolded(4242, "orc", "a greater orc");
@@ -284,8 +283,8 @@ fn an_ensorcell_proc_is_one_flare() {
     }
 }
 
-/// **A custom flare text owns its damage.** Before this table the second
-/// damage line had no flare to land on and was added to the swing's.
+/// **A custom flare text owns its damage.** Without this table the second
+/// damage line would have no flare to land on and be added to the swing's.
 #[test]
 fn a_custom_flare_owns_the_damage_after_it() {
     let orc = bolded(4242, "orc", "a greater orc");
@@ -355,8 +354,8 @@ fn a_covert_arts_poison_is_the_shipped_weapon_poison() {
 }
 
 /// **A proc the creature's attack sets off stays on that attack.** Bark
-/// absorbing the orc's blow once resumed our interrupted swing, and the orc's
-/// 28 damage to us was recorded as our swing's second hit on the orc.
+/// absorbing the orc's blow must not resume our interrupted swing, or the
+/// orc's 28 damage to us is recorded as our swing's second hit on the orc.
 #[test]
 fn a_defensive_proc_leaves_the_creatures_damage_on_its_attack() {
     let orc = bolded(4242, "orc", "a greater orc");
@@ -378,9 +377,9 @@ fn a_defensive_proc_leaves_the_creatures_damage_on_its_attack() {
     assert_eq!(flares(theirs[0]), ["barkskin605"]);
 }
 
-/// **On Lich's own replay fixtures the table reads three more lines**, and
-/// which: a luck talisman on a shot, a spirit ward on a creature's tackle, a
-/// minor fire tick. It read nine before `NOT_PORTED` -- the other six were the
+/// **On the replay fixtures the table reads three more lines**, and which: a
+/// luck talisman on a shot, a spirit ward on a creature's tackle, a minor fire
+/// tick. Without `NOT_PORTED` it would read nine -- the other six are the
 /// spirit animal's prefix and ensorcell's benefit, each one proc already
 /// counted by a shipped flare on the next or previous line.
 #[test]

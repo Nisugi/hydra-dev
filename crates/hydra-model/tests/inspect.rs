@@ -1,15 +1,13 @@
-//! The `appraise` and `measure` replies bigshot reads (`state/inspect.rs`).
+//! The `appraise` and `measure` replies (`state/inspect.rs`).
 //!
-//! Every line here is SYNTHETIC, built from the patterns bigshot matches
-//! (`reference/scripts/scripts/bigshot.lic:6617-6619`, `:5666`) and the
-//! verdicts the other sacrifice scripts name
-//! (`reference/lich_repo_mirror/lib/sacrifice_decide.lic:46-50`). No committed
-//! fixture carries either reply.
+//! Every line here is SYNTHETIC, built from the known shape of the replies
+//! and the soul verdicts the game gives. No committed fixture carries either
+//! reply.
 
 use hydra_model::state::inspect::{appraised_frail, is_appraise_size, measured_percent};
 
 #[test]
-fn the_size_line_is_bigshots_pattern() {
+fn the_size_line_is_read_by_its_pattern() {
     assert!(is_appraise_size("The kobold is small in size."));
     assert!(is_appraise_size(
         "The massive troll king is huge in size, and looks mean."
@@ -56,7 +54,7 @@ fn frail_is_read_off_the_replys_last_line() {
     ];
     assert_eq!(appraised_frail(manipulable), Some(false));
 
-    // bigshot tests `.last`: frail on the size line with another line after
+    // Only the last line counts: frail on the size line with another line after
     // it is not read as frail.
     let earlier = [
         "The kobold is small in size, and enticingly frail.",
@@ -102,7 +100,7 @@ fn measure_reads_the_percent_in_any_case() {
     assert_eq!(
         measured_percent("to be about 7 percent"),
         None,
-        "bigshot's `\\.` is a literal full stop"
+        "the pattern's `\\.` is a literal full stop"
     );
     assert_eq!(
         measured_percent("to be about percent."),

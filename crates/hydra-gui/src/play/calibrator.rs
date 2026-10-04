@@ -1,4 +1,4 @@
-//! The doll calibrator (`plan/55` §2e): where each part sits on a doll
+//! The doll calibrator: where each part sits on a doll
 //! picture, and how its dots look, saved **into the picture**
 //! (`calibration.rs`).
 //!
@@ -7,9 +7,8 @@
 //! puts the chosen part there and moves on to the next. The picture is drawn
 //! by the widget's own renderer (`widget/doll.rs`, `drawn`) with the
 //! calibration as it stands, every part showing a preview wound or scar, so
-//! what is calibrated is what the widget will show. `VellumFE` drew its two
-//! editors' canvases twice over, and its simple one put dots where the
-//! widget drew art (`plan/55` §1b).
+//! what is calibrated is what the widget will show: a canvas of its own
+//! could put dots where the widget draws art.
 
 use std::collections::BTreeMap;
 use std::path::Path;

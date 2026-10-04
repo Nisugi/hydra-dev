@@ -2,9 +2,6 @@
 //! stand-in game: the silver a route charges fetched from the bank, or not;
 //! the urchins' status asked once; a day pass read out of its sack and the
 //! route it opens taken.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive/preflight.rs`, whose
-//! behaviour these pin.
 
 use std::collections::BTreeMap;
 use std::time::Duration;

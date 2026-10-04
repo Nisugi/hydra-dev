@@ -1,11 +1,10 @@
 //! The player log: what each character read, as text, one file per day,
-//! kept for years and searched (`plan/25`).
+//! kept for years and searched.
 //!
-//! Blueprint: Cena's `cena-session/src/player_log/`. The second of the two
-//! logs: the wire log (`hydra_net::sink`) keeps the raw bytes for
-//! development and churns; this keeps the processed text a player read --
-//! the game's lines by stream, what was sent, and Hydra's own word on the
-//! connection -- and is the record a player goes back to.
+//! The second of the two logs: the wire log (`hydra_net::sink`) keeps the raw
+//! bytes for development and churns; this keeps the processed text a player
+//! read -- the game's lines by stream, what was sent, and Hydra's own word on
+//! the connection -- and is the record a player goes back to.
 //!
 //! ```text
 //! <log_dir>/player/<character>/<character>_2026-10-02.log
@@ -36,7 +35,8 @@ pub use channel::{Arrival, CAPACITY, LogLine, LogSink, PlayerLog};
 pub use feed::{Capture, Feed};
 
 /// Streams that carry state rather than history: off by default, and written
-/// only when they change. Cena's census over 24 files across 6 characters.
+/// only when they change: the streams the game clears and rewrites whole,
+/// found by a survey of 24 logs across 6 characters.
 pub const READOUTS: [&str; 6] = ["room", "inv", "bounty", "society", "charprofile", "Spells"];
 
 /// The tag sent commands are logged under.

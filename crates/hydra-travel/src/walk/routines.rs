@@ -1,21 +1,20 @@
-//! The named routines (`cena_map::Routine`, `plan/24` stage 6): crossings
-//! that are a search, a puzzle or an errand, which no list of steps can say.
+//! The named routines (`cena_map::Routine`): crossings that are a search, a
+//! puzzle or an errand, which no list of steps can say.
 //!
 //! # A routine is a pure solver, like the trip
 //!
 //! Each is a [`Solver`]: told what the walker [`Seen`] -- the room, what is in
 //! it, the game's answer to the last thing sent -- it answers with the
 //! [`Next`] thing to do. No socket, no clock, no sleeping, so each is tested
-//! by table and replays the same way (`plan/12` §7.2 criterion 7). One loop
-//! in the driver (`drive::solve`) runs them all.
+//! by table and replays the same way. One loop in the driver
+//! (`drive::solve`) runs them all.
 //!
 //! # What a solver may ask for
 //!
-//! The same things upstream's scripts do. `fput` is [`Next::Put`]: a command
-//! and the game's answer. `move` is [`Next::Go`], which goes back through the
-//! trip and so has the whole ladder of remedies a plain exit has.
-//! `Script.run('go2', …)` is [`Next::WalkTo`]: a trip inside the trip.
-//! Whatever must be owed back -- hands, stance -- is asked for as
+//! A command and the game's answer is [`Next::Put`]. A move is [`Next::Go`],
+//! which goes back through the trip and so has every remedy a plain exit
+//! has. A walk somewhere else by the map is [`Next::WalkTo`]: a trip inside
+//! the trip. Whatever must be owed back -- hands, stance -- is asked for as
 //! [`Next::Steps`], so the trip that owes it knows.
 //!
 //! # How one ends
@@ -25,20 +24,12 @@
 //! exit's destination it walks on, anywhere else it plans again, and if it
 //! never moved the exit is given up for the trip. [`Next::Failed`] gives the
 //! exit up outright.
-//!
-//! Blueprint: Cena's `cena-behavior/src/travel/routines.rs` and
-//! `routines/`, whole, with their tests.
-//!
-//! Each solver is written from the upstream script it is pinned to
-//! (`upstream_scripts/` in `Nisugi/hydra-mapdb`, the mapdb pipeline's own
-//! repo -- moved out of this workspace, `plan/21` records the move), which
-//! is the reference for what it must do.
 
 mod altar_levers;
 mod bridge_wheel;
 mod bronze_gate;
 /// Its bounds on waiting for mana and recasting are the driver's too, for
-/// [`super::Deed::CastAt`]: one loop upstream, so one set of numbers here.
+/// [`super::Deed::CastAt`]: the same wait and cast, so one set of numbers.
 pub(super) mod casting;
 mod colour_barrier;
 mod confluence;
@@ -99,7 +90,7 @@ pub(super) struct Seen<'a> {
 }
 
 impl Seen<'_> {
-    /// Whether the room shows a thing by this noun. Upstream's `checkloot`.
+    /// Whether the room shows a thing by this noun.
     pub fn sees_noun(&self, noun: &str) -> bool {
         self.state
             .room
@@ -135,7 +126,7 @@ pub(super) enum Next {
     /// Walk there by the map, and come back to me.
     WalkTo(RoomId),
     /// Walk to the nearest room with this tag -- `bank`, `alchemist` -- as
-    /// `go2 bank` does, and come back to me. "Nearest" needs the walker's
+    /// `.go2 bank` does, and come back to me. "Nearest" needs the walker's
     /// place and the map, which only the driver has.
     WalkToTag(String),
     /// Wait until the game says one of these, or this many milliseconds.
@@ -143,9 +134,9 @@ pub(super) enum Next {
     /// Wait this many milliseconds.
     Pause(u64),
     /// Only the player can settle this -- a gem to hold, a helper to find.
-    /// **The whole trip stops**, and tells them this. Upstream pauses the
-    /// script and waits; a walker that waits for a person is a walker nobody
-    /// can stop cleanly, so this one stops and is started again.
+    /// **The whole trip stops**, and tells them this. A walker that waits for a
+    /// person is a walker nobody can stop cleanly, so this one stops and is
+    /// started again.
     Stop(String),
     /// Nothing more to do. See the module docs.
     Done,
@@ -186,8 +177,8 @@ pub(super) struct Kept {
 }
 
 /// The solver for a routine. **Every routine the map can name has one**: a
-/// new one upstream is a name this build cannot parse, which loads as
-/// `Crossing::Unknown` and is gone round (`cena_map::routine`).
+/// routine added to the map later is a name this build cannot parse, which
+/// loads as `Crossing::Unknown` and is gone round (`cena_map::routine`).
 ///
 /// The map and the goal are for what a routine must know before it starts --
 /// its destination's titles, rooms it names by the game's numbers -- resolved
@@ -208,7 +199,7 @@ pub(super) fn solver_for(
             goal.map(|room| room.title.clone()).unwrap_or_default(),
             remember,
         )),
-        // Upstream's `/Isle of Four Winds|Mist Harbor/`.
+        // Whether the goal is on the Isle of Four Winds or in Mist Harbor.
         Routine::Trinket => Box::new(trinket::Trinket::new(
             goal.and_then(|room| room.location.as_deref())
                 .is_some_and(|at| at.contains("Isle of Four Winds") || at.contains("Mist Harbor")),

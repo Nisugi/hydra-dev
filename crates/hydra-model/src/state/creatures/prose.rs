@@ -1,6 +1,6 @@
 //! Creature facts only a line of prose states: a kill that leaves no
 //! corpse, a boss that leaves by a portal, a boss's phase, and the two spell
-//! marks bigshot tracks by creature ([`SpellMark`]).
+//! marks a hunt tracks by creature ([`SpellMark`]).
 //!
 //! # The gap this closes
 //!
@@ -8,9 +8,7 @@
 //! what [`CreatureInstance::valid_target`] allows, and both read the wire's
 //! flags and hit points. Three endings come with no flag to say so:
 //!
-//! - **Implosion (720) vaporizes** its target: instant death, no body
-//!   (`reference/wiki_clean/Implosion _720_.txt`, "Instant Vaporization
-//!   Chance").
+//! - **Implosion (720) vaporizes** its target: instant death, no body.
 //! - **The Empyrean captain leaves by a portal**, a departure with no `<d>`
 //!   direction, so `departure.rs` cannot see it and
 //!   [`Creatures::vanished_unaccounted`] would report it as hiding.
@@ -20,28 +18,25 @@
 //! And one boss changes by phase: the cold wyrm on the ground, in the air,
 //! or with its scales disrupting energy attacks.
 //!
-//! # Sources, under `reference/lich_repo_mirror/lib/`
+//! # The lines
 //!
-//! | fact | the line | from |
-//! |---|---|---|
-//! | [`Ending::Vaporized`] | `Rather abrupt decompression causes X to explode`, `Blast disperses the X into a fine mist`, `X inverts as the intense vacuum rips it to shreds` | `killcounter.lic:223`; the first also `grimcount.lic:42` |
-//! | [`Ending::Portal`] | the captain, a `portal`, then `disappearing from sight`, `vanishing`, `winks away` or `dives into it` | `creaturewindow.lic:293` |
-//! | [`Ending::Collapsed`] | the captain `collapses` | `creaturewindow.lic:294` |
-//! | [`Ending::Faded`] | `fading away with a final shimmer`, `leaving nothing behind` | `creaturewindow.lic:294` |
-//! | [`BossPhase`] | the cold wyrm `plummets toward the ground` ... `radiating wall of devastation`; `launches herself into the air`; `Corruscations of color` ... `disrupting the attack` | `creaturewindow.lic:1470-1474` |
-//! | [`SpellMark`] | `is suddenly surrounded by a blood red haze` / `The blood red haze dissipates from around`; `visibly struggling against` or `in awe of` `your radiant aura!` / `recovers from being rebuked` | `reference/scripts/scripts/bigshot.lic:2767-2774` |
+//! | fact | the line |
+//! |---|---|
+//! | [`Ending::Vaporized`] | `Rather abrupt decompression causes X to explode`, `Blast disperses the X into a fine mist`, `X inverts as the intense vacuum rips it to shreds` |
+//! | [`Ending::Portal`] | the captain, a `portal`, then `disappearing from sight`, `vanishing`, `winks away` or `dives into it` |
+//! | [`Ending::Collapsed`] | the captain `collapses` |
+//! | [`Ending::Faded`] | `fading away with a final shimmer`, `leaving nothing behind` |
+//! | [`BossPhase`] | the cold wyrm `plummets toward the ground` ... `radiating wall of devastation`; `launches herself into the air`; `Corruscations of color` ... `disrupting the attack` |
+//! | [`SpellMark`] | `is suddenly surrounded by a blood red haze` / `The blood red haze dissipates from around`; `visibly struggling against` or `in awe of` `your radiant aura!` / `recovers from being rebuked` |
 //!
 //! A mark is laid and lifted by the creature's own bold link on the line,
-//! bigshot's `<pushBold/>...<a exist=...>` capture, and never by name. It is
-//! forgotten when the character leaves the room, as bigshot empties both lists
-//! on a move (`:8862-8869`) and on `You bolt` (`:2792-2803`), which a move
-//! follows.
+//! and never by name. It is forgotten when the character leaves the room,
+//! including by `You bolt`, which a move follows.
 //!
-//! creaturewindow's comment (`:264-292`) is the evidence for the captain:
-//! its flee wording is randomised per encounter, so the pattern keys on the
-//! captain, the portal and a vanishing verb; and its death is two lines
-//! about 35 seconds apart, the collapse and then the fading corpse. Its one
-//! pattern for both is split here, because only the second leaves nothing.
+//! The captain's flee wording is randomised per encounter, so the pattern
+//! keys on the captain, the portal and a vanishing verb; and its death is
+//! two lines about 35 seconds apart, the collapse and then the fading
+//! corpse. They are read apart, because only the second leaves nothing.
 //!
 //! # Which creature
 //!
@@ -73,19 +68,14 @@
 //!
 //! # UNVERIFIED
 //!
-//! - **Every line's wire shape.** No committed fixture carries one, and the
-//!   log archive was not searched; the patterns are the scripts', and the
-//!   tests are synthetic lines built from them.
+//! - **Every line's wire shape.** No committed fixture carries one; the
+//!   tests are synthetic lines built from the patterns.
 //! - Whether a vaporized creature is ever listed again with `dead="1"`. If
 //!   it is, the relisting rule makes it a corpse again.
 //! - Whether the captain's corpse can be looted before it fades.
 //!   [`Ending::Collapsed`] says it can.
-//! - creaturewindow picks the wyrm's phase from its last 25 lines, grounded
-//!   before airborne before shielded (`:1470-1474`, the window at
-//!   `:942-943`). Here the latest line wins, the same answer whenever one
-//!   phase line is in view; a deviation, recorded. The wiki's wording
-//!   (`reference/wiki_clean/Silver-scaled cold wyrm.txt`) is older and says
-//!   so, and is not ported.
+//! - The wyrm's phase is the latest phase line's. Weighing several recent
+//!   lines would give the same answer whenever one phase line is in view.
 
 use std::sync::OnceLock;
 
@@ -134,10 +124,8 @@ pub enum BossPhase {
     Shielded,
 }
 
-/// A spell's mark on a creature that only a line of prose states: bigshot's
-/// `$bigshot_703_list` and `$bigshot_1614_list` (`bigshot.lic:2767-2774`),
-/// which `cmd_spell` reads to skip a cast the creature already carries
-/// (`:5859-5860`).
+/// A spell's mark on a creature that only a line of prose states, so a hunt
+/// can skip a cast the creature already carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SpellMark {
     /// Corrupt Essence (703): `is suddenly surrounded by a blood red haze`,
@@ -170,31 +158,28 @@ pub enum Stated {
     Marked(SpellMark, bool),
 }
 
-/// bigshot's four mark lines, lowercased (its patterns are `/i`), each with
-/// the mark and whether it lays or lifts it. Plain substrings: the only
-/// markup in bigshot's patterns is the creature's bold link, which
+/// The four mark lines, lowercased (they are matched case-insensitively),
+/// each with the mark and whether it lays or lifts it. Plain substrings: the
+/// only markup on these lines is the creature's bold link, which
 /// [`creature`] reads.
 const MARK_LINES: [(&str, SpellMark, bool); 5] = [
-    // bigshot.lic:2767
     (
         "is suddenly surrounded by a blood red haze",
         SpellMark::BloodRedHaze,
         true,
     ),
-    // bigshot.lic:2769
     (
         "the blood red haze dissipates from around",
         SpellMark::BloodRedHaze,
         false,
     ),
-    // bigshot.lic:2771, its two alternatives
+    // Two wordings of the same rebuke.
     (
         "visibly struggling against your radiant aura!",
         SpellMark::Rebuked,
         true,
     ),
     ("in awe of your radiant aura!", SpellMark::Rebuked, true),
-    // bigshot.lic:2773
     ("recovers from being rebuked", SpellMark::Rebuked, false),
 ];
 
@@ -238,14 +223,14 @@ struct Patterns {
 fn patterns() -> &'static Patterns {
     static P: OnceLock<Patterns> = OnceLock::new();
     P.get_or_init(|| Patterns {
-        // killcounter.lic:223's three alternatives, over the plain text.
+        // Three wordings, over the plain text.
         vaporized: Pat::new(
             r"Rather abrupt decompression causes .+ to explode|Blast disperses the .+ into a fine mist|inverts as the intense vacuum rips it to shreds",
         ),
         portal: Pat::new(
             r"(?i)battle-worn Empyrean captain.*?portal.*?(?:disappearing from sight|vanishing|wink(?:s|ing)? away|dives? into it)",
         ),
-        // creaturewindow.lic:294, split: the fading corpse, then the fall.
+        // The fading corpse, then the fall: read apart.
         faded: Pat::new(
             r"(?i)battle-worn Empyrean captain.*?(?:fading away with a final shimmer|leaving nothing behind)",
         ),
@@ -280,7 +265,7 @@ pub fn read(line: &ChunkLine, text: &str) -> Option<Told> {
     } else if p.shielded.is_match(text) {
         (Some(WYRM), Stated::Phase(BossPhase::Shielded))
     } else if let Some((mark, on)) = mark_in(text) {
-        // A mark needs its link, as bigshot's patterns do.
+        // A mark needs its link.
         (None, Stated::Marked(mark, on))
     } else {
         return None;
@@ -320,9 +305,8 @@ impl Creatures {
         Some(id)
     }
 
-    /// Every mark is forgotten on leaving the room, as bigshot empties both
-    /// lists on a move (`reset_variables`, `bigshot.lic:8862-8869`): a mark
-    /// that lifts out of sight is never seen to lift.
+    /// Every mark is forgotten on leaving the room: a mark that lifts out of
+    /// sight is never seen to lift.
     pub(super) fn forget_marks(&mut self) {
         for creature in self.instances.values_mut() {
             creature.marks.clear();
@@ -362,10 +346,9 @@ impl CreatureInstance {
     }
 
     /// **Whether a line has laid this mark on it** and none has lifted it
-    /// since, in this room: bigshot's 703 and 1614 lists.
+    /// since, in this room.
     ///
-    /// `false` is also "no line seen", which is bigshot's answer too: a
-    /// creature off both lists gets the cast.
+    /// `false` is also "no line seen": a creature with no mark gets the cast.
     #[must_use]
     pub fn marked(&self, mark: SpellMark) -> bool {
         self.marks.contains(&mark)

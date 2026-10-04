@@ -1,10 +1,7 @@
 //! The route travel shows (`.route2`), drawn over the map in the theme's
 //! route colour: a line from room to room, from where you stand to the
-//! goal, and a ring at the goal. Walking it, by hand or not, what is behind you is no longer drawn; at
-//! the goal, nothing is.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, its `MapRoute`
-//! drawing.
+//! goal, and a ring at the goal. Walking it, by hand or not, what is behind
+//! you is no longer drawn; at the goal, nothing is.
 
 use egui::{Align2, FontId, Pos2, Rect, Stroke, Vec2, vec2};
 use hydra_map::{MapScene, ShownRoute};

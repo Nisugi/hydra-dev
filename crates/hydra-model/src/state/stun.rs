@@ -1,17 +1,14 @@
-//! The character's own stun, as a timer beside roundtime and cast time (the
-//! author, 2026-09-30: *"we need a stuntime timer like the casttime and
-//! roundtime timers.. they're not exactly given to us like the other two
-//! though, we have to calculate it. Usually we're told a stun in rounds,
-//! and a round is 5 seconds"*).
+//! The character's own stun, as a timer beside roundtime and cast time.
 //!
-//! MEASURED in the author's Lich logs (`E:\Gemstone\dev\lich-5\logs`,
-//! 2026-09-30): `You are stunned for 2 rounds!`, and after a crit's own
-//! lines the same without `for`, `You are stunned 2 rounds!`, indented when
-//! a crit says it, and `1 rounds` among them. `VellumFE`'s pattern and
-//! Profanity's both miss the second. A round is five seconds
-//! ([`STUN_ROUND_SECONDS`], Lich's `creature.rb:333`), and a stun only
-//! lengthens what is left, never shortens it, as Lich's estimate of a
-//! creature's does (`creature.rb:468`).
+//! Roundtime and cast time are given; stun time is not, and has to be
+//! calculated. A stun is usually stated in rounds, and a round is 5 seconds.
+//!
+//! MEASURED in recorded logs: `You are stunned for 2 rounds!`, and after a
+//! crit's own lines the same without `for`, `You are stunned 2 rounds!`,
+//! indented when a crit says it, and `1 rounds` among them. A pattern that
+//! requires `for` misses the second. A round is five seconds
+//! ([`STUN_ROUND_SECONDS`]), and a stun only lengthens what is left, never
+//! shortens it, as a creature's stun estimate does.
 //!
 //! **It ends when the `IconSTUNNED` indicator goes dark** (`state.rs`), which
 //! those logs show every time (98 times) where no line of text says so (none
@@ -35,8 +32,7 @@ impl GameState {
     /// An `<indicator>`: the status it sets, and what its going dark ends.
     pub(super) fn apply_indicator(&mut self, id: &str, active: bool) {
         self.status.set(id, active);
-        // `GROUP_EMPTIED` (`group.rb:603-605`): the indicator going dark is
-        // the game saying you are in no group. See `Group::emptied`.
+        // `IconJOINED` going dark is the game saying you are in no group. See `Group::emptied`.
         if id == "IconJOINED" && !active {
             self.group.emptied();
         }

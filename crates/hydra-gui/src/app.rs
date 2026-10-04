@@ -1,9 +1,8 @@
 //! The windows: the hub, and each character's play window, on the main
 //! thread.
 //!
-//! Blueprint: Cena's `cena-gui/src/app.rs`. eframe owns the main thread for
-//! as long as the windows are open, so the binary runs the sessions and their
-//! feeds on its runtime; this draws what the feeds left on the seats, sends
+//! eframe owns the main thread for as long as the windows are open, so the
+//! binary runs the sessions and their feeds on its runtime; this draws what the feeds left on the seats, sends
 //! what the player typed, and hands the hub's requests to the binary, which
 //! owns the session table ([`Sessions`]).
 //!

@@ -1,9 +1,4 @@
 //! `attribute` terminates on every input, including the degenerate one.
-//!
-//! Split out of `text.rs` under Rule 4.1 -- move code down, do not raise the
-//! cap -- when the empty-name regression test pushed that file to 410 of its
-//! 400 lines. The arch suite caught it in the same run that added it, which is
-//! the ratchet doing its job.
 
 #[cfg(test)]
 mod tests {
@@ -11,11 +6,11 @@ mod tests {
     ///
     /// # Why this runs on a thread with a deadline
     ///
-    /// The defect was an INFINITE LOOP. A test that simply calls the function
-    /// and asserts on its result cannot fail -- if the bug is present the test
-    /// never returns, and the whole suite hangs with no failing assertion and
-    /// no name to point at. So the call goes to a worker and the assertion is
-    /// on whether it came back.
+    /// The failure guarded is an INFINITE LOOP. A test that simply calls the
+    /// function and asserts on its result cannot fail -- if the bug is
+    /// present the test never returns, and the whole suite hangs with no
+    /// failing assertion and no name to point at. So the call goes to a
+    /// worker and the assertion is on whether it came back.
     ///
     /// Verified both ways: with the `name.is_empty()` guard removed, this test
     /// reports the timeout rather than hanging the run.

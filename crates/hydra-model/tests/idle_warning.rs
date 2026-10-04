@@ -1,49 +1,42 @@
-//! **The server warns before it kicks**, and nothing was listening.
+//! **The server warns before it kicks**, and the model listens.
 //!
 //! ```text
 //! \x07YOU HAVE BEEN IDLE TOO LONG. PLEASE RESPOND.\x07
 //! ```
 //!
-//! MEASURED 2026-09-19 across the log archive: 6 occurrences, 6 different
-//! characters (`GSIV-Dicate` x2, `GSIV-Getho`, `GSIV-Hypate`, `GSIV-Monstr`,
-//! `GSIV-Zoleta`). It is a bare text line wrapped in bell characters, with no
-//! tag of any kind, and it is followed by an ordinary `<prompt>`.
+//! In real game logs it is a bare text line wrapped in bell characters, with
+//! no tag of any kind, and it is followed by an ordinary `<prompt>`.
 //!
-//! **It is a WARNING, not a kick.** Every one of the six sessions continued:
-//! `GSIV-Getho` and `GSIV-Zoleta` show the player answering with `look` and
-//! carrying on; `GSIV-Hypate` shows vitals still arriving 27 seconds later.
-//! `GSIV-Dicate` shows a `quit` a few seconds after -- the player left, which is
-//! a decision, not a disconnect.
+//! **It is a WARNING, not a kick.** Every session seen with it continued:
+//! players answering with `look` and carrying on, vitals still arriving 27
+//! seconds later, or a `quit` a few seconds after -- the player left, which
+//! is a decision, not a disconnect.
 //!
 //! # Why the supervisor needs this and cannot infer it
 //!
-//! `MAX_UNATTENDED_LOSSES = 2` exists because *"the game idle-kicks after ~30
-//! minutes, and without this cap the supervisor would re-login all night"*
-//! (ported from `VellumFE`). But an idle kick is the case where the connection
+//! `MAX_UNATTENDED_LOSSES = 2` exists because the game idle-kicks after ~30
+//! minutes, and without the cap the supervisor would re-login all night. But
+//! an idle kick is the case where the connection
 //! **worked perfectly** -- so `worked` resets the backoff ladder, and the
 //! supervisor reconnects at the one-second rung, plays for 30 minutes of
 //! nothing, and is kicked again. The cap catches it only after two full cycles,
 //! which is an hour of pointless re-login.
 //!
-//! The server says it is about to happen, in advance, in plain text. Lich
-//! **strips the bells and discards the line**
-//! (`XMLCleaner.fix_invalid_characters`, `reference/lich-5/lib/games.rb:315-325`;
-//! its own test at `spec/lib/games_spec.rb:38-43` asserts only that the bell is
-//! gone). `VellumFE` does not mention it. This is a fact both references throw
+//! The server says it is about to happen, in advance, in plain text. A
+//! client that strips the bells and discards the line throws that fact
 //! away.
 //!
 //! # Why it lives in the model and not the supervisor
 //!
 //! The supervisor never sees a frame -- the actor does, and it already folds
-//! every frame into `GameState` (`cena-session/src/actor/io.rs:344`). So the
-//! model **observes** and the supervisor **decides**, which is the layering
-//! `plan/12` already has. A supervisor that scanned text would need its own
+//! every frame into `GameState`. So the model **observes** and the
+//! supervisor **decides**. A supervisor that scanned text would need its own
 //! parser feed.
 //!
-//! # Why this is not the text-scraping `plan/12` 7.1 puts Out
+//! # Why this is not fragile text-scraping
 //!
-//! Out is the ~160 regexes in Lich's `infomon/parser.rb`, which match prose
-//! whose shape the game may change at will. This is **one exact server string**
+//! Scraping prose with a pile of regexes is fragile, because the game may
+//! change that prose at will. This is **one exact server string**
 //! with no capture groups and nothing to extract -- the presence of the line
 //! *is* the fact. If Simutronics ever rewords it, the warning stops being
 //! observed and the supervisor falls back to the cap it uses today, which is the
@@ -69,7 +62,7 @@ const IDLE_LINE: &[u8] = b"\x07YOU HAVE BEEN IDLE TOO LONG. PLEASE RESPOND.\x07\
 #[test]
 fn the_warning_is_recorded_with_the_server_clock() {
     // A prompt first, so there is a server clock to stamp against, then the
-    // warning -- the order `GSIV-Getho` shows.
+    // warning -- the order real logs show.
     let mut wire = b"<prompt time=\"1756968447\">J&gt;</prompt>\n".to_vec();
     wire.extend_from_slice(IDLE_LINE);
     let state = fold(&wire);
@@ -108,11 +101,9 @@ fn a_line_merely_containing_the_words_does_not_arm_it() {
 
 #[test]
 fn no_inbound_frame_disarms_it_however_much_arrives() {
-    // THE PREMISE THIS TEST ORIGINALLY HAD WAS FALSE, and the corpus said so.
-    // It asserted that a later prompt disarms the warning, on the theory that a
-    // prompt means the player answered. MEASURED on `GSIV-Dicate` (2024-10-12,
-    // 12:18): after the warning the session idled on for over half a minute with
-    // a prompt every few seconds, driven by `dialogData id='Buffs'` refreshes and
+    // A later prompt does NOT mean the player answered. In a real log, after
+    // the warning the session idled on for over half a minute with a prompt
+    // every few seconds, driven by `dialogData id='Buffs'` refreshes and
     // by a bystander emoting. A prompt means SOMETHING happened, not that the
     // player acted.
     //
@@ -186,7 +177,7 @@ fn a_warning_with_no_clock_yet_is_still_recorded() {
 
 #[test]
 fn a_reconnect_forgets_the_warning() {
-    // `plan/12` 5.2: a new connection re-teaches everything. An idle warning is
+    // A new connection re-teaches everything. An idle warning is
     // a fact about the connection that ended, and carrying it across would make
     // the FIRST disconnect after a reconnect look like a second idle kick.
     let mut wire = b"<prompt time=\"1756968447\">J&gt;</prompt>\n".to_vec();
@@ -212,7 +203,7 @@ fn the_bells_are_not_required() {
 
 #[test]
 fn the_frame_is_published_either_way() {
-    // Rule 2.2: observing a line must not consume it. A renderer still has to
+    // Observing a line must not consume it. A renderer still has to
     // show the player the warning.
     let mut parser = Parser::new();
     let frames = parser.push_bytes(IDLE_LINE);

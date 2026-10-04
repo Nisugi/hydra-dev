@@ -16,11 +16,9 @@ fn state_after(lines: &[&str]) -> GameState {
 
 #[test]
 fn a_held_item_keeps_the_id_the_wire_sent() {
-    // **THE DEFECT THIS TYPE FIXES.** `GameState::apply` matched
-    // `Frame::LeftHand { item, .. }` and discarded the link, so the `exist`
-    // id reached no consumer -- Rule 2.2a. The wire has been sending it all
-    // along: MEASURED 2,806 `<right>Empty` and thousands of identified rows
-    // across the 208 live Lich XML logs.
+    // **THE ID IS KEPT.** Discarding the link from `Frame::LeftHand` would
+    // leave the `exist` id with no consumer. The wire sends it: real logs
+    // carry thousands of identified rows beside the `<right>Empty` ones.
     //
     // It matters because an id is what a command targets and a name is not.
     // Two `glowbark long bow`s are different items.
@@ -46,7 +44,7 @@ fn an_empty_hand_is_empty_and_not_an_item_called_empty() {
 
 #[test]
 fn an_unreported_hand_is_unknown_not_empty() {
-    // §5.2: absent is not zero. Before the game says anything, "is my right
+    // Absent is not zero. Before the game says anything, "is my right
     // hand free?" has no answer -- and answering `true` would have a behavior
     // try to put something in a hand that is already full.
     let hand = GameState::default().right_hand;
@@ -70,7 +68,7 @@ fn emptiness_and_silence_are_told_apart() {
 fn an_item_without_a_link_is_still_held() {
     // The wire is not obliged to send `exist=`, and an item with no id is
     // still an item worth knowing about -- dropping it would be the same
-    // class of loss this type was written to fix.
+    // class of loss as dropping the id.
     let state = state_after(&["<left>some unidentified thing</left>"]);
     assert!(state.left_hand.is_holding());
     assert_eq!(state.left_hand.name(), Some("some unidentified thing"));

@@ -1,6 +1,6 @@
 //! The six combat stances.
 //!
-//! The wire lines here are MEASURED from the 208 live Lich XML logs: four
+//! The wire lines here are MEASURED from real game logs: four
 //! distinct `(value, text)` pairs across 19,526 `pbarStance` readings.
 
 use hydra_model::state::character::stance::Stance;
@@ -25,10 +25,9 @@ fn the_four_readings_the_corpus_actually_contains() {
 
 #[test]
 fn a_percent_that_is_not_a_multiple_of_ten_still_reads() {
-    // **THE CASE THAT SEPARATES READING FROM SETTING.** Lich's
-    // `normalize_percent` (stance.rb:163-170) RAISES unless the percent is a
-    // multiple of ten -- a rule about what you may ASK FOR. Porting it into
-    // the reader would reject a real game state.
+    // **THE CASE THAT SEPARATES READING FROM SETTING.** A stance you SET
+    // must be a multiple of ten -- a rule about what you may ASK FOR.
+    // Applying it to the reader would reject a real game state.
     //
     // MEASURED: `defensive (99%)` occurs, and both readings are the same
     // moment in combat -- "a gold-bristled hinterboar feints to the left. You
@@ -65,14 +64,14 @@ fn the_bands_cover_every_percent_exactly_once() {
 #[test]
 fn above_one_hundred_is_not_a_stance() {
     // The game has never sent it. A protocol change rather than a stance, so
-    // None rather than clamping to defensive -- §5.2, absent is not a value.
+    // None rather than clamping to defensive -- absent is not a value.
     assert_eq!(Stance::from_percent(101), None);
     assert_eq!(Stance::from_percent(u32::MAX), None);
 }
 
 #[test]
 fn offensive_is_a_single_point_not_a_range() {
-    // `'offensive' => (0..0)` (stance.rb:32). Zero percent to defense is the
+    // Offensive is the band `0..=0`. Zero percent to defense is the
     // only offensive reading, and 1% is already advance.
     assert_eq!(Stance::from_percent(0), Some(Stance::Offensive));
     assert_eq!(Stance::from_percent(1), Some(Stance::Advance));
@@ -98,7 +97,7 @@ mod names_and_prefixes {
 
     #[test]
     fn fewer_than_three_characters_is_not_a_stance() {
-        // Lich's floor (stance.rb:104), and it is load-bearing rather than
+        // A three-character floor, and it is load-bearing rather than
         // arbitrary: "o" matches only `offensive` today, but a stance added
         // later would silently change what a one-letter abbreviation means.
         assert_eq!(Stance::parse("o"), None);
@@ -144,7 +143,7 @@ mod malformed_bar_text {
 
     #[test]
     fn an_unknown_stance_name_is_not_read() {
-        // Rule 2.2's shape: a name the game adds later must not arrive as
+        // A name the game adds later must not arrive as
         // some existing stance.
         assert_eq!(Stance::parse_bar_text("berserk (50%)"), None);
     }
@@ -152,9 +151,9 @@ mod malformed_bar_text {
 
 #[test]
 fn the_table_is_complete_and_ordered_most_offensive_first() {
-    assert_eq!(Stance::ALL.len(), 6, "stance.rb NAMES lists six");
+    assert_eq!(Stance::ALL.len(), 6, "there are six stances");
 
-    // The order is the one Lich lists and the one the bands ascend in --
+    // The order is the conventional one and the one the bands ascend in --
     // asserted so a reordering that broke `from_percent`'s scan shows up
     // here rather than as a wrong stance in play.
     let mut previous = None;
@@ -218,7 +217,7 @@ mod through_the_parser {
 
     #[test]
     fn an_unknown_stance_name_keeps_its_raw_string() {
-        // **Rule 2.2.** A stance the game adds later cannot be named by the
+        // **Nothing is dropped.** A stance the game adds later cannot be named by the
         // enum, and must still reach a display. The typed accessor falls back
         // to the percent rather than inventing a name -- and the raw text is
         // still there for whoever can show it.
@@ -239,7 +238,7 @@ mod through_the_parser {
 
     #[test]
     fn nothing_reported_is_none_rather_than_a_default_stance() {
-        // Section 5.2: absent is not a value. A character nobody has told us
+        // Absent is not a value. A character nobody has told us
         // about is not standing offensive.
         let state = GameState::default();
         assert_eq!(state.character.stance_typed(), None);

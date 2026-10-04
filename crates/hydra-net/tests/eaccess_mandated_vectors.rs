@@ -1,46 +1,31 @@
-//! **The unit tests `plan/10` §11.5 mandates, four of which did not exist.**
+//! **The known-answer hash vector and the edge cases of the `C` parse.**
 //!
-//! §11.5 lists seven vectors "the spike should carry". MEASURED 2026-09-19 by
-//! grepping for each: `PROBLEM` and `KEY=abc` were covered in
-//! `eaccess_wire.rs`; the other five were not, and the most important of them is
-//! the one §3.3 calls out explicitly:
-//!
-//! > *"Use this as Cena's unit-test vector."* (`plan/10:264`)
+//! The vectors are the ones `docs/eaccess-spec.md` lists, the most important
+//! being the hash's known answer.
 //!
 //! A known-answer vector is the only test that catches a **silently wrong**
 //! hash. Every other test here asserts a shape; this one asserts the arithmetic,
 //! and a broken XOR produces a well-shaped wrong answer that a shape test passes.
-//! That is the difference between a test that can fail and a test that cannot --
-//! which is `plan/19` pattern D, and the review's finding A4/PL-6.
+//! That is the difference between a test that can fail and a test that cannot.
 //!
-//! # PL-3: the K key is NOT trimmed, and that is the fix
+//! # The K key is NOT trimmed
 //!
-//! `handshake.rs` trimmed ASCII whitespace off the hash key before hashing,
-//! citing Vellum (`network.rs:760`, `hash_key.trim()`) as a working
-//! implementation. Vellum does do that. **It is still wrong**, and `plan/10`
-//! measured why:
-//!
-//! > `| K | 32 | 32 random bytes, **not printable ASCII** (contained DEL) |`
-//! > (`plan/10:1734`)
-//!
-//! The key is 32 bytes of RANDOM BINARY with no terminator (`:1749` settles
-//! this: "`K` has no trailing newline"). So a leading `0x09`, `0x0A`, `0x0D` or
-//! `0x20` is an ordinary key byte, not framing -- and trimming it shifts every
-//! XOR index by one. The consequence is not a visible error: a wrong password is
-//! sent, the server answers `PASSWORD`, and that is a **fatal** stop plus one
-//! bad-password strike against the account.
+//! `K` answers 32 random bytes, **not printable ASCII** (a captured key
+//! contained DEL), with no trailing newline. So a leading `0x09`, `0x0A`,
+//! `0x0D` or `0x20` is an ordinary key byte, not framing -- and trimming it
+//! shifts every XOR index by one. The consequence is not a visible error: a
+//! wrong password is sent, the server answers `PASSWORD`, and that is a
+//! **fatal** stop plus one bad-password strike against the account.
 //!
 //! Probability is 4/256 per key that the first byte is one of those, so roughly
-//! **one login in 64**. That is not exotic; it is a coin-flip that has not come
-//! up yet.
+//! **one login in 64**. That is not exotic.
 //!
-//! ## What the PL-3 tests below can and cannot catch
+//! ## What the key tests below can and cannot catch
 //!
 //! They call [`hash_password`] with a whole key, so they pin the ARITHMETIC:
 //! a hash that trimmed its own input would fail them. They **cannot** see the
-//! call site -- the trim PL-3 removed lived in `handshake.rs`, before the hash
-//! was called, and putting it back there left every test in this file green
-//! (review finding 4, measured by doing exactly that).
+//! call site -- a trim in `handshake.rs`, before the hash is called, would
+//! leave every test in this file green.
 //!
 //! The call site is pinned by
 //! `src/eaccess/handshake_tests.rs::the_a_request_carries_the_hash_of_the_whole_key_as_sent`,
@@ -53,20 +38,20 @@
 use hydra_net::eaccess::{hash_password, redact_char_code, resolve_char_code};
 
 // ---------------------------------------------------------------------------
-// The mandated known-answer vector -- `plan/10` §3.3 / §11.5
+// The known-answer vector
 // ---------------------------------------------------------------------------
 
 #[test]
 fn the_mandated_hash_vector_matches_byte_for_byte() {
-    // `plan/10:258-264`, verbatim. The ONLY test here that can catch a hash
-    // that is wrong rather than merely misshapen.
+    // The vector from `docs/eaccess-spec.md`, verbatim. The ONLY test here
+    // that can catch a hash that is wrong rather than merely misshapen.
     let hashed = hash_password(b"P@ssw0rd!", b"ABCDEFGHIJKLMNOPQRSTUVWXYZ012345")
         .expect("the vector must hash");
 
     assert_eq!(
         hashed,
         vec![145, 130, 48, 55, 50, 118, 53, 44, 104],
-        "the hash does not match `plan/10` §3.3's vector. Every byte of this is \
+        "the hash does not match the known-answer vector. Every byte of this is \
          the password going to the auth server; a wrong one is a bad-password \
          strike against the account."
     );
@@ -74,7 +59,7 @@ fn the_mandated_hash_vector_matches_byte_for_byte() {
 
 #[test]
 fn a_password_longer_than_the_key_is_refused_before_any_write() {
-    // §11.5, and §3.3 item 3. Refusing beats truncating: a truncated hash is a
+    // Refusing beats truncating: a truncated hash is a
     // WRONG password, which the server counts against the account.
     let key = [0x41u8; 32];
     let too_long = vec![b'x'; 33];
@@ -88,7 +73,7 @@ fn a_password_longer_than_the_key_is_refused_before_any_write() {
 }
 
 // ---------------------------------------------------------------------------
-// PL-3 -- the key is binary, so nothing may be trimmed off it
+// The key is binary, so nothing may be trimmed off it
 // ---------------------------------------------------------------------------
 
 #[test]
@@ -118,16 +103,16 @@ fn a_key_beginning_with_a_whitespace_byte_is_used_whole() {
     assert_eq!(
         hashed, expected,
         "a leading whitespace BYTE was treated as framing and trimmed. The K \
-         response is 32 bytes of random binary with no terminator (`plan/10` \
-         :1734, :1749) -- 0x20 is data. Trimming shifts every index, sends a \
-         wrong password, and costs a bad-password strike."
+         response is 32 bytes of random binary with no terminator -- 0x20 \
+         is data. Trimming shifts every index, sends a wrong password, and \
+         costs a bad-password strike."
     );
 }
 
 #[test]
 fn a_key_beginning_with_a_newline_byte_is_used_whole() {
     // `0x0A` is the one most likely to look like framing to a reader, and the
-    // one a `.trim()` ported from Ruby removes without comment.
+    // one a `.trim()` removes without comment.
     let mut key = [0x55u8; 32];
     key[0] = b'\n';
     let hashed = hash_password(b"pw", &key).expect("must hash");
@@ -157,13 +142,13 @@ fn a_key_ending_with_a_whitespace_byte_is_used_whole() {
 }
 
 // ---------------------------------------------------------------------------
-// The remaining §11.5 vectors
+// The `C` parse
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_character_name_with_a_caret_resolves() {
-    // §4.6's `[^\t\n]` class. A name containing `^` is legal and a naive
-    // character class would reject it.
+    // A name is anything but a tab or newline. A name containing `^` is legal
+    // and a naive character class would reject it.
     let line = "C\t1\t1\t0\t0\tW_ACCT_1\tFoo^Bar\n";
     assert_eq!(
         resolve_char_code(line, "Foo^Bar"),
@@ -174,7 +159,7 @@ fn a_character_name_with_a_caret_resolves() {
 
 #[test]
 fn a_character_named_new_resolves_to_its_code_not_the_generator() {
-    // §4.6. `New` is also the character-generator keyword, so a lookup that
+    // `New` is also the character-generator keyword, so a lookup that
     // matched loosely would send the player to character creation instead of
     // into the game.
     let line = "C\t1\t1\t0\t0\tW_ACCT_7\tNew\n";
@@ -187,21 +172,21 @@ fn a_character_named_new_resolves_to_its_code_not_the_generator() {
 
 #[test]
 fn an_empty_account_parses_to_zero_characters_rather_than_erroring() {
-    // §11.5: `"C\t0\t0\t0\t0\n"`. An account with no characters is a real state,
+    // `"C\t0\t0\t0\t0\n"`. An account with no characters is a real state,
     // not a protocol error.
     assert_eq!(resolve_char_code("C\t0\t0\t0\t0\n", "Anyone"), None);
 }
 
 // ---------------------------------------------------------------------------
-// PL-4 -- a character code carries the account name
+// A character code carries the account name
 // ---------------------------------------------------------------------------
 
 #[test]
 fn a_character_code_does_not_print_the_account() {
-    // `W_<ACCOUNT>_<SLOT>` (`plan/10:472`). The `resolve_char` progress line
-    // printed the raw code on EVERY login, so the account went to stderr and
-    // into the scrollback -- the same exposure `redact` closed for the `A`
-    // response and left open here.
+    // `W_<ACCOUNT>_<SLOT>`. The `resolve_char` progress line prints the code
+    // on EVERY login, so unredacted the account would go to stderr and into
+    // the scrollback -- the same exposure `redact` closes for the `A`
+    // response.
     assert_eq!(redact_char_code("W_SOMEACCT_000"), "W_<ACCOUNT>_000");
 }
 

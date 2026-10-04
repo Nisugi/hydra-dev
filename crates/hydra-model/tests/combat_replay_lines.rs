@@ -1,9 +1,9 @@
 //! The 71 replay fixtures, read at the LINE level.
 //!
-//! `tests/fixtures/combat/*.txt` are Lich's `spec/fixtures/replay/` verbatim:
-//! *"a slim, curated slice of that corpus -- the single most-common real-feed
-//! shape per attack def, plus extra flare-bearing shapes"* (`replay_spec.rb`),
-//! each blob a real captured feed chunk with an `# expect:` header:
+//! `tests/fixtures/combat/*.txt` are a slim, curated slice of real feed --
+//! the single most-common real-feed shape per attack def, plus extra
+//! flare-bearing shapes -- each blob a real captured feed chunk with an
+//! `# expect:` header:
 //!
 //! ```text
 //! ##### attack 5110a6c49c3f7711
@@ -11,9 +11,9 @@
 //! You swing a perfect mithril war-hammer at <pushBold/>a <a exist="37507821" ...
 //! ```
 //!
-//! Lich's harness drives each blob through `parse_events` -- the state
-//! machine -- and asserts the events reproduce the header. That test comes
-//! with the FSM. **This one is the floor beneath it**: three of the header's
+//! `combat_replay_events.rs` drives each blob through the state machine and
+//! asserts the events reproduce the header. **This one is the floor beneath
+//! it**: three of the header's
 //! facts are properties of single lines, and a classifier that misses one of
 //! them would make the FSM's job impossible before it starts:
 //!
@@ -26,7 +26,7 @@
 //! `statuses=` are the FSM's: hits are damage lines attributed to attacks and
 //! flares, and statuses include crit-derived and self statuses.
 //!
-//! The contract is Lich's: the header is a **floor** -- every expected fact
+//! The contract: the header is a **floor** -- every expected fact
 //! must be present; extras are tolerated.
 
 use std::collections::BTreeSet;
@@ -53,7 +53,7 @@ struct Blob {
 }
 
 /// Parse `# expect: k=v,v | k=v ...` into `(key, value)` pairs, dropping
-/// `none` and empties, as `replay_spec.rb`'s `parse_expect` does.
+/// `none` and empties.
 fn parse_expect(line: &str) -> BTreeSet<(String, String)> {
     line.trim_start_matches("# expect: ")
         .split(" | ")
@@ -158,7 +158,7 @@ fn the_fixture_set_is_the_curated_slice() {
     let blobs = load_blobs();
     assert!(
         blobs.len() >= 50,
-        "replay_spec.rb asserts >= 50 blobs; got {}",
+        "the curated slice has at least 50 blobs; got {}",
         blobs.len()
     );
     let files: BTreeSet<&str> = blobs.iter().map(|b| b.file.as_str()).collect();
@@ -168,7 +168,7 @@ fn the_fixture_set_is_the_curated_slice() {
 /// **Every line-level fact in every header is classified from some line.**
 ///
 /// The floor contract, at the line level. A miss here is a classifier gap --
-/// a pattern that did not survive the crossing -- and is reported per blob
+/// a pattern that does not match its real line -- and is reported per blob
 /// with the fact it missed.
 #[test]
 fn every_line_level_fact_in_every_header_is_found() {

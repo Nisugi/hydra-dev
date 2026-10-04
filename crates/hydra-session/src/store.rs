@@ -2,9 +2,7 @@
 //! dictionary, a layout, a doll's calibrated picture -- so it is never left
 //! half written, and naming a character's file.
 //!
-//! Blueprint: Cena's `cena-session/src/store.rs`, its `save_json`,
-//! `save_bytes`, `safe_component` and `character_path`. Here rather than in
-//! `hydra-gui`, where it was first, since the session keeps files too.
+//! Here rather than in a frontend, since the session keeps files too.
 
 use std::collections::BTreeMap;
 use std::fs;

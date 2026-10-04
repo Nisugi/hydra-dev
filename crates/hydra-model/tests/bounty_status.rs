@@ -1,16 +1,12 @@
 //! The bounty a character is on, and what the guild will do next.
 //!
-//! `bounty.rs` ports Lich's parser and has its own tests. These are about the
-//! **consumer**: that the classifier is reached from a running `GameState` at
-//! all, and that the guild's own answers -- which the parser does not read --
-//! land somewhere.
+//! `bounty.rs` tests the task classifier. These are about the **consumer**:
+//! that the classifier is reached from a running `GameState` at all, and that
+//! the guild's own answers -- which the classifier does not read -- land
+//! somewhere. A thoroughly tested classifier that nothing calls is worth
+//! nothing.
 //!
-//! MEASURED 2026-09-21, before any of this was written: `bounty::` appeared
-//! nowhere outside `bounty.rs` and its tests, and `GameState` had no field for
-//! one. A fully ported, thoroughly tested classifier that nothing called.
-//!
-//! Task descriptions are Lich's own (`bounty/parser.rb`); the guild lines are
-//! `ebounty.lic`'s (`:950-961`, `:2438`).
+//! Task descriptions and guild lines are the game's own text.
 
 use hydra_model::GameState;
 use hydra_model::state::bounty::TaskKind;
@@ -40,8 +36,8 @@ fn chunk(text: &str) -> GameState {
 
 #[test]
 fn a_task_reaches_the_model_from_the_wire() {
-    // The whole point: the classifier is REACHED. Before this, a running
-    // session could parse this line and had nowhere to put it.
+    // The whole point: the classifier is REACHED, and a running session has
+    // somewhere to put what it reads.
     let state = chunk(CULL);
     let task = state.bounty.task().expect("the task reached the model");
     assert_eq!(task.kind, TaskKind::Cull);
@@ -53,7 +49,7 @@ fn a_task_reaches_the_model_from_the_wire() {
 
 #[test]
 fn nobody_asked_is_not_no_bounty() {
-    // §5.2. A character who has never run `bounty` is not one with none.
+    // A character who has never run `bounty` is not one with none.
     assert_eq!(GameState::default().bounty.task(), None);
     assert_eq!(GameState::default().bounty.has_work(), None);
 
@@ -85,7 +81,7 @@ fn reading_the_same_task_twice_reports_no_change() {
 
 #[test]
 fn the_guild_refusals_are_read() {
-    // `ebounty.lic:950-961`. None of these is a task description, so the
+    // None of these is a task description, so the
     // parser returns nothing for all three.
     assert_eq!(
         classify_refusal("You have already been assigned a task, Nisugi."),
@@ -119,8 +115,7 @@ fn a_refusal_reaches_the_model_and_a_task_clears_it() {
 
 #[test]
 fn the_voucher_count_is_read_with_its_separators() {
-    // `ebounty.lic:2438`'s pattern is `([0-9,]+)`, so the game spells large
-    // counts with commas.
+    // The game spells large counts with commas.
     assert_eq!(
         vouchers_remaining("You have 3 expedited task reassignment vouchers remaining."),
         Some(3)

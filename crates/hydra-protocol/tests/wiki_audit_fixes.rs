@@ -1,9 +1,7 @@
-//! Three defects found by auditing `reference/wiki_clean/Wrayth protocol.txt`
-//! against the code, 2026-09-18, after the author pointed out that Claude kept
-//! re-deriving facts already documented on the wiki they wrote.
+//! Facts the protocol's own documentation states, pinned against the code.
 //!
-//! Each was invisible to a fully green suite, and each is proven falsifiable
-//! by reverting its fix.
+//! Each is easy to get wrong while the rest of the suite stays green, and
+//! each test goes RED when the code that honours it is reverted.
 
 use hydra_protocol::frame::LinkKind;
 use hydra_protocol::{Frame, Parser};
@@ -18,16 +16,16 @@ fn frames(lines: &[&str]) -> Vec<Frame> {
     out
 }
 
-/// Wiki `:9` and `:50`: `<stream id=X>...</stream>` is the **paired** form of
-/// the `pushStream` redirect, so its body belongs to that channel.
+/// `<stream id=X>...</stream>` is the **paired** form of the `pushStream`
+/// redirect, so its body belongs to that channel.
 ///
-/// Cena mapped it to `Frame::StreamWindow` -- a WINDOW DECLARATION -- and let
-/// its text fall to `main` untagged. Live: 31 `<stream id="Spells">` rows in
-/// one corpus file, each a spell-list entry, delivered as story prose. A
-/// behavior filtering on the stream saw none of them.
+/// Mapped to `Frame::StreamWindow` -- a WINDOW DECLARATION -- its text would
+/// fall to `main` untagged: 31 `<stream id="Spells">` rows in one corpus
+/// file, each a spell-list entry, delivered as story prose, and anything
+/// filtering on the stream would see none of them.
 ///
-/// Goes RED on removing the `"stream"` arm from `dispatch.rs` (verified):
-/// the text's stream becomes `""`, which is main.
+/// Goes RED on removing the `"stream"` arm from `dispatch.rs`: the text's
+/// stream becomes `""`, which is main.
 #[test]
 fn a_paired_stream_routes_its_body_to_that_stream() {
     let got = frames(&[r#"<stream id="Spells">Ranger Base:</stream>"#]);
@@ -41,8 +39,8 @@ fn a_paired_stream_routes_its_body_to_that_stream() {
     assert_eq!(
         text.stream, "Spells",
         "paired `<stream id=X>` text belongs to X, exactly as `pushStream` \
-         text does. An empty stream means main, which is where spell-list rows \
-         were landing."
+         text does. An empty stream means main, where spell-list rows do not \
+         belong."
     );
 
     // And the routing must not leak past the close.
@@ -61,16 +59,16 @@ fn a_paired_stream_routes_its_body_to_that_stream() {
     );
 }
 
-/// Wiki `:317-318` documents `<a char= game=>` for player references.
+/// The protocol uses `<a char= game=>` for player references.
 ///
-/// Cena funnelled every `<a>` with no `href`/`exist`/`cmd` into
-/// `LinkKind::DirectText`, which means "**send the link text as a command**".
-/// So `<a char='Someone'>Someone</a>` became a link that would send a player's
+/// Funnelling every `<a>` with no `href`/`exist`/`cmd` into
+/// `LinkKind::DirectText`, which means "**send the link text as a command**",
+/// would make `<a char='Someone'>Someone</a>` a link that sends a player's
 /// NAME to the game -- invention rather than omission, and the failure a
 /// consumer is least able to detect.
 ///
-/// Goes RED on restoring the shared `else` branch in `markup.rs` (verified):
-/// `command()` returns `Some("Nisugi")`.
+/// Goes RED on sharing the bare-`<d>` fallback with `<a>` in `markup.rs`:
+/// `command()` returns the player's name.
 #[test]
 fn an_unactionable_anchor_does_not_fabricate_a_command() {
     let got = frames(&[r"<a char='Nisugi' game='GSIV'>Nisugi</a>"]);

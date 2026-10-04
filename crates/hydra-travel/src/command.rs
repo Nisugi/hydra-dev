@@ -1,5 +1,5 @@
-//! What a player types to travel: go2's own words, after Hydra's symbol (the
-//! author, 2026-10-03: *"yes hydra is . keeping go2's words"*).
+//! What a player types to travel: `.go2` and `.route2`, after Hydra's command
+//! symbol.
 //!
 //! ```text
 //! .go2 bank                 walk to the nearest bank
@@ -23,12 +23,10 @@
 //! .go2 help                 these
 //! ```
 //!
-//! **A word is as Lich's parser takes a script's name**: `;go` runs go2, so
-//! `.go` is `.go2` here, and `.ro` is `.route2` -- any start of the word of
-//! two letters or more.
+//! **A command may be shortened**: `.go` is `.go2`, and `.ro` is `.route2`
+//! -- any start of the word of two letters or more.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/command.rs`, less Lich's
-//! `;kill go2`, which `.stop` and `.go2 stop` are here.
+//! A walk is stopped by `.go2 stop`, or by `.stop`, which stops everything.
 
 /// What `.go2 help` says, a line each.
 pub const HELP: &[&str] = &[
@@ -93,8 +91,7 @@ pub enum Command {
     Coverage,
 }
 
-/// Whether `typed` is `word`, or a start of it of two letters or more, as
-/// Lich takes a script's name.
+/// Whether `typed` is `word`, or a start of it of two letters or more.
 fn is(typed: &str, word: &str) -> bool {
     typed.len() >= 2 && word.starts_with(typed)
 }
@@ -198,7 +195,7 @@ mod tests {
         }
     }
 
-    /// `;go` runs go2 in Lich: any start of two letters or more.
+    /// Any start of the word of two letters or more is the word.
     #[test]
     fn a_start_of_the_word_is_the_word() {
         for line in ["go bank", "GO2 bank", "go2 bank"] {
@@ -216,7 +213,7 @@ mod tests {
             Command::Go("general store".into())
         );
         assert_eq!(ok("go2 u7120"), Command::Go("u7120".into()));
-        // A place may be called what a word of go2's is, if it has more to it.
+        // A place may be called what one of `.go2`'s words is, if it has more to it.
         assert_eq!(ok("go2 list of kings"), Command::Go("list of kings".into()));
     }
 

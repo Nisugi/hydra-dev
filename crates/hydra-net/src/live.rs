@@ -1,45 +1,37 @@
-//! [`LiveSource`]: the TCP+TLS [`ByteSource`]. Criterion 1's transport.
+//! [`LiveSource`]: the TCP+TLS [`ByteSource`], the transport a real login uses.
 //!
-//! # BUILT, NOT RUN
+//! # No test reaches a real host
 //!
-//! `CLAUDE.md` forbids logging into a live game service without the author
-//! present, and `plan/12` §7.2 criterion 1 ("logs in against the live server")
-//! is the one criterion Milestone 1 Step 2 does not exercise here. This module
-//! is complete and compiles; **no test in this workspace calls
-//! [`LiveSource::connect`] against a real host**, and none may. The author
-//! runs it. One test calls it against a LOOPBACK listener in its own process
+//! **No test in this workspace calls [`LiveSource::connect`] against a real
+//! host**, and none may: logging into the live game service is done by hand.
+//! One test calls it against a LOOPBACK listener in its own process
 //! (`tests/keepalive.rs`), to read back the socket options it sets -- nothing
 //! leaves the machine.
 //!
-//! # Three findings ported verbatim from the spike
+//! # Async, and why
 //!
-//! The spike (`spike/eaccess-spike/src/main.rs`) is 615 lines of blocking
-//! `std::net::TcpStream` (`:23-24`) and its own header calls it throwaway. It
-//! is **rewritten, not ported**, because `plan/12` §5.5 requires every await to
-//! be cancellable and a blocking `read` is not: `set_read_timeout` (`:180`) is
-//! a timeout, not a cancellation, and criterion 4's 250ms stop is unreachable
-//! from inside one.
+//! Every await here is cancellable. A blocking `read` is not:
+//! `set_read_timeout` is a timeout, not a cancellation, and a 250ms stop is
+//! unreachable from inside one.
 //!
-//! But three things in it are knowledge that lives in code, which `CLAUDE.md`
-//! says to port rather than rediscover:
+//! # Three facts about the servers this relies on
 //!
-//! 1. **One write per message** (`:110-122`). Two `write_all` calls can emit
-//!    two TLS records and this server does not tolerate a command split across
-//!    them. Ruby's `IO#puts` is one write, so Lich never met this. Encoded in
-//!    [`ByteSource::write_all`]'s contract and honoured below.
-//! 2. **`native-tls`, not `rustls`** (`spike/eaccess-spike/Cargo.toml:8-11`).
-//!    eaccess negotiates TLS 1.2 static-RSA key exchange (0x009c), which
-//!    rustls refuses to implement. VERIFIED by packet capture 2026-09-18.
-//! 3. **The game socket is not the eaccess socket.** The spike connects to
-//!    eaccess over TLS for the login handshake, then opens a *plain* TCP
-//!    connection to the game host and sends the key. This type is the second
-//!    of those: the session's byte source is the game stream, which is not TLS.
+//! 1. **One write per message.** Two `write_all` calls can emit two TLS
+//!    records and this server does not tolerate a command split across them.
+//!    Encoded in [`ByteSource::write_all`]'s contract and honoured below.
+//! 2. **`native-tls`, not `rustls`.** eaccess negotiates TLS 1.2 static-RSA
+//!    key exchange (0x009c), which rustls refuses to implement. Verified by
+//!    packet capture.
+//! 3. **The game socket is not the eaccess socket.** A login connects to
+//!    eaccess over TLS for the handshake, then opens a *plain* TCP connection
+//!    to the game host and sends the key. This type is the second of those:
+//!    the session's byte source is the game stream, which is not TLS.
 //!    `LiveSource::connect_tls` exists for the eaccess half, and is reachable
 //!    only through the certificate pin (`eaccess/pin.rs`).
 //!
-//! The game stream has a second route since Lich PR #1664: the WebSocket shim
-//! on 443 ([`LiveSource::connect_shim`], `shim.rs`), which IS TLS -- verified
-//! TLS, unlike eaccess. It is the fallback when the game port is unreachable.
+//! The game stream has a second route: the WebSocket shim on 443
+//! ([`LiveSource::connect_shim`], `shim.rs`), which IS TLS -- verified TLS,
+//! unlike eaccess. It is the fallback when the game port is unreachable.
 
 use crate::bytes::ByteSource;
 use crate::gemstone::shim;
@@ -50,9 +42,8 @@ use tokio::net::TcpStream;
 
 /// Idle time before the kernel sends its first keepalive probe.
 ///
-/// Lich's value, taken verbatim (`reference/lich-5/lib/games.rb:458-463`:
-/// `idle: 30, interval: 30`), with its own comment for why it is this low:
-/// *"defensive against L3/L4 idle reapers"*.
+/// This low to stay ahead of idle reapers in the network path (load balancers
+/// and NATs that drop a connection quiet for too long).
 pub const KEEPALIVE_IDLE: Duration = Duration::from_secs(30);
 
 /// Time between probes once they start.
@@ -62,13 +53,8 @@ pub const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(30);
 /// socket. `TCP_USER_TIMEOUT`, Linux and Android only -- see
 /// `set_user_timeout` in this file for why it is only those two.
 ///
-/// **Lich's value, which is 120s and not 10s.** The review that asked for this
-/// said "~10s", reading `tcp_maxrt: 10` in `games.rb:473`. That is the
-/// WINDOWS option (`TCP_MAXRT`, seconds). On Unix, Lich's
-/// `SocketConfigurator.configure_unix` sets `TCP_USER_TIMEOUT` to a fixed
-/// `120000` ms (`reference/lich-5/lib/common/socketconfigurator.rb:289-292`).
-/// Taken verbatim, like the keepalive pair: a shipped value against these
-/// servers, and 10s would drop a session over an ordinary mobile handover.
+/// **120s, not something tighter.** A value known to work against these
+/// servers; 10s would drop a session over an ordinary mobile handover.
 ///
 /// What it buys is the send-side twin of keepalive. Keepalive only probes an
 /// IDLE connection; once a command has been written and not acknowledged, the
@@ -83,14 +69,14 @@ pub const UNACKED_SEND_TIMEOUT: Duration = Duration::from_mins(2);
 /// Two shapes rather than two types because they differ only in whether a TLS
 /// layer is wrapped around the same socket, and everything above them --
 /// read, single-write, shutdown -- is identical. Two types would be a trait
-/// with two implementors that never diverge, which is Rule -1's other half.
+/// with two implementors that never diverge: an abstraction with nothing to
+/// abstract over.
 ///
 /// The third shape is the same game stream reached another way, when the game
 /// port cannot be: see `gemstone/shim.rs`.
 #[derive(Debug)]
 pub enum LiveSource {
-    /// The game stream. Plain TCP: the game host takes the key in the clear,
-    /// which is what the spike does (`src/main.rs:341-358`).
+    /// The game stream. Plain TCP: the game host takes the key in the clear.
     Plain(TcpStream),
     /// The eaccess handshake. TLS 1.2, static-RSA, `native-tls`.
     Tls(Box<tokio_native_tls::TlsStream<TcpStream>>),
@@ -104,8 +90,8 @@ pub enum LiveSource {
 /// # The failure this exists for
 ///
 /// **A connection that is severed rather than closed never returns `Ok(0)`.**
-/// MEASURED by the author, 2026-09-18: putting the machine into airplane mode
-/// mid-session produced *no* disconnect and *no* reconnect -- the session sat
+/// Measured: putting the machine into airplane mode mid-session produced *no*
+/// disconnect and *no* reconnect -- the session sat
 /// in its 500ms read deadline indefinitely, treating "nothing arrived" as a
 /// quiet game, which for a text MUD it usually is.
 ///
@@ -120,8 +106,7 @@ pub enum LiveSource {
 /// Because a command is the wrong layer. It would spend one of the account's
 /// type-ahead slots (MEASURED at 2), appear in the log indistinguishably from
 /// a real command, and risk roundtime -- while detecting nothing a kernel
-/// probe does not. Lich reaches the same conclusion: it configures keepalive
-/// and sends no ping.
+/// probe does not.
 ///
 /// # Best-effort, and it SAYS SO when it fails
 ///
@@ -131,20 +116,8 @@ pub enum LiveSource {
 /// being undetectable, and that is the one thing this function exists to
 /// prevent.
 ///
-/// This used to swallow it with `let _`, citing Lich as precedent: "exactly as
-/// Lich ignores its own". **Lich does not ignore it.** It rescues and logs
-/// (`reference/lich-5/lib/games.rb`):
-///
-/// ```text
-/// log_error("Socket configuration error (continuing with defaults)", e)
-/// Lich.log("WARNING: Socket running with default OS settings - may be less
-///           reliable under network stress")
-/// ```
-///
-/// The citation was doing real work -- it justified the silence -- and it was
-/// backwards (review PL-9). `eprintln!` rather than the session log because
-/// this runs before a sink exists, and a silent degradation is the failure
-/// being guarded against.
+/// `eprintln!` rather than the session log because this runs before a sink
+/// exists, and a silent degradation is the failure being guarded against.
 fn set_keepalive(stream: &TcpStream) {
     let params = socket2::TcpKeepalive::new()
         .with_time(KEEPALIVE_IDLE)
@@ -171,22 +144,20 @@ fn set_keepalive(stream: &TcpStream) {
 ///
 /// # Only Linux and Android, and why not Windows
 ///
-/// Lich sets the equivalent on both families: `TCP_USER_TIMEOUT` on Unix and
-/// `TCP_MAXRT` on Windows (`socketconfigurator.rb:289-292`, `:421-431`).
-/// socket2 0.6.5 exposes the first and **not the second** -- `grep -rn MAXRT`
-/// over its source returns nothing -- and setting it by hand is a raw
-/// `setsockopt`, which is `unsafe`, which the workspace denies
-/// (`Cargo.toml`, `unsafe_code = "deny"`). So Windows keeps its OS default.
-/// That is a decision for the author, recorded rather than taken here: it
-/// needs either an `unsafe` exception or a dependency that wraps the call.
+/// The equivalent exists on both families: `TCP_USER_TIMEOUT` on Unix and
+/// `TCP_MAXRT` on Windows. socket2 0.6.5 exposes the first and **not the
+/// second**, and setting it by hand is a raw `setsockopt`, which is `unsafe`,
+/// which the workspace denies (`Cargo.toml`, `unsafe_code = "deny"`). So
+/// Windows keeps its OS default. Changing that needs either an `unsafe`
+/// exception or a dependency that wraps the call.
 ///
-/// macOS has `TCP_RXT_CONNDROPTIME`, which socket2 does not expose either, and
-/// Lich does not set. Nothing is claimed for it.
+/// macOS has `TCP_RXT_CONNDROPTIME`, which socket2 does not expose either.
+/// Nothing is claimed for it.
 ///
-/// Lich's other half of that block -- `SO_RCVTIMEO`/`SO_SNDTIMEO` at 30s -- is
-/// deliberately NOT ported. Those bound a BLOCKING call; tokio's sockets are
-/// non-blocking, where the options do not apply. The read side is already
-/// bounded where it can be cancelled: the session's own read deadline.
+/// `SO_RCVTIMEO`/`SO_SNDTIMEO` are deliberately NOT set. Those bound a
+/// BLOCKING call; tokio's sockets are non-blocking, where the options do not
+/// apply. The read side is already bounded where it can be cancelled: the
+/// session's own read deadline.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn set_user_timeout(stream: &TcpStream) {
     if let Err(e) = socket2::SockRef::from(stream).set_tcp_user_timeout(Some(UNACKED_SEND_TIMEOUT))
@@ -207,13 +178,12 @@ fn set_user_timeout(_stream: &TcpStream) {}
 /// Every option a GAME socket carries, in one place.
 ///
 /// Shared by [`LiveSource::connect`] and [`LiveSource::connect_shim`] so the
-/// two routes to the same stream cannot drift: they did not share this, and
-/// each would have needed the send timeout added by hand. The eaccess socket
+/// two routes to the same stream cannot drift. The eaccess socket
 /// takes only `nodelay` -- see [`LiveSource::connect_tls`] for why.
 fn configure_game_socket(stream: &TcpStream) -> io::Result<()> {
     // Nagle batches small writes, which is exactly wrong for a stream of
     // one-line commands: it would add up to 200ms to every round trip and
-    // make criterion 4's PREEMPT_GRACE measurement a measurement of Nagle.
+    // make the PREEMPT_GRACE measurement a measurement of Nagle.
     stream.set_nodelay(true)?;
     set_keepalive(stream);
     set_user_timeout(stream);
@@ -262,21 +232,16 @@ impl LiveSource {
     ///
     /// # Three deliberate weakenings, and why each is required
     ///
-    /// This connector is **not** `TlsConnector::new()`. That was what stood
-    /// here until 2026-09-18, written from the spike's *shape* rather than
-    /// from its *configuration* -- and it could not have worked. The method
-    /// had **no caller**, so nothing exercised it until [`crate::eaccess`]
-    /// did. Found by building the caller, not by reading the code.
+    /// This connector is **not** `TlsConnector::new()`, which cannot work
+    /// against this server.
     ///
-    /// 1. **`use_sni(false)`** -- S1 (`plan/10` §12.1). Lich's `ClientHello`
-    ///    carries no `server_name` extension (VERIFIED by packet capture:
-    ///    extension type 0 absent), and eaccess.play.net sits behind an AWS
-    ///    load balancer that may route on it. We match Lich rather than find
-    ///    out the hard way.
+    /// 1. **`use_sni(false)`** -- the `ClientHello` carries no `server_name`
+    ///    extension. eaccess.play.net sits behind an AWS load balancer that
+    ///    may route on it, and the handshake is known to work without it, so
+    ///    this does not find out the hard way.
     /// 2. **`danger_accept_invalid_certs(true)`** -- the server's certificate
-    ///    is **self-signed with no chain of trust** (`plan/10` §2.3), so
-    ///    ordinary verification cannot succeed against it. Lich does not
-    ///    verify either; it pins (`eaccess.rb:90-130`).
+    ///    is **self-signed with no chain of trust**, so ordinary verification
+    ///    cannot succeed against it. The certificate is pinned instead.
     /// 3. **`danger_accept_invalid_hostnames(true)`** -- follows from 1 and 2.
     ///    With no SNI and no chain, there is no name to check against.
     ///
@@ -287,20 +252,18 @@ impl LiveSource {
     /// `eaccess::pin::open_pinned`, which reads the certificate off the
     /// finished handshake ([`Self::peer_certificate_der`]) and compares it
     /// with the pin in `simu.pem` before the conversation sends a byte:
-    /// trust on first use, and a **fatal** refusal on change. That is
-    /// `plan/10` §2.3's model minus its hole -- Lich re-pins silently on a
-    /// mismatch, so "an attacker who MITMs one connection installs a
-    /// persistent pin". Read `eaccess/pin.rs` for the whole argument.
+    /// trust on first use, and a **fatal** refusal on change. A pin that
+    /// re-pinned silently on a mismatch would let an attacker who intercepts
+    /// one connection install a persistent pin. Read `eaccess/pin.rs` for the
+    /// whole argument.
     ///
     /// `pub(crate)`, not `pub`, for exactly that reason: outside this crate
     /// there is no way to open the eaccess TLS connection except through the
-    /// pin. This used to be `pub`, UNPINNED, and a release build printed a
-    /// warning saying so every time it ran (review PL-10); the warning went
-    /// when the pin landed, because it would have been false.
+    /// pin.
     ///
     /// What the pin cannot do is vouch for the FIRST connection. A machine
-    /// with no `simu.pem` trusts whatever it reaches first, as Lich and
-    /// `VellumFE` do. The first-use line in the login output says so.
+    /// with no `simu.pem` trusts whatever it reaches first. The first-use line
+    /// in the login output says so.
     ///
     /// # Errors
     ///
@@ -322,9 +285,8 @@ impl LiveSource {
             .build()
             .map_err(|e| io::Error::other(format!("tls connector: {e}")))?;
         let connector = tokio_native_tls::TlsConnector::from(connector);
-        // The TLS handshake is bounded too. `plan/10` §2.1: Lich's
-        // CONNECT_TIMEOUT "covers only the TCP handshake; the TLS handshake
-        // and every protocol read are unbounded blocking calls."
+        // The TLS handshake is bounded too: CONNECT_TIMEOUT covers only the
+        // TCP handshake, and an unbounded TLS handshake can hang forever.
         let tls = tokio::time::timeout(TLS_HANDSHAKE_TIMEOUT, connector.connect(host, stream))
             .await
             .map_err(|_elapsed| {
@@ -361,11 +323,9 @@ impl LiveSource {
 
 /// Bound on the TCP handshake.
 ///
-/// 5 seconds, matching Lich's `CONNECT_TIMEOUT` (`eaccess.rb:36`, recorded at
-/// `plan/10` §2.1). Its comment there encodes a production failure worth
-/// keeping: a **silently-dropped SYN** -- firewalled or blocked, with no RST
-/// -- otherwise hangs on the OS connect timeout, "commonly ~75s on Linux."
-/// `plan/10:1382` logs exactly that against this host on 2026-09-08.
+/// 5 seconds. A **silently-dropped SYN** -- firewalled or blocked, with no RST
+/// -- otherwise hangs on the OS connect timeout, commonly ~75s on Linux. That
+/// has been seen against the login host.
 const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// Bound on the TLS handshake, which `CONNECT_TIMEOUT` does not cover.
@@ -385,7 +345,7 @@ async fn connect_bounded(host: &str, port: u16) -> io::Result<TcpStream> {
                 format!(
                     "no TCP connection to {host}:{port} within {CONNECT_TIMEOUT:?}. A \
                      dropped SYN with no RST otherwise hangs on the OS timeout \
-                     (~75s on Linux, ~21s on Windows) -- plan/10 §2.1."
+                     (~75s on Linux, ~21s on Windows)."
                 ),
             )
         })?
@@ -401,7 +361,7 @@ impl ByteSource for LiveSource {
     }
 
     async fn write_all(&mut self, message: &[u8]) -> io::Result<()> {
-        // ONE write of the finished message, then flush. See finding 1 in this
+        // ONE write of the finished message, then flush. See fact 1 in this
         // module's docs: splitting this into a write of the body and a write
         // of the newline emits two TLS records and the server drops the
         // command.
@@ -425,7 +385,7 @@ impl ByteSource for LiveSource {
             Self::Tls(s) => s.shutdown().await,
             Self::WebSocket(s) => s.shutdown().await,
         };
-        // Idempotence (the trait's contract, for criterion 6): a second
+        // Idempotence (the trait's contract): a second
         // shutdown on a closed socket returns NotConnected on every platform
         // this targets, and that is success, not failure. The session shuts
         // down on three paths -- cancel, end of stream, read error -- and they

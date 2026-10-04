@@ -1,16 +1,15 @@
-//! How long the player log is kept: **`plan/25` step 5**.
+//! How long the player log is kept.
 //!
-//! Forever unless the player says otherwise (the author, 2026-09-29, D5), and
-//! no cap on size (*"agree no size cap"*). With a number of days set, what is
-//! wholly older than that goes: a day-file once its day is, an archive once
-//! every day in it is. Never part of an archive.
+//! Forever unless the player says otherwise, and no cap on size. With a number
+//! of days set, what is wholly older than that goes: a day-file once its day
+//! is, an archive once every day in it is. Never part of an archive.
 //!
 //! # Never a surprise
 //!
-//! `plan/25` §7: *"Retention never surprises. Deletion is previewed."* The
-//! same [`doomed`] that [`prune`] deletes is what the *Player log* page and
-//! `;history` show the player first, so what they are told is what goes. It
-//! goes at the next login, not when the setting is changed.
+//! Retention never surprises: deletion is previewed. The same [`doomed`] that
+//! [`prune`] deletes is what the *Player log* page and `.history` show the
+//! player first, so what they are told is what goes. It goes at the next login,
+//! not when the setting is changed.
 
 use std::fs;
 use std::io;

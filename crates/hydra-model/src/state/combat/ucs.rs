@@ -1,15 +1,15 @@
 //! Unarmed Combat System lines: position tier, tierup, smite.
 //!
-//! Ports `Definitions::UCS` (`ucs.rb`). Five of its six patterns read the
+//! Reads the `ucs` family. Five of its six patterns would read the
 //! creature's `exist` out of the tag (`<a exist="([0-9]+)"`), so they are
-//! hand-ported (`defs::HAND_PORTED`): the sentence without the tag, and the
-//! creature from the line's first link.
+//! written by hand (`defs::HAND_PORTED`): the sentence without the tag, and
+//! the creature from the line's first link.
 //!
 //! # Position is a tier, stored as a number
 //!
-//! `ucs.rb:42-45`: *"Positioning tier words -> ordinal, so the recorder can
-//! persist positioning as a number ... and queries can compare outbound vs
-//! inbound tiers directly."* [`PositionTier`] carries that ordinal.
+//! Positioning tier words map to an ordinal, so a recorder can persist
+//! positioning as a number and queries can compare outbound and inbound
+//! tiers directly. [`PositionTier`] carries that ordinal.
 
 use super::defs::defs;
 use super::target::{self, Actor};
@@ -30,7 +30,7 @@ impl PositionTier {
     /// Every tier, ascending.
     pub const ALL: [Self; 3] = [Self::Decent, Self::Good, Self::Excellent];
 
-    /// The ordinal Lich records: 1, 2, 3.
+    /// The ordinal recorded: 1, 2, 3.
     #[must_use]
     pub const fn ordinal(self) -> u8 {
         match self {
@@ -133,7 +133,7 @@ pub enum UcsLine {
     },
 }
 
-/// The substrings every UCS pattern contains one of (`ucs.rb:46`).
+/// The substrings every UCS pattern contains one of.
 pub const GATE: [&str; 3] = [
     "positioning against",
     "vulnerable to a followup",
@@ -163,7 +163,7 @@ impl UcsLine {
                 tier: PositionTier::parse(caps.name("tier")?.as_str())?,
                 attacker: creature(line),
             }),
-            // Lich's pattern has an unnamed group: `(jab|grapple|punch|kick)`.
+            // The pattern has an unnamed group: `(jab|grapple|punch|kick)`.
             "tierup" => Some(Self::Tierup {
                 attack: UcsAttack::parse(caps.get(1)?.as_str())?,
             }),

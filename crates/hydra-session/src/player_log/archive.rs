@@ -1,13 +1,13 @@
-//! The player log's archives: **`plan/25` step 4**.
+//! The player log's archives.
 //!
 //! Once an Eastern month (or a Sunday-to-Saturday Eastern week) is over, its
 //! day-files become one archive, `<character>_2026-09.log.gz` (or
-//! `<character>_week-2026-09-27.log.gz`). The author, 2026-09-29: monthly by
-//! default, *"actual calendar month"*, weekly or off as the player chooses,
-//! and *"backup system should be in eastern time like the server"*. The day-files
-//! themselves stay on the player's clock; the writer cuts them wherever a week
-//! or a month begins in Eastern ([`file_key`](super::writer::file_key)), so
-//! every file belongs to exactly one archive.
+//! `<character>_week-2026-09-27.log.gz`). Monthly by calendar month by default,
+//! weekly or off as the player chooses, and on Eastern time like the server.
+//! The day-files themselves stay on the player's clock; the writer cuts them
+//! wherever a week or a month begins in Eastern
+//! ([`file_key`](super::writer::file_key)), so every file belongs to exactly
+//! one archive.
 //!
 //! # The format: gzip members, a manifest first
 //!
@@ -43,7 +43,7 @@ use super::writer;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Archive {
-    /// One archive per Eastern calendar month. The author's default.
+    /// One archive per Eastern calendar month. The default.
     #[default]
     Monthly,
     /// One archive per Sunday-to-Saturday Eastern week.
@@ -174,7 +174,7 @@ pub fn archives(root: &Path, character: &str) -> io::Result<Vec<PathBuf>> {
     Ok(paths)
 }
 
-/// What one character's player log takes on disk (`plan/25` step 7).
+/// What one character's player log takes on disk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     /// Plain day-files, in bytes.

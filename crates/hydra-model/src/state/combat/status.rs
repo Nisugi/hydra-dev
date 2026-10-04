@@ -1,24 +1,22 @@
 //! Status lines: a condition beginning or ending.
 //!
-//! Ports `Definitions::Statuses.parse` (`statuses.rb`): thirty statuses, each
-//! with add patterns and remove patterns, matched as one list -- every add
-//! before every remove, first match wins (`ALL_LOOKUP = ADD_LOOKUP +
-//! REMOVE_LOOKUP`, `:448`).
+//! Reads the `status` family: thirty statuses, each with add patterns and
+//! remove patterns, matched as one list -- every add before every remove,
+//! first match wins.
 //!
 //! # A status is a closed vocabulary
 //!
-//! The thirty names are the game's conditions as Lich catalogued them, and
-//! the processor branches on several by name -- the floor positions are
-//! mutually exclusive (`POSITION_STATUSES`, `processor.rb:15-19`), a stand-up
-//! clears all three. C21 says typed variants for a closed set, and a Lich
-//! addition goes red in `tests/combat_defs.rs`, which asserts every TSV name
-//! parses, rather than silently classifying to nothing.
+//! The thirty names are the game's conditions, and the state machine
+//! branches on several by name -- the floor positions are mutually exclusive,
+//! and a stand-up clears all three. A closed set gets typed variants, and a
+//! new name in the data goes red in `tests/combat_defs.rs`, which asserts
+//! every TSV name parses, rather than silently classifying to nothing.
 
 use super::defs::{Role, defs};
 use super::target::{self, Actor, Pick};
 use crate::state::lines::ChunkLine;
 
-/// A combat status, as Lich names it.
+/// A combat status, by its snake-case name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[allow(missing_docs)]
 pub enum StatusName {
@@ -53,8 +51,8 @@ pub enum StatusName {
     Weakened,
     Webbed,
     // --- from `<crtrStatus>` and the crit tables, never from a message def ---
-    // `creature_base.rb:112-126` and `processor.rb:2292`: the creature
-    // registry's status vocabulary is one namespace whatever the source, so
+    // The creature registry's status vocabulary is one namespace whatever the
+    // source, so
     // the six names only those two sources produce live here too.
     /// Disoriented (`<crtrStatus disoriented=>`).
     Disoriented,
@@ -162,8 +160,7 @@ impl StatusName {
 
     /// **A floor position.** Prone, sitting and kneeling are one mutually
     /// exclusive channel: a creature is in at most one, and the stand-up
-    /// messagings are shared, so a removal of any clears all three
-    /// (`processor.rb:15-19`, `:2370-2371`).
+    /// messagings are shared, so a removal of any clears all three.
     #[must_use]
     pub const fn is_position(self) -> bool {
         matches!(self, Self::Prone | Self::Sitting | Self::Kneeling)
@@ -183,8 +180,7 @@ impl StatusName {
 
     /// The canonical name of a `<crtrStatus>` flag.
     ///
-    /// `CRTR_STATUS_FLAGS` (`creature_base.rb:112-126`): the feed and the
-    /// message parser spell one state two ways (`immobile` /
+    /// The feed and the combat messages spell one state two ways (`immobile` /
     /// `immobilized`), and the registry stores the canonical one.
     #[must_use]
     pub const fn from_crtr(status: crate::state::creature::status::Status) -> Self {
@@ -208,12 +204,10 @@ impl StatusName {
 
     /// How long the status lasts with no removal message, in seconds.
     ///
-    /// `STATUS_DURATIONS` (`creature_base.rb:71-110`): `None` means the
-    /// server sends a reliable removal and the status must not expire on a
-    /// timer. Lich's table also lists `breeze`, `bind`, `web`, `entangle`,
-    /// `hypnotism`, `mass_calm` and `sleep` -- INFERRED dead keys: no
-    /// producer spells a status that way (`sleep` vs `sleeping`, `web` vs
-    /// `webbed`), so they are not carried.
+    /// `None` means the server sends a reliable removal and the status must
+    /// not expire on a timer. Names no producer spells (`sleep` beside
+    /// `sleeping`, `web` beside `webbed`, and `breeze`, `bind`, `entangle`,
+    /// `hypnotism`, `mass_calm`) are INFERRED dead and not carried.
     #[must_use]
     pub const fn duration(self) -> Option<u32> {
         match self {

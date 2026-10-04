@@ -1,17 +1,15 @@
 //! The single-line character facts: society, citizenship, warcries, PSMs,
 //! resources.
 //!
-//! # Cut from the author's live output, not invented
+//! # Cut from live output, not invented
 //!
-//! The society block below is the author's real `society` command, pasted
-//! 2026-09-20, and it corrected two things a hand-written snippet would have
-//! got wrong: the report line reads `Master **of** the` rather than `in the`,
-//! and it arrives indented **after a `<popBold/>`** rather than at the start
-//! of a line.
+//! The society block below is a real `society` command's output, and it shows
+//! two things a hand-written snippet would get wrong: the report line reads
+//! `Master **of** the` rather than `in the`, and it arrives indented **after a
+//! `<popBold/>`** rather than at the start of a line.
 //!
-//! `;infomon show` for the same character is the answer key for what a store
-//! should hold afterwards: `society.status : "Guardians of Sunfist"`,
-//! `society.rank : 20`, `citizenship : "Kraken's Fall"`.
+//! What a store should hold afterwards for the same character is known: a
+//! Master of the Guardians of Sunfist (rank 20), a citizen of Kraken's Fall.
 
 use hydra_model::state::character::standing::{
     PsmChange, ResourceAmounts, SocietyEvent, citizenship_line, covert_arts_line, psm_change,
@@ -22,7 +20,7 @@ use hydra_model::state::character::vocabulary::{ResourceType, Society, Warcry};
 mod society {
     use super::{Society, SocietyEvent, society_line};
 
-    /// The author's live `society` output, verbatim, markup stripped as the
+    /// A live `society` output, verbatim, markup stripped as the
     /// parser would deliver it -- one entry per reassembled line.
     const REPORT: [&str; 4] = [
         "Current society status:",
@@ -32,7 +30,7 @@ mod society {
     ];
 
     #[test]
-    fn the_authors_real_report_reads_master_of_sunfist() {
+    fn a_real_report_reads_master_of_sunfist() {
         let found: Vec<SocietyEvent> = REPORT.iter().filter_map(|l| society_line(l)).collect();
         assert_eq!(
             found,
@@ -47,8 +45,8 @@ mod society {
 
     #[test]
     fn a_masters_rank_is_not_on_the_line() {
-        // `;infomon show` says `society.rank : 20` for this character, and the
-        // wire line carries no number at all. 20 is `Sunfist::max_rank()`,
+        // This character's rank is 20, and the wire line carries no number at
+        // all. 20 is `Sunfist::max_rank()`,
         // supplied by the caller -- which is why `rank` is `None` here rather
         // than a fabricated value.
         let Some(SocietyEvent::Report { rank, society, .. }) =
@@ -62,8 +60,8 @@ mod society {
 
     #[test]
     fn the_past_affiliations_section_states_nothing() {
-        // A section Lich has no pattern for at all -- newer than its parser.
-        // Its lines must not be mistaken for a resignation.
+        // A section that states nothing. Its lines must not be mistaken for a
+        // resignation.
         assert_eq!(
             society_line("Past society affiliations (resigned or cast out):"),
             None
@@ -76,9 +74,9 @@ mod society {
 
     #[test]
     fn an_unindented_report_line_is_not_a_report() {
-        // What stops a player from restating your society by typing it. Lich
-        // anchors `^\s+` for the same reason (`parser.rb:38`); a speech frame
-        // carries no leading run of spaces.
+        // What stops a player from restating your society by typing it: the
+        // report line is indented, and a speech frame carries no leading run
+        // of spaces.
         assert_eq!(
             society_line("You are a Master of the Guardians of Sunfist."),
             None
@@ -118,10 +116,9 @@ mod society {
 
     #[test]
     fn joining_the_council_of_light_is_recorded() {
-        // BUG FIX, not a port. Lich scans `match[/Order|Council|Guardians/]`
-        // and then tests a `'Lodge'` branch that scan cannot produce
-        // (`parser.rb:415-425`), so joining the Council records NOTHING. The
-        // Council's greeter is the Grand Poohbah, who says "Lodge".
+        // The Council's join line never names the Council: its greeter is the
+        // Grand Poohbah, who says "Lodge". A reader scanning for the society's
+        // name would record NOTHING here.
         assert_eq!(
             society_line(
                 "The Grand Poohbah smiles broadly.  \"Welcome to the Lodge,\" he cries jubilantly."
@@ -173,8 +170,8 @@ mod citizenship {
     use super::citizenship_line;
 
     #[test]
-    fn the_authors_town_survives_its_apostrophe() {
-        // `;infomon show` says `citizenship : "Kraken's Fall"`. A town list
+    fn a_town_name_survives_its_apostrophe() {
+        // The town is `Kraken's Fall`. A town list
         // would have to be updated whenever the game adds one, so it is free
         // text -- and free text here contains both an apostrophe and a space.
         assert_eq!(
@@ -219,7 +216,7 @@ mod urchins {
 
     #[test]
     fn access_is_what_the_game_says_it_is() {
-        // The first is the author's own, from the hunt of 2026-09-30.
+        // The first is real game output.
         assert_eq!(
             urchin_line("You will have access to the urchin guides until 1/18/2038 21:14:07 CST."),
             Some(true)
@@ -256,8 +253,7 @@ mod psms {
 
     #[test]
     fn training_a_rank_is_read_from_ordinary_play() {
-        // The author's point about why this layer matters: no sync is
-        // involved. You train, the game says so, the store follows.
+        // Why this layer matters: no sync is involved. You train, the game says so, the store follows.
         assert_eq!(
             psm_change("You have now achieved rank 5 of Shield Bash, costing 20 Combat points."),
             Some(PsmChange {
@@ -270,8 +266,7 @@ mod psms {
 
     #[test]
     fn unlearning_stores_what_remains_not_what_was_removed() {
-        // The line names the rank being GIVEN UP, so one less remains --
-        // Lich's `- 1` at `parser.rb:447`.
+        // The line names the rank being GIVEN UP, so one less remains.
         assert_eq!(
             psm_change("You decide to unlearn rank 5 of Shield Bash, regaining 20 Combat points.")
                 .map(|c| c.rank),
@@ -310,9 +305,9 @@ mod psms {
 
     #[test]
     fn an_unrecognised_category_is_still_reported() {
-        // Rule 2.2. Lich drops a PSM whose name it does not know
-        // (`plan/dazzling`, bug 5); the category travels as the game's own
-        // word so a PSM added tomorrow is carried rather than discarded.
+        // Nothing is dropped: a PSM whose name is not known must not be
+        // discarded. The category travels as the game's own word so a PSM
+        // added tomorrow is carried.
         assert_eq!(
             psm_change("You have now achieved rank 1 of Frobnication, costing 2 Invented points.")
                 .map(|c| c.category),
@@ -351,8 +346,8 @@ mod resources {
 
     #[test]
     fn the_amounts_line_does_not_say_which_resource_it_is() {
-        // Lich's alternation is non-capturing (`parser.rb:51`), so the type
-        // comes only from a `Suffused` line. That is why the two are stored
+        // The amounts line does not name its resource, so the type comes
+        // only from a `Suffused` line. That is why the two are stored
         // independently.
         assert_eq!(
             resource_line("Nature's Grace: 0/50,000 (Weekly)     200,000/200,000 (Total)"),
@@ -360,14 +355,14 @@ mod resources {
                 weekly: 0,
                 total: 200_000,
             }),
-            "matching the author's `resources.total : 200000`"
+            "the total is 200,000"
         );
     }
 
     #[test]
     fn a_suffused_line_teaches_the_type_and_the_amount() {
-        // `;infomon show`: `resources.type : "Nature's Grace"` and
-        // `resources.suffused : 1`, which are two keys from this one line.
+        // The type (Nature's Grace) and the suffused amount (1) are two facts
+        // from this one line.
         assert_eq!(
             suffused_line("Suffused Nature's Grace: 1"),
             Some((ResourceType::NaturesGrace, 1))
@@ -375,8 +370,8 @@ mod resources {
     }
 
     #[test]
-    fn the_authors_whole_resource_block_reads_as_three_facts() {
-        // The author's live `resource` output, verbatim. The vitals line is
+    fn a_whole_resource_block_reads_as_three_facts() {
+        // A live `resource` output, verbatim. The vitals line is
         // not this layer's business -- it is `<progressBar>` data the wire
         // already sends typed -- so exactly three lines here are facts.
         const BLOCK: [&str; 4] = [
@@ -393,15 +388,14 @@ mod resources {
                 .filter_map(|l| covert_arts_line(l))
                 .collect::<Vec<_>>(),
             [164],
-            "matching the author's `resources.covert_arts_charges : 164`"
+            "164 covert arts charges"
         );
     }
 
     #[test]
     fn covert_arts_charges_can_be_negative() {
-        // Lich captures `[-\d,]+` (`parser.rb:54`), so the wire can send a
-        // negative. An unsigned type would fail to parse it and store nothing
-        // -- the same defect the creature-health work found this month.
+        // The charge count can be negative (`[-\d,]+`). An unsigned type would
+        // fail to parse it and store nothing.
         assert_eq!(covert_arts_line("Covert Arts Charges: -5/200"), Some(-5));
     }
 
@@ -424,16 +418,16 @@ mod storing {
     use hydra_model::state::character::standing::Standing;
 
     #[test]
-    fn the_authors_master_standing_stores_rank_twenty() {
+    fn a_master_standing_stores_rank_twenty() {
         // END TO END against real data. The wire line carries no number:
         //
         //   "   You are a Master of the Guardians of Sunfist."
         //
-        // and `;infomon show` for the same character says
-        // `society.rank : 20`. That 20 is `max_rank()`, applied here.
+        // and the same character's rank is 20. That 20 is `max_rank()`,
+        // applied here.
         let mut standing = Standing::default();
-        let event = society_line("   You are a Master of the Guardians of Sunfist.")
-            .expect("the author's real line");
+        let event =
+            society_line("   You are a Master of the Guardians of Sunfist.").expect("a real line");
         assert!(standing.apply_society(event), "something changed");
 
         assert_eq!(standing.society, Some(Some(Society::GuardiansOfSunfist)));
@@ -442,8 +436,8 @@ mod storing {
 
     #[test]
     fn an_unknown_rank_is_not_turned_into_rank_one_by_a_step() {
-        // BUG FIX, not a port. Lich does `get + 1` on a possibly-nil value
-        // (`parser.rb:428`), turning "we never asked" into "rank 1".
+        // Adding one to an unknown rank would turn "we never asked" into
+        // "rank 1".
         let mut standing = Standing::default();
         assert!(
             !standing.apply_society(SocietyEvent::Stepped),
@@ -463,7 +457,7 @@ mod storing {
 
     #[test]
     fn sunfist_starts_at_rank_zero_and_voln_at_one() {
-        // Lich's reading at `parser.rb:417-424`, which differs per society.
+        // The starting rank differs per society.
         let mut voln = Standing::default();
         voln.apply_society(SocietyEvent::Joined(Society::OrderOfVoln));
         assert_eq!(voln.society_rank, Some(1));
@@ -521,9 +515,7 @@ mod groups {
     #[test]
     fn every_group_names_a_command_that_refreshes_it() {
         // The `ALL` list and the `refresh_command` match are two places the
-        // same set is written. This is what stops them drifting -- the lesson
-        // the frame variant-count test taught this month, where a third
-        // hardcoded copy decided the result.
+        // same set is written. This is what stops them drifting.
         for group in Group::ALL {
             assert!(
                 !group.refresh_command().is_empty(),
@@ -539,12 +531,12 @@ mod groups {
         assert_eq!(Group::ALL.len(), 7);
     }
 }
-/// Through the real parser, from the author's live wire bytes.
+/// Through the real parser, from live wire bytes.
 ///
 /// The tests above call the classifiers directly. These go through
 /// `Parser` -> `GameState::apply` -> `close_chunk` -> `consume_standing`, which
 /// is the only path that proves the wiring exists -- and the only one that
-/// exercises markup. The author's `society` report arrives INDENTED AFTER a
+/// exercises markup. The `society` report arrives INDENTED AFTER a
 /// `<popBold/>` on the same wire line, so a test built from hand-typed plain
 /// text would pass while the real thing failed.
 mod through_the_parser {
@@ -564,7 +556,7 @@ mod through_the_parser {
         state
     }
 
-    /// The author's `society` output, verbatim including markup.
+    /// A live `society` output, verbatim including markup.
     const SOCIETY: &str = concat!(
         "<pushBold/>\n",
         "Current society status:\n",
@@ -581,7 +573,7 @@ mod through_the_parser {
     );
 
     #[test]
-    fn the_authors_society_report_reaches_the_character() {
+    fn a_real_society_report_reaches_the_character() {
         let state = state_after(SOCIETY);
         let standing = &state.character.standing;
         assert_eq!(
@@ -599,14 +591,13 @@ mod through_the_parser {
     #[test]
     fn the_sigil_list_is_not_mistaken_for_anything() {
         // Twenty `<d>` links and a "Past society affiliations" section, none of
-        // which states a fact. Lich has no pattern for the past-affiliations
-        // section at all -- it is newer than its parser.
+        // which states a fact.
         let state = state_after(SOCIETY);
         assert_eq!(state.character.standing.citizenship, None);
         assert!(state.character.standing.warcries.is_empty());
     }
 
-    /// The author's `resource` output, verbatim.
+    /// A live `resource` output, verbatim.
     const RESOURCE: &str = concat!(
         "<output class=\"mono\"/>\n",
         "Health: 192/<pushBold/>193<popBold/>     Mana: 405/405     ",
@@ -619,25 +610,25 @@ mod through_the_parser {
     );
 
     #[test]
-    fn the_authors_resource_report_reaches_the_character() {
+    fn a_real_resource_report_reaches_the_character() {
         let state = state_after(RESOURCE);
         let standing = &state.character.standing;
         assert_eq!(standing.resource_type, Some(ResourceType::NaturesGrace));
-        assert_eq!(standing.suffused, Some(1), "`resources.suffused : 1`");
+        assert_eq!(standing.suffused, Some(1), "suffused 1");
         assert_eq!(
             standing.resources.map(|r| r.total),
             Some(200_000),
-            "`resources.total : 200000`"
+            "the total is 200,000"
         );
         assert_eq!(
             standing.resources.map(|r| r.weekly),
             Some(0),
-            "sent as 0, and hidden by `;infomon show`'s zero filter"
+            "sent as 0, and kept as 0"
         );
         assert_eq!(
             standing.covert_arts_charges,
             Some(164),
-            "`resources.covert_arts_charges : 164`"
+            "164 covert arts charges"
         );
     }
 

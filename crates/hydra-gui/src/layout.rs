@@ -1,17 +1,17 @@
-//! A play window's layout (`plan/49` Stage A): the windows it holds -- a
+//! A play window's layout: the windows it holds -- a
 //! standalone window around one widget, or a custom window of several held
 //! bare -- where each sits, and the grid their edges snap to. It is kept by
 //! the character's name, since a `SessionId` starts again at 0 every run
-//! (`plan/23` §D1a) and a name does not.
+//! and a name does not.
 //!
-//! The author's model (`plan/28` §7d): *"free rects, with the grid as a snap
-//! target"*, the pitch adjustable, since a fixed one was the complaint about
-//! Saga (§7d.1). A window's rect is kept from the play area's top left, so a
+//! The model is free rects, with the grid as a snap target and its pitch
+//! adjustable rather than fixed. A window's rect is kept from the play
+//! area's top left, so a
 //! play window moved across the screen keeps its layout; a custom window's
 //! cells are kept from its inside's top left (`custom.rs`).
 //!
 //! Every window and every placed widget has an id of its own, given when it
-//! is placed and never derived from what it shows (`plan/28` §7c), so two of
+//! is placed and never derived from what it shows, so two of
 //! one kind can live side by side.
 
 mod custom;
@@ -46,10 +46,8 @@ pub(crate) const GRID: f32 = 10.0;
 /// (`Custom::fit`).
 const CHROME: Vec2 = Vec2::new(12.0, 44.0);
 
-/// The version of the layout file this build writes and reads. Version 1
-/// was M10's five panes; none outlived the M10 branch, whose data folder
-/// went with it (`plan/49` Stage A), so one is not read, and a fitted layout
-/// takes its place.
+/// The version of the layout file this build writes and reads. A file of
+/// version 1 is not read, and a fitted layout takes its place.
 const VERSION: u32 = 2;
 
 /// What a play window holds, and where.
@@ -64,18 +62,17 @@ pub(crate) struct Layout {
     /// Its windows, in the order they are drawn.
     pub(crate) holders: Vec<Holder>,
     /// The character each widget follows, by the widget's id, when it is
-    /// not its window's: chosen only in the Advanced place (`plan/49` §1 row
-    /// 3). A widget not here follows its window's character.
+    /// not its window's: chosen only in the Advanced place. A widget not
+    /// here follows its window's character.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) follows: BTreeMap<u32, String>,
     /// How each bar widget draws its bar, by the widget's id, when the
-    /// player picked it from its right-click menu (`plan/49` §2, a widget's
-    /// options). A bar not here draws as its kind says.
+    /// player picked it from its right-click menu. A bar not here draws as
+    /// its kind says.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) looks: BTreeMap<u32, crate::bar::Look>,
-    /// Its windows stay where they are: none is dragged or resized (the
-    /// author, 2026-09-28: *"a window lock you can toggle to prevent
-    /// dragging them windows"*).
+    /// Its windows stay where they are: none is dragged or resized. A lock
+    /// the player toggles.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) locked: bool,
     /// Which parts each Room widget shows, by the widget's id, when the
@@ -86,7 +83,7 @@ pub(crate) struct Layout {
     /// when the player chose on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) lines: BTreeMap<u32, crate::widget::Lines>,
-    /// Each Injuries widget's picture, by the widget's id (`plan/55`).
+    /// Each Injuries widget's picture, by the widget's id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) dolls: BTreeMap<u32, crate::widget::doll::DollLook>,
     /// How each room list (creatures, objects, players) lays out its
@@ -106,7 +103,7 @@ pub(crate) struct Layout {
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) faces: BTreeMap<u32, hydra_ui::theme::Face>,
-    /// Its four drawers (`plan/49` Stage E, `drawers.rs`).
+    /// Its four drawers (`drawers.rs`).
     #[serde(default, skip_serializing_if = "Drawers::is_default")]
     pub(crate) drawers: Drawers,
 }
@@ -123,7 +120,7 @@ pub(crate) struct Holder {
     rect: [f32; 4],
     /// What it holds.
     pub(crate) holds: Holds,
-    /// Its title is hidden (the author, 2026-10-03), except while the play
+    /// Its title is hidden, except while the play
     /// window is arranged, when every window shows what it is. The
     /// window's own choice, not its widget's: its widgets draw the same in
     /// it either way.
@@ -131,7 +128,7 @@ pub(crate) struct Holder {
     pub(crate) untitled: bool,
 }
 
-/// What a window holds: chrome follows from it (`plan/28` §7d.3), never from
+/// What a window holds: chrome follows from it, never from
 /// a setting of the widget's.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -181,7 +178,7 @@ impl Layout {
     /// left, and down the right the vitals, what the hands hold and the
     /// clocks, the injuries, the room and Hydra's messages, their edges on the
     /// grid. The vitals, the hands and the room are custom windows of single
-    /// widgets, as the author asked (`plan/49` §1 row 1). The first three
+    /// widgets. The first three
     /// are as tall as what they hold; in a short area they give way, so the
     /// room and Hydra's messages keep the smallest a window can be.
     pub(crate) fn fitted(area: Vec2) -> Self {

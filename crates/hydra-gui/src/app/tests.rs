@@ -1,9 +1,7 @@
-//! Keys pressed in a play window (`plan/47` step 7, `plan/52`): sent on the
+//! Keys pressed in a play window: sent on the
 //! window's character even on a frame drawn twice, a macro's waits, the
 //! input filled and an action asked, the keys the fork catches, a
 //! character's own keys and its set, and a key bound on the *Keys* page.
-//!
-//! Blueprint: Cena's `cena-gui/src/app/tests/pressed.rs` and `sending.rs`.
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -591,7 +589,7 @@ fn a_letter_nothing_binds_is_still_typed() {
 
 mod settings;
 
-/// `.keys import` of the author's Wrayth set: its keys into Ashryn's own
+/// `.keys import` of a player's Wrayth set: its keys into Ashryn's own
 /// file, bound at once, the story answering; the line never sent to the
 /// game; a line that is not `.keys` sent as ever.
 #[test]
@@ -640,7 +638,8 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
 }
 
 /// `.doll`: its help, a facing that is not one refused, and an import of
-/// `VellumFE`'s dolls into the data folder's; none of it sent to the game.
+/// a folder's doll pictures into the data folder's; none of it sent to the
+/// game.
 #[test]
 fn doll_turns_and_imports_in_the_window() {
     let data = data("doll");

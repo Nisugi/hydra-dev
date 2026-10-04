@@ -5,60 +5,47 @@
 //!
 //! A hunt skips a creature the server calls unhostile (`hostile() ==
 //! Some(false)`). One with no `<crtrStatus>` yet -- registered off a combat
-//! line, `creatures.rs`'s deviation 2 -- reads `None`, and a target list
-//! holding `any` attacks it (`inventory/12` §2). Neither Lich's
-//! `gameobj-data.xml` nor Cena's copy has a `familiar` or `companion` type.
-//! Two scripts patch them in, and these are their tables.
+//! line, `creatures.rs`'s choice 2 -- reads `None`, and a target list
+//! holding `any` would attack it. The object-type table
+//! (`data/gameobj-data.tsv`) has no `familiar` or `companion` type, so these
+//! are their tables.
 //!
-//! # Sources, all under `reference/lich_repo_mirror/lib/`
+//! # The tables
 //!
 //! | [`Ally`] | read from | the table |
 //! |---|---|---|
-//! | `Familiar` | the name | 34 families: `xmlpatch.lic:127`, `:207-209`; `recolor.lic:740-745` |
-//! | `Companion` | the noun | 128 nouns: `xmlpatch.lic:199-203`; `recolor.lic:747-753` |
-//! | `Demon` | the name | minor demons and the illusions they wear: `recolor.lic:148-189` |
-//! | `Passive` | name or noun | `data/gameobj-data.tsv`'s `passive npc`, friendly to `recolor.lic:338` |
+//! | `Familiar` | the name | 34 families (`FAMILIARS`) |
+//! | `Companion` | the noun | 128 nouns (`COMPANION_NOUNS`) |
+//! | `Demon` | the name | minor demons and the illusions they wear (`DEMONS`, `ILLUSIONS`) |
+//! | `Passive` | name or noun | `data/gameobj-data.tsv`'s `passive npc` |
 //!
-//! MEASURED with a scratch script: the familiar string, the companion nouns
-//! and the companion exclusions are identical in the two scripts.
-//!
-//! **Spirit servants are `Passive`.** recolor keeps its own pattern for them
-//! (`recolor.lic:124-145`, 93 demeanors by 39 kinds). Every one of the 3,627
-//! names it spells is already `passive npc` in Cena's table, MEASURED, so it
-//! is not ported a second time.
+//! **Spirit servants are `Passive`.** Every spirit servant name, across 93
+//! demeanors by 39 kinds, is already `passive npc` in the object-type table,
+//! MEASURED, so they need no table of their own.
 //!
 //! # Three rules outrank the tables
 //!
 //! 1. **The server.** A creature the wire calls `hostile` is a foe, and
-//!    [`CreatureInstance::ally`] answers `None` for it. It is recolor's own
-//!    rule since 0.3: *"Creatures that are targetable ... will always be
-//!    forced to hostile"* (`recolor.lic:68`, applied at `:345`).
-//! 2. **recolor's named exceptions.** A name ending `abyran'ra` or `slush` is
-//!    hostile (`recolor.lic:195`).
+//!    [`CreatureInstance::ally`] answers `None` for it: a creature that can be
+//!    targeted is always treated as hostile.
+//! 2. **Named exceptions.** A name ending `abyran'ra` or `slush` is hostile.
 //! 3. **The bestiary.** A name with a template, a boon adjective stripped as
-//!    the bestiary retries, is a creature of the world and nobody's.
-//!    xmlpatch's companion `exclude` list is that rule, frozen in 2019:
-//!    MEASURED, all 35 of its names are templates. Frozen, it went stale.
-//!    Five templates carry a companion noun and are not in it (`mongrel
-//!    wolfhound`, `storm hound`, `vapor hound`, `water hound`, `wharf rat`),
-//!    and two templates spell a familiar (`large black cat`, `large
-//!    ring-tailed lemur`). So the bestiary is the exclusion, and the list is
-//!    not ported.
+//!    the bestiary retries, is a creature of the world and nobody's. A fixed
+//!    list of excluded companion names would go stale: MEASURED, five
+//!    templates carry a companion noun (`mongrel wolfhound`, `storm hound`,
+//!    `vapor hound`, `water hound`, `wharf rat`), and two templates spell a
+//!    familiar (`large black cat`, `large ring-tailed lemur`). So the
+//!    bestiary is the exclusion.
 //!
-//! # One deviation
+//! # Igaesha
 //!
-//! recolor's Igaesha pattern is `cloud\ of\.*\ (?:haze|...)$` under `/x`
-//! (`recolor.lic:156-158`). `\.*` is a run of literal dots, so it matches
-//! `cloud of haze` and never the `a cloud of {color} {subtype}` its own
-//! comment describes and the wiki lists (`reference/wiki_clean/Igaesha.txt`,
-//! "Possible Adjectives"). Ported as the comment says.
+//! The Igaesha pattern matches `a cloud of {color} {subtype}`, the names the
+//! game gives it, with any color words between `cloud of` and the subtype.
 //!
 //! # What stays UNVERIFIED
 //!
 //! Whether the game's own target list (`dDBTarget`, `targeting.rs`) already
-//! leaves these out. recolor's rule 1 treats a friendly name on that list as
-//! hostile, which is INFERRED evidence that the list leaves them out, not a
-//! measurement.
+//! leaves these out. INFERRED that it does, not measured.
 
 use std::sync::OnceLock;
 
@@ -81,9 +68,8 @@ pub enum Ally {
     Passive,
 }
 
-/// The familiar families: `xmlpatch.lic:127`'s `familiars`, one entry per
-/// top-level alternative, joined back as `^(?:...)$` (`:209`).
-/// Case-sensitive, as the source is.
+/// The familiar families, one entry per top-level alternative, joined as
+/// `^(?:...)$`. Case-sensitive.
 const FAMILIARS: [&str; 34] = [
     r"(?:pink-cheeked|ruby-cheeked|croak-beaked|beady-eyed|green-faced|white-winged|white-faced|white-banded|grey-banded)?.*?(?:green|grey|yellow|albino) cockatiel",
     r"(?:short-nosed|bare-backed|little-collar|long-tailed|long-tongued)?.*?(?:small|large|fruit|spotted|pygmy) bat",
@@ -121,8 +107,7 @@ const FAMILIARS: [&str; 34] = [
     r"hummingbird",
 ];
 
-/// The companion nouns, `xmlpatch.lic:201` in its order. Matched whole, as
-/// its `^(?:...)$` does.
+/// The companion nouns. Matched whole.
 const COMPANION_NOUNS: [&str; 128] = [
     "albatross",
     "badger",
@@ -254,19 +239,17 @@ const COMPANION_NOUNS: [&str; 128] = [
     "yowler",
 ];
 
-/// Minor demons by name, `recolor.lic:150-164`: case-insensitive and
-/// unanchored at the start, as its `/ix` is.
+/// Minor demons by name: case-insensitive and unanchored at the start.
 const DEMONS: [&str; 3] = [
     // Simple demons: two words and the archetype, `abyran'ra`'s suffix allowed.
     r"(?i)\w \w+ (?:abyran|aishan|arashan|grantris|grik|imp|verlok)(?:'.*)?$",
-    // Igaesha, `a cloud of {color} {subtype}`: the deviation in the module doc.
+    // Igaesha, `a cloud of {color} {subtype}`: see the module doc.
     r"(?i)cloud of \S.* (?:haze|rouk|brume|haar|murk|nyle|mist|smoke|vapor|fog)$",
     // Shien.
     r"(?i)(?:blurred|hazy|indistinct|misty|nebulous|shifting|vaporous) .* (?:darkling|shadowling)$",
 ];
 
-/// The illusions a minor demon wears, by exact name: `recolor.lic:167-188`,
-/// 33 entries with 4 repeated.
+/// The illusions a minor demon wears, by exact name.
 const ILLUSIONS: [&str; 29] = [
     "caped figure",
     "cloaked figure",
@@ -299,11 +282,11 @@ const ILLUSIONS: [&str; 29] = [
     "ancient bespectacled gnoll",
 ];
 
-/// The wild-animal illusions, `recolor.lic:189`.
+/// The wild-animal illusions.
 const ILLUSION_PATTERN: &str =
     r"^(?:lazy wild .+ dog|listless .+ jackal|docile .+ coyote|languid .+ wolf|mangy .+ fox)$";
 
-/// Names recolor never calls friendly, `recolor.lic:195`.
+/// Names never called friendly.
 const HOSTILE: &str = r"(?:abyran'ra|slush)$";
 
 struct Tables {

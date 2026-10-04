@@ -1,14 +1,11 @@
-//! A theme as a file, and the themes Hydra has (`plan/57` §3b): a name, a
-//! base it takes what it does not say from, a recipe, and pins. The palette
-//! is computed from them when the theme is looked up, never saved.
+//! A theme as a file, and the themes Hydra has: a name, a base it takes
+//! what it does not say from, a recipe, and pins. The palette is computed
+//! from them when the theme is looked up, never saved.
 //!
-//! Two themes are built in: **Despana**, the web page's palette, which is
-//! what Hydra wore before it had themes with the page's own chrome round it,
-//! and **Light**, generated from a light background. A file in the `themes`
-//! folder adds one more, holding only what it says.
-//!
-//! Blueprint: Cena's `cena-ui/src/theme/file.rs`, less a character's own
-//! choice (step 6d).
+//! Two themes are built in: **Despana**, Hydra's plain colours with a dark
+//! slate chrome round them, and **Light**, generated from a light
+//! background. A file in the `themes` folder adds one more, holding only
+//! what it says.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -32,8 +29,7 @@ pub struct Outfit {
 }
 
 impl Default for Outfit {
-    /// Hydra before it had themes: the bare palette, the shape it drew,
-    /// egui's own type.
+    /// No theme: the bare palette, Hydra's plain shape, egui's own type.
     fn default() -> Self {
         Self {
             palette: Palette::bare(),
@@ -176,8 +172,8 @@ impl Theme {
     /// The name of the built-in light theme.
     pub const LIGHT: &str = "Light";
 
-    /// **Despana**: the web page's palette (Cena's `crates/cena-web/assets/style.css`)
-    /// round the colours Hydra drew before it had themes, every one pinned.
+    /// **Despana**: a dark slate chrome round Hydra's plain colours
+    /// ([`Token::bare`]), every one pinned.
     #[must_use]
     pub fn despana() -> Self {
         let mut pins: BTreeMap<Token, Rgb> =

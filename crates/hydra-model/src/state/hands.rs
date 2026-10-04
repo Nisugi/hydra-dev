@@ -1,6 +1,4 @@
 //! What is in each hand: `<left>` and `<right>`.
-//!
-//! Blueprint: Cena's `cena-model/src/state/hands.rs`.
 
 use hydra_protocol::frame::{Link, LinkKind};
 

@@ -18,10 +18,7 @@
 //! never emits those lines again. After that, these keep the store current
 //! incrementally, and a resync is a repair tool rather than the source.
 //!
-//! > **AUTHOR, 2026-09-20:** *"training updates, and things do get emitted and
-//! > they get picked up by the parser automatically."*
-//!
-//! # Classifiers, per `plan/12` §3a
+//! # Classifiers
 //!
 //! Each is a free function, `&str` in, typed `Option` out, remembering
 //! nothing. A line that is not one of these returns `None` and the caller is
@@ -40,11 +37,10 @@ use super::vocabulary::{ResourceType, Society, Warcry};
 /// they share a refresh: `Group::Standing` is one line of a sync and one entry
 /// in the dirty set.
 ///
-/// **Every field is `Option` or empty-by-default**, per `plan/12` §5.2: a
-/// character the client has never synced has not "no society", it has an
-/// unknown one, and the two must not read the same. `;infomon show` blurs
-/// this -- it stores the string `'None'` for no society -- which is the
-/// sentinel `vocabulary.rs` records as the reason `Option<Society>` is better.
+/// **Every field is `Option` or empty-by-default**: a character the client
+/// has never synced has not "no society", it has an unknown one, and the two
+/// must not read the same. A `'None'` string sentinel for no society would
+/// blur them, which is why the society is an `Option<Society>`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Standing {
     /// The society, once stated. `Some(None)` is "stated: none".
@@ -53,7 +49,7 @@ pub struct Standing {
     ///
     /// For a Master the wire sends no number and this holds
     /// [`Society::max_rank`], applied by [`Self::apply_society`] -- VERIFIED
-    /// against the author's character, whose `society` output says only
+    /// against a live character, whose `society` output says only
     /// "Master of the Guardians of Sunfist" while the store holds rank 20.
     pub society_rank: Option<u8>,
     /// The citizenship town. `Some(None)` is "stated: none".
@@ -69,10 +65,9 @@ pub struct Standing {
     pub urchin_until: Option<u32>,
     /// The warcries known, in [`Warcry::ALL`] order.
     ///
-    /// **A set, not a count.** Lich writes presence under one key spelling and
-    /// absence under another (`parser.rb:379` vs `:369-374`), so a warcry
-    /// learned is never un-learned -- `plan/dazzling` bug 2. A set cannot have
-    /// that failure: [`Self::set_warcries`] replaces it wholesale.
+    /// **A set, not a count.** Recording presence and absence under different
+    /// keys would let a warcry, once learned, never be un-learned. A set cannot
+    /// have that failure: [`Self::set_warcries`] replaces it wholesale.
     pub warcries: BTreeSet<Warcry>,
     /// Which resource this profession earns, from a `Suffused` line.
     pub resource_type: Option<ResourceType>,
@@ -109,9 +104,8 @@ impl Standing {
     ///
     /// A Master's line has no rank, so [`Society::max_rank`] fills it. A step
     /// line says only that one happened, so the rank rises by one -- **and an
-    /// unknown rank stays unknown**, rather than becoming 1. Lich does
-    /// `get + 1` on a possibly-nil value (`parser.rb:428`), which turns "we
-    /// never asked" into "rank 1" and is `plan/dazzling` bug 3.
+    /// unknown rank stays unknown**, rather than becoming 1: adding one to an
+    /// absent rank would turn "we never asked" into "rank 1".
     pub fn apply_society(&mut self, event: SocietyEvent) -> bool {
         let before = (self.society, self.society_rank);
         match event {
@@ -129,8 +123,7 @@ impl Standing {
             }
             SocietyEvent::Joined(society) => {
                 self.society = Some(Some(society));
-                // Voln and the Council start at step 1; Sunfist at rank 0,
-                // which is Lich's reading at `parser.rb:417-424`.
+                // Voln and the Council start at step 1; Sunfist at rank 0.
                 self.society_rank = Some(u8::from(society != Society::GuardiansOfSunfist));
             }
             SocietyEvent::Resigned => {
@@ -160,8 +153,7 @@ impl Standing {
 
 /// What a society line stated.
 ///
-/// **Four shapes, not one.** Lich has four separate regexes here
-/// (`parser.rb:38-42`) and they answer different questions: a report states
+/// **Four shapes, not one.** They answer different questions: a report states
 /// the standing, a join/resign/step announces a change. Collapsing them would
 /// lose the difference between "you are rank 5" and "you just became rank 5",
 /// and only the second is a reason to write anything down.
@@ -173,8 +165,8 @@ pub enum SocietyEvent {
         society: Option<Society>,
         /// The rank, or `None` when the line is a Master's.
         ///
-        /// **Absent is not zero.** `parser.rb:38`'s rank group is optional and
-        /// a Master's line carries no number; the rank comes from
+        /// **Absent is not zero.** A Master's line carries no number; the rank
+        /// comes from
         /// [`Society::max_rank`] instead, which the caller applies because it
         /// is knowledge about the game rather than about the line.
         rank: Option<u8>,
@@ -188,27 +180,23 @@ pub enum SocietyEvent {
     /// Advanced one step. The line does not say to what.
     ///
     /// **The new rank is the old one plus one**, which is the caller's
-    /// arithmetic and not this line's. Lich does `get + 1` on a possibly-nil
-    /// value (`parser.rb:428`); `plan/dazzling` records that as a bug to fix
-    /// rather than port, and the fix is that an unknown rank stays unknown
+    /// arithmetic and not this line's -- and an unknown rank stays unknown
     /// instead of becoming 1.
     Stepped,
 }
 
 /// Read a society line.
 ///
-/// Ported from `parser.rb:38-42`, with one fix. Lich's `SocietyJoin` scans
-/// `match[/Order|Council|Guardians/]` and then tests a `'Lodge'` branch that
-/// the scan cannot produce, so **joining Council of Light records nothing**
-/// (`plan/dazzling`, bug 1). Here the three welcomes are matched directly.
+/// The three join welcomes are matched directly, each to its society. The
+/// Council of Light's welcome names the Lodge, not the Council, so scanning a
+/// welcome for the society's name would miss it.
 #[must_use]
 pub fn society_line(line: &str) -> Option<SocietyEvent> {
     let trimmed = line.trim_start();
 
-    // The REPORT lines are indented; the announcements are not. Lich anchors
-    // both report patterns `^\s+` (`parser.rb:38-39`) and that is load-bearing
-    // rather than cosmetic -- VERIFIED against the author's live `society`
-    // output, whose report line is indented under a `<popBold/>`:
+    // The REPORT lines are indented; the announcements are not. Requiring the
+    // indent is load-bearing rather than cosmetic -- VERIFIED against a live
+    // `society` output, whose report line is indented under a `<popBold/>`:
     //
     // ```text
     // <popBold/>   You are a Master of the Guardians of Sunfist.
@@ -240,7 +228,7 @@ pub fn society_line(line: &str) -> Option<SocietyEvent> {
         return society_report(rest, master);
     }
 
-    // A join. Lich matches three welcomes; the Lodge one belongs to the
+    // A join. There are three welcomes; the Lodge one belongs to the
     // Council of Light, whose Grand Poohbah is its own greeter.
     for (prefix, society) in [
         (
@@ -282,7 +270,7 @@ fn society_report(rest: &str, master: bool) -> Option<SocietyEvent> {
         None => (rest.trim_end_matches('.'), ""),
     };
     let society = Society::parse(name)?;
-    // "at rank 5." or "at step 5." -- both spellings are in Lich's regex.
+    // "at rank 5." or "at step 5." -- both spellings are read.
     let rank = tail
         .strip_prefix(" at rank ")
         .or_else(|| tail.strip_prefix(" at step "))
@@ -294,7 +282,7 @@ fn society_report(rest: &str, master: bool) -> Option<SocietyEvent> {
     })
 }
 
-/// `parser.rb:42`'s three resignation lines.
+/// The three resignation lines.
 fn is_resignation(line: &str) -> bool {
     line.starts_with(
         "The Grandmaster says, \"I'm sorry to hear that.  You are no longer in our service.",
@@ -303,7 +291,7 @@ fn is_resignation(line: &str) -> bool {
             && line.contains("I wish you well with any of your future endeavors."))
 }
 
-/// `parser.rb:40`'s three advancement lines.
+/// The three advancement lines.
 fn is_step(line: &str) -> bool {
     const SIGIL_TRACERS: [&str; 9] = [
         "Zarak", "Faylanna", "Draelox", "Marl", "Vindar", "Taryn", "Meaha", "Oxanna", "Cyndelle",
@@ -322,12 +310,12 @@ fn is_step(line: &str) -> bool {
 
 /// Read a citizenship line: the town, or `None` for no citizenship.
 ///
-/// `parser.rb:36-37`. Returns `Some(None)` for "you don't seem to have
+/// Returns `Some(None)` for "you don't seem to have
 /// citizenship" and `Some(Some(town))` for a town -- the outer `Option` is
 /// "was this a citizenship line at all".
 ///
-/// The town stays a `String`: Lich enumerates no towns, and inventing a list
-/// would refuse a town the game adds tomorrow.
+/// The town stays a `String`: inventing a list of towns would refuse a town
+/// the game adds tomorrow.
 #[must_use]
 pub fn citizenship_line(line: &str) -> Option<Option<String>> {
     if line.starts_with("You don't seem to have citizenship.") {
@@ -338,7 +326,7 @@ pub fn citizenship_line(line: &str) -> Option<Option<String>> {
     Some(Some(town.to_owned()))
 }
 
-/// Read `urchin status`'s answer (`go2.lic:975-987`): access until a date or
+/// Read `urchin status`'s answer: access until a date or
 /// for good is access; the game does not say "until" of a day that has
 /// passed. `None`: not one of the three lines.
 #[must_use]
@@ -401,8 +389,8 @@ pub fn urchin_until(line: &str) -> Option<u32> {
 pub fn profile_affiliation(line: &str) -> Option<Affiliation> {
     let text = line.trim();
     // A society, `Master of` or `Member of`. The rank is never on this line,
-    // so a Master's is `max_rank` and a member's is unknown -- NOT 1, which is
-    // the mistake `apply_society` already records as `plan/dazzling` bug 3.
+    // so a Master's is `max_rank` and a member's is unknown -- NOT 1, for the
+    // reason `apply_society` gives.
     for (prefix, master) in [("Master of the ", true), ("Member of the ", false)] {
         if let Some(name) = text.strip_prefix(prefix)
             && let Some(society) = Society::parse(name)
@@ -437,7 +425,7 @@ pub enum Affiliation {
 
 /// Read a warcry line from the `warcry` report.
 ///
-/// `parser.rb:43-44`. `Some(None)` is the "you are not a Warrior Guild member"
+/// `Some(None)` is the "you are not a Warrior Guild member"
 /// line, which states that the character has **none** -- distinct from having
 /// simply not been asked.
 #[must_use]
@@ -455,10 +443,9 @@ pub fn warcry_line(line: &str) -> Option<Option<Warcry>> {
 
 /// One PSM rank change, from ordinary play rather than from a table.
 ///
-/// `parser.rb:45-50`. Five regexes, one shape: a PSM, a category and the rank
-/// it now holds. Lich's `UnlearnTechnique` and `LostTechnique` differ only in
-/// what the new rank is, so that arithmetic is done here and the caller stores
-/// a number.
+/// Five line shapes, one meaning: a PSM, a category and the rank it now
+/// holds. Unlearning and losing a technique differ only in what the new rank
+/// is, so that arithmetic is done here and the caller stores a number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PsmChange {
     /// The PSM's display name, e.g. `"Shield Bash"`.
@@ -468,8 +455,7 @@ pub struct PsmChange {
     /// **Not parsed into a `PsmCategory` here.** The
     /// line's word is the game's, and mapping it is the caller's business --
     /// a classifier that refused an unrecognised category would silently drop
-    /// a PSM the game added, which is the Rule 2.2 failure `plan/dazzling`
-    /// records as bug 5.
+    /// a PSM the game added.
     pub category: String,
     /// The rank the PSM now holds. Zero means no longer trained.
     pub rank: u16,
@@ -492,8 +478,7 @@ pub fn psm_change(line: &str) -> Option<PsmChange> {
 
     // "You decide to unlearn rank 5 of Shield Bash, regaining 20 Combat points."
     //
-    // The rank named is the one being REMOVED, so what remains is one less --
-    // the same reading Lich gives it at `parser.rb:447`'s `- 1`.
+    // The rank named is the one being REMOVED, so what remains is one less.
     if let Some(rest) = line.strip_prefix("You decide to unlearn rank ") {
         let (rank, rest) = rest.split_once(" of ")?;
         let (name, rest) = rest.split_once(", regaining ")?;
@@ -555,8 +540,8 @@ pub struct ResourceAmounts {
 
 /// Read the `resource` report's amounts line.
 ///
-/// `parser.rb:51`. **The line does not say which resource it is** -- Lich's
-/// alternation is non-capturing -- so only the numbers come back. The type is
+/// **The line does not say which resource it is**, so only the numbers come
+/// back. The type is
 /// learned from [`suffused_line`], which is why `vocabulary.rs` records that
 /// the two are stored independently.
 #[must_use]
@@ -581,20 +566,20 @@ pub fn suffused_line(line: &str) -> Option<(ResourceType, u32)> {
 
 /// Read the `Covert Arts Charges: N/200` line.
 ///
-/// `parser.rb:54`. VERIFIED in the author's live `resource` output, where it
+/// VERIFIED in a live `resource` output, where it
 /// follows the suffused line:
 ///
 /// ```text
 /// Covert Arts Charges: 164/200
 /// ```
 ///
-/// The denominator is fixed at 200 in Lich's pattern, so it is required here
-/// too -- a different denominator would mean the game changed the cap, and
+/// The denominator is fixed at 200 and is required -- a different
+/// denominator would mean the game changed the cap, and
 /// silently reading the numerator anyway would store a number against the
 /// wrong scale.
 ///
-/// **Signed on the wire.** Lich captures `[-\d,]+`, so the charges can be
-/// negative; `i32` carries that rather than failing to parse it the way a
+/// **Signed on the wire.** The charges can be negative; `i32` carries that
+/// rather than failing to parse it the way a
 /// `u32` silently would.
 #[must_use]
 pub fn covert_arts_line(line: &str) -> Option<i32> {

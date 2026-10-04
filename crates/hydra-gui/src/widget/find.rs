@@ -1,4 +1,4 @@
-//! Find in a story or a stream (`plan/52` step 6): what the play window's
+//! Find in a story or a stream: what the play window's
 //! Find bar looks for, asked of the widget by its id as a key's scroll is,
 //! and how many lines it found, said back.
 //!

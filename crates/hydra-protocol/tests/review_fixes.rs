@@ -1,9 +1,8 @@
-//! Regression tests for the review of 2026-09-23.
+//! Tests for parser contracts that are easy to break quietly.
 //!
-//! Each test names the defect it pins and was confirmed RED against the code
-//! with only that fix reverted -- a test that stays green on the mutation is
-//! decoration (`plan/05` §0), and this crate has been bitten by exactly that
-//! more than once.
+//! Each test names the failure it pins and goes RED when the code that
+//! prevents it is reverted -- a test that stays green on the mutation is
+//! decoration.
 //!
 //! `hydra-protocol`'s tests ban `panic!`, `expect()` and `unwrap()` outside a
 //! `#[test]` body, which is why the helpers below filter rather than unwrap.
@@ -90,8 +89,8 @@ fn an_attribute_bag_is_stripped_too_but_keeps_its_newlines() {
 
 #[test]
 fn mono_opened_inside_a_component_does_not_leak_past_it() {
-    // The review's exact reproduction: "after" came out `mono: true`, and so
-    // did every line after it until something reset the flag.
+    // Leaked, "after" would come out `mono: true`, and so would every line
+    // after it until something reset the flag.
     let out = frames(&[r#"<component id='x'><output class="mono"/>a</component>after"#]);
     let after: Vec<bool> = out
         .iter()
@@ -123,8 +122,8 @@ fn a_stray_number_is_not_paired_with_a_denominator() {
 #[test]
 fn a_child_cannot_supply_the_envelopes_attributes() {
     // The envelope sends no `root=`; its `<continuation>` child does. Read
-    // over the whole paired string, the child's value was reported as the
-    // envelope's -- a fabricated cursor on a snapshot that had none.
+    // over the whole paired string, the child's value would be reported as
+    // the envelope's -- a fabricated cursor on a snapshot that had none.
     let out = frames(&[
         "<inventoryManager id='im1' room='7'><continuation root='777' last='5'/></inventoryManager>",
     ]);
@@ -150,8 +149,8 @@ fn a_child_cannot_supply_the_envelopes_attributes() {
 
 #[test]
 fn a_self_closing_stream_is_not_a_window_declaration() {
-    // PR-4 made `<dynaStream/>` structural and left `<stream/>` falling
-    // through to `thin.rs`, which declared a window nobody sent.
+    // Like `<dynaStream/>`, it is structural: falling through to `thin.rs`
+    // would declare a window nobody sent.
     let out = frames(&["<stream id='Spells'/>"]);
     assert!(
         matches!(out.as_slice(), [Frame::Structural { name, .. }] if name == "stream"),
@@ -172,9 +171,8 @@ fn a_self_closing_stream_is_not_a_window_declaration() {
 
 #[test]
 fn a_child_row_is_matched_by_its_exact_name() {
-    // The four hand-rolled scanners had drifted: the continuation scanner
-    // tested `starts_with("continuation")` with no delimiter, so a
-    // `<continuationCursor/>` was read as a continuation row.
+    // A prefix test -- `starts_with("continuation")` with no delimiter --
+    // would read a `<continuationCursor/>` as a continuation row.
     let out = frames(&[
         "<inventoryManager id='im1' room='7'><continuationCursor root='1' last='2'/></inventoryManager>",
     ]);
@@ -330,17 +328,17 @@ fn by_bytes(lines: &[&str]) -> Vec<Frame> {
 
 #[test]
 fn both_entry_points_agree_about_how_a_blob_ends() {
-    // Three divergences the agreement property found, one shape each:
+    // Three ways the entry points can diverge, one shape each:
     let cases: &[&[&str]] = &[
-        // a close that ends its line was a BLANK LINE on `push_bytes`;
+        // a close that ends its line must not be a BLANK LINE on `push_bytes`;
         &["<settings>", "<ignores/></settings>"],
-        // blob bytes before a prompt were re-parsed as game text by
+        // blob bytes before a prompt must not be re-parsed as game text by
         // `parse_line` -- `<h>` reaching `UnknownTag`;
         &[
             "<settings>",
             "<h id='2'/>junk<prompt time='1'>&gt;</prompt>",
         ],
-        // and a prompt BEFORE the close lost to it on `parse_line`.
+        // and a prompt BEFORE the close must win on `parse_line`.
         &[
             "<settings>",
             "<prompt time='1'>&gt;</prompt><h id='3'/></settings>",
@@ -359,7 +357,7 @@ fn both_entry_points_agree_about_how_a_blob_ends() {
     }
 }
 
-// --- the review of 2026-09-29: attributes two frames dropped ----------------
+// --- attributes beyond the lifted ones --------------------------------------
 
 /// A container's tag as the committed fixtures hold it: where its window
 /// goes, and the rest, reach the frame.

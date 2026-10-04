@@ -1,4 +1,4 @@
-//! The Find bar (`plan/52` step 6): over the window in use when it is a
+//! The Find bar: over the window in use when it is a
 //! story or a stream, over the story when it is not, looking through its
 //! lines as they are typed. Ctrl+F opens it and takes the keyboard to it;
 //! F3, and Enter in it, go back to the line found before, Shift+F3 and

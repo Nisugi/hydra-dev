@@ -2,13 +2,13 @@
 //!
 //! # Why it needed bounding
 //!
-//! It was an append-only `Vec` that copies every chunk, carried across every
-//! generation, in a client designed for 3-25 simultaneous characters. A long
-//! session held every byte it had ever read, in memory, for the life of the
-//! process -- while the `.bytes` sink had already written all of it to disk.
+//! Unbounded, it would be an append-only `Vec` that copies every chunk,
+//! carried across every generation, in a client designed for 3-25
+//! simultaneous characters. A long session would hold every byte it had ever
+//! read, in memory, for the life of the process -- while the `.bytes` sink had
+//! already written all of it to disk.
 //!
-//! Found by review as "unbounded on the production path", which is the right
-//! framing: nothing in the test suite runs long enough to notice.
+//! Nothing else in the test suite runs long enough to notice, so this pins it.
 
 use hydra_net::{MAX_RECORDED_BYTES, RecordedEvent, Recorder};
 

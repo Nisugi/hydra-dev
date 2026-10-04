@@ -3,8 +3,6 @@
 //! pixels a cell), put where they cover no room, and a card for the room
 //! under the pointer: its title, number, where it is, its ways out, what it
 //! is.
-//!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap/marks.rs`.
 
 use egui::{FontId, Pos2, Rect, Vec2, vec2};
 use hydra_map::MapScene;

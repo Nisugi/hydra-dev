@@ -1,16 +1,10 @@
 //! Creatures that hide, and the ones the game forgets to give back.
 //!
-//! Ports `gemstone/overwatch.rb` (256 lines) — and the **purpose** is the
-//! author's, because the source alone does not explain it (2026-09-20):
-//!
-//! > *"So you're in a room with a creature, that creature hides and it gets
-//! > removed from the room's creatures. If we see the creature hide, or we see
-//! > the creature disappear without being dead and without seeing it leave the
-//! > room, we know it hid, right? […] Where overwatch comes in: when a
-//! > creature attacks from hiding, sometimes there's a bug in the game and
-//! > that creature doesn't get added to the room creatures. So overwatch
-//! > watches for their attack and forces them in, making sure they existed so
-//! > our scripts could attack."*
+//! When a creature hides it is removed from the room's creatures. If it is
+//! seen to hide, or it disappears without dying and without being seen to
+//! leave, it hid. And when a creature attacks from hiding, the game sometimes
+//! fails to add it back to the room's creatures, so a script cannot target
+//! it. This module watches for the attack and puts the creature back.
 //!
 //! Two mechanisms, and the second is the one that earns the module:
 //!
@@ -25,42 +19,33 @@
 //! creature that **vanishes from `room creatures` without dying and without
 //! being seen to leave has hidden** — that is an inference the roster already
 //! supports, because [`Creatures`](super::creatures::Creatures) keeps the
-//! previous roster (`creatures.rs:81`) and flags the dead
+//! previous roster and flags the dead
 //! ([`Classification::Dead`](crate::state::creature::status::Classification::Dead)).
 //!
-//! So that inference is a second entry alongside the prose, and an earlier
-//! draft of this module had only the prose — which would miss every creature
-//! that hides quietly.
-//!
-//! **It does NOT live here.** This doc named an `Overwatch::vanished` that was
-//! never written; the inference is
+//! **That inference does not live here.** It is
 //! [`Creatures::vanished_unaccounted`](super::creatures::Creatures::vanished_unaccounted),
-//! on the roster that owns the facts it reasons over (Rule 2.2a, one home per
-//! fact). The dead link was the only thing saying otherwise.
+//! on the roster that owns the facts it reasons over: one home per fact.
 //!
-//! # The port is a tenth the size, and §3a is why
+//! # Patterns are prose; participants are links
 //!
-//! MEASURED over `overwatch.rb`: **29 named pattern constants, 39 regex
-//! literals**, and inside them **53 `<pushBold/>` and 57 `<a exist=`
-//! occurrences**. Every pattern re-tokenizes the same fragment:
+//! Every hiding and reveal line names its creature the same way:
 //!
 //! ```text
-//! <pushBold\/>\w+ <a exist="(?<id>\d+)" noun=" ?(?<noun>\w+)">(?<name>[^<]+)<\/a><popBold\/>
+//! <pushBold/>a <a exist="123" noun="troll">troll</a><popBold/> slips into hiding.
 //! ```
 //!
-//! because `GameObj` hands Lich neither the link nor the bold depth. Cena's
-//! parser produced both, so a rule here is the prose alone and the
-//! participants are the links.
+//! The parser already yields both the link and the bold depth, so a rule here
+//! is the prose alone and the participants are the links. No pattern
+//! re-tokenizes that fragment.
 //!
 //! # Monsterbold is the creature test
 //!
-//! Lich's patterns require `<pushBold/>` **and** a positive `exist` id, and
-//! that is deliberate: overwatch re-targets hidden *creatures*, and a player
-//! stepping out of hiding is not a hunt target.
+//! A reveal requires bold **and** a positive `exist` id, deliberately: this
+//! re-targets hidden *creatures*, and a player stepping out of hiding is not a
+//! hunt target.
 //!
-//! VERIFIED by running Lich's own `REVEALED_COMES_OUT` and
-//! `SILENT_LEAP_ATTACK` against the corpus: **all 41 matching lines are
-//! players** — negative ids, no bold — and **not one matches**:
+//! VERIFIED against the corpus: **every line of these shapes from a player**
+//! has a negative id and no bold, and none of them is read as a reveal:
 //!
 //! ```text
 //! <a exist="-10319971" noun="Riend">Riend</a> comes out of hiding.
@@ -70,10 +55,10 @@
 //! Players hiding are tracked separately, by the `room players` status that
 //! `RoomPlayer::is_hiding` reads, and this must not overwrite it.
 //!
-//! # What is NOT ported
+//! # Per-creature messages collapse
 //!
-//! The per-creature message families — 20 `REVEALED_*` and 6 `SILENT_*` —
-//! collapse into their prose. `@@debug` and its `respond` calls are output.
+//! Each creature has its own reveal and strike wording; they collapse into
+//! the shared prose below.
 
 use hydra_protocol::frame::LinkKind;
 use hydra_protocol::runs::Run;
@@ -95,48 +80,44 @@ pub enum Sighting {
         name: String,
         /// Whether this was an attack from hiding rather than a plain reveal.
         ///
-        /// Lich's `silent_strike:` flag (`overwatch.rb:109`). A creature that
-        /// strikes from hiding may re-hide immediately, so a behavior that
+        /// A creature that strikes from hiding may re-hide immediately, so a behavior that
         /// wants to answer has to be quicker.
         struck: bool,
     },
 }
 
-/// Prose that means something hid, from `HIDING` (`overwatch.rb:131-148`),
-/// split the way Lich's own patterns split.
+/// Prose that means something hid, when it follows a creature.
 ///
-/// # Anchored, as Lich anchors them
+/// # Anchored to the creature
 ///
-/// > **CORRECTED 2026-09-23 (review).** This was one flat list matched with
-/// > `text.contains`, and no creature link required -- so `Bob says,
-/// > "Something stirs in the shadows."` recorded a hider. Lich's fifteen
-/// > patterns are not flat: nine put the phrase **straight after a bolded
-/// > creature link** (`<pushBold/>\w+ <a exist="\d+" ...>...</a><popBold/>
-/// > slips into hiding\.`), and only the rest are bare prose.
+/// The fifteen hiding lines are not one flat list. Most put the phrase
+/// **straight after a bolded creature link** (`<pushBold/>a <a exist="123"
+/// ...>...</a><popBold/> slips into hiding.`), and only the rest are bare
+/// prose. Matching all of them anywhere in the text, with no link required,
+/// would let `Bob says, "Something stirs in the shadows."` record a hider.
 ///
 /// [`AFTER_CREATURE`] is the first kind: the phrase must be the text that
 /// immediately follows a bolded, positive-id link. [`PROSE`] is the second,
-/// matched anywhere as Lich matches it -- **except in speech**, which Lich does
-/// not exclude and should: its regexes are unanchored, so a player quoting the
-/// line trips them too. The `<preset id='speech'>` markup says who is talking,
-/// and a line someone SAID is not the game narrating.
+/// matched anywhere -- **except in speech**: a player quoting the line must
+/// not trip it. The `<preset id='speech'>` markup says who is talking, and a
+/// line someone SAID is not the game narrating.
 const AFTER_CREATURE: [&str; 7] = [
     " slips into hiding.",
-    // `With a barely audible hiss, <creature> fades...` (`:137`).
+    // `With a barely audible hiss, <creature> fades...`.
     " fades into the surroundings.",
-    // `With a sibilant exhalation, <creature> slips...` (`:138`).
+    // `With a sibilant exhalation, <creature> slips...`.
     " slips into the shadows.",
-    // `:141` ends in `.`, and `:142`'s pronoun link ends in `!`; both follow
-    // a bolded positive-id link.
+    // One form ends in `.`, and another's pronoun link ends in `!`; both
+    // follow a bolded positive-id link.
     " darts into the shadows",
     " disperses into roiling shadows!",
     " blends with the shadows, moving too swiftly for the eye to follow.",
-    // `You notice the hiding place of <creature>, but do not ...` (`:147`).
+    // `You notice the hiding place of <creature>, but do not ...`.
     ", but do not reveal your hidden position.",
 ];
 
-/// `HIDING`'s bare-prose patterns, which name no creature
-/// (`overwatch.rb:134-136`, `:144-145`) and are unanchored in Lich.
+/// The bare-prose hiding lines, which name no creature and are matched
+/// anywhere in the text.
 const PROSE: [&str; 5] = [
     "flies out of the shadows toward you!",
     "A faint silvery light flickers from the shadows.",
@@ -145,14 +126,14 @@ const PROSE: [&str; 5] = [
     "The figure quickly disappears from view.",
 ];
 
-/// What precedes the target in `:139`/`:140`: `... flies out of the shadows
-/// toward <someone>!` -- a player's link directly, or a creature's after its
-/// article (`\w+ `). The one `HIDING` shape with text on BOTH sides of the
-/// link, so it is checked apart from [`AFTER_CREATURE`].
+/// What precedes the target in `... flies out of the shadows toward
+/// <someone>!` -- a player's link directly, or a creature's after its
+/// article. The one hiding shape with text on BOTH sides of the link, so it
+/// is checked apart from [`AFTER_CREATURE`].
 const FLIES_TOWARD: &str = "flies out of the shadows toward";
 
-/// Prose that means a creature was revealed, from the 20 `REVEALED_*`
-/// constants (`overwatch.rb:150-178`).
+/// Prose that means a creature was revealed, collapsed from the twenty
+/// per-creature reveal messages.
 const REVEALED: [&str; 14] = [
     " is revealed from hiding.",
     " is forced from hiding!",
@@ -170,8 +151,8 @@ const REVEALED: [&str; 14] = [
     " twists fluidly to spear you with",
 ];
 
-/// Prose that means a creature struck from hiding, from the 6 `SILENT_*`
-/// constants (`overwatch.rb:180-190`).
+/// Prose that means a creature struck from hiding, collapsed from the six
+/// per-creature strike messages.
 ///
 /// Tested before [`REVEALED`], though **VERIFIED that the order cannot
 /// matter**: no `STRUCK` phrase contains any `REVEALED` phrase, so no line
@@ -181,8 +162,8 @@ const REVEALED: [&str; 14] = [
 /// The order is kept because it states the intent — a strike *is* a reveal,
 /// and the specific answer is the useful one — and because the two lists are
 /// prose that will grow. It is **not** claimed to be load-bearing today, and
-/// no test pretends otherwise: an unreachable branch given a test to satisfy
-/// a mutation is the failure `plan/05` §0 warns about from the other side.
+/// no test pretends otherwise: an unreachable branch given a test only to
+/// satisfy a mutation would be a test of nothing.
 const STRUCK: [&str; 6] = [
     " leaps from hiding to attack!",
     " springs upon you from behind",
@@ -203,8 +184,8 @@ pub fn classify(line: &ChunkLine) -> Option<Sighting> {
 
 /// [`classify`], given the line's text already rendered.
 ///
-/// The chunk consumers render each line once and share it (review: a main
-/// line was being rebuilt about six times on its way through).
+/// The chunk consumers render each line once and share it, rather than
+/// rebuilding a line's text in every classifier it passes through.
 pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<Sighting> {
     // A strike is also a reveal, so the specific test comes first.
     for (phrases, struck) in [(STRUCK.as_slice(), true), (REVEALED.as_slice(), false)] {
@@ -222,8 +203,8 @@ pub(crate) fn classify_text(line: &ChunkLine, text: &str) -> Option<Sighting> {
     hid(line, text).then_some(Sighting::Hid)
 }
 
-/// Whether the line is one of `HIDING`'s fifteen, anchored as Lich anchors
-/// them (see [`AFTER_CREATURE`]).
+/// Whether the line is one of the fifteen hiding lines, anchored as
+/// [`AFTER_CREATURE`] describes.
 fn hid(line: &ChunkLine, text: &str) -> bool {
     if line.is_spoken() {
         return false;
@@ -234,8 +215,8 @@ fn hid(line: &ChunkLine, text: &str) -> bool {
     after_links(line, text).any(|(run, before, after)| {
         let creature = bolded_positive(run);
         if flies_toward(before) {
-            // `:139` is toward a PLAYER -- a negative id, no bold -- and
-            // `:140` toward a creature. Both end `!` straight after the link.
+            // One form is toward a PLAYER -- a negative id, no bold -- and
+            // one toward a creature. Both end `!` straight after the link.
             let player = matches!(run.object().map(|l| &l.kind),
                 Some(LinkKind::Exist { id, .. }) if id.starts_with('-'));
             return (creature || player) && after.starts_with('!');
@@ -257,8 +238,8 @@ fn flies_toward(before: &str) -> bool {
             .is_some_and(|(head, _article)| head.ends_with(FLIES_TOWARD))
 }
 
-/// Whether a run is a bolded link to a positive `exist` id -- Lich's
-/// `<pushBold/>... <a exist="\d+" ...>` creature shape.
+/// Whether a run is a bolded link to a positive `exist` id: the
+/// `<pushBold/>... <a exist="123" ...>` creature shape.
 fn bolded_positive(run: &Run) -> bool {
     run.style.bold_depth > 0
         && matches!(run.object().map(|l| &l.kind),
@@ -296,8 +277,8 @@ fn after_links<'a>(
 
 /// The first bolded creature link on a line.
 ///
-/// **Bold is the creature test.** `Run::style.bold_depth` is what Lich spells
-/// `<pushBold/>` in every one of its patterns, and it is already typed here.
+/// **Bold is the creature test.** `Run::style.bold_depth` is the
+/// `<pushBold/>` around the creature's link, already typed.
 fn bolded_creature(line: &ChunkLine) -> Option<(String, String, String)> {
     line.runs
         .runs
@@ -311,9 +292,7 @@ fn bolded_creature(line: &ChunkLine) -> Option<(String, String, String)> {
         })
 }
 
-/// Where something was last seen hiding.
-///
-/// `@@hidden_targets` (`overwatch.rb:19`), which holds exactly one room id.
+/// Where something was last seen hiding: exactly one room id.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Overwatch {
     room: Option<String>,
@@ -333,7 +312,7 @@ impl Overwatch {
 
     /// Whether something is hiding in this room.
     ///
-    /// `hiders?` (`overwatch.rb:38`). **False when nothing has been seen**,
+    /// **False when nothing has been seen**,
     /// and false in any other room: the tracker holds one room, so leaving
     /// and returning answers false until something hides again.
     #[must_use]
@@ -341,25 +320,17 @@ impl Overwatch {
         self.room.is_some() && self.room.as_deref() == room
     }
 
-    /// Forget it. `clear` (`overwatch.rb:24`).
+    /// Forget it.
     pub fn clear(&mut self) {
         self.room = None;
     }
 }
 
-// **`vanished_not_dead` is not here, and `Creatures::vanished_unaccounted` is
-// -- BUILT 2026-09-21.**
+// **Hiding-by-vanishing is `Creatures::vanished_unaccounted`, not here.**
 //
-// An earlier draft had a two-condition version: departed-and-not-dead, reported
-// as hiding. The author corrected it (2026-09-20):
-//
-// > *"but gone just means not in the room, doesn't mean hid. We have creature
-// > arrival and leaving messaging though, which would get tagged somewhere
-// > along the way and get pushed to the creature."*
-//
-// The third condition -- **not seen to leave** -- now exists, and the author
-// corrected its design too (2026-09-21): *"the room would be giving a link with
-// the id"*. So a departure is read off the MARKUP (`departure.rs`), not matched
+// Departed-and-not-dead is not enough: gone just means not in the room, not
+// hid. The third condition is **not seen to leave**, and a departure is read
+// off the MARKUP (`departure.rs`), not matched
 // against `creature_messages.tsv`'s 1,067 flee lines: the creature's `exist` id
 // and the `<d>` direction are both in the line. No name lookup, no placeholder
 // expansion, and a creature whose flee prose nobody recorded is handled as well
@@ -369,6 +340,5 @@ impl Overwatch {
 // rather than here: this type knows about a ROOM something hid in and no ids at
 // all. `Creatures::vanished_unaccounted` is the three-condition answer.
 //
-// The primitive it needed, [`Creatures::departed`], stays. It says only what
-// left, which is true, and the flee classifier will join it to what that
-// means.
+// The primitive under it, [`Creatures::departed`], says only what left, which
+// is true; the flee classifier joins it to what that means.
