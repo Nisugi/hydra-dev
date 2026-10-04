@@ -213,7 +213,7 @@ async fn a_standing_walker_sends_its_moves_ahead() {
     let (walk, game, _handle) = set_out_after(&stop, STANDING).await;
     // Only the first move is answered: the others have only a prompt.
     game.answer("north", &arrival(1002));
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(
         game.lines(),
         ["north", "north", "north"],
