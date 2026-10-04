@@ -231,3 +231,35 @@ async fn a_typed_line_is_written_at_once_not_queued() {
     assert_eq!(game.lines().last().map(String::as_str), Some("info"));
     running.abort();
 }
+
+/// A command whose caller stopped waiting still owns what the game sends
+/// for it, up to its own prompt: its late answer never confirms the command
+/// written after it.
+#[tokio::test(start_paused = true)]
+async fn a_late_answer_does_not_confirm_the_next_command() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.answer(
+        "first",
+        b"The first answer.\n<prompt time=\"101\">&gt;</prompt>\n",
+    );
+    game.hold_replies();
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    assert_eq!(
+        handle
+            .send("first", Origin::Player, Duration::from_secs(1))
+            .await,
+        Outcome::Timeout
+    );
+    let sending = handle.clone();
+    let second = tokio::spawn(async move { sending.send("second", Origin::Player, WAIT).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(game.lines(), ["first", "second"]);
+    // The game answers both now: the first's text and prompt, then the
+    // second's prompt alone.
+    game.release_replies();
+    assert_eq!(second.await.ok(), Some(Outcome::Timeout));
+    running.abort();
+}
