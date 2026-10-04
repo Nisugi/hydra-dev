@@ -172,7 +172,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Cull,
         "You have been tasked to help Someguy retrieve an heirloom by suppressing emaciated hierophant activity in Temple Wyneb near Ta'Illistim during the retrieval effort.  You need to kill 19 of them to complete your task.",
-        None,
+        Some("Ta'Illistim"),
         &[
             ("area", "Temple Wyneb"),
             ("number", "19"),
@@ -192,7 +192,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Cull,
         "You have been tasked to help Friendo retrieve an heirloom by suppressing nedum vereri activity near the Temple of Love near Wehnimer's Landing during the retrieval effort.  You need to kill 4 more of them to complete your task.",
-        None,
+        Some("Wehnimer's Landing"),
         &[
             ("area", "Temple of Love"),
             ("number", "4"),
@@ -310,7 +310,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Cull,
         "You have been tasked to help Someguy kill a dangerous creature by suppressing emaciated hierophant activity in Temple Wyneb near Ta'Illistim during the hunt.  You need to kill 12 of them to complete your task.",
-        None,
+        Some("Ta'Illistim"),
         &[
             ("area", "Temple Wyneb"),
             ("number", "12"),
@@ -353,7 +353,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Cull,
         "You have been tasked to help Someguy rescue a missing child by suppressing emaciated hierophant activity in Temple Wyneb near Ta'Illistim during the rescue attempt.  You need to kill 7 more of them to complete your task.",
-        None,
+        Some("Ta'Illistim"),
         &[
             ("area", "Temple Wyneb"),
             ("number", "7"),

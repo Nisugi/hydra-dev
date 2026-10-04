@@ -427,6 +427,18 @@ fn task_specs() -> Vec<(TaskKind, String)> {
     ]
 }
 
+/// A capture group's requirement name: the group's name without the suffix
+/// that tells its copies apart, `2` or `2b` -- `town2b` is `town`.
+fn group_key(name: &str) -> &str {
+    let letters = name.trim_end_matches(|c: char| c.is_ascii_lowercase());
+    let base = if letters.ends_with(|c: char| c.is_ascii_digit()) {
+        letters
+    } else {
+        name
+    };
+    base.trim_end_matches(|c: char| c.is_ascii_digit())
+}
+
 /// Normalise a creature name.
 ///
 /// Two families the game qualifies with an adjective that is not part of the
@@ -496,7 +508,7 @@ pub fn classify(description: &str) -> Option<Task> {
             // The duplicated-name suffixes exist only because Rust's `regex`
             // forbids two groups of one name in an alternation; strip them so
             // a caller sees one name per requirement.
-            let key = name.trim_end_matches(|c: char| c.is_ascii_digit());
+            let key = group_key(name);
             if key == "town" {
                 captured_town = Some(value);
                 continue;
