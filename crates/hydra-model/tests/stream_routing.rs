@@ -329,15 +329,14 @@ fn a_line_split_by_markup_is_buffered_as_one_line() {
 #[test]
 fn two_streams_can_be_mid_line_at_once() {
     // Why the pending line is keyed by stream rather than being a single
-    // cursor. A `pushStream` can interrupt an unterminated run, and the
-    // enclosing stream has to resume its half-built line afterwards.
+    // cursor. A `pushStream` can interrupt a line part-way, and the
+    // enclosing stream resumes its half-built line after the pop, on the
+    // same wire line.
     //
     // With one shared pending line, `inv`'s opening fragment and `thoughts`'
     // content would concatenate into whichever stream terminated first.
     let state = fold(
-        b"<pushStream id='inv'/>worn: <pushStream id='thoughts'/>a thought
-<popStream/>a doublet
-<popStream/>
+        b"<pushStream id='inv'/>worn: <pushStream id='thoughts'/>a thought<popStream/>a doublet<popStream/>
 ",
     );
 

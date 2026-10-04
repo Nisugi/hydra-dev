@@ -10,20 +10,25 @@ use crate::runs::{Run, Runs};
 use crate::text;
 
 impl Parser {
-    /// Mark the **last** text run of a finished line as ending it.
+    /// Mark the **last** text run of a finished line, in each stream it wrote
+    /// to, as ending it.
     ///
-    /// Called once per `parse_line`, which is what makes the invariant a single
-    /// line of code: a line's runs carry `false` until exactly one is promoted.
-    /// A line whose frames are all non-text -- a bare `<prompt>`, an indicator --
-    /// promotes nothing, which is correct: it contributed no display text, so
-    /// there is no run for a printer to terminate.
+    /// Called once per `parse_line`: a line's runs carry `false` until the
+    /// last of each stream's is promoted. A line that writes to the main window
+    /// and then to a stream (`<pushStream>` part-way) ends in both, or its
+    /// main text would join the next main line. A line whose frames are all
+    /// non-text -- a bare `<prompt>`, an indicator -- promotes nothing, which
+    /// is correct: it contributed no display text, so there is no run for a
+    /// printer to terminate.
     pub(super) fn mark_line_end(frames: &mut [Frame]) {
-        if let Some(Frame::Text(text)) = frames
-            .iter_mut()
-            .rev()
-            .find(|frame| matches!(frame, Frame::Text(_)))
-        {
-            text.ends_line = true;
+        let mut ended: Vec<String> = Vec::new();
+        for frame in frames.iter_mut().rev() {
+            if let Frame::Text(text) = frame
+                && !ended.contains(&text.stream)
+            {
+                text.ends_line = true;
+                ended.push(text.stream.clone());
+            }
         }
     }
 

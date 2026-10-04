@@ -541,9 +541,18 @@ fn the_burst_declares_negative_indicators_too() {
 /// hold.
 #[test]
 fn a_half_finished_line_does_not_join_the_next_connections_first() {
-    // A push interrupts the main line, so "Story " is left unfinished.
-    let wire = "Story <pushStream id='thoughts'/>a thought
-<popStream/>";
+    // The connection drops part-way through a line: "Story " arrived, and
+    // what would have ended its line never did.
+    let unfinished = || {
+        let mut state = GameState::default();
+        for mut frame in hydra_protocol::Parser::new().parse_line("Story ") {
+            if let hydra_protocol::Frame::Text(text) = &mut frame {
+                text.ends_line = false;
+            }
+            state.apply(&frame);
+        }
+        state
+    };
     let fresh = |state: &mut GameState| {
         let mut parser = hydra_protocol::Parser::new();
         for frame in parser.push_bytes(
@@ -559,10 +568,10 @@ fn a_half_finished_line_does_not_join_the_next_connections_first() {
     };
 
     // The fact first: without a reconnect, the fragment joins what follows.
-    let mut same_connection = state_from(wire);
+    let mut same_connection = unfinished();
     assert_eq!(fresh(&mut same_connection).as_deref(), Some("Story fresh"));
 
-    let mut reconnected = state_from(wire);
+    let mut reconnected = unfinished();
     reconnected.invalidate_for_reconnect();
     assert_eq!(fresh(&mut reconnected).as_deref(), Some("fresh"));
 }

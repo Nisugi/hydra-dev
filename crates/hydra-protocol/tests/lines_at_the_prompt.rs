@@ -128,12 +128,16 @@ fn no_text_frame_carries_a_newline() {
 
 #[test]
 fn an_open_line_at_a_prompt_is_seen() {
-    // The measurement must be able to fail: a stream interrupted by a push
-    // and never finished before the prompt.
+    // The measurement must be able to fail: a line whose end never came
+    // before the prompt. The parser ends every line it finishes, so the
+    // line is left open by hand.
     let mut parser = Parser::new();
-    let frames = parser.push_bytes(
-        b"You hear <pushStream id=\"thoughts\"/>[General] Bob: hi<popStream/>\n<prompt time=\"1\">&gt;</prompt>\n",
-    );
+    let mut frames = parser.push_bytes(b"You hear a voice.\n<prompt time=\"1\">&gt;</prompt>\n");
+    for frame in &mut frames {
+        if let hydra_protocol::Frame::Text(text) = frame {
+            text.ends_line = false;
+        }
+    }
     let found = disagreements(&frames);
     assert_eq!(found.open_at_prompt.len(), 1, "{:?}", found.open_at_prompt);
 }

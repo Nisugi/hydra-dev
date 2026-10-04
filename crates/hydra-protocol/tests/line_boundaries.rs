@@ -143,3 +143,37 @@ fn a_line_with_no_text_marks_nothing() {
         "a bare prompt contributes no text run, so nothing is marked"
     );
 }
+
+/// **A line that switches stream ends in each stream it wrote to.** Main
+/// text followed by a thought on one wire line: the main text's line is
+/// over too, or it joins the next main line.
+#[test]
+fn a_line_ends_in_every_stream_it_wrote_to() {
+    let mut parser = Parser::new();
+    let frames = parser.push_bytes(
+        b"You hear a voice.<pushStream id=\"thoughts\"/>[General] hi<popStream/>\nNext line.\n",
+    );
+    let mut lines = std::collections::BTreeMap::<String, Vec<String>>::new();
+    let mut pending = std::collections::BTreeMap::<String, String>::new();
+    for frame in frames {
+        if let Frame::Text(text) = frame {
+            let line = pending.entry(text.stream.clone()).or_default();
+            line.push_str(&text.content);
+            if text.ends_line {
+                let done = std::mem::take(line);
+                lines.entry(text.stream).or_default().push(done);
+            }
+        }
+    }
+    assert_eq!(
+        lines.get(""),
+        Some(&vec![
+            "You hear a voice.".to_owned(),
+            "Next line.".to_owned()
+        ])
+    );
+    assert_eq!(
+        lines.get("thoughts"),
+        Some(&vec!["[General] hi".to_owned()])
+    );
+}
