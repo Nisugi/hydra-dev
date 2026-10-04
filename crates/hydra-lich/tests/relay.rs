@@ -271,6 +271,38 @@ async fn a_lich_that_stops_reading_is_still_stopped() {
     assert_eq!(ended, Some(Ended::Stopped));
 }
 
+/// Lines typed for a Lich that never took them -- here, one stopped before
+/// it ever connected -- are said, not silently lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_a_lich_never_took_are_said() {
+    let ruby = find_ruby().expect("Ruby, which the CI runners have");
+    let mut launch = standin(ruby);
+    launch.lich = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/never_connects.rb");
+    let mut character = Character::start(launch, &[]);
+    assert_eq!(character.types(";go2 bank").await, Outcome::Lich);
+    let stop = character.stop.clone();
+    stop.cancel();
+    let said = character
+        .next(|event| match event {
+            Event::Notice(notice)
+                if notice
+                    .lines()
+                    .iter()
+                    .any(|line| line.contains("never given")) =>
+            {
+                Some(notice.lines().to_vec())
+            }
+            _ => None,
+        })
+        .await
+        .unwrap_or_default();
+    assert!(
+        said.iter().any(|line| line.contains(";go2 bank")),
+        "{said:?}"
+    );
+    assert_eq!(character.stop().await, Some(Ended::Stopped));
+}
+
 /// The player's own Lich, offline. Run it with the checkout's folder:
 ///
 /// ```text

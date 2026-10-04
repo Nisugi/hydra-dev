@@ -277,6 +277,12 @@ impl Typing {
     pub async fn next(&mut self) -> Option<String> {
         self.0.recv().await
     }
+
+    /// Every line typed for Lich and not yet taken, taken now: what a Lich
+    /// that ended was never given.
+    pub fn waiting(&mut self) -> Vec<String> {
+        std::iter::from_fn(|| self.0.try_recv().ok()).collect()
+    }
 }
 
 /// The only way the player's Lich acts on a session.

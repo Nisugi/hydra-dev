@@ -55,7 +55,9 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hydra_session::lich::{Attached, LichDoor, LineFrom, Sending, TYPED_LINES, WIRE_CHUNKS};
+use hydra_session::lich::{
+    Attached, LichDoor, LineFrom, Sending, TYPED_LINES, Typing, WIRE_CHUNKS, Wire,
+};
 use hydra_session::{Notice, NoticeKind};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
@@ -198,11 +200,19 @@ pub fn run(
     let attached = door.attach();
     async move {
         let ended = match attached {
-            Some(attached) => {
+            Some(Attached { wire, mut typing }) => {
                 if let Some(notice) = shared_symbol(door.symbol(), door.lich_symbol()) {
                     door.say(notice);
                 }
-                relay(&door, &launch, attached, &stop).await
+                let ended = relay(&door, &launch, wire, &mut typing, &stop).await;
+                // What was typed for it and never given: said, not lost.
+                let unsent = typing.waiting();
+                if !unsent.is_empty() && ended != Ended::SessionGone {
+                    let mut lines = vec!["Typed for Lich and never given to it:".to_owned()];
+                    lines.extend(unsent.into_iter().map(|line| format!("  {line}")));
+                    door.say(Notice::table(NoticeKind::Warn, lines));
+                }
+                ended
             }
             None => Ended::Busy,
         };
@@ -232,10 +242,8 @@ fn shared_symbol(symbol: char, lich: char) -> Option<Notice> {
 async fn relay(
     door: &LichDoor,
     launch: &Launch,
-    Attached {
-        mut wire,
-        mut typing,
-    }: Attached,
+    mut wire: Wire,
+    typing: &mut Typing,
     stop: &CancellationToken,
 ) -> Ended {
     let key = match crate::new_token() {
