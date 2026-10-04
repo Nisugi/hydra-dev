@@ -231,7 +231,15 @@ impl GameState {
                 let room = self.room.id.clone();
                 self.overwatch.hid_in(room);
             }
-            Some(super::overwatch::Sighting::Revealed { .. }) => self.overwatch.clear(),
+            // A creature coming out of hiding goes back on the roster of
+            // the room it came out in.
+            Some(super::overwatch::Sighting::Revealed { id, noun, name, .. }) => {
+                self.overwatch.clear();
+                if let Ok(numeric) = id.parse::<i64>() {
+                    let now = self.game_time_now();
+                    self.creatures.register(numeric, &name, Some(&noun), now);
+                }
+            }
             None => {}
         }
         // **Group lines are read here too, for the same reason:

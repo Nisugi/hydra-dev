@@ -233,14 +233,5 @@ impl super::GameState {
         if let Some(event) = super::containers::classify_text(line, text) {
             self.containers.apply(&event);
         }
-        // A creature coming out of hiding goes back on the roster. Hiding
-        // and the reveal's clearing are read as each line arrives
-        // (`streams.rs`), to stay in wire order with any `<nav>`.
-        if let Some(super::overwatch::Sighting::Revealed { id, noun, name, .. }) =
-            super::overwatch::classify_text(line, text)
-            && let Ok(numeric) = id.parse::<i64>()
-        {
-            self.creatures.register(numeric, &name, Some(&noun), at);
-        }
     }
 }

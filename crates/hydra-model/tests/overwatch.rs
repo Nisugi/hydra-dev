@@ -164,6 +164,22 @@ mod revealing {
         );
     }
 
+    /// A creature that came out of hiding in the room the character then
+    /// left is on that room's roster, not the next one's: the reveal is read
+    /// in wire order with the `<nav>`.
+    #[test]
+    fn a_reveal_before_a_move_belongs_to_the_room_left() {
+        let state = super::state_after(&[
+            "<nav rm='7503251'/>",
+            &creature("123456", "kobold", "grimy kobold", " comes out of hiding."),
+            "<nav rm='7086'/>",
+        ]);
+        assert!(
+            !state.creatures().in_room().any(|c| c.id == 123_456),
+            "not in the room moved to"
+        );
+    }
+
     #[test]
     fn every_reveal_family_is_read() {
         // The markup is read once, so each reveal message is just its
