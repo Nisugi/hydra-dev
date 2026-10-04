@@ -43,6 +43,15 @@ impl Target {
             }
         }
         let character = character.ok_or("which character? hydra login <character>")?;
+        let (named_game, character) = game_and_name(&character);
+        let game = match (game, named_game) {
+            (Some(flag), Some(named)) if !flag.eq_ignore_ascii_case(&named) => {
+                return Err(format!(
+                    "{named}:{character} names game {named}, and --game says {flag}"
+                ));
+            }
+            (game, named) => game.or(named),
+        };
         Ok(Self {
             character,
             account,
@@ -67,10 +76,13 @@ impl Target {
         }
         Ok(names
             .into_iter()
-            .map(|character| Self {
-                character: character.clone(),
-                account: None,
-                game: None,
+            .map(|character| {
+                let (game, character) = game_and_name(character);
+                Self {
+                    character,
+                    account: None,
+                    game,
+                }
             })
             .collect())
     }
@@ -202,6 +214,17 @@ async fn send(game: &mut LiveSource, sink: &mut SessionSink, command: &str) -> R
         .map_err(|e| format!("send failed: {e}"))
 }
 
+/// A character as typed, `GS3:Nisugi` or `Nisugi`: the game named before
+/// it, if one was, and the name.
+fn game_and_name(typed: &str) -> (Option<String>, String) {
+    match typed.split_once(':') {
+        Some((game, name)) if !game.is_empty() && !name.is_empty() => {
+            (Some(game.to_owned()), name.to_owned())
+        }
+        _ => (None, typed.to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::Target;
@@ -229,6 +252,27 @@ mod tests {
         assert_eq!(t.character, "Nisugi");
         assert_eq!(t.account.as_deref(), Some("acct"));
         assert_eq!(t.game.as_deref(), Some("GS3"));
+    }
+
+    /// A character may be named as the roster names it, with its game:
+    /// `GS3:Nisugi` is Nisugi on GS3, not a character called that.
+    #[test]
+    fn a_game_before_the_name_is_the_game() {
+        let t = Target::from_args(&args(&["GS3:Nisugi"])).unwrap();
+        assert_eq!(
+            (t.character.as_str(), t.game.as_deref()),
+            ("Nisugi", Some("GS3"))
+        );
+        let t = Target::from_args(&args(&["gs3:Nisugi", "--game", "GS3"])).unwrap();
+        assert_eq!(t.game.as_deref(), Some("GS3"));
+        assert!(Target::from_args(&args(&["GS3:Nisugi", "--game", "GSX"])).is_err());
+        let many = Target::many(&args(&["GS3:Nisugi", "GSX:Sugiin"])).unwrap();
+        assert_eq!(
+            many.iter()
+                .map(|t| (t.character.as_str(), t.game.as_deref()))
+                .collect::<Vec<_>>(),
+            [("Nisugi", Some("GS3")), ("Sugiin", Some("GSX"))]
+        );
     }
 
     #[test]
