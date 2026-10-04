@@ -197,9 +197,11 @@ pub(super) fn story(
                 let own = egui::UiBuilder::new().id(ui.unique_id().with(number));
                 ui.scope_builder(own, line);
             };
+            // While Find is open every line is drawn: it scrolls to what
+            // it finds, which must be there to scroll to.
             match (&mut finder, text) {
                 (Some(finder), Some(text)) => finder.line(ui, (&text, tops.player()), draw),
-                _ => draw(ui),
+                _ => tops.line(ui, number, finder.is_none(), draw),
             }
         }
     });
@@ -324,14 +326,16 @@ pub(super) fn stream(
                 if let Some(finder) = &mut finder {
                     finder.start();
                 }
-                for (at, runs) in &kept.lines {
+                for (index, (at, runs)) in kept.lines.iter().enumerate() {
                     tops.mark(ui);
-                    let mut draw = |ui: &mut egui::Ui| {
+                    let draw = |ui: &mut egui::Ui| {
                         clicked = clicked.take().or(options.label(ui, *at, runs));
                     };
-                    match &mut finder {
-                        Some(finder) => finder.line(ui, (&plain(runs), tops.player()), draw),
-                        None => draw(ui),
+                    if let Some(finder) = &mut finder {
+                        finder.line(ui, (&plain(runs), tops.player()), draw);
+                    } else {
+                        let number = first + u64::try_from(index).unwrap_or(u64::MAX);
+                        tops.line(ui, number, true, draw);
                     }
                 }
             }
@@ -569,5 +573,46 @@ mod tests {
             });
         harness.run();
         assert_eq!(harness.query_all_by_label(">").count(), 1);
+    }
+
+    /// A long story draws only the lines near the view: the oldest, far out
+    /// of sight above it, are kept as room and not laid out; the newest are
+    /// drawn, and the pane still ends on them.
+    #[test]
+    fn only_the_lines_near_the_view_are_drawn() {
+        let mut story = Story::default();
+        for n in 0..400 {
+            said(&mut story, "", &format!("Line {n} of the long story."));
+        }
+        let mut harness = Harness::builder()
+            .with_size((420.0, 200.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: None,
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    minimap: None,
+                    travel: None,
+                    hydra: true,
+                };
+                let _ = Widget::Story.draw_with(ui, &seen, Id::new("long"), &Chosen::default());
+            });
+        // The first frame lays every line out once, to learn its height.
+        harness.run();
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Line 399 of the long story.")
+                .is_some(),
+            "the newest is drawn"
+        );
+        assert!(
+            harness
+                .query_by_label("Line 0 of the long story.")
+                .is_none(),
+            "the oldest is not"
+        );
     }
 }

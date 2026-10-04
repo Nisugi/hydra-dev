@@ -112,7 +112,7 @@ pub(super) fn scrolled(
         ui.spacing_mut().item_spacing.y += crate::theme::line_spacing(ui.ctx());
         let mut tops = Tops::at(ui, player);
         add(ui, &mut tops);
-        tops.ys
+        tops.keep(ui)
     };
     if split.open {
         both(ui, id, &mut split, (first, wrap, scroll), &mut body);

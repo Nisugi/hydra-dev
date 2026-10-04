@@ -69,7 +69,13 @@ pub(crate) fn keyed(ui: &mut egui::Ui, scroll: Option<Scroll>, add: impl FnOnce(
 
 /// Where each line of a pane starts, from the top of its content: what
 /// keeps the top pane on its lines as old ones are dropped.
-#[derive(Debug, Default)]
+///
+/// **Only the lines near the view are drawn** ([`Self::line`]). A story
+/// keeps a thousand lines, and laying every one out every frame is most of
+/// a frame's work; a line drawn once is known by its height, and while it
+/// is well out of sight only that room is kept for it. Every line is drawn
+/// while text is selected, since a copy takes only what is drawn.
+#[derive(Debug)]
 pub(crate) struct Tops {
     /// The content's top on screen, when the pane began.
     origin: f32,
@@ -77,17 +83,94 @@ pub(crate) struct Tops {
     pub(super) ys: Vec<f32>,
     /// Its pane is the one the player scrolls: the one, or the top.
     player: bool,
+    /// What it remembers of its lines' heights, and where it keeps them.
+    heights: Heights,
+    heights_id: egui::Id,
+    /// Lines out of sight may be left undrawn: no text is selected.
+    may_skip: bool,
+}
+
+/// Each line's height by its number, at one width and one size of text: a
+/// change to either lays every line out anew.
+#[derive(Clone, Debug, Default)]
+struct Heights {
+    width: f32,
+    row: f32,
+    of: std::collections::HashMap<u64, f32>,
+    /// The lowest number drawn or kept this frame: lines below it are gone.
+    lowest: Option<u64>,
 }
 
 impl Tops {
     /// Marks from the top of `ui`'s content, in the pane the player
     /// scrolls (`player`) or the other.
     pub(super) fn at(ui: &egui::Ui, player: bool) -> Self {
+        let heights_id = ui.id().with("heights");
+        let width = ui.available_width();
+        let row = ui.text_style_height(&egui::TextStyle::Body);
+        let mut heights: Heights = ui
+            .data_mut(|data| data.get_temp(heights_id))
+            .unwrap_or_default();
+        if (heights.width - width).abs() > 0.5 || (heights.row - row).abs() > 0.01 {
+            heights = Heights {
+                width,
+                row,
+                ..Heights::default()
+            };
+        }
+        heights.lowest = None;
+        let selecting = ui
+            .ctx()
+            .with_plugin(
+                |selection: &mut egui::text_selection::LabelSelectionState| {
+                    selection.has_selection()
+                },
+            )
+            .unwrap_or(false);
         Self {
             origin: ui.cursor().top(),
             ys: Vec::new(),
             player,
+            heights,
+            heights_id,
+            may_skip: !selecting,
         }
+    }
+
+    /// Draw line `number` with `draw`; or, when it has been drawn before at
+    /// this width, `skip` allows it, and it is more than a view's height out
+    /// of sight, keep only its room.
+    pub(crate) fn line(
+        &mut self,
+        ui: &mut egui::Ui,
+        number: u64,
+        skip: bool,
+        draw: impl FnOnce(&mut egui::Ui),
+    ) {
+        self.heights.lowest = Some(self.heights.lowest.map_or(number, |low| low.min(number)));
+        let top = ui.cursor().top();
+        let view = ui.clip_rect();
+        if self.may_skip
+            && skip
+            && let Some(&height) = self.heights.of.get(&number)
+            && (top + height < view.top() - view.height() || top > view.bottom() + view.height())
+        {
+            ui.add_space(height);
+            return;
+        }
+        draw(ui);
+        self.heights.of.insert(number, ui.cursor().top() - top);
+    }
+
+    /// Keep what it learned of its lines' heights for the next frame, less
+    /// the lines that are gone.
+    pub(super) fn keep(mut self, ui: &egui::Ui) -> Vec<f32> {
+        if let Some(lowest) = self.heights.lowest {
+            self.heights.of.retain(|number, _| *number >= lowest);
+        }
+        let (id, heights) = (self.heights_id, self.heights);
+        ui.data_mut(|data| data.insert_temp(id, heights));
+        self.ys
     }
 
     /// Whether its pane is the one the player scrolls.
