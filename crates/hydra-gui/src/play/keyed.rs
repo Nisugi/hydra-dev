@@ -124,15 +124,18 @@ impl Play {
     /// before (`forward` or not), round the windows showing.
     fn next_window(&mut self, forward: bool) -> Option<String> {
         let showing = self.layout.as_ref()?.showing();
+        if showing.is_empty() {
+            return None;
+        }
         let at = self
             .in_use()
             .and_then(|id| showing.iter().position(|shown| *shown == id))
             .unwrap_or(0);
         let count = showing.len();
         let next = if forward {
-            (at + 1) % count.max(1)
+            (at + 1) % count
         } else {
-            (at + count - 1) % count.max(1)
+            (at + count - 1) % count
         };
         self.in_use = showing.get(next).copied();
         None

@@ -227,3 +227,17 @@ fn the_find_bar_as_drawn() {
     harness.run_steps(8);
     harness.snapshot("find");
 }
+
+/// With no window showing, the window keys go round nothing, and do not
+/// fail doing it.
+#[test]
+fn the_window_keys_with_no_window_showing_do_nothing() {
+    let context = egui::Context::default();
+    let mut play = Play::new(0, "Ashryn", None, None);
+    let mut empty = crate::layout::Layout::fitted(egui::vec2(800.0, 600.0));
+    empty.holders.clear();
+    play.layout = Some(empty);
+    play.act(&context, Action::PreviousWindow);
+    play.act(&context, Action::NextWindow);
+    assert_eq!(play.in_use, None);
+}
