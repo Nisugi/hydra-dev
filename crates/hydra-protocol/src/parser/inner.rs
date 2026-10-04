@@ -52,6 +52,22 @@ pub(super) fn children(tag: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every tag in a paired tag's body that is not one of the children `named`
+/// (open or close), each as `(name, raw)`: what an assembled envelope has no
+/// field for, to be reported rather than dropped.
+pub(super) fn other_children(tag: &str, named: &[&str]) -> Vec<(String, String)> {
+    inner_text(tag)
+        .split('<')
+        .skip(1)
+        .filter_map(|part| {
+            let own = part.find('>').map_or(part, |end| &part[..end]);
+            let raw = format!("<{own}>");
+            let name = text::tag_name(&raw).to_owned();
+            (!name.is_empty() && !named.contains(&name.as_str())).then_some((name, raw))
+        })
+        .collect()
+}
+
 /// A tag's inner text as the layer above should receive it: nested markup
 /// flattened away, entities decoded, control characters stripped.
 ///

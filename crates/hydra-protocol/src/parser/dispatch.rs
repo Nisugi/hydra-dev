@@ -591,12 +591,33 @@ impl Parser {
     /// its close -- its body is prose in `<result>` sections, 7 to 50 lines
     /// of it (`view_item.rs`).
     fn assembled(&mut self, name: &str, tag: &str, frames: &mut Vec<Frame>) {
-        match name {
-            "menu" => frames.push(Frame::MenuResponse(menu(tag))),
-            "cmdlist" => frames.push(cmdlist(tag)),
-            "inventoryManager" => frames.push(super::inventory::inventory_manager(tag)),
-            "inventoryViewItem" => self.open_view_item(tag, frames),
-            _ => frames.push(objectives(tag)),
+        let named: &[&str] = match name {
+            "menu" => {
+                frames.push(Frame::MenuResponse(menu(tag)));
+                &["mi"]
+            }
+            "cmdlist" => {
+                frames.push(cmdlist(tag));
+                &["cli"]
+            }
+            "inventoryManager" => {
+                frames.push(super::inventory::inventory_manager(tag));
+                &["i", "continuation"]
+            }
+            "inventoryViewItem" => return self.open_view_item(tag, frames),
+            _ => {
+                frames.push(objectives(tag));
+                &["objective"]
+            }
+        };
+        // Every other tag in the body is reported as any tag is: a child
+        // the wire grows is seen, not dropped.
+        for (child, raw) in super::inner::other_children(tag, named) {
+            if tags::is_known(&child) {
+                frames.push(Frame::structural(&child, &raw));
+            } else {
+                frames.push(Frame::UnknownTag { name: child, raw });
+            }
         }
     }
 }
