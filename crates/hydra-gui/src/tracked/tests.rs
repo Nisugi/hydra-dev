@@ -147,6 +147,32 @@ fn they_are_kept_beside_the_layout() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A file that could not be read -- a hand edit that broke it, a later
+/// build's -- is kept beside it as `.unread` when the list is next saved,
+/// not written over.
+#[test]
+fn a_file_that_could_not_be_read_is_kept_not_written_over() {
+    let dir = std::env::temp_dir().join(format!("hydra-tracked-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("made");
+    let path = dir.join("gs3_ashryn.tracked.json");
+    std::fs::write(&path, "{ broken").expect("written");
+    let mut tracked = TrackedEffects::load(&dir, Some("GS3"), "Ashryn");
+    assert_eq!(tracked, TrackedEffects::default(), "read as none");
+    tracked.apply(Change::Track(
+        Category::Cooldowns,
+        "Surge of Strength".into(),
+    ));
+    tracked.save(&dir, Some("GS3"), "Ashryn").expect("saved");
+    let kept = dir.join("gs3_ashryn.tracked.json.unread");
+    assert_eq!(
+        std::fs::read_to_string(&kept).ok().as_deref(),
+        Some("{ broken")
+    );
+    assert_eq!(TrackedEffects::load(&dir, Some("GS3"), "Ashryn"), tracked);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The settings table writes each tracked effect a row, and what it writes
 /// reads back the same; a row naming no list, or a colour that is not one,
 /// is refused, and an empty row is left out.

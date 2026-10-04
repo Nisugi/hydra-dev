@@ -31,6 +31,7 @@ pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
 #[cfg(test)]
 use kept::file;
 pub(crate) use kept::file as character_file;
+pub(crate) use kept::keep_unread;
 pub(crate) use moves::Taking;
 pub(crate) use preset::{Library, Preset};
 

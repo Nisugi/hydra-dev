@@ -48,8 +48,9 @@ impl Layout {
 }
 
 /// The file at `path` moved beside itself when it is there and does not
-/// read as this build's: the layout's, and the preset library's.
-pub(super) fn keep_unread(path: &Path, reads: impl Fn(&str) -> bool) -> std::io::Result<()> {
+/// read as this build's: the layout's, the preset library's and the tracked
+/// effects'.
+pub(crate) fn keep_unread(path: &Path, reads: impl Fn(&str) -> bool) -> std::io::Result<()> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(()),

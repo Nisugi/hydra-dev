@@ -207,11 +207,14 @@ impl TrackedEffects {
             .unwrap_or_default()
     }
 
-    /// Write to `dir`.
+    /// Write to `dir`. **A file already there that [`Self::load`] could not
+    /// read is kept** beside it as `.unread`, as a layout's is: it loaded as
+    /// none, and the first change would otherwise write over it.
     ///
     /// # Errors
     ///
-    /// The file could not be written.
+    /// The file could not be written, or an unread file could not be kept:
+    /// one kept earlier is still there.
     pub(crate) fn save(
         &self,
         dir: &Path,
@@ -219,6 +222,9 @@ impl TrackedEffects {
         character: &str,
     ) -> std::io::Result<()> {
         let path = file(dir, instance, character);
+        crate::layout::keep_unread(&path, |text| {
+            serde_json::from_str::<Self>(text).is_ok_and(|kept| kept.version == VERSION)
+        })?;
         crate::store::save_json(dir, &path, self)
     }
 }
