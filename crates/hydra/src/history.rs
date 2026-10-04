@@ -234,15 +234,11 @@ fn is_time(word: &str) -> bool {
         })
 }
 
-/// `.history` on `character`'s command line, saying what it read on
-/// `handle`; `roster_name` finds its settings, read again at each use.
-pub(crate) fn family(
-    handle: SessionHandle,
-    character: &str,
-    roster_name: String,
-) -> crate::commands::Handler {
+/// `.history` on the command line of the character `roster_name` names
+/// (`GAME:Name`), saying what it read on `handle`: its log, and its
+/// settings, read again at each use.
+pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::commands::Handler {
     let handler = handle;
-    let character = character.to_owned();
     Arc::new(move |line: &str, _| {
         let command = match parse(line)? {
             Ok(command) => command,
@@ -251,8 +247,7 @@ pub(crate) fn family(
                 return Some(Claimed::Done);
             }
         };
-        let (handle, character, roster_name) =
-            (handler.clone(), character.clone(), roster_name.clone());
+        let (handle, roster_name) = (handler.clone(), roster_name.clone());
         tokio::spawn(async move {
             // What the writer holds is the last second of play, which is the
             // part a player reading back is most likely to want.
@@ -262,7 +257,7 @@ pub(crate) fn family(
                     crate::pages::log_settings(&crate::account::data_dir(), &roster_name)
                         .keep_days
                         .unwrap_or(0);
-                run(&writer::root(), &character, keep_days, command)
+                run(&writer::root(), &roster_name, keep_days, command)
             })
             .await;
             match read {

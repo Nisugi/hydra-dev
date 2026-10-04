@@ -51,7 +51,7 @@ pub(crate) fn install(
     let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
     let families: Vec<Handler> = vec![
         help(handle.clone()),
-        crate::history::family(handle.clone(), &login.character, roster_name.clone()),
+        crate::history::family(handle.clone(), roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),

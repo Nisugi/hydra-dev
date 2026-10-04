@@ -155,3 +155,37 @@ fn an_export_writes_the_days_and_tags_asked_for_with_each_lines_day() {
     // An export is not read back as a day of the log.
     assert_eq!(reader::days(&root, "Nisugi").expect("days").len(), 2);
 }
+
+/// One name on two games is two logs: each kept in its game's folder, and
+/// one's retention never reaches the other's days.
+#[test]
+fn the_same_name_on_two_games_keeps_two_logs() {
+    let root = temp_dir("two-games");
+    for who in ["GS3:Nisugi", "GST:Nisugi"] {
+        let path = writer::day_path(&root, who, "2026-09-01");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, "[12:00:00.000][main] old\n").unwrap();
+    }
+    assert_ne!(
+        writer::dir(&root, "GS3:Nisugi"),
+        writer::dir(&root, "GST:Nisugi")
+    );
+    retention::prune(&root, "GST:Nisugi", 7, "2026-09-29").unwrap();
+    assert!(writer::day_path(&root, "GS3:Nisugi", "2026-09-01").exists(), "Prime's kept");
+    assert!(!writer::day_path(&root, "GST:Nisugi", "2026-09-01").exists(), "Test's pruned");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A log kept before games were told apart -- under the name alone -- is
+/// moved to Prime's folder once; another game's character starts its own.
+#[test]
+fn a_log_kept_by_name_alone_moves_to_primes_folder_once() {
+    let root = temp_dir("adopt");
+    file(&root, "2026-09-01", &[("main", "kept")]).unwrap();
+    assert!(!writer::adopt_unscoped(&root, "GST:Nisugi").unwrap(), "not Test's");
+    assert!(writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap());
+    assert!(writer::day_path(&root, "GS3:Nisugi", "2026-09-01").exists());
+    assert!(!writer::dir(&root, "Nisugi").exists());
+    assert!(!writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap(), "once");
+    let _ = fs::remove_dir_all(&root);
+}

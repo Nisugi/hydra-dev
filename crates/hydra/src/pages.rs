@@ -94,7 +94,7 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, claimant::SECTION)?,
                     &section(&file, Shown::SECTION)?,
                 ),
-                log_rows(&section(&file, LOG_SECTION)?, name),
+                log_rows(&section(&file, LOG_SECTION)?, character),
                 theme_rows(
                     &section(&file, Chosen::SECTION)?,
                     &Themes::load(&dir.join("themes")).names(),
@@ -239,7 +239,7 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
     vec![symbol, lich, tags]
 }
 
-fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
+fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
     let keep_days = log.keep_days.unwrap_or(0);
     let keep = Row {
         key: KEEP.to_owned(),
@@ -249,11 +249,16 @@ fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
         } else {
             format!(
                 "Days kept, counting today; 0 is forever. {}",
-                retention::doomed(&writer::root(), name, keep_days, &hydra_net::date_dir())
-                    .map_or_else(
-                        |why| format!("The log could not be read: {why}"),
-                        |doomed| retention::preview(&doomed),
-                    )
+                retention::doomed(
+                    &writer::root(),
+                    character,
+                    keep_days,
+                    &hydra_net::date_dir()
+                )
+                .map_or_else(
+                    |why| format!("The log could not be read: {why}"),
+                    |doomed| retention::preview(&doomed),
+                )
             )
         },
         kind: RowKind::Whole {
@@ -271,7 +276,7 @@ fn log_rows(log: &LogSettings, name: &str) -> Vec<Row> {
             "Gzip each finished month or week (Eastern, as the game keeps time) into one file. \
              Today's log stays plain text, and .history and the Log window read archives as \
              they read the rest. {}",
-            disk_used(name)
+            disk_used(character)
         ),
         kind: RowKind::Choice(
             [
@@ -383,10 +388,11 @@ fn theme_change(
     })
 }
 
-/// What `name`'s player log takes on disk, as the page says it.
-fn disk_used(name: &str) -> String {
+/// What `character`'s (`GAME:Name`) player log takes on disk, as the page
+/// says it.
+fn disk_used(character: &str) -> String {
     use hydra_ui::settings::size;
-    match archive::usage(&writer::root(), name) {
+    match archive::usage(&writer::root(), character) {
         Ok(usage) if usage.days == 0 => "Nothing is kept yet.".to_owned(),
         Ok(usage) => format!(
             "Kept now: {} days, {} in all ({} plain, {} archived).",

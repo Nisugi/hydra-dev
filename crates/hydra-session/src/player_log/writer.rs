@@ -448,9 +448,60 @@ pub fn days(root: &Path, character: &str) -> io::Result<Vec<PathBuf>> {
 }
 
 /// The directory one character's day-files live in, under `root`.
+///
+/// A character is named as the roster names it, `GAME:Name`, and its log is
+/// kept under its game: `player/gs3/nisugi/`. One name may be a character on
+/// two games, each with its own log and its own retention, which must never
+/// reach the other's files. A name with no game is kept as
+/// `player/<name>/`, where logs were kept before games were told apart.
 #[must_use]
 pub fn dir(root: &Path, character: &str) -> PathBuf {
-    root.join(SUBDIR).join(safe_name(character))
+    match whose(character) {
+        (Some(game), name) => root
+            .join(SUBDIR)
+            .join(safe_name(game))
+            .join(safe_name(name)),
+        (None, name) => root.join(SUBDIR).join(safe_name(name)),
+    }
+}
+
+/// `GAME:Name` as its game and its name; a name alone has no game.
+fn whose(character: &str) -> (Option<&str>, &str) {
+    match character.split_once(':') {
+        Some((game, name)) if !game.trim().is_empty() && !name.trim().is_empty() => {
+            (Some(game.trim()), name.trim())
+        }
+        _ => (None, character),
+    }
+}
+
+/// The game logs were kept for before games were told apart: Prime's.
+const UNSCOPED_GAME: &str = "GS3";
+
+/// Move `character`'s log from where logs were kept before games were told
+/// apart, `player/<name>/`, to its game's folder, once: for Prime's
+/// character only, whose those logs almost always are, and only when its
+/// game's folder does not exist yet. `false` when there was nothing to move.
+///
+/// # Errors
+///
+/// The folder could not be moved.
+pub fn adopt_unscoped(root: &Path, character: &str) -> io::Result<bool> {
+    let (Some(game), name) = whose(character) else {
+        return Ok(false);
+    };
+    if !game.eq_ignore_ascii_case(UNSCOPED_GAME) {
+        return Ok(false);
+    }
+    let (old, new) = (dir(root, name), dir(root, character));
+    if !old.is_dir() || new.exists() {
+        return Ok(false);
+    }
+    if let Some(parent) = new.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::rename(old, new)?;
+    Ok(true)
 }
 
 /// The file one character's lines for `key` go to, under `root`: a
@@ -460,10 +511,11 @@ pub fn day_path(root: &Path, character: &str, key: &str) -> PathBuf {
     dir(root, character).join(file_name(character, key))
 }
 
-/// The name of the file for `key`: `<character>_<key>.log`.
+/// The name of the file for `key`: `<name>_<key>.log`, the character's
+/// name without its game.
 #[must_use]
 pub fn file_name(character: &str, key: &str) -> String {
-    format!("{}_{key}.log", safe_name(character))
+    format!("{}_{key}.log", safe_name(whose(character).1))
 }
 
 /// The day a day-file is for, `YYYY-MM-DD`, read off its name; `None` for a

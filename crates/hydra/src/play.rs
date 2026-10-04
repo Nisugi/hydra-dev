@@ -193,19 +193,27 @@ pub fn supervised_with(
         let roster_name = format!("{}:{}", login.game_code, login.character);
         let settings = crate::pages::log_settings(&data, &roster_name);
         session = session.with_player_log(
-            player_log(&login.character, &settings),
+            player_log(
+                &format!("{}:{}", login.game_code, login.character),
+                &settings,
+            ),
             Capture::default().with(&settings),
         );
     }
     Ok(session)
 }
 
-/// `character`'s player log, its writer running on this runtime, under the
-/// log folder's `player`; its closed days archived and its oldest removed
-/// first, as its `settings` say, off the runtime's workers. Must be called
-/// on the runtime.
+/// `character`'s (`GAME:Name`) player log, its writer running on this
+/// runtime, under the log folder's `player`; its closed days archived and
+/// its oldest removed first, as its `settings` say, off the runtime's
+/// workers. Must be called on the runtime.
 fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
     let root = hydra_net::log_dir();
+    // Before the writer opens anything: a log kept before games were told
+    // apart goes to its game's folder first.
+    if let Err(e) = writer::adopt_unscoped(&root, character) {
+        eprintln!("[hydra] {character}'s player log could not be moved to its game's folder: {e}");
+    }
     let (log, sink) = PlayerLog::new();
     tokio::spawn(writer::PlayerWriter::new(&root, character).run(sink));
     let character = character.to_owned();

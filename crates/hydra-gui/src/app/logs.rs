@@ -16,7 +16,7 @@ impl App {
     pub(super) fn open_log(&mut self, seat: &Seat) {
         self.logs
             .entry(seat.id)
-            .or_insert_with(|| Logs::new(&seat.name))
+            .or_insert_with(|| Logs::new(&format!("{}:{}", seat.game, seat.name)))
             .open = true;
     }
 
