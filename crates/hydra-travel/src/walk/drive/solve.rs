@@ -189,7 +189,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     }
 
     /// Steps run beside the plan, to their end: whether they worked.
-    async fn aside(
+    pub(super) async fn aside(
         &mut self,
         trip: &mut Trip,
         map: &Map,

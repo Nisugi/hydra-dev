@@ -44,9 +44,12 @@
 //! stance or a language is not put back on a stop. A walk that lost its
 //! connection sends nothing at all.
 
+mod confluence;
 mod deeds;
 mod preflight;
 mod solve;
+
+pub use confluence::{ELEMENT, LAST_INSTABILITY};
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -100,6 +103,16 @@ pub struct Setting {
     pub last_room: Option<u32>,
     /// The names the player saved, for a routine's walk to a place.
     pub targets: BTreeMap<String, Vec<u32>>,
+    /// Into the Elemental Confluence first, as go2 goes: by an instability
+    /// of the walker's element (`drive::confluence`).
+    pub into: Option<super::instability::Into>,
+    /// go2's `--instability=<room>`: the instability to use.
+    pub instability_at: Option<u32>,
+    /// The instabilities seen lately on this game, as the travel file keeps
+    /// them.
+    pub instabilities: Vec<super::instability::Seen>,
+    /// Seconds since 1970, now: what "lately" is measured from.
+    pub now: u64,
 }
 
 /// How a walk ended.
@@ -141,6 +154,8 @@ pub struct Walked {
     /// What a crossing took out of a container (as the map names it) and
     /// was not seen to put back; and whether a stop's one put-back was sent.
     pub still_out: Option<(String, bool)>,
+    /// The instabilities seen lately, when the walk changed them: to keep.
+    pub instabilities: Option<Vec<super::instability::Seen>>,
 }
 
 /// Walk to `goal` on `handle`'s character, over `map`, until it arrives,
@@ -192,10 +207,27 @@ pub async fn walk(
         unanswered: None,
         kept: super::routines::Kept::default(),
         prompts: 0,
+        instabilities: setting.instabilities.clone(),
+        instabilities_changed: false,
+        now: setting.now,
+        table: None,
     };
-    let ended = match driver.preflight(&mut trip, map, &setting).await {
-        Ok(()) => driver.walk(&mut trip, map, &setting).await,
-        Err(ended) => ended,
+    let ended = match setting.into {
+        Some(into) => match driver.enter_the_plane(&mut trip, map, &setting, into).await {
+            // Inside, and on to a room of the plane.
+            Ok(Some(room)) => {
+                let mut inside = Trip::seeded(room, trip.draw());
+                let ended = driver.walk(&mut inside, map, &setting).await;
+                trip = inside;
+                ended
+            }
+            Ok(None) => Ended::Arrived,
+            Err(ended) => ended,
+        },
+        None => match driver.preflight(&mut trip, map, &setting).await {
+            Ok(()) => driver.walk(&mut trip, map, &setting).await,
+            Err(ended) => ended,
+        },
     };
     if matches!(ended, Ended::Stopped | Ended::Halted(_)) {
         driver.take_back_once().await;
@@ -209,6 +241,7 @@ pub async fn walk(
         stance_before: driver.stance_before,
         speech_before: driver.speech_before,
         still_out: driver.taken.map(|taken| (taken.name, taken.sent_back)),
+        instabilities: driver.instabilities_changed.then_some(driver.instabilities),
     }
 }
 
@@ -223,6 +256,7 @@ fn gone(trip: &Trip) -> Walked {
         stance_before: None,
         speech_before: None,
         still_out: None,
+        instabilities: None,
     }
 }
 
@@ -304,6 +338,14 @@ struct Driver<'a, F, W> {
     /// How many prompts the game has sent: what tells a line's own prompt
     /// from one before it.
     prompts: u64,
+    /// The instabilities seen lately, and whether this walk changed them.
+    instabilities: Vec<super::instability::Seen>,
+    instabilities_changed: bool,
+    /// Seconds since 1970 when the walk set out.
+    now: u64,
+    /// The map's `instability` table for the instability the walker last
+    /// entered the plane by: that room, and the table.
+    table: Option<(u32, HashMap<u32, f64>)>,
 }
 
 /// What one [`Driver::turn`] came to.
@@ -355,6 +397,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             here,
             ms: u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
+        self.price_the_way_out(map, setting);
         let walker = self.walker(setting);
         let said = trip.tick(map, &walker, now);
         if let Some(typeahead) = trip.typeahead_learned() {
@@ -410,7 +453,38 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     fn walker(&self, setting: &Setting) -> cena_map::Walker {
         let mut walker = walker_from(&self.state, &setting.settings, &self.memories);
         walker.flags.extend(self.found.clone());
+        if let Some((_, table)) = &self.table {
+            walker
+                .tables
+                .insert("instability".to_owned(), table.clone());
+        }
         walker
+    }
+
+    /// The map's `instability` table, worked out once for the instability
+    /// the walker last entered the plane by ([`LAST_INSTABILITY`]): leaving
+    /// the plane puts it back there, so the way out to each town costs the
+    /// walk from it. Unknown, and so shut, for a walker Hydra did not see
+    /// go in.
+    fn price_the_way_out(&mut self, map: &Map, setting: &Setting) {
+        let Some(entered) = self
+            .memories
+            .get(LAST_INSTABILITY)
+            .and_then(|room| room.parse::<u32>().ok())
+        else {
+            self.table = None;
+            return;
+        };
+        if self.table.as_ref().is_some_and(|(at, _)| *at == entered) {
+            return;
+        }
+        let walker = walker_from(&self.state, &setting.settings, &self.memories);
+        let table = super::instability::instability_table(
+            map,
+            RoomId(entered),
+            crate::route::pricing(&walker),
+        );
+        self.table = Some((entered, table));
     }
 
     /// Tell `shown` the route from `here` on, when it is not what it last

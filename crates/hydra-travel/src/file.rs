@@ -76,6 +76,11 @@ struct Shared {
     /// By `<instance>_<character>`, as the character's other files are named.
     #[serde(default)]
     characters: BTreeMap<String, Spot>,
+    /// The instabilities onto the Elemental Confluence seen lately, by
+    /// instance: go2's `recent-instabilities`, which every character on the
+    /// game shares (`crate::walk::instability`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    instabilities: BTreeMap<String, Vec<crate::walk::instability::Seen>>,
 }
 
 /// One character's spot.
@@ -237,6 +242,39 @@ pub fn save_memories(
 ) -> io::Result<()> {
     change(dir, |shared| {
         memories.clone_into(&mut spot_in(shared, instance, character)?.memories);
+        Ok(())
+    })
+}
+
+/// The instabilities seen lately on `instance`, as the file keeps them.
+///
+/// # Errors
+///
+/// [`Refused`], as [`load`].
+pub fn instabilities(
+    dir: &Path,
+    instance: &str,
+) -> Result<Vec<crate::walk::instability::Seen>, Refused> {
+    let shared = read(dir)?;
+    Ok(key_in(&shared.instabilities, instance)
+        .and_then(|key| shared.instabilities.get(&key).cloned())
+        .unwrap_or_default())
+}
+
+/// Keep `seen` as the instabilities seen lately on `instance`, in place of
+/// what was.
+///
+/// # Errors
+///
+/// As [`save_last_room`].
+pub fn save_instabilities(
+    dir: &Path,
+    instance: &str,
+    seen: &[crate::walk::instability::Seen],
+) -> io::Result<()> {
+    change(dir, |shared| {
+        let key = key_in(&shared.instabilities, instance).unwrap_or_else(|| instance.to_owned());
+        shared.instabilities.insert(key, seen.to_vec());
         Ok(())
     })
 }

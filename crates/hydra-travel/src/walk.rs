@@ -46,6 +46,7 @@
 
 pub mod drive;
 mod hands;
+pub mod instability;
 mod kept;
 mod mover;
 mod pace;

@@ -12,6 +12,10 @@
 //! .go2 delete den           forget it (--global: everyone's)
 //! .go2 stop                 stop walking
 //! .go2 coverage             how much of the map Hydra walks yet
+//! .go2 confluence           into the Elemental Confluence, by an instability
+//!                           of your element (-hot, -cold: on to that half;
+//!                           .go2 instability: to the instability only;
+//!                           --instability=<room>: by that one)
 //! .route2 bank              show the way, and send nothing; on the minimap too
 //! .route2 clear             take it off the minimap
 //! .go2 help                 these
@@ -35,6 +39,8 @@ pub const HELP: &[&str] = &[
     "go2 delete <name>        forget it; --global for everyone's",
     "go2 stop                 stop walking",
     "go2 coverage             how much of the map Hydra walks yet",
+    "go2 confluence           into the Elemental Confluence by an instability of your element; confluence-hot, confluence-cold",
+    "go2 instability          to an instability of your element; --instability=<room> to use that one",
     "route2 <place>           show the way, and send nothing; on the minimap too",
     "route2 clear             take the way off the minimap",
 ];

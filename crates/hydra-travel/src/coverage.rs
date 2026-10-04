@@ -20,10 +20,10 @@ use std::collections::BTreeMap;
 
 use cena_map::{Crossing, Exit, Map, Routine};
 
-/// The kinds the walker runs. Costs that ask the walker about itself are
-/// priced by the map's own conditions; `cost Table` waits for the
-/// Confluence, whose search fills its table. Every step of the converted
-/// stringprocs is run, and every named routine (stage 5).
+/// The kinds the walker runs: every crossing, step and routine the map
+/// names, and every cost. `cost Table` is the way out of the Confluence,
+/// priced from the instability the walker entered by (`walk::instability`).
+/// Travel is done when the map holds nothing else.
 pub const RUNS: &[&str] = &[
     "command",
     "pass",
@@ -31,6 +31,7 @@ pub const RUNS: &[&str] = &[
     "cost Gated",
     "cost Ladder",
     "cost Hasted",
+    "cost Table",
     "step Ask",
     "step Await",
     "step AwaitAny",
@@ -214,7 +215,7 @@ mod tests {
 
     /// The ratchet: the built-in map's exits not yet walked, held exactly.
     /// Lower it when the walker runs more; it may never rise.
-    const UNWALKED: usize = 477;
+    const UNWALKED: usize = 0;
 
     #[test]
     fn the_count_of_what_is_not_walked_yet() {

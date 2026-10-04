@@ -28,6 +28,7 @@ use hydra_travel::file::{self, Notes, Whose};
 use hydra_travel::route::{self, Meant};
 use hydra_travel::walk::Why;
 use hydra_travel::walk::drive::{self, Ended, Setting, Walked};
+use hydra_travel::walk::instability::{self, Into};
 use hydra_travel::{Map, RoomId, Uid, Walker, facts};
 use tokio_util::sync::CancellationToken;
 
@@ -192,6 +193,15 @@ async fn go(
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
+    // go2's `--instability=<room>`, and the place without it.
+    let instability_at = what
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("--instability=")?.parse::<u32>().ok());
+    let what = what
+        .split_whitespace()
+        .filter(|word| !word.starts_with("--instability="))
+        .collect::<Vec<_>>()
+        .join(" ");
     let map = Arc::clone(&here.map);
     let (from, memories, targets) = (
         here.room,
@@ -199,6 +209,10 @@ async fn go(
         here.notes.targets.clone(),
     );
     let goal = blocking(move || {
+        // The Confluence's own words first: no room of the map is them.
+        if let Some(into) = instability::asked(&here.map, here.room, &what, None) {
+            return Ok((plane_room(&here.map), Some(into)));
+        }
         match route::destination(
             &here.map,
             &here.walker,
@@ -206,7 +220,10 @@ async fn go(
             &what,
             &here.notes.targets,
         ) {
-            Meant::Room(goal) => Ok(goal),
+            Meant::Room(goal) => Ok((
+                goal,
+                instability::asked(&here.map, here.room, &what, Some(goal)),
+            )),
             Meant::Several(rooms) => Err(Said::Lines(several(&here.map, &what, &rooms))),
             Meant::Nowhere => Err(Said::Lines(vec![format!(
                 "I do not know a way to {what} from here."
@@ -214,11 +231,11 @@ async fn go(
         }
     })
     .await?;
-    let goal = match goal {
+    let (goal, into) = match goal {
         Ok(goal) => goal,
         Err(said) => return Ok(said),
     };
-    if goal == from {
+    if goal == from && into.is_none() {
         return Ok(Said::Lines(vec![format!(
             "You are there already ({}).",
             goal.0
@@ -233,12 +250,35 @@ async fn go(
         memories,
         last_room: Some(from.0),
         targets,
+        into,
+        instability_at,
+        instabilities: file::instabilities(dir, instance).unwrap_or_default(),
+        now: std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| since.as_secs()),
     };
     set_out(handle.clone(), roster_name.to_owned(), map, goal, setting);
-    Ok(Said::Lines(vec![format!(
-        "Walking to {named} ({}).",
-        goal.0
-    )]))
+    let said = match into {
+        Some(Into::Instability) => "Looking for an instability of your element.".to_owned(),
+        Some(Into::Plane | Into::Hot | Into::Cold) => {
+            "Into the Elemental Confluence, by an instability of your element.".to_owned()
+        }
+        Some(Into::Room(_)) | None => format!("Walking to {named} ({}).", goal.0),
+    };
+    Ok(Said::Lines(vec![said]))
+}
+
+/// A room of the Elemental Confluence: the goal a walk into the plane is
+/// given, though go2's words decide where it ends.
+fn plane_room(map: &Map) -> RoomId {
+    map.rooms()
+        .iter()
+        .find(|room| {
+            room.title
+                .first()
+                .is_some_and(|title| title == instability::PLANE)
+        })
+        .map_or(RoomId(0), |room| room.id)
 }
 
 /// The walk to `goal`, in a task of its own, in place of any walk before it.
@@ -303,6 +343,10 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
     let dir = crate::account::data_dir();
     if let (Some(room), Ok((instance, name))) = (walked.last_room, crate::pages::who(roster_name)) {
         let _ = file::save_last_room(&dir, instance, name, room.0);
+    }
+    if let (Some(seen), Ok((instance, _))) = (&walked.instabilities, crate::pages::who(roster_name))
+    {
+        let _ = file::save_instabilities(&dir, instance, seen);
     }
     if let Some(typeahead) = walked.typeahead {
         let _ = crate::pages::apply(
@@ -408,6 +452,16 @@ async fn shown(
     let _ = file::save_last_room(dir, instance, name, here.room.0);
     let character = roster_name.to_owned();
     blocking(move || {
+        // No exit of the map goes into the plane: the way is found by
+        // searching, so there is no route to show.
+        if instability::asked(&here.map, here.room, &what, None).is_some() {
+            return Ok(Said::Lines(vec![
+                "The way into the Elemental Confluence is found by searching for an \
+                 instability of your element, so there is no route to show. .go2 confluence \
+                 goes."
+                    .to_owned(),
+            ]));
+        }
         let meant = route::destination(
             &here.map,
             &here.walker,

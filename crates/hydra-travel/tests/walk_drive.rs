@@ -68,6 +68,7 @@ async fn set_out(
                     stance_before: None,
                     speech_before: None,
                     still_out: None,
+                    instabilities: None,
                 },
                 Vec::new(),
             );
