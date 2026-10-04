@@ -173,7 +173,7 @@ pub fn supervised_with(
     .with_store(data.clone());
     if hydra_gui::records_sessions(&data) {
         let mut redactions = Redactions::new();
-        redactions.account(&login.account);
+        redactions.account_of(&login.account, &login.character);
         let dir = hydra_net::log_dir().join(hydra_net::date_dir());
         let sink =
             SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)

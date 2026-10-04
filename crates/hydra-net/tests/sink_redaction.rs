@@ -652,3 +652,20 @@ fn a_name_that_ends_a_write_is_judged_with_the_next() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An account that is the character's own name is not hidden: a recording
+/// keeps character names. Any other account still is.
+#[test]
+fn an_account_that_is_the_characters_name_is_kept() {
+    let mut same = Redactions::new();
+    same.account_of("Nisugi", "Nisugi");
+    assert_eq!(
+        same.apply("Nisugi waves. A	NISUGI	KEY"),
+        "Nisugi waves. A	NISUGI	KEY"
+    );
+    assert!(same.is_empty());
+
+    let mut other = Redactions::new();
+    other.account_of("someacct", "Nisugi");
+    assert_eq!(other.apply("A	SOMEACCT	KEY"), "A	<ACCOUNT>	KEY");
+}

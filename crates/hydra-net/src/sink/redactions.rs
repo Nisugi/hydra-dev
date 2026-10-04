@@ -66,6 +66,15 @@ impl Redactions {
         self.add(&account.to_uppercase(), "<ACCOUNT>");
     }
 
+    /// The account of the character `character` logs in, unless the account
+    /// is that character's name: a recording keeps character names, which
+    /// the game says everywhere, and the account goes with it then.
+    pub fn account_of(&mut self, account: &str, character: &str) {
+        if !account.trim().eq_ignore_ascii_case(character.trim()) {
+            self.account(account);
+        }
+    }
+
     /// The session key from `L`. One-shot and short-lived, but it is a
     /// credential for as long as it is valid.
     pub fn key(&mut self, key: &str) {
