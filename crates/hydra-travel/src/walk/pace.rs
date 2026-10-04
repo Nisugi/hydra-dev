@@ -20,9 +20,9 @@
 //!   the batch, and the walker goes on one move at a time from where it is.
 //! - **Anything the game says about a move** (a closed door, *you can't go
 //!   there*, roundtime) stops sending; once the walker has stopped moving,
-//!   the trip plans again from the room it is in, and the next move from
-//!   that room goes alone, with its whole set of remedies. Past it,
-//!   batching goes on.
+//!   the trip plans again from the room it is in, and the move refused goes
+//!   alone whenever it comes again, with its whole set of remedies. Past
+//!   it, batching goes on.
 //!
 //! The typeahead is the Travel page's (`crate::settings`).
 
@@ -136,6 +136,16 @@ impl Batch {
         }
     }
 
+    /// The move the game refused when the walker was in `here`: the next
+    /// one the batch sent from there, if `here` is on its way.
+    pub(super) fn refused_from(&self, here: RoomId) -> Option<(RoomId, RoomId)> {
+        if here == self.at {
+            return Some((here, *self.expected.front()?));
+        }
+        let at = self.expected.iter().position(|room| *room == here)?;
+        Some((here, *self.expected.get(at + 1)?))
+    }
+
     /// Where the walker is now, at `ms`; `stalled_ms` is how long it may go
     /// without landing anywhere.
     pub(super) fn landed(&mut self, here: RoomId, ms: u64, stalled_ms: u64) -> Ahead {
@@ -193,10 +203,8 @@ impl Trip {
         ms: u64,
     ) -> Option<Said> {
         // A move refused in a batch goes alone; once past it, on as before.
-        match self.alone_from {
-            Some(room) if room == here => return None,
-            Some(_) => self.alone_from = None,
-            None => {}
+        if self.alone.is_some_and(|(_, to)| to == here) {
+            self.alone = None;
         }
         // Never the trip's first move, and only on its feet.
         if !self.left_first_room
@@ -226,6 +234,9 @@ impl Trip {
             let Crossing::Command(command) = &exit.crossing else {
                 break;
             };
+            if self.alone == Some((leaving, next)) {
+                break;
+            }
             if command.contains('{') {
                 break;
             }
@@ -260,9 +271,6 @@ impl Trip {
             if here != self.settled_at {
                 self.settled_at = here;
                 self.settle_until = ms + SETTLE_MS;
-                if self.alone_from.is_some() {
-                    self.alone_from = Some(here);
-                }
             }
             return Some(Said::Hold);
         }
@@ -292,7 +300,7 @@ impl Trip {
                 // Refused for a reason of its own, not for going too fast:
                 // that move is met alone next time.
                 if feedback.iter().any(|said| *said != MoveFeedback::TypeAhead) {
-                    self.alone_from = Some(here);
+                    self.alone = batch.refused_from(here);
                 }
                 self.batch = None;
                 self.ahead.clear();

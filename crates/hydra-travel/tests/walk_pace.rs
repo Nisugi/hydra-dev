@@ -167,3 +167,38 @@ fn a_move_refused_in_a_batch_goes_alone_next_time() {
         "past it, batched again"
     );
 }
+
+/// The refused move goes alone wherever the walker settles: carried into a
+/// side room by the moves after it, and walked back, the walker meets the
+/// refused move again on its own.
+#[test]
+fn the_refused_move_goes_alone_even_after_a_detour() {
+    const SIDE: &str = r#"[
+      {"id":1,"exits":[{"to":2,"kind":"cardinal","cmd":"east","cost":1}]},
+      {"id":2,"exits":[{"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+      {"id":3,"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1},
+                       {"to":9,"kind":"cardinal","cmd":"south","cost":1}]},
+      {"id":9,"exits":[{"to":3,"kind":"cardinal","cmd":"north","cost":1}]},
+      {"id":4,"exits":[{"to":5,"kind":"cardinal","cmd":"north","cost":1}]},
+      {"id":5,"exits":[{"to":6,"kind":"cardinal","cmd":"north","cost":1}]},
+      {"id":6}
+    ]"#;
+    let map = Map::from_rooms(serde_json::from_str::<Vec<Room>>(SIDE).unwrap()).unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(6));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    let _ = trip.tick(&map, &walker, at(2, 100));
+    // At 3 the east is refused, and the walker is found in 9 once still.
+    trip.heard("You can't go there.");
+    assert_eq!(trip.tick(&map, &walker, at(3, 200)), Said::Hold);
+    assert_eq!(trip.tick(&map, &walker, at(9, 300)), Said::Hold);
+    assert_eq!(
+        trip.tick(&map, &walker, at(9, 300 + SETTLE_MS)),
+        Said::Send("north".into())
+    );
+    assert_eq!(
+        trip.tick(&map, &walker, at(3, 400 + SETTLE_MS)),
+        Said::Send("east".into()),
+        "the refused move, alone"
+    );
+}
