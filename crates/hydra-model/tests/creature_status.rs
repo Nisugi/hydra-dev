@@ -124,11 +124,12 @@ fn a_status_is_not_a_classification() {
     assert_eq!(Classification::parse("stunned"), None);
 }
 
-/// **`stunned="0"` is a statement, not silence.**
+/// **`stunned="0"` is kept as sent.**
 ///
-/// A `<crtrStatus>` is a delta. "The game said it is not stunned" and "the
-/// game did not mention stunned" are different facts, and a consumer
-/// accumulating across frames must not read the second as the first.
+/// A `<crtrStatus>` is a snapshot: the game lists what is active and leaves
+/// out what is not, so for its flags not mentioned is off, and the creature
+/// is updated so. `stated()` still tells a flag sent as `0` from one left
+/// out, so the wire is read as it was.
 #[test]
 fn a_cleared_flag_is_stated_rather_than_absent() {
     let statuses = classify(b"<crtrStatus exist=\"1\" stunned=\"0\"/>\n");

@@ -388,10 +388,14 @@ impl CreatureStatus {
 
     /// **Did this frame mention the status at all?**
     ///
-    /// The three-valued answer: `Some(true)` set, `Some(false)` explicitly
-    /// cleared, `None` not mentioned. A `<crtrStatus>` is a delta rather than
-    /// a full snapshot, so "not mentioned" carries no information and must not
-    /// read as "off" for a consumer accumulating across frames.
+    /// The three-valued answer: `Some(true)` set, `Some(false)` sent as `0`,
+    /// `None` not mentioned -- the wire as it was. A `<crtrStatus>` is a
+    /// **snapshot** of the flags it can carry: the game lists what is active
+    /// and leaves out what is not (a stunned creature's next tag has no
+    /// `stunned`, not `stunned='0'`), so for those flags not mentioned is off.
+    /// [`CreatureInstance::sync_crtr_status`] applies it that way.
+    ///
+    /// [`CreatureInstance::sync_crtr_status`]: crate::state::creatures::CreatureInstance::sync_crtr_status
     #[must_use]
     pub fn stated(&self, status: Status) -> Option<bool> {
         self.statuses.get(&status).copied()
