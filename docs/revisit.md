@@ -60,6 +60,18 @@ Shield Bash, costing 20 Combat points."*) into the PSM and its new rank. It
 is not called on game lines, so a rank trained in play stays as the last
 full PSM list said until the next list.
 
+### Why a move failed (`hydra-model/src/state/movement.rs`)
+
+A second home for what a refused move means: `classify` reads the line that
+ended a move into one of fourteen causes (injured, encumbered, engaged, the
+wrong position, hidden, hands full, closed, not on the map, denied, a climb,
+a swim, a drag, roundtime, unknown), from plain phrases, first match winning.
+Travel uses the other home, `hydra-model/src/movement.rs`, whose
+`MoveFeedback` is read from regular expressions and says what to do about
+each refusal. The two cover different lines and name some of the same lines
+differently. When `state/movement.rs` gets a reader, the two fold into one,
+the lines each knows kept.
+
 ## Open questions
 
 ### Bard song costs
@@ -84,6 +96,24 @@ from the mana it gave. Its own description -- the first essence gives the
 level plus 20, each after half that plus a share by Mana Control -- and its
 arithmetic agree only with no Mana Control ranks. Which is right needs the
 game: the mana each essence gives, at a known level and Mana Control.
+
+### Which prompt answers which line
+
+The command queue gives each line written the next prompt as its answer.
+The game also prompts after output nobody asked for -- someone arriving, a
+spell wearing off -- and does not echo commands, so a prompt that comes
+while a line is owed its answer cannot be told apart for certain: such a
+prompt closes the line's round trip early, and the line's real answer goes
+to the next. Ignoring a prompt sooner than the quickest round trip yet seen
+would catch some of these, and be fooled by the rest. Open: whether anything
+on the wire tells an answer from a prompt nobody asked for.
+
+### The name table beside the fixtures
+
+`PSEUDONYMS` in `hydra-protocol/tests/fixtures_are_scrubbed.rs` turns real
+names into the pseudonyms the fixtures use, beside fixtures that keep the
+game's real `exist` ids. Harmless while the repository is private; before it is made
+public, decide whether the table goes, and whether the ids are scrubbed too.
 
 ## Smaller findings not yet taken up
 
