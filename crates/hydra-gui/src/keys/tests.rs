@@ -203,6 +203,33 @@ fn a_bound_press_is_taken_and_the_rest_left() {
     assert_eq!(input.events, [press(Key::A)]);
 }
 
+/// A held key's repeats do a send again, but an action or a fill once a
+/// press; every repeat of a bound key is still taken from the input.
+#[test]
+fn a_held_key_repeats_a_send_and_nothing_else() {
+    let (keybinds, _) = Keybinds::read(
+        "[keys]
+F5 = \"look\"
+F6 = { fill = \"prep 111 \" }
+F7 = { action = \"lock\" }
+",
+    );
+    let held = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: true,
+        modifiers: Modifiers::NONE,
+    };
+    let mut input = egui::InputState::default();
+    input.events = vec![held(Key::F5), held(Key::F6), held(Key::F7)];
+    assert_eq!(
+        keybinds.of(None).take(&mut input, |_| false),
+        [Macro::Send("look".to_owned())]
+    );
+    assert!(input.events.is_empty(), "every repeat is taken");
+}
+
 /// A numpad press the fork caught is a chord, named as winit names it, to
 /// be done by the window with the keyboard; one it let through to be typed
 /// is none.

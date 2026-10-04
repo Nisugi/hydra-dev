@@ -331,15 +331,20 @@ impl App {
             .and_then(|(_, file)| self.mine.get(file))
             .map(|(mine, _)| mine);
         let keys = self.keys.of(mine);
+        // A held key's repeats only do a send again (`keys::repeats`).
         self.caught = numpad
             .iter()
-            .filter_map(keys::numpad_caught)
+            .filter_map(|event| Some((keys::numpad_caught(event)?, event.repeat)))
             .chain(
                 captured
                     .iter()
-                    .filter_map(|event| keys::captured_chord(event)),
+                    .filter_map(|event| Some((keys::captured_chord(event)?, event.repeat))),
             )
-            .filter(|chord| keys.does(chord).is_some())
+            .filter(|(chord, repeat)| {
+                keys.does(chord)
+                    .is_some_and(|made| !repeat || keys::repeats(made))
+            })
+            .map(|(chord, _)| chord)
             .collect();
     }
 

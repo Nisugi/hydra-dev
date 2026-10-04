@@ -359,6 +359,8 @@ impl<'a> Keys<'a> {
     /// Take from `input` every key press this binds, and the macros they
     /// do, in order: taken, so no widget sees a bound key. A key whose macro
     /// `leaves` is not taken, and does nothing here; what it typed goes too.
+    /// A held key's repeats do a send again ([`repeats`]); any other macro
+    /// once a press, its repeats taken and done nothing with.
     pub(crate) fn take(
         self,
         input: &mut egui::InputState,
@@ -370,8 +372,8 @@ impl<'a> Keys<'a> {
                 key,
                 physical_key,
                 pressed: true,
+                repeat,
                 modifiers,
-                ..
             } = event
             else {
                 return true;
@@ -381,7 +383,9 @@ impl<'a> Keys<'a> {
             };
             match self.does(&Chord::of(&name, *modifiers)) {
                 Some(made) if !leaves(made) => {
-                    lines.push(made.clone());
+                    if !*repeat || repeats(made) {
+                        lines.push(made.clone());
+                    }
                     typed |= types(&name);
                     false
                 }
@@ -395,6 +399,13 @@ impl<'a> Keys<'a> {
         }
         lines
     }
+}
+
+/// Whether a held key's repeats do `made` again: a send does, as holding a
+/// direction keeps walking; an action or a fill does not, so a held toggle
+/// ends where one press leaves it.
+pub(crate) fn repeats(made: &Macro) -> bool {
+    matches!(made, Macro::Send(_))
 }
 
 /// The keybinds file for `data`, the data folder.
