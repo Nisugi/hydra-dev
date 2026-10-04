@@ -426,6 +426,14 @@ impl Run {
                 wrong: false,
             });
         }
+        if nothing_to_pick(&looped.pick, walker) {
+            // A list left empty, or a room with no way out: the step cannot
+            // be done, and the exit is given up.
+            return Some(Out::GiveUp {
+                ban: true,
+                wrong: false,
+            });
+        }
         let command = choose(&looped, tick, walker)?;
         if looped.pick == Pick::AnyExit {
             looped.last_way = Some(command.clone());
@@ -645,8 +653,17 @@ fn said(lines: &[String], any_of: &[String]) -> bool {
         .any(|line| any_of.iter().any(|wanted| line.contains(wanted.as_str())))
 }
 
+/// Whether `pick` has nothing to choose from: no commands, or no way out of
+/// a room whose ways out are known.
+fn nothing_to_pick(pick: &Pick, walker: &Walker) -> bool {
+    match pick {
+        Pick::InTurn(commands) | Pick::AnyOf(commands) => commands.is_empty(),
+        Pick::AnyExit => walker.exits.as_ref().is_some_and(Vec::is_empty),
+    }
+}
+
 fn choose(looped: &Looping, tick: &Tick<'_>, walker: &Walker) -> Option<String> {
-    let at = |len: usize, n: u64| usize::try_from(n % u64::try_from(len).ok()?).ok();
+    let at = |len: usize, n: u64| usize::try_from(n.checked_rem(u64::try_from(len).ok()?)?).ok();
     match &looped.pick {
         Pick::InTurn(commands) => {
             let command = commands.get(at(commands.len(), u64::from(looped.turns))?)?;

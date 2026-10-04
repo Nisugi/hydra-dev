@@ -539,3 +539,25 @@ fn what_a_crossing_owes_outlasts_a_routines_own_move() {
         "and owed still, with the routine's move under way"
     );
 }
+
+/// A step with nothing to pick from -- a command list left empty in the map,
+/// or a wander where the room shows no way out -- cannot be done: the exit
+/// is given up and the long way round is taken.
+#[test]
+fn a_step_with_nothing_to_pick_from_gives_the_exit_up() {
+    let no_commands = map(r#"[{"move_any_while":[[], {"exits_are":["ne"]}]}]"#).unwrap();
+    let walker = Walker {
+        exits: Some(vec!["ne".to_owned()]),
+        ..Walker::default()
+    };
+    let mut trip = Trip::to(RoomId(2));
+    assert_eq!(trip.tick(&no_commands, &walker, at(1, 0)), send("east"));
+
+    let wander = map(r#"[{"wander_while":{"at":1}}]"#).unwrap();
+    let nowhere = Walker {
+        exits: Some(Vec::new()),
+        ..Walker::default()
+    };
+    let mut trip = Trip::to(RoomId(2));
+    assert_eq!(trip.tick(&wander, &nowhere, at(1, 0)), send("east"));
+}

@@ -318,12 +318,14 @@ fn set_out(
     {
         before.cancel();
     }
-    tokio::spawn(async move {
-        let character = roster_name.clone();
+    let (session, character) = (handle.clone(), roster_name.clone());
+    // The walk runs in a task of its own, so one that fails outright is
+    // still noticed: its route comes off and the player is told.
+    let walking = tokio::spawn(async move {
         let dir = crate::account::data_dir();
-        let who = crate::pages::who(&roster_name).ok();
-        let walked = drive::walk(
-            &handle,
+        let who = crate::pages::who(&character).ok();
+        drive::walk(
+            &session,
             &map,
             goal,
             setting,
@@ -343,7 +345,10 @@ fn set_out(
                 }
             },
         )
-        .await;
+        .await
+    });
+    tokio::spawn(async move {
+        let walked = walking.await;
         // Only its own: a walk that replaced it is not this one's to end.
         let ours = walks().lock().is_ok_and(|mut walks| {
             let ours = walks.get(&key).is_some_and(|(at, _)| *at == number);
@@ -352,7 +357,20 @@ fn set_out(
             }
             ours
         });
-        ended(&handle, &roster_name, &walked, ours);
+        if let Ok(walked) = walked {
+            ended(&handle, &roster_name, &walked, ours);
+        } else {
+            if ours {
+                hydra_map::show_route(&roster_name, None);
+            }
+            handle.say(
+                Notice::line(
+                    NoticeKind::Error,
+                    "Travel: the walk stopped on a fault in Hydra; nothing more is sent.",
+                )
+                .answering(),
+            );
+        }
     });
 }
 
