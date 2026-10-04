@@ -48,7 +48,7 @@ use cena_map::{Action, Step};
 use hydra_model::{ChunkLine, GameState};
 use hydra_protocol::frame::LinkKind;
 
-use super::{Answer, Next, Seen, Solver};
+use super::{Answer, LOOKED_IN, Next, Seen, Solver};
 
 /// What answers `look #<pass>`: the first line of a day pass's description.
 const DESCRIBED: Answer = Answer {
@@ -56,16 +56,6 @@ const DESCRIBED: Answer = Answer {
     test: |line| {
         line.starts_with("Bold calligraphy states simply")
             || line.starts_with("Bold red block letters spelling out")
-    },
-};
-
-/// What answers `look in <sack>`: its contents, its emptiness, or its lid.
-const LOOKED_IN: Answer = Answer {
-    name: "a container looked in",
-    test: |line| {
-        line.starts_with("In the ")
-            || line.starts_with("There is nothing in")
-            || line.starts_with("That is closed")
     },
 };
 
@@ -595,6 +585,11 @@ impl Solver for DayPass {
         match self.at {
             At::Start => self.start(seen),
             At::LookedIn(tried) => {
+                // Unanswered, the look says nothing of what is in the sack:
+                // a pass is not bought on the strength of it.
+                if !super::holds(seen.answer, LOOKED_IN) {
+                    return self.end(false);
+                }
                 if seen.answered("closed") && !tried {
                     self.at = At::Opened;
                     return Next::Put(format!("open {}", self.sack));

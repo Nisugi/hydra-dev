@@ -12,6 +12,9 @@
 //! - No one container is looked in first; the model is looked through whole.
 //! - A thing is matched by the link's text being exactly the name, and in the
 //!   snapshot -- whose names carry their article -- by ending with it.
+//! - Each question waits for its own answer. One that goes unanswered is
+//!   [`Found::Unsure`], and nothing is bought: a late answer would otherwise
+//!   read as an empty container, and buy a thing already carried.
 //! - At most [`MAX_CONTAINERS`] are looked in.
 //!
 //! # Buying ([`BankRun`])
@@ -25,7 +28,7 @@
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{Next, Seen};
+use super::{CONTAINERS, LOOKED_IN, Next, Seen};
 
 /// Containers one search looks in: the walker's stop, not an estimate.
 pub(super) const MAX_CONTAINERS: usize = 30;
@@ -94,6 +97,9 @@ pub(super) enum Found {
     Ask(Next),
     Item(Carried),
     Nothing,
+    /// The game did not answer what was asked, so it is not known whether
+    /// the thing is carried: nothing is bought on the strength of it.
+    Unsure,
 }
 
 /// Looking for the first of `names` the walker carries. See the module docs.
@@ -142,9 +148,12 @@ impl Search {
                     return Found::Item(found);
                 }
                 self.at = Looking::Listed;
-                Found::Ask(Next::Put("inventory containers".to_owned()))
+                Found::Ask(Next::Ask("inventory containers".to_owned(), CONTAINERS))
             }
             Looking::Listed => {
+                if !super::holds(seen.answer, CONTAINERS) {
+                    return Found::Unsure;
+                }
                 self.containers = seen
                     .answer
                     .iter()
@@ -159,6 +168,9 @@ impl Search {
                 self.look(0, false)
             }
             Looking::Looked(index, opened) => {
+                if !super::holds(seen.answer, LOOKED_IN) {
+                    return Found::Unsure;
+                }
                 if let Some(found) = self.in_answer(seen, index) {
                     return Found::Item(found);
                 }
@@ -184,7 +196,7 @@ impl Search {
             return Found::Nothing;
         };
         self.at = Looking::Looked(index, opened);
-        Found::Ask(Next::Put(format!("look in #{id}")))
+        Found::Ask(Next::Ask(format!("look in #{id}"), LOOKED_IN))
     }
 
     fn open(&mut self, index: usize) -> Found {
@@ -425,20 +437,32 @@ mod tests {
         let mut search = Search::new(vec!["piece of sun-washed driftwood", "crystal amulet"]);
         assert_eq!(
             turn(&mut search, &Scene::at(1, 2)),
-            put("inventory containers")
+            Found::Ask(Next::Ask(
+                "inventory containers".to_owned(),
+                super::super::CONTAINERS
+            ))
         );
         let mut listed = Scene::at(1, 2);
         listed.answer = vec![line(
             "You are wearing ",
             &[("10", "cloak", "cloak"), ("11", "pack", "pack")],
         )];
-        assert_eq!(turn(&mut search, &listed), put("look in #10"));
+        assert_eq!(
+            turn(&mut search, &listed),
+            Found::Ask(Next::Ask("look in #10".to_owned(), super::super::LOOKED_IN))
+        );
         let closed = Scene::at(1, 2).answered(&["That is closed."]);
         assert_eq!(turn(&mut search, &closed), put("open #10"));
         let opened = Scene::at(1, 2).answered(&["You open the cloak."]);
-        assert_eq!(turn(&mut search, &opened), put("look in #10"));
+        assert_eq!(
+            turn(&mut search, &opened),
+            Found::Ask(Next::Ask("look in #10".to_owned(), super::super::LOOKED_IN))
+        );
         // Still nothing, and it is not opened twice.
-        assert_eq!(turn(&mut search, &closed), put("look in #11"));
+        assert_eq!(
+            turn(&mut search, &closed),
+            Found::Ask(Next::Ask("look in #11".to_owned(), super::super::LOOKED_IN))
+        );
         let mut inside = Scene::at(1, 2);
         inside.answer = vec![line(
             "In the pack: ",
@@ -460,6 +484,22 @@ mod tests {
         assert_eq!(search.close(), None);
     }
 
+    /// A list or a look the game never answered is not an empty container:
+    /// the search is unsure, and nothing is bought on it.
+    #[test]
+    fn an_unanswered_question_leaves_the_search_unsure() {
+        let mut search = Search::new(vec!["crystal amulet"]);
+        turn(&mut search, &Scene::at(1, 2));
+        assert_eq!(turn(&mut search, &Scene::at(1, 2)), Found::Unsure);
+
+        let mut search = Search::new(vec!["crystal amulet"]);
+        turn(&mut search, &Scene::at(1, 2));
+        let mut listed = Scene::at(1, 2);
+        listed.answer = vec![line("You are wearing ", &[("10", "cloak", "cloak")])];
+        turn(&mut search, &listed);
+        assert_eq!(turn(&mut search, &Scene::at(1, 2)), Found::Unsure);
+    }
+
     #[test]
     fn no_more_than_the_bound_are_looked_in() {
         let mut search = Search::new(vec!["short sword"]);
@@ -475,7 +515,7 @@ mod tests {
             looks += 1;
             found = turn(
                 &mut search,
-                &Scene::at(1, 2).answered(&["There is nothing"]),
+                &Scene::at(1, 2).answered(&["There is nothing in the sack."]),
             );
         }
         assert_eq!(looks, MAX_CONTAINERS);

@@ -176,6 +176,18 @@ fn none_and_not_buying_fails_with_the_hands_given_back() {
     assert_eq!(scene(Some("no"), 0).ask(&mut pass), Next::Failed);
 }
 
+/// A look in the sack the game never answered says nothing of what is in
+/// it: no pass is bought on the strength of it, and nothing is changed.
+#[test]
+fn an_unanswered_look_in_the_sack_buys_nothing() {
+    let mut pass = DayPass::new("wl,imt");
+    assert_eq!(
+        scene(Some("Yes"), 0).ask(&mut pass),
+        asks("look in my cloak", LOOKED_IN)
+    );
+    assert_eq!(scene(Some("Yes"), 0).ask(&mut pass), Next::Failed);
+}
+
 #[test]
 fn no_sack_named_fails_at_once() {
     assert_eq!(

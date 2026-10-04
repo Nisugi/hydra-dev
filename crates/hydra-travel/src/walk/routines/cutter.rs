@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{Next, Seen, Solver};
+use super::{CONTAINERS, Next, Seen, Solver};
 
 const TICKET_NOUNS: [&str; 6] = ["scrip", "scroll", "document", "parchment", "paper", "note"];
 /// How long the cutter is waited for: half an hour.
@@ -329,10 +329,15 @@ impl Cutter {
             return look;
         }
         self.at = At::Listed;
-        Next::Put("inventory containers".to_owned())
+        Next::Ask("inventory containers".to_owned(), CONTAINERS)
     }
 
     fn listed(&mut self, seen: &Seen<'_>) -> Next {
+        // Unanswered, the list says nothing of what is carried: a ticket is
+        // not bought on the strength of it.
+        if !super::holds(seen.answer, CONTAINERS) {
+            return Next::Failed;
+        }
         let inventory = &seen.state.inventory_snapshot;
         self.containers = seen
             .answer

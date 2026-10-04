@@ -58,9 +58,10 @@ fn buying(mut scene: Scene) -> Scene {
 }
 
 /// A line listing containers, each a link with an id.
+/// What `inventory containers` answers: what is worn, these containers.
 fn listing(ids: &[&str]) -> Vec<ChunkLine> {
-    ids.iter()
-        .map(|id| {
+    std::iter::once(ChunkLine::plain("You are wearing:"))
+        .chain(ids.iter().map(|id| {
             let mut line = ChunkLine::plain("a cloak");
             line.runs.runs[0].link = Some(Link {
                 kind: LinkKind::Exist {
@@ -71,12 +72,17 @@ fn listing(ids: &[&str]) -> Vec<ChunkLine> {
                 coord: None,
             });
             line
-        })
+        }))
         .collect()
 }
 
 fn put(command: &str) -> Next {
     Next::Put(command.into())
+}
+
+/// `inventory containers`, waiting for its own answer.
+fn list_containers() -> Next {
+    Next::Ask("inventory containers".into(), CONTAINERS)
 }
 
 fn go(command: &str) -> Next {
@@ -90,8 +96,10 @@ fn wait(pier: &Pier) -> Next {
 /// Drive a walker with no ticket anywhere to the point of buying.
 fn nothing_found(cutter: &mut Cutter, scene: &Scene) -> Next {
     assert_eq!(scene.ask(cutter), one(Action::EmptyHands));
-    assert_eq!(scene.ask(cutter), put("inventory containers"));
-    scene.ask(cutter)
+    assert_eq!(scene.ask(cutter), list_containers());
+    let mut listed = scene.clone();
+    listed.answer = listing(&[]);
+    listed.ask(cutter)
 }
 
 #[test]
@@ -164,7 +172,7 @@ fn a_shut_container_is_opened_searched_and_shut_again() {
         ],
     );
     assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
-    assert_eq!(scene.ask(&mut cutter), put("inventory containers"));
+    assert_eq!(scene.ask(&mut cutter), list_containers());
     scene.answer = listing(&["10", "20", "30"]);
     assert_eq!(scene.ask(&mut cutter), put("open #30"));
     // Opening it is what teaches the model what it holds.
@@ -352,4 +360,19 @@ fn a_gangplank_that_cannot_be_boarded_waits_for_the_next_call_once() {
     // The second refusal is the end of it: the gangplank is not tried again.
     scene.failed = true;
     assert_eq!(scene.ask(&mut cutter), Next::Done);
+}
+
+/// `inventory containers` the game never answered says nothing of what is
+/// carried: no ticket is bought on the strength of it.
+#[test]
+fn an_unanswered_container_list_buys_nothing() {
+    let mut cutter = Cutter::rivers_rest();
+    let mut scene = pier();
+    scene
+        .walker
+        .settings
+        .insert("get_silvers".into(), "true".into());
+    assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
+    assert_eq!(scene.ask(&mut cutter), list_containers());
+    assert_eq!(scene.ask(&mut cutter), Next::Failed);
 }

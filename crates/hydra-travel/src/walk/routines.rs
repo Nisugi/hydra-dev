@@ -160,6 +160,35 @@ impl PartialEq for Answer {
 
 impl Eq for Answer {}
 
+/// What answers `look in` a container: its contents, its emptiness, or its
+/// lid.
+pub(super) const LOOKED_IN: Answer = Answer {
+    name: "a container looked in",
+    test: |line| {
+        line.starts_with("In the ")
+            || line.starts_with("There is nothing in")
+            || line.starts_with("That is closed")
+    },
+};
+
+/// What answers `inventory containers`: what is worn or carried, or that
+/// nothing is.
+pub(super) const CONTAINERS: Answer = Answer {
+    name: "the containers listed",
+    test: |line| {
+        line.contains("You are wearing")
+            || line.contains("You are carrying")
+            || line.contains("not wearing")
+            || line.contains("not carrying")
+    },
+};
+
+/// Whether `answer` holds a line `expected` takes: what tells a reply from
+/// none, when a [`Next::Ask`] went unanswered.
+pub(super) fn holds(answer: &[ChunkLine], expected: Answer) -> bool {
+    answer.iter().any(|line| (expected.test)(&line.text()))
+}
+
 /// One routine, part-way through.
 pub(super) trait Solver {
     fn next(&mut self, seen: &Seen<'_>) -> Next;
@@ -267,7 +296,7 @@ pub(super) mod testing {
     use super::*;
 
     /// What a test shows a solver. Everything defaults to "nothing known".
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub struct Scene {
         pub here: Option<u32>,
         pub goal: u32,

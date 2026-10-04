@@ -111,7 +111,7 @@ impl SwordGorge {
                 self.at = At::Buying(BankRun::new(SWORD, back));
                 self.next(seen)
             }
-            Found::Nothing => {
+            Found::Nothing | Found::Unsure => {
                 self.at = At::Close;
                 self.next(seen)
             }
@@ -287,14 +287,25 @@ mod tests {
             shore().ask(&mut gorge),
             Next::Steps(vec![step(Action::EmptyHands)])
         );
-        assert_eq!(shore().ask(&mut gorge), put("inventory containers"));
+        assert_eq!(
+            shore().ask(&mut gorge),
+            Next::Ask("inventory containers".to_owned(), super::super::CONTAINERS)
+        );
         let mut listed = shore();
         listed.answer = vec![line(
             "You are wearing ",
             &[("9", "locket", "locket"), ("11", "pack", "pack")],
         )];
-        assert_eq!(listed.ask(&mut gorge), put("look in #9"));
-        assert_eq!(shore().ask(&mut gorge), put("look in #11"));
+        assert_eq!(
+            listed.ask(&mut gorge),
+            Next::Ask("look in #9".to_owned(), super::super::LOOKED_IN)
+        );
+        assert_eq!(
+            shore()
+                .answered(&["There is nothing in the locket."])
+                .ask(&mut gorge),
+            Next::Ask("look in #11".to_owned(), super::super::LOOKED_IN)
+        );
         let mut inside = shore();
         inside.answer = vec![line("In the pack: ", &[("5", "sword", "short sword")])];
         assert_eq!(inside.ask(&mut gorge), put("_drag #5 right"));
@@ -376,8 +387,12 @@ mod tests {
             here().ask(gorge),
             Next::Steps(vec![step(Action::EmptyHands)])
         );
-        assert_eq!(here().ask(gorge), put("inventory containers"));
-        assert_eq!(here().ask(gorge), Next::WalkToTag("bank".into()));
+        assert_eq!(
+            here().ask(gorge),
+            Next::Ask("inventory containers".to_owned(), super::super::CONTAINERS)
+        );
+        let none_worn = here().answered(&["You are wearing nothing to keep things in."]);
+        assert_eq!(none_worn.ask(gorge), Next::WalkToTag("bank".into()));
         assert_eq!(here().ask(gorge), put("withdraw 200"));
         let paid = here().answered(&["The teller hands you 200 silvers."]);
         assert_eq!(paid.ask(gorge), Next::WalkToTag("weaponshop".into()));
@@ -414,7 +429,9 @@ mod tests {
         let here = || buying(shore());
         here().ask(&mut gorge);
         here().ask(&mut gorge);
-        here().ask(&mut gorge);
+        here()
+            .answered(&["You are wearing nothing to keep things in."])
+            .ask(&mut gorge);
         assert_eq!(here().ask(&mut gorge), put("withdraw 200"));
         let poor = here().answered(&["You don't seem to have that much."]);
         assert_eq!(poor.ask(&mut gorge), Next::Stop(POOR.into()));

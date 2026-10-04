@@ -160,7 +160,7 @@ impl Giant {
                 self.at = At::Buying(BankRun::new(purchase, self.began.unwrap_or(table.room)));
                 self.next(seen)
             }
-            Found::Nothing => {
+            Found::Nothing | Found::Unsure => {
                 self.at = At::Leaving(true);
                 self.next(seen)
             }
@@ -248,10 +248,16 @@ mod tests {
     /// Through the empty hands and `inventory containers` to the first look.
     fn to_the_cloak(giant: &mut Giant, scene: impl Fn() -> Scene) {
         assert_eq!(scene().ask(giant), empty());
-        assert_eq!(scene().ask(giant), put("inventory containers"));
+        assert_eq!(
+            scene().ask(giant),
+            Next::Ask("inventory containers".to_owned(), super::super::CONTAINERS)
+        );
         let mut listed = scene();
         listed.answer = vec![line("You are wearing ", &[("10", "cloak", "cloak")])];
-        assert_eq!(listed.ask(giant), put("look in #10"));
+        assert_eq!(
+            listed.ask(giant),
+            Next::Ask("look in #10".to_owned(), super::super::LOOKED_IN)
+        );
     }
 
     #[test]
@@ -375,8 +381,12 @@ mod tests {
         nowhere.here = None;
         assert_eq!(nowhere.ask(&mut giant), empty());
         let here = || buying(Scene::at(2, 1));
-        assert_eq!(here().ask(&mut giant), put("inventory containers"));
-        assert_eq!(here().ask(&mut giant), Next::WalkToTag("bank".into()));
+        assert_eq!(
+            here().ask(&mut giant),
+            Next::Ask("inventory containers".to_owned(), super::super::CONTAINERS)
+        );
+        let none_worn = here().answered(&["You are wearing nothing to keep things in."]);
+        assert_eq!(none_worn.ask(&mut giant), Next::WalkToTag("bank".into()));
         here().ask(&mut giant);
         here().answered(&["hands you"]).ask(&mut giant);
         here().ask(&mut giant);
@@ -393,7 +403,9 @@ mod tests {
         let mut giant = Giant::new(Way::ToRiversRest);
         let here = || buying(Scene::at(6274, 1));
         to_the_cloak(&mut giant, here);
-        here().ask(&mut giant);
+        here()
+            .answered(&["There is nothing in there."])
+            .ask(&mut giant);
         assert_eq!(here().ask(&mut giant), put("withdraw 2000 silvers"));
         let poor = here().answered(&["You don't seem to have that much in the account."]);
         assert_eq!(poor.ask(&mut giant), Next::Stop(POOR_TO.into()));
@@ -419,9 +431,14 @@ mod tests {
         );
         assert_eq!(
             here().answered(&["You open the cloak."]).ask(&mut giant),
-            put("look in #10")
+            Next::Ask("look in #10".to_owned(), super::super::LOOKED_IN)
         );
-        assert_eq!(here().ask(&mut giant), put("close #10"));
+        assert_eq!(
+            here()
+                .answered(&["There is nothing in there."])
+                .ask(&mut giant),
+            put("close #10")
+        );
         assert_eq!(here().ask(&mut giant), fill());
         assert_eq!(here().ask(&mut giant), Next::Stop(NO_AMULET.into()));
     }
@@ -448,7 +465,7 @@ mod tests {
                 asks += 1;
                 assert!(asks <= MAX_CONTAINERS * 4 + 2, "asked {asks} times");
                 let answer = match &next {
-                    Next::Put(command) if command.starts_with("look") => "That is closed.",
+                    Next::Ask(command, _) if command.starts_with("look") => "That is closed.",
                     _ => "You open it.",
                 };
                 next = Scene::at(6274, 1).answered(&[answer]).ask(self);
