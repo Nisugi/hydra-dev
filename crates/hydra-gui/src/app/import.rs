@@ -113,8 +113,12 @@ impl App {
         }
     }
 
-    /// `seat`'s character's command symbol, as its settings file says.
+    /// `seat`'s character's command symbol: as its session holds it, kept
+    /// up to date by the settings menu; else as its settings file says.
     pub(super) fn symbol_of(&self, seat: &Seat) -> char {
+        if let Some(symbol) = seat.symbol() {
+            return symbol;
+        }
         seat.instance
             .as_deref()
             .and_then(|instance| {

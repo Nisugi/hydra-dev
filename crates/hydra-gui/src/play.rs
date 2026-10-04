@@ -179,8 +179,9 @@ pub(crate) struct Play {
     /// Where each widget showing was drawn last frame, by placed id: where
     /// the Find bar goes.
     shown_rects: Vec<(u32, egui::Rect)>,
-    /// Why the history could not be kept, until it can (`history.rs`).
-    history_unsaved: Option<String>,
+    /// The history's writes, off the window's thread, and why the last
+    /// failed (`history.rs`).
+    history_saves: crate::store::Later,
 }
 
 impl Play {
@@ -233,7 +234,7 @@ impl Play {
             targets: (Vec::new(), None),
             find: None,
             shown_rects: Vec::new(),
-            history_unsaved: None,
+            history_saves: crate::store::Later::default(),
         }
     }
 
@@ -311,7 +312,7 @@ impl Play {
             .as_ref()
             .map(|why| format!("Layout not saved: {why}"))
             .or_else(|| {
-                (self.history_unsaved.as_ref()).map(|why| format!("History not saved: {why}"))
+                (self.history_saves.failed()).map(|why| format!("History not saved: {why}"))
             });
         let mut arranging = self.arranging;
         let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);

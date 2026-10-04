@@ -130,7 +130,7 @@ fn the_history_is_kept_across_a_restart() {
         play.fill(line);
         play.act(&context, Action::SendOrRepeat);
     }
-    assert_eq!(play.history_unsaved, None);
+    assert_eq!(play.history_saves.finish(), None, "written");
 
     let mut again = Play::new(1, "Ashryn", prime(), Some(dir.clone()));
     let mut other = Play::new(2, "Brisa", prime(), Some(dir.clone()));

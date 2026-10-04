@@ -4,7 +4,8 @@
 //!
 //! This is its file; the walking is `hydra_ui::History`'s. A file that
 //! cannot be read starts the history empty, and the next line sent writes
-//! it anew.
+//! it anew. It is written off the window's thread
+//! ([`crate::store::Later`]), so sending a line never waits on the disk.
 
 use std::path::{Path, PathBuf};
 
@@ -38,9 +39,8 @@ impl Play {
             let mut text = self.history.lines().join("\n");
             text.push('\n');
             let path = file(dir, self.instance.as_deref(), &self.name);
-            self.history_unsaved = crate::store::save_bytes(dir, &path, text.as_bytes())
-                .err()
-                .map(|why| why.to_string());
+            self.history_saves
+                .write(dir.clone(), path, text.into_bytes());
         }
         Some(line)
     }

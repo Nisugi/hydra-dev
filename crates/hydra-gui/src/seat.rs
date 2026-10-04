@@ -69,6 +69,8 @@ pub struct Seat {
     /// Its session's player log, when it keeps one: the log window flushes
     /// it before it reads.
     log: std::sync::OnceLock<hydra_session::PlayerLog>,
+    /// Its session; `None` for a seat over none, in a test.
+    handle: Option<SessionHandle>,
 }
 
 impl Seat {
@@ -95,6 +97,7 @@ impl Seat {
             lifecycle: Mutex::new(State::Connecting),
             typed,
             log: std::sync::OnceLock::new(),
+            handle: Some(handle.clone()),
         });
         runtime.spawn(feed(
             Arc::clone(&seat),
@@ -121,6 +124,7 @@ impl Seat {
             lifecycle: Mutex::new(State::Ready),
             typed,
             log: std::sync::OnceLock::new(),
+            handle: None,
         });
         (seat, lines)
     }
@@ -129,6 +133,12 @@ impl Seat {
     /// Once; a second is ignored.
     pub fn keep_log(&self, log: hydra_session::PlayerLog) {
         let _ = self.log.set(log);
+    }
+
+    /// Its command symbol as its session holds it now; `None` before the
+    /// session has its command line, or with no session.
+    pub(crate) fn symbol(&self) -> Option<char> {
+        self.handle.as_ref()?.symbol()
     }
 
     /// Its session's player log, when it keeps one.
