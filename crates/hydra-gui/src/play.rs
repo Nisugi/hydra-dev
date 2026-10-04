@@ -78,6 +78,9 @@ pub(crate) enum Asked {
         /// Only its number and title.
         brief: bool,
     },
+    /// Run this on the character's own command line, its command symbol
+    /// put before it: a travel command from its minimap.
+    Command(String),
 }
 
 /// What a play window shows this frame.

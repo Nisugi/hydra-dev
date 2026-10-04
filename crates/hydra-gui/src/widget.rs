@@ -151,6 +151,9 @@ pub(crate) enum Clicked {
         /// Only its number and title.
         brief: bool,
     },
+    /// A line for the character's own command line, its command symbol
+    /// put before it: the minimap's `route2` and `go2`.
+    Command(String),
 }
 
 impl From<crate::text::Acted> for Clicked {

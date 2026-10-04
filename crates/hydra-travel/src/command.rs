@@ -4,6 +4,7 @@
 //! ```text
 //! .go2 bank                 walk to the nearest bank
 //! .go2 228   .go2 u7120     ...to a room, by the map's number or the game's
+//! .go2 to Ashryn            ...to the room another character running here is in
 //! .go2 targets              the places there are to go
 //! .go2 list                 the names you have saved
 //! .go2 save den             this room is "den", for this character
@@ -17,6 +18,7 @@
 //!                           .go2 instability: to the instability only;
 //!                           --instability=<room>: by that one)
 //! .route2 bank              show the way, and send nothing; on the minimap too
+//! .route2 bank --brief      ...in a line: what a click on the minimap asks
 //! .route2 clear             take it off the minimap
 //! .go2 help                 these
 //! ```
@@ -32,6 +34,7 @@
 pub const HELP: &[&str] = &[
     "go2 <place>              walk to the nearest one: go2 bank",
     "go2 <room>               ...to a room, by the map's number or the game's: go2 228, go2 u7120",
+    "go2 to <character>       ...to the room another character running here is in: go2 to Ashryn",
     "go2 targets              the places there are to go",
     "go2 list                 the names you have saved",
     "go2 save <name>          this room is <name>, for this character; --global for every character",
@@ -41,7 +44,8 @@ pub const HELP: &[&str] = &[
     "go2 coverage             how much of the map Hydra walks yet",
     "go2 confluence           into the Elemental Confluence by an instability of your element; confluence-hot, confluence-cold",
     "go2 instability          to an instability of your element; --instability=<room> to use that one",
-    "route2 <place>           show the way, and send nothing; on the minimap too",
+    "route2 <place>           show the way, and send nothing; on the minimap too; --brief in a line",
+    "                         (a click on the minimap shows the way to a room; a click on its goal walks)",
     "route2 clear             take the way off the minimap",
 ];
 
@@ -50,10 +54,16 @@ pub const HELP: &[&str] = &[
 pub enum Command {
     /// The command list, [`HELP`].
     Help,
-    /// Walk there.
+    /// Walk there. `to <character>` is where another character running
+    /// here stands.
     Go(String),
     /// Say the way there, and draw it on the minimap. Sends nothing.
-    Route(String),
+    Route {
+        /// Where, as [`Command::Go`] takes it.
+        what: String,
+        /// In a line, not the table: a click on the minimap.
+        brief: bool,
+    },
     /// Take the way off the minimap.
     ClearRoute,
     /// List the places the map names, town by town.
@@ -97,16 +107,17 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
     let script = words.next()?.to_lowercase();
     let rest: Vec<&str> = words.collect();
     let global = rest.contains(&"--global");
+    let brief = rest.contains(&"--brief");
     let rest: Vec<&str> = rest
         .into_iter()
-        .filter(|word| *word != "--global")
+        .filter(|word| *word != "--global" && *word != "--brief")
         .collect();
     let said = rest.join(" ");
     let first = rest.first().map(|word| word.to_lowercase());
     if is(&script, "route2") {
         return Some(match first.as_deref() {
             Some("clear") if rest.len() == 1 => Ok(Command::ClearRoute),
-            Some(_) => Ok(Command::Route(said)),
+            Some(_) => Ok(Command::Route { what: said, brief }),
             None => Err("route2 where? .route2 bank".to_owned()),
         });
     }
@@ -156,6 +167,22 @@ mod tests {
         parse(line).unwrap().unwrap()
     }
 
+    fn route(what: &str, brief: bool) -> Command {
+        Command::Route {
+            what: what.into(),
+            brief,
+        }
+    }
+
+    /// The minimap's click asks for the way in a line; a companion is
+    /// named after `to`, and left for the binary, which knows who runs.
+    #[test]
+    fn brief_and_to_are_said_on() {
+        assert_eq!(ok("route2 228 --brief"), route("228", true));
+        assert_eq!(ok("go2 to Ashryn"), Command::Go("to Ashryn".into()));
+        assert_eq!(ok("route2 to Ashryn"), route("to Ashryn", false));
+    }
+
     #[test]
     fn what_travel_does_not_know_is_not_travels() {
         for line in [
@@ -178,7 +205,7 @@ mod tests {
             assert_eq!(ok(line), Command::Go("bank".into()), "{line}");
         }
         for line in ["ro bank", "route bank", "route2 bank"] {
-            assert_eq!(ok(line), Command::Route("bank".into()), "{line}");
+            assert_eq!(ok(line), route("bank", false), "{line}");
         }
     }
 
@@ -201,7 +228,7 @@ mod tests {
         assert_eq!(ok("go2 stop"), Command::Stop);
         assert_eq!(ok("go2 coverage"), Command::Coverage);
         assert_eq!(ok("route2 clear"), Command::ClearRoute);
-        assert_eq!(ok("route2 clear lake"), Command::Route("clear lake".into()));
+        assert_eq!(ok("route2 clear lake"), route("clear lake", false));
     }
 
     #[test]

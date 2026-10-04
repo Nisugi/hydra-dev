@@ -248,7 +248,8 @@ fn unsent(outcome: &Outcome) -> Option<&'static str> {
 
 mod pick;
 
-use pick::{Who, chosen, pick};
+pub(crate) use pick::pick;
+use pick::{Who, chosen};
 
 #[cfg(test)]
 mod tests;

@@ -19,7 +19,10 @@
 //!
 //! Under the pointer, a room's card: its title, number, building and ways
 //! out. Shift+click says the room in the story as Lich's `;map` does, and
-//! Ctrl+click its number and title. A way-in dot stands for the place
+//! Ctrl+click its number and title. A click on a room shows the way there
+//! (`.route2`, in a line), and a click on the goal it rings walks it
+//! (`.go2`); a click on nothing takes the way off (Cena's design; not its
+//! right-click, which is the window's menu here). A way-in dot stands for the place
 //! behind it. The zooms and how many maps out are the widget's own page's
 //! ([`look`]).
 
@@ -194,7 +197,7 @@ pub(super) fn minimap(
     let pointed = response
         .interact_pointer_pos()
         .and_then(|at| hit(&layers, from_screen(at), reach));
-    clicked(ui, &response, pointed)
+    clicked(ui, &response, pointed, route::goal(route.as_deref(), you))
 }
 
 /// One sheet's lines, each as dim as `fade` says for the building it is in.
@@ -311,8 +314,15 @@ fn aimed(
 }
 
 /// What a click on the room `pointed` at asks, as the modifiers held say:
-/// Shift, the room in the story; Ctrl, its number and title.
-fn clicked(ui: &egui::Ui, response: &egui::Response, pointed: Option<u32>) -> Option<Clicked> {
+/// Shift, the room in the story; Ctrl, its number and title. A plain one
+/// shows the way there, or walks it on the `goal` the way shown rings; on
+/// nothing, it takes the way shown off.
+fn clicked(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    pointed: Option<u32>,
+    goal: Option<u32>,
+) -> Option<Clicked> {
     if !response.clicked() {
         return None;
     }
@@ -320,7 +330,11 @@ fn clicked(ui: &egui::Ui, response: &egui::Response, pointed: Option<u32>) -> Op
     match pointed {
         Some(id) if modifiers.shift => Some(Clicked::Room { id, brief: false }),
         Some(id) if modifiers.command => Some(Clicked::Room { id, brief: true }),
-        _ => None,
+        _ if modifiers.any() => None,
+        Some(id) if goal == Some(id) => Some(Clicked::Command(format!("go2 {id}"))),
+        Some(id) => Some(Clicked::Command(format!("route2 {id} --brief"))),
+        None if goal.is_some() => Some(Clicked::Command("route2 clear".to_owned())),
+        None => None,
     }
 }
 

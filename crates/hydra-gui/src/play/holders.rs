@@ -271,6 +271,7 @@ impl Play {
             Some(Clicked::Link(link, at)) => self.clicked(context, (link, at), (snapshot, story)),
             Some(Clicked::Track(change)) => self.track(change),
             Some(Clicked::Room { id, brief }) => self.out = Some(super::Asked::Room { id, brief }),
+            Some(Clicked::Command(line)) => self.out = Some(super::Asked::Command(line)),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}
         }

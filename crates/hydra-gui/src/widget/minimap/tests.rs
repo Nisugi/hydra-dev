@@ -328,8 +328,8 @@ fn click(
 }
 
 /// The clicks: Shift says the room in the story, Ctrl its number and
-/// title; a plain click, or one on another character's minimap, does
-/// nothing. You are at room 2, the view's middle (130, 100); room 3 is
+/// title; a plain click shows the way there; one on another character's
+/// minimap does nothing. You are at room 2, the view's middle (130, 100); room 3 is
 /// four cells east, `ZOOM` pixels a cell.
 #[test]
 fn shift_and_ctrl_say_the_room() {
@@ -346,7 +346,11 @@ fn shift_and_ctrl_say_the_room() {
         click(here(2), true, three, Primary, Modifiers::COMMAND),
         Some(Clicked::Room { id: 3, brief: true })
     );
-    assert_eq!(click(here(2), true, three, Primary, Modifiers::NONE), None);
+    assert_eq!(
+        click(here(2), true, three, Primary, Modifiers::NONE),
+        Some(Clicked::Command("route2 3 --brief".to_owned()))
+    );
+    assert_eq!(click(here(2), true, three, Primary, Modifiers::ALT), None);
     assert_eq!(
         click(here(2), false, three, Primary, Modifiers::SHIFT),
         None
@@ -546,4 +550,46 @@ fn a_route_room_is_where_it_is_drawn() {
     assert_eq!(route::drawn_at(&layers, 3), Some(vec2(8.0, 0.0)));
     assert_eq!(route::drawn_at(&layers, 40), Some(vec2(4.0, 4.45)));
     assert_eq!(route::drawn_at(&layers, 99), None);
+}
+
+/// You at 2 with the way to 3 shown: a click on 3, the goal, walks it; on
+/// another room, shows the way there instead; on nothing, takes it off.
+/// With no way shown, a click on nothing does nothing.
+#[test]
+fn a_click_on_the_goal_walks_and_on_nothing_clears() {
+    use egui::{Modifiers, PointerButton::Primary};
+    let routed = || {
+        let MinimapView::Here {
+            scene, next_door, ..
+        } = here(2)
+        else {
+            unreachable!("here is here");
+        };
+        MinimapView::Here {
+            scene,
+            room: 2,
+            next_door,
+            route: Some(Arc::new(hydra_map::ShownRoute {
+                rooms: vec![1, 2, 3],
+            })),
+        }
+    };
+    let at = |cells: f32| Pos2::new(cells.mul_add(ZOOM, 130.0), 100.0);
+    assert_eq!(
+        click(routed(), true, at(4.0), Primary, Modifiers::NONE),
+        Some(Clicked::Command("go2 3".to_owned()))
+    );
+    assert_eq!(
+        click(routed(), true, at(-4.0), Primary, Modifiers::NONE),
+        Some(Clicked::Command("route2 1 --brief".to_owned()))
+    );
+    let nothing = Pos2::new(130.0, 170.0);
+    assert_eq!(
+        click(routed(), true, nothing, Primary, Modifiers::NONE),
+        Some(Clicked::Command("route2 clear".to_owned()))
+    );
+    assert_eq!(
+        click(here(2), true, nothing, Primary, Modifiers::NONE),
+        None
+    );
 }

@@ -117,7 +117,7 @@ impl App {
     }
 
     /// `seat`'s character's command symbol, as its settings file says.
-    fn symbol_of(&self, seat: &Seat) -> char {
+    pub(super) fn symbol_of(&self, seat: &Seat) -> char {
         seat.instance
             .as_deref()
             .and_then(|instance| {

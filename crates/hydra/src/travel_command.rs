@@ -7,7 +7,13 @@
 //! now, and sends nothing; `.go2 targets`, `list`, `save` and `delete` are
 //! go2's; `.go2 coverage` says how much of the map Hydra walks yet. A route
 //! is drawn on the character's minimap (`hydra_map::show_route`): a walk's
-//! as it goes, a `.route2`'s until `.route2 clear` or the next.
+//! as it goes, a `.route2`'s until `.route2 clear` or the next. The minimap
+//! asks with these words too: `.route2 <room> --brief` for a click on a
+//! room, `.go2 <room>` for one on the goal.
+//!
+//! `to <character>`, for `.go2` and `.route2`, is the room another
+//! character running here stands in, as it is when asked: the walk goes
+//! there, and does not follow it on.
 //!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
@@ -30,6 +36,8 @@ use hydra_travel::walk::Why;
 use hydra_travel::walk::drive::{self, Ended, Setting, Walked};
 use hydra_travel::walk::instability::{self, Into};
 use hydra_travel::{Map, RoomId, Uid, Walker, facts};
+
+use crate::relay::Characters;
 use tokio_util::sync::CancellationToken;
 
 /// The most rooms a target's words are listed as fitting.
@@ -37,13 +45,19 @@ const SEVERAL_SHOWN: usize = 20;
 
 /// `.go2` and `.route2` on the command line of the character the roster
 /// calls `roster_name` (`GAME:Name`), answering on `handle`.
-pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::commands::Handler {
+/// `.go2 to` finds the others among `characters`.
+pub(crate) fn family(
+    handle: SessionHandle,
+    roster_name: String,
+    characters: Characters,
+) -> crate::commands::Handler {
     Arc::new(move |line: &str, _| {
         let asked = parse(line)?;
         let (handle, roster_name) = (handle.clone(), roster_name.clone());
+        let characters = Arc::clone(&characters);
         tokio::spawn(async move {
             let said = match asked {
-                Ok(command) => answer(&handle, &roster_name, command).await,
+                Ok(command) => answer(&handle, &roster_name, &characters, command).await,
                 Err(why) => Err(why),
             };
             let notice = match said {
@@ -76,6 +90,7 @@ struct Here {
 async fn answer(
     handle: &SessionHandle,
     roster_name: &str,
+    characters: &Characters,
     command: Command,
 ) -> Result<Said, String> {
     let dir = crate::account::data_dir();
@@ -154,8 +169,14 @@ async fn answer(
                 "The route is off the minimap.".to_owned(),
             ]))
         }
-        Command::Route(what) => shown(handle, &dir, roster_name, what).await,
-        Command::Go(what) => go(handle, &dir, roster_name, what).await,
+        Command::Route { what, brief } => {
+            let (what, whom) = whither(characters, roster_name, what).await?;
+            shown(handle, &dir, roster_name, what, brief, whom).await
+        }
+        Command::Go(what) => {
+            let (what, whom) = whither(characters, roster_name, what).await?;
+            go(handle, &dir, roster_name, what, whom).await
+        }
     }
 }
 
@@ -189,6 +210,7 @@ async fn go(
     dir: &Path,
     roster_name: &str,
     what: String,
+    whom: Option<String>,
 ) -> Result<Said, String> {
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
@@ -236,10 +258,7 @@ async fn go(
         Err(said) => return Ok(said),
     };
     if goal == from && into.is_none() {
-        return Ok(Said::Lines(vec![format!(
-            "You are there already ({}).",
-            goal.0
-        )]));
+        return Ok(Said::Lines(vec![already(goal, whom.as_deref())]));
     }
     let named = map
         .room(goal)
@@ -263,7 +282,10 @@ async fn go(
         Some(Into::Plane | Into::Hot | Into::Cold) => {
             "Into the Elemental Confluence, by an instability of your element.".to_owned()
         }
-        Some(Into::Room(_)) | None => format!("Walking to {named} ({}).", goal.0),
+        Some(Into::Room(_)) | None => match &whom {
+            Some(whom) => format!("Walking to {whom}, in {named} ({}).", goal.0),
+            None => format!("Walking to {named} ({}).", goal.0),
+        },
     };
     Ok(Said::Lines(vec![said]))
 }
@@ -445,6 +467,8 @@ async fn shown(
     dir: &Path,
     roster_name: &str,
     what: String,
+    brief: bool,
+    whom: Option<String>,
 ) -> Result<Said, String> {
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
@@ -476,12 +500,14 @@ async fn shown(
         };
         let legs = route::itinerary(&here.map, &here.walker, here.room, goal)
             .ok_or_else(|| format!("There is no way to {what} ({}) from here.", goal.0))?;
-        let mut lines = Vec::new();
         if legs.is_empty() {
-            lines.push(format!("You are there already ({}).", goal.0));
-            return Ok(Said::Lines(lines));
+            return Ok(Said::Lines(vec![already(goal, whom.as_deref())]));
         }
-        lines.extend(route::table(&here.map, here.room, &legs));
+        let lines = if brief {
+            vec![in_a_line(&here.map, goal, &legs, whom.as_deref())]
+        } else {
+            route::table(&here.map, here.room, &legs)
+        };
         hydra_map::show_route(
             &character,
             Some(hydra_map::ShownRoute {
@@ -490,9 +516,77 @@ async fn shown(
                     .collect(),
             }),
         );
-        Ok(Said::Table(lines))
+        Ok(if brief {
+            Said::Lines(lines)
+        } else {
+            Said::Table(lines)
+        })
     })
     .await?
+}
+
+/// Standing at `goal` already, with `whom` if it is a character's room.
+fn already(goal: RoomId, whom: Option<&str>) -> String {
+    match whom {
+        Some(whom) => format!("You are with {whom} already ({}).", goal.0),
+        None => format!("You are there already ({}).", goal.0),
+    }
+}
+
+/// The way to `goal` in a line, as a click on the minimap is answered.
+fn in_a_line(map: &Map, goal: RoomId, legs: &[route::Leg], whom: Option<&str>) -> String {
+    let title = map
+        .room(goal)
+        .and_then(|room| room.title.first().cloned())
+        .unwrap_or_default();
+    let seconds = legs.last().map_or(0.0, |leg| leg.so_far);
+    let to = whom.map_or_else(String::new, |whom| format!("{whom}, in "));
+    format!(
+        "The way to {to}{title} ({}): {} step{}, about {seconds:.0} seconds. Click it again on \
+         the minimap to walk there.",
+        goal.0,
+        legs.len(),
+        if legs.len() == 1 { "" } else { "s" },
+    )
+}
+
+/// The character `what` names, when it is `to <character>`.
+fn to_whom(what: &str) -> Option<&str> {
+    let mut words = what.split_whitespace();
+    match (words.next(), words.next(), words.next()) {
+        (Some(to), Some(name), None) if to.eq_ignore_ascii_case("to") => Some(name),
+        _ => None,
+    }
+}
+
+/// `what`, with `to <character>` made the number of the room that
+/// character stands in, and the character's name: another character
+/// running here, as `.to` names one.
+async fn whither(
+    characters: &Characters,
+    roster_name: &str,
+    what: String,
+) -> Result<(String, Option<String>), String> {
+    let Some(name) = to_whom(&what) else {
+        return Ok((what, None));
+    };
+    let running = characters().await;
+    let one = crate::relay::pick(name, &running).map_err(|why| why.replacen("To: ", "", 1))?;
+    let whose = format!("{}:{}", one.game, one.name);
+    if whose.eq_ignore_ascii_case(roster_name) {
+        return Err(format!("{} is you.", one.name));
+    }
+    let map = map().await?;
+    let (instance, name) = crate::pages::who(&whose)?;
+    let notes = notes(&crate::account::data_dir(), instance, name)?;
+    let snapshot = one
+        .handle
+        .snapshot()
+        .await
+        .ok_or_else(|| format!("{} is not running.", one.name))?;
+    let room = route::here(&map, &snapshot.state, notes.last_room)
+        .ok_or_else(|| format!("I cannot tell which room {} is in.", one.name))?;
+    Ok((room.0.to_string(), Some(one.name.clone())))
 }
 
 /// Words that fit several rooms: which, as go2 lists them.
@@ -603,4 +697,20 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
         notes,
         room,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::to_whom;
+
+    /// `to` and one name is a character; a place with more words, or
+    /// without `to`, is a place.
+    #[test]
+    fn to_and_a_name_is_a_character() {
+        assert_eq!(to_whom("to Ashryn"), Some("Ashryn"));
+        assert_eq!(to_whom("  TO  GSF:Baelor "), Some("GSF:Baelor"));
+        assert_eq!(to_whom("to the docks"), None);
+        assert_eq!(to_whom("bank"), None);
+        assert_eq!(to_whom("to"), None);
+    }
 }

@@ -276,6 +276,7 @@ impl App {
                 }
             }
             Asked::Quietly(line) => seat.send(&line),
+            Asked::Command(line) => seat.send(&format!("{}{line}", self.symbol_of(seat))),
             Asked::SavePreset(preset) => self.presets.keep(preset),
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {

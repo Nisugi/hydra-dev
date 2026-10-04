@@ -23,6 +23,14 @@ pub(super) fn drawn_at(layers: &[(&MapScene, Vec2)], id: u32) -> Option<Vec2> {
     })
 }
 
+/// The room `route` rings from `you`: none once you are there.
+pub(super) fn goal(route: Option<&ShownRoute>, you: u32) -> Option<u32> {
+    match route?.from(you) {
+        [_, .., goal] => Some(*goal),
+        _ => None,
+    }
+}
+
 /// `route` from `you` on, over `layers`, and how many steps are left in a
 /// corner of `rect`.
 pub(super) fn draw_route(

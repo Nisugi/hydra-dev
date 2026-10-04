@@ -58,9 +58,9 @@ pub(crate) fn install(
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),
-        crate::relay::family(handle.clone(), characters),
+        crate::relay::family(handle.clone(), Arc::clone(&characters)),
         crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
-        crate::travel_command::family(handle.clone(), roster_name.clone()),
+        crate::travel_command::family(handle.clone(), roster_name.clone(), characters),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
