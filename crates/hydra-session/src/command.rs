@@ -365,7 +365,8 @@ impl SessionHandle {
     }
 
     /// Queue `line` for the game, and wait up to `deadline` for its round
-    /// trip.
+    /// trip. The deadline covers the wait to be taken in too: a full inbox
+    /// does not hold a caller past it.
     async fn to_the_game(&self, line: &str, origin: Origin, deadline: Duration) -> Outcome {
         let (reply, answer) = oneshot::channel();
         let envelope = Envelope {
@@ -374,15 +375,17 @@ impl SessionHandle {
             generation: self.generation.get(),
             reply,
         };
-        if self.commands.send(Inbox::Command(envelope)).await.is_err() {
-            return Outcome::Dead;
-        }
-        match tokio::time::timeout(deadline, answer).await {
-            Ok(Ok(outcome)) => outcome,
-            Ok(Err(_)) => Outcome::Dead,
-            // The waiter is dropped: the queue sees it and moves on.
-            Err(_) => Outcome::Timeout,
-        }
+        let round_trip = async {
+            if self.commands.send(Inbox::Command(envelope)).await.is_err() {
+                return Outcome::Dead;
+            }
+            answer.await.unwrap_or(Outcome::Dead)
+        };
+        // Out of time, the waiter is dropped: the queue sees it and moves
+        // on, or the line is never taken in at all.
+        tokio::time::timeout(deadline, round_trip)
+            .await
+            .unwrap_or(Outcome::Timeout)
     }
 
     /// Every event from now on.

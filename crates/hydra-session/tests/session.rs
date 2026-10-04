@@ -263,3 +263,34 @@ async fn a_late_answer_does_not_confirm_the_next_command() {
     assert_eq!(second.await.ok(), Some(Outcome::Timeout));
     running.abort();
 }
+
+/// A command's deadline covers its wait to be taken in as well as its
+/// answer: with the session's inbox full, a short deadline still ends on
+/// time.
+#[tokio::test(start_paused = true)]
+async fn a_deadline_covers_the_wait_to_be_taken_in() {
+    let (source, _game) = AnsweringSource::new(PROMPT);
+    // Never run: nothing takes commands in, so the inbox fills.
+    let session = Session::new(source);
+    let handle = session.handle();
+    for n in 0..1000 {
+        let filler = handle.clone();
+        tokio::spawn(async move {
+            filler
+                .send(
+                    &format!("fill {n}"),
+                    Origin::Player,
+                    Duration::from_hours(1),
+                )
+                .await
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(1)).await;
+    let late = tokio::time::timeout(
+        Duration::from_millis(100),
+        handle.send("late", Origin::Player, Duration::from_millis(10)),
+    )
+    .await;
+    assert_eq!(late.ok(), Some(Outcome::Timeout));
+    drop(session);
+}
