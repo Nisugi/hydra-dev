@@ -7,12 +7,12 @@ use hydra_model::spells::{Duration, all};
 /// every spell known and none active.
 fn someone(name: &Name) -> Option<Value> {
     match name {
-        Name::Path(module, _) if module == "Spells" || module == "Skills" => Some(Value::Num(30.0)),
+        Name::Path(module, _) if module == "Spells" || module == "Skills" => Some(Value::Int(30)),
         Name::Path(module, method) if module == "Stats" && method == "level" => {
-            Some(Value::Num(60.0))
+            Some(Value::Int(60))
         }
         Name::Path(module, method) if module == "Society" && method == "rank" => {
-            Some(Value::Num(10.0))
+            Some(Value::Int(10))
         }
         Name::Spell(_, method) if method == "known?" => Some(Value::Bool(true)),
         Name::Spell(_, method) if method == "active?" => Some(Value::Bool(false)),
@@ -78,4 +78,21 @@ fn most_derived_durations_evaluate_and_the_rest_are_named() {
     // and those stay unevaluated. A drop here is the parser losing a shape.
     assert_eq!(derived.len(), 120);
     assert_eq!(evaluated, 120);
+}
+
+/// Whole numbers divide as the expressions mean them to: 55 / 4 is 13, not
+/// 13.75; a float on either side keeps the fraction.
+#[test]
+fn whole_numbers_divide_to_a_whole_number() {
+    let at = |source: &str| evaluate(source, &someone);
+    assert_eq!(at("55 / 4"), Some(13.0));
+    assert_eq!(at("Spells.wizard / 4"), Some(7.0));
+    assert_eq!(at("55 / 4.0"), Some(13.75));
+    assert_eq!(at("55.to_f / 4"), Some(13.75));
+    assert_eq!(at("-7 / 2"), Some(-4.0), "floored, as Ruby does");
+    assert_eq!(at("7 / -2"), Some(-4.0));
+    assert_eq!(at("6 / -2"), Some(-3.0));
+    assert_eq!(at("1 / 0"), None);
+    assert_eq!(at("[Spells.wizard, 7].min / 2"), Some(3.0));
+    assert_eq!(at("(Spells.wizard / 4.0).floor / 2"), Some(3.0));
 }

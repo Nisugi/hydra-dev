@@ -10,6 +10,11 @@
 //! names are resolved by the caller, which has the character. Anything else
 //! -- an assignment, a block, a regex, a method this does not know -- is
 //! `None`, never a guess.
+//!
+//! **Numbers are whole or not, as in Ruby.** A whole number divided by a
+//! whole number is whole, floored (`55 / 4` is 13, `-7 / 2` is -4); a float
+//! on either side keeps the fraction (`/ 60.0`). The table relies on the
+//! difference: ranks halved are written `/ 2`, minutes `/ 60.0`.
 
 /// A name the expression asks about, for the caller to resolve.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -23,17 +28,21 @@ pub enum Name {
 /// A value an expression computes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
-    /// A number.
+    /// A whole number: a rank, a level, a literal written without a point.
+    Int(i64),
+    /// A number with a fraction, or one a float made.
     Num(f64),
     /// A truth.
     Bool(bool),
     /// `[a, b]`, for `.min` and `.max`.
-    List(Vec<f64>),
+    List(Vec<Value>),
 }
 
 impl Value {
+    #[allow(clippy::cast_precision_loss)] // ranks and levels, nowhere near 2^52
     fn num(&self) -> Option<f64> {
         match self {
+            Self::Int(n) => Some(*n as f64),
             Self::Num(n) => Some(*n),
             _ => None,
         }
@@ -43,9 +52,49 @@ impl Value {
         match self {
             Self::Bool(b) => *b,
             // Ruby: every number is true, `nil` and `false` are not.
-            Self::Num(_) | Self::List(_) => true,
+            Self::Int(_) | Self::Num(_) | Self::List(_) => true,
         }
     }
+
+    /// Whether it is a number at all.
+    fn is_number(&self) -> bool {
+        matches!(self, Self::Int(_) | Self::Num(_))
+    }
+}
+
+/// `a op b`: whole when both are, as Ruby does it; `None` for what is not a
+/// number, or a division by zero.
+fn arithmetic(a: &Value, op: &str, b: &Value) -> Option<Value> {
+    if let (Value::Int(a), Value::Int(b)) = (a, b) {
+        return Some(Value::Int(match op {
+            "+" => a.checked_add(*b)?,
+            "-" => a.checked_sub(*b)?,
+            "*" => a.checked_mul(*b)?,
+            // Ruby's floor division: toward the lesser, not toward zero.
+            _ => {
+                let quotient = a.checked_div(*b)?;
+                if a % b != 0 && (*a < 0) != (*b < 0) {
+                    quotient - 1
+                } else {
+                    quotient
+                }
+            }
+        }));
+    }
+    let (a, b) = (a.num()?, b.num()?);
+    Some(Value::Num(match op {
+        "+" => a + b,
+        "-" => a - b,
+        "*" => a * b,
+        _ if b == 0.0 => return None,
+        _ => a / b,
+    }))
+}
+
+/// A float made whole, as `.to_i` and its kin make it.
+#[allow(clippy::cast_possible_truncation)] // a rank or a duration, well inside i64
+fn whole(n: f64) -> Option<Value> {
+    n.is_finite().then_some(Value::Int(n as i64))
 }
 
 /// Evaluate `source` to a number, asking `resolve` for every name.
@@ -235,9 +284,9 @@ impl Parser<'_> {
         let mut left = self.mul()?;
         loop {
             if self.punct("+") {
-                left = Value::Num(left.num()? + self.mul()?.num()?);
+                left = arithmetic(&left, "+", &self.mul()?)?;
             } else if self.punct("-") {
-                left = Value::Num(left.num()? - self.mul()?.num()?);
+                left = arithmetic(&left, "-", &self.mul()?)?;
             } else {
                 return Some(left);
             }
@@ -248,13 +297,9 @@ impl Parser<'_> {
         let mut left = self.unary()?;
         loop {
             if self.punct("*") {
-                left = Value::Num(left.num()? * self.unary()?.num()?);
+                left = arithmetic(&left, "*", &self.unary()?)?;
             } else if self.punct("/") {
-                let right = self.unary()?.num()?;
-                if right == 0.0 {
-                    return None;
-                }
-                left = Value::Num(left.num()? / right);
+                left = arithmetic(&left, "/", &self.unary()?)?;
             } else {
                 return Some(left);
             }
@@ -263,7 +308,7 @@ impl Parser<'_> {
 
     fn unary(&mut self) -> Option<Value> {
         if self.punct("-") {
-            return Some(Value::Num(-self.unary()?.num()?));
+            return arithmetic(&Value::Int(0), "-", &self.unary()?);
         }
         if self.punct("!") || self.word("not") {
             return Some(Value::Bool(!self.unary()?.truth()));
@@ -279,12 +324,18 @@ impl Parser<'_> {
             };
             self.at += 1;
             value = match (method.as_str(), value) {
-                ("to_i" | "floor", Value::Num(n)) => Value::Num(n.floor()),
-                ("to_f", Value::Num(n)) => Value::Num(n),
-                ("round", Value::Num(n)) => Value::Num(n.round()),
-                ("ceil", Value::Num(n)) => Value::Num(n.ceil()),
-                ("min", Value::List(l)) => Value::Num(l.into_iter().reduce(f64::min)?),
-                ("max", Value::List(l)) => Value::Num(l.into_iter().reduce(f64::max)?),
+                ("to_i" | "floor" | "round" | "ceil", Value::Int(n)) => Value::Int(n),
+                ("to_i" | "floor", Value::Num(n)) => whole(n.floor())?,
+                ("round", Value::Num(n)) => whole(n.round())?,
+                ("ceil", Value::Num(n)) => whole(n.ceil())?,
+                ("to_f", value) if value.is_number() => Value::Num(value.num()?),
+                // The item picked, whole or not, as Ruby's `min` returns it.
+                ("min", Value::List(l)) => l
+                    .into_iter()
+                    .reduce(|a, b| if b.num() < a.num() { b } else { a })?,
+                ("max", Value::List(l)) => l
+                    .into_iter()
+                    .reduce(|a, b| if b.num() > a.num() { b } else { a })?,
                 _ => return None,
             };
         }
@@ -293,9 +344,14 @@ impl Parser<'_> {
 
     fn primary(&mut self) -> Option<Value> {
         match self.peek().cloned()? {
-            Token::Num(n, _) => {
+            // Written without a point, a number is whole.
+            Token::Num(n, written) => {
                 self.at += 1;
-                Some(Value::Num(n))
+                if written.contains('.') {
+                    Some(Value::Num(n))
+                } else {
+                    written.parse().ok().map(Value::Int)
+                }
             }
             Token::Punct("(") => {
                 self.at += 1;
@@ -304,9 +360,17 @@ impl Parser<'_> {
             }
             Token::Punct("[") => {
                 self.at += 1;
-                let mut items = vec![self.expr()?.num()?];
+                let first = self.expr()?;
+                if !first.is_number() {
+                    return None;
+                }
+                let mut items = vec![first];
                 while self.punct(",") {
-                    items.push(self.expr()?.num()?);
+                    let item = self.expr()?;
+                    if !item.is_number() {
+                        return None;
+                    }
+                    items.push(item);
                 }
                 self.punct("]").then_some(Value::List(items))
             }

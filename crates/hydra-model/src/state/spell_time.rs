@@ -107,7 +107,7 @@ impl GameState {
     }
 
     fn resolve(&self, name: &Name) -> Option<Value> {
-        let num = |n: u16| Some(Value::Num(f64::from(n)));
+        let num = |n: u16| Some(Value::Int(i64::from(n)));
         match name {
             Name::Path(module, method) => match (module.as_str(), method.as_str()) {
                 ("Spells", list) => self
