@@ -1,31 +1,45 @@
 //! The thin `async` layer round [`Trip`]: what has the socket and the
 //! clock. It joins the session (`SessionHandle::join`), keeps its own
 //! [`GameState`] by folding the frames that follow, says where the character
-//! is, sends what the trip says to send, and stops when told.
+//! is, sends what the trip says to send, does its [`Deed`]s ([`deeds`]), and
+//! stops when told.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs`, as far as stage 2
-//! goes: no deeds, no routines, no pre-flight.
+//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs` and
+//! `drive/deeds.rs`, less the routines and the pre-flight (stages 4 and 5).
 //!
 //! # When it stops
 //!
-//! - **Stopped**: `.stop`, `.go2 stop`, or another `.go2`. Nothing is sent
-//!   after: a stop is not a reason to send more.
+//! - **Stopped**: `.stop`, `.go2 stop`, or another `.go2`.
 //! - **Handed to Lich**: one of the player's Lich scripts sent a move while
 //!   Hydra walked (the author, 2026-10-03: *"hydra should hand over control
 //!   because there's no telling if there's another script calling that go2
 //!   that's not just gonna keep calling it"*).
 //! - **Lost**: the connection dropped or the session ended. A walk does not
-//!   outlive the connection it set out on.
+//!   outlive the connection it set out on, and sends nothing after.
 //! - **Halted**: go2's `stop_for_dead`, beside someone dead.
 //!
 //! A walk that cannot tell where it is for [`LOST_WAIT`] ends, rather than
 //! wait for ever.
+//!
+//! # What a stop sends (the author, of Cena, 2026-09-21 and -23)
+//!
+//! A stop is not a reason to send more, with **one exception**: what a
+//! crossing put away is asked back, **one command each and nothing else** --
+//! *"one get and then stops, because you may not even be able to hold a
+//! shield with where you are"* -- and a key a crossing took out goes back
+//! first, so travel *"finish[es] up and get[s] safe"*. Nothing is waited for.
+//! What was not seen back is in [`Walked`], for the player to be told. A
+//! stance or a language is not put back on a stop. A walk that lost its
+//! connection sends nothing at all.
+
+mod deeds;
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use cena_map::{Map, Origin as Whence, RoomId};
-use hydra_model::GameState;
+use hydra_model::state::group::{self, GroupEvent};
+use hydra_model::{ChunkLine, GameState};
 use hydra_protocol::Frame;
 use hydra_session::{Event, Origin, SessionHandle, State};
 use tokio::sync::broadcast::Receiver;
@@ -33,7 +47,8 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::{Now, Said, Trip, Why};
+use super::hands::{Stored, take_back};
+use super::{Deed, Now, Said, Trip, Why, kept};
 use crate::facts::walker_from;
 use crate::settings::TravelSettings;
 
@@ -43,6 +58,13 @@ pub const BEAT: Duration = Duration::from_millis(250);
 
 /// How long the walker may not know where it is before the walk ends.
 pub const LOST_WAIT: Duration = Duration::from_secs(10);
+
+/// How long one command of a deed may go unanswered. Lich's `dothistimeout`
+/// for a society power is 3 (`effect-list.xml`, 9704's `cast-proc`).
+pub const DEED_DEADLINE: Duration = Duration::from_secs(3);
+
+/// How long the walker waits for its group before going on without it.
+pub const FOLLOW_WAIT: Duration = Duration::from_secs(30);
 
 /// What a walk starts from: the character's travel settings, its memories,
 /// and where it was last known to be.
@@ -71,6 +93,8 @@ pub enum Ended {
     Lost,
     /// go2's own rule stopped it, in words.
     Halted(String),
+    /// The map names a spell that is not in the spell table.
+    UnknownSpell(String),
 }
 
 /// What a finished walk leaves.
@@ -84,11 +108,22 @@ pub struct Walked {
     pub typeahead: Option<u32>,
     /// Exits the game said do not exist, as `(from, to)`.
     pub wrong_for_the_map: Vec<(RoomId, RoomId)>,
+    /// Put away by a crossing and not seen to come back.
+    pub still_stored: Vec<Stored>,
+    /// The stance a crossing replaced and did not put back.
+    pub stance_before: Option<String>,
+    /// The language a crossing replaced and did not put back.
+    pub speech_before: Option<String>,
+    /// What a crossing took out of a container (as the map names it) and
+    /// was not seen to put back; and whether a stop's one put-back was sent.
+    pub still_out: Option<(String, bool)>,
 }
 
 /// Walk to `goal` on `handle`'s character, over `map`, until it arrives,
 /// fails or `stop` is cancelled. `shown` is told the route still ahead,
-/// from the room the walker is in, each time it changes.
+/// from the room the walker is in, each time it changes; `wrote` the
+/// memories, each time a crossing changes them, to be kept at once -- a
+/// memory lost strands the character.
 pub async fn walk(
     handle: &SessionHandle,
     map: &Map,
@@ -96,14 +131,17 @@ pub async fn walk(
     setting: Setting,
     stop: &CancellationToken,
     shown: impl FnMut(&[u32]),
+    wrote: impl FnMut(&BTreeMap<String, String>),
 ) -> Walked {
     let mut trip = Trip::to(goal);
     let Some((snapshot, events)) = handle.join().await else {
-        return walked(&trip, Ended::Lost, None, None);
+        return gone(&trip);
     };
     if matches!(snapshot.lifecycle, State::Reconnecting | State::Closed) {
-        return walked(&trip, Ended::Lost, None, None);
+        return gone(&trip);
     }
+    let mut trip_seeded = Trip::seeded(goal, seed_for(&snapshot.state, goal));
+    std::mem::swap(&mut trip, &mut trip_seeded);
     let heard = heard_so_far(&snapshot.state);
     let mut driver = Driver {
         handle,
@@ -118,19 +156,66 @@ pub async fn walk(
         typeahead: None,
         shown,
         last_shown: Vec::new(),
+        wrote,
+        memories: setting.memories.clone(),
+        answer: Vec::new(),
+        stored: Vec::new(),
+        stance_before: None,
+        speech_before: None,
+        taken: None,
+        behind: Vec::new(),
     };
     let ended = driver.walk(&mut trip, map, &setting).await;
-    let was = driver.was.map(|(_, room)| room);
-    walked(&trip, ended, was, driver.typeahead)
-}
-
-fn walked(trip: &Trip, ended: Ended, last_room: Option<RoomId>, typeahead: Option<u32>) -> Walked {
+    if matches!(ended, Ended::Stopped | Ended::Halted(_)) {
+        driver.take_back_once().await;
+    }
     Walked {
         ended,
-        last_room,
-        typeahead,
+        last_room: driver.was.map(|(_, room)| room),
+        typeahead: driver.typeahead,
         wrong_for_the_map: trip.wrong_for_the_map().to_vec(),
+        still_stored: driver.stored,
+        stance_before: driver.stance_before,
+        speech_before: driver.speech_before,
+        still_out: driver.taken.map(|taken| (taken.name, taken.sent_back)),
     }
+}
+
+/// A walk that never set out: the session had gone.
+fn gone(trip: &Trip) -> Walked {
+    Walked {
+        ended: Ended::Lost,
+        last_room: None,
+        typeahead: None,
+        wrong_for_the_map: trip.wrong_for_the_map().to_vec(),
+        still_stored: Vec::new(),
+        stance_before: None,
+        speech_before: None,
+        still_out: None,
+    }
+}
+
+/// The seed for the choices a crossing asks of this trip: a wander, a
+/// random way out. **Made of what the wire said** -- the game's clock at the
+/// last prompt, the room, the goal -- so a replay chooses the same; mixed
+/// with `splitmix64`'s finaliser so clocks a second apart are not seeds a
+/// bit apart. Cena's `seed_for`.
+#[must_use]
+pub fn seed_for(state: &GameState, goal: RoomId) -> u64 {
+    let room = state.room.id.as_deref().unwrap_or("");
+    let mut seed = u64::from(state.game_time().unwrap_or(0));
+    seed = mix(seed ^ u64::from(goal.0).rotate_left(32));
+    for byte in room.bytes() {
+        seed = mix(seed ^ u64::from(byte));
+    }
+    seed
+}
+
+const fn mix(mut x: u64) -> u64 {
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^ (x >> 31)
 }
 
 /// How many lines of the open chunk are already old news: counted with what
@@ -141,7 +226,17 @@ fn heard_so_far(state: &GameState) -> usize {
     chunk.dropped() + chunk.lines().len()
 }
 
-struct Driver<'a, F> {
+/// What a crossing took out, the container it came from, as ids; what the
+/// map called it; and whether a stop's one put-back was sent.
+#[derive(Debug, Clone)]
+struct Taken {
+    thing: String,
+    container: String,
+    name: String,
+    sent_back: bool,
+}
+
+struct Driver<'a, F, W> {
     handle: &'a SessionHandle,
     stop: &'a CancellationToken,
     state: GameState,
@@ -157,9 +252,20 @@ struct Driver<'a, F> {
     typeahead: Option<u32>,
     shown: F,
     last_shown: Vec<u32>,
+    wrote: W,
+    memories: BTreeMap<String, String>,
+    /// The lines heard since the last deed's command went out: its answer.
+    answer: Vec<ChunkLine>,
+    /// What the deeds put away, first first.
+    stored: Vec<Stored>,
+    stance_before: Option<String>,
+    speech_before: Option<String>,
+    taken: Option<Taken>,
+    /// Who a crossing is still waiting for, by id.
+    behind: Vec<String>,
 }
 
-impl<F: FnMut(&[u32])> Driver<'_, F> {
+impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     async fn walk(&mut self, trip: &mut Trip, map: &Map, setting: &Setting) -> Ended {
         loop {
             match self.turn(trip, map, setting).await {
@@ -190,7 +296,7 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
             here,
             ms: u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
-        let walker = walker_from(&self.state, &setting.settings, &setting.memories);
+        let walker = walker_from(&self.state, &setting.settings, &self.memories);
         let said = trip.tick(map, &walker, now);
         if let Some(typeahead) = trip.typeahead_learned() {
             self.typeahead = Some(typeahead);
@@ -202,7 +308,11 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
             Said::Arrived => return Ok(true),
             Said::Failed(why) => return Err(Ended::Failed(why)),
             Said::Hold => self.hold(trip, BEAT).await?,
-            Said::Send(line) => self.send(&line).await?,
+            Said::Send(line) => match kept::with_items(&line, &self.state) {
+                Some(line) => self.send(&line).await?,
+                // A thing nobody has: the crossing cannot be made.
+                None => trip.cannot_send(),
+            },
             Said::SendAll(lines, gap) => {
                 for line in &lines {
                     self.send(line).await?;
@@ -212,6 +322,15 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
                     self.hold(trip, until - Instant::now()).await?;
                 }
             }
+            Said::Do(Deed::Remember(name, value)) => {
+                self.memories.insert(name, value);
+                (self.wrote)(&self.memories);
+            }
+            Said::Do(Deed::Forget(name)) => {
+                self.memories.remove(&name);
+                (self.wrote)(&self.memories);
+            }
+            Said::Do(deed) => self.deed(trip, deed, setting).await?,
         }
         Ok(false)
     }
@@ -308,7 +427,10 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
                 self.state.apply(frame);
                 match &**frame {
                     // The chunk closed, and took its lines with it.
-                    Frame::Prompt { .. } => self.heard = 0,
+                    Frame::Prompt { .. } => {
+                        self.heard = 0;
+                        trip.prompted();
+                    }
                     Frame::Text(_) => self.hear(trip),
                     _ => {}
                 }
@@ -324,7 +446,8 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
     }
 
     /// Tell the trip the whole lines the model has finished since it last
-    /// heard any. The model rebuilds lines once, for everyone.
+    /// heard any, keep them as the answer to a deed's command, and strike
+    /// off whoever they say has rejoined.
     fn hear(&mut self, trip: &mut Trip) {
         let chunk = self.state.open_chunk();
         let lines = chunk.lines();
@@ -332,6 +455,12 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
         let fresh = total.saturating_sub(self.heard).min(lines.len());
         for line in &lines[lines.len() - fresh..] {
             trip.heard(&line.text());
+            self.answer.push(line.clone());
+            if let Some(GroupEvent::Joined(member) | GroupEvent::Added(member)) =
+                group::classify(line)
+            {
+                self.behind.retain(|id| *id != member.id);
+            }
         }
         self.heard = total;
     }
@@ -361,6 +490,20 @@ impl<F: FnMut(&[u32])> Driver<'_, F> {
             Ok(())
         } else {
             Err(Ended::Lost)
+        }
+    }
+
+    /// The author's exception to "a stop sends nothing": the key a crossing
+    /// took out put back, then one command per stored thing, none waited
+    /// for (module docs). They stay on the record, since nothing saw them go.
+    async fn take_back_once(&mut self) {
+        if let Some(taken) = &mut self.taken {
+            let command = format!("put #{} in #{}", taken.thing, taken.container);
+            taken.sent_back = self.handle.write(&command, Origin::Travel).await;
+        }
+        for stored in self.stored.iter().rev() {
+            let command = take_back(&self.state, stored);
+            let _ = self.handle.write(&command, Origin::Travel).await;
         }
     }
 }
@@ -414,5 +557,12 @@ mod tests {
         for line in ["look", "get box", "goodbye", "", "say north"] {
             assert!(!is_a_move(line), "{line}");
         }
+    }
+
+    #[test]
+    fn a_seed_is_the_wires_and_differs_by_goal() {
+        let state = GameState::default();
+        assert_eq!(seed_for(&state, RoomId(1)), seed_for(&state, RoomId(1)));
+        assert_ne!(seed_for(&state, RoomId(1)), seed_for(&state, RoomId(2)));
     }
 }

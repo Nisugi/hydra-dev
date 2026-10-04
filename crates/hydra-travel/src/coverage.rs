@@ -21,9 +21,9 @@ use std::collections::BTreeMap;
 use cena_map::{Crossing, Exit, Map, Routine};
 
 /// The kinds the walker runs. Costs that ask the walker about itself are
-/// priced by the map's own conditions, which the route already uses;
-/// `cost Table` waits for the Confluence, whose search fills its table.
-/// Stage 2 walks plain exits and passes through an urchin hub.
+/// priced by the map's own conditions; `cost Table` waits for the
+/// Confluence, whose search fills its table. Stage 3 runs every step of
+/// the converted stringprocs; the named routines are stage 5's.
 pub const RUNS: &[&str] = &[
     "command",
     "pass",
@@ -31,6 +31,44 @@ pub const RUNS: &[&str] = &[
     "cost Gated",
     "cost Ladder",
     "cost Hasted",
+    "step Ask",
+    "step Await",
+    "step AwaitAny",
+    "step AwaitArrival",
+    "step AwaitFollowers",
+    "step Cast",
+    "step CastAt",
+    "step EmptyHands",
+    "step FillHands",
+    "step Forget",
+    "step KeepMoving",
+    "step KeepMovingAny",
+    "step Move",
+    "step MoveAnyWhile",
+    "step MoveByAnyExitBut",
+    "step MoveUntilThere",
+    "step MoveWhile",
+    "step Moves",
+    "step MovesFromSetting",
+    "step OrderByName",
+    "step Pause",
+    "step Put",
+    "step PutBack",
+    "step PutUntil",
+    "step PutWhile",
+    "step Remember",
+    "step Replan",
+    "step RestoreSpeech",
+    "step RestoreStance",
+    "step Round",
+    "step RoundUntil",
+    "step RoundWhile",
+    "step Speak",
+    "step Stance",
+    "step TakeOut",
+    "step TryMove",
+    "step WaitUntil",
+    "step WanderWhile",
 ];
 
 /// The kinds `exit` needs: its crossing's (each step's action, for a list of
@@ -145,7 +183,7 @@ mod tests {
 
     /// The ratchet: the built-in map's exits not yet walked, held exactly.
     /// Lower it when the walker runs more; it may never rise.
-    const UNWALKED: usize = 7_288;
+    const UNWALKED: usize = 4_483;
 
     #[test]
     fn the_count_of_what_is_not_walked_yet() {

@@ -223,6 +223,24 @@ pub fn save_last_room(dir: &Path, instance: &str, character: &str, room: u32) ->
     })
 }
 
+/// What `character`'s crossings have written down, all of it, in place of
+/// what was: kept the moment a crossing changes it.
+///
+/// # Errors
+///
+/// As [`save_last_room`].
+pub fn save_memories(
+    dir: &Path,
+    instance: &str,
+    character: &str,
+    memories: &BTreeMap<String, String>,
+) -> io::Result<()> {
+    change(dir, |shared| {
+        memories.clone_into(&mut spot_in(shared, instance, character)?.memories);
+        Ok(())
+    })
+}
+
 /// Whose a saved name is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Whose<'a> {

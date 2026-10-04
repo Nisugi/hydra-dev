@@ -64,6 +64,10 @@ async fn set_out(
                     last_room: None,
                     typeahead: None,
                     wrong_for_the_map: Vec::new(),
+                    still_stored: Vec::new(),
+                    stance_before: None,
+                    speech_before: None,
+                    still_out: None,
                 },
                 Vec::new(),
             );
@@ -78,6 +82,7 @@ async fn set_out(
             |route| {
                 shown.push(route.to_vec());
             },
+            |_| {},
         )
         .await;
         (walked, shown)

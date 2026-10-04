@@ -1,0 +1,211 @@
+//! The deeds a crossing hands the driver, through the real driver and a
+//! stand-in game: the hands put away for a climb and taken back, a stop's
+//! one take-back, a key taken out and put back, the long way round for a
+//! walker with no key, and a memory kept the moment it is written.
+//!
+//! Blueprint: Cena's `cena-behavior/tests/travel_drive.rs` and
+//! `travel_deeds.rs`, their deed tests.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use cena_map::{Map, Room, RoomId};
+use hydra_net::{AnsweringSource, TranscriptHandle};
+use hydra_session::Session;
+use hydra_travel::walk::Why;
+use hydra_travel::walk::drive::{Ended, Setting, Walked, walk};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+const PROMPT: &[u8] = b"<prompt time=\"1\">&gt;</prompt>\n";
+
+/// ```text
+///   1 --north-- 2 --(hands put away) climb rope (hands back)-- 3
+/// ```
+const ROPE: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[{"to":2,"kind":"cardinal","cmd":"north","cost":1}]},
+  {"id":2,"uid":[1002],"exits":[{"to":3,"kind":"scripted","cost":1,
+     "steps":[{"empty_hands":null},{"move":"climb rope"},{"fill_hands":null}]}]},
+  {"id":3,"uid":[1003]}
+]"#;
+
+/// `heavy_key.rb`: 1 -> 3 by the spiked gate; and the long way by 2.
+const GATE: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[
+     {"to":3,"kind":"scripted","cost":1,"steps":[{"take_out":"heavy key"},
+        {"put":"unlock spiked gate with my heavy key"},{"put_back":null},
+        {"move":"go spiked gate"}]},
+     {"to":2,"kind":"cardinal","cmd":"east","cost":50}]},
+  {"id":2,"uid":[1002],"exits":[{"to":3,"kind":"cardinal","cmd":"north","cost":50}]},
+  {"id":3,"uid":[1003]}
+]"#;
+
+/// 1 -> 3 through a portal that remembers where it was entered from.
+const PORTAL: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[{"to":3,"kind":"scripted","cost":1,
+     "steps":[{"remember":["duskruin_origin","1"]},{"move":"go portal"}]}]},
+  {"id":3,"uid":[1003]}
+]"#;
+
+fn arrival(uid: u32) -> Vec<u8> {
+    format!("<nav rm='{uid}'/>\n<prompt time=\"2\">&gt;</prompt>\n").into_bytes()
+}
+
+const SWORD_GONE: &[u8] = b"<right>Empty</right>\n<prompt time=\"2\">&gt;</prompt>\n";
+const SWORD_BACK: &[u8] =
+    b"<right exist=\"11\" noun=\"sword\">broadsword</right>\n<prompt time=\"3\">&gt;</prompt>\n";
+
+type Walking = JoinHandle<(Walked, Vec<BTreeMap<String, String>>)>;
+
+/// A character in room 1 with a broadsword in the right hand, its session
+/// running; the walk to room 3 set out over `map`, with every set of
+/// memories it wrote.
+/// `rooms` as a map; `None` is a broken fixture, which a test unwraps.
+fn map_of(rooms: &str) -> Option<Map> {
+    Map::from_rooms(serde_json::from_str::<Vec<Room>>(rooms).ok()?).ok()
+}
+
+async fn set_out(stop: &CancellationToken, map: Map) -> (Walking, TranscriptHandle) {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    game.say(b"<right exist=\"11\" noun=\"sword\">broadsword</right>\n<left>Empty</left>\n");
+    game.say(&arrival(1001));
+    let session = Session::new(source);
+    let handle = session.handle();
+    tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let stop = stop.clone();
+    let walking = tokio::spawn(async move {
+        let mut wrote = Vec::new();
+        let walked = walk(
+            &handle,
+            &map,
+            RoomId(3),
+            Setting::default(),
+            &stop,
+            |_| {},
+            |memories| wrote.push(memories.clone()),
+        )
+        .await;
+        (walked, wrote)
+    });
+    (walking, game)
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_hands_are_put_away_for_the_climb_and_taken_back_at_the_top() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(ROPE).unwrap()).await;
+    game.answer("north", &arrival(1002));
+    game.answer("store right", SWORD_GONE);
+    game.answer("climb rope", &arrival(1003));
+    game.answer("get #11", SWORD_BACK);
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(
+        game.lines(),
+        ["north", "store right", "climb rope", "get #11"]
+    );
+    assert!(walked.still_stored.is_empty(), "{:?}", walked.still_stored);
+}
+
+/// Stopped on the rope: the sword is asked back, once, and nothing else is
+/// sent; it was not seen back, so it is still named.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_stop_asks_back_what_is_put_away_once_and_stops() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(ROPE).unwrap()).await;
+    game.answer("north", &arrival(1002));
+    game.answer("store right", SWORD_GONE);
+    for _ in 0..100 {
+        if game.lines().iter().any(|line| line == "climb rope") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    game.hold_replies();
+    stop.cancel();
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Stopped);
+    assert_eq!(
+        game.lines(),
+        ["north", "store right", "climb rope", "get #11"]
+    );
+    let names: Vec<&str> = walked
+        .still_stored
+        .iter()
+        .map(|s| s.name.as_str())
+        .collect();
+    assert_eq!(names, ["broadsword"]);
+}
+
+/// The key is taken out, the gate unlocked, the key put back where the game
+/// said it came from -- by its ids -- and then the gate gone through.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_key_goes_back_where_the_game_said_it_came_from() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(GATE).unwrap()).await;
+    game.answer(
+        "get my heavy key",
+        b"You remove <a exist=\"77\" noun=\"key\">a heavy iron key</a> from in <a exist=\"88\" noun=\"cloak\">your cloak</a>.\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    game.answer("unlock spiked gate with my heavy key", PROMPT);
+    game.answer("put #77 in #88", PROMPT);
+    game.answer("go spiked gate", &arrival(1003));
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(
+        game.lines(),
+        [
+            "get my heavy key",
+            "unlock spiked gate with my heavy key",
+            "put #77 in #88",
+            "go spiked gate"
+        ]
+    );
+    assert_eq!(walked.still_out, None);
+}
+
+/// No key: nothing is unlocked, and the walk goes the long way.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn with_no_key_nothing_is_unlocked_and_it_goes_round() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(GATE).unwrap()).await;
+    game.answer(
+        "get my heavy key",
+        b"Get what?\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    game.answer("east", &arrival(1002));
+    game.answer("north", &arrival(1003));
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(game.lines(), ["get my heavy key", "east", "north"]);
+}
+
+/// A memory is handed out to be kept the moment the crossing writes it,
+/// not at the end of the walk.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_memory_is_kept_when_it_is_written() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(PORTAL).unwrap()).await;
+    game.answer("go portal", &arrival(1003));
+    let (walked, wrote) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    let kept = BTreeMap::from([("duskruin_origin".to_owned(), "1".to_owned())]);
+    assert_eq!(wrote, [kept]);
+}
+
+/// A crossing the walker cannot make from here -- the map's only way is
+/// one Hydra does not walk -- is no route, said at once.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn no_way_hydra_walks_is_no_route() {
+    const MAZE: &str = r#"[
+      {"id":1,"uid":[1001],"exits":[{"to":3,"kind":"scripted","cost":1,
+         "routine":{"name":"minotaur_maze","rooms":[1,3]}}]},
+      {"id":3,"uid":[1003]}
+    ]"#;
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(MAZE).unwrap()).await;
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Failed(Why::NoRoute));
+    assert!(game.lines().is_empty());
+}

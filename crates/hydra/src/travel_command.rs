@@ -255,14 +255,29 @@ fn set_out(
     }
     tokio::spawn(async move {
         let character = roster_name.clone();
-        let walked = drive::walk(&handle, &map, goal, setting, &stop, |route| {
-            hydra_map::show_route(
-                &character,
-                Some(hydra_map::ShownRoute {
-                    rooms: route.to_vec(),
-                }),
-            );
-        })
+        let dir = crate::account::data_dir();
+        let who = crate::pages::who(&roster_name).ok();
+        let walked = drive::walk(
+            &handle,
+            &map,
+            goal,
+            setting,
+            &stop,
+            |route| {
+                hydra_map::show_route(
+                    &character,
+                    Some(hydra_map::ShownRoute {
+                        rooms: route.to_vec(),
+                    }),
+                );
+            },
+            |memories| {
+                // Kept at once: a memory lost strands the character.
+                if let Some((instance, name)) = who {
+                    let _ = file::save_memories(&dir, instance, name, memories);
+                }
+            },
+        )
         .await;
         // Only its own: a walk that replaced it is not this one's to end.
         let ours = walks().lock().is_ok_and(|mut walks| {
@@ -316,6 +331,9 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
         )),
         Ended::Lost => Some("stopped, because the connection went away.".to_owned()),
         Ended::Halted(why) => Some(why.clone()),
+        Ended::UnknownSpell(spell) => Some(format!(
+            "the map names a spell, {spell}, that is not in the spell table."
+        )),
     };
     if let Some(why) = why {
         let kind = if matches!(walked.ended, Ended::Stopped) {
@@ -324,6 +342,9 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
             NoticeKind::Error
         };
         handle.say(Notice::line(kind, format!("Travel: {why}")).answering());
+    }
+    for said in left_undone(walked) {
+        handle.say(Notice::line(NoticeKind::Warn, format!("Travel: {said}")).answering());
     }
     for (from, to) in &walked.wrong_for_the_map {
         handle.say(Notice::line(
@@ -334,6 +355,39 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
             ),
         ));
     }
+}
+
+/// What a walk changed and did not put back, as the player is told it: a
+/// key out of its container, what is still put away, a stance or a
+/// language.
+fn left_undone(walked: &Walked) -> Vec<String> {
+    let mut said = Vec::new();
+    if let Some((name, sent_back)) = &walked.still_out {
+        said.push(if *sent_back {
+            format!("your {name} was out; I put it back once, and did not wait to see.")
+        } else {
+            format!("your {name} is out, and I did not put it back.")
+        });
+    }
+    if !walked.still_stored.is_empty() {
+        let names: Vec<&str> = walked
+            .still_stored
+            .iter()
+            .map(|stored| stored.name.as_str())
+            .collect();
+        said.push(format!("still put away: {}.", names.join(", ")));
+    }
+    for (what, before) in [
+        ("stance", &walked.stance_before),
+        ("language", &walked.speech_before),
+    ] {
+        if let Some(before) = before {
+            said.push(format!(
+                "your {what} was {before}, and I did not put it back."
+            ));
+        }
+    }
+    said
 }
 
 /// The way to `what`, as a table, and on the minimap.
