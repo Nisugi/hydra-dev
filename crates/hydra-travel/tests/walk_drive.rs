@@ -36,8 +36,8 @@ fn arrival(uid: u32) -> Vec<u8> {
     format!("<nav rm='{uid}'/>\n<prompt time=\"2\">&gt;</prompt>\n").into_bytes()
 }
 
-/// A character standing in room 1, its session running; the walk to room 4
-/// set out, with every route it was shown.
+/// A character in room 1, its session running; the walk to room 4 set out,
+/// with every route it was shown. The login says nothing of its posture.
 async fn set_out(
     stop: &CancellationToken,
 ) -> (
@@ -45,7 +45,23 @@ async fn set_out(
     TranscriptHandle,
     SessionHandle,
 ) {
+    set_out_after(stop, b"").await
+}
+
+/// What the login burst says of a character standing.
+const STANDING: &[u8] = b"<indicator id=\"IconSTANDING\" visible=\"y\"/>\n";
+
+/// [`set_out`], the game having said `login` first.
+async fn set_out_after(
+    stop: &CancellationToken,
+    login: &[u8],
+) -> (
+    JoinHandle<(Walked, Vec<Vec<u32>>)>,
+    TranscriptHandle,
+    SessionHandle,
+) {
     let (source, game) = AnsweringSource::logged_in(PROMPT);
+    game.say(login);
     game.say(&arrival(1001));
     let session = Session::new(source);
     let handle = session.handle();
@@ -187,4 +203,22 @@ async fn a_dead_character_stops_walking() {
         walked.ended
     );
     assert_eq!(game.lines(), ["north"]);
+}
+
+/// A character the game says is standing has its plain moves sent ahead:
+/// after the first lands, the rest go out without waiting on each answer.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_standing_walker_sends_its_moves_ahead() {
+    let stop = CancellationToken::new();
+    let (walk, game, _handle) = set_out_after(&stop, STANDING).await;
+    // Only the first move is answered: the others have only a prompt.
+    game.answer("north", &arrival(1002));
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(
+        game.lines(),
+        ["north", "north", "north"],
+        "the last two sent ahead, not waiting on room 3"
+    );
+    stop.cancel();
+    let _ = walk.await;
 }
