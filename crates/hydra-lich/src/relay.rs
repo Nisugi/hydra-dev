@@ -65,6 +65,7 @@ use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
 /// How long Lich has to connect once started. It takes about 3 to 5 s
@@ -204,9 +205,11 @@ pub fn run(
                 if let Some(notice) = shared_symbol(door.symbol(), door.lich_symbol()) {
                     door.say(notice);
                 }
-                let ended = relay(&door, &launch, wire, &mut typing, &stop).await;
-                // What was typed for it and never given: said, not lost.
-                let unsent = typing.waiting();
+                let mut unsent = Vec::new();
+                let ended = relay(&door, &launch, wire, &mut typing, &stop, &mut unsent).await;
+                // What was typed for it and never given -- left unread by a
+                // Lich that hung, or never handed on -- said, not lost.
+                unsent.extend(typing.waiting());
                 if !unsent.is_empty() && ended != Ended::SessionGone {
                     let mut lines = vec!["Typed for Lich and never given to it:".to_owned()];
                     lines.extend(unsent.into_iter().map(|line| format!("  {line}")));
@@ -248,6 +251,7 @@ async fn relay(
     mut wire: Wire,
     typing: &mut Typing,
     stop: &CancellationToken,
+    unsent: &mut Vec<String>,
 ) -> Ended {
     let key = match crate::new_token() {
         Ok(key) => key,
@@ -305,20 +309,20 @@ async fn relay(
     // always seen. Each ends with `quit`, however this returns.
     let quit = CancellationToken::new();
     let _quit = quit.clone().drop_guard();
-    let game = feed(writer, WIRE_CHUNKS, quit.clone());
-    let typed_in = feed(stdin, TYPED_LINES, quit.clone());
+    let (game, _) = feed(writer, WIRE_CHUNKS, quit.clone());
+    let (typed_in, unwritten) = feed(stdin, TYPED_LINES, quit.clone());
     let mut lines = read_lines(reader);
     let (mut lines_open, mut typing_open) = (true, true);
-    loop {
+    let ended = loop {
         tokio::select! {
             chunk = wire.next() => {
                 let Some(chunk) = chunk else {
                     let ended = if wire.fell_behind() { Ended::FellBehind } else { Ended::SessionGone };
-                    return let_go(child, &quit, ended).await;
+                    break let_go(child, &quit, ended).await;
                 };
                 // Closed: a Lich that hung up is going, and its exit says why.
                 if let Err(TrySendError::Full(_)) = game.try_send(chunk) {
-                    return let_go(child, &quit, Ended::FellBehind).await;
+                    break let_go(child, &quit, Ended::FellBehind).await;
                 }
             }
             line = lines.recv(), if lines_open => match line {
@@ -336,35 +340,61 @@ async fn relay(
                 }
                 None => typing_open = false,
             },
-            status = child.wait() => return exited(status, &errors),
-            () = stop.cancelled() => return let_go(child, &quit, Ended::Stopped).await,
+            status = child.wait() => break exited(status, &errors),
+            () = stop.cancelled() => break let_go(child, &quit, Ended::Stopped).await,
         }
+    };
+    quit.cancel();
+    if let Ok(left) = unwritten.await {
+        unsent.extend(left.iter().map(|line| {
+            String::from_utf8_lossy(line)
+                .trim_end_matches(['\r', '\n'])
+                .to_owned()
+        }));
     }
+    ended
 }
 
 /// Writes each chunk sent to `out`, in order, from a task of its own, until
 /// the sender goes or `quit`: a write Lich never reads ends with `quit`
 /// rather than holding anything up. `waiting` chunks wait for it; past them
 /// the sender's `try_send` is refused, and Lich has stopped reading.
-fn feed<W>(mut out: W, waiting: usize, quit: CancellationToken) -> mpsc::Sender<Vec<u8>>
+///
+/// The task ends with the chunks it never wrote whole: the one a write was
+/// stopped in, if any, and those still waiting.
+fn feed<W>(
+    mut out: W,
+    waiting: usize,
+    quit: CancellationToken,
+) -> (mpsc::Sender<Vec<u8>>, JoinHandle<Vec<Vec<u8>>>)
 where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let (chunks, mut unwritten) = mpsc::channel::<Vec<u8>>(waiting);
-    tokio::spawn(async move {
+    let task = tokio::spawn(async move {
+        let mut left = Vec::new();
         loop {
             let chunk = tokio::select! {
                 chunk = unwritten.recv() => chunk,
                 () = quit.cancelled() => None,
             };
-            let Some(chunk) = chunk else { return };
-            tokio::select! {
-                written = out.write_all(&chunk) => if written.is_err() { return },
-                () = quit.cancelled() => return,
+            let Some(chunk) = chunk else { break };
+            let written = tokio::select! {
+                written = out.write_all(&chunk) => written.is_ok(),
+                () = quit.cancelled() => false,
+            };
+            if !written {
+                left.push(chunk);
+                break;
             }
         }
+        unwritten.close();
+        while let Ok(chunk) = unwritten.try_recv() {
+            left.push(chunk);
+        }
+        left
     });
-    chunks
+    (chunks, task)
 }
 
 /// Stop a Lich the relay had connected: its feeds end, which closes its
@@ -555,7 +585,7 @@ mod tests {
     async fn a_feed_nobody_reads_is_refused_and_let_go() {
         let (out, _unread) = tokio::io::duplex(64);
         let quit = CancellationToken::new();
-        let chunks = feed(out, 4, quit.clone());
+        let (chunks, _) = feed(out, 4, quit.clone());
         let mut sent = 0;
         let refused = loop {
             match chunks.try_send(vec![0; 64]) {
@@ -570,6 +600,26 @@ mod tests {
         tokio::time::timeout(std::time::Duration::from_secs(5), chunks.closed())
             .await
             .expect("the stuck write ended with quit");
+    }
+
+    /// What a reader never read is given back once the feed is let go: the
+    /// chunk its write was stopped in, and those that waited behind it.
+    #[tokio::test]
+    async fn a_feed_gives_back_what_it_never_wrote() {
+        let (out, _unread) = tokio::io::duplex(64);
+        let quit = CancellationToken::new();
+        let (chunks, unwritten) = feed(out, 4, quit.clone());
+        for n in 0..4u8 {
+            chunks.try_send(vec![n; 64]).unwrap();
+            tokio::task::yield_now().await;
+        }
+        quit.cancel();
+        let left = unwritten.await.unwrap();
+        assert_eq!(
+            left.iter().map(|chunk| chunk[0]).collect::<Vec<_>>(),
+            [1, 2, 3],
+            "the first fit the pipe; the rest were never written"
+        );
     }
 
     /// Hydra's default, `.`, leaves Lich's `;` alone; a player who gives

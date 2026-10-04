@@ -303,6 +303,44 @@ async fn lines_a_lich_never_took_are_said() {
     assert_eq!(character.stop().await, Some(Ended::Stopped));
 }
 
+/// Lines typed for a Lich that connected and then stopped reading are said
+/// once it is stopped: those it was never given are not silently lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn lines_a_hung_lich_never_read_are_said() {
+    let ruby = find_ruby().expect("Ruby, which the CI runners have");
+    let mut launch = standin(ruby);
+    launch.env.push(("STANDIN_STALL".into(), "1".into()));
+    let mut character = Character::start(launch, &[]);
+    // It has acted, and reads nothing more.
+    assert_eq!(character.sent("look").await, Some(Origin::Lich));
+    let long = format!("say {}", "x".repeat(100_000));
+    for _ in 0..3 {
+        assert_eq!(character.types(&long).await, Outcome::Lich);
+    }
+    assert_eq!(character.types(";go2 bank").await, Outcome::Lich);
+    character.stop.cancel();
+    let said = character
+        .next(|event| match event {
+            Event::Notice(notice)
+                if notice
+                    .lines()
+                    .iter()
+                    .any(|line| line.contains("never given")) =>
+            {
+                Some(notice.lines().to_vec())
+            }
+            _ => None,
+        })
+        .await
+        .unwrap_or_default();
+    assert!(
+        said.iter().any(|line| line.trim() == ";go2 bank"),
+        "{:?}",
+        said.iter().map(String::len).collect::<Vec<_>>()
+    );
+    assert_eq!(character.stop().await, Some(Ended::Stopped));
+}
+
 /// The player's own Lich, offline. Run it with the checkout's folder:
 ///
 /// ```text
