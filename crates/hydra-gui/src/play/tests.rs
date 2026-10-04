@@ -208,6 +208,33 @@ fn a_dragged_pane_snaps_and_is_kept_by_name() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A change made while a pointer button is held -- a slider dragged -- is
+/// not written at every step: once, when the button is let go.
+#[test]
+fn the_layout_is_written_once_the_button_is_let_go() {
+    let dir = std::env::temp_dir().join(format!("hydra-play-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut scene = Scene::new();
+    scene.play = Play::new(0, "Ashryn", None, Some(dir.clone()));
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
+    harness.run();
+    let file = crate::layout::character_file(&dir, None, "Ashryn");
+    let _ = std::fs::remove_file(&file);
+    let at = egui::pos2(500.0, 350.0);
+    harness.drag_at(at);
+    harness.step();
+    harness.state_mut().play.save();
+    harness.step();
+    assert!(!file.exists(), "not while the button is held");
+    harness.drop_at(at);
+    harness.step();
+    harness.step();
+    assert!(file.exists(), "written once it is let go");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A small move in open space stays where it was put: a window's own
 /// edges, where it started, are no target for it, or every nudge would
 /// snap back.

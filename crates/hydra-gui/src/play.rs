@@ -158,6 +158,11 @@ pub(crate) struct Play {
     out: Option<Asked>,
     /// Why the layout could not be saved, until it can.
     unsaved: Option<String>,
+    /// `Some` while a pointer button is held -- a slider or a window being
+    /// dragged, whose every step would otherwise write the layout -- and
+    /// `Some(true)` once the layout changed meanwhile, to be written when
+    /// it is let go.
+    save_held: Option<bool>,
     /// The line being typed.
     input: String,
     /// What was typed, for up and down.
@@ -226,6 +231,7 @@ impl Play {
             menus_asked: 0,
             out: None,
             unsaved: None,
+            save_held: None,
             input: String::new(),
             history,
             walked: false,
@@ -304,6 +310,11 @@ impl Play {
     /// Draw the window into `ui` -- a viewport's whole area -- and return
     /// what the player asked for, if anything.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> Option<Asked> {
+        if ui.input(|input| input.pointer.any_down()) {
+            self.save_held.get_or_insert(false);
+        } else if self.save_held.take() == Some(true) {
+            self.save_now();
+        }
         let mut asked = None;
         let session = self.session;
         let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
@@ -403,8 +414,18 @@ impl Play {
             .map(|why| why.to_string());
     }
 
-    /// Keep the layout under the character's name, or say why it could not be.
+    /// Keep the layout under the character's name, or say why it could not
+    /// be: at once, unless a pointer button is held, when it is kept once
+    /// the button is let go.
     fn save(&mut self) {
+        if let Some(due) = self.save_held.as_mut() {
+            *due = true;
+            return;
+        }
+        self.save_now();
+    }
+
+    fn save_now(&mut self) {
         let (Some(dir), Some(layout)) = (&self.layouts, &self.layout) else {
             return;
         };
