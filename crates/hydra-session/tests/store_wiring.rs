@@ -112,9 +112,29 @@ async fn a_push_does_not_write_back_rows_another_session_changed() {
 
     let (source, game) = hydra_net::AnsweringSource::logged_in(PROMPT.as_bytes());
     let session = Session::new(source).with_store(dir.clone());
+    let handle = session.handle();
     let running = tokio::spawn(Box::pin(session.run()));
     game.say(format!("{APP}{PROMPT}").as_bytes());
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    // The session has read the file's old meaning: what the fix must not
+    // write back. Without it, this test would pass over nothing.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let learned = handle.snapshot().await.and_then(|snapshot| {
+            snapshot
+                .state
+                .learned_commands
+                .entry("9999,1")
+                .map(|row| row.command.clone())
+        });
+        if learned.as_deref() == Some("poke old") {
+            break;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the store was never read"
+        );
+        tokio::task::yield_now().await;
+    }
 
     // Another session keeps a newer meaning for that row meanwhile.
     menu_store::merge_and_save(&dir, &kept(&[row("9999,1", "poke new")])).expect("other");
@@ -128,9 +148,18 @@ async fn a_push_does_not_write_back_rows_another_session_changed() {
         )
         .as_bytes(),
     );
-    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-
-    let file = menu_store::load(&dir).expect("read");
+    // Saved: the push's own row is in the file.
+    let file = loop {
+        let file = menu_store::load(&dir).expect("read");
+        if file.entry("9999,2").is_some() {
+            break file;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the push was never saved"
+        );
+        tokio::task::yield_now().await;
+    };
     assert_eq!(
         file.entry("9999,1").map(|row| row.command.as_str()),
         Some("poke new"),
