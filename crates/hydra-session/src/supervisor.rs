@@ -418,6 +418,9 @@ impl<C: Connector> SupervisedSession<C> {
                     Some(Inbox::Snapshot(reply)) => {
                         let _ = reply.send(self.snapshot());
                     }
+                    Some(Inbox::Join(reply)) => {
+                        let _ = reply.send((self.snapshot(), self.events.subscribe()));
+                    }
                     // Nothing waits between connections: each is told so.
                     Some(Inbox::Clear(reply)) => {
                         let _ = reply.send(0);

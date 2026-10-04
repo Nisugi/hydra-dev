@@ -1898,10 +1898,13 @@ dependencies = [
  "cena-map",
  "hydra-map",
  "hydra-model",
+ "hydra-net",
  "hydra-protocol",
  "hydra-session",
  "serde",
  "serde_json",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]

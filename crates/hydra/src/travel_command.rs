@@ -1,29 +1,35 @@
 //! `.go2` and `.route2`: travel on Hydra's command line, go2's own words
 //! (`hydra_travel::command`).
 //!
-//! Stage 1 shows the way and walks none of it (the author, 2026-10-03):
-//! `.route2` and `.go2` say the route, priced for this character as it is
-//! now; `.go2 targets`, `list`, `save` and `delete` are go2's; and `.go2
-//! coverage` says how much of the map Hydra walks yet. A route said is drawn
-//! on the character's minimap too (`hydra_map::show_route`), until `.route2
-//! clear` or the next.
+//! `.go2 <place>` walks there (`hydra_travel::walk`), one walk a character:
+//! another `.go2` stops the first and sets out, and `.go2 stop` and `.stop`
+//! stop it. `.route2` says the route, priced for this character as it is
+//! now, and sends nothing; `.go2 targets`, `list`, `save` and `delete` are
+//! go2's; `.go2 coverage` says how much of the map Hydra walks yet. A route
+//! is drawn on the character's minimap (`hydra_map::show_route`): a walk's
+//! as it goes, a `.route2`'s until `.route2 clear` or the next.
 //!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
 //! model from the session, its Travel page, and the travel file.
 //!
 //! Blueprint: Cena's `crates/cena/src/travel.rs` and
-//! `cena-behavior/src/travel/desk.rs`, their answers without the walk.
+//! `cena-behavior/src/travel/desk.rs`.
 
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
 use hydra_travel::command::{Command, HELP, parse};
 use hydra_travel::file::{self, Notes, Whose};
 use hydra_travel::route::{self, Meant};
+use hydra_travel::walk::Why;
+use hydra_travel::walk::drive::{self, Ended, Setting, Walked};
 use hydra_travel::{Map, RoomId, Uid, Walker, facts};
+use tokio_util::sync::CancellationToken;
 
 /// The most rooms a target's words are listed as fitting.
 const SEVERAL_SHOWN: usize = 20;
@@ -77,9 +83,11 @@ async fn answer(
         Command::Help => Ok(Said::Table(
             HELP.iter().map(|&line| line.to_owned()).collect(),
         )),
-        Command::Stop => Ok(Said::Lines(vec![
-            "Nothing is walking: Hydra shows routes, and walks none yet.".to_owned(),
-        ])),
+        Command::Stop => Ok(Said::Lines(vec![if stop_walk(roster_name) {
+            "Stopped walking.".to_owned()
+        } else {
+            "Nothing is walking.".to_owned()
+        }])),
         Command::Coverage => {
             let map = map().await?;
             blocking(move || Said::Table(hydra_travel::coverage::report(&map))).await
@@ -145,18 +153,195 @@ async fn answer(
                 "The route is off the minimap.".to_owned(),
             ]))
         }
-        Command::Route(what) => shown(handle, &dir, roster_name, what, false).await,
-        Command::Go(what) => shown(handle, &dir, roster_name, what, true).await,
+        Command::Route(what) => shown(handle, &dir, roster_name, what).await,
+        Command::Go(what) => go(handle, &dir, roster_name, what).await,
     }
 }
 
-/// The way to `what`, as a table; for `.go2`, said that it is not walked.
+/// Each character's walk under way, by the roster's name for it in lower
+/// case: a number for it, and what stops it.
+type Walks = Mutex<HashMap<String, (u64, CancellationToken)>>;
+
+fn walks() -> &'static Walks {
+    static WALKS: OnceLock<Walks> = OnceLock::new();
+    WALKS.get_or_init(Walks::default)
+}
+
+/// Stop `roster_name`'s walk, if one is under way: whether one was.
+pub(crate) fn stop_walk(roster_name: &str) -> bool {
+    let Ok(mut walks) = walks().lock() else {
+        return false;
+    };
+    let stopped = walks
+        .remove(&roster_name.to_lowercase())
+        .map(|(_, stop)| stop.cancel())
+        .is_some();
+    if stopped {
+        hydra_map::show_route(roster_name, None);
+    }
+    stopped
+}
+
+/// Set out for `what`: the walk runs on, and says how it ended.
+async fn go(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+    what: String,
+) -> Result<Said, String> {
+    let here = here(handle, dir, roster_name).await?;
+    let (instance, name) = crate::pages::who(roster_name)?;
+    let _ = file::save_last_room(dir, instance, name, here.room.0);
+    let map = Arc::clone(&here.map);
+    let (from, memories) = (here.room, here.notes.memories.clone());
+    let goal = blocking(move || {
+        match route::destination(
+            &here.map,
+            &here.walker,
+            here.room,
+            &what,
+            &here.notes.targets,
+        ) {
+            Meant::Room(goal) => Ok(goal),
+            Meant::Several(rooms) => Err(Said::Lines(several(&here.map, &what, &rooms))),
+            Meant::Nowhere => Err(Said::Lines(vec![format!(
+                "I do not know a way to {what} from here."
+            )])),
+        }
+    })
+    .await?;
+    let goal = match goal {
+        Ok(goal) => goal,
+        Err(said) => return Ok(said),
+    };
+    if goal == from {
+        return Ok(Said::Lines(vec![format!(
+            "You are there already ({}).",
+            goal.0
+        )]));
+    }
+    let named = map
+        .room(goal)
+        .and_then(|room| room.title.first().cloned())
+        .unwrap_or_default();
+    let setting = Setting {
+        settings: crate::pages::travel_settings(dir, roster_name),
+        memories,
+        last_room: Some(from.0),
+    };
+    set_out(handle.clone(), roster_name.to_owned(), map, goal, setting);
+    Ok(Said::Lines(vec![format!(
+        "Walking to {named} ({}).",
+        goal.0
+    )]))
+}
+
+/// The walk to `goal`, in a task of its own, in place of any walk before it.
+fn set_out(
+    handle: SessionHandle,
+    roster_name: String,
+    map: Arc<Map>,
+    goal: RoomId,
+    setting: Setting,
+) {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let stop = CancellationToken::new();
+    let key = roster_name.to_lowercase();
+    if let Ok(mut walks) = walks().lock()
+        && let Some((_, before)) = walks.insert(key.clone(), (number, stop.clone()))
+    {
+        before.cancel();
+    }
+    tokio::spawn(async move {
+        let character = roster_name.clone();
+        let walked = drive::walk(&handle, &map, goal, setting, &stop, |route| {
+            hydra_map::show_route(
+                &character,
+                Some(hydra_map::ShownRoute {
+                    rooms: route.to_vec(),
+                }),
+            );
+        })
+        .await;
+        // Only its own: a walk that replaced it is not this one's to end.
+        let ours = walks().lock().is_ok_and(|mut walks| {
+            let ours = walks.get(&key).is_some_and(|(at, _)| *at == number);
+            if ours {
+                walks.remove(&key);
+            }
+            ours
+        });
+        ended(&handle, &roster_name, &walked, ours);
+    });
+}
+
+/// What a walk that ended leaves: its route off the minimap when it is
+/// over, the last room and a typeahead learned kept, and a word to the
+/// player when it did not simply arrive.
+fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool) {
+    let dir = crate::account::data_dir();
+    if let (Some(room), Ok((instance, name))) = (walked.last_room, crate::pages::who(roster_name)) {
+        let _ = file::save_last_room(&dir, instance, name, room.0);
+    }
+    if let Some(typeahead) = walked.typeahead {
+        let _ = crate::pages::apply(
+            &dir,
+            &hydra_ui::settings::Change {
+                character: roster_name.to_owned(),
+                page: crate::pages::TRAVEL.to_owned(),
+                key: "typeahead".to_owned(),
+                to: Some(typeahead.to_string()),
+            },
+        );
+    }
+    if ours {
+        hydra_map::show_route(roster_name, None);
+    }
+    let why = match &walked.ended {
+        Ended::Arrived => None,
+        Ended::Stopped if !ours => None,
+        Ended::Stopped => Some("stopped.".to_owned()),
+        Ended::Failed(Why::NoRoute) => {
+            Some("there is no way there that Hydra can walk this character.".to_owned())
+        }
+        Ended::Failed(Why::OffTheMap) => {
+            Some("I do not know what room this is, so I have stopped.".to_owned())
+        }
+        Ended::Failed(Why::TooManyReplans) => {
+            Some("I keep being carried off the route, so I have stopped.".to_owned())
+        }
+        Ended::HandedToLich(line) => Some(format!(
+            "your Lich sent {line}, so I have stopped walking and left it to Lich."
+        )),
+        Ended::Lost => Some("stopped, because the connection went away.".to_owned()),
+        Ended::Halted(why) => Some(why.clone()),
+    };
+    if let Some(why) = why {
+        let kind = if matches!(walked.ended, Ended::Stopped) {
+            NoticeKind::Info
+        } else {
+            NoticeKind::Error
+        };
+        handle.say(Notice::line(kind, format!("Travel: {why}")).answering());
+    }
+    for (from, to) in &walked.wrong_for_the_map {
+        handle.say(Notice::line(
+            NoticeKind::Warn,
+            format!(
+                "Travel: the game says there is no way from {} to {}, which the map has.",
+                from.0, to.0
+            ),
+        ));
+    }
+}
+
+/// The way to `what`, as a table, and on the minimap.
 async fn shown(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
     what: String,
-    go: bool,
 ) -> Result<Said, String> {
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
@@ -179,9 +364,6 @@ async fn shown(
         let legs = route::itinerary(&here.map, &here.walker, here.room, goal)
             .ok_or_else(|| format!("There is no way to {what} ({}) from here.", goal.0))?;
         let mut lines = Vec::new();
-        if go {
-            lines.push("Hydra walks no route yet; this is the way:".to_owned());
-        }
         if legs.is_empty() {
             lines.push(format!("You are there already ({}).", goal.0));
             return Ok(Said::Lines(lines));
@@ -193,7 +375,6 @@ async fn shown(
                 rooms: std::iter::once(here.room.0)
                     .chain(legs.iter().map(|leg| leg.to.0))
                     .collect(),
-                walked: legs.iter().map(|leg| leg.walked).collect(),
             }),
         );
         Ok(Said::Table(lines))

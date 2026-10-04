@@ -23,8 +23,15 @@ use cena_map::{Crossing, Exit, Map, Routine};
 /// The kinds the walker runs. Costs that ask the walker about itself are
 /// priced by the map's own conditions, which the route already uses;
 /// `cost Table` waits for the Confluence, whose search fills its table.
-/// **No crossing yet**: stage 1 shows the route and walks none of it.
-pub const RUNS: &[&str] = &["cost Fixed", "cost Gated", "cost Ladder", "cost Hasted"];
+/// Stage 2 walks plain exits and passes through an urchin hub.
+pub const RUNS: &[&str] = &[
+    "command",
+    "pass",
+    "cost Fixed",
+    "cost Gated",
+    "cost Ladder",
+    "cost Hasted",
+];
 
 /// The kinds `exit` needs: its crossing's (each step's action, for a list of
 /// steps), and its cost's.
@@ -138,7 +145,7 @@ mod tests {
 
     /// The ratchet: the built-in map's exits not yet walked, held exactly.
     /// Lower it when the walker runs more; it may never rise.
-    const UNWALKED: usize = 79_039;
+    const UNWALKED: usize = 7_288;
 
     #[test]
     fn the_count_of_what_is_not_walked_yet() {
@@ -171,9 +178,10 @@ mod tests {
         };
         let north = exit(Crossing::Command("north".into()));
         assert_eq!(kinds(&north), ["command", "cost Fixed"]);
-        assert!(!walked(&north), "stage 1 walks nothing");
+        assert!(walked(&north), "stage 2 walks a plain exit");
         let mut free = north.clone();
         free.cost = None;
         assert_eq!(kinds(&free), ["command", "no cost"]);
+        assert!(!walked(&free));
     }
 }

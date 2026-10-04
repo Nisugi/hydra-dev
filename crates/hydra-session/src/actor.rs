@@ -347,6 +347,11 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::Snapshot(reply) => {
                 let _ = reply.send(self.snapshot());
             }
+            // The frames are this actor's to publish, so a stream taken here
+            // starts exactly after the snapshot.
+            Inbox::Join(reply) => {
+                let _ = reply.send((self.snapshot(), self.events.subscribe()));
+            }
             Inbox::Clear(reply) => {
                 let _ = reply.send(self.queue.clear_waiting());
             }

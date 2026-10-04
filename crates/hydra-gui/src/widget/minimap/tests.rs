@@ -515,12 +515,11 @@ fn hovering_a_room_shows_its_card() {
 }
 
 /// Travel's route: from you at 1 along the street to the dock past 3, and
-/// a ring at the dock; what Hydra does not walk yet, dashed.
+/// a ring at the dock.
 #[test]
 fn a_route_is_drawn_from_you_to_the_goal() {
     let route = hydra_map::ShownRoute {
         rooms: vec![1, 2, 3, 6],
-        walked: vec![true, false, false],
     };
     let MinimapView::Here {
         scene, next_door, ..

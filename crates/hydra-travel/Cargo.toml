@@ -14,10 +14,15 @@ hydra-session = { path = "../hydra-session" }
 # The map's vocabulary -- crossings, costs, conditions, the walker's facts
 # and the pathfinder -- as hydra-map reads it, at the same commit.
 cena-map = { git = "https://github.com/Nisugi/cena", branch = "main" }
+# The walk: waiting on the game and the clock, and being stopped.
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [dev-dependencies]
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
 # The map built in, for the tests over the real thing.
 cena-gs-map = { git = "https://github.com/Nisugi/hydra-mapper", branch = "main" }
 

@@ -1,13 +1,12 @@
 //! The route travel shows (`.route2`), drawn over the map in the theme's
 //! route colour: a line from room to room, from where you stand to the
-//! goal, and a ring at the goal. A step Hydra does not walk yet is dashed.
-//! Walking it, by hand or not, what is behind you is no longer drawn; at
+//! goal, and a ring at the goal. Walking it, by hand or not, what is behind you is no longer drawn; at
 //! the goal, nothing is.
 //!
 //! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, its `MapRoute`
 //! drawing.
 
-use egui::{Align2, FontId, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use egui::{Align2, FontId, Pos2, Rect, Stroke, Vec2, vec2};
 use hydra_map::{MapScene, ShownRoute};
 
 use crate::theme::{self, T};
@@ -35,30 +34,17 @@ pub(super) fn draw_route(
     to_screen: &dyn Fn(Vec2) -> Pos2,
     zoom: f32,
 ) {
-    let (rooms, walked) = route.from(you);
+    let rooms = route.from(you);
     if rooms.len() < 2 {
         return;
     }
     let colour = theme::color(painter.ctx(), T::MapRoute);
     let width = (zoom * 0.35).clamp(2.0, 4.0);
-    for (pair, walked) in rooms
-        .windows(2)
-        .zip(walked.iter().copied().chain(std::iter::repeat(false)))
-    {
+    for pair in rooms.windows(2) {
         let (Some(a), Some(b)) = (drawn_at(layers, pair[0]), drawn_at(layers, pair[1])) else {
             continue;
         };
-        let points = [to_screen(a), to_screen(b)];
-        if walked {
-            painter.line_segment(points, Stroke::new(width, colour));
-        } else {
-            painter.extend(Shape::dashed_line(
-                &points,
-                Stroke::new(width, colour),
-                6.0,
-                3.0,
-            ));
-        }
+        painter.line_segment([to_screen(a), to_screen(b)], Stroke::new(width, colour));
     }
     let goal = rooms.last().copied();
     if let Some(at) = goal.and_then(|goal| drawn_at(layers, goal)) {

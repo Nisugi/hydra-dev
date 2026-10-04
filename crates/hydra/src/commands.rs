@@ -60,8 +60,8 @@ pub(crate) fn install(
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), characters),
         crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
-        crate::travel_command::family(handle.clone(), roster_name),
-        stop(handle.clone()),
+        crate::travel_command::family(handle.clone(), roster_name.clone()),
+        stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
@@ -91,12 +91,14 @@ fn help(handle: SessionHandle) -> Handler {
 /// `.stop`: everything on this character stops (the author, 2026-10-03:
 /// *"Kill scripts + clear queue"*). Its Lich is handed its own kill-all,
 /// `ka`, which spares the scripts Lich protects; the commands still waiting
-/// to be sent are dropped. The one already written waits for its answer.
-fn stop(handle: SessionHandle) -> Handler {
+/// to be sent are dropped, and a walk under way stops. The one already
+/// written waits for its answer.
+fn stop(handle: SessionHandle, roster_name: String) -> Handler {
     Arc::new(move |line: &str, _| {
         if !line.trim().eq_ignore_ascii_case("stop") {
             return None;
         }
+        let walking = crate::travel_command::stop_walk(&roster_name);
         let kill = format!("{}ka", handle.lich_symbol());
         let killed = handle.to_lich(&kill);
         let handle = handle.clone();
@@ -112,8 +114,17 @@ fn stop(handle: SessionHandle) -> Handler {
                 1 => "1 command waiting to be sent is dropped".to_owned(),
                 n => format!("{n} commands waiting to be sent are dropped"),
             };
+            let walk = if walking {
+                " The walk under way is stopped."
+            } else {
+                ""
+            };
             handle.say(
-                Notice::line(NoticeKind::Info, format!("Stopped. {lich}; {waiting}.")).answering(),
+                Notice::line(
+                    NoticeKind::Info,
+                    format!("Stopped. {lich}; {waiting}.{walk}"),
+                )
+                .answering(),
             );
         });
         Some(Claimed::Done)

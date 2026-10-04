@@ -104,9 +104,9 @@ fn the_table_is_lines_a_terminal_can_print() {
     let lines = table(&map, RoomId(1), &legs);
     assert!(lines[0].starts_with("STEP"));
     assert!(lines[1].contains("[Town, Gate] (the town)"), "{}", lines[1]);
-    // Stage 1 walks none of it, and says so once, under the table.
-    assert_eq!(lines.last().unwrap(), "Hydra walks none of this route yet.");
-    let last = &lines[lines.len() - 2];
+    // Every step is a plain one, which Hydra walks: nothing is starred.
+    assert!(lines.iter().all(|line| !line.contains('*')), "{lines:#?}");
+    let last = lines.last().unwrap();
     assert!(
         last.contains("3.0") && last.contains("[Town, Square]"),
         "{last}"
@@ -205,24 +205,29 @@ fn the_guild_is_this_characters_guild() {
     assert_eq!(to("Warrior", "guild shop"), None, "warriors have none here");
 }
 
-/// A routine has no command to show: the table says which it is, in words.
+/// A routine has no command to show: what is shut says which it is, in
+/// words.
 #[test]
 fn a_routine_is_named_in_words() {
     let rooms = r#"[
       {"id":1,"exits":[{"to":2,"kind":"scripted","cost":1,
          "routine":{"name":"minotaur_maze","rooms":[1,2]}},
         {"to":3,"kind":"scripted","cost":1,
-         "routine":{"name":"puzzle","puzzle":"rolaren_gate"}}]},
-      {"id":2},{"id":3}
+         "routine":{"name":"puzzle","puzzle":"rolaren_gate"}},
+        {"to":4,"kind":"cardinal","cmd":"east","cost":1}]},
+      {"id":2},{"id":3},{"id":4}
     ]"#;
     let map = map_of(rooms).unwrap();
-    let walker = Walker::default();
-    let said = |to| {
-        let legs = itinerary(&map, &walker, RoomId(1), RoomId(to)).unwrap();
-        table(&map, RoomId(1), &legs).join("\n")
-    };
-    assert!(said(2).contains("(minotaur maze)"), "{}", said(2));
-    assert!(said(3).contains("(rolaren gate)"), "{}", said(3));
+    let legs = itinerary(&map, &Walker::default(), RoomId(1), RoomId(4)).unwrap();
+    let said = table(&map, RoomId(1), &legs).join(
+        "
+",
+    );
+    assert!(
+        said.contains("(minotaur maze) -> 2: Hydra does not walk this yet"),
+        "{said}"
+    );
+    assert!(said.contains("(rolaren gate) -> 3"), "{said}");
 }
 
 /// go2's last resort: words from a title or a description, when they fit
@@ -350,4 +355,26 @@ fn the_landings_bank_from_its_square() {
         Some(&ShutWhy::SaysNo),
         "{lines:#?}"
     );
+}
+
+/// The nearest bank is the nearest this character can be walked to: one a
+/// step away through a crossing Hydra does not walk yet is not it, and the
+/// way shown goes round that crossing too.
+#[test]
+fn the_nearest_is_the_nearest_hydra_can_walk_to() {
+    let rooms = r#"[
+      {"id":1,"exits":[
+         {"to":2,"kind":"scripted","cost":1,"routine":{"name":"minotaur_maze","rooms":[1,2]}},
+         {"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+      {"id":2,"tags":["bank"]},
+      {"id":3,"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1}]},
+      {"id":4,"tags":["bank"]}
+    ]"#;
+    let map = map_of(rooms).unwrap();
+    let walker = Walker::default();
+    let meant = destination(&map, &walker, RoomId(1), "bank", &BTreeMap::new());
+    assert_eq!(meant, Meant::Room(RoomId(4)));
+    assert_eq!(itinerary(&map, &walker, RoomId(1), RoomId(2)), None);
+    let legs = itinerary(&map, &walker, RoomId(1), RoomId(4)).unwrap();
+    assert_eq!(legs[0].shut[0].why, ShutWhy::NotBuiltYet);
 }

@@ -5,8 +5,17 @@
 //! > route to you."* -- the author, of route2, in Cena. Its own header says
 //! > what it is for: **troubleshooting mapDB issues.**
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/itinerary.rs`, with each leg
-//! saying whether Hydra walks it yet ([`crate::coverage`]).
+//! Blueprint: Cena's `cena-behavior/src/travel/itinerary.rs`.
+//!
+//! # One pricing for every route
+//!
+//! The way shown, the way walked and "the nearest bank" are all priced by
+//! [`pricing`]: an exit is open only when **this character can take it** --
+//! the map's own questions about it, a soulstone, a profession, a setting --
+//! **and Hydra walks it** ([`crate::coverage::walked`]). The author,
+//! 2026-10-03: *"finding the nearest anything or any route period should
+//! only try paths that the user can take"*. What Hydra does not walk yet is
+//! shut, and said so under the room it leaves.
 //!
 //! # Where this sees and route2 does not
 //!
@@ -43,8 +52,6 @@ pub struct Leg {
     pub title: Option<String>,
     /// The arrival room's location name in the map.
     pub location: Option<String>,
-    /// Whether Hydra's walker crosses it yet.
-    pub walked: bool,
     /// The exits out of the room this leg leaves that are shut to this
     /// walker: what explains a long way round.
     pub shut: Vec<Shut>,
@@ -69,16 +76,18 @@ pub enum ShutWhy {
     NotKnown(String),
     /// Every fact is known, and they say no.
     SaysNo,
-    /// A crossing the map's vocabulary does not hold.
+    /// This character could take it; Hydra does not walk it yet.
     NotBuiltYet,
     /// The map gives it no cost, as upstream's `timeto` of `nil`.
     NoCost,
 }
 
-/// How a route is priced for `walker`: every crossing the map knows, at
-/// what it costs *them*. The route shown is the route the walker will take.
+/// How every route is priced for `walker`: what it costs *them*, of the
+/// exits they can take and Hydra walks (module docs). The trip adds only
+/// what it has banned on the way.
 pub fn pricing(walker: &Walker) -> impl Fn(&Room, &Exit) -> Option<f64> + '_ {
-    priced_for(walker)
+    let theirs = priced_for(walker);
+    move |room, exit| walked(exit).then(|| theirs(room, exit)).flatten()
 }
 
 /// The room `state` puts the character in, as the minimap finds it, with
@@ -238,7 +247,6 @@ pub fn itinerary(map: &Map, walker: &Walker, from: RoomId, goal: RoomId) -> Opti
             so_far,
             title: arrived.and_then(|room| room.title.first().cloned()),
             location: arrived.and_then(|room| room.location.clone()),
-            walked: walked(exit),
             shut: shut_from(room, walker, &price),
         });
     }
@@ -266,7 +274,7 @@ fn why_shut(exit: &Exit, walker: &Walker) -> ShutWhy {
         return ShutWhy::NoCost;
     };
     if cost.price(walker).is_some() {
-        // Payable, and still shut: a crossing the vocabulary lacks.
+        // Payable, and still shut: Hydra does not walk it yet.
         return ShutWhy::NotBuiltYet;
     }
     let asked: Vec<&Cond> = match cost {
@@ -331,8 +339,8 @@ fn named(routine: &Routine) -> String {
 
 /// The rows as a table of text, route2's columns: step, trip time, this
 /// step's time, the move, the room, its name and where it is. A rule every
-/// ten rows, as route2 has it; the shut exits under the row that left them
-/// behind; and a `*` on a step Hydra cannot walk yet, unless it walks none.
+/// ten rows, as route2 has it; and the shut exits under the row that left
+/// them behind.
 #[must_use]
 pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
     const MOVE_WIDTH: usize = 28;
@@ -344,16 +352,13 @@ pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
             text.to_owned()
         }
     };
-    let starred = legs.iter().any(|leg| leg.walked);
-    let row =
-        |step: usize, trip: &str, time: &str, how: &str, room: RoomId, name: &str, walked: bool| {
-            let star = if starred && !walked { '*' } else { ' ' };
-            format!(
-                "{step:>4}{star} {trip:>8}  {time:>6}  {:<MOVE_WIDTH$}  {:>6}  {name}",
-                clip(how),
-                room.0
-            )
-        };
+    let row = |step: usize, trip: &str, time: &str, how: &str, room: RoomId, name: &str| {
+        format!(
+            "{step:>4}  {trip:>8}  {time:>6}  {:<MOVE_WIDTH$}  {:>6}  {name}",
+            clip(how),
+            room.0
+        )
+    };
     let name_of = |title: Option<&String>, location: Option<&String>| match (title, location) {
         (Some(title), Some(location)) => format!("{title} ({location})"),
         (Some(title), None) => title.clone(),
@@ -375,7 +380,6 @@ pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
                 start.and_then(|room| room.title.first()),
                 start.and_then(|room| room.location.as_ref()),
             ),
-            true,
         ),
     ];
     for (index, leg) in legs.iter().enumerate() {
@@ -387,7 +391,7 @@ pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
             let why = match &shut.why {
                 ShutWhy::NotKnown(question) => format!("not known yet: {question}"),
                 ShutWhy::SaysNo => "not for this character".to_owned(),
-                ShutWhy::NotBuiltYet => "the map's vocabulary has no such crossing".to_owned(),
+                ShutWhy::NotBuiltYet => "Hydra does not walk this yet".to_owned(),
                 ShutWhy::NoCost => "the map gives it no cost".to_owned(),
             };
             lines.push(format!(
@@ -403,15 +407,6 @@ pub fn table(map: &Map, from: RoomId, legs: &[Leg]) -> Vec<String> {
             &leg.how,
             leg.to,
             &name_of(leg.title.as_ref(), leg.location.as_ref()),
-            leg.walked,
-        ));
-    }
-    let unwalked = legs.iter().filter(|leg| !leg.walked).count();
-    if unwalked == legs.len() && !legs.is_empty() {
-        lines.push("Hydra walks none of this route yet.".to_owned());
-    } else if unwalked > 0 {
-        lines.push(format!(
-            "* Hydra cannot walk {unwalked} of these steps yet."
         ));
     }
     lines

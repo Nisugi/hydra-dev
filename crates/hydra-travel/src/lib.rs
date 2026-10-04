@@ -27,6 +27,7 @@ pub mod file;
 mod knows;
 pub mod route;
 pub mod settings;
+pub mod walk;
 
 pub use cena_map::{Map, RoomId, Uid, Walker};
 pub use hydra_map::shared as shared_map;

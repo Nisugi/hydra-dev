@@ -16,9 +16,6 @@ pub struct ShownRoute {
     /// The rooms, by the map's numbers: where it starts, each it passes,
     /// and the goal last.
     pub rooms: Vec<u32>,
-    /// For each step between two rooms, whether Hydra walks it yet: one
-    /// fewer than the rooms.
-    pub walked: Vec<bool>,
 }
 
 impl ShownRoute {
@@ -28,13 +25,13 @@ impl ShownRoute {
         self.rooms.last().copied()
     }
 
-    /// What is left of it standing in `room`: the steps from there on, or
-    /// the whole of it when `room` is not on it. Empty at the goal.
+    /// What is left of it standing in `room`: the rooms from there on, or
+    /// the whole of it when `room` is not on it. The goal alone at the goal.
     #[must_use]
-    pub fn from(&self, room: u32) -> (&[u32], &[bool]) {
+    pub fn from(&self, room: u32) -> &[u32] {
         match self.rooms.iter().rposition(|on| *on == room) {
-            Some(at) => (&self.rooms[at..], self.walked.get(at..).unwrap_or_default()),
-            None => (&self.rooms, &self.walked),
+            Some(at) => &self.rooms[at..],
+            None => &self.rooms,
         }
     }
 }
@@ -72,7 +69,6 @@ mod tests {
     fn a_route_is_shown_until_cleared_by_any_spelling() {
         let route = ShownRoute {
             rooms: vec![1, 2, 3],
-            walked: vec![false, false],
         };
         show_route("GS3:Shown", Some(route.clone()));
         assert_eq!(shown_route("gs3:shown").as_deref(), Some(&route));
@@ -84,11 +80,10 @@ mod tests {
     fn what_is_left_is_from_where_you_stand() {
         let route = ShownRoute {
             rooms: vec![1, 2, 3],
-            walked: vec![true, false],
         };
-        assert_eq!(route.from(2), (&[2, 3][..], &[false][..]));
-        assert_eq!(route.from(3), (&[3][..], &[][..]));
-        assert_eq!(route.from(9), (&[1, 2, 3][..], &[true, false][..]));
+        assert_eq!(route.from(2), [2, 3]);
+        assert_eq!(route.from(3), [3]);
+        assert_eq!(route.from(9), [1, 2, 3]);
         assert_eq!(route.goal(), Some(3));
     }
 }

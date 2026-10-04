@@ -19,6 +19,8 @@ pub enum Origin {
     Player,
     /// Put by one of the player's Lich scripts (`lich`).
     Lich,
+    /// Hydra's own travel walking the character (`hydra-travel`).
+    Travel,
 }
 
 /// How a command's round trip ended.
@@ -107,6 +109,8 @@ pub(crate) enum Inbox {
     },
     /// Hand back what the session holds.
     Snapshot(oneshot::Sender<Snapshot>),
+    /// Hand back what the session holds, and every event from just after.
+    Join(oneshot::Sender<(Snapshot, broadcast::Receiver<Event>)>),
     /// Drop every command still waiting to be sent, saying how many.
     Clear(oneshot::Sender<usize>),
     /// Send `quit`, and wait up to `timeout` for the game to close.
@@ -320,6 +324,23 @@ impl SessionHandle {
             return Written::No;
         }
         written.await.unwrap_or(Written::No)
+    }
+
+    /// Write `line` to the game at once, past the queue, as `origin` sent
+    /// it, without Hydra's command line or Lich's seeing it: what a walker
+    /// that checks every move by the room it lands in sends (Cena's
+    /// `send_now`). Whether it was written.
+    pub async fn write(&self, line: &str, origin: Origin) -> bool {
+        self.write_now(line, origin).await == Written::Yes
+    }
+
+    /// What the session holds, and every event from just after it: a late
+    /// joiner's state and stream, neither missing nor repeating a frame.
+    /// `None` once the session has ended.
+    pub async fn join(&self) -> Option<(Snapshot, broadcast::Receiver<Event>)> {
+        let (reply, answer) = oneshot::channel();
+        self.commands.send(Inbox::Join(reply)).await.ok()?;
+        answer.await.ok()
     }
 
     /// Run `line` on Hydra's command line when its symbol marks it as
