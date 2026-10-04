@@ -87,9 +87,18 @@ impl Target {
             .collect())
     }
 
+    /// The name the roster is asked for: with its game when one was said,
+    /// since one name may be a character on two games.
+    fn roster_name(&self) -> String {
+        match &self.game {
+            Some(game) => format!("{game}:{}", self.character),
+            None => self.character.clone(),
+        }
+    }
+
     /// Fill in what the command line left out from the roster.
     pub(crate) fn resolve(self) -> Result<Login, String> {
-        let roster = account::from_roster(&self.character);
+        let roster = account::from_roster(&self.roster_name())?;
         let account = self
             .account
             .or_else(|| roster.as_ref().map(|l| l.account.clone()))
@@ -252,6 +261,17 @@ mod tests {
         assert_eq!(t.character, "Nisugi");
         assert_eq!(t.account.as_deref(), Some("acct"));
         assert_eq!(t.game.as_deref(), Some("GS3"));
+    }
+
+    /// The roster is asked with the game when one was said, either way.
+    #[test]
+    fn the_roster_is_asked_with_the_game() {
+        let named = Target::from_args(&args(&["GSF:Nisugi"])).unwrap();
+        assert_eq!(named.roster_name(), "GSF:Nisugi");
+        let flagged = Target::from_args(&args(&["Nisugi", "--game", "GSF"])).unwrap();
+        assert_eq!(flagged.roster_name(), "GSF:Nisugi");
+        let bare = Target::from_args(&args(&["Nisugi"])).unwrap();
+        assert_eq!(bare.roster_name(), "Nisugi");
     }
 
     /// A character may be named as the roster names it, with its game:

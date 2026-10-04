@@ -19,15 +19,20 @@ pub struct Login {
     pub game_code: String,
 }
 
-/// The roster's entry for `character`, matched case-insensitively; `None`
-/// when it has none, or the roster cannot be read.
-pub fn from_roster(character: &str) -> Option<Login> {
-    let entry = crate::roster::find(&data_dir(), character).ok()??;
-    Some(Login {
+/// The roster's entry for `character` (`Name`, or `GAME:Name`), matched
+/// case-insensitively; `None` when it has none.
+///
+/// # Errors
+///
+/// The roster could not be read, or the name is a character on two games
+/// and the game was not said: why, in words.
+pub fn from_roster(character: &str) -> Result<Option<Login>, String> {
+    let entry = crate::roster::find(&data_dir(), character).map_err(|why| why.to_string())?;
+    Ok(entry.map(|entry| Login {
         character: entry.character,
         account: entry.account,
         game_code: entry.game_code,
-    })
+    }))
 }
 
 /// The keyring service passwords are stored under.
