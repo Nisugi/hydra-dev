@@ -215,3 +215,47 @@ async fn a_session_the_supervisor_ends_lets_its_lich_go() {
         tokio::time::timeout(WAIT, async { while lich.wire.next().await.is_some() {} }).await;
     assert!(ended.is_ok(), "its copy of the stream ended");
 }
+
+/// A login that never finishes, as one stuck on a slow server.
+struct Stuck;
+
+impl Connector for Stuck {
+    type Source = AnsweringSource;
+
+    async fn connect(&mut self) -> Result<AnsweringSource, ConnectError> {
+        std::future::pending().await
+    }
+}
+
+/// While it is still connecting, the session answers: what it knows is
+/// given, a command is told there is no connection, and a quit stops it at
+/// once rather than when the login gives up.
+#[tokio::test(start_paused = true)]
+async fn it_answers_while_still_connecting() {
+    let session = SupervisedSession::new(Stuck);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    let quick = Duration::from_secs(1);
+    assert!(
+        tokio::time::timeout(quick, handle.snapshot())
+            .await
+            .is_ok_and(|s| s.is_some()),
+        "its snapshot"
+    );
+    assert_eq!(
+        handle.send("look", Origin::Player, quick).await,
+        Outcome::Disconnected
+    );
+    assert_eq!(
+        tokio::time::timeout(quick, handle.quit(WAIT)).await.ok(),
+        Some(Farewell::Unsent)
+    );
+    let end = tokio::time::timeout(quick, running)
+        .await
+        .ok()
+        .and_then(Result::ok);
+    assert_eq!(
+        end.map(|e| e.stopped_because),
+        Some(StoppedBecause::Cancelled)
+    );
+}

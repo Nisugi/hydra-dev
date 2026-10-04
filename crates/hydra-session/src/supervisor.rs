@@ -269,10 +269,9 @@ impl<C: Connector> SupervisedSession<C> {
         let mut attempt = 0u32;
         let mut unattended = 0u32;
         let stopped_because = loop {
-            let connected = tokio::select! {
-                biased;
-                () = self.cancel.cancelled() => break StoppedBecause::Cancelled,
-                connected = self.connector.connect() => connected,
+            let connected = self.connect_answering().await;
+            let Some(connected) = connected else {
+                break StoppedBecause::Cancelled;
             };
             for secret in self.connector.take_secrets() {
                 if let Some(sink) = self.sink.as_mut() {
@@ -371,6 +370,36 @@ impl<C: Connector> SupervisedSession<C> {
     }
 
     /// Between connections the receiver lives here; an actor borrows it.
+    /// Connect, answering handles meanwhile, as between tries: a login can
+    /// take a while, and a quit must not wait for it. `None` when it was told
+    /// to stop instead.
+    async fn connect_answering(&mut self) -> Option<Result<C::Source, ConnectError>> {
+        let connecting = self.connector.connect();
+        tokio::pin!(connecting);
+        let mut asking = true;
+        loop {
+            tokio::select! {
+                biased;
+                () = self.cancel.cancelled() => return None,
+                connected = &mut connecting => return Some(connected),
+                message = self.commands.recv(), if asking => match message {
+                    Some(message) => {
+                        let snapshot = || Snapshot {
+                            state: self.state.clone(),
+                            lifecycle: self.lifecycle,
+                            generation: self.generation.get(),
+                        };
+                        if answer_between(message, &snapshot, &self.events) {
+                            return None;
+                        }
+                    }
+                    // Every handle is gone; nothing more will be asked.
+                    None => asking = false,
+                },
+            }
+        }
+    }
+
     fn take_commands(&mut self) -> mpsc::Receiver<Inbox> {
         let (_, empty) = mpsc::channel(1);
         std::mem::replace(&mut self.commands, empty)
@@ -406,27 +435,10 @@ impl<C: Connector> SupervisedSession<C> {
                 message = self.commands.recv() => match message {
                     // Every handle is gone; nothing more will be asked.
                     None => return true,
-                    Some(Inbox::Command(envelope)) => {
-                        let _ = envelope.reply.send(Outcome::Disconnected);
-                    }
-                    // Lich's line: no connection to write it on.
-                    Some(Inbox::Now { reply, .. }) => {
-                        let _ = reply.send(crate::command::Written::No);
-                    }
-                    Some(Inbox::Snapshot(reply)) => {
-                        let _ = reply.send(self.snapshot());
-                    }
-                    Some(Inbox::Join(reply)) => {
-                        let _ = reply.send((self.snapshot(), self.events.subscribe()));
-                    }
-                    // Nothing waits between connections: each is told so.
-                    Some(Inbox::Clear(reply)) => {
-                        let _ = reply.send(0);
-                    }
-                    // Nothing to send `quit` on: the session just stops.
-                    Some(Inbox::Quit { reply, .. }) => {
-                        let _ = reply.send(Farewell::Unsent);
-                        return false;
+                    Some(message) => {
+                        if answer_between(message, &|| self.snapshot(), &self.events) {
+                            return false;
+                        }
                     }
                 },
             }
@@ -473,6 +485,41 @@ impl<C: Connector> SupervisedSession<C> {
             let _ = sink.event(line);
         }
     }
+}
+
+/// Answer `message` while there is no connection: a command is told so, a
+/// line of Lich's is not written, what is known is given, and a quit is
+/// unsent. `true` when it was a quit, and the session is to stop.
+fn answer_between(
+    message: Inbox,
+    snapshot: &dyn Fn() -> Snapshot,
+    events: &broadcast::Sender<Event>,
+) -> bool {
+    match message {
+        Inbox::Command(envelope) => {
+            let _ = envelope.reply.send(Outcome::Disconnected);
+        }
+        // Lich's line: no connection to write it on.
+        Inbox::Now { reply, .. } => {
+            let _ = reply.send(crate::command::Written::No);
+        }
+        Inbox::Snapshot(reply) => {
+            let _ = reply.send(snapshot());
+        }
+        Inbox::Join(reply) => {
+            let _ = reply.send((snapshot(), events.subscribe()));
+        }
+        // Nothing waits between connections: each is told so.
+        Inbox::Clear(reply) => {
+            let _ = reply.send(0);
+        }
+        // Nothing to send `quit` on: the session just stops.
+        Inbox::Quit { reply, .. } => {
+            let _ = reply.send(Farewell::Unsent);
+            return true;
+        }
+    }
+    false
 }
 
 #[cfg(test)]
