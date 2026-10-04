@@ -14,8 +14,7 @@ fn others(frames: &[Frame]) -> Vec<String> {
     frames
         .iter()
         .filter_map(|frame| match frame {
-            Frame::UnknownTag { name, .. } => Some(name.clone()),
-            Frame::Structural { name, .. } => Some(name.clone()),
+            Frame::UnknownTag { name, .. } | Frame::Structural { name, .. } => Some(name.clone()),
             _ => None,
         })
         .collect()
