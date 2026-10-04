@@ -304,6 +304,7 @@ impl Trip {
                 }
                 self.batch = None;
                 self.ahead.clear();
+                self.batch_stops += 1;
                 self.settled_at = here;
                 self.settle_until = ms + SETTLE_MS;
                 Some(Said::Hold)

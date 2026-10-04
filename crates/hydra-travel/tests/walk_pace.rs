@@ -202,3 +202,23 @@ fn the_refused_move_goes_alone_even_after_a_detour() {
         "the refused move, alone"
     );
 }
+
+/// A batch that stops does not spend the trip's plans: a long walk whose
+/// batches are stopped many times, each harmlessly, goes on.
+#[test]
+fn many_batch_stops_do_not_spend_the_plans() {
+    let map = map().unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(7));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    let mut ms = 100;
+    for stop in 0..2 * hydra_travel::walk::MAX_REPLANS {
+        // Sent ahead from 1, carried back to it: off the way, a stop.
+        let _ = trip.tick(&map, &walker, at(2, ms));
+        assert_eq!(trip.tick(&map, &walker, at(1, ms + 100)), Said::Hold);
+        ms += 100 + SETTLE_MS;
+        let said = trip.tick(&map, &walker, at(1, ms));
+        assert!(!matches!(said, Said::Failed(_)), "stop {stop}: {said:?}");
+        ms += 100;
+    }
+}

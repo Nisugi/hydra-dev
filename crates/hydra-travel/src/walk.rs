@@ -74,6 +74,12 @@ pub use standing::{MAX_STANDS, STAND_TIMEOUT_MS};
 /// and says so rather than walking in circles.
 pub const MAX_REPLANS: u32 = 20;
 
+/// How many times a stopped batch may plan again without counting against
+/// [`MAX_REPLANS`]. A batch stops for harmless reasons -- roundtime, a line
+/// about the room -- and a long trip meets many; bounded all the same, so a
+/// walker sent back over and over still ends.
+pub const MAX_BATCH_STOPS: u32 = 100;
+
 /// After giving an exit up, how long lines are ignored: they are about the
 /// move just abandoned: the orphan window.
 pub const ORPHAN_MS: u64 = 1500;
@@ -145,6 +151,10 @@ pub struct Trip {
     wrong: Vec<(RoomId, RoomId)>,
     /// How many times the trip has planned, the first included.
     plans: u32,
+    /// Batches stopped, and how many of the plans after them went uncounted
+    /// ([`MAX_BATCH_STOPS`]).
+    batch_stops: u32,
+    stops_planned: u32,
     /// Set once the trip has ended short; the answer it goes on giving.
     ended: Option<Why>,
     /// Lines heard since the last tick: named, and as text.
@@ -215,6 +225,8 @@ impl Trip {
             banned: HashSet::new(),
             wrong: Vec::new(),
             plans: 0,
+            batch_stops: 0,
+            stops_planned: 0,
             ended: None,
             feedback: Vec::new(),
             lines: Vec::new(),
@@ -639,10 +651,15 @@ impl Trip {
     }
 
     fn plan(&mut self, map: &Map, walker: &Walker, here: RoomId) -> Result<(), Why> {
-        if self.plans > MAX_REPLANS {
-            return Err(Why::TooManyReplans);
+        // Planning again after a batch stopped is not the trip going wrong.
+        if self.stops_planned < self.batch_stops.min(MAX_BATCH_STOPS) {
+            self.stops_planned += 1;
+        } else {
+            if self.plans > MAX_REPLANS {
+                return Err(Why::TooManyReplans);
+            }
+            self.plans += 1;
         }
-        self.plans += 1;
         let routes = map.routes(here, Target::Room(self.goal), self.pricing(walker));
         self.ahead = routes.path_to(self.goal).ok_or(Why::NoRoute)?;
         Ok(())
