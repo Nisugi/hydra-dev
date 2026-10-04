@@ -43,7 +43,10 @@ pub(super) struct ViewItem {
     /// The open `<result>` section, if any.
     current: Option<ItemDetail>,
     /// The open `<a>`/`<d>` links, innermost last: a link may hold one.
+    /// At most [`super::markup::MAX_OPEN_LINKS`], as elsewhere; the opens
+    /// past that are counted, so their closes are matched.
     open_links: Vec<Link>,
+    links_over: u32,
     /// Lines consumed, against [`MAX_VIEWITEM_LINES`].
     lines: u32,
 }
@@ -193,15 +196,21 @@ impl Parser {
             // here while the same `<d>` anywhere else became `DirectText`.
             ("a" | "d", false) => {
                 if let Some(view) = self.view_item.as_mut() {
-                    view.open_links.push(super::markup::open_link(tag));
+                    if view.open_links.len() >= super::markup::MAX_OPEN_LINKS {
+                        view.links_over = view.links_over.saturating_add(1);
+                    } else {
+                        view.open_links.push(super::markup::open_link(tag));
+                    }
                 }
                 ControlFlow::Continue(())
             }
             ("a" | "d", true) => {
-                if let Some(view) = self.view_item.as_mut()
-                    && let Some(link) = view.open_links.pop()
-                {
-                    view.push_link(link);
+                if let Some(view) = self.view_item.as_mut() {
+                    if view.links_over > 0 {
+                        view.links_over -= 1;
+                    } else if let Some(link) = view.open_links.pop() {
+                        view.push_link(link);
+                    }
                 }
                 ControlFlow::Continue(())
             }
@@ -305,8 +314,15 @@ impl ViewItem {
         if let Some(section) = self.current.as_mut() {
             section.text.push_str(text);
         }
+        // Each link's text bounded as everywhere else: a link left open
+        // over a long detail would otherwise copy all of it.
         for link in &mut self.open_links {
-            link.text.push_str(text);
+            let room = super::emit::MAX_LINK_TEXT.saturating_sub(link.text.len());
+            let mut fits = text.len().min(room);
+            while !text.is_char_boundary(fits) {
+                fits -= 1;
+            }
+            link.text.push_str(&text[..fits]);
         }
     }
 

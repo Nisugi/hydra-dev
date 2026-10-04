@@ -608,4 +608,32 @@ mod view_item {
             .collect();
         assert_eq!(links, ["gems", "a case of gems"]);
     }
+
+    /// Links nested past any the wire sends, or one left open over a long
+    /// text, are bounded as everywhere else: eight open at once, and a
+    /// link's text no longer than 1,024 bytes.
+    #[test]
+    fn links_in_a_detail_are_bounded() {
+        let deep = format!(
+            "<inventoryViewItem id='iv1' exist='9'><result command='look'>{}x{}</result></inventoryViewItem>",
+            r#"<a exist="1" noun="x">"#.repeat(50),
+            "</a>".repeat(50)
+        );
+        let view = detail(&[&deep]);
+        let links = view.results.iter().map(|r| r.links.len()).sum::<usize>();
+        assert!(links <= 8, "{links} links kept");
+
+        let long = format!(
+            "<inventoryViewItem id='iv1' exist='9'><result command='look'><a exist=\"1\" noun=\"x\">{}</a></result></inventoryViewItem>",
+            "y".repeat(5000)
+        );
+        let view = detail(&[&long]);
+        let longest = view
+            .results
+            .iter()
+            .flat_map(|r| r.links.iter().map(|l| l.text.len()))
+            .max()
+            .unwrap_or_default();
+        assert!(longest <= 1024, "a link's text of {longest} bytes");
+    }
 }

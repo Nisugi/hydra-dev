@@ -180,4 +180,4 @@ pub(super) fn is_markup(name: &str) -> bool {
 
 /// The deepest links are kept open: four times what the wire has been seen
 /// to nest.
-const MAX_OPEN_LINKS: usize = 8;
+pub(super) const MAX_OPEN_LINKS: usize = 8;
