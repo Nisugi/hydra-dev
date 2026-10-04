@@ -184,10 +184,22 @@ pub(crate) struct Slot {
     pending: Option<Tap>,
     /// What the Lich attached shows, read as it comes.
     text: LichText,
+    /// The session has ended: nothing attaches again.
+    over: bool,
 }
 
 /// The slot, shared by a session's handles and each connection's actor.
 pub(crate) type Shared = Arc<Mutex<Slot>>;
+
+/// Closes the slot when dropped: however the session's task ends -- in
+/// order, by a panic, or aborted -- its Lich is let go.
+pub(crate) struct Closes(pub(crate) Shared);
+
+impl Drop for Closes {
+    fn drop(&mut self) {
+        lock(&self.0).close();
+    }
+}
 
 /// The slot, held.
 pub(crate) fn lock(slot: &Shared) -> MutexGuard<'_, Slot> {
@@ -198,7 +210,7 @@ impl Slot {
     /// Attach a Lich, to be handed its login at the actor's next turn. False,
     /// and `tap` unused, while another is attached: one per character.
     fn attach(&mut self, tap: Tap) -> bool {
-        if self.attached() {
+        if self.over || self.attached() {
             return false;
         }
         self.pending = Some(tap);
@@ -240,10 +252,11 @@ impl Slot {
     }
 
     /// The session has ended: whatever is attached is let go, and its copy
-    /// ends.
+    /// ends. Nothing attaches after.
     pub(crate) fn close(&mut self) {
         self.tap = None;
         self.pending = None;
+        self.over = true;
     }
 
     /// Hand a typed line to the Lich attached: `None` with none attached,
@@ -368,6 +381,12 @@ impl LichDoor {
                 mark,
             });
         }
+    }
+
+    /// Whether the session has ended, so no Lich attaches to it.
+    #[must_use]
+    pub fn session_over(&self) -> bool {
+        lock(&self.handle.lich).over
     }
 
     /// What marks a line as Hydra's.

@@ -266,6 +266,8 @@ impl<C: Connector> SupervisedSession<C> {
 
     /// Run until it stops.
     pub async fn run(mut self) -> SupervisedEnd {
+        // However this ends, the player's Lich is let go with it.
+        let _closes = crate::lich::Closes(self.handle.lich.clone());
         let mut attempt = 0u32;
         let mut unattended = 0u32;
         let stopped_because = loop {

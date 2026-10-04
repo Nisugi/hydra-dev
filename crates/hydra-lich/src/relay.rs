@@ -214,6 +214,9 @@ pub fn run(
                 }
                 ended
             }
+            None if door.session_over() => {
+                Ended::Failed("the character's session has ended".to_owned())
+            }
             None => Ended::Busy,
         };
         if let Some(notice) = ended.notice() {

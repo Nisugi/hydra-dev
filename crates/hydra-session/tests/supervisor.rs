@@ -259,3 +259,66 @@ async fn it_answers_while_still_connecting() {
         Some(StoppedBecause::Cancelled)
     );
 }
+
+/// A connector that never answers: the session waits in its connect.
+struct Silent;
+
+impl Connector for Silent {
+    type Source = AnsweringSource;
+
+    async fn connect(&mut self) -> Result<AnsweringSource, ConnectError> {
+        std::future::pending().await
+    }
+}
+
+/// A connector that panics.
+struct Panics;
+
+impl Connector for Panics {
+    type Source = AnsweringSource;
+
+    #[expect(clippy::panic, reason = "the panic is what is tested")]
+    async fn connect(&mut self) -> Result<AnsweringSource, ConnectError> {
+        panic!("a bug in the connector")
+    }
+}
+
+/// A session's task aborted from outside, as a host does with one that
+/// will not stop, lets go of its Lich all the same.
+#[tokio::test(start_paused = true)]
+async fn an_aborted_session_lets_its_lich_go() {
+    let supervised = SupervisedSession::new(Silent);
+    let handle = supervised.handle();
+    let _lich = handle.lich_door().attach().expect("a Lich");
+    let running = tokio::spawn(supervised.run());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    running.abort();
+    let _ = running.await;
+    assert!(!handle.lich_running(), "let go");
+}
+
+/// A session that panicked lets go of its Lich all the same.
+#[tokio::test(start_paused = true)]
+async fn a_session_that_panicked_lets_its_lich_go() {
+    let supervised = SupervisedSession::new(Panics);
+    let handle = supervised.handle();
+    let _lich = handle.lich_door().attach().expect("a Lich");
+    let ended = tokio::spawn(supervised.run()).await;
+    assert!(ended.is_err(), "it panicked");
+    assert!(!handle.lich_running(), "let go");
+}
+
+/// Once the session has ended, no Lich attaches to it again: it would wait
+/// for a game that is gone.
+#[tokio::test(start_paused = true)]
+async fn no_lich_attaches_to_an_ended_session() {
+    let connector = Scripted {
+        next: VecDeque::from([Err(ConnectError::fatal("login", "bad password"))]),
+    };
+    let supervised = SupervisedSession::new(connector);
+    let handle = supervised.handle();
+    let _ = supervised.run().await;
+    let door = handle.lich_door();
+    assert!(door.attach().is_none());
+    assert!(door.session_over());
+}
