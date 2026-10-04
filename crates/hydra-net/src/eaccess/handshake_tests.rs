@@ -233,3 +233,64 @@ async fn a_listing_is_refused_as_a_login_is_and_may_be_empty() {
     let none = list(&mut source, creds("GS3"), &mut |_: &str| {}).await;
     assert_eq!(none.ok(), Some(Vec::new()));
 }
+
+/// [`scripted_server`] with `a_reply` as `A`'s reply and `f_reply` as `F`'s.
+fn answering(a_reply: &[u8], f_reply: &[u8], l_reply: &str) -> AnsweringSource {
+    let (source, script) = AnsweringSource::new(a_reply);
+    script.answer("K", &key_with_leading_space());
+    script.answer("M", b"M\tGS3\tPrime\tGST\tTest");
+    script.answer("F\tGS3", f_reply);
+    script.answer("G\tGS3", b"G\tPrime\t0\t");
+    script.answer("P\tGS3", b"P\tGS3\t1495\tGS3.P\t2500");
+    script.answer("C", b"C\t1\t1\t0\t0\tW_TESTACCT_000\tTestchar");
+    script.answer("L\tW_TESTACCT_000\tSTORM", l_reply.as_bytes());
+    source
+}
+
+const A_OK: &[u8] = b"A\tTESTACCT\tKEY\t0123456789abcdef0123456789abcdef\tTest Holder";
+
+/// Where the conversation stopped, and whether for good.
+async fn stopped(mut source: AnsweringSource, character: &str) -> (&'static str, bool) {
+    let creds = Credentials {
+        character,
+        ..creds("GS3")
+    };
+    let (result, _) = run(&mut source, creds).await;
+    let error = result.expect_err("the login stops");
+    (error.stage, error.fatal)
+}
+
+/// The server naming the password wrong stops the login for good; a reply
+/// to `A` nobody recognises is retried.
+#[tokio::test(start_paused = true)]
+async fn a_refused_password_is_fatal_and_an_unknown_reply_is_not() {
+    let refused = answering(b"A\t\tPASSWORD", b"F\tNORMAL", L_OK);
+    assert_eq!(stopped(refused, "Testchar").await, ("a_response", true));
+    let unknown = answering(b"<html>busy</html>", b"F\tNORMAL", L_OK);
+    assert_eq!(stopped(unknown, "Testchar").await, ("a_response", false));
+}
+
+/// An account with no entitlement to the game stops for good.
+#[tokio::test(start_paused = true)]
+async fn no_entitlement_is_fatal() {
+    let source = answering(A_OK, b"F\t?", L_OK);
+    assert_eq!(stopped(source, "Testchar").await, ("f_response", true));
+}
+
+/// A character not on the account stops for good: retried, a mistyped name
+/// would send the password every half minute.
+#[tokio::test(start_paused = true)]
+async fn a_character_not_on_the_account_is_fatal() {
+    let source = answering(A_OK, b"F\tNORMAL", L_OK);
+    assert_eq!(stopped(source, "Nobody").await, ("resolve_char", true));
+}
+
+/// A launch refused for the account stops for good; one refused because the
+/// account service failed is retried.
+#[tokio::test(start_paused = true)]
+async fn a_launch_refusal_is_fatal_but_a_service_failure_is_not() {
+    let refused = answering(A_OK, b"F\tNORMAL", "L\tPROBLEM\t1");
+    assert_eq!(stopped(refused, "Testchar").await, ("l_response", true));
+    let failed = answering(A_OK, b"F\tNORMAL", "L\tPROBLEM\t4");
+    assert_eq!(stopped(failed, "Testchar").await, ("l_response", false));
+}

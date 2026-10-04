@@ -429,45 +429,6 @@ fn fatal_is_opt_in_and_preserves_the_rest() {
     assert_eq!(marked.detail, base.detail, "and so is the detail");
 }
 
-/// **The stage is NOT the classification**, which is the whole reason `fatal`
-/// is a field.
-///
-/// `a_response` covers three outcomes: the server refusing the credentials, and
-/// two ways the link can fail while asking. A supervisor that keyed on the
-/// stage name would stop retrying on every mid-handshake drop -- and one that
-/// keyed on it the other way would hammer the auth server with a known-bad
-/// password.
-///
-/// This test is what stops someone "simplifying" `fatal` into a
-/// `matches!(stage, "a_response" | "l_response")` later.
-#[test]
-fn one_stage_carries_both_verdicts() {
-    let rejected = EaccessError {
-        stage: "a_response",
-        detail: "authentication rejected. server said: \"A\tPASSWORD\"".to_owned(),
-        fatal: false,
-    }
-    .fatal();
-    // What `read_response` produces at the SAME stage when the link dies.
-    let dropped = EaccessError {
-        stage: "a_response",
-        detail: "connection closed by peer (0 bytes)".to_owned(),
-        fatal: false,
-    };
-
-    assert_eq!(
-        rejected.stage, dropped.stage,
-        "same stage -- this is the premise, and if it ever stops being true \
-         the rest of this test is measuring nothing"
-    );
-    assert!(rejected.fatal, "the refusal stops the ladder");
-    assert!(
-        !dropped.fatal,
-        "the DROP does not: a transient drop surfacing as a credential \
-         rejection strands the session."
-    );
-}
-
 /// **Three of the four launch refusals are fatal, and the fourth is NOT.**
 ///
 /// PROBLEM 4's message is *"the account service failed while assigning the
@@ -516,52 +477,6 @@ fn an_unknown_launch_sub_code_is_not_fatal() {
         "and so is an L that is not a PROBLEM at all -- nothing about it says \
          the account is at fault"
     );
-}
-
-/// **Every refusal that cannot change between attempts is fatal.**
-///
-/// The refusals that no retry can fix: a rejected password, a game code the
-/// server does not offer, no entitlement, a character not on the account, a
-/// password too long for the key, and a launch refusal of 1-3.
-///
-/// The supervisor retries transient failures **forever, by design**. So a
-/// headless run with a **mistyped character name**, left transient, would send
-/// the password to `eaccess` every 30 seconds indefinitely, which risks
-/// locking the account.
-///
-/// This asserts the classification on constructed errors rather than by logging
-/// in. What it cannot check is that a NEW refusal added later is classified at
-/// all -- `Retryability` defaults to transient, which is the right default for
-/// an unknown failure and the wrong one for a known refusal.
-#[test]
-fn refusals_that_no_retry_can_fix_are_fatal() {
-    // Each of these is a REFUSAL: the server read the request and said no.
-    for (stage, detail) in [
-        ("a_response", "authentication rejected"),
-        (
-            "m_response",
-            "game code \"GS9\" is not offered by the server",
-        ),
-        ("f_response", "no entitlement for GS3"),
-        (
-            "resolve_char",
-            "character \"Nobdy\" is not on this account's list",
-        ),
-        ("hash", "key (8 bytes) shorter than password (12 bytes)"),
-        ("l_response", "launch refused (L PROBLEM 1)"),
-    ] {
-        let error = EaccessError {
-            stage,
-            detail: detail.to_owned(),
-            fatal: false,
-        }
-        .fatal();
-        assert!(
-            error.fatal,
-            "{stage} must be fatal: retrying it sends the password again for a \
-             refusal that cannot change"
-        );
-    }
 }
 
 /// **The hash error must not print the password byte, or anything it can be
