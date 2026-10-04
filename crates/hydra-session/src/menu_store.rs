@@ -119,8 +119,10 @@ fn text(learned: &LearnedCommands) -> String {
     text
 }
 
-/// Fold a session's learned rows into the file in `dir`: load, merge, write
-/// back, the session's version winning. `None` when nothing is novel, and
+/// Fold `session`'s rows -- what one push taught -- into the file in `dir`:
+/// load, merge, write back, its version winning, with no other change to the
+/// file made meanwhile ([`crate::store::changing`]). `None` when nothing is
+/// novel, and
 /// then **no file is left**: a server that restores a command to its shipped
 /// value must not have the old override come back after a restart.
 ///
@@ -128,6 +130,10 @@ fn text(learned: &LearnedCommands) -> String {
 ///
 /// The file cannot be read, written or removed.
 pub fn merge_and_save(dir: &Path, session: &LearnedCommands) -> io::Result<Option<PathBuf>> {
+    crate::store::changing(&store_path(dir), || merge_and_save_now(dir, session))
+}
+
+fn merge_and_save_now(dir: &Path, session: &LearnedCommands) -> io::Result<Option<PathBuf>> {
     let mut merged = load(dir)?;
     let rows: Vec<MenuCommand> = session.all().cloned().collect();
     merged.absorb(&rows);

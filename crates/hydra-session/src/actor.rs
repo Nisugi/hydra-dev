@@ -278,8 +278,8 @@ impl<S: ByteSource> SessionActor<S> {
             self.persistence.mark(taught);
             // A `<cmdlist>` push, or its `<cmdtimestamp>`: the game
             // correcting the dictionary, kept the moment it arrives.
-            if matches!(frame, Frame::CmdListUpdate(_) | Frame::CmdTimestamp { .. }) {
-                self.keep_learned_commands();
+            if let Some(pushed) = pushed_commands(&frame) {
+                self.keep_learned_commands(pushed);
             }
             let ready = self.lifecycle == State::Syncing
                 && matches!(frame, Frame::EndSetup | Frame::Prompt { .. });
@@ -569,14 +569,15 @@ impl<S: ByteSource> SessionActor<S> {
         }
     }
 
-    /// The learned dictionary, merged into the file, off the task.
-    fn keep_learned_commands(&mut self) {
+    /// What one push taught, merged into the file, off the task. Only the
+    /// push: the rest of the session's dictionary was read from the file
+    /// when it started, and another session may have kept a newer row since.
+    fn keep_learned_commands(&mut self, pushed: hydra_model::LearnedCommands) {
         let Some(dir) = self.persistence.dir.clone() else {
             return;
         };
-        let learned = self.state.learned_commands.clone();
         self.saves.queue(
-            move || match crate::menu_store::merge_and_save(&dir, &learned) {
+            move || match crate::menu_store::merge_and_save(&dir, &pushed) {
                 Ok(None) => None,
                 Ok(Some(path)) => Some(format!(
                     "learned menu commands written to {}",
@@ -759,4 +760,15 @@ impl<S: ByteSource> Session<S> {
     pub async fn run(self) -> SessionEnd {
         self.actor.run().await
     }
+}
+
+/// What a `<cmdlist>` push or a `<cmdtimestamp>` teaches, on its own.
+fn pushed_commands(frame: &Frame) -> Option<hydra_model::LearnedCommands> {
+    let mut pushed = hydra_model::LearnedCommands::default();
+    match frame {
+        Frame::CmdListUpdate(update) => pushed.apply(&update.entries),
+        Frame::CmdTimestamp { version } => pushed.set_version(version),
+        _ => return None,
+    }
+    Some(pushed)
 }

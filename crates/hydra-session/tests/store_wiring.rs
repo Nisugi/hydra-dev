@@ -91,6 +91,59 @@ async fn a_menu_push_is_kept_and_the_next_session_reads_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A push is kept as itself: what this session read from the file when it
+/// started is not written back over a newer row another session kept since.
+#[tokio::test(flavor = "current_thread")]
+async fn a_push_does_not_write_back_rows_another_session_changed() {
+    use hydra_model::{LearnedCommands, MenuCommand};
+    let dir = scratch("menu-two");
+    let row = |coord: &str, command: &str| MenuCommand {
+        coord: coord.to_owned(),
+        label: "poke @".to_owned(),
+        command: command.to_owned(),
+        category: "5_roleplay".to_owned(),
+    };
+    let kept = |rows: &[MenuCommand]| {
+        let mut learned = LearnedCommands::default();
+        learned.absorb(rows);
+        learned
+    };
+    menu_store::merge_and_save(&dir, &kept(&[row("9999,1", "poke old")])).expect("first");
+
+    let (source, game) = hydra_net::AnsweringSource::logged_in(PROMPT.as_bytes());
+    let session = Session::new(source).with_store(dir.clone());
+    let running = tokio::spawn(Box::pin(session.run()));
+    game.say(format!("{APP}{PROMPT}").as_bytes());
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+
+    // Another session keeps a newer meaning for that row meanwhile.
+    menu_store::merge_and_save(&dir, &kept(&[row("9999,1", "poke new")])).expect("other");
+
+    // This one hears a push about another row.
+    let push = r#"<cmdlist><cli coord="9999,2" menu="prod @" command="prod #" menu_cat="5_roleplay"/></cmdlist>"#;
+    game.say(
+        format!(
+            "{push}
+{PROMPT}"
+        )
+        .as_bytes(),
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+
+    let file = menu_store::load(&dir).expect("read");
+    assert_eq!(
+        file.entry("9999,1").map(|row| row.command.as_str()),
+        Some("poke new"),
+        "the other session's row stands"
+    );
+    assert_eq!(
+        file.entry("9999,2").map(|row| row.command.as_str()),
+        Some("prod #")
+    );
+    running.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 mod supervised {
     use std::collections::VecDeque;
     use std::time::Duration;
