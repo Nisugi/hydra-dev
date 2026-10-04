@@ -369,8 +369,8 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             return Err(Ended::Stopped);
         }
         self.drain(trip).await?;
-        // Dead, the walker goes nowhere: its moves would be sent on and on.
-        if self.state.status.known().dead() == Some(true) {
+        // Dead already when the walk began: nothing new was heard to say so.
+        if self.dead() {
             return Err(Ended::Halted(
                 "you are dead, so the walk has stopped.".to_owned(),
             ));
@@ -579,6 +579,14 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         match event {
             Event::Frame(frame) => {
                 self.state.apply(frame);
+                // Dead, the walker goes nowhere: a move, a routine's command
+                // or a wait would go on and on. Heard here, every one of them
+                // stops at once.
+                if self.dead() {
+                    return Err(Ended::Halted(
+                        "you are dead, so the walk has stopped.".to_owned(),
+                    ));
+                }
                 match &**frame {
                     // The chunk closed, and took its lines with it.
                     Frame::Prompt { .. } => {
@@ -659,10 +667,19 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         }
     }
 
+    /// Whether the game says the character is dead.
+    fn dead(&self) -> bool {
+        self.state.status.known().dead() == Some(true)
+    }
+
     /// The exception to "a stop sends nothing": the key a crossing
     /// took out put back, then one command per stored thing, none waited
     /// for (module docs). They stay on the record, since nothing saw them go.
     async fn take_back_once(&mut self) {
+        // A dead character can take nothing back.
+        if self.dead() {
+            return;
+        }
         if let Some(taken) = &mut self.taken {
             let command = format!("put #{} in #{}", taken.thing, taken.container);
             taken.sent_back = self.handle.write(&command, Origin::Travel).await;

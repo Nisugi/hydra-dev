@@ -366,3 +366,23 @@ async fn an_inner_walk_does_not_take_back_what_the_errand_put_away() {
     );
     assert_eq!(lines.last().map(String::as_str), Some("get #11"));
 }
+
+/// Death heard in the middle of a crossing -- here in the answer to putting
+/// the hands away -- stops the walk at once, whatever it was doing.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn death_mid_crossing_stops_at_once() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(ROPE).unwrap()).await;
+    game.answer("north", &arrival(1002));
+    game.answer(
+        "store right",
+        b"<right>Empty</right>\n<indicator id='IconDEAD' visible='y'/>\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    let (walked, _) = walking.await.unwrap();
+    assert!(
+        matches!(&walked.ended, Ended::Halted(why) if why.contains("dead")),
+        "{:?}",
+        walked.ended
+    );
+    assert_eq!(game.lines(), ["north", "store right"]);
+}
