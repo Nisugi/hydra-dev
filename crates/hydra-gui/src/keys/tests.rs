@@ -203,15 +203,17 @@ fn a_bound_press_is_taken_and_the_rest_left() {
     assert_eq!(input.events, [press(Key::A)]);
 }
 
-/// A held key's repeats do a send again, but an action or a fill once a
-/// press; every repeat of a bound key is still taken from the input.
+/// A held key's repeats do a send again, and an action that steps; a
+/// switch and a fill once a press. Every repeat of a bound key is still
+/// taken from the input.
 #[test]
-fn a_held_key_repeats_a_send_and_nothing_else() {
+fn a_held_key_repeats_a_send_and_a_step_but_not_a_switch() {
     let (keybinds, _) = Keybinds::read(
         "[keys]
 F5 = \"look\"
 F6 = { fill = \"prep 111 \" }
 F7 = { action = \"lock\" }
+F8 = { action = \"scroll_page_up\" }
 ",
     );
     let held = |key| egui::Event::Key {
@@ -222,10 +224,13 @@ F7 = { action = \"lock\" }
         modifiers: Modifiers::NONE,
     };
     let mut input = egui::InputState::default();
-    input.events = vec![held(Key::F5), held(Key::F6), held(Key::F7)];
+    input.events = vec![held(Key::F5), held(Key::F6), held(Key::F7), held(Key::F8)];
     assert_eq!(
         keybinds.of(None).take(&mut input, |_| false),
-        [Macro::Send("look".to_owned())]
+        [
+            Macro::Send("look".to_owned()),
+            Macro::Act(Action::ScrollPageUp)
+        ]
     );
     assert!(input.events.is_empty(), "every repeat is taken");
 }

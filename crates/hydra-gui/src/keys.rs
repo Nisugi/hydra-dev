@@ -401,11 +401,31 @@ impl<'a> Keys<'a> {
     }
 }
 
-/// Whether a held key's repeats do `made` again: a send does, as holding a
-/// direction keeps walking; an action or a fill does not, so a held toggle
-/// ends where one press leaves it.
+/// Whether a held key's repeats do `made` again. A send does, as holding a
+/// direction keeps walking; so does an action that steps -- scrolling, the
+/// history, the next window, tab, line found or target -- as a held arrow
+/// keeps moving. A switch does not, so a held one ends where one press
+/// leaves it: a macro set, the Find bar, a drawer, Lock, Arrange, a
+/// character's window. Nor does a fill, which would only write the same
+/// words over.
 pub(crate) fn repeats(made: &Macro) -> bool {
-    matches!(made, Macro::Send(_))
+    use binding::Action;
+    match made {
+        Macro::Send(_) => true,
+        Macro::Fill(_) => false,
+        Macro::Act(action) => !matches!(
+            action,
+            Action::Set(_)
+                | Action::Find
+                | Action::DrawerTop
+                | Action::DrawerBottom
+                | Action::DrawerLeft
+                | Action::DrawerRight
+                | Action::Lock
+                | Action::Arrange
+                | Action::Character(_)
+        ),
+    }
 }
 
 /// The keybinds file for `data`, the data folder.
