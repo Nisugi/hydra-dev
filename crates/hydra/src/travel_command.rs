@@ -187,6 +187,57 @@ fn walks() -> &'static Walks {
     WALKS.get_or_init(Walks::default)
 }
 
+/// A walk's place among [`walks`], taken the moment `.go2` is asked --
+/// before the map is loaded and the goal found -- so a `.stop` from then on
+/// stops it. Given back when dropped, unless the walk set out.
+struct Claim {
+    key: String,
+    number: u64,
+    stop: CancellationToken,
+    set_out: bool,
+}
+
+impl Claim {
+    /// Take `roster_name`'s place, stopping any walk before it.
+    fn take(roster_name: &str) -> Claim {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let stop = CancellationToken::new();
+        let key = roster_name.to_lowercase();
+        if let Ok(mut walks) = walks().lock()
+            && let Some((_, before)) = walks.insert(key.clone(), (number, stop.clone()))
+        {
+            before.cancel();
+        }
+        Claim {
+            key,
+            number,
+            stop,
+            set_out: false,
+        }
+    }
+
+    /// Whether a `.stop`, or another `.go2`, came since it was taken.
+    fn stopped(&self) -> bool {
+        self.stop.is_cancelled()
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if self.set_out {
+            return;
+        }
+        if let Ok(mut walks) = walks().lock()
+            && walks
+                .get(&self.key)
+                .is_some_and(|(at, _)| *at == self.number)
+        {
+            walks.remove(&self.key);
+        }
+    }
+}
+
 /// Stop `roster_name`'s walk, if one is under way: whether one was.
 pub(crate) fn stop_walk(roster_name: &str) -> bool {
     let Ok(mut walks) = walks().lock() else {
@@ -210,6 +261,9 @@ async fn go(
     what: String,
     whom: Option<String>,
 ) -> Result<Said, String> {
+    // The walk is the character's from now: a `.stop` while the map loads
+    // stops it before it sets out.
+    let claim = Claim::take(roster_name);
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
@@ -274,7 +328,17 @@ async fn go(
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |since| since.as_secs()),
     };
-    set_out(handle.clone(), roster_name.to_owned(), map, goal, setting);
+    if claim.stopped() {
+        return Ok(Said::Lines(vec!["Stopped before setting out.".to_owned()]));
+    }
+    set_out(
+        handle.clone(),
+        roster_name.to_owned(),
+        map,
+        goal,
+        setting,
+        claim,
+    );
     let said = match into {
         Some(Into::Instability) => "Looking for an instability of your element.".to_owned(),
         Some(Into::Plane | Into::Hot | Into::Cold) => {
@@ -301,23 +365,17 @@ fn plane_room(map: &Map) -> RoomId {
         .map_or(RoomId(0), |room| room.id)
 }
 
-/// The walk to `goal`, in a task of its own, in place of any walk before it.
+/// The walk to `goal`, in a task of its own, in the place `claim` took.
 fn set_out(
     handle: SessionHandle,
     roster_name: String,
     map: Arc<Map>,
     goal: RoomId,
     setting: Setting,
+    mut claim: Claim,
 ) {
-    static NEXT: AtomicU64 = AtomicU64::new(1);
-    let number = NEXT.fetch_add(1, Ordering::Relaxed);
-    let stop = CancellationToken::new();
-    let key = roster_name.to_lowercase();
-    if let Ok(mut walks) = walks().lock()
-        && let Some((_, before)) = walks.insert(key.clone(), (number, stop.clone()))
-    {
-        before.cancel();
-    }
+    claim.set_out = true;
+    let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
     let (session, character) = (handle.clone(), roster_name.clone());
     // The walk runs in a task of its own, so one that fails outright is
     // still noticed: its route comes off and the player is told.
@@ -717,7 +775,37 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
 
 #[cfg(test)]
 mod tests {
-    use super::to_whom;
+    use super::{Claim, stop_walk, to_whom};
+
+    /// A `.go2` is stopped by a `.stop` that comes while it is still
+    /// finding its way, before it sets out.
+    #[test]
+    fn a_walk_still_setting_out_is_stopped() {
+        let claim = Claim::take("GS3:Claimtest");
+        assert!(stop_walk("GS3:Claimtest"), "there was a walk to stop");
+        assert!(claim.stopped());
+    }
+
+    /// A `.go2` that never set out leaves nothing behind to stop.
+    #[test]
+    fn a_walk_that_never_set_out_is_given_up() {
+        drop(Claim::take("GS3:Givenup"));
+        assert!(!stop_walk("GS3:Givenup"));
+    }
+
+    /// A second `.go2` stops the first, still setting out or walking.
+    #[test]
+    fn a_second_go2_stops_the_first() {
+        let first = Claim::take("GS3:Twice");
+        let second = Claim::take("GS3:Twice");
+        assert!(first.stopped());
+        assert!(!second.stopped());
+        drop(first);
+        assert!(
+            stop_walk("GS3:Twice"),
+            "the first, dropped, leaves the second's"
+        );
+    }
 
     /// `to` and one name is a character; a place with more words, or
     /// without `to`, is a place.
