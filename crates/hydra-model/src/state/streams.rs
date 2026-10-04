@@ -236,8 +236,10 @@ impl GameState {
             Some(super::overwatch::Sighting::Revealed { id, noun, name, .. }) => {
                 self.overwatch.clear();
                 if let Ok(numeric) = id.parse::<i64>() {
-                    let now = self.game_time_now();
-                    self.creatures.register(numeric, &name, Some(&noun), now);
+                    // The game's time as the last prompt gave it: not the
+                    // wall clock, so a session and its replay agree.
+                    let at = self.game_time;
+                    self.creatures.register(numeric, &name, Some(&noun), at);
                 }
             }
             None => {}
@@ -290,5 +292,44 @@ impl GameState {
     /// has content instead of every id ever cleared.
     pub(super) fn clear_stream(&mut self, id: &str) {
         self.streams.remove(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use hydra_protocol::Parser;
+
+    use super::GameState;
+
+    fn feed(state: &mut GameState, parser: &mut Parser, line: &str) {
+        for frame in parser.parse_line(line) {
+            state.apply(&frame);
+        }
+    }
+
+    /// A creature out of hiding is stamped with the game's time, as the
+    /// wire gave it, not with how long the machine took to read it: a
+    /// session and its replay must agree.
+    #[test]
+    fn a_reveal_is_stamped_with_the_games_time_not_the_wall_clock() {
+        let mut state = GameState::default();
+        let mut parser = Parser::new();
+        feed(
+            &mut state,
+            &mut parser,
+            "<prompt time=\"1000\">&gt;</prompt>",
+        );
+        // Read half a minute after the prompt came, as a slow replay would.
+        state.game_time_received =
+            super::super::Received(Instant::now().checked_sub(Duration::from_secs(30)));
+        feed(
+            &mut state,
+            &mut parser,
+            "<pushBold/>a <a exist=\"123456\" noun=\"kobold\">grimy kobold</a><popBold/> comes out of hiding.",
+        );
+        let seen = state.creatures.get(123_456).and_then(|c| c.last_seen_at);
+        assert_eq!(seen, Some(1000));
     }
 }
