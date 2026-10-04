@@ -308,3 +308,61 @@ async fn nothing_is_sent_into_roundtime() {
     assert_eq!(walked.ended, Ended::Arrived);
     assert_eq!(game.lines(), ["climb ladder", "climb down"]);
 }
+
+/// An errand that put the hands away, then walking to the bank over a
+/// ledge that empties and fills the hands: the ledge's refill takes back
+/// only what the ledge put away, not what the errand did.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn an_inner_walk_does_not_take_back_what_the_errand_put_away() {
+    const ERRAND: &str = r#"[
+      {"id":1,"uid":[1001],"exits":[
+         {"to":2,"kind":"scripted","cost":1,
+          "routine":{"name":"errand","errand":"giant_to_rivers_rest"}},
+         {"to":4,"kind":"scripted","cost":1,
+          "steps":[{"empty_hands":null},{"move":"climb ledge"},{"fill_hands":null}]}]},
+      {"id":4,"uid":[1004],"tags":["bank"],"exits":[
+         {"to":1,"kind":"cardinal","cmd":"west","cost":1}]},
+      {"id":2,"uid":[1002]}
+    ]"#;
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    game.say(b"<right exist=\"11\" noun=\"sword\">broadsword</right>\n<left>Empty</left>\n");
+    game.say(&arrival(1001));
+    game.answer("store right", SWORD_GONE);
+    game.answer(
+        "inventory containers",
+        b"You are wearing nothing to keep things in.\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    game.answer("climb ledge", &arrival(1004));
+    let session = Session::new(source);
+    let handle = session.handle();
+    tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut settings = BTreeMap::new();
+    settings.insert("get_silvers".to_owned(), "true".to_owned());
+    let setting = Setting {
+        settings: hydra_travel::settings::TravelSettings(settings),
+        ..Setting::default()
+    };
+    let stop = CancellationToken::new();
+    let map = map_of(ERRAND).unwrap();
+    let walked = walk(&handle, &map, RoomId(2), setting, &stop, |_| {}, |_| {}).await;
+    let lines = game.lines();
+    let climbed = lines.iter().position(|line| line == "climb ledge").unwrap();
+    let withdrew = lines
+        .iter()
+        .position(|line| line.starts_with("withdraw"))
+        .unwrap();
+    assert!(
+        !lines[climbed..withdrew]
+            .iter()
+            .any(|line| line == "get #11"),
+        "the errand's sword taken back mid-errand: {lines:?}"
+    );
+    // The errand gave up at the bank; the sword is asked back as it ends.
+    assert!(
+        matches!(walked.ended, Ended::Halted(_)),
+        "{:?}",
+        walked.ended
+    );
+    assert_eq!(lines.last().map(String::as_str), Some("get #11"));
+}

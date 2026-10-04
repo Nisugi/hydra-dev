@@ -213,7 +213,14 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         room: RoomId,
     ) -> Result<bool, Ended> {
         let mut inner = Trip::seeded(room, trip.draw());
-        match Box::pin(self.walk(&mut inner, map, setting)).await {
+        // What the routine put away is its own to take back: set aside for
+        // the walk, so a crossing on the way that empties and fills the
+        // hands takes back only what it put away itself.
+        let outer = std::mem::take(&mut self.stored);
+        let walked = Box::pin(self.walk(&mut inner, map, setting)).await;
+        let left = std::mem::replace(&mut self.stored, outer);
+        self.stored.extend(left);
+        match walked {
             Ended::Arrived => Ok(true),
             Ended::Failed(_) => Ok(false),
             stopped => Err(stopped),
