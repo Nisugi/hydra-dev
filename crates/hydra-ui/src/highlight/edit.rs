@@ -27,14 +27,21 @@ pub fn change<T>(
 }
 
 impl HighlightFile {
-    /// The name of the highlight called `name`, ignoring case and spaces
-    /// round either: an imported name may carry them.
+    /// The name of the highlight called `name`: the one called exactly
+    /// that first, then any that is ignoring case, spaces round either
+    /// aside -- an imported name may carry them, and two imported names may
+    /// differ only in case, each its own highlight.
     #[must_use]
     pub fn named(&self, name: &str) -> Option<&str> {
         let name = name.trim();
         self.rules
             .keys()
-            .find(|have| have.trim().eq_ignore_ascii_case(name))
+            .find(|have| have.trim() == name)
+            .or_else(|| {
+                self.rules
+                    .keys()
+                    .find(|have| have.trim().eq_ignore_ascii_case(name))
+            })
             .map(String::as_str)
     }
 
@@ -182,6 +189,20 @@ mod tests {
         assert!(file.switch("Bob", false).is_ok());
         assert!(file.rules[" Bob "].off);
         assert_eq!(file.remove("Bob").unwrap(), " Bob ");
+    }
+
+    /// Two highlights whose names differ only in case -- an import's -- are
+    /// two: editing one keeps the other.
+    #[test]
+    fn names_that_differ_only_in_case_are_kept_apart() {
+        let mut file = HighlightFile::default();
+        file.rules.insert("Bob".to_owned(), rule("Bob"));
+        file.rules.insert("bob".to_owned(), rule("bob"));
+        file.put(Some("bob"), "bob", rule("bobby")).unwrap();
+        assert_eq!(file.rules["Bob"].text.as_deref(), Some("Bob"), "untouched");
+        assert_eq!(file.rules["bob"].text.as_deref(), Some("bobby"));
+        assert_eq!(file.remove("bob").unwrap(), "bob");
+        assert!(file.rules.contains_key("Bob"));
     }
 
     #[test]
