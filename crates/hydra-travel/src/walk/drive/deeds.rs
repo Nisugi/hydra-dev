@@ -15,7 +15,6 @@ use tokio::time::Instant;
 use super::super::hands::{cast_commands, store_commands, take_back};
 use super::super::{Deed, Trip, kept};
 use super::{DEED_DEADLINE, Driver, Ended, FOLLOW_WAIT, Setting, Taken};
-use crate::facts::walker_from;
 
 /// How long between looks at the mana, waiting to afford a cast that
 /// carries the walker.
@@ -126,6 +125,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         command: &str,
     ) -> Result<Vec<ChunkLine>, Ended> {
         for _ in 0..MAX_WAITS {
+            self.out_of_roundtime(trip).await?;
             self.answer.clear();
             let outcome = tokio::select! {
                 biased;
@@ -235,7 +235,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
     /// Lich's `Spell#affordable?`, as the walker's facts have it. Not known
     /// is affordable: one refused `prepare` at worst.
     fn affords(&self, name: &str, setting: &Setting) -> bool {
-        walker_from(&self.state, &setting.settings, &self.memories)
+        self.walker(setting)
             .affordable_spells
             .is_none_or(|affordable| affordable.contains(name))
     }

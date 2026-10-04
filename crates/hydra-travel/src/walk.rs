@@ -43,11 +43,13 @@
 //! before the trip says it is over** -- hands, stance, language, a key -- on
 //! arrival, and on failure ([`Trip::owed`]).
 
+mod day_pass;
 pub mod drive;
 mod hands;
 mod kept;
 mod mover;
 mod pace;
+mod preflight;
 mod recovery;
 mod replies;
 mod run;
@@ -281,7 +283,14 @@ impl Trip {
         Some(path)
     }
 
-    /// A number from the trip's seed, for a routine's own choices.
+    /// Where the trip is going.
+    #[must_use]
+    pub fn goal(&self) -> RoomId {
+        self.goal
+    }
+
+    /// A number from the trip's seed, for a trip inside it or a routine's
+    /// own choices.
     pub fn draw(&mut self) -> u64 {
         self.next_random()
     }

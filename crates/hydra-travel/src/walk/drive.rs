@@ -4,8 +4,8 @@
 //! is, sends what the trip says to send, does its [`Deed`]s ([`deeds`]), and
 //! stops when told.
 //!
-//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs` and
-//! `drive/deeds.rs`, less the routines and the pre-flight (stages 4 and 5).
+//! Blueprint: Cena's `cena-behavior/src/travel/drive.rs`, `drive/deeds.rs`
+//! and `drive/preflight.rs`, less the routines (stage 5).
 //!
 //! # When it stops
 //!
@@ -21,6 +21,18 @@
 //! A walk that cannot tell where it is for [`LOST_WAIT`] ends, rather than
 //! wait for ever.
 //!
+//! # Nothing is sent into roundtime (the author, 2026-10-03)
+//!
+//! *"any time there is a search command, it will be followed by roundtime,
+//! so we probably shouldn't add commands to a batch after a search, should
+//! sleep a tick after a search, then wait roundtime"*. A climb down a rope
+//! ladder sent `climb down` into the climb's ten seconds, and was told to
+//! wait. So after any single command -- a search, a climb, a step of a
+//! crossing -- nothing more is sent until the game's prompt has closed its
+//! answer ([`ANSWER_WAIT`] at most), which is when its roundtime is known;
+//! and then nothing until the roundtime is over. Plain moves sent ahead in a
+//! batch cause none, and a batch begins only out of roundtime.
+//!
 //! # What a stop sends (the author, of Cena, 2026-09-21 and -23)
 //!
 //! A stop is not a reason to send more, with **one exception**: what a
@@ -33,8 +45,9 @@
 //! connection sends nothing at all.
 
 mod deeds;
+mod preflight;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use cena_map::{Map, Origin as Whence, RoomId};
@@ -55,6 +68,14 @@ use crate::settings::TravelSettings;
 /// How long a [`Said::Hold`] waits for the game before ticking anyway: the
 /// trip's own timeouts only run when it is ticked.
 pub const BEAT: Duration = Duration::from_millis(250);
+
+/// How long, after a single command, the walk waits for the prompt that
+/// closes its answer before it sends anything else.
+pub const ANSWER_WAIT: Duration = Duration::from_secs(3);
+
+/// The longest roundtime waited out before the walk goes on regardless:
+/// the game's own `...wait` then answers, and the trip waits as told.
+const LONGEST_ROUNDTIME: Duration = Duration::from_mins(1);
 
 /// How long the walker may not know where it is before the walk ends.
 pub const LOST_WAIT: Duration = Duration::from_secs(10);
@@ -164,8 +185,13 @@ pub async fn walk(
         speech_before: None,
         taken: None,
         behind: Vec::new(),
+        found: HashMap::new(),
+        unanswered: None,
     };
-    let ended = driver.walk(&mut trip, map, &setting).await;
+    let ended = match driver.preflight(&mut trip, map, &setting).await {
+        Ok(()) => driver.walk(&mut trip, map, &setting).await,
+        Err(ended) => ended,
+    };
     if matches!(ended, Ended::Stopped | Ended::Halted(_)) {
         driver.take_back_once().await;
     }
@@ -263,6 +289,10 @@ struct Driver<'a, F, W> {
     taken: Option<Taken>,
     /// Who a crossing is still waiting for, by id.
     behind: Vec<String>,
+    /// Facts the pre-flight found out: the day passes held.
+    found: HashMap<String, bool>,
+    /// When the last single command went out, while its prompt has not come.
+    unanswered: Option<Instant>,
 }
 
 impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
@@ -282,6 +312,16 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             return Err(Ended::Stopped);
         }
         self.drain(trip).await?;
+        // A single command's answer first, and then its roundtime.
+        if self
+            .unanswered
+            .is_some_and(|sent| sent.elapsed() < ANSWER_WAIT)
+        {
+            self.hold(trip, BEAT).await?;
+            return Ok(false);
+        }
+        self.unanswered = None;
+        self.out_of_roundtime(trip).await?;
         let before = self.was;
         let here = self.locate(map);
         if before.is_some() && before != self.was {
@@ -296,7 +336,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             here,
             ms: u64::try_from(self.began.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
-        let walker = walker_from(&self.state, &setting.settings, &self.memories);
+        let walker = self.walker(setting);
         let said = trip.tick(map, &walker, now);
         if let Some(typeahead) = trip.typeahead_learned() {
             self.typeahead = Some(typeahead);
@@ -309,7 +349,10 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             Said::Failed(why) => return Err(Ended::Failed(why)),
             Said::Hold => self.hold(trip, BEAT).await?,
             Said::Send(line) => match kept::with_items(&line, &self.state) {
-                Some(line) => self.send(&line).await?,
+                Some(line) => {
+                    self.send(&line).await?;
+                    self.unanswered = Some(Instant::now());
+                }
                 // A thing nobody has: the crossing cannot be made.
                 None => trip.cannot_send(),
             },
@@ -333,6 +376,14 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             Said::Do(deed) => self.deed(trip, deed, setting).await?,
         }
         Ok(false)
+    }
+
+    /// The walker's facts now: the model's, the Travel page's, the
+    /// memories, and what the pre-flight found out.
+    fn walker(&self, setting: &Setting) -> cena_map::Walker {
+        let mut walker = walker_from(&self.state, &setting.settings, &self.memories);
+        walker.flags.extend(self.found.clone());
+        walker
     }
 
     /// Tell `shown` the route from `here` on, when it is not what it last
@@ -429,6 +480,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
                     // The chunk closed, and took its lines with it.
                     Frame::Prompt { .. } => {
                         self.heard = 0;
+                        self.unanswered = None;
                         trip.prompted();
                     }
                     Frame::Text(_) => self.hear(trip),
@@ -463,6 +515,16 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             }
         }
         self.heard = total;
+    }
+
+    /// Until the roundtime the game stated is over, or
+    /// [`LONGEST_ROUNDTIME`]: folding what comes meanwhile.
+    async fn out_of_roundtime(&mut self, trip: &mut Trip) -> Result<(), Ended> {
+        let until = Instant::now() + LONGEST_ROUNDTIME;
+        while self.state.in_roundtime() == Some(true) && Instant::now() < until {
+            self.hold(trip, BEAT).await?;
+        }
+        Ok(())
     }
 
     /// Wait for the game's next word, or `most`, whichever is first.

@@ -209,3 +209,70 @@ async fn no_way_hydra_walks_is_no_route() {
     assert_eq!(walked.ended, Ended::Failed(Why::NoRoute));
     assert!(game.lines().is_empty());
 }
+
+/// The Glo'antern mist trail, as the map has it: climb the boulder, look
+/// for the trail, come down, and go the way the game said.
+const TRAIL: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[{"to":3,"kind":"scripted","cost":3,
+     "steps":[{"move":"climb boulder"},{"ask":["look trail","the trail heads off to the "]},
+              {"move":"down"},{"move":"{told}"}]}]},
+  {"id":2,"uid":[1002],"exits":[{"to":1,"kind":"vertical","cmd":"down","cost":0.2}]},
+  {"id":3,"uid":[1003]}
+]"#;
+
+/// Live, 2026-10-03: the climb's prompt came after `look trail` was sent,
+/// was taken for its answer, and `down` went out before the game said which
+/// way the trail runs. Nothing more is sent until a command's own prompt.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_late_prompt_is_not_taken_for_the_next_commands_answer() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(TRAIL).unwrap()).await;
+    // The room comes at once; the climb's prompt a moment later.
+    game.answer("climb boulder", b"<nav rm='1002'/>\n");
+    game.answer(
+        "look trail",
+        b"You peer into the mist and see that the trail heads off to the northeast.\n<prompt time=\"3\">&gt;</prompt>\n",
+    );
+    game.answer("down", &arrival(1001));
+    game.answer("northeast", &arrival(1003));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        game.lines(),
+        ["climb boulder"],
+        "nothing before the climb's prompt"
+    );
+    game.say(PROMPT);
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(
+        game.lines(),
+        ["climb boulder", "look trail", "down", "northeast"]
+    );
+}
+
+/// The rope ladder (live, 2026-10-03): `climb down` went into the climb's
+/// ten seconds of roundtime. Nothing is sent until the roundtime is over.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn nothing_is_sent_into_roundtime() {
+    const LADDER: &str = r#"[
+      {"id":1,"uid":[1001],"exits":[{"to":2,"kind":"scripted","cost":30,
+         "steps":[{"move":"climb ladder"}]}]},
+      {"id":2,"uid":[1002],"exits":[{"to":3,"kind":"scripted","cost":15,
+         "steps":[{"move":"climb down"}]}]},
+      {"id":3,"uid":[1003]}
+    ]"#;
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out(&stop, map_of(LADDER).unwrap()).await;
+    game.answer(
+        "climb ladder",
+        b"<nav rm='1002'/>\n<roundTime value='12'/>\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    game.answer("climb down", &arrival(1003));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert_eq!(game.lines(), ["climb ladder"], "nothing in roundtime");
+    // The game's clock passes the roundtime.
+    game.say(b"<prompt time=\"13\">&gt;</prompt>\n");
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    assert_eq!(game.lines(), ["climb ladder", "climb down"]);
+}
