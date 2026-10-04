@@ -42,8 +42,8 @@ pub(super) struct ViewItem {
     results: Vec<ItemDetail>,
     /// The open `<result>` section, if any.
     current: Option<ItemDetail>,
-    /// The open `<a>`/`<d>` link, if any.
-    open_link: Option<Link>,
+    /// The open `<a>`/`<d>` links, innermost last: a link may hold one.
+    open_links: Vec<Link>,
     /// Lines consumed, against [`MAX_VIEWITEM_LINES`].
     lines: u32,
 }
@@ -193,13 +193,13 @@ impl Parser {
             // here while the same `<d>` anywhere else became `DirectText`.
             ("a" | "d", false) => {
                 if let Some(view) = self.view_item.as_mut() {
-                    view.open_link = Some(super::markup::open_link(tag));
+                    view.open_links.push(super::markup::open_link(tag));
                 }
                 ControlFlow::Continue(())
             }
             ("a" | "d", true) => {
                 if let Some(view) = self.view_item.as_mut()
-                    && let Some(link) = view.open_link.take()
+                    && let Some(link) = view.open_links.pop()
                 {
                     view.push_link(link);
                 }
@@ -295,12 +295,17 @@ impl Parser {
 }
 
 impl ViewItem {
-    /// Append to the open section, and to the open link if there is one.
+    /// Append to the open section, and to every open link. Text outside any
+    /// `<result>` opens a section of its own, with no command, rather than
+    /// being dropped; one of nothing but whitespace is not kept.
     fn append_text(&mut self, text: &str) {
+        if self.current.is_none() && !text.trim().is_empty() {
+            self.current = Some(ItemDetail::default());
+        }
         if let Some(section) = self.current.as_mut() {
             section.text.push_str(text);
         }
-        if let Some(link) = self.open_link.as_mut() {
+        for link in &mut self.open_links {
             link.text.push_str(text);
         }
     }
@@ -319,10 +324,12 @@ impl ViewItem {
         }
     }
 
-    /// Record a finished link on the open section.
+    /// Record a finished link on the open section, opening one with no
+    /// command when the link is outside any `<result>`.
     fn push_link(&mut self, link: Link) {
-        if let Some(section) = self.current.as_mut() {
-            section.links.push(link);
-        }
+        self.current
+            .get_or_insert_with(ItemDetail::default)
+            .links
+            .push(link);
     }
 }

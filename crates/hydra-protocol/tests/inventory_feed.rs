@@ -580,4 +580,32 @@ mod view_item {
             "got {out:?}"
         );
     }
+
+    /// Text outside any `<result>` is kept, as a section of its own with no
+    /// command, not dropped.
+    #[test]
+    fn text_outside_a_section_is_kept() {
+        let view = detail(&[
+            r"<inventoryViewItem id='iv1' exist='9'>Before.<result command='look'>Look.</result></inventoryViewItem>",
+        ]);
+        assert_eq!(
+            sections(&view.results),
+            [("", "Before."), ("look", "Look.")]
+        );
+    }
+
+    /// A link inside a link keeps both: the inner closes first, then the
+    /// outer, with all the text it spans.
+    #[test]
+    fn a_link_inside_a_link_keeps_both() {
+        let view = detail(&[
+            r#"<inventoryViewItem id='iv1' exist='9'><result command='look'><a exist="1" noun="case">a case of <a exist="2" noun="gem">gems</a></a>.</result></inventoryViewItem>"#,
+        ]);
+        let links: Vec<&str> = view
+            .results
+            .iter()
+            .flat_map(|r| r.links.iter().map(|l| l.text.as_str()))
+            .collect();
+        assert_eq!(links, ["gems", "a case of gems"]);
+    }
 }
