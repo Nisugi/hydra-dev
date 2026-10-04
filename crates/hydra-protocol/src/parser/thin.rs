@@ -142,11 +142,7 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
             id: id(),
             path: text::attribute(tag, "path"),
             categories: Vec::new(),
-            items: vec![crate::frame::MenuItem {
-                coord: text::attribute(tag, "coord"),
-                noun: text::attribute(tag, "noun"),
-                menu_cat: text::attribute(tag, "menu_cat"),
-            }],
+            items: vec![crate::parser::dispatch::menu_item(tag)],
         }),
         "switchQuickBar" => Frame::QuickbarSwitch { id: id() },
         "openDialog" | "opendialog" => {

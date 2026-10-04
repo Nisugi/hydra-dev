@@ -555,19 +555,12 @@ fn body_tag_frame(name: &str, raw: &str) -> Frame {
 /// The body is scanned for tags rather than run through `parse_runs`: a menu
 /// carries no prose, only items.
 ///
-/// **Every attribute the wire sends is typed** -- `coord`, `noun`,
-/// `menu_cat`, and no others exist (the census in [`MenuItem::menu_cat`]).
-/// An attribute bag beside them would be dead weight today and a place for
-/// a new attribute to hide tomorrow; `tests/menu_responses.rs` fails if the
-/// wire grows one, which is the honest way to keep every attribute here.
+/// `coord`, `noun` and `menu_cat` are every attribute recorded so far (the
+/// census in [`MenuItem::menu_cat`]); any other is kept in `other`.
 fn menu(tag: &str) -> crate::frame::Menu {
     let items = children(tag, "mi")
         .iter()
-        .map(|raw| crate::frame::MenuItem {
-            coord: text::attribute(raw, "coord"),
-            noun: text::attribute(raw, "noun"),
-            menu_cat: text::attribute(raw, "menu_cat"),
-        })
+        .map(|raw| menu_item(raw))
         .collect();
     // The envelope's own attributes come from its open tag, not its body.
     let tag = open_tag(tag);
@@ -628,6 +621,16 @@ impl Parser {
 }
 
 /// Assemble an `<objectives>` and the `<objective>` rows in its body.
+/// One `<mi>` row.
+pub(super) fn menu_item(tag: &str) -> crate::frame::MenuItem {
+    crate::frame::MenuItem {
+        coord: text::attribute(tag, "coord"),
+        noun: text::attribute(tag, "noun"),
+        menu_cat: text::attribute(tag, "menu_cat"),
+        other: super::inner::unread(tag, &["coord", "noun", "menu_cat"]),
+    }
+}
+
 fn objectives(tag: &str) -> Frame {
     let mut inside = super::inner::inside_each(tag, "objective").into_iter();
     let entries = children(tag, "objective")
@@ -658,6 +661,19 @@ pub(super) fn objective(tag: &str) -> crate::frame::Objective {
         cadence: text::attribute(tag, "cadence"),
         expires: text::attribute(tag, "expires"),
         children: Vec::new(),
+        other: super::inner::unread(
+            tag,
+            &[
+                "id",
+                "type",
+                "state",
+                "name",
+                "description",
+                "location",
+                "cadence",
+                "expires",
+            ],
+        ),
     }
 }
 
@@ -673,6 +689,7 @@ fn cmdlist(tag: &str) -> Frame {
             label: text::attribute(row, "menu").unwrap_or_default(),
             command: text::attribute(row, "command").unwrap_or_default(),
             category: text::attribute(row, "menu_cat").unwrap_or_default(),
+            other: super::inner::unread(row, &["coord", "menu", "command", "menu_cat"]),
         })
         .collect();
     Frame::CmdListUpdate(crate::frame::CmdListUpdate { entries })

@@ -52,6 +52,14 @@ pub(super) fn children(tag: &str, name: &str) -> Vec<String> {
         .collect()
 }
 
+/// Every attribute of a row's own tag not among those `read`, in wire order.
+pub(super) fn unread(tag: &str, read: &[&str]) -> Vec<(String, String)> {
+    text::attributes(super::inner::open_tag(tag))
+        .into_iter()
+        .filter(|(name, _)| !read.contains(&name.as_str()))
+        .collect()
+}
+
 /// Every tag in a paired tag's body that is not one of the children `named`
 /// (open or close), each as `(name, raw)`: what an assembled envelope has no
 /// field for, to be reported rather than dropped. Tags inside a child called

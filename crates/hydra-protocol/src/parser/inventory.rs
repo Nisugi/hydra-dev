@@ -104,6 +104,24 @@ fn inventory_item(tag: &str) -> Option<crate::frame::InventoryItem> {
                     .collect()
             })
             .unwrap_or_default(),
+        other: super::inner::unread(
+            tag,
+            &[
+                "id",
+                "loc",
+                "name",
+                "long",
+                "weight",
+                "encum",
+                "in_max",
+                "on_max",
+                "in_encum",
+                "in_selector",
+                "locker",
+                "familyvault",
+                "flags",
+            ],
+        ),
     })
 }
 

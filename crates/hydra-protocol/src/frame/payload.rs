@@ -313,6 +313,9 @@ pub struct InventoryItem {
     pub familyvault: bool,
     /// `flags=`, comma-split. Observed: `closed` (36 rows, all on a purse).
     pub flags: Vec<String>,
+    /// Every attribute the wire sent that no field above reads, as `(name,
+    /// value)` in wire order: one the wire grows is kept, not dropped.
+    pub other: Vec<(String, String)>,
 }
 
 /// A container's capacity, decoded from a packed `in_max` / `on_max`.
@@ -560,6 +563,9 @@ pub struct Objective {
     /// The tags the wire sent between this row's open and its close, raw:
     /// none on recorded traffic, where every row closes itself.
     pub children: Vec<String>,
+    /// Every attribute the wire sent that no field above reads, as `(name,
+    /// value)` in wire order: one the wire grows is kept, not dropped.
+    pub other: Vec<(String, String)>,
 }
 
 /// One `<cli>` row of a `<cmdlist>` push: a dictionary entry from the server.
@@ -576,6 +582,9 @@ pub struct CmdListEntry {
     pub command: String,
     /// `menu_cat=`: the category, e.g. `"5_roleplay"`.
     pub category: String,
+    /// Every attribute the wire sent that no field above reads, as `(name,
+    /// value)` in wire order: one the wire grows is kept, not dropped.
+    pub other: Vec<(String, String)>,
 }
 
 /// `<cmdlist>`: the server teaching the client new context-menu commands.
@@ -670,6 +679,9 @@ pub struct MenuItem {
     /// grep -o '<mi [^>]*>' *.xml | grep -oE '[a-z_]+=' | sort | uniq -c
     /// ```
     pub menu_cat: Option<String>,
+    /// Every attribute the wire sent that no field above reads, as `(name,
+    /// value)` in wire order: one the wire grows is kept, not dropped.
+    pub other: Vec<(String, String)>,
 }
 
 /// One row of an effects dialog.

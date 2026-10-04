@@ -97,3 +97,24 @@ fn a_tag_inside_an_objective_stays_with_it() {
     assert!(entries[1].children.is_empty());
     assert_eq!(others(&got), ["group"], "only what no objective holds");
 }
+
+/// An attribute no field reads is kept on its row, on every kind of row.
+#[test]
+fn an_attribute_no_field_reads_is_kept_on_its_row() {
+    let kept = || vec![("sparkle".to_owned(), "yes".to_owned())];
+    let mut rows = 0;
+    for frame in frames(
+        "<objectives><objective id='1' type='quest' sparkle='yes'/></objectives>\
+         <cmdlist><cli coord='1,2' menu='m' command='c' menu_cat='x' sparkle='yes'/></cmdlist>\
+         <inventoryManager id='7'><i id='10' loc='in,9' name='a,,gem' sparkle='yes'/></inventoryManager>",
+    ) {
+        match frame {
+            Frame::ObjectivesUpdate { entries, .. } => assert_eq!(entries[0].other, kept()),
+            Frame::CmdListUpdate(update) => assert_eq!(update.entries[0].other, kept()),
+            Frame::InventoryManager(response) => assert_eq!(response.items[0].other, kept()),
+            _ => continue,
+        }
+        rows += 1;
+    }
+    assert_eq!(rows, 3, "each envelope was read");
+}

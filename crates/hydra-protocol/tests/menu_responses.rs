@@ -105,20 +105,7 @@ fn a_wire_category_overrides_the_dictionarys_own() {
     );
 }
 
-/// No attribute is dropped, enforced where it can be: `<mi>` carries three
-/// attributes and all three are typed, so a fourth must fail here rather
-/// than vanish.
-///
-/// In recorded sessions -- `coord` 425, `noun` 10, `menu_cat` 8, nothing
-/// else:
-///
-/// ```sh
-/// grep -o '<mi [^>]*>' *.xml | grep -oE '[a-z_]+=' | sort | uniq -c
-/// ```
-///
-/// This is why `MenuItem` has no attribute bag: there is nothing left for
-/// one to hold, and a bag would be where a new attribute hid instead of
-/// going red.
+/// No attribute is dropped: one no field reads is kept beside them.
 #[test]
 fn an_unknown_item_attribute_is_not_silently_swallowed() {
     let menu = menus(r#"<menu id="3"><mi coord="1,2" sparkle="yes"/></menu>"#)
@@ -130,14 +117,9 @@ fn an_unknown_item_attribute_is_not_silently_swallowed() {
         item.noun.as_deref(),
         item.menu_cat.as_deref(),
     ];
-    assert!(
-        !typed.contains(&Some("yes")),
-        "guard: `sparkle` is not one of the three, so this test is honest          about what it cannot see"
-    );
-    // The failure this pins is a real wire change, which the census above
-    // says has not happened. If it does, the census is stale and MenuItem
-    // needs a field -- not a bag.
+    assert!(!typed.contains(&Some("yes")), "not one of the three");
     assert_eq!(item.coord.as_deref(), Some("1,2"));
+    assert_eq!(item.other, [("sparkle".to_owned(), "yes".to_owned())]);
 }
 
 #[test]
