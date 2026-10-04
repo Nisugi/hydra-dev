@@ -124,6 +124,8 @@ pub async fn run(target: Target) -> Result<(), String> {
         }
     };
     sender.abort();
+    // Its Lich asked to stop and waited for, not killed as the process ends.
+    lichs.shutdown().await;
     match end {
         Ok(end) => eprintln!("\n[hydra] session ended: {:?}", end.stopped_because),
         Err(e) => eprintln!("\n[hydra] the session task failed: {e}"),
