@@ -187,6 +187,9 @@ pub struct Trip {
     /// still in `settled_at` this long.
     settle_until: u64,
     settled_at: RoomId,
+    /// The game refused a batched move from this room: the next move from
+    /// it goes alone, where its remedies can be tried.
+    alone_from: Option<RoomId>,
 }
 
 impl Trip {
@@ -231,6 +234,7 @@ impl Trip {
             batch: None,
             settle_until: 0,
             settled_at: RoomId(0),
+            alone_from: None,
         }
     }
 

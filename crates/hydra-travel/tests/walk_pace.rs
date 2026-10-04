@@ -142,3 +142,28 @@ fn the_walkers_typeahead_sets_the_size_and_zero_or_a_delay_turns_it_off() {
         Said::Send("east".into())
     );
 }
+
+/// A move the game refuses inside a batch -- a closed door, no way there --
+/// is met again on its own, where its remedies can be tried, not sent ahead
+/// in the next batch. Once it is past, batching goes on.
+#[test]
+fn a_move_refused_in_a_batch_goes_alone_next_time() {
+    let map = map().unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(7));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    let _ = trip.tick(&map, &walker, at(2, 100));
+    // The first east of the batch lands; the second is refused.
+    trip.heard("You can't go there.");
+    assert_eq!(trip.tick(&map, &walker, at(3, 200)), Said::Hold);
+    assert_eq!(
+        trip.tick(&map, &walker, at(3, 200 + SETTLE_MS)),
+        Said::Send("east".into()),
+        "the refused move, alone"
+    );
+    assert_eq!(
+        trip.tick(&map, &walker, at(4, 400 + SETTLE_MS)),
+        all(&["north", "north", "go door"]),
+        "past it, batched again"
+    );
+}

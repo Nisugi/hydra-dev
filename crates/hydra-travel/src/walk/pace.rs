@@ -20,8 +20,9 @@
 //!   the batch, and the walker goes on one move at a time from where it is.
 //! - **Anything the game says about a move** (a closed door, *you can't go
 //!   there*, roundtime) stops sending; once the walker has stopped moving,
-//!   the trip plans again from the room it is in, and the move that failed
-//!   is met one at a time, with its whole set of remedies.
+//!   the trip plans again from the room it is in, and the next move from
+//!   that room goes alone, with its whole set of remedies. Past it,
+//!   batching goes on.
 //!
 //! The typeahead is the Travel page's (`crate::settings`).
 
@@ -191,6 +192,12 @@ impl Trip {
         here: RoomId,
         ms: u64,
     ) -> Option<Said> {
+        // A move refused in a batch goes alone; once past it, on as before.
+        match self.alone_from {
+            Some(room) if room == here => return None,
+            Some(_) => self.alone_from = None,
+            None => {}
+        }
         // Never the trip's first move, and only on its feet.
         if !self.left_first_room
             || self.run.is_some()
@@ -253,6 +260,9 @@ impl Trip {
             if here != self.settled_at {
                 self.settled_at = here;
                 self.settle_until = ms + SETTLE_MS;
+                if self.alone_from.is_some() {
+                    self.alone_from = Some(here);
+                }
             }
             return Some(Said::Hold);
         }
@@ -278,6 +288,11 @@ impl Trip {
                         lines.iter().find_map(|line| typeahead_said(line)),
                         outstanding,
                     );
+                }
+                // Refused for a reason of its own, not for going too fast:
+                // that move is met alone next time.
+                if feedback.iter().any(|said| *said != MoveFeedback::TypeAhead) {
+                    self.alone_from = Some(here);
                 }
                 self.batch = None;
                 self.ahead.clear();
