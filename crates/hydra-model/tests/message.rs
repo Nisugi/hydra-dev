@@ -216,6 +216,8 @@ mod history {
                 channel: Channel::Speech,
                 speaker_id: Some(index.to_string()),
                 speaker: None,
+                listener_id: None,
+                listener: None,
                 verb: "says".to_owned(),
                 body: index.to_string(),
             });
@@ -238,4 +240,63 @@ fn messages_survive_a_reconnect() {
     assert!(!state.messages.is_empty(), "guard: heard first");
     state.invalidate_for_reconnect();
     assert_eq!(state.messages.all().len(), 1);
+}
+
+/// Speech aimed at someone names the listener first and the speaker last,
+/// just before the verb: the speaker is Sythana, asking Kyshaa.
+#[test]
+fn directed_speech_names_the_speaker_not_the_listener() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>Speaking to <a exist="-10000001" noun="Kyshaa">Kyshaa</a>, "#,
+        r#"<a exist="-10000002" noun="Sythana">Sythana</a> asks</preset>, "#,
+        r#""Are you already getting raised?""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker_id.as_deref(), Some("-10000002"));
+    assert_eq!(message.speaker.as_deref(), Some("Sythana"));
+    assert_eq!(message.listener_id.as_deref(), Some("-10000001"));
+    assert_eq!(message.listener.as_deref(), Some("Kyshaa"));
+    assert_eq!(message.verb, "asks");
+    assert_eq!(message.body, "Are you already getting raised?");
+}
+
+/// The listener may be a creature, in bold: still the listener.
+#[test]
+fn a_creature_spoken_to_is_the_listener() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>Speaking quietly to <pushBold/>a <a exist="27702511" "#,
+        r#"noun="snow-owl">pure white snow-owl</a><popBold/>, <a exist="-10000003" "#,
+        r#"noun="Izden">Izden</a> asks</preset>, "Need help?""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker.as_deref(), Some("Izden"));
+    assert_eq!(message.listener_id.as_deref(), Some("27702511"));
+}
+
+/// The character's own speech links the verb, `say`, to its command: that
+/// link is no speaker, and the line is the character's own.
+#[test]
+fn your_own_speech_has_no_speaker_though_its_verb_is_a_link() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>You <a exist="-10000004" coord="2524,1836" noun="help">say</a>"#,
+        r#"</preset>, "Yep.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker_id, None);
+    assert_eq!(message.speaker, None);
+    assert_eq!(message.verb, "You say");
+    assert_eq!(message.body, "Yep.");
+}
+
+/// A voice heard from afar still names its speaker.
+#[test]
+fn a_ghostly_voice_names_its_speaker() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>The ghostly voice of <a exist="-10000005" "#,
+        r#"noun="Essital">Essital</a> says</preset>, "Yay.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker.as_deref(), Some("Essital"));
+    assert_eq!(message.listener, None);
+    assert_eq!(message.verb, "says");
 }

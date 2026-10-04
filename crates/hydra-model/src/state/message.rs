@@ -83,6 +83,11 @@ pub struct Message {
     pub speaker_id: Option<String>,
     /// The speaker's name as displayed, when the line named one.
     pub speaker: Option<String>,
+    /// Who it was said to, by `exist` id, when the line named someone:
+    /// `Speaking to <listener>, <speaker> asks`.
+    pub listener_id: Option<String>,
+    /// Who it was said to, as displayed.
+    pub listener: Option<String>,
     /// The verb phrase, e.g. `"says"`, `"asks softly"`, `"exclaims"`.
     ///
     /// **Text, not an enum.** MEASURED: 14 distinct openers over 206 lines,
@@ -106,44 +111,56 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
         .iter()
         .find_map(|run| run.style.preset.as_deref().and_then(Channel::parse))?;
 
-    // The speaker is the first object link inside the preset. Outside it,
-    // a link belongs to the BODY -- `says, "Here are your winnings,
-    // <a exist=...>Ryeka</a>"` names its listener, not its speaker.
-    let speaker = line
-        .runs
-        .runs
+    // Who is named inside the preset, in order. Outside it, a link belongs
+    // to the BODY -- `says, "Here are your winnings, <a exist=...>Ryeka</a>"`
+    // names someone in what was said, not who said it.
+    let runs = &line.runs.runs;
+    let named: Vec<(usize, String, String)> = runs
         .iter()
-        .filter(|run| run.style.preset.is_some())
-        .find_map(|run| match run.object().map(|link| &link.kind) {
-            Some(LinkKind::Exist { id, .. }) => Some((id.clone(), run.text.clone())),
+        .enumerate()
+        .filter(|(_, run)| run.style.preset.is_some())
+        .filter_map(|(at, run)| match run.object().map(|link| &link.kind) {
+            Some(LinkKind::Exist { id, .. }) => Some((at, id.clone(), run.text.clone())),
             _ => None,
-        });
+        })
+        .collect();
+    // The character's own speech opens with `You`, and links its verb to
+    // the `say` command: that link names nobody.
+    let own = runs
+        .iter()
+        .take_while(|run| run.style.preset.is_some() && run.object().is_none())
+        .map(|run| run.text.as_str())
+        .collect::<String>()
+        .trim()
+        == "You";
+    // The speaker is named last, just before the verb: `Speaking to
+    // <listener>, <speaker> asks`. Anyone named before them is spoken to.
+    let (speaker, listener) = match &named[..] {
+        _ if own => (None, None),
+        [] => (None, None),
+        [only] => (Some(only), None),
+        [first, .., last] => (Some(last), Some(first)),
+    };
 
     // The verb phrase is what the preset holds after the speaker; the body is
     // everything after the preset closes.
+    let after = speaker.map_or(0, |(at, ..)| at + 1);
     let mut verb = String::new();
     let mut body = String::new();
-    let mut speaker_seen = speaker.is_none();
-    for run in &line.runs.runs {
-        if run.style.preset.is_some() {
-            if speaker_seen {
-                verb.push_str(&run.text);
-            } else if run.object().is_some() {
-                speaker_seen = true;
-            }
-        } else {
+    for (at, run) in runs.iter().enumerate() {
+        if run.style.preset.is_none() {
             body.push_str(&run.text);
+        } else if at >= after {
+            verb.push_str(&run.text);
         }
     }
 
-    let (speaker_id, speaker_name) = match speaker {
-        Some((id, name)) => (Some(id), Some(name)),
-        None => (None, None),
-    };
     Some(Message {
         channel,
-        speaker_id,
-        speaker: speaker_name,
+        speaker_id: speaker.map(|(_, id, _)| id.clone()),
+        speaker: speaker.map(|(_, _, name)| name.clone()),
+        listener_id: listener.map(|(_, id, _)| id.clone()),
+        listener: listener.map(|(_, _, name)| name.clone()),
         verb: verb.trim().trim_end_matches(',').trim().to_owned(),
         body: unquote(&body),
     })
