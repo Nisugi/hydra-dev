@@ -33,6 +33,8 @@ pub enum Waiting {
     NoArea,
     /// Its area is still being laid out.
     Laying,
+    /// Its area could not be laid out, and will not be asked for again.
+    Failed,
 }
 
 /// The areas, as they are laid out.
@@ -76,6 +78,9 @@ struct Queue {
     rest: VecDeque<String>,
     /// Taken by a worker: not to be queued again while it is laid out.
     taken: HashSet<String>,
+    /// Could not be laid out -- the engine gave up, or failed outright --
+    /// and not asked for again: the answer would be the same.
+    failed: HashSet<String>,
 }
 
 impl Atlas {
@@ -150,8 +155,7 @@ impl Atlas {
     pub fn scene_of(&self, room: u32) -> Result<Arc<MapScene>, Waiting> {
         let area = self.area_of.get(&room).ok_or(Waiting::NoArea)?;
         let Some(scene) = self.laid(area) else {
-            self.ask(area);
-            return Err(Waiting::Laying);
+            return Err(self.waiting_for(area));
         };
         if scene.room(room).is_some() {
             return Ok(scene);
@@ -168,16 +172,35 @@ impl Atlas {
         let Some(place) = place else {
             return Ok(scene);
         };
-        self.laid(&place).ok_or_else(|| {
-            self.ask(&place);
-            Waiting::Laying
-        })
+        self.laid(&place).ok_or_else(|| self.waiting_for(&place))
+    }
+
+    /// Why the sheet `name` is not here yet, asking for it if it may still
+    /// come.
+    fn waiting_for(&self, name: &str) -> Waiting {
+        if self.has_failed(name) {
+            return Waiting::Failed;
+        }
+        self.ask(name);
+        Waiting::Laying
+    }
+
+    /// Whether the sheet `name` could not be laid out.
+    fn has_failed(&self, name: &str) -> bool {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .failed
+            .contains(name)
     }
 
     /// Put the sheet `name` first in the queue, unless it is there already
     /// or being laid out.
     pub(crate) fn ask(&self, name: &str) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+        if queue.failed.contains(name) {
+            return;
+        }
         if let Some(at) = queue.rest.iter().position(|a| a == name) {
             queue.rest.remove(at);
         } else if queue.taken.contains(name) || queue.asked.iter().any(|a| a == name) {
@@ -242,42 +265,59 @@ impl Atlas {
                         .unwrap_or_else(PoisonError::into_inner);
                 }
             };
-            let file = cache.map(|dir| dir.join(file_name(&name)));
-            let scene = if let Some(rooms) = areas.get(&name) {
-                self.remember_places(&name, crate::lay::places(map, rooms, placeable));
-                // An area is kept as the engine laid it out, which a place
-                // is opened on, and drawn as the window's scene.
-                let engine = file.as_deref().and_then(read).or_else(|| {
-                    let engine = crate::lay::lay_out(map, &name, rooms, placeable)?;
-                    if let Some(file) = &file {
-                        write(file, &engine);
-                    }
-                    Some(engine)
-                });
-                engine.map(|engine| {
-                    let scene = crate::lay::convert(map, &name, &engine);
-                    self.engines
+            // One sheet that fails -- the engine giving up, or failing
+            // outright -- is remembered as failed; the worker goes on.
+            let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                self.lay(map, areas, placeable, cache, &name)
+            }));
+            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.taken.remove(&name);
+            match laid {
+                Ok(Some(scene)) => {
+                    drop(queue);
+                    self.scenes
                         .write()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .insert(name.clone(), Arc::new(engine));
-                    scene
-                })
-            } else {
-                self.opened(map, &name, file.as_deref())
-            };
-            if let Some(scene) = scene {
-                self.scenes
-                    .write()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .insert(name.clone(), Arc::new(scene));
-                self.ready.notify_all();
+                        .insert(name, Arc::new(scene));
+                }
+                Ok(None) | Err(_) => {
+                    queue.failed.insert(name);
+                }
             }
-            self.queue
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .taken
-                .remove(&name);
+            self.ready.notify_all();
         }
+    }
+
+    /// Lay out the sheet `name`: an area, from the cache or by the engine,
+    /// or a place opened on its area's sheet. `None` when it cannot be.
+    fn lay(
+        &self,
+        map: &Map,
+        areas: &std::collections::BTreeMap<String, Vec<RoomId>>,
+        placeable: &HashSet<RoomId>,
+        cache: Option<&Path>,
+        name: &str,
+    ) -> Option<MapScene> {
+        let file = cache.map(|dir| dir.join(file_name(name)));
+        let Some(rooms) = areas.get(name) else {
+            return self.opened(map, name, file.as_deref());
+        };
+        self.remember_places(name, crate::lay::places(map, rooms, placeable));
+        // An area is kept as the engine laid it out, which a place is opened
+        // on, and drawn as the window's scene.
+        let engine = file.as_deref().and_then(read).or_else(|| {
+            let engine = crate::lay::lay_out(map, name, rooms, placeable)?;
+            if let Some(file) = &file {
+                write(file, &engine);
+            }
+            Some(engine)
+        })?;
+        let scene = crate::lay::convert(map, name, &engine);
+        self.engines
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(name.to_owned(), Arc::new(engine));
+        Some(scene)
     }
 
     /// The place `name` (`area@room`) opened on its area's sheet, from the
@@ -526,5 +566,45 @@ mod tests {
             }
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
+    }
+
+    /// A sheet that could not be laid out is said to have failed, and is
+    /// not asked for again: the minimap says so rather than waiting for it
+    /// for ever.
+    #[test]
+    fn a_sheet_that_failed_is_not_waited_for() {
+        let whole = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("decodes");
+        let rooms = cena_map_layout::areas::baked(&whole)["icemule-trace-ranger-guild"]
+            .iter()
+            .filter_map(|&id| whole.room(id).cloned())
+            .collect::<Vec<_>>();
+        let room = rooms[0].id.0;
+        let map = Arc::new(Map::from_rooms(rooms).expect("a subset"));
+        let dir =
+            std::env::temp_dir().join(format!("hydra-map-atlas-failed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let atlas = Atlas::start(&map, "1111111111111111", &dir);
+        // Laid out first, so no worker is still at it when it is unmade.
+        wait_for(&atlas, room).expect("laid out");
+        let area = atlas.area_of[&room].clone();
+        {
+            let mut queue = atlas.queue.lock().expect("unpoisoned");
+            queue.rest.retain(|name| *name != area);
+            queue.asked.retain(|name| *name != area);
+            queue.failed.insert(area.clone());
+        }
+        atlas.scenes.write().expect("unpoisoned").remove(&area);
+        assert_eq!(atlas.scene_of(room).err(), Some(Waiting::Failed));
+        atlas.ask(&area);
+        assert!(
+            !atlas
+                .queue
+                .lock()
+                .expect("unpoisoned")
+                .asked
+                .contains(&area),
+            "not asked for again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

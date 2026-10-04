@@ -85,6 +85,9 @@ impl Follower {
             Err(Waiting::NoArea) => {
                 MinimapView::Waiting("This place is not on the map's areas.".to_owned())
             }
+            Err(Waiting::Failed) => {
+                MinimapView::Waiting("This place's map could not be laid out.".to_owned())
+            }
             Err(Waiting::Laying) => {
                 let (done, of) = atlas.progress();
                 MinimapView::Waiting(format!("Laying out the map: {done} of {of} areas."))
