@@ -78,9 +78,19 @@ pub(super) struct Mover {
     first: Vec<First>,
     /// A remedy emptied the hands; they are given back when the move lands.
     pub(super) hands_emptied: bool,
-    /// Since the move was last sent: the game said something, and prompted.
-    heard: bool,
-    answered: bool,
+    /// What the game has said since the move was last sent.
+    reply: Reply,
+}
+
+/// What the game has said since a move was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reply {
+    /// Nothing.
+    None,
+    /// Lines, and no prompt yet.
+    Heard,
+    /// Lines, then a prompt: it answered.
+    Answered,
 }
 
 /// How a [`Mover`] ended.
@@ -103,16 +113,14 @@ impl Mover {
             unstunned: false,
             first: Vec::new(),
             hands_emptied: false,
-            heard: false,
-            answered: false,
+            reply: Reply::None,
         }
     }
 
     /// The move goes again: what is heard from here is about this send.
     fn sent_again(&mut self, ms: u64) -> Moved {
         self.sent_at = ms;
-        self.heard = false;
-        self.answered = false;
+        self.reply = Reply::None;
         Moved::Not(Out::Send(self.attempt.sent.clone()))
     }
 
@@ -127,8 +135,12 @@ impl Mover {
             .as_deref()
             .is_none_or(|is| is == "standing");
         let resolve = Cond::SpellKnown("Sigil of Resolve".to_owned()).holds(tick.walker);
-        self.heard |= !tick.lines.is_empty();
-        self.answered |= self.heard && tick.prompted;
+        if !tick.lines.is_empty() {
+            self.reply = self.reply.max(Reply::Heard);
+        }
+        if tick.prompted && self.reply == Reply::Heard {
+            self.reply = Reply::Answered;
+        }
         for feedback in tick.feedback {
             match self.attempt.react(*feedback, standing, resolve) {
                 Reaction::Again {
@@ -177,7 +189,7 @@ impl Mover {
         // Answered, with nothing any rule knows, and the walker never moved:
         // a refusal of a kind not yet named. Sent again, or planned again
         // through, it would be refused again.
-        if self.answered {
+        if self.reply == Reply::Answered {
             return Moved::Not(Out::GiveUp {
                 ban: true,
                 wrong: false,
