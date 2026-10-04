@@ -18,11 +18,17 @@ use crate::parser::inner::{children, open_tag};
 /// `<continuation>` rows are separated out: they are cursors saying the
 /// snapshot is truncated, not items. None have been seen yet, but treating
 /// one as an item would put a cursor in the inventory tree.
-pub(super) fn inventory_manager(tag: &str) -> Frame {
-    let items = children(tag, "i")
-        .iter()
-        .filter_map(|child| inventory_item(child))
-        .collect();
+///
+/// With it, each `<i>` row that cannot be placed in the tree, as it came.
+pub(super) fn inventory_manager(tag: &str) -> (Frame, Vec<String>) {
+    let mut items = Vec::new();
+    let mut unplaced = Vec::new();
+    for child in children(tag, "i") {
+        match inventory_item(&child) {
+            Some(item) => items.push(item),
+            None => unplaced.push(child),
+        }
+    }
     let continuations = children(tag, "continuation")
         .iter()
         .map(|child| crate::frame::Continuation {
@@ -34,7 +40,7 @@ pub(super) fn inventory_manager(tag: &str) -> Frame {
     // the whole string, a `<continuation root='777'/>` child would supply
     // `root` to an envelope that sent none. See `open_tag`.
     let envelope = open_tag(tag);
-    Frame::InventoryManager(crate::frame::InventoryResponse {
+    let manager = Frame::InventoryManager(crate::frame::InventoryResponse {
         token: text::attribute(envelope, "id").unwrap_or_default(),
         room: text::attribute(envelope, "room").unwrap_or_default(),
         root: text::attribute(envelope, "root"),
@@ -42,7 +48,8 @@ pub(super) fn inventory_manager(tag: &str) -> Frame {
         state: text::attribute(envelope, "state"),
         items,
         continuations,
-    })
+    });
+    (manager, unplaced)
 }
 
 /// One `<i>` item row.

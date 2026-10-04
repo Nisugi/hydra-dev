@@ -54,8 +54,45 @@ pub(super) fn children(tag: &str, name: &str) -> Vec<String> {
 
 /// Every tag in a paired tag's body that is not one of the children `named`
 /// (open or close), each as `(name, raw)`: what an assembled envelope has no
-/// field for, to be reported rather than dropped.
-pub(super) fn other_children(tag: &str, named: &[&str]) -> Vec<(String, String)> {
+/// field for, to be reported rather than dropped. Tags inside a child called
+/// `holder` are left out: they are that child's own ([`inside_each`]).
+pub(super) fn other_children(
+    tag: &str,
+    named: &[&str],
+    holder: Option<&str>,
+) -> Vec<(String, String)> {
+    let mut held = false;
+    let mut others = Vec::new();
+    for (name, raw, close) in body_tags(tag) {
+        if Some(name.as_str()) == holder {
+            held = !close && !closes_itself(&raw);
+        } else if !held && !named.contains(&name.as_str()) {
+            others.push((name, raw));
+        }
+    }
+    others
+}
+
+/// For each child called `name` in a paired tag's body, in order, the tags
+/// between its open and its close, raw: none for one that closes itself.
+pub(super) fn inside_each(tag: &str, name: &str) -> Vec<Vec<String>> {
+    let mut each: Vec<Vec<String>> = Vec::new();
+    let mut open = false;
+    for (own, raw, close) in body_tags(tag) {
+        if own == name {
+            if !close {
+                each.push(Vec::new());
+            }
+            open = !close && !closes_itself(&raw);
+        } else if open && let Some(inside) = each.last_mut() {
+            inside.push(raw);
+        }
+    }
+    each
+}
+
+/// Every tag in a paired tag's body, as `(name, raw, whether it closes)`.
+fn body_tags(tag: &str) -> impl Iterator<Item = (String, String, bool)> {
     inner_text(tag)
         .split('<')
         .skip(1)
@@ -63,9 +100,15 @@ pub(super) fn other_children(tag: &str, named: &[&str]) -> Vec<(String, String)>
             let own = part.find('>').map_or(part, |end| &part[..end]);
             let raw = format!("<{own}>");
             let name = text::tag_name(&raw).to_owned();
-            (!name.is_empty() && !named.contains(&name.as_str())).then_some((name, raw))
+            (!name.is_empty()).then(|| (name, raw, own.starts_with('/')))
         })
-        .collect()
+        .collect::<Vec<_>>()
+        .into_iter()
+}
+
+/// Whether a raw open tag closes itself: `<x a='1'/>`.
+fn closes_itself(raw: &str) -> bool {
+    raw.trim_end_matches('>').trim_end().ends_with('/')
 }
 
 /// A tag's inner text as the layer above should receive it: nested markup

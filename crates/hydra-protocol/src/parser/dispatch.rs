@@ -601,7 +601,10 @@ impl Parser {
                 &["cli"]
             }
             "inventoryManager" => {
-                frames.push(super::inventory::inventory_manager(tag));
+                let (manager, unplaced) = super::inventory::inventory_manager(tag);
+                frames.push(manager);
+                // A row the tree cannot place is reported as it came.
+                frames.extend(unplaced.iter().map(|raw| Frame::structural("i", raw)));
                 &["i", "continuation"]
             }
             "inventoryViewItem" => return self.open_view_item(tag, frames),
@@ -611,8 +614,10 @@ impl Parser {
             }
         };
         // Every other tag in the body is reported as any tag is: a child
-        // the wire grows is seen, not dropped.
-        for (child, raw) in super::inner::other_children(tag, named) {
+        // the wire grows is seen, not dropped. What is inside an objective
+        // is kept on it instead, with whose it is.
+        let holder = (name == "objectives").then_some("objective");
+        for (child, raw) in super::inner::other_children(tag, named, holder) {
             if tags::is_known(&child) {
                 frames.push(Frame::structural(&child, &raw));
             } else {
@@ -624,9 +629,13 @@ impl Parser {
 
 /// Assemble an `<objectives>` and the `<objective>` rows in its body.
 fn objectives(tag: &str) -> Frame {
+    let mut inside = super::inner::inside_each(tag, "objective").into_iter();
     let entries = children(tag, "objective")
         .iter()
-        .map(|row| objective(row))
+        .map(|row| crate::frame::Objective {
+            children: inside.next().unwrap_or_default(),
+            ..objective(row)
+        })
         .collect();
     Frame::ObjectivesUpdate {
         action: crate::frame::ObjectivesAction::parse(
@@ -648,6 +657,7 @@ pub(super) fn objective(tag: &str) -> crate::frame::Objective {
         location: text::attribute(tag, "location"),
         cadence: text::attribute(tag, "cadence"),
         expires: text::attribute(tag, "expires"),
+        children: Vec::new(),
     }
 }
 

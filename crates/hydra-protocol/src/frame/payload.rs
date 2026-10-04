@@ -557,6 +557,9 @@ pub struct Objective {
     pub cadence: Option<String>,
     /// `expires=`. Seen once in 1,067.
     pub expires: Option<String>,
+    /// The tags the wire sent between this row's open and its close, raw:
+    /// none on recorded traffic, where every row closes itself.
+    pub children: Vec<String>,
 }
 
 /// One `<cli>` row of a `<cmdlist>` push: a dictionary entry from the server.

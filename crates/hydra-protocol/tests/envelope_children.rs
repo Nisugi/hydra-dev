@@ -50,3 +50,50 @@ fn the_named_children_and_their_closes_are_not_reported_again() {
     let got = frames("<menu id='3'><mi coord='1,2' noun='gem'></mi></menu>");
     assert!(others(&got).is_empty(), "{got:?}");
 }
+
+/// An item row the tree cannot place -- no `id`, or no `loc` -- is reported
+/// as it came, not dropped.
+#[test]
+fn an_item_row_that_cannot_be_placed_is_reported() {
+    let got = frames(
+        "<inventoryManager id='7' room='1'><i id='10' loc='in,9' name='a gem'/>\
+         <i loc='in,9' name='a stone'/><i id='12' name='a rock'/></inventoryManager>",
+    );
+    assert!(
+        got.iter().any(
+            |frame| matches!(frame, Frame::InventoryManager(response) if response.items.len() == 1)
+        ),
+        "{got:?}"
+    );
+    let reported: Vec<&str> = got
+        .iter()
+        .filter_map(|frame| match frame {
+            Frame::Structural { name, raw } if name == "i" => Some(raw.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reported.len(), 2, "{got:?}");
+    assert!(reported[0].contains("a stone") && reported[1].contains("a rock"));
+}
+
+/// A tag inside an `<objective>` stays with that objective: kept on it, not
+/// reported loose beside the envelope where nothing says whose it was.
+#[test]
+fn a_tag_inside_an_objective_stays_with_it() {
+    let got = frames(
+        "<objectives action='update'><objective id='1' type='quest' name='A'>\
+         <step n='2'/></objective><objective id='2' type='quest' name='B'/>\
+         <group id='g1'/></objectives>",
+    );
+    let entries = got
+        .iter()
+        .find_map(|frame| match frame {
+            Frame::ObjectivesUpdate { entries, .. } => Some(entries.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    assert_eq!(entries.len(), 2, "{got:?}");
+    assert_eq!(entries[0].children, ["<step n='2'/>"]);
+    assert!(entries[1].children.is_empty());
+    assert_eq!(others(&got), ["group"], "only what no objective holds");
+}
