@@ -180,6 +180,9 @@ pub struct Story {
     beside: BTreeMap<String, Vec<Run>>,
     /// The player's Lich, while it runs.
     lich: Option<LichShowing>,
+    /// A Lich has ended and no other has begun: what it wrote that arrives
+    /// late is not Lich running again.
+    lich_ended: bool,
     /// Which text is shown while it runs.
     view: View,
     /// How quick the window is, stage by stage.
@@ -410,10 +413,12 @@ impl Story {
                     skip: *login,
                     ..LichShowing::default()
                 });
+                self.lich_ended = false;
                 self.switched();
             }
             Event::LichEnded => {
                 self.lich = None;
+                self.lich_ended = true;
                 self.switched();
             }
             Event::LichView(view) => {
@@ -469,6 +474,10 @@ impl Story {
 
     /// A frame of what the player's Lich shows, and whose line it was.
     fn lich_shown(&mut self, frame: &Frame, mark: Mark) {
+        // Written by a Lich that has since ended, and arriving after it.
+        if self.lich.is_none() && self.lich_ended {
+            return;
+        }
         let lich = self.lich.get_or_insert_with(LichShowing::default);
         if lich.skip {
             // The login it was handed, which the story showed once already.

@@ -160,3 +160,15 @@ fn once_lich_is_gone_the_games_text_is_shown() {
     game(&mut story, &format!("The room.\n{PROMPT}"));
     assert_eq!(shown(&story), ["The room.", ">"]);
 }
+
+/// What a Lich that has ended last wrote, arriving after its end, does not
+/// bring Lich's view back: the game's text is still shown.
+#[test]
+fn a_lichs_last_words_after_it_ended_do_not_hide_the_game() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichEnded);
+    lich(&mut story, "Lich's last words.\n", Mark::Unsure);
+    game(&mut story, &format!("The room.\n{PROMPT}"));
+    assert_eq!(shown(&story), ["The room.", ">"]);
+}
