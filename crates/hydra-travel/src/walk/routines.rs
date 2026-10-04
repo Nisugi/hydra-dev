@@ -171,6 +171,19 @@ pub(super) const LOOKED_IN: Answer = Answer {
     },
 };
 
+/// What answers `open` a container: it opened, it was open already, or it
+/// would not open.
+pub(super) const OPENED: Answer = Answer {
+    name: "a container opened",
+    test: |line| {
+        line.starts_with("You open")
+            || line.contains("already open")
+            || line.contains("can't open")
+            || line.contains("cannot open")
+            || line.contains("is locked")
+    },
+};
+
 /// What answers `inventory containers`: what is worn or carried, or that
 /// nothing is.
 pub(super) const CONTAINERS: Answer = Answer {

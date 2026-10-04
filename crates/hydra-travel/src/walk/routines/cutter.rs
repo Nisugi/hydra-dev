@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{CONTAINERS, Next, Seen, Solver};
+use super::{CONTAINERS, Next, OPENED, Seen, Solver};
 
 const TICKET_NOUNS: [&str; 6] = ["scrip", "scroll", "document", "parchment", "paper", "note"];
 /// How long the cutter is waited for: half an hour.
@@ -356,7 +356,7 @@ impl Cutter {
         let Some(container) = self.containers.pop_front() else {
             return self.buy(seen);
         };
-        let open = Next::Put(format!("open #{container}"));
+        let open = Next::Ask(format!("open #{container}"), OPENED);
         self.at = At::Opened(container);
         open
     }
@@ -446,6 +446,11 @@ impl Cutter {
             At::Listed => self.listed(seen),
             At::NextContainer => self.open_next(seen),
             At::Opened(container) => {
+                // Unanswered, it is not known whether it opened, nor what is
+                // in it: no ticket is bought on it.
+                if !super::holds(seen.answer, OPENED) {
+                    return Next::Failed;
+                }
                 let opened = seen.answered("You open");
                 if seen.answered("That is already open.") {
                     self.at = At::Searched(container.clone(), false, None);

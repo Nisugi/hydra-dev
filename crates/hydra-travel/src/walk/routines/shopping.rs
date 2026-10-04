@@ -28,7 +28,7 @@
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{CONTAINERS, LOOKED_IN, Next, Seen};
+use super::{CONTAINERS, LOOKED_IN, Next, OPENED, Seen};
 
 /// Containers one search looks in: the walker's stop, not an estimate.
 pub(super) const MAX_CONTAINERS: usize = 30;
@@ -180,6 +180,9 @@ impl Search {
                 self.look(index + 1, false)
             }
             Looking::Opened(index) => {
+                if !super::holds(seen.answer, OPENED) {
+                    return Found::Unsure;
+                }
                 if !seen.answered("You open") {
                     return self.look(index + 1, false);
                 }
@@ -204,7 +207,7 @@ impl Search {
             return Found::Nothing;
         };
         self.at = Looking::Opened(index);
-        Found::Ask(Next::Put(format!("open #{id}")))
+        Found::Ask(Next::Ask(format!("open #{id}"), OPENED))
     }
 
     /// The first name, in the order asked for, that `look in` showed.
@@ -400,10 +403,6 @@ mod tests {
         laden: "laden",
     };
 
-    fn put(command: &str) -> Found {
-        Found::Ask(Next::Put(command.into()))
-    }
-
     #[test]
     fn a_thing_in_a_hand_is_found_with_nothing_sent() {
         let mut search = Search::new(vec!["crystal amulet"]);
@@ -452,7 +451,10 @@ mod tests {
             Found::Ask(Next::Ask("look in #10".to_owned(), super::super::LOOKED_IN))
         );
         let closed = Scene::at(1, 2).answered(&["That is closed."]);
-        assert_eq!(turn(&mut search, &closed), put("open #10"));
+        assert_eq!(
+            turn(&mut search, &closed),
+            Found::Ask(Next::Ask("open #10".to_owned(), super::super::OPENED))
+        );
         let opened = Scene::at(1, 2).answered(&["You open the cloak."]);
         assert_eq!(
             turn(&mut search, &opened),
@@ -497,6 +499,14 @@ mod tests {
         let mut listed = Scene::at(1, 2);
         listed.answer = vec![line("You are wearing ", &[("10", "cloak", "cloak")])];
         turn(&mut search, &listed);
+        assert_eq!(turn(&mut search, &Scene::at(1, 2)), Found::Unsure);
+
+        // A shut container opened, and the opening never answered.
+        let mut search = Search::new(vec!["crystal amulet"]);
+        turn(&mut search, &Scene::at(1, 2));
+        turn(&mut search, &listed);
+        let closed = Scene::at(1, 2).answered(&["That is closed."]);
+        turn(&mut search, &closed);
         assert_eq!(turn(&mut search, &Scene::at(1, 2)), Found::Unsure);
     }
 

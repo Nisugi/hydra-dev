@@ -174,7 +174,7 @@ fn a_shut_container_is_opened_searched_and_shut_again() {
     assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
     assert_eq!(scene.ask(&mut cutter), list_containers());
     scene.answer = listing(&["10", "20", "30"]);
-    assert_eq!(scene.ask(&mut cutter), put("open #30"));
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     // Opening it is what teaches the model what it holds.
     let scene = with(
         scene,
@@ -195,7 +195,7 @@ fn a_container_already_open_is_looked_in_and_left_open() {
     scene.ask(&mut cutter);
     scene.ask(&mut cutter);
     scene.answer = listing(&["30"]);
-    assert_eq!(scene.ask(&mut cutter), put("open #30"));
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     let scene = scene.answered(&["That is already open."]);
     assert_eq!(scene.ask(&mut cutter), put("look in #30"));
     // Nothing in it: no `close`, and with no leave to buy, the trip stops.
@@ -212,10 +212,10 @@ fn an_opened_container_without_the_ticket_is_shut_before_the_next() {
     scene.ask(&mut cutter);
     scene.ask(&mut cutter);
     scene.answer = listing(&["30", "40"]);
-    assert_eq!(scene.ask(&mut cutter), put("open #30"));
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     let scene = scene.answered(&["You open a sack."]);
     assert_eq!(scene.ask(&mut cutter), put("close #30"));
-    assert_eq!(scene.ask(&mut cutter), put("open #40"));
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #40".into(), OPENED));
 }
 
 #[test]
@@ -374,5 +374,23 @@ fn an_unanswered_container_list_buys_nothing() {
         .insert("get_silvers".into(), "true".into());
     assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
     assert_eq!(scene.ask(&mut cutter), list_containers());
+    assert_eq!(scene.ask(&mut cutter), Next::Failed);
+}
+
+/// An opening the game never answered says nothing of what the container
+/// holds: no ticket is bought on it.
+#[test]
+fn an_unanswered_opening_buys_nothing() {
+    let mut cutter = Cutter::rivers_rest();
+    let mut scene = with(pier(), &[item("30", "sack", "player")]);
+    scene
+        .walker
+        .settings
+        .insert("get_silvers".into(), "true".into());
+    scene.ask(&mut cutter);
+    scene.ask(&mut cutter);
+    scene.answer = listing(&["30"]);
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
+    scene.answer = Vec::new();
     assert_eq!(scene.ask(&mut cutter), Next::Failed);
 }

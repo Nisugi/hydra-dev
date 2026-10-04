@@ -449,6 +449,11 @@ impl DayPass {
         let (Some(id), Some(from), Some(to)) = (self.passes.get(index), self.from, self.to) else {
             return self.end(false);
         };
+        // Unanswered, the look says nothing of this pass: it is not passed
+        // over for another bought.
+        if !super::holds(seen.answer, DESCRIBED) {
+            return self.end(false);
+        }
         if let Some(pass) = read_pass(seen.answer) {
             if pass.lapsed(now) {
                 self.at = At::Dropped(index);
@@ -590,7 +595,11 @@ impl Solver for DayPass {
                 if !super::holds(seen.answer, LOOKED_IN) {
                     return self.end(false);
                 }
-                if seen.answered("closed") && !tried {
+                if seen.answered("closed") {
+                    if tried {
+                        // Still shut: what is in it is not known.
+                        return self.end(false);
+                    }
                     self.at = At::Opened;
                     return Next::Put(format!("open {}", self.sack));
                 }

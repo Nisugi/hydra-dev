@@ -427,7 +427,7 @@ mod tests {
         to_the_cloak(&mut giant, here);
         assert_eq!(
             here().answered(&["That is closed."]).ask(&mut giant),
-            put("open #10")
+            Next::Ask("open #10".to_owned(), super::super::OPENED)
         );
         assert_eq!(
             here().answered(&["You open the cloak."]).ask(&mut giant),

@@ -408,14 +408,32 @@ fn a_shut_sack_is_opened_and_shut_again() {
             .ask(&mut pass),
         asks("look in my cloak", LOOKED_IN)
     );
-    // Still said to be shut: it is not opened twice.
+    // Still said to be shut: it is not opened twice, and what is in it is
+    // not known -- nothing is bought on it.
     assert_eq!(
-        scene(None, 0).answered(&["That is closed."]).ask(&mut pass),
-        steps(Action::EmptyHands)
+        scene(Some("Yes"), 0)
+            .answered(&["That is closed."])
+            .ask(&mut pass),
+        put("close my cloak")
     );
-    assert_eq!(scene(None, 0).ask(&mut pass), steps(Action::FillHands));
-    assert_eq!(scene(None, 0).ask(&mut pass), put("close my cloak"));
-    assert_eq!(scene(None, 0).ask(&mut pass), Next::Failed);
+    assert_eq!(scene(Some("Yes"), 0).ask(&mut pass), Next::Failed);
+}
+
+/// A pass looked at and not answered says nothing of that pass: it is
+/// not skipped for another bought.
+#[test]
+fn an_unanswered_look_at_a_pass_buys_nothing() {
+    let mut pass = DayPass::new("wl,imt");
+    opened(&mut pass, Some("Yes"), 0, &["88"]);
+    assert_eq!(
+        scene(Some("Yes"), 0).ask(&mut pass),
+        asks("look #88", DESCRIBED)
+    );
+    assert_eq!(
+        scene(Some("Yes"), 0).ask(&mut pass),
+        steps(Action::FillHands)
+    );
+    assert_eq!(scene(Some("Yes"), 0).ask(&mut pass), Next::Failed);
 }
 
 #[test]
