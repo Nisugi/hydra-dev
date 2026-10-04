@@ -442,6 +442,9 @@ impl<C: Connector> SupervisedSession<C> {
     }
 
     fn finish(mut self, stopped_because: StoppedBecause) -> SupervisedEnd {
+        // The session is over, whatever ended it, and the player's Lich's
+        // copy of the stream with it: the Lich behind it is stopped.
+        crate::lich::lock(&self.handle.lich).close();
         self.transition(State::Closed);
         self.log(&format!("session stopped: {stopped_because:?}"));
         if let Some((log, _)) = &self.player_log {

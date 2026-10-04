@@ -196,3 +196,22 @@ async fn a_quit_stops_it_without_reconnecting() {
         Some(StoppedBecause::Cancelled)
     );
 }
+
+/// A session the supervisor ends itself -- here a fatal login -- lets go of
+/// the player's Lich as one the game ended does: its copy of the stream
+/// ends, so the Lich behind it is stopped rather than left running.
+#[tokio::test(start_paused = true)]
+async fn a_session_the_supervisor_ends_lets_its_lich_go() {
+    let connector = Scripted {
+        next: VecDeque::from([Err(ConnectError::fatal("login", "bad password"))]),
+    };
+    let supervised = SupervisedSession::new(connector);
+    let handle = supervised.handle();
+    let mut lich = handle.lich_door().attach().expect("a Lich");
+    assert!(handle.lich_running());
+    let _ = supervised.run().await;
+    assert!(!handle.lich_running(), "let go");
+    let ended =
+        tokio::time::timeout(WAIT, async { while lich.wire.next().await.is_some() {} }).await;
+    assert!(ended.is_ok(), "its copy of the stream ended");
+}
