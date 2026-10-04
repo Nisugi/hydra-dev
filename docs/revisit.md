@@ -1,0 +1,113 @@
+# To revisit
+
+Work that is built but not yet used, and questions still open. Nothing here
+is to be deleted: each piece is on the plate, waiting for what will use it.
+When something here is taken up, take it off the list.
+
+## Built, not yet used
+
+Each of these is tested and kept current, but nothing in Hydra calls it
+yet. The tests are its only users.
+
+### Creature boons (`hydra-model/src/state/creatures/boons.rs`)
+
+What a creature's adjectives say it can do: 34 traits (flickering, robust,
+and the rest), each with the adjectives that name it. `trait_of` names the
+trait for an adjective, and `assessed` reads an `assess` line (*"The troll
+appears to be flickering and robust."*) into its traits. Waiting for the
+creature model to record a creature's boons, so a hunting script can ask
+about them.
+
+### `CreatureInstance::reset_damage` (`hydra-model/src/state/creatures/instance.rs`)
+
+Forgets the damage seen dealt to one creature: for a creature healed, or
+one that respawned under the same id. Nothing yet notices either, so
+nothing calls it.
+
+### The creature-message classifier (`hydra-model/src/state/creature_message.rs`)
+
+Matches a game line against the bestiary's 7,158 messages: arrival, flee,
+death, decay, each attack, each trigger, casting preparations, standing up,
+shaking off a stun, searching, descriptions, ambience. For an attack or a
+trigger it also names which one -- the attack, or the effect (`bind`, `web`,
+`silence`) the creature is about to land. Waiting to be wired into the
+chunk reader, so the model knows what a creature is doing and about to do.
+
+### Spellsong (`hydra-model/src/state/character/spellsong.rs`)
+
+A bard's songs worked out from the character: how long a song lasts at a
+level (`base_duration`) and with the lores, what each costs to sing and to
+renew (Mirrors, Valor, Luck, and the constant-cost songs in `cost`), and
+what each is worth (the sonic weapons' bonuses and durability, Tonis' haste
+and dodge, Depression's pushdown and slow, Holding's targets, Valor's
+bonus). `to_bonus` turns ranks into a bonus. The model's spell timers use
+the spell list's own expressions instead, so none of this is called yet.
+See *Bard song costs* below: its costs disagree with the spell list's.
+
+### Society membership lines (`hydra-model/src/state/societies/membership.rs`)
+
+A second reader of society membership: `MembershipLine` classifies a line as
+joining, advancing or leaving, one pattern per society (the Council's join
+line, *"Welcome to the Lodge"*, never says *Council*). The reader the
+character actually uses is `society_line` in `character/standing.rs`, which
+reads `society` reports and the same events into `Standing`. Two readers of
+one thing: when one is taken up, the other folds into it.
+
+### `psm_change` (`hydra-model/src/state/character/standing.rs`)
+
+Reads a PSM rank trained or unlearned (*"You have now achieved rank 5 of
+Shield Bash, costing 20 Combat points."*) into the PSM and its new rank. It
+is not called on game lines, so a rank trained in play stays as the last
+full PSM list said until the next list.
+
+## Open questions
+
+### Bard song costs
+
+Two sources give a different mana cost for two songs:
+
+| Song | Spell list (`hydra-model/data/spell_extras.tsv`) | `Spellsong` (`spellsong.rs`) |
+|---|---|---|
+| 1006 Song of Luck | cast `6 + (ranks - 6) / 4`, renew `3 + (ranks - 6) / 8` | cast `6 + (ranks - 6) / 4`, renew `6 + (ranks - 6) / 8` |
+| 1010 Song of Valor | cast `10 + (ranks - 10) / 4`, renew `3 + (ranks - 10) / 10` | from Valor's bonus, `10 + (ranks - 10) / 2` capped by level: cast `10 + bonus / 2`, renew `3 + bonus / 5` |
+
+`ranks` is Bard circle ranks, never below the song's own number. Luck's
+renew base is 3 in one and 6 in the other; Valor's cast is 5 more and its
+renew 2 more in `Spellsong` for a bard whose ranks do not pass their level.
+The model's spell timers use the spell list's. Settled by watching mana in
+play: cast each song, and renew it.
+
+### Shadow essence (`hydra-model/src/state/character/shadow.rs`)
+
+`essences_for` estimates how many essences a Shadow Essence cast spent,
+from the mana it gave. Its own description -- the first essence gives the
+level plus 20, each after half that plus a share by Mana Control -- and its
+arithmetic agree only with no Mana Control ranks. Which is right needs the
+game: the mana each essence gives, at a known level and Mana Control.
+
+## Smaller findings not yet taken up
+
+Found by a code review and not yet checked against the code, so each is
+what the review said, to be confirmed first:
+
+- **Fame in speech**: a line of speech with `Fame:` in it can set the
+  experience report's fame.
+- **A calmed creature**: when the feed says a creature is calmed, the model
+  expires it on a 15-second timer of its own rather than when the game says.
+- **A window's place**: a window reopens where it was after its character is
+  removed or reconnected, and the place kept is lost.
+- **Recordings**: a flush in the middle of a stream would write a secret
+  split across the flush in the clear (nothing flushes mid-stream today);
+  an empty chunk ends a replay early.
+- **Protocol**: closed XML comments make no frame; a settings blob under
+  CRLF adds a blank line; the long-line exemption matches `<settingsInfo` by
+  prefix.
+- **Lich**: the last lines of standard error can be missed when Lich exits;
+  the one-character-per-account guard has a 10-second gap during a goodbye.
+- **Settings import**: one malformed element drops a whole section of a
+  Wrayth settings import with no note.
+- **Tests**: `Table::start`, reconnecting and taking a character off the
+  table are not tested.
+- **The cutter's ticket look**: `look #id` at a ticket goes out as a plain
+  send, since a look at an item has no fixed answer to wait for; a missed
+  answer can still lead to a second ticket bought.

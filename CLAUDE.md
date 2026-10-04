@@ -9,6 +9,8 @@ every companion's state. Hydra's own travel (`.go2`, `.route2`) walks the built-
 
 - [docs/rules.md](docs/rules.md): engineering and testing rules. Short; follow them.
 - [docs/](docs/): protocol knowledge (eAccess login, the Wrayth XML stream).
+- [docs/revisit.md](docs/revisit.md): built but not yet used, and open questions. Keep it
+  current: add what is left for later, take off what is done.
 - The plan: `C:\Users\shawn\.claude\plans\ok-i-think-we-polished-mitten.md`.
 
 ## Code comments
