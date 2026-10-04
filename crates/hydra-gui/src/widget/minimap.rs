@@ -2,8 +2,8 @@
 //! engine (`hydra_map`), drawn in the theme's map colours and following
 //! you, with the maps next door drawn dimmed beside it.
 //!
-//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, less the route
-//! (travel waits until the front end is done).
+//! Blueprint: Cena's `cena-gui/src/widget/minimap.rs`, its route too
+//! ([`route`]: what `.route2` shows).
 //!
 //! A pure painter over a [`MapScene`] and a camera kept in egui's memory
 //! for the widget. The camera follows you, moving only when you leave the
@@ -102,6 +102,7 @@ pub(super) fn minimap(
         scene,
         room: you,
         next_door,
+        route,
     }) = view
     else {
         let why = match view {
@@ -170,6 +171,9 @@ pub(super) fn minimap(
     draw_rooms(&painter, rect, scene, &to_screen, zoom, &fade);
     marks::draw_marks(&painter, scene, &to_screen, zoom, &fade);
     marks::draw_labels(&painter, scene, &to_screen, zoom, &fade);
+    if let Some(route) = route {
+        route::draw_route(&painter, rect, &layers, route, you, &to_screen, zoom);
+    }
     painter.circle_stroke(
         to_screen(here_cell),
         square * 0.9 + 3.0,
@@ -470,6 +474,7 @@ fn cell((x, y): (i32, i32)) -> Vec2 {
 
 pub(crate) mod look;
 mod marks;
+mod route;
 #[cfg(test)]
 mod tests;
 

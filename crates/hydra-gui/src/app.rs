@@ -332,7 +332,14 @@ impl App {
             .values()
             .map(|character| (character.seat.id, character.seat.snapshot()))
             .collect();
-        let maps = self.mapped.views(&self.data, wanted, &seen);
+        let mut maps = self.mapped.views(&self.data, wanted, &seen);
+        // The route travel shows each, by the roster's name for it.
+        for character in self.characters.values() {
+            let seat = &character.seat;
+            if let Some(hydra_map::MinimapView::Here { route, .. }) = maps.get_mut(&seat.id) {
+                *route = hydra_map::shown_route(&format!("{}:{}", seat.game, seat.name));
+            }
+        }
         if maps
             .values()
             .any(|view| matches!(view, hydra_map::MinimapView::Waiting(_)))

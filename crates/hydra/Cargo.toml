@@ -15,6 +15,7 @@ hydra-ui = { path = "../hydra-ui" }
 hydra-host = { path = "../hydra-host" }
 hydra-lich = { path = "../hydra-lich" }
 hydra-travel = { path = "../hydra-travel" }
+hydra-map = { path = "../hydra-map" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "signal", "time"] }
 serde = { version = "1", features = ["derive"] }

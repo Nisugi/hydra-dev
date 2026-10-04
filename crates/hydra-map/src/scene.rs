@@ -25,6 +25,8 @@ pub enum MinimapView {
         /// The maps next door, each placed beside this one where a walk
         /// joins them.
         next_door: Vec<NextDoor>,
+        /// The route travel shows on it, if any ([`crate::show_route`]).
+        route: Option<Arc<crate::ShownRoute>>,
     },
     /// Nothing to draw yet, and why, to say where the map would be.
     Waiting(String),

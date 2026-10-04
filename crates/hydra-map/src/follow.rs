@@ -76,6 +76,7 @@ impl Follower {
                 next_door: atlas.next_door(map, &scene.area, AREAS_OUT),
                 scene: Arc::clone(&scene),
                 room: room.0,
+                route: None,
             },
             Err(Waiting::NoArea) => {
                 MinimapView::Waiting("This place is not on the map's areas.".to_owned())

@@ -4,7 +4,9 @@
 //! Stage 1 shows the way and walks none of it (the author, 2026-10-03):
 //! `.route2` and `.go2` say the route, priced for this character as it is
 //! now; `.go2 targets`, `list`, `save` and `delete` are go2's; and `.go2
-//! coverage` says how much of the map Hydra walks yet.
+//! coverage` says how much of the map Hydra walks yet. A route said is drawn
+//! on the character's minimap too (`hydra_map::show_route`), until `.route2
+//! clear` or the next.
 //!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
@@ -137,6 +139,12 @@ async fn answer(
             })
             .await
         }
+        Command::ClearRoute => {
+            hydra_map::show_route(roster_name, None);
+            Ok(Said::Lines(vec![
+                "The route is off the minimap.".to_owned(),
+            ]))
+        }
         Command::Route(what) => shown(handle, &dir, roster_name, what, false).await,
         Command::Go(what) => shown(handle, &dir, roster_name, what, true).await,
     }
@@ -154,6 +162,7 @@ async fn shown(
     let (instance, name) = crate::pages::who(roster_name)?;
     // Where it is, for a tie between rooms that read alike next time.
     let _ = file::save_last_room(dir, instance, name, here.room.0);
+    let character = roster_name.to_owned();
     blocking(move || {
         let meant = route::destination(
             &here.map,
@@ -178,6 +187,15 @@ async fn shown(
             return Ok(Said::Lines(lines));
         }
         lines.extend(route::table(&here.map, here.room, &legs));
+        hydra_map::show_route(
+            &character,
+            Some(hydra_map::ShownRoute {
+                rooms: std::iter::once(here.room.0)
+                    .chain(legs.iter().map(|leg| leg.to.0))
+                    .collect(),
+                walked: legs.iter().map(|leg| leg.walked).collect(),
+            }),
+        );
         Ok(Said::Table(lines))
     })
     .await?

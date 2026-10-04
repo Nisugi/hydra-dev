@@ -104,6 +104,7 @@ fn here(room: u32) -> MinimapView {
         scene: Arc::new(town()),
         room,
         next_door: Vec::new(),
+        route: None,
     }
 }
 
@@ -152,6 +153,7 @@ fn with_farm(room: u32) -> MinimapView {
         scene: Arc::new(town()),
         room,
         next_door: vec![farm()],
+        route: None,
     }
 }
 
@@ -204,6 +206,7 @@ fn crossing_into_a_map_next_door_does_not_jump() {
         scene: Arc::clone(&farm().scene),
         room: 90,
         next_door: vec![town],
+        route: None,
     };
     harness.run();
     assert_eq!(
@@ -509,4 +512,39 @@ fn hovering_a_room_shows_its_card() {
     let _ = harness.get_by_label("[Room 3]");
     let _ = harness.get_by_label("#3 · test town");
     let _ = harness.get_by_label("Healer");
+}
+
+/// Travel's route: from you at 1 along the street to the dock past 3, and
+/// a ring at the dock; what Hydra does not walk yet, dashed.
+#[test]
+fn a_route_is_drawn_from_you_to_the_goal() {
+    let route = hydra_map::ShownRoute {
+        rooms: vec![1, 2, 3, 6],
+        walked: vec![true, false, false],
+    };
+    let MinimapView::Here {
+        scene, next_door, ..
+    } = here(1)
+    else {
+        unreachable!("here is here");
+    };
+    let mut harness = drawn(MinimapView::Here {
+        scene,
+        room: 1,
+        next_door,
+        route: Some(Arc::new(route)),
+    });
+    harness.run();
+    harness.snapshot("minimap_route");
+}
+
+/// A room on a route is at its square, or at the dot that stands for it;
+/// a room not drawn is nowhere, and its steps are left out.
+#[test]
+fn a_route_room_is_where_it_is_drawn() {
+    let town = town();
+    let layers = [(&town, Vec2::ZERO), (&town, vec2(100.0, 0.0))];
+    assert_eq!(route::drawn_at(&layers, 3), Some(vec2(8.0, 0.0)));
+    assert_eq!(route::drawn_at(&layers, 40), Some(vec2(4.0, 4.45)));
+    assert_eq!(route::drawn_at(&layers, 99), None);
 }

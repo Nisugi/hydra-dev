@@ -12,7 +12,8 @@
 //! .go2 delete den           forget it (--global: everyone's)
 //! .go2 stop                 stop walking
 //! .go2 coverage             how much of the map Hydra walks yet
-//! .route2 bank              show the way, and send nothing
+//! .route2 bank              show the way, and send nothing; on the minimap too
+//! .route2 clear             take it off the minimap
 //! .go2 help                 these
 //! ```
 //!
@@ -34,7 +35,8 @@ pub const HELP: &[&str] = &[
     "go2 delete <name>        forget it; --global for everyone's",
     "go2 stop                 stop walking",
     "go2 coverage             how much of the map Hydra walks yet",
-    "route2 <place>           show the way, and send nothing",
+    "route2 <place>           show the way, and send nothing; on the minimap too",
+    "route2 clear             take the way off the minimap",
 ];
 
 /// One thing asked of travel.
@@ -44,8 +46,10 @@ pub enum Command {
     Help,
     /// Walk there.
     Go(String),
-    /// Say the way there. Sends nothing.
+    /// Say the way there, and draw it on the minimap. Sends nothing.
     Route(String),
+    /// Take the way off the minimap.
+    ClearRoute,
     /// List the places the map names, town by town.
     Places,
     /// List the names the player has saved.
@@ -95,6 +99,7 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
     let first = rest.first().map(|word| word.to_lowercase());
     if is(&script, "route2") {
         return Some(match first.as_deref() {
+            Some("clear") if rest.len() == 1 => Ok(Command::ClearRoute),
             Some(_) => Ok(Command::Route(said)),
             None => Err("route2 where? .route2 bank".to_owned()),
         });
@@ -189,6 +194,8 @@ mod tests {
         assert_eq!(ok("go2 list"), Command::List);
         assert_eq!(ok("go2 stop"), Command::Stop);
         assert_eq!(ok("go2 coverage"), Command::Coverage);
+        assert_eq!(ok("route2 clear"), Command::ClearRoute);
+        assert_eq!(ok("route2 clear lake"), Command::Route("clear lake".into()));
     }
 
     #[test]

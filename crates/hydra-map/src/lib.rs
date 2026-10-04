@@ -15,6 +15,7 @@ mod lay;
 mod next_door;
 mod room;
 mod scene;
+mod shown;
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -26,6 +27,7 @@ pub use room::described;
 pub use scene::{
     EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
 };
+pub use shown::{ShownRoute, show_route, shown_route};
 
 /// The variable naming a map file to use in place of the one built in: a
 /// map being curated in the mapper.
