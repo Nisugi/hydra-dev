@@ -369,6 +369,12 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             return Err(Ended::Stopped);
         }
         self.drain(trip).await?;
+        // Dead, the walker goes nowhere: its moves would be sent on and on.
+        if self.state.status.known().dead() == Some(true) {
+            return Err(Ended::Halted(
+                "you are dead, so the walk has stopped.".to_owned(),
+            ));
+        }
         // A single command's answer first, and then its roundtime.
         if self
             .unanswered

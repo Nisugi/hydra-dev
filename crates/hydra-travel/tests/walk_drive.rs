@@ -168,3 +168,23 @@ async fn a_dropped_connection_ends_the_walk() {
     let (walked, _) = walk.await.unwrap();
     assert_eq!(walked.ended, Ended::Lost);
 }
+
+/// A character that dies on the way stops walking at once, and says why:
+/// a dead character's moves go nowhere, and sending them on for minutes
+/// would only fill the story.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_dead_character_stops_walking() {
+    let stop = CancellationToken::new();
+    let (walk, game, _handle) = set_out(&stop).await;
+    game.answer(
+        "north",
+        b"<nav rm='1002'/>\n<indicator id='IconDEAD' visible='y'/>\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    let (walked, _) = walk.await.unwrap();
+    assert!(
+        matches!(&walked.ended, Ended::Halted(why) if why.contains("dead")),
+        "{:?}",
+        walked.ended
+    );
+    assert_eq!(game.lines(), ["north"]);
+}
