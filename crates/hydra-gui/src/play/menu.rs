@@ -359,7 +359,8 @@ fn advanced(ui: &mut egui::Ui, whose: &mut Option<String>, others: &[Character])
             ui.label("Show for");
             ui.radio_value(whose, None, "This character");
             for other in others {
-                ui.radio_value(whose, Some(other.name.clone()), &other.name);
+                let key = other.key(others);
+                ui.radio_value(whose, Some(key.clone()), key);
             }
             if others.is_empty() {
                 ui.weak("No other character is running.");

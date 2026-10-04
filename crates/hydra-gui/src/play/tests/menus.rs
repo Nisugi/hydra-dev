@@ -12,6 +12,7 @@ fn with_baelor<'a>() -> Harness<'a, Scene> {
     let mut scene = Scene::new();
     scene.others = vec![Character {
         name: "Baelor".to_owned(),
+        game: "GS3".to_owned(),
         snapshot: Some(Arc::new(crate::fixture::snapshot())),
         minimap: None,
     }];

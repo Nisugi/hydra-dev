@@ -362,13 +362,18 @@ impl App {
                 Some((seat.id, self.saved.view(&self.data, seat, now)?))
             })
             .collect();
-        let everyone: Vec<Other> = self
+        let everyone: Vec<(u32, Other)> = self
             .characters
             .values()
-            .map(|character| Other {
-                name: character.seat.name.clone(),
-                snapshot: character.seat.snapshot(),
-                minimap: maps.get(&character.seat.id).cloned(),
+            .map(|character| {
+                let seat = &character.seat;
+                let other = Other {
+                    name: seat.name.clone(),
+                    game: seat.game.clone(),
+                    snapshot: seat.snapshot(),
+                    minimap: maps.get(&seat.id).cloned(),
+                };
+                (seat.id, other)
             })
             .collect();
         // Each character's own keys, read before the windows borrow the app.
@@ -429,10 +434,12 @@ impl App {
                 .get(&seat.id)
                 .map_or((&[][..], 0), |(said, chosen)| (said.as_slice(), *chosen));
             let play = &mut character.play;
+            // Everyone but this window's own: by its seat, not its name,
+            // which another game may share.
             let others: Vec<Other> = everyone
                 .iter()
-                .filter(|other| other.name != seat.name)
-                .cloned()
+                .filter(|(id, _)| *id != seat.id)
+                .map(|(_, other)| other.clone())
                 .collect();
             let place = placement::key("play", &seat.game, &seat.name);
             let builder = self

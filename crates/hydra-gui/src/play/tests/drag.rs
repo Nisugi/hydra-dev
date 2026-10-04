@@ -198,6 +198,7 @@ fn another_characters_hand_takes_nothing() {
     let (mut harness, rat) = with_a_rat();
     harness.state_mut().others = vec![Character {
         name: "Baelor".to_owned(),
+        game: "GS3".to_owned(),
         snapshot: Some(Arc::new(crate::fixture::snapshot())),
         minimap: None,
     }];
@@ -343,6 +344,7 @@ fn another_characters_hand_is_no_source() {
     };
     harness.state_mut().others = vec![Character {
         name: "Baelor".to_owned(),
+        game: "GS3".to_owned(),
         snapshot: Some(Arc::new(theirs)),
         minimap: None,
     }];

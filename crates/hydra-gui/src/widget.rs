@@ -80,10 +80,39 @@ pub(crate) struct Seen<'a> {
 pub(crate) struct Character {
     /// Its name.
     pub(crate) name: String,
+    /// The game it is on, by its code (`GS3`): one name may be on two.
+    pub(crate) game: String,
     /// What it knows, once its feed has seen anything.
     pub(crate) snapshot: Option<Arc<Snapshot>>,
     /// Where it is on the map, as a minimap draws it.
     pub(crate) minimap: Option<hydra_map::MinimapView>,
+}
+
+impl Character {
+    /// How a widget that follows it names it, among `all`: its name, or
+    /// `GAME:Name` when another of them has the same name.
+    pub(crate) fn key(&self, all: &[Character]) -> String {
+        let shared = all
+            .iter()
+            .filter(|other| other.name.eq_ignore_ascii_case(&self.name))
+            .count()
+            > 1;
+        if shared {
+            format!("{}:{}", self.game, self.name)
+        } else {
+            self.name.clone()
+        }
+    }
+
+    /// Whether `who`, a name or `GAME:Name`, is this character.
+    pub(crate) fn is(&self, who: &str) -> bool {
+        match who.split_once(':') {
+            Some((game, name)) => {
+                game.eq_ignore_ascii_case(&self.game) && name.eq_ignore_ascii_case(&self.name)
+            }
+            None => who.eq_ignore_ascii_case(&self.name),
+        }
+    }
 }
 
 impl Widget {
@@ -195,3 +224,34 @@ pub(crate) const LINE: f32 = 20.0;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod character_tests {
+    use super::Character;
+
+    fn on(game: &str, name: &str) -> Character {
+        Character {
+            name: name.to_owned(),
+            game: game.to_owned(),
+            snapshot: None,
+            minimap: None,
+        }
+    }
+
+    /// One name on two games is told apart by its game; a name alone
+    /// stays as it was.
+    #[test]
+    fn a_name_on_two_games_is_named_with_its_game() {
+        let all = [
+            on("GS3", "Nisugi"),
+            on("GSF", "Nisugi"),
+            on("GS3", "Baelor"),
+        ];
+        assert_eq!(all[0].key(&all), "GS3:Nisugi");
+        assert_eq!(all[1].key(&all), "GSF:Nisugi");
+        assert_eq!(all[2].key(&all), "Baelor");
+        assert!(all[1].is("GSF:Nisugi"));
+        assert!(!all[0].is("GSF:Nisugi"));
+        assert!(all[2].is("baelor"), "a bare name, as layouts kept it");
+    }
+}

@@ -382,11 +382,7 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
         }
         return;
     };
-    match drawing
-        .others
-        .iter()
-        .find(|other| other.name.eq_ignore_ascii_case(who))
-    {
+    match drawing.others.iter().find(|other| other.is(who)) {
         Some(other) => {
             let seen = Seen {
                 snapshot: other.snapshot.as_deref(),
