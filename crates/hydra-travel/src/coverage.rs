@@ -140,12 +140,29 @@ fn routine_name(routine: &Routine) -> String {
     }
 }
 
-/// The name of `value`'s variant, as its `Debug` begins.
+/// The name of `value`'s variant, as its `Debug` begins. Formatting stops
+/// where the name does: a route search asks this of every exit it looks
+/// at, and a step's whole `Debug` -- its commands and its strings -- would be
+/// made only to be thrown away.
 fn variant(value: &impl std::fmt::Debug) -> String {
-    format!("{value:?}")
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect()
+    /// Keeps what is written while it is a name, and stops the formatting
+    /// at the first character that is not.
+    struct Name(String);
+    impl std::fmt::Write for Name {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            for c in text.chars() {
+                if !c.is_ascii_alphanumeric() {
+                    return Err(std::fmt::Error);
+                }
+                self.0.push(c);
+            }
+            Ok(())
+        }
+    }
+    let mut name = Name(String::new());
+    // Stopped on purpose at the name's end: the error is the stop.
+    let _ = std::fmt::Write::write_fmt(&mut name, format_args!("{value:?}"));
+    name.0
 }
 
 /// Every exit of `map` that is a route somewhere: one with a cost.
