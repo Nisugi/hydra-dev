@@ -310,7 +310,15 @@ impl Play {
     /// Draw the window into `ui` -- a viewport's whole area -- and return
     /// what the player asked for, if anything.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> Option<Asked> {
-        if ui.input(|input| input.pointer.any_down()) {
+        // Held here, or in the settings menu: a widget's page there changes
+        // this window's layout too.
+        let held = ui.input(|input| input.pointer.any_down())
+            || ui
+                .ctx()
+                .input_for(crate::settings_menu::viewport(), |input| {
+                    input.pointer.any_down()
+                });
+        if held {
             self.save_held.get_or_insert(false);
         } else if self.save_held.take() == Some(true) {
             self.save_now();

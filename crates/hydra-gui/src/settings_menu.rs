@@ -17,6 +17,12 @@ use hydra_ui::{HubRequest, RosterCard};
 
 use crate::keys::page::{KeyChange, KeysPage, KeysView};
 
+/// The settings menu's native window: a window of its own, whose drags the
+/// play windows also wait out before they write their layouts.
+pub(crate) fn viewport() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("settings")
+}
+
 /// The *Keys* page's id.
 pub(crate) const KEYS: &str = "keys";
 

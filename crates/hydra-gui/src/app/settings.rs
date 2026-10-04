@@ -12,7 +12,7 @@ const SETTINGS: &str = "settings";
 
 /// The settings menu's native window.
 pub(super) fn viewport() -> egui::ViewportId {
-    egui::ViewportId::from_hash_of(SETTINGS)
+    crate::settings_menu::viewport()
 }
 
 impl App {
