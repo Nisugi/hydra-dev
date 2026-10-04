@@ -26,6 +26,7 @@ fn story_of<'a>(lines: usize) -> Harness<'a, Story> {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             let _ = Widget::Story.draw_with(ui, &seen, egui::Id::new("s"), &Chosen::default());
@@ -214,6 +215,7 @@ fn the_split_as_drawn() {
                     open: &[],
                     tags: None,
                     minimap: None,
+                    travel: None,
                     hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, egui::Id::new("s"), &Chosen::default());
@@ -337,6 +339,7 @@ fn a_catalog_widget_takes_its_key() {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             let _ = Widget::Room.draw_with(ui, &seen, egui::Id::new("r"), &Chosen::default());

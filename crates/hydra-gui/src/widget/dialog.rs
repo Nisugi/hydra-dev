@@ -188,6 +188,7 @@ mod tests {
                     open: &[],
                     tags: None,
                     minimap: None,
+                    travel: None,
                     hydra: true,
                 };
                 let clicked = widget.draw(ui, &seen, Id::new("dialog"));

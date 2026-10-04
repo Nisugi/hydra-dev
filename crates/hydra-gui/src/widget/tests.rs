@@ -21,6 +21,7 @@ fn drawn<'a>(snapshot: Option<Snapshot>) -> Harness<'a, ()> {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             for widget in Widget::all() {
@@ -140,6 +141,7 @@ fn a_one_line_widget_stays_one_line() {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             let mut heights = seen_heights
@@ -361,6 +363,7 @@ fn indicators_and_effects_as_drawn() {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             ui.horizontal(|ui| {
@@ -403,6 +406,7 @@ fn compass<'a>(
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             if let Some(super::Clicked::Send(line)) =
@@ -526,6 +530,7 @@ fn the_compass_and_combat_as_drawn() {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             ui.horizontal(|ui| {
@@ -556,6 +561,7 @@ fn a_streams_widget_shows_its_lines() {
         open: &[],
         tags: None,
         minimap: None,
+        travel: None,
         hydra: true,
     };
     assert_eq!(thoughts.count(&seen), Some(1));
@@ -572,6 +578,7 @@ fn a_streams_widget_shows_its_lines() {
                 open: &[],
                 tags: None,
                 minimap: None,
+                travel: None,
                 hydra: true,
             };
             ui.allocate_ui(egui::vec2(280.0, 80.0), |ui| {
@@ -602,6 +609,7 @@ fn hydras_messages_fall_back_to_the_story() {
                     open: &[],
                     tags: None,
                     minimap: None,
+                    travel: None,
                     hydra,
                 };
                 let _ = Widget::Story.draw(ui, &seen, Id::new("story"));
@@ -815,6 +823,7 @@ fn lag_says_the_games_answers_median() {
                     open: &[],
                     tags: None,
                     minimap: None,
+                    travel: None,
                     hydra: true,
                 };
                 Widget::Lag.draw(ui, &seen, Id::new("lag"));

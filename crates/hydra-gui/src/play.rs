@@ -105,6 +105,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) set: u8,
     /// Where it is on the map, as its minimap draws it; `None` with no map.
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
+    /// What its Travel widget shows; `None` with none placed.
+    pub(crate) travel: Option<&'a crate::widget::travel::TravelView>,
     /// How its creatures' tags look, while `.targetid` shows them.
     pub(crate) tags: Option<hydra_model::targetid::Style>,
 }
@@ -384,6 +386,11 @@ impl Play {
     /// Whether its layout holds a minimap.
     pub(crate) fn maps(&self) -> bool {
         self.layout.as_ref().is_some_and(Layout::maps)
+    }
+
+    /// Whether its layout holds a Travel widget.
+    pub(crate) fn travels(&self) -> bool {
+        self.layout.as_ref().is_some_and(Layout::travels)
     }
 
     /// Change the tracked effects, and keep them, when the change changed

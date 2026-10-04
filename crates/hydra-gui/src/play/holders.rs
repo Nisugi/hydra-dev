@@ -123,6 +123,7 @@ impl Play {
             open: &open,
             tags: view.tags,
             minimap: view.minimap,
+            travel: view.travel,
             hydra,
         };
         let ((drawn, insides), released) = self.draw_windows(&context, area, seen, view.others);

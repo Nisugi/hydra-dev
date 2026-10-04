@@ -125,6 +125,7 @@ pub(super) fn draw(
         Widget::Hydra => hydra(ui, &seen.story.said, id),
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
+        Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),
         Widget::Health => vital(
             ui,
             &named("HP"),

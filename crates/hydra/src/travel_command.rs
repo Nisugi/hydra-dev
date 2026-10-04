@@ -542,8 +542,8 @@ fn in_a_line(map: &Map, goal: RoomId, legs: &[route::Leg], whom: Option<&str>) -
     let seconds = legs.last().map_or(0.0, |leg| leg.so_far);
     let to = whom.map_or_else(String::new, |whom| format!("{whom}, in "));
     format!(
-        "The way to {to}{title} ({}): {} step{}, about {seconds:.0} seconds. Click it again on \
-         the minimap to walk there.",
+        "The way to {to}{title} ({}): {} step{}, about {seconds:.0} seconds. Click it again to \
+         walk there.",
         goal.0,
         legs.len(),
         if legs.len() == 1 { "" } else { "s" },

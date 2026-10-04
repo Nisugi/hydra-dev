@@ -1797,6 +1797,7 @@ dependencies = [
  "hydra-net",
  "hydra-protocol",
  "hydra-session",
+ "hydra-travel",
  "hydra-ui",
  "image",
  "notify-rust",

@@ -326,6 +326,14 @@ impl Layout {
             .any(|placed| placed.widget == Widget::Hydra)
     }
 
+    /// Whether a Travel widget is here, showing or a tab behind another:
+    /// the travel file is read once one is.
+    pub(crate) fn travels(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Travel)
+    }
+
     /// Whether a minimap is here, showing or a tab behind another: the map
     /// is loaded once one is.
     pub(crate) fn maps(&self) -> bool {

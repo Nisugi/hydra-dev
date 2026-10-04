@@ -29,6 +29,7 @@ mod looks;
 mod map;
 mod settings;
 mod theme;
+mod travel;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -154,6 +155,8 @@ struct App {
     highlighter: crate::highlight_editor::Editor,
     /// The map, for the minimaps, and each character followed on it.
     mapped: map::Mapped,
+    /// Each character's saved places, for its Travel widget.
+    saved: travel::Saved,
 }
 
 impl App {
@@ -203,6 +206,7 @@ impl App {
             highlights: crate::highlights::Watched::default(),
             highlighter: crate::highlight_editor::Editor::default(),
             mapped: map::Mapped::default(),
+            saved: travel::Saved::default(),
         };
         app.sessions.highlights().start_desk(data);
         app.read_keys();
@@ -349,6 +353,16 @@ impl App {
             // say so.
             context.request_repaint_after(Duration::from_millis(500));
         }
+        let now = Instant::now();
+        let travels: BTreeMap<u32, crate::widget::travel::TravelView> = self
+            .characters
+            .values()
+            .filter(|character| character.play.travels())
+            .filter_map(|character| {
+                let seat = &character.seat;
+                Some((seat.id, self.saved.view(&self.data, seat, now)?))
+            })
+            .collect();
         let everyone: Vec<Other> = self
             .characters
             .values()
@@ -456,6 +470,7 @@ impl App {
                     keys: keys_said,
                     set: chosen,
                     minimap: maps.get(&seat.id),
+                    travel: travels.get(&seat.id),
                     tags: tags.get(&seat.id).copied(),
                 };
                 asked.extend(

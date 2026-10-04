@@ -36,6 +36,7 @@ mod split;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
+pub(crate) mod travel;
 
 use std::sync::Arc;
 
@@ -71,6 +72,9 @@ pub(crate) struct Seen<'a> {
     pub(crate) tags: Option<hydra_model::targetid::Style>,
     /// Where it is on the map, as its minimap draws it; `None` with no map.
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
+    /// Its saved places and the way travel shows, for a Travel widget;
+    /// `None` on another character's window.
+    pub(crate) travel: Option<&'a travel::TravelView>,
 }
 
 /// Another character running in this Hydra, as a widget that follows it

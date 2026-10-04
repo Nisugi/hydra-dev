@@ -199,6 +199,7 @@ fn a_tab_first_seen_hidden_counts_from_then() {
         open: &[],
         tags: None,
         minimap: None,
+        travel: None,
         hydra: true,
     };
     let hydra = crate::layout::Placed {

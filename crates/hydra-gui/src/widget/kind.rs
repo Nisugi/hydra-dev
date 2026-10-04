@@ -120,6 +120,8 @@ pub(crate) enum Widget {
     Dialog(String),
     /// The area the character is in, laid out, following it (`plan/53`).
     Minimap,
+    /// The places `.go2 save` keeps, to go to by a click (`widget/travel.rs`).
+    Travel,
     /// The quick bar: the game's three bars and the player's own pages, one
     /// at a time (`widget/quick.rs`).
     Quick,
@@ -211,6 +213,7 @@ impl Widget {
             Widget::Players,
             Widget::Exits,
             Widget::Minimap,
+            Widget::Travel,
             // Character
             Widget::Health,
             Widget::Mana,
@@ -329,6 +332,7 @@ impl Widget {
             Widget::Hydra => "Hydra",
             Widget::Hunt => "Hunt",
             Widget::Minimap => "Minimap",
+            Widget::Travel => "Travel",
             Widget::Quick => "Quick",
             Widget::Missing => "Missing",
             Widget::Timers => "Custom timers",
@@ -375,6 +379,7 @@ impl Widget {
             Widget::Containers
             | Widget::Compass
             | Widget::Minimap
+            | Widget::Travel
             | Widget::Quick
             | Widget::Room
             | Widget::RoomTitle
@@ -543,6 +548,7 @@ impl Widget {
             Widget::Hunt => (260.0, 90.0),
             Widget::GameState => (380.0, 420.0),
             Widget::Minimap => (260.0, 220.0),
+            Widget::Travel => (240.0, 160.0),
             Widget::Quick => (480.0, 26.0),
             Widget::RoomDescription => (320.0, 80.0),
             Widget::Room => (320.0, 160.0),
