@@ -87,7 +87,7 @@ fn no_string_in_this_crate_has_a_collapsed_continuation() {
         if file.ends_with("no_collapsed_continuations.rs") {
             continue;
         }
-        let text = std::fs::read_to_string(file).unwrap_or_default();
+        let text = std::fs::read_to_string(file).expect("the file is read");
         for (n, line) in text.lines().enumerate() {
             if collapsed(line) {
                 found.push(format!("{}:{}: {}", file.display(), n + 1, line.trim()));

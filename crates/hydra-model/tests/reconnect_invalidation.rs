@@ -473,7 +473,7 @@ fn persistence_and_reconnect_agree_on_what_a_command_taught() {
 fn the_login_burst_carries_the_hands() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/login_burst_full.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = hydra_protocol::Parser::new();
     let mut state = GameState::default();
     for frame in parser.push_bytes(&bytes) {
@@ -510,7 +510,7 @@ fn the_login_burst_carries_the_hands() {
 fn the_burst_declares_negative_indicators_too() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/login_burst_full.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = hydra_protocol::Parser::new();
     let mut state = GameState::default();
     for frame in parser.push_bytes(&bytes) {

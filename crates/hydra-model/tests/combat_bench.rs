@@ -32,6 +32,10 @@ use hydra_protocol::Parser;
 /// Per file rather than all at once: the open chunk is capped at
 /// `MAX_CHUNK_LINES` (200) and drops the oldest, and the fixtures together are
 /// several times that. No single fixture file is.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn fixture_lines() -> Vec<ChunkLine> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/combat");
     let mut lines = Vec::new();
@@ -40,7 +44,10 @@ fn fixture_lines() -> Vec<ChunkLine> {
         paths.sort();
         for path in paths {
             let mut wire = String::new();
-            for raw in std::fs::read_to_string(&path).unwrap_or_default().lines() {
+            for raw in std::fs::read_to_string(&path)
+                .expect("the file is read")
+                .lines()
+            {
                 if !raw.starts_with('#') && !raw.trim().is_empty() {
                     wire.push_str(raw);
                     wire.push('\n');

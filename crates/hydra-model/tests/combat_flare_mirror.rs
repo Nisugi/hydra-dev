@@ -399,7 +399,7 @@ fn the_replay_fixtures_gain_three_flares() {
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = std::fs::read_to_string(&path).expect("the file is read");
         let mut wire = String::new();
         for l in text.lines() {
             if !l.starts_with('#') && !l.trim().is_empty() {

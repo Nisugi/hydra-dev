@@ -273,6 +273,10 @@ fn structural_arm_deletion_is_caught() {
 /// making the table `pub` to satisfy a test would widen the crate's API.
 /// `known_count()` is the cross-check that catches an extractor which
 /// silently matches nothing.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn known_wire_tags() -> Vec<String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
@@ -280,7 +284,7 @@ fn known_wire_tags() -> Vec<String> {
     // `panic!` is denied workspace-wide, so every failure below is an
     // `assert!` with the path in its message -- which is what a reader needs
     // anyway when the extractor stops matching.
-    let source = std::fs::read_to_string(&path).unwrap_or_default();
+    let source = std::fs::read_to_string(&path).expect("the file is read");
     assert!(
         !source.is_empty(),
         "cannot read {} -- the extractor below would then report zero tags \

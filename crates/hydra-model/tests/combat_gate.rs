@@ -20,6 +20,10 @@ use hydra_protocol::Parser;
 /// Every combat fixture line as the classifiers see it: through the parser
 /// and the chunk, de-tagged. One blob at a time, because an open chunk is
 /// capped and a single feed of everything keeps only its tail.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn chunk_texts() -> Vec<String> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let mut out = Vec::new();
@@ -29,7 +33,7 @@ fn chunk_texts() -> Vec<String> {
             .unwrap_or_default();
         paths.sort();
         for path in paths {
-            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            let text = std::fs::read_to_string(&path).expect("the file is read");
             // a header or a blank line ends a blob
             for blob in text.split("\n\n") {
                 let wire: String = blob

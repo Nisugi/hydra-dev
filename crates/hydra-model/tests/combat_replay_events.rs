@@ -51,6 +51,10 @@ fn parse_expect(line: &str) -> (Vec<(String, String)>, usize) {
     (pairs, dmg)
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn load_blobs() -> Vec<Blob> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/combat");
     let mut paths: Vec<PathBuf> = std::fs::read_dir(&dir)
@@ -63,7 +67,7 @@ fn load_blobs() -> Vec<Blob> {
             .file_name()
             .map(|f| f.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
+        let text = std::fs::read_to_string(&path).expect("the file is read");
         let mut header: Option<String> = None;
         let mut expect: Option<(Vec<(String, String)>, usize)> = None;
         let mut lines: Vec<String> = Vec::new();

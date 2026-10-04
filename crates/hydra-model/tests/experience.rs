@@ -21,11 +21,15 @@ fn fold(wire: &str) -> GameState {
     state
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn fixture(name: &str) -> GameState {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures")
         .join(name);
-    fold(&std::fs::read_to_string(path).unwrap_or_default())
+    fold(&std::fs::read_to_string(path).expect("the file is read"))
 }
 
 mod golden {

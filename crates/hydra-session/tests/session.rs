@@ -183,7 +183,7 @@ async fn a_lost_connection_ends_an_unsupervised_session_and_its_waiters_hear() {
 async fn a_replay_is_deterministic() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/m2_model.xml");
-    let bytes = std::fs::read(path).unwrap_or_default();
+    let bytes = std::fs::read(path).expect("the file is read");
     assert!(!bytes.is_empty(), "the fixture");
 
     let mut states = Vec::new();

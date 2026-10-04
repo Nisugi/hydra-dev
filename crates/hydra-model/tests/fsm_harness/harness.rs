@@ -46,13 +46,17 @@ pub fn parse(lines: &[&str]) -> ChunkFacts {
 }
 
 /// A raw spec fixture's lines (`tests/fixtures/combat_raw/<name>.txt`).
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 pub fn raw_fixture(name: &str) -> Vec<&'static str> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/combat_raw")
         .join(format!("{name}.txt"));
     // A missing fixture reads as no lines, and the test's own assertions
     // report it; the harness does not panic.
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    let text = std::fs::read_to_string(&path).expect("the file is read");
     Box::leak(text.into_boxed_str()).lines().collect()
 }
 

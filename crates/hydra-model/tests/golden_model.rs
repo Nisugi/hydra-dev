@@ -37,14 +37,14 @@ use hydra_model::GameState;
 use hydra_protocol::Parser;
 
 /// Fold the golden fixture exactly as the session actor does.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn golden() -> GameState {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/m2_model.xml");
-    // No `unwrap`/`expect`/`panic!` in a helper: the workspace denies all three
-    // and clippy.toml's test allowance covers `#[test]` functions only. An
-    // unreadable fixture yields an empty state, which every assertion below
-    // fails on loudly -- see `golden_fixtures.rs` for the same reasoning.
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut state = GameState::default();
     let mut parser = Parser::new();
     for frame in parser.push_bytes(&bytes) {

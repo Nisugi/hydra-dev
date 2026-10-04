@@ -18,10 +18,14 @@ fn fold(wire: &str) -> GameState {
     state
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn dialogs() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/effect_dialogs.xml");
-    std::fs::read_to_string(path).unwrap_or_default()
+    std::fs::read_to_string(path).expect("the file is read")
 }
 
 const PROMPT: &str = "<prompt time=\"1000\">&gt;</prompt>";

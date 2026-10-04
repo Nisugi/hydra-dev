@@ -520,7 +520,7 @@ fn a_secret_split_across_a_rotation_is_redacted() {
         .collect();
     entries.sort();
     for path in entries {
-        all.push_str(&std::fs::read_to_string(&path).unwrap_or_default());
+        all.push_str(&std::fs::read_to_string(&path).expect("the file is read"));
     }
 
     assert!(

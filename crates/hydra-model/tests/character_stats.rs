@@ -19,13 +19,14 @@ use hydra_protocol::frame::Frame;
 /// boundary is not a line boundary, so runs are joined until `ends_line`. Doing
 /// it here, in the test, is what proves the classifier's input contract before
 /// the consumer exists to provide it.
-///
-/// No `unwrap`/`expect`/`panic!`: the workspace denies all three and
-/// `clippy.toml`'s allowance covers `#[test]` functions only.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn info_lines() -> Vec<String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_info.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));
@@ -50,10 +51,14 @@ fn info_lines() -> Vec<String> {
 ///
 /// Returns `(line, bold_fragments)`. The bold fragments are the game's own
 /// enhancement signal.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn info_lines_with_bold() -> Vec<(String, Vec<String>)> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_info.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));
@@ -77,8 +82,8 @@ fn info_lines_with_bold() -> Vec<(String, Vec<String>)> {
 
 #[test]
 fn the_fixture_reassembles_into_whole_lines() {
-    // Guard against vacuity: an unreadable fixture yields no lines and every
-    // test below would pass over nothing.
+    // Guard against vacuity: a fixture cut short would leave the tests below
+    // passing over nothing.
     let lines = info_lines();
     assert!(
         lines.len() >= 12,

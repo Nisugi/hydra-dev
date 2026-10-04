@@ -42,8 +42,12 @@ fn fixtures() -> Vec<PathBuf> {
 }
 
 /// A fixture's frames, through the byte-level read boundary.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn frames(path: &std::path::Path) -> Vec<Frame> {
-    let bytes = std::fs::read(path).unwrap_or_default();
+    let bytes = std::fs::read(path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));

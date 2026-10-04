@@ -19,16 +19,15 @@ use hydra_protocol::frame::{Amount, Frame};
 
 /// Parse a committed fixture into frames, through the byte-level read
 /// boundary so the fixtures exercise reassembly too.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn parse_fixture(name: &str) -> Vec<Frame> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures")
         .join(name);
-    // No `unwrap`/`expect`/`panic!` here: clippy.toml's allow-*-in-tests
-    // covers `#[test]` functions, not helpers, and the workspace denies all
-    // three. An unreadable fixture yields no bytes and therefore no frames,
-    // which every caller already asserts against -- `assert!(!frames.
-    // is_empty())` and the specific-fact assertions all fail loudly.
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     // A fixture need not end in a newline; flush whatever is pending.

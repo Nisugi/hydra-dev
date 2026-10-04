@@ -22,10 +22,14 @@ use hydra_protocol::frame::Frame;
 /// `ends_line`. Bold is read off `style.bold_depth`, which the parser tracks
 /// **across** frames -- necessary here, because the wire's closing `<popBold/>`
 /// for a row arrives *after* that row's `ends_line`.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn skill_lines() -> Vec<(String, Vec<String>)> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_skills.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));

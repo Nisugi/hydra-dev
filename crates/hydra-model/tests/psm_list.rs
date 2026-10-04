@@ -16,11 +16,15 @@ use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
 
 /// The reassembled rows of a fixture, each with whether it arrived bolded.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn rows_of(fixture: &str) -> Vec<(String, bool)> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures")
         .join(fixture);
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));

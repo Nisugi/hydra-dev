@@ -16,11 +16,15 @@ use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
 
 /// The reassembled lines of a fixture.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn lines_of(fixture: &str) -> Vec<String> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures")
         .join(fixture);
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut frames = parser.push_bytes(&bytes);
     frames.extend(parser.push_bytes(b"\n"));
@@ -340,7 +344,7 @@ fn the_report_fills_the_character_and_marks_it_taught() {
     use hydra_model::state::character::snapshot::Group;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/enhancive_totals.xml");
-    let bytes = std::fs::read(path).unwrap_or_default();
+    let bytes = std::fs::read(path).expect("the file is read");
     let mut state = hydra_model::GameState::default();
     let mut parser = Parser::new();
     for frame in parser.push_bytes(&bytes) {

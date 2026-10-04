@@ -9,14 +9,14 @@ use hydra_model::{GameState, InfoReport, Stat, StatKind, StatValue};
 use hydra_protocol::Parser;
 
 /// Fold the `info` fixture through the real parser and the real `GameState`.
-///
-/// No `unwrap`/`expect`/`panic!`: the workspace denies all three and
-/// `clippy.toml`'s allowance covers `#[test]` functions only. An unreadable
-/// fixture yields no frames, which every assertion below fails on.
+#[expect(
+    clippy::expect_used,
+    reason = "a file that cannot be read must fail the test, not parse as nothing"
+)]
 fn state_from_fixture() -> GameState {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_info.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut state = GameState::default();
     for frame in parser.push_bytes(&bytes) {
@@ -200,7 +200,7 @@ fn a_reconnect_drops_a_chunk_in_progress() {
     // rows.
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../hydra-protocol/tests/fixtures/character_info.xml");
-    let bytes = std::fs::read(&path).unwrap_or_default();
+    let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = Parser::new();
     let mut state = GameState::default();
     // Feed everything EXCEPT the terminating prompt, so a chunk stays open.
