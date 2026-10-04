@@ -103,6 +103,13 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
             let dropped = handle.clear_queue().await;
             let lich = if killed {
                 format!("Lich's scripts are stopped ({kill})")
+            } else if handle.lich_running() {
+                // It runs, and has not read what was typed for it: the
+                // kill-all could not be handed, and its scripts run on.
+                format!(
+                    "Lich is not reading what is typed for it, so its scripts could not be \
+                     stopped ({kill} not handed; .lich off stops Lich itself)"
+                )
             } else {
                 "No Lich runs".to_owned()
             };
@@ -258,6 +265,52 @@ mod stop_tests {
         assert!(
             said.iter().any(|said| said
                 == "Stopped. Lich's scripts are stopped (;ka); 2 commands waiting to be sent are dropped."),
+            "{said:?}"
+        );
+    }
+
+    /// A Lich that reads nothing typed for it cannot be handed its
+    /// kill-all: `.stop` says so, not that no Lich runs.
+    #[tokio::test(start_paused = true)]
+    async fn stop_says_when_lich_will_not_take_its_kill_all() {
+        let (source, _game) = AnsweringSource::new(b"<prompt time=\"1\">&gt;</prompt>\n");
+        let session = Session::new(source);
+        let handle = session.handle();
+        let login = crate::account::Login {
+            character: "Ashryn".to_owned(),
+            account: "a".to_owned(),
+            game_code: "GSX".to_owned(),
+        };
+        let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
+        install(
+            &handle,
+            &login,
+            alone,
+            &crate::lich_command::Lichs::default(),
+        );
+        let _lich = handle.lich_door().attach().expect("a Lich");
+        // Typed for it until it holds no more, none of it read.
+        while handle.to_lich("look") {}
+        let mut events = handle.subscribe();
+        tokio::spawn(session.run());
+
+        handle
+            .send(".stop", Origin::Player, Duration::from_secs(30))
+            .await;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let said: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match event {
+                Event::Notice(notice) => Some(notice.lines().join(" ")),
+                _ => None,
+            })
+            .collect();
+        assert!(
+            said.iter()
+                .any(|said| said.contains("Lich is not reading what is typed for it")),
+            "{said:?}"
+        );
+        assert!(
+            !said.iter().any(|said| said.contains("No Lich runs")),
             "{said:?}"
         );
     }
