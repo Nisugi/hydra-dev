@@ -532,3 +532,19 @@ fn the_header_and_footer_shapes() {
         assert!(!is_table_end(line), "not a footer: {line}");
     }
 }
+
+/// A spell-table expression asked of the character divides its ranks as
+/// whole numbers, as the table means: 162 Ranger ranks quartered are 40,
+/// not 40.5. A circle the table did not list has no ranks, whole as well.
+#[test]
+fn ranks_in_an_expression_divide_as_whole_numbers() {
+    let mut state = hydra_model::GameState::default();
+    feed(&mut state, SKILLS_FULL);
+    assert_eq!(state.evaluate("Spells.ranger / 4"), Some(40.0));
+    assert_eq!(state.evaluate("Spells.ranger / 4.0"), Some(40.5));
+    assert_eq!(
+        state.evaluate("(Spells.bard + 7) / 2"),
+        Some(3.0),
+        "unlisted: no ranks"
+    );
+}

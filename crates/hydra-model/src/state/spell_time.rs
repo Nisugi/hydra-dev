@@ -122,7 +122,7 @@ impl GameState {
                             .skills
                             .known_count()
                             .gt(&0)
-                            .then_some(Value::Num(0.0))
+                            .then_some(Value::Int(0))
                     }),
                 ("Skills", short) => {
                     let kind = SkillKind::ALL
