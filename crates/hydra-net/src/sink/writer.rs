@@ -418,12 +418,15 @@ impl SessionSink {
         Some(self.redactions.apply_bytes(&head))
     }
 
-    /// Move a proposed cut back until no registered secret spans it.
+    /// Move a proposed cut back until no registered secret spans it or ends
+    /// at it.
     ///
     /// A secret occupying `[start, start + len)` spans the cut when
-    /// `start < cut < start + len`. Moving the cut to `start` puts the whole
+    /// `start < cut <= start + len`. Moving the cut to `start` puts the whole
     /// secret in the held-back tail, where the next chunk -- or
-    /// `drain_pending` -- redacts it intact.
+    /// `drain_pending` -- redacts it intact. One that ends at the cut is held
+    /// too: a name is replaced only as a whole word, which the byte after it
+    /// decides.
     ///
     /// Bounded: only secrets beginning within `longest_secret` bytes before the
     /// cut can span it, so the scan is over a fixed-size window and the cut
@@ -435,7 +438,7 @@ impl SessionSink {
         for (secret, _) in self.redactions.secrets() {
             let needle = secret.as_bytes();
             for start in from..cut {
-                if start + needle.len() > cut
+                if start + needle.len() >= cut
                     && self.pending.len() >= start + needle.len()
                     && self.pending[start..].starts_with(needle)
                 {

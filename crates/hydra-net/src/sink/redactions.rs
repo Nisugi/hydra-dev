@@ -78,16 +78,16 @@ impl Redactions {
         self.add(&name.to_uppercase(), "<NAME>");
     }
 
-    /// Apply every redaction to a string.
+    /// Apply every redaction to a string, as [`Self::apply_bytes`] does.
     #[must_use]
     pub fn apply(&self, text: &str) -> String {
-        let mut out = text.to_owned();
-        for (secret, replacement) in &self.secrets {
-            if out.contains(secret.as_str()) {
-                out = out.replace(secret.as_str(), replacement);
-            }
+        if self.secrets.is_empty() {
+            return text.to_owned();
         }
-        out
+        // The replacements are ASCII and a match ends where a word does, so
+        // the bytes stay UTF-8.
+        String::from_utf8(self.apply_bytes(text.as_bytes()))
+            .unwrap_or_else(|bytes| String::from_utf8_lossy(bytes.as_bytes()).into_owned())
     }
 
     /// Apply every redaction to raw wire bytes, **byte for byte**.
@@ -112,7 +112,9 @@ impl Redactions {
         'outer: while at < bytes.len() {
             for (secret, replacement) in &self.secrets {
                 let needle = secret.as_bytes();
-                if bytes[at..].starts_with(needle) {
+                if bytes[at..].starts_with(needle)
+                    && (!whole_word(replacement) || word_alone(bytes, at, needle.len()))
+                {
                     out.extend_from_slice(replacement.as_bytes());
                     at += needle.len();
                     continue 'outer;
@@ -125,6 +127,11 @@ impl Redactions {
     }
 
     /// The registered secrets, for the sink's boundary arithmetic.
+    ///
+    /// The account and the real name are replaced wherever no letter
+    /// touches them: an account called `Bob` hides `Bob` and `W_BOB_001`, not
+    /// the start of `Bobby`, which the game's text would otherwise lose. A
+    /// session key is replaced wherever it is.
     ///
     /// Crate-visible, not public: the values are credentials, and the only
     /// legitimate caller is the sink deciding where a chunk may be cut.
@@ -182,4 +189,22 @@ impl Redactions {
         }
         kinds.join(", ")
     }
+}
+
+/// Whether a secret replaced by `replacement` is matched only as a whole
+/// word: names are, a session key is not.
+fn whole_word(replacement: &str) -> bool {
+    replacement != "<KEY>"
+}
+
+/// Whether the `len` bytes at `at` stand alone: no letter touches either
+/// end. Bytes past ASCII count as letters. A digit or `_` does not, since
+/// the account is carried inside the game's ids (`W_ACCOUNT_001`), where it
+/// must still be hidden. An end of the buffer is an edge; the sink keeps a
+/// name that ends a chunk for the next, so that edge is the stream's.
+fn word_alone(bytes: &[u8], at: usize, len: usize) -> bool {
+    let wordy = |byte: u8| byte.is_ascii_alphabetic() || !byte.is_ascii();
+    let before = at.checked_sub(1).and_then(|i| bytes.get(i)).copied();
+    let after = bytes.get(at + len).copied();
+    !before.is_some_and(wordy) && !after.is_some_and(wordy)
 }

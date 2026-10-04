@@ -615,3 +615,40 @@ fn a_command_still_waiting_at_the_end_is_not_lost() {
         .expect("the wire log must write");
     assert_eq!(written, "half a li<!-- CLIENT -->quit<!-- ENDCLIENT -->\n");
 }
+
+/// The account and the real name are replaced as whole words only: an
+/// account called `Grimm` hides `Grimm`, and the game's `Grimmond` is left
+/// as the game sent it.
+#[test]
+fn a_name_is_replaced_only_as_a_whole_word() {
+    let mut r = Redactions::new();
+    r.account("Grimm");
+    assert_eq!(
+        r.apply("Grimmond waves to Grimm. A\tGRIMM\tKEY"),
+        "Grimmond waves to <ACCOUNT>. A\t<ACCOUNT>\tKEY"
+    );
+}
+
+/// A name that ends one write while the word goes on in the next is judged
+/// with the next: the sink keeps it until it can tell.
+#[test]
+fn a_name_that_ends_a_write_is_judged_with_the_next() {
+    let dir = std::env::temp_dir().join("hydra-sink-whole-word");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut redactions = Redactions::new();
+    redactions.account("Grimm");
+    let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", redactions)
+        .expect("the sink must open");
+    sink.wire(true, b"Grimmond waves to Grimm").expect("write");
+    sink.wire(true, b"ond and to Grimm\n").expect("write");
+    sink.flush().expect("flush");
+    let path = sink.bytes_path().to_owned();
+    drop(sink);
+    let written = std::fs::read(&path).expect("readable");
+    let text = String::from_utf8_lossy(&written);
+    assert!(
+        text.contains("Grimmond waves to Grimmond and to <ACCOUNT>"),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
