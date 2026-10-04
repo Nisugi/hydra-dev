@@ -200,6 +200,14 @@ impl Atlas {
         (done, self.areas.len())
     }
 
+    /// How many sheets are laid out so far: what changes what is next door.
+    pub(crate) fn laid_count(&self) -> usize {
+        self.scenes
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .len()
+    }
+
     pub(crate) fn laid(&self, area: &str) -> Option<Arc<MapScene>> {
         self.scenes
             .read()

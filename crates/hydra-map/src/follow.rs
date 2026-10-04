@@ -53,11 +53,18 @@ pub fn room_of(map: &Map, state: &GameState, whence: Origin) -> Option<RoomId> {
 }
 
 /// One character followed across the map: the room it was last found in,
-/// and its arrivals then.
+/// and its arrivals then; and the maps next door last worked out, kept
+/// while it stays on one map and no more are laid out, since working them
+/// out is too much to do every frame.
 #[derive(Debug, Default)]
 pub struct Follower {
     last: Option<(u32, RoomId)>,
+    next_door: Option<NextDoorKept>,
 }
+
+/// The maps next door of the sheet `.0`, worked out when `.1` sheets were
+/// laid out.
+type NextDoorKept = (String, usize, Vec<crate::scene::NextDoor>);
 
 impl Follower {
     /// Where `state` puts the character, as its minimap draws it, over the
@@ -70,7 +77,7 @@ impl Follower {
         };
         match atlas.scene_of(room.0) {
             Ok(scene) => MinimapView::Here {
-                next_door: atlas.next_door(map, &scene.area, AREAS_OUT),
+                next_door: self.next_door_of(map, atlas, &scene.area),
                 scene: Arc::clone(&scene),
                 room: room.0,
                 route: None,
@@ -83,6 +90,28 @@ impl Follower {
                 MinimapView::Waiting(format!("Laying out the map: {done} of {of} areas."))
             }
         }
+    }
+}
+
+impl Follower {
+    /// The maps next door of `sheet`: those kept, while it is the same sheet
+    /// and no more sheets are laid out; else worked out again.
+    fn next_door_of(
+        &mut self,
+        map: &Map,
+        atlas: &Atlas,
+        sheet: &str,
+    ) -> Vec<crate::scene::NextDoor> {
+        let laid = atlas.laid_count();
+        if let Some((kept, at, next_door)) = &self.next_door
+            && kept == sheet
+            && *at == laid
+        {
+            return next_door.clone();
+        }
+        let next_door = atlas.next_door(map, sheet, AREAS_OUT);
+        self.next_door = Some((sheet.to_owned(), laid, next_door.clone()));
+        next_door
     }
 }
 
