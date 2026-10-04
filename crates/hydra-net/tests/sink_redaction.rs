@@ -669,3 +669,41 @@ fn an_account_that_is_the_characters_name_is_kept() {
     other.account_of("someacct", "Nisugi");
     assert_eq!(other.apply("A	SOMEACCT	KEY"), "A	<ACCOUNT>	KEY");
 }
+
+/// A name at the start of bytes that follow a letter is the end of a longer
+/// word, left whole; after anything else it is hidden.
+#[test]
+fn a_name_after_a_letter_written_before_is_left_whole() {
+    let mut r = Redactions::new();
+    r.account("Grimm");
+    assert_eq!(
+        r.apply_bytes_after(Some(b'c'), b"Grimm waves"),
+        b"Grimm waves"
+    );
+    assert_eq!(
+        r.apply_bytes_after(Some(b' '), b"Grimm waves"),
+        b"<ACCOUNT> waves"
+    );
+}
+
+/// Written one byte at a time, so every cut point comes: a name that ends
+/// a longer word is never hidden, and one on its own always is.
+#[test]
+fn every_cut_leaves_a_longer_word_whole() {
+    let dir = std::env::temp_dir().join("hydra-sink-every-cut");
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut redactions = Redactions::new();
+    redactions.account("Grimm");
+    let mut sink = hydra_net::SessionSink::create(&dir, "Tester", "stamp", redactions)
+        .expect("the sink must open");
+    for byte in b"McGrimm waves to Grimm.\n" {
+        sink.wire(true, &[*byte]).expect("write");
+    }
+    sink.flush().expect("flush");
+    let path = sink.bytes_path().to_owned();
+    drop(sink);
+    let written = std::fs::read(&path).expect("readable");
+    let text = String::from_utf8_lossy(&written);
+    assert!(text.contains("McGrimm waves to <ACCOUNT>."), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

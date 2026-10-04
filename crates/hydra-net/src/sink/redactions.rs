@@ -113,6 +113,15 @@ impl Redactions {
     /// UTF-8.
     #[must_use]
     pub fn apply_bytes(&self, bytes: &[u8]) -> Vec<u8> {
+        self.apply_bytes_after(None, bytes)
+    }
+
+    /// [`Self::apply_bytes`] to the bytes that follow `before` in a stream:
+    /// a name at their start is judged with the byte before it, so one cut
+    /// from the end of a longer word (`McGrimm` written as `Mc` and `Grimm`)
+    /// is left whole.
+    #[must_use]
+    pub fn apply_bytes_after(&self, before: Option<u8>, bytes: &[u8]) -> Vec<u8> {
         if self.secrets.is_empty() {
             return bytes.to_vec();
         }
@@ -122,7 +131,7 @@ impl Redactions {
             for (secret, replacement) in &self.secrets {
                 let needle = secret.as_bytes();
                 if bytes[at..].starts_with(needle)
-                    && (!whole_word(replacement) || word_alone(bytes, at, needle.len()))
+                    && (!whole_word(replacement) || word_alone(bytes, at, needle.len(), before))
                 {
                     out.extend_from_slice(replacement.as_bytes());
                     at += needle.len();
@@ -211,9 +220,12 @@ fn whole_word(replacement: &str) -> bool {
 /// the account is carried inside the game's ids (`W_ACCOUNT_001`), where it
 /// must still be hidden. An end of the buffer is an edge; the sink keeps a
 /// name that ends a chunk for the next, so that edge is the stream's.
-fn word_alone(bytes: &[u8], at: usize, len: usize) -> bool {
+fn word_alone(bytes: &[u8], at: usize, len: usize, earlier: Option<u8>) -> bool {
     let wordy = |byte: u8| byte.is_ascii_alphabetic() || !byte.is_ascii();
-    let before = at.checked_sub(1).and_then(|i| bytes.get(i)).copied();
+    let before = match at.checked_sub(1) {
+        Some(i) => bytes.get(i).copied(),
+        None => earlier,
+    };
     let after = bytes.get(at + len).copied();
     !before.is_some_and(wordy) && !after.is_some_and(wordy)
 }

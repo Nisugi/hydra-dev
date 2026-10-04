@@ -37,6 +37,9 @@ pub struct SessionSink {
     /// `stamp_bytes` is: a threshold that changed mid-session would produce
     /// parts of inconsistent size.
     rotate_after: u64,
+    /// The last inbound byte redacted: what the next inbound bytes follow,
+    /// so a name at their start is judged with the byte before it.
+    inbound_before: Option<u8>,
     /// Inbound bytes held back so a secret cannot hide in a chunk boundary.
     ///
     /// Bounded by `longest_secret - 1`, and empty whenever nothing is
@@ -185,6 +188,7 @@ impl SessionSink {
             bytes_path,
             events_path,
             lines_written: 0,
+            inbound_before: None,
             pending: Vec::new(),
             line_open: false,
             awaiting_line_end: Vec::new(),
@@ -393,7 +397,7 @@ impl SessionSink {
         let hold = self.redactions.longest_secret().saturating_sub(1);
         if hold == 0 {
             // Nothing registered: redact in place.
-            return Some(self.redactions.apply_bytes(bytes));
+            return Some(self.redact_inbound(bytes));
         }
 
         self.pending.extend_from_slice(bytes);
@@ -415,7 +419,18 @@ impl SessionSink {
             return None;
         }
         let head: Vec<u8> = self.pending.drain(..safe).collect();
-        Some(self.redactions.apply_bytes(&head))
+        Some(self.redact_inbound(&head))
+    }
+
+    /// Redact the next inbound bytes, after those redacted before them.
+    fn redact_inbound(&mut self, bytes: &[u8]) -> Vec<u8> {
+        let redacted = self
+            .redactions
+            .apply_bytes_after(self.inbound_before, bytes);
+        if let Some(last) = bytes.last() {
+            self.inbound_before = Some(*last);
+        }
+        redacted
     }
 
     /// Move a proposed cut back until no registered secret spans it or ends
@@ -465,7 +480,7 @@ impl SessionSink {
     fn drain_pending(&mut self) -> io::Result<()> {
         if !self.pending.is_empty() {
             let tail: Vec<u8> = std::mem::take(&mut self.pending);
-            let redacted = self.redactions.apply_bytes(&tail);
+            let redacted = self.redact_inbound(&tail);
             self.write_bytes(&redacted)?;
         }
         for record in std::mem::take(&mut self.awaiting_line_end) {
