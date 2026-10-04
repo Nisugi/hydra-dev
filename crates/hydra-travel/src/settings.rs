@@ -1,0 +1,502 @@
+//! The travel settings: go2's, kept in the character's settings file under
+//! [`SECTION`] and shown on its **Travel** page (the author, 2026-10-03,
+//! agreeing they belong in the settings menu like every other setting).
+//!
+//! Blueprint: Cena's `cena-behavior/src/travel/settings.rs` and the audit of
+//! go2's settings in Cena `plan/24` section 6.
+//!
+//! # Every setting the map asks about, and go2's own
+//!
+//! [`TABLE`] names each once. The map's are every name the built-in map asks
+//! (`Map::setting_names`, held to this table by a test); go2's own are the
+//! ones its walker reads. Upstream spells two of the map's two ways
+//! (`keysack`, `Mularos_Lover`): one row answers to both ([`Key::also`]).
+//!
+//! # Unset is not unknown
+//!
+//! Lich keeps these in `UserVars`, and one never set is `nil`: not `true`,
+//! not set. So a walker is given **every** setting ([`TravelSettings::for_walker`]),
+//! an unset one as its default -- empty for a switch that is off or words
+//! not given, `auto` for the ice -- and the map's questions about them always
+//! have an answer, as they do in Lich.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde::{Deserialize, Serialize};
+
+/// The section of the character's settings file these are kept in.
+pub const SECTION: &str = "travel";
+
+/// The settings as the file keeps them: each by name, as text, as go2 keeps
+/// them. A switch is `true` when on and absent when off.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct TravelSettings(pub BTreeMap<String, String>);
+
+/// What sort of value a setting takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum KeyKind {
+    /// On or off.
+    Toggle,
+    /// Words, or nothing.
+    Text,
+    /// A whole number from `min` to `max`.
+    Whole {
+        /// The least.
+        min: u32,
+        /// The most.
+        max: u32,
+    },
+    /// A number of seconds from `min` to `max`.
+    Seconds {
+        /// The least.
+        min: f64,
+        /// The most.
+        max: f64,
+    },
+    /// One of these: the value, and what a player calls it.
+    Choice(&'static [(&'static str, &'static str)]),
+}
+
+/// One setting.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Key {
+    /// Its name, as go2 and the map spell it.
+    pub name: &'static str,
+    /// Its other spellings in the map, answered by the same value.
+    pub also: &'static [&'static str],
+    /// What the page calls it.
+    pub label: &'static str,
+    /// What the page says of it.
+    pub help: &'static str,
+    /// What it takes.
+    pub kind: KeyKind,
+    /// Its value when unset: for a switch, the word the map asks for when
+    /// it is on (`true`, or `yes` where upstream asks for that).
+    pub default: &'static str,
+}
+
+impl Key {
+    const fn toggle(name: &'static str, label: &'static str, help: &'static str) -> Key {
+        Key {
+            name,
+            also: &[],
+            label,
+            help,
+            kind: KeyKind::Toggle,
+            default: "true",
+        }
+    }
+
+    const fn text(name: &'static str, label: &'static str, help: &'static str) -> Key {
+        Key {
+            name,
+            also: &[],
+            label,
+            help,
+            kind: KeyKind::Text,
+            default: "",
+        }
+    }
+
+    const fn also(mut self, also: &'static [&'static str]) -> Key {
+        self.also = also;
+        self
+    }
+
+    const fn on_word(mut self, word: &'static str) -> Key {
+        self.default = word;
+        self
+    }
+}
+
+/// How ice is crossed (`ice_mode`): go2's three.
+pub const ICE_MODES: &[(&str, &str)] = &[
+    ("auto", "Auto: wait on ice when likely to slip"),
+    ("run", "Run: never wait"),
+    ("wait", "Wait: always wait"),
+];
+
+/// A private property's help, the same for each: the map routes through it
+/// only for a character that may go in.
+const PROPERTY: &str = "A private property the map can route through, as go2's setting of \
+                        this name: set it only if this character may go in.";
+
+/// Every travel setting, in the page's order.
+pub const TABLE: &[Key] = &[
+    Key::toggle(
+        "use_urchins",
+        "Use the urchin guides",
+        "Let a route use the urchin guides, while the game says they are paid for.",
+    ),
+    Key::toggle(
+        "use_portmasters",
+        "Use the portmasters",
+        "Let a route sail with the portmasters.",
+    ),
+    Key::toggle(
+        "use_seeking",
+        "Use Voln's symbol of seeking",
+        "Let a route use the Order of Voln's symbol of seeking.",
+    ),
+    Key {
+        name: "ice_mode",
+        also: &[],
+        label: "Ice",
+        help: "How icy paths are crossed: run, wait for footing, or wait only when likely to \
+               slip (heavily loaded, or untrained in survival without Haste).",
+        kind: KeyKind::Choice(ICE_MODES),
+        default: "auto",
+    },
+    Key::toggle(
+        "vaalor_shortcut",
+        "Vaalor shortcut",
+        "Let a route take the rocky trail into Ta'Vaalor.",
+    ),
+    Key::toggle(
+        "car_to_sos",
+        "Caravan to Sanctum of Scales",
+        "Let a route ride the caravan to the Sanctum of Scales.",
+    ),
+    Key::toggle(
+        "car_from_sos",
+        "Caravan from Sanctum of Scales",
+        "Let a route ride the caravan back from the Sanctum of Scales.",
+    ),
+    Key::toggle(
+        "use_day_pass",
+        "Use day passes",
+        "Travel between towns on a Chronomage day pass from the day pass sack.",
+    ),
+    Key::text(
+        "day_pass_sack",
+        "Day pass sack",
+        "The container day passes are kept in.",
+    ),
+    Key::text(
+        "buy_day_pass",
+        "Buy day passes",
+        "yes to buy a pass when none held serves; or the routes to buy for, such as imt,wl.",
+    ),
+    Key::text(
+        "fwi_trinket",
+        "Mist Harbor trinket",
+        "The trinket that takes this character to Mist Harbor, by its name.",
+    ),
+    Key::text(
+        "rogue_password",
+        "Rogue guild password",
+        "The rogue guild's password, for its doors.",
+    ),
+    Key::text(
+        "key",
+        "House key",
+        "The key a private property's door takes, by its name.",
+    ),
+    Key::text(
+        "key_sack",
+        "House key sack",
+        "The container that key is kept in.",
+    )
+    .also(&["keysack"]),
+    Key::toggle(
+        "premium",
+        "Premium",
+        "This account is Premium, for the routes only Premium may take.",
+    ),
+    Key::toggle(
+        "allow_vornavis",
+        "Allow Vornavis",
+        "Let a route pass through Vornavis.",
+    ),
+    Key::toggle(
+        "annoy_ylandra",
+        "Annoy Ylandra",
+        "Let a route take the way that annoys Ylandra.",
+    )
+    .on_word("yes"),
+    Key::text("mularos_lover", "Mularos' Lover", PROPERTY).also(&["Mularos_Lover"]),
+    Key::text("peregrine", "Peregrine", PROPERTY),
+    Key::text("journeys_end", "Journey's End", PROPERTY),
+    Key::text("safe_harbor", "Safe Harbor", PROPERTY),
+    Key::text("spindrift", "Spindrift", PROPERTY),
+    Key::text("sunset_cabin", "Sunset Cabin", PROPERTY),
+    Key::toggle("black_swan", "Black Swan", PROPERTY),
+    Key::toggle("prestidigitorium", "Prestidigitorium", PROPERTY),
+    Key::toggle("cuddfan_hollow", "Cuddfan Hollow", PROPERTY).also(&["Cuddfan_Hollow"]),
+    Key::toggle("elaienaran_haven", "Elaienaran Haven", PROPERTY).also(&["Elaienaran_Haven"]),
+    Key::toggle("oleander_house", "Oleander House", PROPERTY).also(&["Oleander_House"]),
+    Key::toggle("shivergale", "Shivergale", PROPERTY).also(&["Shivergale"]),
+    // go2's own: what the walker reads, not the map.
+    Key::toggle(
+        "get_silvers",
+        "Fetch silver from the bank",
+        "Short of what a route charges, walk to a bank first. Off, go anyway.",
+    ),
+    Key::toggle(
+        "get_return_trip_silvers",
+        "Fetch silver for the way back",
+        "Count the return trip in the silver fetched.",
+    ),
+    Key::toggle(
+        "use_gigas_hwtravel",
+        "Use gigas fragments to the Hinterwilds",
+        "Cross to and from the Hinterwilds by gigas fragments.",
+    ),
+    Key {
+        name: "gigas_min_number",
+        also: &[],
+        label: "Gigas fragments kept back",
+        help: "Take the fragment crossing only with at least this many.",
+        kind: KeyKind::Whole { min: 0, max: 1000 },
+        default: "4",
+    },
+    Key {
+        name: "typeahead",
+        also: &[],
+        label: "Moves sent ahead",
+        help: "How many moves the game holds beyond the one it is doing: plain moves go \
+               1 + this at a time. 0 for one move at a time.",
+        kind: KeyKind::Whole { min: 0, max: 5 },
+        default: "2",
+    },
+    Key {
+        name: "delay",
+        also: &[],
+        label: "Pause in each room",
+        help: "Seconds to wait in every room walked into.",
+        kind: KeyKind::Seconds {
+            min: 0.0,
+            max: 30.0,
+        },
+        default: "0",
+    },
+    Key::toggle(
+        "stop_for_dead",
+        "Stop beside the dead",
+        "Halt the walk beside a dead character, rather than walking on.",
+    ),
+];
+
+/// The setting called `name`, by any of its spellings, without regard to
+/// case.
+#[must_use]
+pub fn key(name: &str) -> Option<&'static Key> {
+    TABLE.iter().find(|key| {
+        key.name.eq_ignore_ascii_case(name)
+            || key.also.iter().any(|also| also.eq_ignore_ascii_case(name))
+    })
+}
+
+/// Whether `word` turns a switch on: go2's own reading (`go2.lic:846`).
+fn on_word(word: &str) -> Option<bool> {
+    match word.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "yes" => Some(true),
+        "off" | "false" | "no" => Some(false),
+        _ => None,
+    }
+}
+
+impl TravelSettings {
+    /// Whether the switch `name` is on.
+    #[must_use]
+    pub fn on(&self, name: &str) -> bool {
+        self.0.get(name).is_some_and(|is| on_word(is) == Some(true))
+    }
+
+    /// The value of `key` as the page shows it: what is set, else its
+    /// default (a switch's default is off).
+    #[must_use]
+    pub fn shown(&self, key: &Key) -> String {
+        match (self.0.get(key.name), key.kind) {
+            (Some(set), _) => set.clone(),
+            (None, KeyKind::Toggle) => "false".to_owned(),
+            (None, _) => key.default.to_owned(),
+        }
+    }
+
+    /// Every setting as the map asks: each of [`TABLE`] by every spelling,
+    /// a switch that is on as the word the map asks for and one that is off
+    /// as nothing, the rest as set or by default. Unset is not unknown
+    /// (module docs).
+    #[must_use]
+    pub fn for_walker(&self) -> HashMap<String, String> {
+        let mut settings = HashMap::new();
+        for key in TABLE {
+            let value = match key.kind {
+                KeyKind::Toggle if self.on(key.name) => key.default.to_owned(),
+                KeyKind::Toggle => String::new(),
+                _ => self.shown(key),
+            };
+            for name in std::iter::once(key.name).chain(key.also.iter().copied()) {
+                settings.insert(name.to_owned(), value.clone());
+            }
+        }
+        settings
+    }
+
+    /// Set `name` to `to`, or back to its default (`None`). What was done,
+    /// in words; why not, when `to` is not a value it takes.
+    ///
+    /// # Errors
+    ///
+    /// No such setting, or a value it does not take.
+    pub fn set(&mut self, name: &str, to: Option<&str>) -> Result<String, String> {
+        let key = key(name).ok_or_else(|| format!("Travel has no setting {name}."))?;
+        let Some(to) = to.map(str::trim) else {
+            self.0.remove(key.name);
+            return Ok(format!("{} is back to {}.", key.label, self.said(key)));
+        };
+        let value = match key.kind {
+            KeyKind::Toggle => match on_word(to) {
+                Some(true) => "true".to_owned(),
+                Some(false) => {
+                    self.0.remove(key.name);
+                    return Ok(format!("{} is off.", key.label));
+                }
+                None => return Err(format!("{} is on or off.", key.label)),
+            },
+            KeyKind::Text => to.to_owned(),
+            KeyKind::Whole { min, max } => match to.parse::<u32>() {
+                Ok(number) if (min..=max).contains(&number) => number.to_string(),
+                _ => return Err(format!("{} is a whole number, {min} to {max}.", key.label)),
+            },
+            KeyKind::Seconds { min, max } => match to.parse::<f64>() {
+                Ok(seconds) if (min..=max).contains(&seconds) => seconds.to_string(),
+                _ => {
+                    return Err(format!(
+                        "{} is a number of seconds, {min} to {max}.",
+                        key.label
+                    ));
+                }
+            },
+            KeyKind::Choice(choices) => {
+                let Some((value, _)) = choices
+                    .iter()
+                    .find(|(value, _)| value.eq_ignore_ascii_case(to))
+                else {
+                    let values: Vec<&str> = choices.iter().map(|(value, _)| *value).collect();
+                    return Err(format!("{} is one of {}.", key.label, values.join(", ")));
+                };
+                (*value).to_owned()
+            }
+        };
+        if value.is_empty() {
+            self.0.remove(key.name);
+        } else {
+            self.0.insert(key.name.to_owned(), value);
+        }
+        Ok(format!("{} is {}.", key.label, self.said(key)))
+    }
+
+    /// `key`'s value now, as a sentence says it.
+    fn said(&self, key: &Key) -> String {
+        match key.kind {
+            KeyKind::Toggle if self.on(key.name) => "on".to_owned(),
+            KeyKind::Toggle => "off".to_owned(),
+            _ => match self.shown(key) {
+                shown if shown.is_empty() => "not set".to_owned(),
+                shown => shown,
+            },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cena_map::Cond;
+
+    use super::*;
+
+    /// Every name the built-in map asks about is a setting here, so none is
+    /// left unknown to every walker; and each is named once.
+    #[test]
+    fn every_setting_the_map_asks_about_is_here() {
+        let map = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("the built-in map");
+        let missing: Vec<String> = map
+            .setting_names()
+            .into_iter()
+            .filter(|name| {
+                !TABLE
+                    .iter()
+                    .any(|key| key.name == name || key.also.contains(&name.as_str()))
+            })
+            .collect();
+        assert_eq!(missing, Vec::<String>::new());
+        let mut names: Vec<&str> = TABLE
+            .iter()
+            .flat_map(|key| std::iter::once(key.name).chain(key.also.iter().copied()))
+            .collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count, "a name twice");
+    }
+
+    #[test]
+    fn unset_answers_as_lich_does() {
+        let walker = cena_map::Walker {
+            settings: TravelSettings::default().for_walker(),
+            ..cena_map::Walker::default()
+        };
+        // nil == true is false in Ruby; nil is not set.
+        assert_eq!(
+            Cond::Setting("use_urchins".into(), "true".into()).ask(&walker),
+            Some(false)
+        );
+        assert_eq!(
+            Cond::SettingIsSet("rogue_password".into()).ask(&walker),
+            Some(false)
+        );
+        assert!(Cond::Setting("ice_mode".into(), "auto".into()).holds(&walker));
+    }
+
+    #[test]
+    fn a_switch_is_on_as_the_map_asks_and_by_every_spelling() {
+        let mut settings = TravelSettings::default();
+        assert_eq!(
+            settings.set("use_portmasters", Some("on")),
+            Ok("Use the portmasters is on.".into())
+        );
+        settings
+            .set("annoy_ylandra", Some("yes"))
+            .expect("a switch");
+        settings
+            .set("Cuddfan_Hollow", Some("true"))
+            .expect("a switch");
+        settings.set("keysack", Some("cloak")).expect("words");
+        let walker = cena_map::Walker {
+            settings: settings.for_walker(),
+            ..cena_map::Walker::default()
+        };
+        assert!(Cond::Setting("use_portmasters".into(), "true".into()).holds(&walker));
+        assert!(Cond::Setting("annoy_ylandra".into(), "yes".into()).holds(&walker));
+        assert!(Cond::Setting("Cuddfan_Hollow".into(), "true".into()).holds(&walker));
+        assert!(Cond::SettingIsSet("key_sack".into()).holds(&walker));
+        assert!(Cond::SettingIsSet("keysack".into()).holds(&walker));
+        assert_eq!(
+            settings.0.get("key_sack").map(String::as_str),
+            Some("cloak")
+        );
+    }
+
+    #[test]
+    fn off_and_unset_are_the_same_and_a_bad_value_is_refused() {
+        let mut settings = TravelSettings::default();
+        settings.set("premium", Some("on")).expect("a switch");
+        settings.set("premium", Some("off")).expect("a switch");
+        assert_eq!(settings, TravelSettings::default());
+        assert!(settings.set("premium", Some("maybe")).is_err());
+        assert!(settings.set("ice_mode", Some("skate")).is_err());
+        assert!(settings.set("typeahead", Some("9")).is_err());
+        assert!(settings.set("nonsense", Some("on")).is_err());
+        assert_eq!(
+            settings.set("ice_mode", Some("WAIT")),
+            Ok("Ice is wait.".into())
+        );
+        assert_eq!(
+            settings.set("ice_mode", None),
+            Ok("Ice is back to auto.".into())
+        );
+    }
+}

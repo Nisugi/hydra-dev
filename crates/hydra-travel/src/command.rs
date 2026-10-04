@@ -1,0 +1,223 @@
+//! What a player types to travel: go2's own words, after Hydra's symbol (the
+//! author, 2026-10-03: *"yes hydra is . keeping go2's words"*).
+//!
+//! ```text
+//! .go2 bank                 walk to the nearest bank
+//! .go2 228   .go2 u7120     ...to a room, by the map's number or the game's
+//! .go2 targets              the places there are to go
+//! .go2 list                 the names you have saved
+//! .go2 save den             this room is "den", for this character
+//! .go2 save den --global    ...for every character
+//! .go2 save den=228,current ...and these rooms; the nearest is meant
+//! .go2 delete den           forget it (--global: everyone's)
+//! .go2 stop                 stop walking
+//! .go2 coverage             how much of the map Hydra walks yet
+//! .route2 bank              show the way, and send nothing
+//! .go2 help                 these
+//! ```
+//!
+//! **A word is as Lich's parser takes a script's name**: `;go` runs go2, so
+//! `.go` is `.go2` here, and `.ro` is `.route2` -- any start of the word of
+//! two letters or more.
+//!
+//! Blueprint: Cena's `cena-behavior/src/travel/command.rs`, less Lich's
+//! `;kill go2`, which `.stop` and `.go2 stop` are here.
+
+/// What `.go2 help` says, a line each.
+pub const HELP: &[&str] = &[
+    "go2 <place>              walk to the nearest one: go2 bank",
+    "go2 <room>               ...to a room, by the map's number or the game's: go2 228, go2 u7120",
+    "go2 targets              the places there are to go",
+    "go2 list                 the names you have saved",
+    "go2 save <name>          this room is <name>, for this character; --global for every character",
+    "go2 save <name>=228,current   ...these rooms; the nearest one is meant",
+    "go2 delete <name>        forget it; --global for everyone's",
+    "go2 stop                 stop walking",
+    "go2 coverage             how much of the map Hydra walks yet",
+    "route2 <place>           show the way, and send nothing",
+];
+
+/// One thing asked of travel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// The command list, [`HELP`].
+    Help,
+    /// Walk there.
+    Go(String),
+    /// Say the way there. Sends nothing.
+    Route(String),
+    /// List the places the map names, town by town.
+    Places,
+    /// List the names the player has saved.
+    List,
+    /// From now on `name` means these rooms: each a number, `u<uid>`, or
+    /// `current`. None given means `current`.
+    Save {
+        /// The name, as typed (it may hold spaces).
+        name: String,
+        /// The words after `=`, trimmed and lowercased; empty when none.
+        rooms: Vec<String>,
+        /// For every character, not just this one.
+        global: bool,
+    },
+    /// Forget a saved name.
+    Forget {
+        /// The name, as typed.
+        name: String,
+        /// Everyone's, not this character's.
+        global: bool,
+    },
+    /// Stop the walk under way.
+    Stop,
+    /// How much of the map the walker crosses yet.
+    Coverage,
+}
+
+/// Whether `typed` is `word`, or a start of it of two letters or more, as
+/// Lich takes a script's name.
+fn is(typed: &str, word: &str) -> bool {
+    typed.len() >= 2 && word.starts_with(typed)
+}
+
+/// The travel command `line` is, **its symbol already gone**. `None`: not
+/// travel's. `Some(Err(_))`: travel's, said wrongly.
+#[must_use]
+pub fn parse(line: &str) -> Option<Result<Command, String>> {
+    let mut words = line.split_whitespace();
+    let script = words.next()?.to_lowercase();
+    let rest: Vec<&str> = words.collect();
+    let global = rest.contains(&"--global");
+    let rest: Vec<&str> = rest
+        .into_iter()
+        .filter(|word| *word != "--global")
+        .collect();
+    let said = rest.join(" ");
+    let first = rest.first().map(|word| word.to_lowercase());
+    if is(&script, "route2") {
+        return Some(match first.as_deref() {
+            Some(_) => Ok(Command::Route(said)),
+            None => Err("route2 where? .route2 bank".to_owned()),
+        });
+    }
+    if !is(&script, "go2") {
+        return None;
+    }
+    let alone = rest.len() == 1;
+    Some(match first.as_deref() {
+        None => Err("go2 where? .go2 bank, or .go2 targets for a list".to_owned()),
+        Some("targets") if alone => Ok(Command::Places),
+        Some("help") if alone => Ok(Command::Help),
+        Some("list") if alone => Ok(Command::List),
+        Some("stop") if alone => Ok(Command::Stop),
+        Some("coverage") if alone => Ok(Command::Coverage),
+        Some("save") => named(&rest[1..]).map(|(name, rooms)| Command::Save {
+            name,
+            rooms,
+            global,
+        }),
+        Some("delete") => named(&rest[1..]).map(|(name, _)| Command::Forget { name, global }),
+        Some(_) => Ok(Command::Go(said)),
+    })
+}
+
+/// `den`, or `den=228,current`: the name, and the rooms if any were given.
+fn named(words: &[&str]) -> Result<(String, Vec<String>), String> {
+    let said = words.join(" ");
+    let (name, rooms) = said.split_once('=').unwrap_or((&said, ""));
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("it needs a name: .go2 save den".to_owned());
+    }
+    let rooms = rooms
+        .split(',')
+        .map(str::trim)
+        .filter(|room| !room.is_empty())
+        .map(str::to_lowercase)
+        .collect();
+    Ok((name.to_owned(), rooms))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(line: &str) -> Command {
+        parse(line).unwrap().unwrap()
+    }
+
+    #[test]
+    fn what_travel_does_not_know_is_not_travels() {
+        for line in [
+            "hunt",
+            "g bank",
+            "go22 bank",
+            "r bank",
+            "routes bank",
+            "",
+            "  ",
+        ] {
+            assert_eq!(parse(line), None, "{line:?}");
+        }
+    }
+
+    /// `;go` runs go2 in Lich: any start of two letters or more.
+    #[test]
+    fn a_start_of_the_word_is_the_word() {
+        for line in ["go bank", "GO2 bank", "go2 bank"] {
+            assert_eq!(ok(line), Command::Go("bank".into()), "{line}");
+        }
+        for line in ["ro bank", "route bank", "route2 bank"] {
+            assert_eq!(ok(line), Command::Route("bank".into()), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_place_is_everything_after_the_word() {
+        assert_eq!(
+            ok("  GO2  general store "),
+            Command::Go("general store".into())
+        );
+        assert_eq!(ok("go2 u7120"), Command::Go("u7120".into()));
+        // A place may be called what a word of go2's is, if it has more to it.
+        assert_eq!(ok("go2 list of kings"), Command::Go("list of kings".into()));
+    }
+
+    #[test]
+    fn go2s_own_words_are_its_own() {
+        assert_eq!(ok("go2 targets"), Command::Places);
+        assert_eq!(ok("go help"), Command::Help);
+        assert_eq!(ok("go2 list"), Command::List);
+        assert_eq!(ok("go2 stop"), Command::Stop);
+        assert_eq!(ok("go2 coverage"), Command::Coverage);
+    }
+
+    #[test]
+    fn a_name_is_saved_for_the_character_unless_told_global() {
+        let saved = |rooms: &[&str], global| Command::Save {
+            name: "my den".into(),
+            rooms: rooms.iter().map(|room| (*room).to_owned()).collect(),
+            global,
+        };
+        assert_eq!(ok("go2 save my den"), saved(&[], false));
+        assert_eq!(ok("go2 save my den --global"), saved(&[], true));
+        assert_eq!(ok("go2 save --global my den"), saved(&[], true));
+        assert_eq!(
+            ok("go2 save my den=228, Current,u7120"),
+            saved(&["228", "current", "u7120"], false)
+        );
+        assert_eq!(
+            ok("go2 delete my den --global"),
+            Command::Forget {
+                name: "my den".into(),
+                global: true
+            }
+        );
+    }
+
+    #[test]
+    fn a_command_said_wrongly_is_travels_to_answer() {
+        for line in ["go2", "route2", "go2 save", "go2 delete --global"] {
+            assert!(matches!(parse(line), Some(Err(_))), "{line}");
+        }
+    }
+}

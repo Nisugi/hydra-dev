@@ -2,7 +2,8 @@
 //! (`hydra_session::settings_store`): *General*, the command symbol and
 //! whether creatures' tags are shown (`.targetid`);
 //! *Player log*, which feeds are written and how old days are kept; and
-//! *Theme*, the theme its window wears and its own accent.
+//! *Theme*, the theme its window wears and its own accent; and *Travel*,
+//! go2's settings (`hydra_travel::settings`).
 //!
 //! Blueprint: Cena's `crates/cena/src/general.rs`, `pages.rs` and
 //! `theme_page.rs`, their *General*, *Player log* and *Theme* pages; the sorter, `.targetid` and recording
@@ -20,6 +21,7 @@ use hydra_session::player_log::archive::{self, Archive};
 use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTION};
 use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
+use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
 use hydra_ui::theme::{Chosen, Themes};
 
@@ -29,6 +31,8 @@ pub(crate) const GENERAL: &str = "general";
 pub(crate) const LOG: &str = "log";
 /// The *Theme* page's id.
 pub(crate) const THEME: &str = "theme";
+/// The *Travel* page's id.
+pub(crate) const TRAVEL: &str = "travel";
 
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
@@ -85,6 +89,7 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     let mut general = page(GENERAL, "General", "at once");
     let mut log = page(LOG, "Player log", "the next time the character logs in");
     let mut theme = page(THEME, "Theme", "at once");
+    let mut travel = page(TRAVEL, "Travel", "the next route asked for");
     let rows = settings_store::load(dir, instance, name)
         .map_err(|why| why.to_string())
         .and_then(|file| {
@@ -98,21 +103,23 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, Chosen::SECTION)?,
                     &Themes::load(&dir.join("themes")).names(),
                 ),
+                travel_rows(&section(&file, travel::SECTION)?),
             ))
         });
     match rows {
-        Ok((general_rows, log_rows, theme_rows)) => {
+        Ok((general_rows, log_rows, theme_rows, travel_rows)) => {
             general.rows = general_rows;
             log.rows = log_rows;
             theme.rows = theme_rows;
+            travel.rows = travel_rows;
         }
         Err(why) => {
-            for page in [&mut general, &mut log, &mut theme] {
+            for page in [&mut general, &mut log, &mut theme, &mut travel] {
                 page.problem = Some(format!("Nothing here is changed while {why}"));
             }
         }
     }
-    Ok(vec![general, log, theme])
+    Ok(vec![general, log, theme, travel])
 }
 
 /// One section of `file`, or why it does not read.
@@ -147,6 +154,41 @@ pub(crate) fn chosen(dir: &Path, character: &str) -> Chosen {
 /// Whether `character`'s creatures' tags are shown.
 pub(crate) fn targetid(dir: &Path, character: &str) -> Shown {
     read(dir, character, Shown::SECTION)
+}
+
+/// `character`'s travel settings.
+pub(crate) fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
+    read(dir, character, travel::SECTION)
+}
+
+/// The *Travel* page's rows: every setting, in the table's order.
+fn travel_rows(settings: &TravelSettings) -> Vec<Row> {
+    travel::TABLE
+        .iter()
+        .map(|key| Row {
+            key: key.name.to_owned(),
+            label: key.label.to_owned(),
+            help: key.help.to_owned(),
+            kind: match key.kind {
+                KeyKind::Toggle => RowKind::Toggle,
+                KeyKind::Text => RowKind::Text,
+                KeyKind::Whole { min, max } => RowKind::Whole { min, max },
+                KeyKind::Seconds { min, max } => RowKind::Number { min, max },
+                KeyKind::Choice(choices) => RowKind::Choice(
+                    choices
+                        .iter()
+                        .map(|(value, said)| ((*value).to_owned(), (*said).to_owned()))
+                        .collect(),
+                ),
+            },
+            value: match key.kind {
+                KeyKind::Toggle => Value::On(settings.on(key.name)),
+                _ => Value::Text(settings.shown(key)),
+            },
+            here: settings.0.contains_key(key.name),
+            from: None,
+        })
+        .collect()
 }
 
 /// `character`'s command symbols: Hydra's, and its Lich's.
@@ -477,6 +519,12 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             let mut chosen: Chosen = section(&file, Chosen::SECTION)?;
             let said = theme_change(&mut chosen, name, key, to)?;
             put(&mut file, Chosen::SECTION, &chosen)?;
+            said
+        }
+        (TRAVEL, key) => {
+            let mut settings: TravelSettings = section(&file, travel::SECTION)?;
+            let said = settings.set(key, to)?;
+            put(&mut file, travel::SECTION, &settings)?;
             said
         }
         (page, key) => return Err(format!("The {page} page has no setting {key}.")),

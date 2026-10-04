@@ -1,0 +1,25 @@
+[package]
+name = "hydra-travel"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+hydra-model = { path = "../hydra-model" }
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-map = { path = "../hydra-map" }
+# The travel file is written as every other file of Hydra's is: atomically,
+# under its lock.
+hydra-session = { path = "../hydra-session" }
+# The map's vocabulary -- crossings, costs, conditions, the walker's facts
+# and the pathfinder -- as hydra-map reads it, at the same commit.
+cena-map = { git = "https://github.com/Nisugi/cena", branch = "main" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+# The map built in, for the tests over the real thing.
+cena-gs-map = { git = "https://github.com/Nisugi/hydra-mapper", branch = "main" }
+
+[lints]
+workspace = true

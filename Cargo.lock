@@ -1771,6 +1771,7 @@ dependencies = [
  "hydra-net",
  "hydra-protocol",
  "hydra-session",
+ "hydra-travel",
  "hydra-ui",
  "keyring",
  "rpassword",
@@ -1886,6 +1887,20 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hydra-travel"
+version = "0.1.0"
+dependencies = [
+ "cena-gs-map",
+ "cena-map",
+ "hydra-map",
+ "hydra-model",
+ "hydra-protocol",
+ "hydra-session",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

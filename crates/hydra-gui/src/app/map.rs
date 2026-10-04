@@ -44,7 +44,7 @@ impl Mapped {
         let started = std::thread::Builder::new()
             .name("map".to_owned())
             .spawn(move || {
-                let loaded = hydra_map::load().map(|loaded| {
+                let loaded = hydra_map::shared().clone().map(|loaded| {
                     let atlas = Atlas::start(&loaded.map, &loaded.hash, &data);
                     (loaded.map, atlas)
                 });

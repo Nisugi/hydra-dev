@@ -1,8 +1,8 @@
 //! The map, for the minimap: hydra-mapper's `gs.map` built in, each of its
 //! areas laid out by hydra-mapper's engine and kept ([`Atlas`]), each
 //! character followed across them ([`Follower`]), and what the minimap
-//! draws ([`MinimapView`], [`MapScene`]). Display only: travel comes once
-//! the front end is done (the author, 2026-10-02).
+//! draws ([`MinimapView`], [`MapScene`]). Loaded once for everyone who
+//! asks ([`shared`]): the minimaps, and travel (`hydra-travel`).
 //!
 //! Blueprint: Cena's `crates/cena/src/atlas/` and `map_context.rs`, and
 //! `cena-ui/src/map_scene.rs`; the map, its decoder and its locator are
@@ -17,7 +17,7 @@ mod room;
 mod scene;
 
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
@@ -32,7 +32,7 @@ pub use scene::{
 pub const MAP_ENV: &str = "HYDRA_MAP";
 
 /// The map, and the fingerprint of its bytes the layout cache is kept by.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Loaded {
     /// The map.
     pub map: Arc<Map>,
@@ -54,6 +54,14 @@ pub fn load() -> Result<Loaded, String> {
         }
         None => decode(cena_gs_map::GS_MAP),
     }
+}
+
+/// The map, loaded the first time anyone asks and kept for the process:
+/// [`load`]'s answer, shared by the minimaps and travel. Blocks while it
+/// loads, so ask it off any thread that draws.
+pub fn shared() -> &'static Result<Loaded, String> {
+    static SHARED: OnceLock<Result<Loaded, String>> = OnceLock::new();
+    SHARED.get_or_init(load)
 }
 
 /// The map in `bytes`.

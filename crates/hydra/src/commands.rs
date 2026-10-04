@@ -12,7 +12,8 @@
 //! "I do not know" by the session. It never reaches the game either way.
 //!
 //! The families so far: `help`, `history`, `theme`, `targetid`, `highlight`,
-//! `to` and `all` (`relay`), `lich`, and `stop`.
+//! `to` and `all` (`relay`), `lich`, `go2` and `route2` (`travel_command`),
+//! and `stop`.
 
 use std::sync::Arc;
 
@@ -32,6 +33,7 @@ pub(crate) const HELP: &[&str] = &[
     "doll face <deg>      turn this window's doll; doll import <folder>, your VellumFE dolls into Hydra's",
     "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
     "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
+    "go2 help         travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
     "stop             stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
@@ -57,7 +59,8 @@ pub(crate) fn install(
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), characters),
-        crate::lich_command::family(handle.clone(), roster_name, lichs.clone()),
+        crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
+        crate::travel_command::family(handle.clone(), roster_name),
         stop(handle.clone()),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
