@@ -134,16 +134,7 @@ impl Host {
     where
         C: Connector + 'static,
     {
-        if let Some(holder) = self
-            .sessions
-            .values()
-            .find(|s| s.is_running() && s.who.account.eq_ignore_ascii_case(&who.account))
-        {
-            return Err(AddError::AccountInUse {
-                account: who.account,
-                by: holder.who.character.clone(),
-            });
-        }
+        self.may_add(&who.account)?;
         let id = SessionId(self.next);
         self.next += 1;
         let handle = session.handle();
@@ -159,6 +150,27 @@ impl Host {
             },
         );
         Ok(id)
+    }
+
+    /// Whether a session for `account` may be added now: what [`Self::add`]
+    /// checks, asked before anything for the session is opened.
+    ///
+    /// # Errors
+    ///
+    /// [`AddError::AccountInUse`] when a running session already holds the
+    /// account.
+    pub fn may_add(&self, account: &str) -> Result<(), AddError> {
+        match self
+            .sessions
+            .values()
+            .find(|s| s.is_running() && s.who.account.eq_ignore_ascii_case(account))
+        {
+            Some(holder) => Err(AddError::AccountInUse {
+                account: account.to_owned(),
+                by: holder.who.character.clone(),
+            }),
+            None => Ok(()),
+        }
     }
 
     /// Every session, in the order they were added.

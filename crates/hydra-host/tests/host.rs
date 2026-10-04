@@ -98,7 +98,17 @@ async fn a_second_character_on_one_account_is_refused() {
             by: "Nisugi".to_owned(),
         })
     );
+    // Asked before anything is opened, the answer is the same.
+    assert_eq!(
+        host.may_add("acct1"),
+        Err(AddError::AccountInUse {
+            account: "acct1".to_owned(),
+            by: "Nisugi".to_owned(),
+        })
+    );
+    assert_eq!(host.may_add("ACCT2"), Ok(()));
     let _ = host.take(first).unwrap().stop().await;
+    assert_eq!(host.may_add("ACCT1"), Ok(()));
     let again = host.add(who("ACCT1", "Sugiin"), game(1).0).unwrap();
     assert_ne!(again, first, "an id is never reused");
     let _ = stop_all(host.take_all()).await;

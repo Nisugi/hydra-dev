@@ -98,6 +98,12 @@ impl Table {
         for id in self.ended(&login).await {
             self.take_off(id).await;
         }
+        // Held from the check to the add: an account already in use is
+        // refused before its log is opened or its Lich started, and no other
+        // start can take the account between the two.
+        let mut host = self.host.lock().await;
+        host.may_add(&login.account)
+            .map_err(|e| format!("{character} not started: {e}"))?;
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
@@ -114,12 +120,10 @@ impl Table {
             game: login.game_code.clone(),
         };
         // Run on this task's runtime, the table's.
-        let id = self
-            .host
-            .lock()
-            .await
+        let id = host
             .add(who, session)
             .map_err(|e| format!("{character} not started: {e}"))?;
+        drop(host);
         let seat = Seat::start(
             (id.0, &character, &login.game_code),
             &handle,
