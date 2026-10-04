@@ -210,3 +210,22 @@ async fn a_relay_sends_on_the_character_it_names() {
             .any(|said| said.contains("no character named Lorwyn"))
     );
 }
+
+/// A line relayed with a symbol is relayed in the target's symbols: Hydra's
+/// first, then Lich's; a plain line as it is.
+#[test]
+fn a_symbol_becomes_the_targets() {
+    let typed_with = (Some('.'), ';');
+    let target = (Some('/'), '#');
+    assert_eq!(super::in_its_symbols(".stop", typed_with, target), "/stop");
+    assert_eq!(
+        super::in_its_symbols(";go2 bank", typed_with, target),
+        "#go2 bank"
+    );
+    assert_eq!(super::in_its_symbols("look", typed_with, target), "look");
+    assert_eq!(
+        super::in_its_symbols(".stop", (None, ';'), target),
+        ".stop",
+        "no symbol of Hydra's is set where it was typed"
+    );
+}

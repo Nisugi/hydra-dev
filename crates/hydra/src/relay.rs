@@ -7,7 +7,8 @@
 //!
 //! Two words, kept apart, so a character named All is never a broadcast.
 //! The line goes on each character as if typed there: its own command line
-//! first (`.to Baelor .highlight list` runs on Baelor's), then the game. A
+//! first (`.to Baelor .highlight list` runs on Baelor's), then the game, a
+//! leading command symbol made that character's own. A
 //! character is named in full, or by the start of its name when only one
 //! fits; one whose name is on two games is named with its game, `.to
 //! GSF:Baelor look`, and the name alone is refused rather than sent to
@@ -211,9 +212,10 @@ async fn relay_on(told: &SessionHandle, relay: &Relay, running: &[Running]) {
         );
     }
     let mut sending = tokio::task::JoinSet::new();
+    let from = (told.symbol(), told.lich_symbol());
     for target in targets {
         let (name, target) = (target.label(running), target.handle);
-        let line = line.clone();
+        let line = in_its_symbols(line, from, (target.symbol(), target.lich_symbol()));
         sending.spawn(async move {
             let outcome = target.send(&line, Origin::Player, DEADLINE).await;
             (name, outcome)
@@ -223,6 +225,22 @@ async fn relay_on(told: &SessionHandle, relay: &Relay, running: &[Running]) {
         if let Some(why) = unsent(&outcome) {
             told.say(Notice::line(NoticeKind::Warn, format!("To {name}: {why}")).answering());
         }
+    }
+}
+
+/// `line`, typed with the symbols `from` (Hydra's, if one is set, and
+/// Lich's), as the character with the symbols `to` would type it: `.stop`
+/// typed where Hydra's symbol is `.` is `/stop` where it is `/`, so it
+/// stops that character rather than reaching its game as text.
+fn in_its_symbols(line: &str, from: (Option<char>, char), to: (Option<char>, char)) -> String {
+    if let (Some(ours), Some(theirs)) = (from.0, to.0)
+        && let Some(rest) = line.strip_prefix(ours)
+    {
+        return format!("{theirs}{rest}");
+    }
+    match line.strip_prefix(from.1) {
+        Some(rest) => format!("{}{rest}", to.1),
+        None => line.to_owned(),
     }
 }
 
