@@ -74,6 +74,7 @@ impl Creatures {
         }
         derived.append(&mut facts.facts);
         facts.facts = derived;
+        self.end_chunk();
     }
 
     /// A message status (`apply_status_to_target`).

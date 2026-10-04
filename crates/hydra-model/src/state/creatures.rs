@@ -31,7 +31,8 @@
 //! 2. A combat event that names a creature by `exist` id registers it if the
 //!    feed has not yet (`Creatures::ensure`), rather than skipping an
 //!    unknown id and losing the damage. An attack on it is proof it exists
-//!    and is here.
+//!    and is here -- unless the feed showed it leave in the same chunk: the
+//!    facts are applied as the chunk closes, and tell of before it left.
 //!
 //! # Bounds
 //!
@@ -104,6 +105,11 @@ pub struct Creatures {
     /// Per chunk: creatures a message stood up, and the line it was read
     /// on (`None`: after every crit).
     position_recovered: BTreeMap<i64, Option<usize>>,
+    /// Creatures off the roster since the last chunk's facts were applied:
+    /// gone from `room objs`, or left behind by a `<nav>`. Facts are applied
+    /// as the chunk closes and tell of earlier in it, so one about a
+    /// creature here does not put it back.
+    left_this_chunk: std::collections::BTreeSet<i64>,
     last_housekeeping: Option<u32>,
     evicted: u64,
     refused: u64,
@@ -231,6 +237,7 @@ impl Creatures {
         if self.roster.contains(&id) {
             return false;
         }
+        self.left_this_chunk.remove(&id);
         self.roster.push(id);
         self.seen_to_leave.remove(&id);
         true
@@ -309,6 +316,8 @@ impl Creatures {
     /// Empty the roster; the registry is untouched.
     pub fn clear_room(&mut self) {
         self.previous_roster = std::mem::take(&mut self.roster);
+        self.left_this_chunk
+            .extend(self.previous_roster.iter().copied());
     }
 
     /// A `<nav>`: the roster and anything held belong to the room left.
@@ -370,8 +379,14 @@ impl Creatures {
     /// A combat event named this creature: register it if the feed has not
     /// (choice 2 in the module doc). Players and fixtures (non-positive
     /// ids) are never creatures.
+    ///
+    /// A creature that left the room in this chunk is not registered again:
+    /// what the facts say happened to it, happened before it left.
     pub(super) fn ensure(&mut self, actor: &Actor, now: Option<u32>) -> Option<i64> {
         let id = actor.id.filter(|&i| i > 0)?;
+        if self.left_this_chunk.contains(&id) {
+            return self.instances.contains_key(&id).then_some(id);
+        }
         if !self.instances.contains_key(&id) && actor.name.is_empty() {
             return None;
         }
@@ -554,5 +569,11 @@ impl Creatures {
         self.pending_status.clear();
         self.pending_links.clear();
         self.position_recovered.clear();
+        self.left_this_chunk.clear();
+    }
+
+    /// A chunk's facts are applied: who left during it is history now.
+    pub(super) fn end_chunk(&mut self) {
+        self.left_this_chunk.clear();
     }
 }

@@ -231,3 +231,22 @@ fn a_reconnect_forgets_departures_with_the_rosters_they_annotate() {
     state.invalidate_for_reconnect();
     assert_eq!(state.creatures().fled(8_365_650), None);
 }
+
+/// A creature knocked down, fleeing and gone from `room objs` all in one
+/// chunk: the knockdown, applied as the chunk closes, does not put it back
+/// in the room or undo its leaving.
+#[test]
+fn what_happened_before_a_creature_left_does_not_bring_it_back() {
+    let knocked = concat!(
+        "<pushBold/><a exist=\"8365650\" noun=\"ghast\">A cadaverous tatterdemalion ghast</a>",
+        "<popBold/> is knocked to the ground!\n",
+    );
+    let wire = format!("{GHAST_IN_ROOM}{PROMPT}{knocked}{GHAST_FLEES}{ROOM_EMPTY}{PROMPT}");
+    let state = fed(&wire);
+    assert!(
+        state.creatures().room_ids().is_empty(),
+        "gone from the room: {:?}",
+        state.creatures().room_ids()
+    );
+    assert_eq!(state.creatures().fled(8_365_650), Some(Some("southwest")));
+}
