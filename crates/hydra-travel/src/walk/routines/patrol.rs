@@ -2,7 +2,9 @@
 //!
 //! Find the walker's place on the circuit -- its room's position in `starts`
 //! is the position in `dirs` to begin from -- and `move dirs[index]`, round
-//! and round, until `checkloot` shows a landmark. Some must be worked open first: up to five times, stand
+//! and round, until `checkloot` shows a landmark. A move that did not take
+//! is sent again rather than skipped, and every move and `stand` counts
+//! toward the routine's limit. Some must be worked open first: up to five times, stand
 //! if knocked down and `push fissure` until it "cannot be opened any
 //! farther". Then go through, send what comes `after`, and plan again: where
 //! the way out lands is not known in advance.
@@ -18,6 +20,9 @@ pub(super) struct Patrol {
     after: Vec<String>,
     /// The position in `dirs` of the next move. `None` until placed.
     index: Option<usize>,
+    /// Where the last move was sent from, and its position in `dirs`: still
+    /// there, the move did not take, and is sent again.
+    sent_from: Option<(RoomId, usize)>,
     turns: u32,
     at: At,
 }
@@ -44,6 +49,7 @@ impl Patrol {
             landmarks,
             after,
             index: None,
+            sent_from: None,
             turns: 0,
             at: At::Walking,
         }
@@ -69,6 +75,11 @@ impl Patrol {
             };
             self.index = Some(placed % self.dirs.len().max(1));
         }
+        if let Some((from, sent)) = self.sent_from
+            && seen.here == Some(from)
+        {
+            self.index = Some(sent);
+        }
         let (Some(index), false) = (self.index, self.turns >= MAX_TURNS) else {
             return Next::Failed;
         };
@@ -77,6 +88,7 @@ impl Patrol {
         };
         self.turns += 1;
         self.index = Some((index + 1) % self.dirs.len());
+        self.sent_from = seen.here.map(|here| (here, index));
         Next::Go(dir.clone())
     }
 
@@ -98,6 +110,10 @@ impl Patrol {
                 .as_deref()
                 .is_some_and(|is| is != "standing")
             {
+                if self.turns >= MAX_TURNS {
+                    return Next::Failed;
+                }
+                self.turns += 1;
                 self.at = At::Opening(found, made, false);
                 return Next::Put("stand".to_owned());
             }
@@ -214,5 +230,41 @@ mod tests {
         assert_eq!(seen().ask(&mut rift), Next::Put("push fissure".into()));
         assert_eq!(seen().ask(&mut rift), Next::Put("push fissure".into()));
         assert_eq!(seen().ask(&mut rift), Next::Go("go fissure".into()));
+    }
+
+    /// A move that did not take -- the walker is still where it was sent
+    /// from -- is sent again, not skipped: the circuit's next move is only
+    /// right from the next room.
+    #[test]
+    fn a_move_that_did_not_take_is_made_again() {
+        let mut rift = circuit(vec![landmark("thread", None)], Vec::new());
+        assert_eq!(Scene::at(3, 9).ask(&mut rift), Next::Go("south".into()));
+        assert_eq!(Scene::at(3, 9).ask(&mut rift), Next::Go("south".into()));
+        assert_eq!(Scene::at(4, 9).ask(&mut rift), Next::Go("west".into()));
+    }
+
+    /// A walker that never gets up is not told to stand for ever.
+    #[test]
+    fn standing_up_is_not_asked_for_ever() {
+        let fissure = Opening {
+            command: "push fissure".into(),
+            until: "never".into(),
+            tries: 5,
+        };
+        let mut rift = circuit(vec![landmark("fissure", Some(fissure))], Vec::new());
+        let down = || {
+            let mut down = Scene::at(1, 9).showing("fissure");
+            down.walker.posture = Some("prone".into());
+            down
+        };
+        let mut stands = 0;
+        let ended = loop {
+            match down().ask(&mut rift) {
+                Next::Put(command) if command == "stand" => stands += 1,
+                other => break other,
+            }
+            assert!(stands <= MAX_TURNS, "stood {stands} times");
+        };
+        assert_eq!(ended, Next::Failed);
     }
 }

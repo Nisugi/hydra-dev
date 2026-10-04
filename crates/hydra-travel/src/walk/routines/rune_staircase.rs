@@ -87,6 +87,10 @@ impl RuneStaircase {
     fn work(&mut self, seen: &Seen<'_>) -> Next {
         let state = seen.state;
         if state.right_hand.id().is_some() && state.left_hand.id().is_some() {
+            // Emptied once and still full: the game would not take them.
+            if self.hands_emptied {
+                return Next::Failed;
+            }
             self.hands_emptied = true;
             self.at = At::Working;
             return Next::Steps(vec![step(Action::EmptyHands)]);
@@ -299,6 +303,26 @@ mod tests {
             Scene::at(1, 2).ask(&mut stairs),
             Next::Go("go staircase".into())
         );
+    }
+
+    /// Hands still both full after they were emptied once -- a stow the
+    /// game refused -- are not asked to be emptied again and again: the
+    /// crossing fails.
+    #[test]
+    fn hands_that_stay_full_are_not_asked_for_again() {
+        let mut stairs = RuneStaircase::default();
+        Scene::at(1, 2).ask(&mut stairs);
+        let full = || {
+            let mut full = Scene::at(1, 2);
+            full.state.right_hand = holding("10");
+            full.state.left_hand = holding("11");
+            full
+        };
+        assert_eq!(
+            full().ask(&mut stairs),
+            Next::Steps(vec![step(Action::EmptyHands)])
+        );
+        assert_eq!(full().ask(&mut stairs), Next::Failed);
     }
 
     #[test]
