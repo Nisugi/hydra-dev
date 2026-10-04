@@ -27,13 +27,14 @@ pub fn change<T>(
 }
 
 impl HighlightFile {
-    /// The name of the highlight called `name`, ignoring case.
+    /// The name of the highlight called `name`, ignoring case and spaces
+    /// round either: an imported name may carry them.
     #[must_use]
     pub fn named(&self, name: &str) -> Option<&str> {
         let name = name.trim();
         self.rules
             .keys()
-            .find(|have| have.eq_ignore_ascii_case(name))
+            .find(|have| have.trim().eq_ignore_ascii_case(name))
             .map(String::as_str)
     }
 
@@ -168,6 +169,19 @@ mod tests {
         assert!(file.switch("nothing", true).is_err());
         assert_eq!(file.remove("ROBERT").unwrap(), "Robert");
         assert!(file.remove("Robert").is_err());
+    }
+
+    /// A highlight kept under a name with spaces round it -- an import's --
+    /// is found by the name without them, so it can be switched and taken
+    /// away.
+    #[test]
+    fn a_name_kept_with_spaces_round_it_is_still_found() {
+        let mut file = HighlightFile::default();
+        file.rules.insert(" Bob ".to_owned(), rule("Bob"));
+        assert_eq!(file.named("bob"), Some(" Bob "));
+        assert!(file.switch("Bob", false).is_ok());
+        assert!(file.rules[" Bob "].off);
+        assert_eq!(file.remove("Bob").unwrap(), " Bob ");
     }
 
     #[test]
