@@ -104,7 +104,8 @@ fn a_bar_is_drawn_as_its_page_says() {
             "background",
             "overlay",
             "font",
-            "text_size"
+            "text_size",
+            "titled"
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "the kind's own");
@@ -292,6 +293,7 @@ fn the_rooms_right_click_opens_its_page() {
             ("apart", &Value::On(false)),
             ("font", &Value::Unset),
             ("text_size", &Value::Unset),
+            ("titled", &Value::On(true)),
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "as it comes");
@@ -428,7 +430,8 @@ fn the_story_draws_its_lines_as_its_page_says() {
             "prompts",
             "echo",
             "font",
-            "text_size"
+            "text_size",
+            "titled"
         ]
     );
 
@@ -468,7 +471,15 @@ fn the_story_draws_its_lines_as_its_page_says() {
     harness.run();
     assert_eq!(
         keys(&harness, &stream),
-        ["stamps", "seconds", "hours", "wrap", "font", "text_size"]
+        [
+            "stamps",
+            "seconds",
+            "hours",
+            "wrap",
+            "font",
+            "text_size",
+            "titled"
+        ]
     );
     let play = &mut harness.state_mut().play;
     assert!(
@@ -732,4 +743,72 @@ fn the_tracked_effects_table_is_the_characters() {
     let reopened = Play::new(0, "Ashryn", Some("Prime".to_owned()), Some(dir.clone()));
     assert_eq!(reopened.tracked.effects.len(), 1, "read back");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// How far below the Vitals window's top its first bar is drawn: its title
+/// strip, when it has one, and the frame's margin.
+fn vitals_inset(harness: &Harness<'_, Scene>) -> f32 {
+    let window = harness.get_by_label("Vitals").rect();
+    let bar = harness
+        .query_all_by_label_contains("HP")
+        .map(|node| node.rect())
+        .filter(|rect| window.contains_rect(*rect))
+        .map(|rect| rect.min.y)
+        .fold(f32::INFINITY, f32::min);
+    bar - window.min.y
+}
+
+/// A window's title is hidden from any of its widgets' pages, the row
+/// saying so, and its widgets move up into the room; while the play window
+/// is arranged every title shows again; put back, it is there for good.
+#[test]
+fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
+    let mut harness = harness();
+    harness.run();
+    let titled = vitals_inset(&harness);
+    let (_, page) = health_page(&harness);
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "titled", Some("off"))
+        .expect("changed");
+    harness.run();
+    let hidden = vitals_inset(&harness);
+    assert!(
+        hidden + 10.0 < titled,
+        "the strip is gone: {titled} then {hidden}"
+    );
+    let row = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .and_then(|found| found.rows.into_iter().find(|row| row.key == "titled"))
+        .map(|row| row.value);
+    assert_eq!(row, Some(hydra_ui::settings::Value::On(false)));
+
+    harness.state_mut().play.arranging = true;
+    harness.run();
+    assert!(
+        vitals_inset(&harness) > hidden + 10.0,
+        "back while arranging"
+    );
+    harness.state_mut().play.arranging = false;
+    harness.run();
+    assert!(
+        (vitals_inset(&harness) - hidden).abs() < 1.0,
+        "hidden again"
+    );
+
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "titled", None)
+        .expect("put back");
+    harness.run();
+    assert!(
+        (vitals_inset(&harness) - titled).abs() < 1.0,
+        "titled again"
+    );
 }

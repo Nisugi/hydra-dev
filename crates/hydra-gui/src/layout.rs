@@ -123,6 +123,12 @@ pub(crate) struct Holder {
     rect: [f32; 4],
     /// What it holds.
     pub(crate) holds: Holds,
+    /// Its title is hidden (the author, 2026-10-03), except while the play
+    /// window is arranged, when every window shows what it is. The
+    /// window's own choice, not its widget's: its widgets draw the same in
+    /// it either way.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) untitled: bool,
 }
 
 /// What a window holds: chrome follows from it (`plan/28` §7d.3), never from
@@ -295,6 +301,7 @@ impl Layout {
             zone: Zone::Main,
             rect: kept(at),
             holds,
+            untitled: false,
         });
         id
     }

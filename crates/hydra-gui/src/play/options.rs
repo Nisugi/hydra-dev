@@ -286,6 +286,7 @@ impl Play {
                 };
                 let mut rows = rows;
                 rows.extend(face_rows(layout.faces.get(&one.id)));
+                rows.push(title_row(holder.untitled));
                 let name = one.widget.name();
                 pages.push(Page {
                     id: page_id(one.id),
@@ -357,6 +358,24 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        if key == TITLED {
+            let shown = match to {
+                None => true,
+                Some(to) => on_off(to)?,
+            };
+            let holder = layout
+                .holders
+                .iter_mut()
+                .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+                .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+            holder.untitled = !shown;
+            self.save();
+            return Ok(if shown {
+                "Its window shows its title.".to_owned()
+            } else {
+                "Its window's title is hidden, except while arranging.".to_owned()
+            });
+        }
         if key == FONT || key == TEXT_SIZE {
             keep(
                 &mut layout.faces,
@@ -439,6 +458,24 @@ fn keep<T: Clone + PartialEq>(
 }
 
 /// `on` or `off`, as the menu writes a switch.
+/// The key of a widget page's row for its window's title.
+const TITLED: &str = "titled";
+
+/// The row that shows or hides the title of the window a widget is in.
+fn title_row(untitled: bool) -> Row {
+    Row {
+        key: TITLED.to_owned(),
+        label: "Show its window's title".to_owned(),
+        help: "Off, the window has no title strip and its widget takes the room; every \
+               title shows again while Arrange is on, so a window can be found and moved."
+            .to_owned(),
+        kind: RowKind::Toggle,
+        value: Value::On(!untitled),
+        here: untitled,
+        from: None,
+    }
+}
+
 fn on_off(to: &str) -> Result<bool, String> {
     match to {
         "on" => Ok(true),

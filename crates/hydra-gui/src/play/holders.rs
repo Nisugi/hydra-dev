@@ -234,7 +234,9 @@ impl Play {
                 Order::Foreground
             };
             let shape = crate::theme::shape(context);
+            let titled = !holder.untitled || arranging;
             let window = holder_window(title, id, at, held, within, session, &shape)
+                .title_bar(titled)
                 .order(order)
                 .movable(!locked)
                 .resizable(!locked);
