@@ -150,15 +150,17 @@ fn lichs_commands_are_not_echoed_twice() {
     assert_eq!(shown(&story), [">look"]);
 }
 
-/// Once Lich has gone, the game's text is shown again.
+/// Once Lich has gone, the game's text is shown again; what Lich passed on
+/// while it ran is shown once, as Lich's.
 #[test]
 fn once_lich_is_gone_the_games_text_is_shown() {
     let mut story = Story::default();
     story.hear(&Event::LichBegun { login: false });
-    game(&mut story, "Not shown.\n");
+    game(&mut story, "Passed on.\n");
+    lich(&mut story, "Passed on.\n", Mark::Game);
     story.hear(&Event::LichEnded);
     game(&mut story, &format!("The room.\n{PROMPT}"));
-    assert_eq!(shown(&story), ["The room.", ">"]);
+    assert_eq!(shown(&story), ["Passed on.", "The room.", ">"]);
 }
 
 /// What a Lich that has ended last wrote, arriving after its end, does not
@@ -171,4 +173,44 @@ fn a_lichs_last_words_after_it_ended_do_not_hide_the_game() {
     lich(&mut story, "Lich's last words.\n", Mark::Unsure);
     game(&mut story, &format!("The room.\n{PROMPT}"));
     assert_eq!(shown(&story), ["The room.", ">"]);
+}
+
+/// A Lich that failed part-way: what the game said after Lich last passed
+/// anything on is shown once Lich has ended, not lost.
+#[test]
+fn what_lich_never_passed_on_is_shown_when_it_ends() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Lich));
+    game(&mut story, "Passed on.\n");
+    lich(&mut story, "Passed on.\n", Mark::Game);
+    game(&mut story, "Never passed on.\nNor this.\n");
+    story.hear(&Event::LichEnded);
+    assert_eq!(
+        shown(&story),
+        ["Passed on.", "Never passed on.", "Nor this."]
+    );
+}
+
+/// A window the game declared while Lich's text was shown is known when the
+/// game's is shown again: its stream is not printed in the story as well.
+#[test]
+fn a_window_declared_in_lichs_view_is_known_after() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Lich));
+    game(
+        &mut story,
+        "<streamWindow id='speech' title='Speech' ifClosed='' resident='true'/>\n",
+    );
+    story.hear(&Event::LichEnded);
+    game(
+        &mut story,
+        &format!("<pushStream id='speech'/>You say, \"Hi.\"\n<popStream/>{PROMPT}"),
+    );
+    assert!(
+        !shown(&story).iter().any(|line| line.contains("You say")),
+        "{:?}",
+        shown(&story)
+    );
 }

@@ -205,15 +205,30 @@ pub struct Story {
 struct LichShowing {
     /// What it shows is the login it was handed, up to its prompt.
     skip: bool,
-    /// The game's latest lines, as text, with when their bytes arrived,
-    /// newest last.
-    recent: VecDeque<(String, Instant)>,
+    /// The game's latest lines Lich has not yet been seen to pass on: as
+    /// text, when their bytes arrived, and the line itself with its
+    /// stream, newest last.
+    recent: VecDeque<Heard>,
+}
+
+/// One line the game said while Lich's text was shown.
+#[derive(Debug, Clone)]
+struct Heard {
+    text: String,
+    at: Instant,
+    stream: String,
+    line: Vec<StyledRun>,
 }
 
 impl LichShowing {
-    /// The game said `text`, its bytes arriving `at`.
-    fn heard(&mut self, text: String, at: Instant) {
-        self.recent.push_back((text, at));
+    /// The game said `line` on `stream`, its bytes arriving `at`.
+    fn heard(&mut self, stream: &str, line: &[StyledRun], at: Instant) {
+        self.recent.push_back(Heard {
+            text: plain(line),
+            at,
+            stream: stream.to_owned(),
+            line: line.to_vec(),
+        });
         while self.recent.len() > RECENT {
             self.recent.pop_front();
         }
@@ -227,11 +242,8 @@ impl LichShowing {
     /// changed: let go, so a later copy of one is not timed from it (the
     /// author's Lich read 620 ms until restarted, and 14 ms after).
     fn forwarded(&mut self, text: &str) -> Option<Instant> {
-        let at = self.recent.iter().position(|(seen, _)| seen == text)?;
-        self.recent
-            .drain(..=at)
-            .next_back()
-            .map(|(_, arrived)| arrived)
+        let at = self.recent.iter().position(|heard| heard.text == text)?;
+        self.recent.drain(..=at).next_back().map(|heard| heard.at)
     }
 }
 
@@ -417,9 +429,16 @@ impl Story {
                 self.switched();
             }
             Event::LichEnded => {
-                self.lich = None;
+                let unseen = self.lich.take().map(|lich| lich.recent);
                 self.lich_ended = true;
                 self.switched();
+                // What the game said that Lich never passed on -- all of
+                // it, when Lich failed part-way -- is shown now.
+                if self.view == View::Lich {
+                    for heard in unseen.into_iter().flatten() {
+                        self.show_unseen(&heard.stream, heard.line);
+                    }
+                }
             }
             Event::LichView(view) => {
                 if *view != self.view {
@@ -587,7 +606,9 @@ impl Story {
                     self.finished(&text.stream, &runs, role);
                 }
             }
-            Frame::StreamWindow { id, attrs, .. } if role.shown() => {
+            // Declared whatever text is shown: the windows must be known
+            // when the other text is shown again.
+            Frame::StreamWindow { id, attrs, .. } => {
                 self.windows.declare(id, attrs);
             }
             Frame::ClearStream { id, .. } => {
@@ -618,7 +639,7 @@ impl Story {
             match role {
                 Role::Shown | Role::Calls => {
                     for line in &lines {
-                        lich.heard(plain(line), self.clock.unwrap_or_else(Instant::now));
+                        lich.heard(stream, line, self.clock.unwrap_or_else(Instant::now));
                     }
                 }
                 Role::Guess => lines.retain(|line| lich.forwarded(&plain(line)).is_none()),
@@ -695,6 +716,32 @@ impl Story {
         if shown {
             self.paint_later(arrived);
         }
+    }
+
+    /// A line of the game's that Lich never passed on, shown as the game's
+    /// own once Lich has ended: unless the highlights hide it. Its calls
+    /// were made as it arrived.
+    fn show_unseen(&mut self, stream: &str, line: Vec<StyledRun>) {
+        let line = match self.highlights.clone() {
+            Some(highlights) => {
+                let response = highlights.respond(&line);
+                if response.squelched {
+                    return;
+                }
+                response.runs
+            }
+            None => line,
+        };
+        if !visible(&line) {
+            return;
+        }
+        if is_main(stream) {
+            self.push(Shown::Game(line));
+        } else {
+            self.streams.hear(stream, std::iter::once(line.clone()));
+            self.push(Shown::From(stream.to_owned(), line));
+        }
+        self.heard += 1;
     }
 
     /// `line` was written to the game: on the prompt line it follows, as a
