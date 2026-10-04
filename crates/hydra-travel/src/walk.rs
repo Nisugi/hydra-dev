@@ -138,7 +138,9 @@ pub struct Trip {
     /// The exit being crossed.
     run: Option<Run>,
     /// Exits this trip will not try again, as `(from, to)`.
-    banned: HashSet<(RoomId, RoomId)>,
+    /// Exits the trip will not offer again: one exit between two rooms by
+    /// its place in the room's list, or every exit between them (`None`).
+    banned: HashSet<(RoomId, RoomId, Option<usize>)>,
     /// Of those, the ones the game said do not exist: facts about the map.
     wrong: Vec<(RoomId, RoomId)>,
     /// How many times the trip has planned, the first included.
@@ -171,8 +173,9 @@ pub struct Trip {
     /// The driver could not do the deed it was last handed.
     could_not: bool,
     /// A routine was handed over: the exit it crosses, as `(leaving,
-    /// expected)`, and the room the walker was then in.
-    routine: Option<(RoomId, RoomId, RoomId)>,
+    /// expected)`, the room the walker was then in, and which of
+    /// `leaving`'s exits it is.
+    routine: Option<(RoomId, RoomId, RoomId, Option<usize>)>,
     /// Steps to run beside the plan, not yet begun ([`Self::aside`]).
     aside: Option<(Vec<Step>, Option<RoomId>)>,
     /// The crossing under way is those steps.
@@ -238,10 +241,18 @@ impl Trip {
         }
     }
 
-    /// Never offer this exit to the trip again.
+    /// Never offer an exit from `from` to `to` to the trip again: every one
+    /// between the two rooms.
     pub fn ban(&mut self, from: RoomId, to: RoomId) {
-        self.banned.insert((from, to));
+        self.banned.insert((from, to, None));
         self.ahead.clear();
+    }
+
+    /// Never offer the exit `run` was crossing again: that one alone, when
+    /// it is known which, so another way between the same rooms (a climb
+    /// beside a locked gate) stays open.
+    fn ban_run(&mut self, run: &Run) {
+        self.banned.insert((run.leaving, run.expected, run.exit));
     }
 
     /// How many times this trip has planned again.
@@ -321,7 +332,7 @@ impl Trip {
     /// Where the routine just handed over is meant to land.
     #[must_use]
     pub fn routine_to(&self) -> Option<RoomId> {
-        self.routine.map(|(_, expected, _)| expected)
+        self.routine.map(|(_, expected, _, _)| expected)
     }
 
     /// A number from the trip's seed, for a routine's own choices.
@@ -333,7 +344,7 @@ impl Trip {
     /// the exit is given up for this trip.
     pub fn cannot_send(&mut self) {
         if let Some(run) = self.run.take() {
-            self.banned.insert((run.leaving, run.expected));
+            self.ban_run(&run);
             self.owes = run.owes;
         }
         self.ahead.clear();
@@ -423,13 +434,13 @@ impl Trip {
         self.begin_aside(here);
         // A routine's own moves are asides: it is over when none is under way.
         if !self.in_aside
-            && let Some((leaving, expected, from)) = self.routine.take()
+            && let Some((leaving, expected, from, exit)) = self.routine.take()
             && here != expected
         {
             // It said it could not, or it ran and the walker never moved:
             // trying it again would do the same again.
             if could_not || here == from {
-                self.banned.insert((leaving, expected));
+                self.banned.insert((leaving, expected, exit));
             }
             return self.replan(map, walker, here, now.ms);
         }
@@ -493,7 +504,7 @@ impl Trip {
             Out::GiveUp { ban, wrong } => {
                 self.deaf_until = now.ms + ORPHAN_MS;
                 if ban {
-                    self.banned.insert((run.leaving, run.expected));
+                    self.ban_run(&run);
                 }
                 if wrong {
                     self.wrong.push((run.leaving, run.expected));
@@ -509,7 +520,7 @@ impl Trip {
                 // If it never moved at all, this exit did nothing and trying
                 // it again would do nothing again.
                 if here == run.from {
-                    self.banned.insert((run.leaving, run.expected));
+                    self.ban_run(&run);
                 }
                 self.replan(map, walker, here, now.ms)
             }
@@ -584,7 +595,8 @@ impl Trip {
                 Crossing::Steps(steps) => steps.clone(),
                 Crossing::Routine(routine) => {
                     self.ahead.remove(0);
-                    self.routine = Some((leaving, next, here));
+                    let exit = exit_index(map, leaving, exit);
+                    self.routine = Some((leaving, next, here, exit));
                     return Said::Routine(routine.clone());
                 }
                 _ => return self.replan(map, walker, here, ms),
@@ -601,6 +613,7 @@ impl Trip {
             // What an earlier crossing changed is still owed: a ledge may be
             // climbed with empty hands that are filled at the top of the next.
             let mut run = Run::new(here, leaving, next, steps);
+            run.exit = exit_index(map, leaving, exit);
             run.owes = self.owes;
             self.run = Some(run);
             // The crossing's first step happens on this same tick.
@@ -639,9 +652,10 @@ impl Trip {
     pub fn pricing<'a>(&'a self, walker: &'a Walker) -> impl Fn(&Room, &Exit) -> Option<f64> + 'a {
         let theirs = crate::route::pricing(walker);
         move |room, exit| {
-            (!self.banned.contains(&(room.id, exit.to)))
-                .then(|| theirs(room, exit))
-                .flatten()
+            let which = room.exits.iter().position(|one| std::ptr::eq(one, exit));
+            let banned = self.banned.contains(&(room.id, exit.to, None))
+                || (which.is_some() && self.banned.contains(&(room.id, exit.to, which)));
+            (!banned).then(|| theirs(room, exit)).flatten()
         }
     }
 
@@ -679,4 +693,13 @@ impl Trip {
         self.random ^= self.random << 17;
         self.random
     }
+}
+
+/// Where `exit` is in the list of the room `from`: what names one exit
+/// among several between the same two rooms.
+fn exit_index(map: &Map, from: RoomId, exit: &Exit) -> Option<usize> {
+    map.room(from)?
+        .exits
+        .iter()
+        .position(|one| std::ptr::eq(one, exit))
 }

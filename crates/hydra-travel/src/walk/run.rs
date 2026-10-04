@@ -197,6 +197,9 @@ pub(super) struct Run {
     /// through a room only the map has. It is what a ban names.
     pub leaving: RoomId,
     pub expected: RoomId,
+    /// Which of `leaving`'s exits this is, by its place in the room's list,
+    /// when it is one of the map's: what a ban of this one alone names.
+    pub exit: Option<usize>,
     steps: Vec<Step>,
     at: usize,
     job: Option<Job>,
@@ -225,6 +228,7 @@ impl Run {
             from,
             leaving,
             expected,
+            exit: None,
             steps,
             at: 0,
             job: None,

@@ -561,3 +561,24 @@ fn a_step_with_nothing_to_pick_from_gives_the_exit_up() {
     let mut trip = Trip::to(RoomId(2));
     assert_eq!(trip.tick(&wander, &nowhere, at(1, 0)), send("east"));
 }
+
+/// Two exits join the same two rooms: giving up the one tried bans that
+/// one alone, and the trip takes the other, not the long way round.
+#[test]
+fn giving_up_one_exit_leaves_another_between_the_same_rooms() {
+    let rooms = r#"[
+      {"id":1,"exits":[
+        {"to":2,"kind":"scripted","steps":[{"move_any_while":[[], {"exits_are":["ne"]}]}],"cost":1},
+        {"to":2,"kind":"climb","cmd":"climb wall","cost":5},
+        {"to":3,"kind":"cardinal","cmd":"east","cost":50}]},
+      {"id":3,"exits":[{"to":2,"kind":"cardinal","cmd":"north","cost":50}]},
+      {"id":2}
+    ]"#;
+    let map = Map::from_rooms(serde_json::from_str::<Vec<Room>>(rooms).unwrap()).unwrap();
+    let walker = Walker {
+        exits: Some(vec!["ne".to_owned()]),
+        ..Walker::default()
+    };
+    let mut trip = Trip::to(RoomId(2));
+    assert_eq!(trip.tick(&map, &walker, at(1, 0)), send("climb wall"));
+}
