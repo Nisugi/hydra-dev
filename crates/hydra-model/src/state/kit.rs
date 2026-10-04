@@ -58,6 +58,13 @@ impl Kits {
         self.listings.get(id).map(Vec::as_slice)
     }
 
+    /// A new connection: every item id changes at a login, so what was
+    /// known by the old ids is forgotten.
+    pub(crate) fn clear(&mut self) {
+        self.analyses.clear();
+        self.listings.clear();
+    }
+
     /// Read one chunk.
     pub(crate) fn read_chunk(&mut self, chunk: &Chunk) {
         let mut analyzing: Option<String> = None;
@@ -75,13 +82,14 @@ impl Kits {
                 }
                 continue;
             }
-            if let Some((liquid, at)) = form(text) {
+            let forms = forms(text);
+            if !forms.is_empty() {
                 let Some(kit) = first_id(line) else { continue };
                 if !listed.contains(&kit) {
                     listed.push(kit.clone());
                     self.listings.insert(kit.clone(), Vec::new());
                 }
-                let herbs = herbs_on(line, &text[at..], liquid);
+                let herbs = herbs_on(line, text, &kit, &forms);
                 self.listings.entry(kit).or_default().extend(herbs);
                 continue;
             }
@@ -109,36 +117,52 @@ impl Kits {
     }
 }
 
-/// Where the herbs begin, and whether they are liquid: after `contains
-/// DOSEs` or `contains TINCTUREs`.
-fn form(text: &str) -> Option<(bool, usize)> {
-    for (word, liquid) in [("contains DOSEs", false), ("contains TINCTUREs", true)] {
-        if let Some(at) = text.find(word) {
-            return Some((liquid, at + word.len()));
-        }
-    }
-    None
+/// Each form a listing line states, in order: whether it is liquid, and
+/// where its herbs begin, after `contains DOSEs` or `contains TINCTUREs`.
+/// One line may state both.
+fn forms(text: &str) -> Vec<(bool, usize)> {
+    let mut forms: Vec<(bool, usize)> = [("contains DOSEs", false), ("contains TINCTUREs", true)]
+        .into_iter()
+        .flat_map(|(word, liquid)| {
+            text.match_indices(word)
+                .map(move |(at, _)| (liquid, at + word.len()))
+        })
+        .collect();
+    forms.sort_by_key(|&(_, at)| at);
+    forms
 }
 
-/// The herbs a listing line names: every object after the kit, each paired
-/// with the next `(N)` in the text.
-fn herbs_on(line: &ChunkLine, tail: &str, liquid: bool) -> Vec<KitHerb> {
-    let mut counts = tail.split('(').skip(1).filter_map(|chunk| {
-        chunk
-            .split_once(')')
-            .and_then(|(n, _)| n.trim().parse::<u32>().ok())
-    });
-    line.objects()
-        .skip(1)
-        .filter_map(item_ref)
-        .filter_map(|item| {
+/// The herbs a listing line names. Each form opens with the kit named
+/// again (`The kit contains ...`), so the herbs after each naming of the
+/// kit are that form's, each paired with the next `(N)` in its text.
+fn herbs_on(line: &ChunkLine, text: &str, kit: &str, forms: &[(bool, usize)]) -> Vec<KitHerb> {
+    let mut groups: Vec<Vec<ItemRef>> = Vec::new();
+    for item in line.objects().filter_map(item_ref) {
+        if item.id == kit {
+            groups.push(Vec::new());
+        } else if let Some(group) = groups.last_mut() {
+            group.push(item);
+        }
+    }
+    // The last namings of the kit are the forms', in order.
+    let skip = groups.len().saturating_sub(forms.len());
+    let mut herbs = Vec::new();
+    for (index, (group, &(liquid, at))) in groups.into_iter().skip(skip).zip(forms).enumerate() {
+        let end = forms.get(index + 1).map_or(text.len(), |&(_, next)| next);
+        let mut counts = text[at..end].split('(').skip(1).filter_map(|chunk| {
+            chunk
+                .split_once(')')
+                .and_then(|(n, _)| n.trim().parse::<u32>().ok())
+        });
+        herbs.extend(group.into_iter().filter_map(|item| {
             counts.next().map(|count| KitHerb {
                 item,
                 count,
                 liquid,
             })
-        })
-        .collect()
+        }));
+    }
+    herbs
 }
 
 fn first_id(line: &ChunkLine) -> Option<String> {

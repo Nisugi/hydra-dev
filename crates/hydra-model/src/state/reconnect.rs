@@ -80,6 +80,8 @@ impl GameState {
         overwatch.clear();
         known_spells.clear();
         bounty.clear();
+        // Kits are known by item id, and every item id changes at a login.
+        kits.clear();
         targeting.clear();
         maneuvers.clear();
         (*cast_time_ends, *stun_ends) = (None, None);
@@ -113,7 +115,6 @@ impl GameState {
             arrivals,
             messages,
             bank,
-            kits,
             order_menu,
             aiming,
             left_hand,
