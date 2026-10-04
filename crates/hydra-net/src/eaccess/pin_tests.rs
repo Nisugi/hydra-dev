@@ -222,3 +222,27 @@ async fn open_pinned_checks_the_certificate_a_real_handshake_presents() {
     assert_eq!(std::fs::read(&pin).expect("read pin"), before, "no re-pin");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Characters logging in at the same moment, each the first use: none reads
+/// another's pin half-written, and every one proceeds.
+#[test]
+fn first_uses_at_the_same_moment_all_proceed() {
+    let presented = der("loopback.cert.pem");
+    for round in 0..20 {
+        let (dir, pin) = scratch(&format!("race-{round}"));
+        let verdicts: Vec<_> = std::thread::scope(|scope| {
+            let logins: Vec<_> = (0..8)
+                .map(|_| scope.spawn(|| verify(&pin, &presented)))
+                .collect();
+            logins
+                .into_iter()
+                .map(|login| login.join().expect("no panic"))
+                .collect()
+        });
+        let _ = std::fs::remove_dir_all(dir);
+        assert!(
+            verdicts.iter().all(Result::is_ok),
+            "round {round}: {verdicts:?}"
+        );
+    }
+}

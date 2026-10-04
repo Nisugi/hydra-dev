@@ -51,6 +51,7 @@ use crate::live::LiveSource;
 use base64::Engine as _;
 use std::io;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// The pin file's name, inside the data directory.
 ///
@@ -185,11 +186,30 @@ fn refuse(detail: String) -> EaccessError {
 }
 
 /// Write `der` to `path` as PEM, creating the directory if needed.
+///
+/// Written whole beside the pin, then moved into place: another character
+/// logging in at the same moment reads no pin, or all of one, never a file
+/// half-written -- which it would refuse as not a certificate, for good.
 fn record(path: &Path, der: &[u8]) -> io::Result<()> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(path, der_to_pem(der))
+    let pem = der_to_pem(der);
+    let beside = path.with_extension(format!(
+        "{}.{}.tmp",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    std::fs::write(&beside, &pem)?;
+    std::fs::rename(&beside, path).or_else(|e| {
+        let _ = std::fs::remove_file(&beside);
+        // Another login moved the same pin into place first.
+        match std::fs::read(path) {
+            Ok(stored) if stored == pem.as_bytes() => Ok(()),
+            _ => Err(e),
+        }
+    })
 }
 
 /// DER to PEM: the standard armour, 64-character lines, LF endings.
