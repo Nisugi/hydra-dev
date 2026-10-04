@@ -375,3 +375,30 @@ fn a_shrouded_character_keeps_its_real_identity() {
          dropped report"
     );
 }
+
+/// The guard is armed by the spell itself: with Shroud of Deception (1212)
+/// listed in the active spells, an `info` report's identity is refused
+/// end to end, from the wire.
+#[test]
+fn the_shroud_in_the_active_spells_arms_the_guard() {
+    let mut state = state_from_fixture();
+    let mut parser = Parser::new();
+    let wire = concat!(
+        "<dialogData id='Active Spells' clear='t'></dialogData>",
+        "<dialogData id='Active Spells'><progressBar id='1212' value='99' ",
+        "text=\"Shroud of Deception\" left='22%' top='0' width='76%' height='15' ",
+        "time='01:00:00'/></dialogData>\n",
+        "Name: X Race: Burghal Gnome  Profession: Bard\n",
+        "    Strength (STR):   200 (99)    ...  200 (99)\n",
+        "<prompt time=\"1788300000\">&gt;</prompt>\n",
+    );
+    for frame in parser.push_bytes(wire.as_bytes()) {
+        state.apply(&frame);
+    }
+    assert!(state.character.shrouded, "armed by the spell");
+    assert_eq!(state.character.identity.race.as_deref(), Some("Half-Elf"));
+    assert_eq!(
+        state.character.identity.profession.as_deref(),
+        Some("Ranger")
+    );
+}

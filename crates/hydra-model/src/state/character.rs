@@ -101,9 +101,10 @@ pub struct Character {
     pub currency: currency::Currency,
     /// Society, citizenship, warcries, resources, shadow essence.
     pub standing: standing::Standing,
-    /// Whether Shroud of Deception (spell 1212) is believed up. While it is,
-    /// an `info` report's identity is refused: the spell falsifies it, and a
-    /// stored lie is permanent. The numbers are kept regardless.
+    /// Whether Shroud of Deception (spell 1212) is believed up, set from the
+    /// active spells as each chunk is read. While it is, an `info` report's
+    /// identity is refused: the spell falsifies it, and a stored lie is
+    /// permanent. The numbers are kept regardless.
     pub shrouded: bool,
 }
 

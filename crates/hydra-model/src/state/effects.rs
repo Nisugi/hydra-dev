@@ -230,7 +230,28 @@ fn fold_name(name: &str) -> String {
         .join(" ")
 }
 
+/// Shroud of Deception's spell number: while it is up, `info` reports a false
+/// race, profession, gender and age.
+pub const SHROUD_OF_DECEPTION: &str = "1212";
+
 impl super::GameState {
+    /// Whether Shroud of Deception is up, as the active spells list it. With
+    /// the game's clock not yet known, listed is taken as up: refusing one
+    /// true identity costs less than keeping a false one.
+    pub(super) fn shroud_is_up(&self) -> bool {
+        match self.game_time_now() {
+            Some(now) => {
+                self.effects
+                    .active_in("Active Spells", SHROUD_OF_DECEPTION, now)
+                    == Some(true)
+            }
+            None => self
+                .effects
+                .get(SHROUD_OF_DECEPTION)
+                .is_some_and(|effect| effect.category == "Active Spells"),
+        }
+    }
+
     /// `<dialogData id=... clear='t'>`: an effect dialog is about to refill.
     pub(super) fn clear_dialog(&mut self, id: &str) {
         if EFFECT_DIALOGS.contains(&id) {

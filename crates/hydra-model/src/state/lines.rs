@@ -186,6 +186,9 @@ impl super::GameState {
                 ..Default::default()
             }
         } else {
+            // An `info` report in this chunk is judged by whether the spell
+            // that falsifies it is up now.
+            self.character.shrouded = self.shroud_is_up();
             self.character.read_chunk(&chunk);
             let texts: Vec<String> = chunk.lines().iter().map(ChunkLine::text).collect();
             for (line, text) in chunk.lines().iter().zip(&texts) {
