@@ -433,6 +433,14 @@ impl Play {
         self.save_now();
     }
 
+    /// Write a layout change still waiting on a held button: the window is
+    /// closing, and will not see the button let go.
+    pub(crate) fn keep_waiting_layout(&mut self) {
+        if self.save_held.take() == Some(true) {
+            self.save_now();
+        }
+    }
+
     fn save_now(&mut self) {
         let (Some(dir), Some(layout)) = (&self.layouts, &self.layout) else {
             return;
@@ -470,6 +478,13 @@ impl Play {
         }
         response.request_focus();
         self.enter()
+    }
+}
+
+impl Drop for Play {
+    /// Hydra closing mid-drag keeps the layout change it was waiting on.
+    fn drop(&mut self) {
+        self.keep_waiting_layout();
     }
 }
 

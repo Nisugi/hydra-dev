@@ -21,11 +21,10 @@ struct Scene {
 
 impl Scene {
     fn new() -> Self {
+        let mut play = Play::new(0, "Ashryn", None, None);
+        play.room_parts = true;
         Self {
-            play: Play {
-                room_parts: true,
-                ..Play::new(0, "Ashryn", None, None)
-            },
+            play,
             snapshot: snapshot(),
             story: story(),
             others: Vec::new(),
@@ -232,6 +231,16 @@ fn the_layout_is_written_once_the_button_is_let_go() {
     harness.step();
     harness.step();
     assert!(file.exists(), "written once it is let go");
+
+    // Closed mid-drag: the change waiting is kept as it closes.
+    let _ = std::fs::remove_file(&file);
+    harness.drag_at(at);
+    harness.step();
+    harness.state_mut().play.save();
+    harness.step();
+    assert!(!file.exists());
+    harness.state_mut().play.keep_waiting_layout();
+    assert!(file.exists(), "kept as it closed");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

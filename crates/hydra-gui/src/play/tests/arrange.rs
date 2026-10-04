@@ -301,10 +301,8 @@ fn an_arranged_layout_is_kept_by_name() {
     let dir = std::env::temp_dir().join(format!("hydra-arrange-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let mut scene = Scene::new();
-    scene.play = Play {
-        room_parts: true,
-        ..Play::new(0, "Ashryn", Some("Prime".to_owned()), Some(dir.clone()))
-    };
+    scene.play = Play::new(0, "Ashryn", Some("Prime".to_owned()), Some(dir.clone()));
+    scene.play.room_parts = true;
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);

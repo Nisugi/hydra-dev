@@ -502,6 +502,8 @@ impl App {
             // Closing a play window leaves its character running.
             if closed {
                 character.open = false;
+                // A layout change waiting on a drag is kept as it closes.
+                character.play.keep_waiting_layout();
                 self.placements.closed(&place);
             }
             if has && let Some(file) = file {

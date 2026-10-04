@@ -161,7 +161,7 @@ fn a_drawers_edge_sizes_it() {
     let size = layout(&harness).drawers.left.size;
     assert!((size - 260.0).abs() < 1.0, "{size}");
     let reopened = Play::new(0, "Ashryn", None, Some(dir.clone()));
-    let saved = reopened.layout.map(|layout| layout.drawers.left.size);
+    let saved = reopened.layout.as_ref().map(|layout| layout.drawers.left.size);
     let _ = std::fs::remove_dir_all(&dir);
     assert!(
         saved.is_some_and(|saved| (saved - size).abs() < 0.01),
