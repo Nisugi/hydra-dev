@@ -30,6 +30,16 @@ pub struct Doomed {
     pub bytes: u64,
 }
 
+/// What [`prune`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pruned {
+    /// The files removed, oldest first.
+    pub removed: Vec<Doomed>,
+    /// Archives left alone because what they hold could not be read, each
+    /// with why.
+    pub skipped: Vec<String>,
+}
+
 /// The first day kept when `keep_days` days are kept counting `today`
 /// (`YYYY-MM-DD`, the player's date); `None` to keep everything.
 ///
@@ -48,17 +58,31 @@ pub fn first_kept(today: &str, keep_days: u32) -> Option<String> {
 /// What keeping `keep_days` days, counting `today`, removes: every day-file
 /// and archive whose newest day is before the first day kept. Oldest first.
 ///
+/// An archive whose manifest cannot be read is left out: what it holds is
+/// not known.
+///
 /// # Errors
 ///
-/// A failure to read the directory or an archive's manifest.
+/// A failure to read the directory.
 pub fn doomed(
     root: &Path,
     character: &str,
     keep_days: u32,
     today: &str,
 ) -> io::Result<Vec<Doomed>> {
+    survey(root, character, keep_days, today).map(|(doomed, _)| doomed)
+}
+
+/// [`doomed`], and each archive left out because it could not be read.
+fn survey(
+    root: &Path,
+    character: &str,
+    keep_days: u32,
+    today: &str,
+) -> io::Result<(Vec<Doomed>, Vec<String>)> {
+    let mut skipped = Vec::new();
     let Some(first) = first_kept(today, keep_days) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), skipped));
     };
     let size = |path: &Path| fs::metadata(path).map_or(0, |m| m.len());
     let mut doomed = Vec::new();
@@ -72,7 +96,14 @@ pub fn doomed(
         }
     }
     for path in archive::archives(root, character)? {
-        let newest = archive::names(&path)?
+        let names = match archive::names(&path) {
+            Ok(names) => names,
+            Err(e) => {
+                skipped.push(format!("{}: {e}", path.display()));
+                continue;
+            }
+        };
+        let newest = names
             .iter()
             .filter_map(|name| writer::piece(name).map(|(day, _)| day))
             .max();
@@ -85,20 +116,26 @@ pub fn doomed(
         }
     }
     doomed.sort_by(|a, b| a.newest.cmp(&b.newest).then_with(|| a.path.cmp(&b.path)));
-    Ok(doomed)
+    Ok((doomed, skipped))
 }
 
-/// Remove what [`doomed`] names, and say what went.
+/// Remove what [`doomed`] names, and say what went, and what was left
+/// alone: an archive that cannot be read, or a file that would not go, does
+/// not stop the rest.
 ///
 /// # Errors
 ///
-/// A failure to list or to remove; what was removed before it stays removed.
-pub fn prune(root: &Path, character: &str, keep_days: u32, today: &str) -> io::Result<Vec<Doomed>> {
-    let doomed = doomed(root, character, keep_days, today)?;
-    for file in &doomed {
-        fs::remove_file(&file.path)?;
+/// A failure to list the directory.
+pub fn prune(root: &Path, character: &str, keep_days: u32, today: &str) -> io::Result<Pruned> {
+    let (doomed, mut skipped) = survey(root, character, keep_days, today)?;
+    let mut removed = Vec::new();
+    for file in doomed {
+        match fs::remove_file(&file.path) {
+            Ok(()) => removed.push(file),
+            Err(e) => skipped.push(format!("{}: {e}", file.path.display())),
+        }
     }
-    Ok(doomed)
+    Ok(Pruned { removed, skipped })
 }
 
 /// What [`doomed`] found, as one line a player reads: `nothing`, or how many

@@ -221,15 +221,32 @@ fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
         settings.archive.unwrap_or_default(),
         settings.keep_days.unwrap_or(0),
     );
+    let told = log.clone();
     tokio::task::spawn_blocking(move || {
-        if keep_days > 0
-            && let Err(e) = retention::prune(&root, &character, keep_days, &hydra_net::date_dir())
-        {
-            eprintln!("[hydra] {character}'s oldest player log was not removed: {e}");
+        // Said in the player's own log, where its window shows it, as well
+        // as here: one bad file must not go unnoticed for good.
+        let say = |text: String| {
+            eprintln!("[hydra] {character}: {text}");
+            told.notice(&text);
+        };
+        if keep_days > 0 {
+            match retention::prune(&root, &character, keep_days, &hydra_net::date_dir()) {
+                Ok(pruned) => {
+                    for why in pruned.skipped {
+                        say(format!("An old player log was not removed: {why}"));
+                    }
+                }
+                Err(e) => say(format!("The oldest player logs were not removed: {e}")),
+            }
         }
         let now = hydra_net::eastern::now();
-        if let Err(e) = archive::sweep(&root, &character, choice, now) {
-            eprintln!("[hydra] {character}'s player log was not archived: {e}");
+        match archive::sweep(&root, &character, choice, now) {
+            Ok(swept) => {
+                for why in swept.failed {
+                    say(format!("Part of the player log was not archived: {why}"));
+                }
+            }
+            Err(e) => say(format!("The player log was not archived: {e}")),
         }
     });
     log

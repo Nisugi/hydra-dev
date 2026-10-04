@@ -272,3 +272,22 @@ fn an_archive_is_readable_by_zcat_as_the_days_in_turn() {
     .expect("inflate");
     assert!(all.ends_with("[12:00:00.000][main] a rock\n"), "{all:?}");
 }
+
+/// A month whose archive cannot be added to keeps its day-files, and is
+/// named; the months after it are archived all the same.
+#[test]
+fn a_month_that_cannot_be_archived_does_not_stop_the_next() {
+    let root = temp_dir("broken-month");
+    file(&root, "2026-07-05", &["july"]).expect("write");
+    file(&root, "2026-08-05", &["august"]).expect("write");
+    let broken = archive::path(&root, "Nisugi", "2026-07");
+    fs::write(&broken, b"not a gzip archive").expect("write");
+    let now = eastern_at((2026, 10, 2), 12);
+    let swept = archive::sweep(&root, "Nisugi", Archive::Monthly, now).expect("sweep");
+    let left = writer::days(&root, "Nisugi").expect("list").len();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(swept.archives, ["nisugi_2026-08.log.gz"], "{swept:?}");
+    assert_eq!(swept.failed.len(), 1, "{swept:?}");
+    assert!(swept.failed[0].contains("2026-07"), "{swept:?}");
+    assert_eq!(left, 1, "July's day stays");
+}

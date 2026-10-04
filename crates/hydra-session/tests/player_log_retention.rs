@@ -75,7 +75,8 @@ fn what_goes_is_previewed_and_the_preview_is_what_goes() {
     assert!(retention::preview(&doomed).contains("1 file"), "{doomed:?}");
 
     let gone = retention::prune(&root, "Nisugi", 30, "2026-09-29").expect("prune");
-    assert_eq!(gone, doomed, "what was shown is what went");
+    assert_eq!(gone.removed, doomed, "what was shown is what went");
+    assert!(gone.skipped.is_empty());
     assert_eq!(
         reader::days(&root, "Nisugi").expect("days"),
         ["2026-09-28", "2026-08-31"]
@@ -83,6 +84,7 @@ fn what_goes_is_previewed_and_the_preview_is_what_goes() {
     assert!(
         retention::prune(&root, "Nisugi", 0, "2026-09-29")
             .expect("forever")
+            .removed
             .is_empty()
     );
 }
@@ -200,4 +202,23 @@ fn a_log_kept_by_name_alone_moves_to_primes_folder_once() {
         "once"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// One archive that cannot be read does not stop the rest: the old day is
+/// removed all the same, and the archive is named as left alone.
+#[test]
+fn an_unreadable_archive_does_not_stop_the_pruning() {
+    let root = temp_dir("unreadable");
+    file(&root, "2026-06-10", &[("main", "june")]).expect("write");
+    let broken = archive::path(&root, "Nisugi", "2026-05");
+    fs::write(&broken, b"not a gzip archive").expect("write");
+    let pruned = retention::prune(&root, "Nisugi", 30, "2026-09-29").expect("pruned");
+    let removed: Vec<&str> = pruned.removed.iter().map(|d| d.newest.as_str()).collect();
+    let skipped = pruned.skipped.clone();
+    let june_left = writer::days(&root, "Nisugi").expect("list").len();
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(removed, ["2026-06-10"]);
+    assert_eq!(june_left, 0);
+    assert_eq!(skipped.len(), 1, "{skipped:?}");
+    assert!(skipped[0].contains("2026-05"), "{skipped:?}");
 }

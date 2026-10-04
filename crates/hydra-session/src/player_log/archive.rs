@@ -99,6 +99,9 @@ pub struct Swept {
     pub files: usize,
     /// The archives written or added to, by name.
     pub archives: Vec<String>,
+    /// Periods whose day-files were kept because their archive could not be
+    /// written, each with why.
+    pub failed: Vec<String>,
 }
 
 /// Archive every day-file of `character` whose period is over at Unix time
@@ -109,8 +112,9 @@ pub struct Swept {
 ///
 /// # Errors
 ///
-/// A failure to list, read, write or verify. What was already archived stays
-/// archived; a period that failed keeps its day-files.
+/// A failure to list the day-files. A period whose archive cannot be read,
+/// written or verified keeps its day-files, is named in [`Swept::failed`],
+/// and the periods after it are archived all the same.
 pub fn sweep(root: &Path, character: &str, choice: Archive, now: i64) -> io::Result<Swept> {
     let Some(current) = choice.period(eastern::stretch_start(eastern::date(now))) else {
         return Ok(Swept::default());
@@ -130,11 +134,17 @@ pub fn sweep(root: &Path, character: &str, choice: Archive, now: i64) -> io::Res
     let mut swept = Swept::default();
     for (period, files) in periods {
         let archive = path(root, character, &period);
-        write(&archive, &files)?;
-        for file in &files {
-            fs::remove_file(file)?;
+        if let Err(e) = write(&archive, &files) {
+            swept.failed.push(format!("{period}: {e}"));
+            continue;
         }
-        swept.files += files.len();
+        for file in &files {
+            if let Err(e) = fs::remove_file(file) {
+                swept.failed.push(format!("{}: {e}", file.display()));
+            } else {
+                swept.files += 1;
+            }
+        }
         swept.archives.push(file_name(character, &period));
     }
     Ok(swept)
