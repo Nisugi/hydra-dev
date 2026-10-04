@@ -18,10 +18,11 @@ use hydra_protocol::Parser;
 
 /// A room holding one ghast: the full idiom, because a creature joins the
 /// roster only when a `<crtrStatus>` vouches for a bolded `room objs` link.
+/// The shape is the game's: the status first, the creature in `<b>`.
 const GHAST_IN_ROOM: &str = concat!(
-    "<component id='room objs'>You also see ",
-    "<pushBold/><a exist=\"8365650\" noun=\"ghast\">a cadaverous tatterdemalion ghast</a><popBold/>.",
-    "<crtrStatus exist=\"8365650\" inferior=\"1\"/></component>\n",
+    "<component id='room objs'>  You also see<crtrStatus exist=\"8365650\" inferior=\"1\"/>",
+    "<b> <pushBold/>a <a exist=\"8365650\" noun=\"ghast\">cadaverous tatterdemalion ghast</a>",
+    "<popBold/></b>.</component>\n",
 );
 
 /// The departure, verbatim from the wire.
