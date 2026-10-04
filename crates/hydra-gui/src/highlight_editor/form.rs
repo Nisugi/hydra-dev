@@ -88,6 +88,11 @@ impl Default for Draft {
 
 impl Draft {
     /// The highlight `rule`, called `name`, in the form.
+    /// Switch the highlight in the form off, or on.
+    pub(crate) fn set_off(&mut self, off: bool) {
+        self.off = off;
+    }
+
     pub(crate) fn of(name: &str, rule: &Rule) -> Self {
         Self {
             name: name.to_owned(),

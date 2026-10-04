@@ -155,6 +155,16 @@ impl Editor {
         asked
     }
 
+    /// The highlight `name` switched `on` or off in the list: asked of the
+    /// app, and in the form too when it is the one there, so saving the form
+    /// does not switch it back.
+    fn switched(&mut self, name: &str, on: bool) -> Asked {
+        if self.chosen.as_deref() == Some(name) {
+            self.draft.set_off(!on);
+        }
+        Asked::Switch(name.to_owned(), on)
+    }
+
     /// One highlight in the list: its switch, a swatch of its colours, and
     /// its name, which a click puts in the form.
     fn row(&mut self, ui: &mut egui::Ui, name: &str, rule: &Rule) -> Option<Asked> {
@@ -162,7 +172,7 @@ impl Editor {
         ui.horizontal(|ui| {
             let mut on = !rule.off;
             if ui.checkbox(&mut on, "").changed() {
-                asked = Some(Asked::Switch(name.to_owned(), on));
+                asked = Some(self.switched(name, on));
             }
             let mut sample = egui::RichText::new(" Aa ");
             if let Some(color) = rule

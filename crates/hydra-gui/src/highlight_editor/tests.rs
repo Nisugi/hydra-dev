@@ -76,6 +76,25 @@ fn a_highlight_chosen_from_the_list_is_saved_as_it_was() {
     assert_eq!(asked, [Asked::Remove("Bob".to_owned())]);
 }
 
+/// Switched off in the list while it is in the form, a highlight saved
+/// from the form stays off.
+#[test]
+fn a_switch_in_the_list_is_kept_by_the_form() {
+    let mut editor = Editor {
+        chosen: Some("Bob".to_owned()),
+        draft: Draft::of("Bob", &bob()),
+        ..Editor::default()
+    };
+    assert_eq!(
+        editor.switched("Bob", false),
+        Asked::Switch("Bob".to_owned(), false)
+    );
+    assert!(editor.draft.rule().off);
+    // Another highlight's switch leaves the form alone.
+    editor.switched("Dicate", true);
+    assert!(editor.draft.rule().off);
+}
+
 #[test]
 fn a_new_highlight_is_saved_under_its_name() {
     let mut editor = Editor::default();
