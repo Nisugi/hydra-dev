@@ -401,6 +401,8 @@ impl<S: ByteSource> SessionActor<S> {
             let _ = reply.send(Written::No);
             return Some(reason);
         }
+        // Its answer is its own, never a queued command's.
+        self.queue.written_at_once();
         if origin == Origin::Player {
             self.attended = true;
         }

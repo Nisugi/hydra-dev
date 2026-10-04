@@ -7,13 +7,16 @@
 //! queue sees that and moves on rather than holding the next command behind
 //! an answer nobody wants.
 //!
-//! **An abandoned round trip still owns its answer.** The game answers in
-//! order, so what it sends after the abandoned command was written, up to
-//! that command's prompt, is the abandoned command's, however late it comes.
-//! The queue keeps it as an *orphan*: its frames go to nobody, and its prompt
-//! ends it rather than the round trip in flight. An orphan whose prompt has
-//! not come within [`ORPHAN_WAIT`] is forgotten, so one prompt the game never
-//! sent cannot put every later answer one behind.
+//! **Every line written is owed its answer, in order.** The game answers in
+//! the order lines reach it, so the queue keeps one list of every line
+//! written whose prompt has not come: the queued commands, which a caller
+//! waits on, and the lines nobody waits on -- a line typed or one of Lich's,
+//! written at once past the queue, and a queued command whose caller gave up.
+//! What the game sends belongs to the oldest of them, up to its prompt, which
+//! ends it; so an answer to a line nobody waits on never confirms a command
+//! written after it. A line nobody waits on whose prompt has not come within
+//! [`UNANSWERED_WAIT`] is forgotten, so one prompt the game never sent cannot
+//! put every later answer one behind.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -24,10 +27,19 @@ use tokio::time::Instant;
 
 use crate::command::{Envelope, Outcome};
 
-/// How long an abandoned round trip's prompt is still expected.
-pub(crate) const ORPHAN_WAIT: Duration = Duration::from_secs(30);
+/// How long the prompt of a line nobody waits on is still expected.
+pub(crate) const UNANSWERED_WAIT: Duration = Duration::from_secs(30);
 
-/// The round trip in flight.
+/// A line written whose prompt has not come.
+#[derive(Debug)]
+enum Owed {
+    /// A queued command, its caller waiting.
+    Waited(InFlight),
+    /// A line nobody waits on, and when it was written.
+    Unwaited(Instant),
+}
+
+/// A queued command written, its caller waiting.
 #[derive(Debug)]
 struct InFlight {
     reply: oneshot::Sender<Outcome>,
@@ -37,15 +49,12 @@ struct InFlight {
     written: Instant,
 }
 
-/// Commands waiting to be sent, the one in flight, and the round trips
-/// abandoned before it whose prompts have not come.
+/// Commands waiting to be sent, and every line written whose prompt has not
+/// come, oldest first.
 #[derive(Debug, Default)]
 pub(crate) struct CommandQueue {
     waiting: VecDeque<Envelope>,
-    in_flight: Option<InFlight>,
-    /// When each abandoned round trip still owed a prompt was written,
-    /// oldest first.
-    orphans: VecDeque<Instant>,
+    owed: VecDeque<Owed>,
 }
 
 impl CommandQueue {
@@ -54,19 +63,18 @@ impl CommandQueue {
         self.waiting.push_back(envelope);
     }
 
-    /// The next command to send, when none is in flight. A command whose
-    /// caller has stopped waiting is skipped; so is a round trip in flight
-    /// whose caller has.
+    /// The next command to send, when no queued command is in flight. A
+    /// command whose caller has stopped waiting is skipped; one in flight
+    /// whose caller has is owed its answer still, but waited on by nobody.
     pub(crate) fn take_next(&mut self) -> Option<Envelope> {
-        if self
-            .in_flight
-            .as_ref()
-            .is_some_and(|flight| flight.reply.is_closed())
-            && let Some(flight) = self.in_flight.take()
-        {
-            self.orphans.push_back(flight.written);
+        for owed in &mut self.owed {
+            if let Owed::Waited(flight) = owed
+                && flight.reply.is_closed()
+            {
+                *owed = Owed::Unwaited(flight.written);
+            }
         }
-        if self.in_flight.is_some() {
+        if self.owed.iter().any(|owed| matches!(owed, Owed::Waited(_))) {
             return None;
         }
         while let Some(next) = self.waiting.pop_front() {
@@ -77,28 +85,29 @@ impl CommandQueue {
         None
     }
 
-    /// A command was written: its round trip begins.
+    /// A queued command was written: its round trip begins.
     pub(crate) fn open_window(&mut self, reply: oneshot::Sender<Outcome>) {
-        self.in_flight = Some(InFlight {
+        self.owed.push_back(Owed::Waited(InFlight {
             reply,
             first: None,
             written: Instant::now(),
-        });
+        }));
     }
 
-    /// Whether a round trip is in flight.
-    pub(crate) const fn window_is_open(&self) -> bool {
-        self.in_flight.is_some()
+    /// A line was written at once, past the queue: its answer is its own.
+    pub(crate) fn written_at_once(&mut self) {
+        self.owed.push_back(Owed::Unwaited(Instant::now()));
     }
 
-    /// A frame the game sent, offered to the round trip in flight: unless
-    /// an abandoned one before it is still owed its prompt, whose it is.
+    /// Whether any line written is owed its answer.
+    pub(crate) fn window_is_open(&self) -> bool {
+        !self.owed.is_empty()
+    }
+
+    /// A frame the game sent, for the oldest line still owed its answer.
     pub(crate) fn offer(&mut self, frame: &Frame) {
-        self.forget_old_orphans();
-        if !self.orphans.is_empty() {
-            return;
-        }
-        if let Some(flight) = self.in_flight.as_mut()
+        self.forget_unanswered();
+        if let Some(Owed::Waited(flight)) = self.owed.front_mut()
             && flight.first.is_none()
             && !matches!(frame, Frame::Prompt { .. })
         {
@@ -106,14 +115,10 @@ impl CommandQueue {
         }
     }
 
-    /// A prompt: the oldest abandoned round trip ends, or else the one in
-    /// flight.
+    /// A prompt: the oldest line still owed its answer has it.
     pub(crate) fn close_window(&mut self) {
-        self.forget_old_orphans();
-        if self.orphans.pop_front().is_some() {
-            return;
-        }
-        if let Some(flight) = self.in_flight.take() {
+        self.forget_unanswered();
+        if let Some(Owed::Waited(flight)) = self.owed.pop_front() {
             let outcome = flight.first.map_or(Outcome::Timeout, Outcome::Confirmed);
             let _ = flight.reply.send(outcome);
         }
@@ -128,23 +133,23 @@ impl CommandQueue {
         dropped
     }
 
-    /// Forget the abandoned round trips whose prompts are too late to come.
-    fn forget_old_orphans(&mut self) {
-        while self
-            .orphans
-            .front()
-            .is_some_and(|written| written.elapsed() >= ORPHAN_WAIT)
-        {
-            self.orphans.pop_front();
+    /// Forget the oldest lines nobody waits on whose prompts are too late to
+    /// come.
+    fn forget_unanswered(&mut self) {
+        while self.owed.front().is_some_and(
+            |owed| matches!(owed, Owed::Unwaited(written) if written.elapsed() >= UNANSWERED_WAIT),
+        ) {
+            self.owed.pop_front();
         }
     }
 
     /// The connection is gone: every waiter is told how, and nothing more
     /// is owed a prompt.
     pub(crate) fn answer_all(&mut self, outcome: &Outcome) {
-        self.orphans.clear();
-        if let Some(flight) = self.in_flight.take() {
-            let _ = flight.reply.send(outcome.clone());
+        for owed in self.owed.drain(..) {
+            if let Owed::Waited(flight) = owed {
+                let _ = flight.reply.send(outcome.clone());
+            }
         }
         for envelope in self.waiting.drain(..) {
             let _ = envelope.reply.send(outcome.clone());
@@ -157,7 +162,7 @@ mod tests {
     use hydra_protocol::Frame;
     use tokio::sync::oneshot;
 
-    use super::{CommandQueue, ORPHAN_WAIT};
+    use super::{CommandQueue, UNANSWERED_WAIT};
     use crate::command::Outcome;
 
     /// A queue with one round trip abandoned and the next in flight: what
@@ -191,9 +196,40 @@ mod tests {
     async fn an_orphan_whose_prompt_never_comes_is_forgotten() {
         let mut queue = CommandQueue::default();
         let mut answered = after_an_orphan(&mut queue);
-        tokio::time::advance(ORPHAN_WAIT).await;
+        tokio::time::advance(UNANSWERED_WAIT).await;
         queue.offer(&Frame::EndSetup);
         queue.close_window();
         assert!(matches!(answered.try_recv(), Ok(Outcome::Confirmed(_))));
+    }
+
+    /// A line written at once, before a queued command, owns the first
+    /// answer; the command has the one after.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_written_at_once_owns_the_answer_before_a_command() {
+        let mut queue = CommandQueue::default();
+        queue.written_at_once();
+        let (reply, mut answered) = oneshot::channel();
+        queue.open_window(reply);
+        queue.offer(&Frame::EndSetup);
+        queue.close_window();
+        assert!(answered.try_recv().is_err(), "that answer was the line's");
+        queue.close_window();
+        assert_eq!(answered.try_recv().ok(), Some(Outcome::Timeout));
+    }
+
+    /// A line written at once after a queued command does not take the
+    /// command's answer.
+    #[tokio::test(start_paused = true)]
+    async fn a_line_written_at_once_after_a_command_waits_its_turn() {
+        let mut queue = CommandQueue::default();
+        let (reply, mut answered) = oneshot::channel();
+        queue.open_window(reply);
+        queue.written_at_once();
+        queue.offer(&Frame::EndSetup);
+        queue.close_window();
+        assert!(matches!(answered.try_recv(), Ok(Outcome::Confirmed(_))));
+        assert!(queue.window_is_open(), "the line's prompt is still owed");
+        queue.close_window();
+        assert!(!queue.window_is_open());
     }
 }

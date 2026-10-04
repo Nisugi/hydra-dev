@@ -294,3 +294,24 @@ async fn a_deadline_covers_the_wait_to_be_taken_in() {
     assert_eq!(late.ok(), Some(Outcome::Timeout));
     drop(session);
 }
+
+/// A line written at once -- typed, or Lich's -- has an answer too, and it
+/// is that line's: it never confirms a command queued after it.
+#[tokio::test(start_paused = true)]
+async fn an_answer_to_a_line_written_at_once_is_not_a_queued_commands() {
+    let (source, game) = AnsweringSource::new(PROMPT);
+    game.answer("look", b"A room.\n<prompt time=\"101\">&gt;</prompt>\n");
+    game.hold_replies();
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+
+    let _ = handle.send_typed("look").await;
+    let queued = handle.clone();
+    let get = tokio::spawn(async move { queued.send("get key", Origin::Player, WAIT).await });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(game.lines(), ["look", "get key"]);
+    game.release_replies();
+    assert_eq!(get.await.ok(), Some(Outcome::Timeout));
+    running.abort();
+}
