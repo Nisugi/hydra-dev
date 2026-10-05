@@ -23,8 +23,15 @@ impl App {
     /// Draw each open log window, and run what each asked to read. A window
     /// whose character left the table goes with it.
     pub(super) fn log_windows(&mut self, context: &egui::Context, seats: &[Arc<Seat>]) {
-        self.logs
-            .retain(|session, _| seats.iter().any(|seat| seat.id == *session));
+        let placements = &mut self.placements;
+        self.logs.retain(|session, logs| {
+            let stays = seats.iter().any(|seat| seat.id == *session);
+            // Closed with its character, so it opens where it was left.
+            if !stays && let Some((game, name)) = logs.character.split_once(':') {
+                placements.closed(&crate::placement::key("log", game, name));
+            }
+            stays
+        });
         for seat in seats {
             let Some(logs) = self.logs.get_mut(&seat.id).filter(|logs| logs.open) else {
                 continue;

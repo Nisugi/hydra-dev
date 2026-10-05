@@ -771,3 +771,39 @@ fn doll_turns_and_imports_in_the_window() {
     assert!(data.join("dolls").join("ranger.png").exists());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A character gone from the table has closed its window: the next of its
+/// name opens where that one was left, not where it had opened.
+#[test]
+fn a_window_opens_where_its_character_left_it() {
+    let data = data("place-left");
+    let (mut app, seat, _lines, _runtime) = ashryn(&data);
+    let key = crate::placement::key("play", &seat.game, &seat.name);
+    app.seat(&[Arc::clone(&seat)]);
+    let opened = app.placements.builder(&key, [980.0, 680.0]);
+    assert_eq!(
+        opened.position, None,
+        "the first time, the system places it"
+    );
+
+    let moved = egui::ViewportInfo {
+        outer_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(300.0, 200.0),
+            egui::vec2(716.0, 939.0),
+        )),
+        inner_rect: Some(egui::Rect::from_min_size(
+            egui::pos2(308.0, 231.0),
+            egui::vec2(700.0, 900.0),
+        )),
+        minimized: Some(false),
+        maximized: Some(false),
+        ..egui::ViewportInfo::default()
+    };
+    app.placements.note(&key, &moved, std::time::Instant::now());
+    app.seat(&[]);
+
+    let again = app.placements.builder(&key, [980.0, 680.0]);
+    assert_eq!(again.position, Some(egui::pos2(300.0, 200.0)));
+    assert_eq!(again.inner_size, Some(egui::vec2(700.0, 900.0)));
+    let _ = std::fs::remove_dir_all(&data);
+}

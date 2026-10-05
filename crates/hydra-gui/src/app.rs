@@ -220,10 +220,19 @@ impl App {
     }
 
     /// A play window for each seat new since the last frame, open; none for
-    /// a seat gone.
+    /// a seat gone. A seat gone has closed its window: the next of its name
+    /// -- the same character, connected again -- opens where that one was
+    /// left, not where it had opened.
     fn seat(&mut self, seats: &[Arc<Seat>]) {
-        self.characters
-            .retain(|id, _| seats.iter().any(|seat| seat.id == *id));
+        let placements = &mut self.placements;
+        self.characters.retain(|id, character| {
+            let stays = seats.iter().any(|seat| seat.id == *id);
+            if !stays {
+                let (game, name) = (&character.seat.game, &character.seat.name);
+                placements.closed(&placement::key("play", game, name));
+            }
+            stays
+        });
         for seat in seats {
             let layouts = self.layouts.clone();
             self.characters.entry(seat.id).or_insert_with(|| Character {
