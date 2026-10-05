@@ -433,6 +433,18 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
                 // A routine moves by asking the trip to, which comes back
                 // through here: boxed, as recursion must be.
                 if !Box::pin(self.solve(trip, map, setting, &routine)).await? {
+                    // Said, not only gone round: the player sees why the walk
+                    // turned aside.
+                    self.handle.say(
+                        hydra_session::Notice::line(
+                            hydra_session::NoticeKind::Warn,
+                            format!(
+                                "Travel: the {} could not be crossed; going another way.",
+                                routine_name(&routine)
+                            ),
+                        )
+                        .answering(),
+                    );
                     trip.could_not();
                 }
             }
@@ -759,6 +771,20 @@ pub fn is_a_move(line: &str) -> bool {
     line.split_whitespace()
         .next()
         .is_some_and(|word| WAYS.iter().any(|way| way.eq_ignore_ascii_case(word)))
+}
+
+/// A routine as the player is told of it: its name in the map, in words
+/// (`minotaur maze`).
+fn routine_name(routine: &cena_map::Routine) -> String {
+    serde_json::to_value(routine)
+        .ok()
+        .and_then(|value| {
+            value
+                .get("name")?
+                .as_str()
+                .map(|name| name.replace('_', " "))
+        })
+        .unwrap_or_else(|| "way".to_owned())
 }
 
 #[cfg(test)]

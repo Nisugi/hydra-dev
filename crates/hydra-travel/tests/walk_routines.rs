@@ -75,6 +75,62 @@ async fn set_out_on(
     (walking, transcript, session_cancel)
 }
 
+/// [`set_out_on`], with the session's events to watch.
+async fn set_out_watching(
+    map: Map,
+    goal: u32,
+) -> (
+    JoinHandle<Walked>,
+    TranscriptHandle,
+    CancellationToken,
+    tokio::sync::broadcast::Receiver<hydra_session::Event>,
+) {
+    let (source, transcript) = AnsweringSource::logged_in(PROMPT);
+    transcript.say(&arrival(1001));
+    let session = Session::new(source);
+    let handle = session.handle();
+    let events = handle.subscribe();
+    let session_cancel = session.cancel_token();
+    tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let walking = tokio::spawn(async move {
+        let stop = CancellationToken::new();
+        Box::pin(walk(
+            &handle,
+            &map,
+            RoomId(goal),
+            Setting::default(),
+            &stop,
+            |_| {},
+            |_| {},
+        ))
+        .await
+    });
+    (walking, transcript, session_cancel, events)
+}
+
+/// A routine that cannot cross says so, by name, as the walk goes round.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_routine_that_cannot_cross_is_named_to_the_player() {
+    let (walk, transcript, session, mut events) = set_out_watching(map_of(DOOR).unwrap(), 2).await;
+    transcript.answer("east", &arrival(1003));
+    transcript.answer("north", &arrival(1002));
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    let said: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|event| match event {
+            hydra_session::Event::Notice(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        said.iter()
+            .any(|line| line.contains("the guild password could not be crossed")),
+        "{said:?}"
+    );
+    session.cancel();
+}
+
 /// The guild door 1 -> 2, and a long way round by 3.
 const DOOR: &str = r#"[
   {"id":1,"uid":[1001],"exits":[
