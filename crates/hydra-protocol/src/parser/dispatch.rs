@@ -635,9 +635,24 @@ fn objectives(tag: &str) -> Frame {
     let mut inside = super::inner::inside_each(tag, "objective").into_iter();
     let entries = children(tag, "objective")
         .iter()
-        .map(|row| crate::frame::Objective {
-            children: inside.next().unwrap_or_default(),
-            ..objective(row)
+        .map(|row| {
+            let mut objective = objective(row);
+            for tag in inside.next().unwrap_or_default() {
+                match text::tag_name(&tag) {
+                    "reward" => objective.rewards.push(crate::frame::ObjectiveReward {
+                        kind: text::attribute(&tag, "type").unwrap_or_default(),
+                        amount: text::attribute(&tag, "amount").and_then(|n| n.trim().parse().ok()),
+                        other: super::inner::unread(&tag, &["type", "amount"]),
+                    }),
+                    "action" => objective.actions.push(crate::frame::ObjectiveAction {
+                        kind: text::attribute(&tag, "type").unwrap_or_default(),
+                        command: text::attribute(&tag, "cmd").unwrap_or_default(),
+                        other: super::inner::unread(&tag, &["type", "cmd"]),
+                    }),
+                    _ => objective.children.push(tag),
+                }
+            }
+            objective
         })
         .collect();
     Frame::ObjectivesUpdate {
@@ -660,6 +675,8 @@ pub(super) fn objective(tag: &str) -> crate::frame::Objective {
         location: text::attribute(tag, "location"),
         cadence: text::attribute(tag, "cadence"),
         expires: text::attribute(tag, "expires"),
+        rewards: Vec::new(),
+        actions: Vec::new(),
         children: Vec::new(),
         other: super::inner::unread(
             tag,

@@ -118,3 +118,35 @@ fn an_attribute_no_field_reads_is_kept_on_its_row() {
     }
     assert_eq!(rows, 3, "each envelope was read");
 }
+
+/// An objective's rewards and the command that accepts it, as the game
+/// sends them in its body.
+#[test]
+fn an_objectives_rewards_and_accept_command_are_read() {
+    let got = frames(concat!(
+        r#"<objectives action='update'><objective id='24352' type='QUEST' state='available' "#,
+        r#"name="Into the Rift" description="A mysterious adventurer requests assistance in the Rift." "#,
+        r#"location="The Rift" cadence='monthly'><reward type='experience' amount='5000'/>"#,
+        r#"<reward type='fame' amount='10000'/><action type='accept' cmd='QUEST ACCEPT s24352'/>"#,
+        r#"</objective></objectives>"#,
+    ));
+    let entries = got
+        .iter()
+        .find_map(|frame| match frame {
+            Frame::ObjectivesUpdate { entries, .. } => Some(entries.clone()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    let objective = &entries[0];
+    let rewards: Vec<(&str, Option<u64>)> = objective
+        .rewards
+        .iter()
+        .map(|reward| (reward.kind.as_str(), reward.amount))
+        .collect();
+    assert_eq!(rewards, [("experience", Some(5000)), ("fame", Some(10000))]);
+    assert_eq!(objective.actions.len(), 1);
+    assert_eq!(objective.actions[0].kind, "accept");
+    assert_eq!(objective.actions[0].command, "QUEST ACCEPT s24352");
+    assert!(objective.children.is_empty(), "nothing left untyped");
+    assert!(others(&got).is_empty(), "{got:?}");
+}

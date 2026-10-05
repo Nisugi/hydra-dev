@@ -560,11 +560,40 @@ pub struct Objective {
     pub cadence: Option<String>,
     /// `expires=`. Seen once in 1,067.
     pub expires: Option<String>,
-    /// The tags the wire sent between this row's open and its close, raw:
-    /// none on recorded traffic, where every row closes itself.
+    /// What doing it earns: its `<reward>` rows, in wire order.
+    pub rewards: Vec<ObjectiveReward>,
+    /// What can be done about it: its `<action>` rows, the command that
+    /// accepts it among them.
+    pub actions: Vec<ObjectiveAction>,
+    /// Any other tag the wire sent between this row's open and its close,
+    /// raw.
     pub children: Vec<String>,
     /// Every attribute the wire sent that no field above reads, as `(name,
     /// value)` in wire order: one the wire grows is kept, not dropped.
+    pub other: Vec<(String, String)>,
+}
+
+/// One `<reward>` in an `<objective>`'s body:
+/// `<reward type='experience' amount='5000'/>`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectiveReward {
+    /// `type=`. Seen: `experience`, `fame`.
+    pub kind: String,
+    /// `amount=`, when a number.
+    pub amount: Option<u64>,
+    /// Every attribute no field above reads, as `(name, value)`.
+    pub other: Vec<(String, String)>,
+}
+
+/// One `<action>` in an `<objective>`'s body:
+/// `<action type='accept' cmd='QUEST ACCEPT s24352'/>`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ObjectiveAction {
+    /// `type=`. Seen: `accept`.
+    pub kind: String,
+    /// `cmd=`: the command that does it.
+    pub command: String,
+    /// Every attribute no field above reads, as `(name, value)`.
     pub other: Vec<(String, String)>,
 }
 

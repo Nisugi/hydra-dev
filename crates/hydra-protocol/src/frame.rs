@@ -55,7 +55,8 @@ mod vocabulary;
 pub use payload::{
     ActiveEffect, Amount, Capacity, CmdListEntry, CmdListUpdate, Continuation, DialogWidgets,
     InventoryItem, InventoryResponse, ItemDetail, ItemView, Link, LinkKind, Menu, MenuItem,
-    Objective, ObjectivesAction, ProgressBar, RoomMeta, Style, TextFrame,
+    Objective, ObjectiveAction, ObjectiveReward, ObjectivesAction, ProgressBar, RoomMeta, Style,
+    TextFrame,
 };
 pub use vocabulary::Frame;
 
