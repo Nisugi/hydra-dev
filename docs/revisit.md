@@ -81,6 +81,37 @@ sending commands the player did not type at login is a decision not yet
 made. Until then a stored snapshot is applied whatever its age, as the
 last facts known, and replaced as the game tells them again.
 
+### The ocean (`hydra-map/src/ocean.rs`)
+
+The 1,284 rooms a ship sails, each on a cell of one chart, with the room
+each heading leads to, and the twelve ports with their piers. Waiting for
+sailing: the chart draws it and follows the ship, and nothing yet finds a
+way across it or turns the wheel. The Southern Ocean is thin: the game names
+nineteen seas there and the table has rooms in six. Talon Isle is a port
+with no piers known, and Icemule's shoreline berth is not among its piers.
+
+`Navigator` (`hydra-map/src/sailing.rs`) follows one character's ship
+across it: docked at a port, at an ocean room stated or reckoned, or lost.
+It is lost when it is first asked with the ship already at sea and no room
+number shown, and when a move leads where the table has no link. The
+captain's map could place the ship then: the table would need each room's
+drawing to match it against.
+
+### The ship (`hydra-model/src/state/ship.rs`)
+
+`GameState::ship`: where the ship is as the game last stated it, its moves,
+what `PEER` showed, the captain's map, the fittings (wheel, anchor, sails,
+gangplank, cannons, supplies, hull, flag, crew), each ship owned, and the
+character's reputation, roles, task and fines. The minimap's ocean chart
+reads where the ship is and its moves; nothing yet shows the fittings, the
+ships owned or the standing.
+
+Not read, because the game has not been seen to say them: a heading the
+ship cannot take and the drift that follows, the captain's map in a storm,
+a sail looked at when it is not raised, a cannon loaded and fired, a room
+damaged and mended, and a boarding from the first shot to the razing. A
+ship sighted is an event and nothing more is kept of it.
+
 ## Open questions
 
 ### Bard song costs
@@ -135,6 +166,47 @@ public, decide whether the table goes, and whether the ids are scrubbed too.
 that begins with the words typed is preferred to a map tag that is them
 exactly. The order is written down as intended; a review asked whether
 it should be. Yours to say.
+
+### Sailing
+
+Nothing sails the ship. What it would take is all in place but the doing:
+a way across the ocean's rooms from one port to another (`Ocean` has every
+link), the wheel turned where the course changes, a drift put right, the
+anchor raised and the sails set before, and the wheel turned to the port at
+the end. A click on the chart does nothing until then.
+
+The wheel stays where it is turned, and the ship keeps its heading from
+room to room. So a course is a few long straight runs, and the way to find
+one counts a turn as dearer than a room: the search is over a room and the
+heading held in it, not over rooms alone. Open with it:
+
+- A ship sailed for its captain flies the white flag, so no enemy ship is
+  sent against it: `SHIP FLAG WHITE` before departing, from the crow's
+  nest, the only deck it can be raised from. The flag flown and the wait
+  before it can be changed again are read (`Gear::flag`, `flag_wait`).
+  When the wait has not run out, or a ship is sighted all the same, it
+  sails on: a sloop outruns them.
+- A character who knows it casts Breeze (612) at the sail before departing
+  and as it lapses, for speed: `The surface of the canvas sail ripples and
+  billows with the sudden gust of wind.` The wind is thought to last ten
+  to twelve minutes, and its ending is said at the sail, not at the wheel,
+  so it is cast again by the clock, every six minutes. The sail is a deck
+  away from the wheel, and a room of the ocean takes ten seconds and more
+  to cross: the walk there, the cast and the walk back fit in one room,
+  begun as the ship enters it, and the cast's roundtime does not hold the
+  walk back.
+- Sailor's Grief is not among the ports: which room of the ocean a ship
+  reaches it from is to be learned by sailing there.
+- Whether `.go2` should take the character's own ship as a leg when the
+  place asked for is across the sea: walk to the pier the ship lies at
+  (`Ship::berth` names it), sail port to port, walk on from the pier the
+  ship is brought in to.
+- Whether Hydra should send `WATCH OCEAN` itself on boarding, so every move
+  states its room. The ship is followed without it.
+- A ship that left from the flotilla, a port that moves: its room of the
+  ocean is not in the table, so the ship is lost until a room is stated.
+- Aboard another captain's ship of the same hull the rooms have the same
+  numbers. Nothing yet tells the two apart.
 
 ### Lines still to see on the wire
 
