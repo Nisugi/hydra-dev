@@ -505,6 +505,8 @@ pub struct RoomMeta {
     pub climate: Option<u32>,
     /// `terrain=`. Observed: 0..=14.
     pub terrain: Option<u32>,
+    /// `locker=`. Observed once, `1`, in a room with a locker.
+    pub locker: Option<u32>,
 }
 
 /// What an `<objectives>` update does to the list.

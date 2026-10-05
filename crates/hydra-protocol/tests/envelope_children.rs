@@ -150,3 +150,17 @@ fn an_objectives_rewards_and_accept_command_are_read() {
     assert!(objective.children.is_empty(), "nothing left untyped");
     assert!(others(&got).is_empty(), "{got:?}");
 }
+
+/// A room with a locker says so on its `<roommeta>`: kept. The line is the
+/// game's.
+#[test]
+fn a_rooms_locker_is_kept() {
+    let got = frames(
+        r#"<roommeta weather="0" bonfire="0" inside="1" water="0" sanctuary="1" locker="1" realm="19" climate="10" terrain="1"/>"#,
+    );
+    let locker = got.iter().find_map(|frame| match frame {
+        Frame::RoomMeta(meta) => Some(meta.locker),
+        _ => None,
+    });
+    assert_eq!(locker, Some(Some(1)), "{got:?}");
+}

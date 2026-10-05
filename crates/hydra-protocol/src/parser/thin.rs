@@ -314,6 +314,7 @@ fn room_meta(tag: &str) -> crate::frame::RoomMeta {
         realm: code("realm"),
         climate: code("climate"),
         terrain: code("terrain"),
+        locker: code("locker"),
     }
 }
 
