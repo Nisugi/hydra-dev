@@ -13,21 +13,17 @@ use hydra_ui::{RunLink, StyledRun};
 use crate::theme::rgb;
 
 /// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
-/// own colour, else a link's ([`Token::Link`]) where it is not bold (a
-/// creature keeps its own), else its preset's ([`preset`]), else the
-/// strong colour for a bold run, else the text colour; monospace runs in
-/// the monospace font. A link comes before a preset so that one in a
-/// room's description or in speech is seen as a link.
+/// own colour (a highlight's), else the creature colour for a bold one
+/// (the game's bold marks a creature, as the `bold` preset colours it),
+/// else a link's ([`Token::Link`]), else its preset's ([`preset`]), else
+/// the text colour; monospace runs in the monospace font. A link comes
+/// before a preset so that one in a room's description or in speech is
+/// seen as a link.
 pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
     let body = crate::theme::story_font(style);
     let mono = TextStyle::Monospace.resolve(style);
     let mut job = LayoutJob::default();
     for run in runs {
-        let plain = if run.bold {
-            style.visuals.strong_text_color()
-        } else {
-            style.visuals.text_color()
-        };
         job.append(
             &run.text,
             0.0,
@@ -41,15 +37,17 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .color
                     .as_deref()
                     .and_then(|hex| Color32::from_hex(hex).ok())
+                    .or_else(|| run.bold.then(|| rgb(palette.get(Token::Creature))))
                     .or_else(|| {
-                        let token = match &run.link {
-                            Some(RunLink::Command { .. }) => Token::Command,
-                            _ => Token::Link,
-                        };
-                        (run.link.is_some() && !run.bold).then(|| rgb(palette.get(token)))
+                        run.link.as_ref().map(|link| {
+                            rgb(palette.get(match link {
+                                RunLink::Command { .. } => Token::Command,
+                                _ => Token::Link,
+                            }))
+                        })
                     })
                     .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
-                    .unwrap_or(plain),
+                    .unwrap_or_else(|| style.visuals.text_color()),
                 background: run
                     .background
                     .as_deref()
@@ -214,8 +212,8 @@ mod tests {
         StyledRun::plain(text)
     }
 
-    /// A plain run is the text colour, a bold one (a creature) the strong
-    /// colour, and a game preset its own.
+    /// A plain run is the text colour, a bold one (a creature) the
+    /// creature colour, and a game preset its own.
     #[test]
     fn plain_bold_and_a_preset_each_take_their_colour() {
         let style = egui::Style::default();
@@ -234,14 +232,14 @@ mod tests {
             colors,
             [
                 style.visuals.text_color(),
-                style.visuals.strong_text_color(),
+                rgb(Palette::bare().get(Token::Creature)),
                 Color32::from_rgb(0xf0, 0xee, 0xe8)
             ]
         );
     }
 
     /// A link takes the link colour; a bold one (a creature) keeps the
-    /// strong colour.
+    /// creature colour.
     #[test]
     fn a_link_takes_the_link_colour() {
         let style = egui::Style::default();
@@ -259,7 +257,7 @@ mod tests {
             colors,
             [
                 rgb(Palette::bare().get(Token::Link)),
-                style.visuals.strong_text_color(),
+                rgb(Palette::bare().get(Token::Creature)),
             ]
         );
     }
@@ -286,6 +284,7 @@ mod tests {
             in_preset("roomDesc", false),
             in_preset("speech", false),
             in_preset("monsterbold", true),
+            in_preset("roomDesc", true),
         ]
         .iter()
         .map(|run| {
@@ -299,6 +298,7 @@ mod tests {
             [
                 rgb(palette.get(Token::Link)),
                 rgb(palette.get(Token::Link)),
+                rgb(palette.get(Token::Creature)),
                 rgb(palette.get(Token::Creature)),
             ]
         );
