@@ -1,0 +1,66 @@
+The <pushBold/><a exist="-482307" noun="handler">dock handler</a><popBold/> says, "Based on recent weather reports, here is what the ocean is lookin' like as of right now."
+<output class="mono"/>
+<pushBold/>
+ The Tenebrous Cauldron:
+<popBold/>  North Blue:              Calm seas and blue skies
+  South Blue:              Heavy winds and rain with dark skies
+  West Blue:               Light winds with partial clouds
+  East Blue:               Light winds with partial clouds
+<pushBold/>
+ The Great Western Sea
+<popBold/>  The Obsidian Trench:     Calm seas and blue skies
+  The Obsidian Sea:        Light winds with partial clouds
+  Sea of Lazuli:           Light winds with partial clouds
+  Kestrel Sea:             Light winds with partial clouds
+  Cephalod Straits:        Light winds with partial clouds
+  Darkstone Bay:           Light winds with partial clouds
+  Cobalt Depths:           Light winds with partial clouds
+  Deep Viridian Sea:       Calm seas and blue skies
+  Lucky Seaway:            Calm seas and blue skies
+  Maelstrom Bay:           Light winds with partial clouds
+  The Mirkewater:          Calm seas and blue skies
+  Southron Sea:            Light winds with partial clouds
+  Emerald Waters:          Light winds with partial clouds
+  The Frostmain:           Light winds with partial clouds
+<pushBold/>
+ Eastern Seaboard
+<popBold/>  Gwyrd Muirne:            Heavy winds and rain with dark skies
+  Muirne Cailt:            Light winds with partial clouds
+  Gulf of Bhoreas:         Calm seas and blue skies
+  Indigo Trenches:         Light winds with partial clouds
+  Bay of Anguillids:       Calm seas and blue skies
+  Caligean Sea:            Light winds with partial clouds
+  Sea of Mists:            Light winds with partial clouds
+
+<pushBold/>
+ Southern Ocean
+<popBold/>  Kyr'orvrad Thelassic:    Calm seas and blue skies
+  Valynic Mor:             Calm seas and blue skies
+  Saewine Mor:             Calm seas and blue skies
+  Weilgi Expanse:          Calm seas and blue skies
+  Intareilithe Trench:     Calm seas and blue skies
+  Sea of Muirnemor:        Light winds with partial clouds
+  Anguillid Seaway:        Light winds with partial clouds
+  Anguis Mor:              Calm seas and blue skies
+  Fenrynn Margin:          Light winds with partial clouds
+  Procellarum Sea:         Light winds with partial clouds
+  Sea of Crisium:          Light winds with partial clouds
+  Foundering Sea:          Light winds with partial clouds
+  Sea of Collideg:         Calm seas and blue skies
+  Feralmor Strait:         Heavy winds and rain with dark skies
+  Felwindstrait:           Heavy winds and rain with dark skies
+  Gweiadur Bay:            Heavy winds and rain with dark skies
+  Temestyl Sea:            Heavy winds and rain with dark skies
+  Sea of Gailfean:         Heavy winds and rain with dark skies
+  Themestyl Mor:           Heavy winds and rain with dark skies
+
+<output class=""/>
+<prompt time="1791179720">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:55:23'/><label id='l115' value='0:55 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:55:23'/><label id='l515' value='0:55 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:55:23'/><label id='l620' value='0:55 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179725">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='97' text='health 189/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='97' text='health 189/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179728">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:55:13'/><label id='l115' value='0:55 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:55:13'/><label id='l515' value='0:55 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:55:13'/><label id='l620' value='0:55 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179734">&gt;</prompt>

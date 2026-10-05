@@ -195,11 +195,13 @@ impl super::GameState {
                 self.read_chunk_line(line, text, at);
             }
             self.bank.read_lines(chunk.lines(), &texts);
+            self.ship_chunk(&texts);
             self.note_incidents(super::incident::classify(&chunk));
             self.kits.read_chunk(&chunk);
             self.order_menu.read_chunk(&chunk);
             self.combat.parse_chunk(&chunk, at)
         };
+        self.ship.prompted();
         self.creatures.apply_chunk(&mut facts, at);
         self.combat.publish(facts);
     }

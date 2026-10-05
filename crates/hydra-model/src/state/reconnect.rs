@@ -28,6 +28,7 @@ impl GameState {
         let ended_at = self.game_time_now();
         let Self {
             room,
+            ship,
             arrivals,
             cooldowns,
             messages,
@@ -78,6 +79,8 @@ impl GameState {
         } = self;
         // --- Forgotten: who and what is here, and what was under way -------
         room.forget_contents();
+        // A ship left at sea is back at its port by the next login.
+        ship.lapse();
         *group = Group::default();
         containers.lapse();
         cooldowns.clear();

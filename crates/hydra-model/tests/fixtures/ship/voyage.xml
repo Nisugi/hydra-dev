@@ -1,0 +1,398 @@
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+You begin to watch the ocean waters surrounding the ship....
+<pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116362)
+<style id=""/><style id="roomDesc"/>At the mercy of the wind, the ocean breathes heavily with choppy motions that create whitecapped waves that heavily rock anything in the vicinity.  Chilled wind races over the waters surface, battering it and distorting it further.  High above, the clouds darken and grow heavy with rain.  <style id=""/>Potential docking options include a <a exist="-482395" noun="port">diverse port</a>.
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="nw"/></compass><popStream/><compass><dir value="e"/></compass><prompt time="1791179962">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:51:23'/><label id='l115' value='0:51 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:51:23'/><label id='l515' value='0:51 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:51:23'/><label id='l620' value='0:51 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179965">&gt;</prompt>
+<roundTime value='1791179973'/>You grab hold of the <a exist="45157780" noun="wheel">wooden wheel</a> and do your best to steer the ship to the north.
+Roundtime: 5 sec.
+<prompt time="1791179968">R&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:51:13'/><label id='l115' value='0:51 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:51:13'/><label id='l515' value='0:51 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:51:13'/><label id='l620' value='0:51 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179974">&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117013'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.</compDef><compDef id='room objs'>  You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.</compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious exits: <d>out</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="1" water="0" sanctuary="1" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+You open the <a exist="45157781" noun="door">wooden door</a> and step into the Captain's Quarters.  The <a exist="45157781" noun="door">door</a> closes noisily behind you.
+<resource picture="0"/><style id="roomName" />[Sloop, Captain's Quarters] (-7117013)
+<style id=""/><style id="roomDesc"/>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.  <style id=""/>You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.
+Obvious exits: <a exist="-10966483" coord="2524,1864" noun="out">out</a>
+<compass><dir value="out"/></compass><prompt time="1791179974">&gt;</prompt>
+I could not find what you were referring to.
+<prompt time="1791179976">&gt;</prompt>
+Scribbled at the top of the map is the name, "Kestrel Sea."
+<output class="mono"/>
+-----------------------------------------------
+| \  |  /  \  |     \                         |
+| -  O  -  -  O  -  -  O  -                   |
+| /  |  \  /  |  \  /  |                      |
+| \  |  /  \  |  /  \  |  /                   |
+| -  O  -  -  O  -  -  O                      |
+| /  |     /     \     |                      |
+|                                             |
+|                      X                      |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+-----------------------------------------------
+ X Your Ship
+ O Nearby Ocean
+ P Nearby Port
+<output class=""/>
+
+There is a line drawn West to the name, "Sea of Lazuli."
+There is a line drawn South to the name, "Deep Viridian Sea."
+There is a line drawn Southwest to the name, "Lucky Seaway."
+<prompt time="1791179977">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:51:03'/><label id='l115' value='0:51 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:51:03'/><label id='l515' value='0:51 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:51:03'/><label id='l620' value='0:51 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179984">&gt;</prompt>
+<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='101' value='20' text="Spirit Warding I" left='22%' top='0' width='76%' height='15' time='00:51:03'/><label id='l101' value='0:51 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='102' value='20' text="Spirit Barrier" left='22%' top='16' width='76%' height='15' time='00:51:03'/><label id='l102' value='0:51 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='103' value='20' text="Spirit Defense" left='22%' top='32' width='76%' height='15' time='00:51:03'/><label id='l103' value='0:51 ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='104' value='20' text="Disease Resistance" left='22%' top='48' width='76%' height='15' time='00:51:03'/><label id='l104' value='0:51 ' top='48' left='0' justify='2' anchor_right=''/><progressBar id='105' value='20' text="Poison Resistance" left='22%' top='64' width='76%' height='15' time='00:51:03'/><label id='l105' value='0:51 ' top='64' left='0' justify='2' anchor_right=''/><progressBar id='107' value='20' text="Spirit Warding II" left='22%' top='80' width='76%' height='15' time='00:51:03'/><label id='l107' value='0:51 ' top='80' left='0' justify='2' anchor_right=''/><progressBar id='112' value='20' text="Water Walking" left='22%' top='96' width='76%' height='15' time='00:51:03'/><label id='l112' value='0:51 ' top='96' left='0' justify='2' anchor_right=''/><progressBar id='120' value='20' text="Lesser Shroud" left='22%' top='112' width='76%' height='15' time='00:51:03'/><label id='l120' value='0:51 ' top='112' left='0' justify='2' anchor_right=''/><progressBar id='601' value='20' text="Natural Colors" left='22%' top='128' width='76%' height='15' time='00:51:03'/><label id='l601' value='0:51 ' top='128' left='0' justify='2' anchor_right=''/><progressBar id='602' value='20' text="Resist Elements" left='22%' top='144' width='76%' height='15' time='00:51:03'/><label id='l602' value='0:51 ' top='144' left='0' justify='2' anchor_right=''/><progressBar id='604' value='20' text="Nature's Bounty" left='22%' top='160' width='76%' height='15' time='00:51:03'/><label id='l604' value='0:51 ' top='160' left='0' justify='2' anchor_right=''/><progressBar id='606' value='20' text="Phoen's Strength" left='22%' top='176' width='76%' height='15' time='00:51:03'/><label id='l606' value='0:51 ' top='176' left='0' justify='2' anchor_right=''/><progressBar id='612' value='20' text="Breeze" left='22%' top='192' width='76%' height='15' time='00:51:03'/><label id='l612' value='0:51 ' top='192' left='0' justify='2' anchor_right=''/><progressBar id='613' value='20' text="Self Control" left='22%' top='208' width='76%' height='15' time='00:51:03'/><label id='l613' value='0:51 ' top='208' left='0' justify='2' anchor_right=''/><progressBar id='617' value='20' text="Sneaking" left='22%' top='224' width='76%' height='15' time='00:51:03'/><label id='l617' value='0:51 ' top='224' left='0' justify='2' anchor_right=''/><progressBar id='618' value='20' text="Mobility" left='22%' top='240' width='76%' height='15' time='00:51:03'/><label id='l618' value='0:51 ' top='240' left='0' justify='2' anchor_right=''/><progressBar id='625' value='20' text="Nature's Touch" left='22%' top='256' width='76%' height='15' time='00:51:03'/><label id='l625' value='0:51 ' top='256' left='0' justify='2' anchor_right=''/><progressBar id='640' value='20' text="Wall of Thorns" left='22%' top='272' width='76%' height='15' time='00:51:03'/><label id='l640' value='0:51 ' top='272' left='0' justify='2' anchor_right=''/><progressBar id='1109' value='20' text="Empathic Focus" left='22%' top='288' width='76%' height='15' time='00:51:03'/><label id='l1109' value='0:51 ' top='288' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179984">&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117011'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.</compDef><compDef id='room objs'></compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious paths: <d>east</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+<resource picture="0"/><style id="roomName" />[Sloop, Helm] (-7117011)
+<style id=""/><style id="roomDesc"/>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.<style id=""/>
+Obvious paths: <a exist="-10966483" coord="2524,1864" noun="east">east</a>
+<compass><dir value="e"/></compass><prompt time="1791179988">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116362)
+<style id=""/><style id="roomDesc"/>At the mercy of the wind, the ocean breathes heavily with choppy motions that create whitecapped waves that heavily rock anything in the vicinity.  Chilled wind races over the waters surface, battering it and distorting it further.  High above, the clouds darken and grow heavy with rain.  <style id=""/>Potential docking options include a <a exist="-482395" noun="port">diverse port</a>.
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="nw"/></compass><prompt time="1791179989">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:53'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:53'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:53'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179994">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='96' text='health 187/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='96' text='health 187/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179994">&gt;</prompt>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><pulse mana="1"/>
+<prompt time="1791180001">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:43'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:43'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:43'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180005">&gt;</prompt>
+<dialogData id='minivitals'><skin id='manaSkin' name='manaBar' controls='mana' left='25%' top='0%' width='25%' height='100%'/><progressBar id='mana' value='97' text='mana 401/413' left='25%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><dialogData id='minivitals'><skin id='staminaSkin' name='staminaBar' controls='stamina' left='50%' top='0%' width='25%' height='100%'/><progressBar id='stamina' value='100' text='stamina 158/158' left='50%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='expr'><label id='yourLvl' value='Level 100' top='0' left='0' align='n' width='160' height='15'/><progressBar id='mindState' value='0' text='clear as a bell' top='45' left='3' field_exp='0' max_field_exp='1405' ascension_exp='24150492' fashlonae='1' lumnis='5' exp='43904921' until_next='79' align='n' width='160' height='15'/><progressBar id='nextLvlPB' value='100' text='43904921 experience' top='20' left='3' align='n' width='160' height='15'/></dialogData><dialogData id='minivitals'><skin id='manaSkin' name='manaBar' controls='mana' left='25%' top='0%' width='25%' height='100%'/><progressBar id='mana' value='97' text='mana 401/413' left='25%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='minivitals'><skin id='staminaSkin' name='staminaBar' controls='stamina' left='50%' top='0%' width='25%' height='100%'/><progressBar id='stamina' value='100' text='stamina 158/158' left='50%' customText='t' top='0%' width='25%' height='100%'/></dialogData><prompt time="1791180006">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="60" climate="0" terrain="0"/>
+<resource picture="0"/><style id="roomName" />[Sloop, Helm] (-7117011)
+<style id=""/><style id="roomDesc"/>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.<style id=""/>
+Obvious paths: <a exist="-10966483" coord="2524,1864" noun="east">east</a>
+<compass><dir value="e"/></compass><prompt time="1791180014">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:33'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:33'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:33'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180014">&gt;</prompt>
+I could not find what you were referring to.
+<prompt time="1791180017">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<pushBold/>The mistwood sloop cuts through the ocean, heading north at full speed.
+<popBold/><pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116361)
+<style id=""/><style id="roomDesc"/>Constantly moving, amending its shape and adapting to the environment, the ocean rocks heavily.  The skies darken in rapid fashion as the wind picks up and the clouds grow heavy.  <style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northeast">northeast</a>, <a exist="-10966483" coord="2524,1904" noun="south">south</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="ne"/><dir value="s"/><dir value="w"/><dir value="nw"/></compass><popStream/><prompt time="1791180019">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='98' text='health 191/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='98' text='health 191/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791180022">&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117013'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.</compDef><compDef id='room objs'>  You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.</compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious exits: <d>out</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="1" water="0" sanctuary="1" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+You open the <a exist="45157781" noun="door">wooden door</a> and step into the Captain's Quarters.  The <a exist="45157781" noun="door">door</a> closes noisily behind you.
+<resource picture="0"/><style id="roomName" />[Sloop, Captain's Quarters] (-7117013)
+<style id=""/><style id="roomDesc"/>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.  <style id=""/>You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.
+Obvious exits: <a exist="-10966483" coord="2524,1864" noun="out">out</a>
+<compass><dir value="out"/></compass><prompt time="1791180022">&gt;</prompt>
+Scribbled at the top of the map is the name, "Kestrel Sea."
+<output class="mono"/>
+-----------------------------------------------
+| \  |  /  \  |                               |
+| -  O  -  -  O                               |
+| /  |  \  /  |  \                            |
+| \  |  /  \  |     \                         |
+| -  O  -  -  O  -  -  O  -  -  O             |
+| /  |  \  /  |  \  /  |     /                |
+| \  |  /  \  |  /                            |
+| -  O  -  -  O  -     X                      |
+| /  |     /     \                            |
+|                   \  |                      |
+|                      P                      |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+-----------------------------------------------
+ X Your Ship
+ O Nearby Ocean
+ P Nearby Port
+<output class=""/>
+
+There is a line drawn West to the name, "Sea of Lazuli."
+There is a line drawn South to the name, "Deep Viridian Sea."
+There is a line drawn Southwest to the name, "Lucky Seaway."
+<prompt time="1791180023">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:23'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:23'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:23'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180025">&gt;</prompt>
+I could not find what you were referring to.
+<prompt time="1791180025">&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117011'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.</compDef><compDef id='room objs'></compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious paths: <d>east</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+<resource picture="0"/><style id="roomName" />[Sloop, Helm] (-7117011)
+<style id=""/><style id="roomDesc"/>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.<style id=""/>
+Obvious paths: <a exist="-10966483" coord="2524,1864" noun="east">east</a>
+<compass><dir value="e"/></compass><prompt time="1791180028">&gt;</prompt>
+You are already watching the ocean.
+<prompt time="1791180030">&gt;</prompt>
+I could not find what you were referring to.
+<prompt time="1791180033">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:13'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:13'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:13'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180035">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<pushBold/>The mistwood sloop cuts through the ocean, heading north at full speed.
+<popBold/><pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116355)
+<style id=""/><style id="roomDesc"/>Thick clouds roll across the sky creating a darkened canopy.  Tall whitecapped waves fan out in all directions with some speed until they disappear into the horizon.  A lone fin breaks the agitated surface before disappearing into the dark depths.  <style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="east">east</a>, <a exist="-10966483" coord="2524,1904" noun="south">south</a>, <a exist="-10966483" coord="2524,1904" noun="southwest">southwest</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="e"/><dir value="s"/><dir value="sw"/><dir value="w"/><dir value="nw"/></compass><popStream/><prompt time="1791180037">&gt;</prompt>
+<roundTime value='1791180049'/>You grab hold of the <a exist="45157780" noun="wheel">wooden wheel</a> and do your best to steer the ship to the south.
+Roundtime: 7 sec.
+<prompt time="1791180042">R&gt;</prompt>
+...wait 6 seconds.
+<prompt time="1791180043">R&gt;</prompt>
+<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='101' value='20' text="Spirit Warding I" left='22%' top='0' width='76%' height='15' time='00:50:03'/><label id='l101' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='102' value='20' text="Spirit Barrier" left='22%' top='16' width='76%' height='15' time='00:50:03'/><label id='l102' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='103' value='20' text="Spirit Defense" left='22%' top='32' width='76%' height='15' time='00:50:03'/><label id='l103' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='104' value='20' text="Disease Resistance" left='22%' top='48' width='76%' height='15' time='00:50:03'/><label id='l104' value='0:50 ' top='48' left='0' justify='2' anchor_right=''/><progressBar id='105' value='20' text="Poison Resistance" left='22%' top='64' width='76%' height='15' time='00:50:03'/><label id='l105' value='0:50 ' top='64' left='0' justify='2' anchor_right=''/><progressBar id='107' value='20' text="Spirit Warding II" left='22%' top='80' width='76%' height='15' time='00:50:03'/><label id='l107' value='0:50 ' top='80' left='0' justify='2' anchor_right=''/><progressBar id='112' value='20' text="Water Walking" left='22%' top='96' width='76%' height='15' time='00:50:03'/><label id='l112' value='0:50 ' top='96' left='0' justify='2' anchor_right=''/><progressBar id='120' value='20' text="Lesser Shroud" left='22%' top='112' width='76%' height='15' time='00:50:03'/><label id='l120' value='0:50 ' top='112' left='0' justify='2' anchor_right=''/><progressBar id='601' value='20' text="Natural Colors" left='22%' top='128' width='76%' height='15' time='00:50:03'/><label id='l601' value='0:50 ' top='128' left='0' justify='2' anchor_right=''/><progressBar id='602' value='20' text="Resist Elements" left='22%' top='144' width='76%' height='15' time='00:50:03'/><label id='l602' value='0:50 ' top='144' left='0' justify='2' anchor_right=''/><progressBar id='604' value='20' text="Nature's Bounty" left='22%' top='160' width='76%' height='15' time='00:50:03'/><label id='l604' value='0:50 ' top='160' left='0' justify='2' anchor_right=''/><progressBar id='606' value='20' text="Phoen's Strength" left='22%' top='176' width='76%' height='15' time='00:50:03'/><label id='l606' value='0:50 ' top='176' left='0' justify='2' anchor_right=''/><progressBar id='612' value='20' text="Breeze" left='22%' top='192' width='76%' height='15' time='00:50:03'/><label id='l612' value='0:50 ' top='192' left='0' justify='2' anchor_right=''/><progressBar id='613' value='20' text="Self Control" left='22%' top='208' width='76%' height='15' time='00:50:03'/><label id='l613' value='0:50 ' top='208' left='0' justify='2' anchor_right=''/><progressBar id='617' value='20' text="Sneaking" left='22%' top='224' width='76%' height='15' time='00:50:03'/><label id='l617' value='0:50 ' top='224' left='0' justify='2' anchor_right=''/><progressBar id='618' value='20' text="Mobility" left='22%' top='240' width='76%' height='15' time='00:50:03'/><label id='l618' value='0:50 ' top='240' left='0' justify='2' anchor_right=''/><progressBar id='625' value='20' text="Nature's Touch" left='22%' top='256' width='76%' height='15' time='00:50:03'/><label id='l625' value='0:50 ' top='256' left='0' justify='2' anchor_right=''/><progressBar id='640' value='20' text="Wall of Thorns" left='22%' top='272' width='76%' height='15' time='00:50:03'/><label id='l640' value='0:50 ' top='272' left='0' justify='2' anchor_right=''/><progressBar id='1109' value='20' text="Empathic Focus" left='22%' top='288' width='76%' height='15' time='00:50:03'/><label id='l1109' value='0:50 ' top='288' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180044">R&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='20' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:50:03'/><label id='l115' value='0:50 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:50:03'/><label id='l515' value='0:50 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='20' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:50:03'/><label id='l620' value='0:50 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180044">R&gt;</prompt>
+...wait 4 seconds.
+<prompt time="1791180045">R&gt;</prompt>
+...wait 1 seconds.
+<prompt time="1791180048">R&gt;</prompt>
+...wait 1 seconds.
+<prompt time="1791180048">R&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117013'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Captain's Quarters - -7117013" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.</compDef><compDef id='room objs'>  You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.</compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious exits: <d>out</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="1" water="0" sanctuary="1" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+You open the <a exist="45157781" noun="door">wooden door</a> and step into the Captain's Quarters.  The <a exist="45157781" noun="door">door</a> closes noisily behind you.
+<resource picture="0"/><style id="roomName" />[Sloop, Captain's Quarters] (-7117013)
+<style id=""/><style id="roomDesc"/>A <a exist="45157792" noun="map">tattered map</a> hangs above a <a exist="45157786" noun="bed">straw bed</a> situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the wood-paneled walls of this well appointed cabin.  The nautical charts strewn across a <a exist="45157790" noun="table">wooden table</a> tell the ship's history at sea, while the details are all recorded in the log books stacked on a <a exist="45157791" noun="chair">wooden chair</a>.  A large sea chest occupies one corner, a lock securing its contents inside.  <style id=""/>You also see the <a exist="45157794" noun="chest">captain's storage chest</a> and a <a exist="45157793" noun="bucket">wooden waste bucket</a>.
+Obvious exits: <a exist="-10966483" coord="2524,1864" noun="out">out</a>
+<compass><dir value="out"/></compass><prompt time="1791180049">&gt;</prompt>
+Scribbled at the top of the map is the name, "Kestrel Sea."
+<output class="mono"/>
+-----------------------------------------------
+|    |     \                                  |
+| -  O  -  -  O                               |
+| /  |  \  /  |                               |
+| \  |  /  \  |                               |
+| -  O  -  -  O                               |
+| /  |  \  /  |  \                            |
+| \  |  /  \  |                               |
+| -  O  -  -  O  -     X     -  O             |
+| /  |  \  /  |  \           /                |
+| \  |  /  \  |  /  \  |  /                   |
+| -  O  -  -  O  -  -  O                      |
+| /  |     /     \     |                      |
+| \  |  /           \  |                      |
+| -  O                 P                      |
+| /  |                                        |
+-----------------------------------------------
+ X Your Ship
+ O Nearby Ocean
+ P Nearby Port
+<output class=""/>
+
+There is a line drawn West to the name, "Sea of Lazuli."
+There is a line drawn South to the name, "Deep Viridian Sea."
+There is a line drawn Southwest to the name, "Lucky Seaway."
+<prompt time="1791180051">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='97' text='health 189/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='97' text='health 189/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791180053">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<pushBold/>The mistwood sloop cuts through the ocean, heading south at full speed.
+<popBold/><pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116361)
+<style id=""/><style id="roomDesc"/>Constantly moving, amending its shape and adapting to the environment, the ocean rocks heavily.  The skies darken in rapid fashion as the wind picks up and the clouds grow heavy.  <style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northeast">northeast</a>, <a exist="-10966483" coord="2524,1904" noun="south">south</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="ne"/><dir value="s"/><dir value="w"/><dir value="nw"/></compass><popStream/><prompt time="1791180053">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='19' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:49:53'/><label id='l115' value='0:49 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:49:53'/><label id='l515' value='0:49 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='19' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:49:53'/><label id='l620' value='0:49 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180055">&gt;</prompt>
+Scribbled at the top of the map is the name, "Kestrel Sea."
+<output class="mono"/>
+-----------------------------------------------
+| \  |  /  \  |                               |
+| -  O  -  -  O                               |
+| /  |  \  /  |  \                            |
+| \  |  /  \  |     \                         |
+| -  O  -  -  O  -  -  O  -  -  O             |
+| /  |  \  /  |  \  /  |     /                |
+| \  |  /  \  |  /                            |
+| -  O  -  -  O  -     X                      |
+| /  |     /     \                            |
+|                   \  |                      |
+|                      P                      |
+|                                             |
+|                                             |
+|                                             |
+|                                             |
+-----------------------------------------------
+ X Your Ship
+ O Nearby Ocean
+ P Nearby Port
+<output class=""/>
+
+There is a line drawn West to the name, "Sea of Lazuli."
+There is a line drawn South to the name, "Deep Viridian Sea."
+There is a line drawn Southwest to the name, "Lucky Seaway."
+<prompt time="1791180058">&gt;</prompt>
+<openDialog id="quick" location="quickBar" title="main  "><dialogData id="quick" clear="true"><link id="2" value="look" cmd="look" echo="look"/><sep/><menuLink id="3" value="roleplay..." exist="qlinkrp" noun="" width="" left=""/><menuLink id="18" value="actions..." exist="qlinkmech" noun="" width="" left=""/><link id="4" value="search" cmd="search" echo="search"/><sep/><link id="5" value="inventory" cmd="inven" echo="inventory"/><sep/><link id="6" value="character sheet" cmd="_info character" echo="info"/><sep/><link id="7" value="skill goals" cmd="goals"/><sep/><link id="13" value="directions" cmd="dir" echo="directions"/><sep/><sep/><link id="19" value="get assistance" cmd="assist" echo="assist"/><sep/><link id="17" value="society" cmd="society" echo="society"/><sep/><link id="21" value="SimuCoins" cmd="simucoin" echo="simucoin"/><sep/></dialogData></openDialog>
+<switchQuickBar id="quick"/>
+<dialogData id='combat'><dropDownBox id='dDBTarget' value="none" cmd="target %dDBTarget%" tooltip='Select Target' content_text="none" content_value="target help" anchor_left='cmdTarget' anchor_right='cmdAttack' height='20' width='80'  top='93' left='0' align='n'/></dialogData>
+<nav rm='-7117011'/><streamWindow id='main' title='Story' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop'/><streamWindow id='room' title='Room' subtitle=" - Sloop, Helm - -7117011" location='center' target='drop' ifClosed='' resident='true'/><clearStream id='room'/><pushStream id='room'/><compDef id='room desc'>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.</compDef><compDef id='room objs'></compDef>
+<compDef id='room players'></compDef>
+<compDef id='room exits'>Obvious paths: <d>east</d></compDef>
+<compDef id='sprite'></compDef><popStream id='room'/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="60" climate="0" terrain="0"/>
+<component id='room players'></component>
+<resource picture="0"/><style id="roomName" />[Sloop, Helm] (-7117011)
+<style id=""/><style id="roomDesc"/>In the shadows cast from the thick canvas sails overhead, a grey-backed seagull perches atop a <a exist="45157780" noun="wheel">wooden wheel</a>, noisily munching on a potato peeling scavenged from the crew's previous meal.  Across from a <a exist="45157781" noun="door">wooden door</a> leading to the captain's quarters is a <a exist="45157782" noun="capstan">wooden capstan</a>, the drum wound with thick, braided hemp rope.  Large nets cling to pegs on the ship's railings, all empty save for a waterlogged boot with teethmarks on its toe.<style id=""/>
+Obvious paths: <a exist="-10966483" coord="2524,1864" noun="east">east</a>
+<compass><dir value="e"/></compass><prompt time="1791180063">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='19' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:49:43'/><label id='l115' value='0:49 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:49:43'/><label id='l515' value='0:49 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='19' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:49:43'/><label id='l620' value='0:49 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180064">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+You peer west and see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116360)
+<style id=""/><style id="roomDesc"/>Darkening clouds roll across the sky, blocking the sun from view.  Whitecapped waves ride high over the horizon, their depths shadowed as the light dims.  Schools of fish quickly disappear towards the deep fathoms below.<style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northeast">northeast</a>, <a exist="-10966483" coord="2524,1904" noun="east">east</a>, <a exist="-10966483" coord="2524,1904" noun="southeast">southeast</a>, <a exist="-10966483" coord="2524,1904" noun="southwest">southwest</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="ne"/><dir value="e"/><dir value="se"/><dir value="sw"/><dir value="w"/><dir value="nw"/></compass>Peering beyond the vessel, you see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116360)
+<style id=""/><style id="roomDesc"/>Darkening clouds roll across the sky, blocking the sun from view.  Whitecapped waves ride high over the horizon, their depths shadowed as the light dims.  Schools of fish quickly disappear towards the deep fathoms below.<style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northeast">northeast</a>, <a exist="-10966483" coord="2524,1904" noun="east">east</a>, <a exist="-10966483" coord="2524,1904" noun="southeast">southeast</a>, <a exist="-10966483" coord="2524,1904" noun="southwest">southwest</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="ne"/><dir value="e"/><dir value="se"/><dir value="sw"/><dir value="w"/><dir value="nw"/></compass><compass><dir value="e"/></compass>
+
+Then, scanning along the horizon, you determine you can sail in the following directions:
+ <d cmd='turn wheel North'> North</d>
+ <d cmd='turn wheel Northeast'> Northeast</d>
+ <d cmd='turn wheel South'> South</d>
+ <d cmd='turn wheel West'> West</d>
+ <d cmd='turn wheel Northwest'> Northwest</d>
+
+<prompt time="1791180066">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+You peer south and see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116362)
+<style id=""/><style id="roomDesc"/>At the mercy of the wind, the ocean breathes heavily with choppy motions that create whitecapped waves that heavily rock anything in the vicinity.  Chilled wind races over the waters surface, battering it and distorting it further.  High above, the clouds darken and grow heavy with rain.  <style id=""/>Potential docking options include a <a exist="-482395" noun="port">diverse port</a>.
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="nw"/></compass>Peering beyond the vessel, you see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116362)
+<style id=""/><style id="roomDesc"/>At the mercy of the wind, the ocean breathes heavily with choppy motions that create whitecapped waves that heavily rock anything in the vicinity.  Chilled wind races over the waters surface, battering it and distorting it further.  High above, the clouds darken and grow heavy with rain.  <style id=""/>Potential docking options include a <a exist="-482395" noun="port">diverse port</a>.
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="nw"/></compass><compass><dir value="e"/></compass>
+
+Then, scanning along the horizon, you determine you can sail in the following directions:
+ <d cmd='turn wheel North'> North</d>
+ <d cmd='turn wheel Northeast'> Northeast</d>
+ <d cmd='turn wheel South'> South</d>
+ <d cmd='turn wheel West'> West</d>
+ <d cmd='turn wheel Northwest'> Northwest</d>
+
+<prompt time="1791180068">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+You peer north and see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116355)
+<style id=""/><style id="roomDesc"/>Thick clouds roll across the sky creating a darkened canopy.  Tall whitecapped waves fan out in all directions with some speed until they disappear into the horizon.  A lone fin breaks the agitated surface before disappearing into the dark depths.<style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="east">east</a>, <a exist="-10966483" coord="2524,1904" noun="south">south</a>, <a exist="-10966483" coord="2524,1904" noun="southwest">southwest</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="e"/><dir value="s"/><dir value="sw"/><dir value="w"/><dir value="nw"/></compass>Peering beyond the vessel, you see ...
+
+<resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116355)
+<style id=""/><style id="roomDesc"/>Thick clouds roll across the sky creating a darkened canopy.  Tall whitecapped waves fan out in all directions with some speed until they disappear into the horizon.  A lone fin breaks the agitated surface before disappearing into the dark depths.<style id=""/>
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="east">east</a>, <a exist="-10966483" coord="2524,1904" noun="south">south</a>, <a exist="-10966483" coord="2524,1904" noun="southwest">southwest</a>, <a exist="-10966483" coord="2524,1904" noun="west">west</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="e"/><dir value="s"/><dir value="sw"/><dir value="w"/><dir value="nw"/></compass><compass><dir value="e"/></compass>
+
+Then, scanning along the horizon, you determine you can sail in the following directions:
+ <d cmd='turn wheel North'> North</d>
+ <d cmd='turn wheel Northeast'> Northeast</d>
+ <d cmd='turn wheel South'> South</d>
+ <d cmd='turn wheel West'> West</d>
+ <d cmd='turn wheel Northwest'> Northwest</d>
+
+<prompt time="1791180070">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="125" climate="0" terrain="0"/>
+<pushBold/>The mistwood sloop cuts through the ocean, heading south at full speed.
+<popBold/><pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[The Great Western Sea] (7116362)
+<style id=""/><style id="roomDesc"/>At the mercy of the wind, the ocean breathes heavily with choppy motions that create whitecapped waves that heavily rock anything in the vicinity.  Chilled wind races over the waters surface, battering it and distorting it further.  High above, the clouds darken and grow heavy with rain.  <style id=""/>Potential docking options include a <a exist="-482395" noun="port">diverse port</a>.
+
+Open waters: <a exist="-10966483" coord="2524,1904" noun="north">north</a>, <a exist="-10966483" coord="2524,1904" noun="northwest">northwest</a>
+<compass><dir value="n"/><dir value="nw"/></compass><popStream/><prompt time="1791180072">&gt;</prompt>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><dialogData id='minivitals'><skin id='manaSkin' name='manaBar' controls='mana' left='25%' top='0%' width='25%' height='100%'/><progressBar id='mana' value='100' text='mana 413/413' left='25%' customText='t' top='0%' width='25%' height='100%'/></dialogData>You feel at full magical power again.
+<pulse mana="0"/>
+<prompt time="1791180072">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='19' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:49:33'/><label id='l115' value='0:49 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:49:33'/><label id='l515' value='0:49 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='19' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:49:33'/><label id='l620' value='0:49 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180075">&gt;</prompt>
+<roundTime value='1791180081'/>You grab hold of the <a exist="45157780" noun="wheel">wooden wheel</a> and do your best to steer the ship toward the <a exist="-482395" noun="port">diverse port</a>.
+Roundtime: 5 sec.
+<prompt time="1791180076">R&gt;</prompt>
+<pushBold/>A <a exist="45168802" noun="sloop">dark battle-marred sloop</a> carves through the ocean toward your <a exist="45157737" noun="sloop">mistwood sloop</a> like a cutlass on flesh!
+<popBold/><prompt time="1791180079">R&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='19' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:49:23'/><label id='l115' value='0:49 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:49:23'/><label id='l515' value='0:49 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='19' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:49:23'/><label id='l620' value='0:49 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791180085">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='98' text='health 191/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='98' text='health 191/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791180089">&gt;</prompt>
+<roommeta weather="0" bonfire="0" inside="0" water="0" sanctuary="0" realm="4" climate="10" terrain="1"/>
+<pushBold/>The mistwood sloop drifts steadily toward the diverse port.  Shouts are heard from the piers nearby directing the sloop to North 'Haven Quay, Green Pier.  As the mistwood sloop sails toward the designated pier, a pair of workers swing aboard from a nearby platform.  They race about the deck to lower the anchor and raise the sails.  After finishing the job they salute sharply and race off.
+<popBold/><pushStream id="familiar" /><resource picture="0"/><style id="roomName" />[North 'Haven Quay, Green Pier] (7124001)
+<style id=""/><style id="roomDesc"/>Dominating the immediate view with five large piers, the docking structure is comprised of water-darkened fel and oak boards with ironwood support posts set at regular intervals.  Each docking slip has its own thick bumper of cork and canvas with a handful of unused buoys tied to a piling.  A large sign hanging from the rope and oak railings reads, "North 'Haven Quay, Green Pier - Slips 1-5," and shards of bright pectin shell are inset along the outer edges.  <style id=""/>You also see a <a exist="45157737" noun="sloop">shadowy black mistwood sloop</a> flying an obsidian cendal flag.
+Obvious paths: <a exist="-10966483" coord="2524,1864" noun="southeast">southeast</a>, <a exist="-10966483" coord="2524,1864" noun="west">west</a>, <a exist="-10966483" coord="2524,1864" noun="northwest">northwest</a>
+<compass><dir value="se"/><dir value="w"/><dir value="nw"/></compass><popStream/><prompt time="1791180093">&gt;</prompt>

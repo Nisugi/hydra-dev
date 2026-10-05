@@ -49,6 +49,7 @@ mod reconnect;
 pub mod resolve;
 mod ring;
 pub mod room;
+pub mod ship;
 pub mod societies;
 mod spell_time;
 pub mod stream_windows;
@@ -164,6 +165,9 @@ pub struct GameState {
     pub dialogs: dialogs::Dialogs,
     /// The whole-inventory snapshot.
     pub inventory_snapshot: inventory_snapshot::InventorySnapshot,
+    /// The ship the character sails, and the ocean. Boxed: it is large,
+    /// and most characters never board one.
+    pub ship: Box<ship::Ship>,
     /// Status indicators: what the game says is true of you right now.
     pub status: StatusInfo,
     /// Spells, buffs, debuffs and cooldowns, with when they end.
@@ -254,11 +258,7 @@ impl GameState {
                 let times = (self.game_time, self.game_time_now());
                 self.creatures.note_status(status, times);
             }
-            Frame::Compass { directions } => {
-                // `Some` even when empty: the server said there are no
-                // cardinal exits, which is not "not told". See `Room::exits`.
-                self.room.exits = Some(directions.clone());
-            }
+            Frame::Compass { directions } => self.apply_compass(directions),
             Frame::Text(text) => {
                 if text.content.trim() == IDLE_WARNING {
                     self.idle_warning = match self.game_time {
@@ -325,7 +325,8 @@ impl GameState {
                 }
             }
             Frame::UnknownTag { name, raw } => self.record_unknown_tag(name, raw),
-            Frame::StreamPush { id } => self.list_opened(id),
+            Frame::StreamPush { id } => self.stream_opened(id),
+            Frame::StreamPop { .. } => self.ship.stream_closed(),
             Frame::StreamPopForced { id } => self.list_torn(id),
             Frame::Pulse { mana, min, max } => {
                 // A countdown starting now: from the game's time now, not

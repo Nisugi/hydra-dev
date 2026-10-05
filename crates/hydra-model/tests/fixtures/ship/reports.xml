@@ -1,0 +1,297 @@
+<output class="mono"/>
+<pushBold/>
+Usage:
+<popBold/>  SHIP {OPTION}
+<pushBold/>
+Options:
+<popBold/>  <d cmd='ship info'>SHIP INFO &lt;TYPE&gt;</d>   - Display Customizations &amp; Upgrades of your owned ship the provided ship type.
+             Types:  Sloop, Brigantine, Carrack, Galleon, Frigate, Man O' War.
+  <d cmd='ship scuttle'>SHIP SCUTTLE</d>       - Destroys your ship and ends your journey.  You will need to repair your ship before it can sail again.
+  <d cmd='ship help'>SHIP HELP</d>          - Provides information on systems, processes, and commands related to managing and using your ship.
+  <d cmd='ship boot'>SHIP BOOT &lt;PLAYER&gt;</d> - Kicks the player from your ship if on board.
+  <d cmd='ship flag'>SHIP FLAG</d>          - Displays the state of the ship flag.
+  <d cmd='ship flag'>SHIP FLAG &lt;COLOR&gt;</d>  - Allows the Captain to change the flag state on the current ship.  White prevents enemy ships from spawning to attack yours.  Black increases the number of enemy ship encounters.  Neutral is in the middle of the other two colors.
+     Valid Colors: BLACK, WHITE, NEUTRAL
+  <d cmd='ship crew'>SHIP CREW</d>          - Displays everyone on board the current ship and their roles.  Can only be used on a ship.
+<output class=""/>
+<prompt time="1791179525">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/>
+<pushBold/> Ship Type:<popBold/> a Sloop
+<pushBold/> Ship Name:<popBold/> The Wild Maroon Tempest
+<pushBold/> Ship Status
+<popBold/><pushBold/>  This ship does not currently have any fees associated with it.
+  This ship is not currently under repair.
+  Ship is currently docked at:<popBold/> Solhaven
+<pushBold/>  Courier Bird:<popBold/> a sleek brown sparrow
+<pushBold/>
+ Mechanical Upgrades:
+  Sail Level:<popBold/> Upgraded to Tier 3.
+<pushBold/>  Hull Level:<popBold/> 4
+<pushBold/>  Cannons Per Side:<popBold/> 4
+<pushBold/>  Cargo Hold Size:<popBold/> Upgraded to Tier 3.
+<pushBold/>
+ Customization:
+  Sail Material:<popBold/> canvas
+<pushBold/>  Sail Color:<popBold/> storm grey
+<pushBold/>  Gangplank Material:<popBold/> mistwood
+<pushBold/>  Gangplank Color:<popBold/> shadowy black
+<pushBold/>  Wheel Material:<popBold/> Not Set
+<pushBold/>  Wheel Color:<popBold/> Not Set
+<pushBold/>  Flag Material:<popBold/> cendal
+<pushBold/>  Flag Color:<popBold/> obsidian
+<pushBold/>  Figurehead Type:<popBold/> direwolf
+<pushBold/>  Figurehead Color:<popBold/> shadowy black
+<pushBold/>  Figurehead Material:<popBold/> mistwood
+<pushBold/>  Hull Color:<popBold/> shadowy black
+<pushBold/>  Hull Material:<popBold/> mistwood
+<pushBold/>  Cannon Article:<popBold/> blackened
+<pushBold/>  Cannon Material:<popBold/> rolaren
+<pushBold/>
+ Captain's Chambers
+  Captain's Chair Material:<popBold/> Not Set
+<pushBold/>  Captain's Chair Long:<popBold/> Not Set
+<pushBold/>  Captain's Chair Type:<popBold/> Not Set
+<pushBold/>  Captain's Table Material:<popBold/> Not Set
+<pushBold/>  Captain's Table Color:<popBold/> Not Set
+<pushBold/>  Captain's Bed Material:<popBold/> Not Set
+<pushBold/>  Captain's Bed Color:<popBold/> Not Set
+<pushBold/>  Captain's Bed Long:<popBold/> Not Set
+<pushBold/>  Captain's Chambers Wall Material:<popBold/> wood
+<pushBold/>  Captain's Map Material:<popBold/> Not Set
+<pushBold/>  Captain's Map Color:<popBold/> Not Set
+<pushBold/>  Captain's Trash Bucket Material:<popBold/> Not Set
+<pushBold/>  Captain's Trash Bucket Color:<popBold/> Not Set
+<pushBold/>  Captain's Chambers Room Style:<popBold/> [MAP] hangs above [BED] situated near a window that runs the breadth of the stern, the view of the sea beyond superior to any painting hanging on the [WALL]-paneled walls of this well appointed cabin.  The nautical charts strewn across [TABLE] tell the ship's history at sea, while the details are all recorded in the log books stacked on [CHAIR].  A large sea chest occupies one corner, a lock securing its contents inside.
+<prompt time="1791179529">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:58:33'/><label id='l115' value='0:58 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:58:33'/><label id='l515' value='0:58 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:58:33'/><label id='l620' value='0:58 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179535">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:58:23'/><label id='l115' value='0:58 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:58:23'/><label id='l515' value='0:58 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:58:23'/><label id='l620' value='0:58 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179545">&gt;</prompt>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><pulse mana="0"/>
+<prompt time="1791179546">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='98' text='health 191/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='98' text='health 191/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179551">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:58:13'/><label id='l115' value='0:58 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:58:13'/><label id='l515' value='0:58 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:58:13'/><label id='l620' value='0:58 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179555">&gt;</prompt>
+<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='101' value='23' text="Spirit Warding I" left='22%' top='0' width='76%' height='15' time='00:58:03'/><label id='l101' value='0:58 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='102' value='23' text="Spirit Barrier" left='22%' top='16' width='76%' height='15' time='00:58:03'/><label id='l102' value='0:58 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='103' value='23' text="Spirit Defense" left='22%' top='32' width='76%' height='15' time='00:58:03'/><label id='l103' value='0:58 ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='104' value='23' text="Disease Resistance" left='22%' top='48' width='76%' height='15' time='00:58:03'/><label id='l104' value='0:58 ' top='48' left='0' justify='2' anchor_right=''/><progressBar id='105' value='23' text="Poison Resistance" left='22%' top='64' width='76%' height='15' time='00:58:03'/><label id='l105' value='0:58 ' top='64' left='0' justify='2' anchor_right=''/><progressBar id='107' value='23' text="Spirit Warding II" left='22%' top='80' width='76%' height='15' time='00:58:03'/><label id='l107' value='0:58 ' top='80' left='0' justify='2' anchor_right=''/><progressBar id='112' value='23' text="Water Walking" left='22%' top='96' width='76%' height='15' time='00:58:03'/><label id='l112' value='0:58 ' top='96' left='0' justify='2' anchor_right=''/><progressBar id='120' value='23' text="Lesser Shroud" left='22%' top='112' width='76%' height='15' time='00:58:03'/><label id='l120' value='0:58 ' top='112' left='0' justify='2' anchor_right=''/><progressBar id='601' value='23' text="Natural Colors" left='22%' top='128' width='76%' height='15' time='00:58:03'/><label id='l601' value='0:58 ' top='128' left='0' justify='2' anchor_right=''/><progressBar id='602' value='23' text="Resist Elements" left='22%' top='144' width='76%' height='15' time='00:58:03'/><label id='l602' value='0:58 ' top='144' left='0' justify='2' anchor_right=''/><progressBar id='604' value='23' text="Nature's Bounty" left='22%' top='160' width='76%' height='15' time='00:58:03'/><label id='l604' value='0:58 ' top='160' left='0' justify='2' anchor_right=''/><progressBar id='606' value='23' text="Phoen's Strength" left='22%' top='176' width='76%' height='15' time='00:58:03'/><label id='l606' value='0:58 ' top='176' left='0' justify='2' anchor_right=''/><progressBar id='612' value='23' text="Breeze" left='22%' top='192' width='76%' height='15' time='00:58:03'/><label id='l612' value='0:58 ' top='192' left='0' justify='2' anchor_right=''/><progressBar id='613' value='23' text="Self Control" left='22%' top='208' width='76%' height='15' time='00:58:03'/><label id='l613' value='0:58 ' top='208' left='0' justify='2' anchor_right=''/><progressBar id='617' value='23' text="Sneaking" left='22%' top='224' width='76%' height='15' time='00:58:03'/><label id='l617' value='0:58 ' top='224' left='0' justify='2' anchor_right=''/><progressBar id='618' value='23' text="Mobility" left='22%' top='240' width='76%' height='15' time='00:58:03'/><label id='l618' value='0:58 ' top='240' left='0' justify='2' anchor_right=''/><progressBar id='625' value='23' text="Nature's Touch" left='22%' top='256' width='76%' height='15' time='00:58:03'/><label id='l625' value='0:58 ' top='256' left='0' justify='2' anchor_right=''/><progressBar id='640' value='23' text="Wall of Thorns" left='22%' top='272' width='76%' height='15' time='00:58:03'/><label id='l640' value='0:58 ' top='272' left='0' justify='2' anchor_right=''/><progressBar id='1109' value='23' text="Empathic Focus" left='22%' top='288' width='76%' height='15' time='00:58:03'/><label id='l1109' value='0:58 ' top='288' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179564">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:58:03'/><label id='l115' value='0:58 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:58:03'/><label id='l515' value='0:58 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:58:03'/><label id='l620' value='0:58 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179564">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:53'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:53'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:53'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179575">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:43'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:43'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:43'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179585">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='97' text='health 189/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='97' text='health 189/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179591">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='23' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:33'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:33'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='23' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:33'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179595">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:23'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:23'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:23'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179605">&gt;</prompt>
+<dialogData id='minivitals'><skin id='manaSkin' name='manaBar' controls='mana' left='25%' top='0%' width='25%' height='100%'/><progressBar id='mana' value='100' text='mana 413/413' left='25%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='97' text='health 189/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='97' text='health 189/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><dialogData id='minivitals'><skin id='staminaSkin' name='staminaBar' controls='stamina' left='50%' top='0%' width='25%' height='100%'/><progressBar id='stamina' value='100' text='stamina 158/158' left='50%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='expr'><label id='yourLvl' value='Level 100' top='0' left='0' align='n' width='160' height='15'/><progressBar id='mindState' value='0' text='clear as a bell' top='45' left='3' field_exp='0' max_field_exp='1405' ascension_exp='24150492' fashlonae='1' lumnis='5' exp='43904921' until_next='79' align='n' width='160' height='15'/><progressBar id='nextLvlPB' value='100' text='43904921 experience' top='20' left='3' align='n' width='160' height='15'/></dialogData><dialogData id='minivitals'><skin id='manaSkin' name='manaBar' controls='mana' left='25%' top='0%' width='25%' height='100%'/><progressBar id='mana' value='100' text='mana 413/413' left='25%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='minivitals'><skin id='staminaSkin' name='staminaBar' controls='stamina' left='50%' top='0%' width='25%' height='100%'/><progressBar id='stamina' value='100' text='stamina 158/158' left='50%' customText='t' top='0%' width='25%' height='100%'/></dialogData><prompt time="1791179606">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:13'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:13'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:13'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179615">&gt;</prompt>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><pulse mana="1"/>
+<prompt time="1791179616">&gt;</prompt>
+You can only change flags while aboard a ship.
+<prompt time="1791179617">&gt;</prompt>
+<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='101' value='22' text="Spirit Warding I" left='22%' top='0' width='76%' height='15' time='00:57:03'/><label id='l101' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='102' value='22' text="Spirit Barrier" left='22%' top='16' width='76%' height='15' time='00:57:03'/><label id='l102' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='103' value='22' text="Spirit Defense" left='22%' top='32' width='76%' height='15' time='00:57:03'/><label id='l103' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='104' value='22' text="Disease Resistance" left='22%' top='48' width='76%' height='15' time='00:57:03'/><label id='l104' value='0:57 ' top='48' left='0' justify='2' anchor_right=''/><progressBar id='105' value='22' text="Poison Resistance" left='22%' top='64' width='76%' height='15' time='00:57:03'/><label id='l105' value='0:57 ' top='64' left='0' justify='2' anchor_right=''/><progressBar id='107' value='22' text="Spirit Warding II" left='22%' top='80' width='76%' height='15' time='00:57:03'/><label id='l107' value='0:57 ' top='80' left='0' justify='2' anchor_right=''/><progressBar id='112' value='22' text="Water Walking" left='22%' top='96' width='76%' height='15' time='00:57:03'/><label id='l112' value='0:57 ' top='96' left='0' justify='2' anchor_right=''/><progressBar id='120' value='22' text="Lesser Shroud" left='22%' top='112' width='76%' height='15' time='00:57:03'/><label id='l120' value='0:57 ' top='112' left='0' justify='2' anchor_right=''/><progressBar id='601' value='22' text="Natural Colors" left='22%' top='128' width='76%' height='15' time='00:57:03'/><label id='l601' value='0:57 ' top='128' left='0' justify='2' anchor_right=''/><progressBar id='602' value='22' text="Resist Elements" left='22%' top='144' width='76%' height='15' time='00:57:03'/><label id='l602' value='0:57 ' top='144' left='0' justify='2' anchor_right=''/><progressBar id='604' value='22' text="Nature's Bounty" left='22%' top='160' width='76%' height='15' time='00:57:03'/><label id='l604' value='0:57 ' top='160' left='0' justify='2' anchor_right=''/><progressBar id='606' value='22' text="Phoen's Strength" left='22%' top='176' width='76%' height='15' time='00:57:03'/><label id='l606' value='0:57 ' top='176' left='0' justify='2' anchor_right=''/><progressBar id='612' value='22' text="Breeze" left='22%' top='192' width='76%' height='15' time='00:57:03'/><label id='l612' value='0:57 ' top='192' left='0' justify='2' anchor_right=''/><progressBar id='613' value='22' text="Self Control" left='22%' top='208' width='76%' height='15' time='00:57:03'/><label id='l613' value='0:57 ' top='208' left='0' justify='2' anchor_right=''/><progressBar id='617' value='22' text="Sneaking" left='22%' top='224' width='76%' height='15' time='00:57:03'/><label id='l617' value='0:57 ' top='224' left='0' justify='2' anchor_right=''/><progressBar id='618' value='22' text="Mobility" left='22%' top='240' width='76%' height='15' time='00:57:03'/><label id='l618' value='0:57 ' top='240' left='0' justify='2' anchor_right=''/><progressBar id='625' value='22' text="Nature's Touch" left='22%' top='256' width='76%' height='15' time='00:57:03'/><label id='l625' value='0:57 ' top='256' left='0' justify='2' anchor_right=''/><progressBar id='640' value='22' text="Wall of Thorns" left='22%' top='272' width='76%' height='15' time='00:57:03'/><label id='l640' value='0:57 ' top='272' left='0' justify='2' anchor_right=''/><progressBar id='1109' value='22' text="Empathic Focus" left='22%' top='288' width='76%' height='15' time='00:57:03'/><label id='l1109' value='0:57 ' top='288' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179624">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='98' text='health 191/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='98' text='health 191/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179624">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:57:03'/><label id='l115' value='0:57 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:57:03'/><label id='l515' value='0:57 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:57:03'/><label id='l620' value='0:57 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179625">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:53'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:53'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:53'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179635">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/> You do not own that ship.
+<prompt time="1791179643">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:43'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:43'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:43'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179645">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/> You do not own that ship.
+<prompt time="1791179652">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:33'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:33'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:33'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179655">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/> You do not own that ship.
+<prompt time="1791179656">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/> You do not own that ship.
+<prompt time="1791179660">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:23'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:23'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:23'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179664">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='97' text='health 189/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='97' text='health 189/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179664">&gt;</prompt>
+<pushBold/>
+SHIP INFO
+<popBold/> You do not own that ship.
+<prompt time="1791179666">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:13'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:13'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:13'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179675">&gt;</prompt>
+<output class="mono"/>
+<pushBold/>
+Usage:
+<popBold/> OSA {OPTION}
+<pushBold/>
+Options:
+<popBold/>  <d cmd='osa info'>OSA INFO</d>              - Displays information related to the OSA system.
+  <d cmd='osa fines'>OSA FINES</d>             - Displays fines associated with the OSA system.
+  <d cmd='osa role'>OSA ROLE</d>              - Display roles.
+  <d cmd='osa task'>OSA TASK</d>              - Displays task information.
+  <d cmd='osa help'>OSA HELP</d>              - Provides information on systems, processes, and commands related to managing and using your ship.
+  <d cmd='osa notoriety'>OSA NOTORIETY</d>         - Displays the most notorious sailors for the current month.
+  <d cmd='osa notoriety toggle'>OSA NOTORIETY TOGGLE</d>  - Toggles the automatic application of a notorious title upon qualifying for said title.
+  <d cmd='osa rescue'>OSA RESCUE</d>            - Used for toggling the use of the rescue system while in the waters of the ocean.
+<output class=""/>
+<prompt time="1791179682">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:56:03'/><label id='l115' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:56:03'/><label id='l515' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:56:03'/><label id='l620' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179684">&gt;</prompt>
+<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='101' value='22' text="Spirit Warding I" left='22%' top='0' width='76%' height='15' time='00:56:03'/><label id='l101' value='0:56 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='102' value='22' text="Spirit Barrier" left='22%' top='16' width='76%' height='15' time='00:56:03'/><label id='l102' value='0:56 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='103' value='22' text="Spirit Defense" left='22%' top='32' width='76%' height='15' time='00:56:03'/><label id='l103' value='0:56 ' top='32' left='0' justify='2' anchor_right=''/><progressBar id='104' value='22' text="Disease Resistance" left='22%' top='48' width='76%' height='15' time='00:56:03'/><label id='l104' value='0:56 ' top='48' left='0' justify='2' anchor_right=''/><progressBar id='105' value='22' text="Poison Resistance" left='22%' top='64' width='76%' height='15' time='00:56:03'/><label id='l105' value='0:56 ' top='64' left='0' justify='2' anchor_right=''/><progressBar id='107' value='22' text="Spirit Warding II" left='22%' top='80' width='76%' height='15' time='00:56:03'/><label id='l107' value='0:56 ' top='80' left='0' justify='2' anchor_right=''/><progressBar id='112' value='22' text="Water Walking" left='22%' top='96' width='76%' height='15' time='00:56:03'/><label id='l112' value='0:56 ' top='96' left='0' justify='2' anchor_right=''/><progressBar id='120' value='22' text="Lesser Shroud" left='22%' top='112' width='76%' height='15' time='00:56:03'/><label id='l120' value='0:56 ' top='112' left='0' justify='2' anchor_right=''/><progressBar id='601' value='22' text="Natural Colors" left='22%' top='128' width='76%' height='15' time='00:56:03'/><label id='l601' value='0:56 ' top='128' left='0' justify='2' anchor_right=''/><progressBar id='602' value='22' text="Resist Elements" left='22%' top='144' width='76%' height='15' time='00:56:03'/><label id='l602' value='0:56 ' top='144' left='0' justify='2' anchor_right=''/><progressBar id='604' value='22' text="Nature's Bounty" left='22%' top='160' width='76%' height='15' time='00:56:03'/><label id='l604' value='0:56 ' top='160' left='0' justify='2' anchor_right=''/><progressBar id='606' value='22' text="Phoen's Strength" left='22%' top='176' width='76%' height='15' time='00:56:03'/><label id='l606' value='0:56 ' top='176' left='0' justify='2' anchor_right=''/><progressBar id='612' value='22' text="Breeze" left='22%' top='192' width='76%' height='15' time='00:56:03'/><label id='l612' value='0:56 ' top='192' left='0' justify='2' anchor_right=''/><progressBar id='613' value='22' text="Self Control" left='22%' top='208' width='76%' height='15' time='00:56:03'/><label id='l613' value='0:56 ' top='208' left='0' justify='2' anchor_right=''/><progressBar id='617' value='22' text="Sneaking" left='22%' top='224' width='76%' height='15' time='00:56:03'/><label id='l617' value='0:56 ' top='224' left='0' justify='2' anchor_right=''/><progressBar id='618' value='22' text="Mobility" left='22%' top='240' width='76%' height='15' time='00:56:03'/><label id='l618' value='0:56 ' top='240' left='0' justify='2' anchor_right=''/><progressBar id='625' value='22' text="Nature's Touch" left='22%' top='256' width='76%' height='15' time='00:56:03'/><label id='l625' value='0:56 ' top='256' left='0' justify='2' anchor_right=''/><progressBar id='640' value='22' text="Wall of Thorns" left='22%' top='272' width='76%' height='15' time='00:56:03'/><label id='l640' value='0:56 ' top='272' left='0' justify='2' anchor_right=''/><progressBar id='1109' value='22' text="Empathic Focus" left='22%' top='288' width='76%' height='15' time='00:56:03'/><label id='l1109' value='0:56 ' top='288' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179684">&gt;</prompt>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='100' text='health 193/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='100' text='health 193/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><pulse mana="0"/>
+<prompt time="1791179686">&gt;</prompt>
+<output class="mono"/>
+<pushBold/> OSA INFO
+
+<popBold/><pushBold/>
+ Kraken's Fall
+<popBold/>
+  Reputation Rank:<pushBold/> Ally
+<popBold/>  Total Reputation:<pushBold/> 10,000<popBold/>/<pushBold/>10,000
+<popBold/>  OSA Rescue System:<pushBold/> ENABLED
+<popBold/>
+  Total Pirates Killed:<pushBold/> 11,665
+<popBold/>  Notoriety:<pushBold/> 58,002
+<popBold/>  Notoriety for the month of October:<pushBold/> 0 (rank 0)
+<popBold/>  Total Ships Sunk:<pushBold/> 417
+<popBold/>  Total Sloops Sunk:<pushBold/> 222
+<popBold/>  Total Brigantines Sunk:<pushBold/> 154
+<popBold/>  Total Carracks Sunk:<pushBold/> 5
+<popBold/>  Total Galleons Sunk:<pushBold/> 6
+<popBold/>  Total Frigates Sunk:<pushBold/> 12
+<popBold/>  Total Man O' Wars Sunk:<pushBold/> 18
+<popBold/>  Total Salvage Crates Turned In:<pushBold/> 389
+<popBold/><output class=""/>
+<prompt time="1791179686">&gt;</prompt>
+<output class="mono"/>
+<pushBold/> OSA TASK
+
+<popBold/>  Open Sea Adventure tasks are available at Kraken's Fall in the Sea Hag's Roost and near the dock handlers of other ports.
+  Completing tasks will reward you with experience, notoriety, and reputation.
+  You can GET BOARD to get a task and TURN BOARD to turn in a task while at the bounty board.
+
+<pushBold/> Current Task
+<popBold/>  You have finished your task of slaying 41 creatures.
+  You should return to the Sea Hag's Roost to report your success!
+<pushBold/>
+  New Task Eligibility:<popBold/> You are ready for a new task.
+<pushBold/>  Total Bounties Completed:<popBold/> 112
+
+<pushBold/> OSA TASK {OPTION}
+ 
+ {OPTIONS}
+<popBold/>  <d cmd='osa task abandon'>ABANDON</d>  - Abandons your current task.
+  <d cmd='osa task expedite'>EXPEDITE</d> - Expedites your current task cooldown.
+
+<output class=""/>
+<prompt time="1791179687">&gt;</prompt>
+<pushBold/>
+ Roles
+<popBold/>
+  Current Role:<pushBold/> Boatswain
+<popBold/>  Active Bonuses
+  Provides a large bonus to each repair
+  Provides a medium chance to not consume repair materials
+  Able to retrieve wood from the supply pile much faster
+  Able to make repairs much faster and see the health of each room of the ship
+
+  Boatswain
+  Rank:<pushBold/> Master
+<popBold/>  Total Experience:<pushBold/> 3,000/3,000
+<popBold/>
+  Cannoneer
+  Rank:<pushBold/> Master
+<popBold/>  Total Experience:<pushBold/> 3,000/3,000
+<popBold/>
+  Captain
+  Rank:<pushBold/> Master
+<popBold/>  Total Experience:<pushBold/> 3,000/3,000
+<popBold/>
+  Navigator
+  Rank:<pushBold/> Master
+<popBold/>  Total Experience:<pushBold/> 3,000/3,000
+<popBold/>
+  Swashbuckler
+  Rank:<pushBold/> Master
+<popBold/>  Total Experience:<pushBold/> 3,000/3,000
+<popBold/>
+  You can change your declared role at the Inking Den of Kraken's Fall.
+<prompt time="1791179689">&gt;</prompt>
+<dialogData id='BetrayerPanel' clear='t'></dialogData>
+<dialogData id='BetrayerPanel'><label id='lblBPs' value='Blood Points: 100' justify='4' width='189'/><label id='lblitem1' value='a pair of crimson-stained vultite-edged handwraps' justify='4' width='189'/><label id='lblitem2' value='!a patchwork dwarf skin backpack bound by interwoven briar vines' justify='4' width='189'/><label id='lblitem3' value='!a blued rolaren gauntlet-sword with ebon pearl inlay' justify='4' width='189'/> </dialogData>
+<component id='room players'></component>
+<dialogData id='minivitals'><skin id='healthSkin' name='healthBar' controls='health' left='0%' top='0%' width='25%' height='100%'/><progressBar id='health' value='98' text='health 191/193' left='0%' customText='t' top='0%' width='25%' height='100%'/></dialogData><dialogData id='injuries'><skin id='healthSkin' name='healthBar2' controls='health2' align='n' top='160' width='140' left='0' height='15'/><progressBar id='health2' value='98' text='health 191/193' customText='t' align='n' top='160' width='140' left='0' height='15'/></dialogData><prompt time="1791179690">&gt;</prompt>
+<output class="mono"/>
+<pushBold/>
+Usage:
+<popBold/>  REPUTATION {NAME}
+<pushBold/>
+ Reputations:
+<popBold/>  <d cmd='reputation kraken'>REPUTATION KRAKEN</d> - Displays your reputation for the town of Kraken's Fall.
+  <d cmd='reputation reim'>REPUTATION REIM</d> - Displays your reputation for the Reim Base Camp.
+
+<output class=""/>
+<prompt time="1791179692">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:55:53'/><label id='l115' value='0:55 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:55:53'/><label id='l515' value='0:55 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:55:53'/><label id='l620' value='0:55 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179695">&gt;</prompt>
+<pushBold/>
+Kraken's Fall
+<popBold/>
+  Reputation Rank:<pushBold/> Ally
+<popBold/>  Total Reputation:<pushBold/> 10,000<popBold/>/<pushBold/>10,000
+<popBold/>
+<prompt time="1791179697">&gt;</prompt>
+<output class="mono"/>
+<pushBold/> REIM INFO
+
+ The Settlement of Reim
+<popBold/>  Current quest status:
+  You are currently flagged for entry for up to the<pushBold/> treasure room of the castle.
+<popBold/><pushBold/>
+ Reim Fortress Defense
+<popBold/>  Current quest status:
+  Times Defended:<pushBold/> 0
+<popBold/>  Times Failed:<pushBold/> 0
+<popBold/>  Highest Round Completed:<pushBold/> 0
+<popBold/>  Highest Score:<pushBold/> 0
+<popBold/>  Total Contribution:<pushBold/> 0
+<popBold/><pushBold/>
+ General Information
+<popBold/>  Time until next premium entry:<pushBold/>  You are ready to quest again!
+<popBold/>  Your reputation rank with the Reim Base Camp:<pushBold/> Ally
+<popBold/>  Total Reputation:<pushBold/> 10000<popBold/>/<pushBold/>10000
+<popBold/>  Total Quest Energy:<pushBold/> 3000<popBold/>/<pushBold/>3000
+<popBold/>  Total Ethereal Scrip:<pushBold/> 7117
+<popBold/>  Total Ethereal Scrip for this run:<pushBold/> 1000<popBold/>/<pushBold/>1000
+<popBold/>  You have slain a total of<pushBold/> 11838<popBold/> creatures within Reim.
+<output class=""/>
+
+<prompt time="1791179699">&gt;</prompt>
+<dialogData id='Buffs' clear='t'></dialogData><dialogData id='Buffs'><progressBar id='115' value='22' text="Fasthr's Reward" left='22%' top='0' width='76%' height='15' time='00:55:43'/><label id='l115' value='0:55 ' top='0' left='0' justify='2' anchor_right=''/><progressBar id='515' value='100' text="Rapid Fire" left='22%' top='16' width='76%' height='15' time='00:55:43'/><label id='l515' value='0:55 ' top='16' left='0' justify='2' anchor_right=''/><progressBar id='620' value='22' text="Resist Nature (50%)" left='22%' top='32' width='76%' height='15' time='00:55:43'/><label id='l620' value='0:55 ' top='32' left='0' justify='2' anchor_right=''/></dialogData>
+<prompt time="1791179705">&gt;</prompt>
+You can only change flags while aboard a ship.
+<prompt time="1791179705">&gt;</prompt>

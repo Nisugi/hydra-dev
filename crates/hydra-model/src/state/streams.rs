@@ -194,6 +194,10 @@ impl GameState {
                     self.read_arrival(chunk_line);
                 }
             }
+            if text.stream == super::ship::WATCH_STREAM {
+                let seen = super::lines::ChunkLine { runs: line.clone() };
+                self.ship_line(&seen, true);
+            }
             if text.stream == super::known_spells::STREAM {
                 self.known_spells.read_line(&line);
             }
@@ -225,6 +229,9 @@ impl GameState {
         // ARRIVAL, not at the prompt, for the reason hiding is: in wire
         // order, a reveal then a fresh hide must leave a hider, and
         // the prompt would see both at once and could not tell.
+        // A room seen from a ship's deck, and the ship's moves: here so the
+        // compass that follows a view is held before the prompt.
+        self.ship_line(&chunk_line, false);
         let rendered = chunk_line.text();
         match super::overwatch::classify_text(&chunk_line, &rendered) {
             Some(super::overwatch::Sighting::Hid) => {
