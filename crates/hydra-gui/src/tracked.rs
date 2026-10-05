@@ -179,15 +179,19 @@ impl TrackedEffects {
     }
 
     /// The tracked effects of `category` with missing on that are not up
-    /// now, as `state` has it. None while the game has not yet listed the
-    /// category, which would call everything missing.
+    /// now, as `state` has it: not listed, or listed and run out by the
+    /// clock. None while the game has not yet listed the category, which
+    /// would call everything missing.
     pub(crate) fn missing<'a>(&'a self, category: Category, state: &GameState) -> Vec<&'a Tracked> {
         if !state.effects.saw_category(category.game_id()) {
             return Vec::new();
         }
+        // With no clock yet, a listed effect is taken as up.
+        let now = state.game_time_now();
         let up: Vec<&str> = state
             .effects
             .in_category(category.game_id())
+            .filter(|(id, _)| now.is_none_or(|now| state.effects.active(id, now) != Some(false)))
             .map(|(_, effect)| effect.text.as_str())
             .collect();
         self.effects

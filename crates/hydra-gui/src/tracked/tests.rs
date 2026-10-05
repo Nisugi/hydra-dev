@@ -216,3 +216,33 @@ fn the_table_reads_back_what_it_writes() {
         "empty"
     );
 }
+
+/// An effect still listed whose time has run out is missing: the list
+/// refills when the game sends it again, and until then the clock says.
+#[test]
+fn an_effect_listed_but_run_out_is_missing() {
+    let mut tracked = TrackedEffects::default();
+    tracked.apply(Change::Track(Category::Buffs, "Celerity".into()));
+    let mut state = GameState::default();
+    state.effects.clear_category("Buffs");
+    state.effects.insert(
+        "506".to_owned(),
+        hydra_model::Effect {
+            category: "Buffs".to_owned(),
+            text: "Celerity".to_owned(),
+            ends_at: Some(100),
+            percent: 100,
+        },
+    );
+    let mut parser = hydra_protocol::Parser::new();
+    for frame in parser.parse_line("<prompt time=\"200\">&gt;</prompt>") {
+        state.apply(&frame);
+    }
+    assert_eq!(state.effects.active("506", 200), Some(false), "guard");
+    let missing: Vec<&str> = tracked
+        .missing(Category::Buffs, &state)
+        .iter()
+        .map(|tracked| tracked.name.as_str())
+        .collect();
+    assert_eq!(missing, ["Celerity"]);
+}
