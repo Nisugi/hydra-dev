@@ -322,7 +322,71 @@ fn click(
         harness.input_mut().modifiers = modifiers;
         harness.run();
     }
+    // A click is held until no second one can come.
+    for _ in 0..60 {
+        harness.step();
+    }
     asked.lock().expect("unpoisoned").clone()
+}
+
+/// What a double-click at `at` asks of the minimap showing `view`.
+fn double_click(view: MinimapView, at: Pos2) -> Option<Clicked> {
+    let asked = Arc::new(std::sync::Mutex::new(None));
+    let out = Arc::clone(&asked);
+    let mut harness = Harness::builder()
+        .with_size((260.0, 200.0))
+        .with_step_dt(1.0 / 60.0)
+        .build_ui(move |ui| {
+            if let Some(clicked) = minimap(
+                ui,
+                Some(&view),
+                Id::new("minimap"),
+                true,
+                MinimapLook::default(),
+            ) {
+                *out.lock().expect("unpoisoned") = Some(clicked);
+            }
+        });
+    harness.run();
+    for pressed in [true, false, true, false] {
+        harness
+            .input_mut()
+            .events
+            .push(egui::Event::PointerMoved(at));
+        harness.input_mut().events.push(egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        });
+        harness.step();
+    }
+    for _ in 0..60 {
+        harness.step();
+    }
+    asked.lock().expect("unpoisoned").clone()
+}
+
+/// A double-click comes back to you and asks nothing else: not the walk
+/// a single click on the way's goal would start.
+#[test]
+fn a_double_click_on_the_goal_does_not_walk() {
+    let MinimapView::Here {
+        scene, next_door, ..
+    } = here(2)
+    else {
+        unreachable!("here is here");
+    };
+    let routed = MinimapView::Here {
+        scene,
+        room: 2,
+        next_door,
+        route: Some(Arc::new(hydra_map::ShownRoute {
+            rooms: vec![1, 2, 3],
+        })),
+    };
+    let goal = Pos2::new(4.0f32.mul_add(ZOOM, 130.0), 100.0);
+    assert_eq!(double_click(routed, goal), None);
 }
 
 /// The clicks: Shift says the room in the story, Ctrl its number and

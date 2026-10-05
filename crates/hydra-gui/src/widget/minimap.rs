@@ -309,19 +309,54 @@ fn aimed(
     camera
 }
 
-/// What a click on the room `pointed` at asks, as the modifiers held say:
-/// Shift, the room in the story; Ctrl, its number and title. A plain one
-/// shows the way there, or walks it on the `goal` the way shown rings; on
-/// nothing, it takes the way shown off.
+/// How long a click waits for a second, which would make it the
+/// double-click that comes back to you: in seconds.
+const DOUBLE_CLICK: f64 = 0.3;
+
+/// A click held until no second one came: what it asks, and when.
+#[derive(Clone)]
+struct Held {
+    at: f64,
+    asks: Option<Clicked>,
+}
+
+/// What a click on the room `pointed` at asks, once [`DOUBLE_CLICK`] has
+/// passed with no second click: a double-click comes back to you, and
+/// neither of its clicks is a click of its own -- or the first, on the
+/// room the way shown rings, would walk there.
 fn clicked(
     ui: &egui::Ui,
     response: &egui::Response,
     pointed: Option<u32>,
     goal: Option<u32>,
 ) -> Option<Clicked> {
-    if !response.clicked() {
+    let id = response.id.with("held click");
+    let now = ui.input(|i| i.time);
+    if response.double_clicked() {
+        ui.data_mut(|d| d.remove::<Held>(id));
         return None;
     }
+    let wait = std::time::Duration::from_secs_f64(DOUBLE_CLICK);
+    if response.clicked() {
+        let asks = click_asks(ui, pointed, goal);
+        ui.data_mut(|d| d.insert_temp(id, Held { at: now, asks }));
+        ui.ctx().request_repaint_after(wait);
+        return None;
+    }
+    let held = ui.data(|d| d.get_temp::<Held>(id))?;
+    if now - held.at < DOUBLE_CLICK {
+        ui.ctx().request_repaint_after(wait);
+        return None;
+    }
+    ui.data_mut(|d| d.remove::<Held>(id));
+    held.asks
+}
+
+/// What a click on the room `pointed` at asks, as the modifiers held say:
+/// Shift, the room in the story; Ctrl, its number and title. A plain one
+/// shows the way there, or walks it on the `goal` the way shown rings; on
+/// nothing, it takes the way shown off.
+fn click_asks(ui: &egui::Ui, pointed: Option<u32>, goal: Option<u32>) -> Option<Clicked> {
     let modifiers = ui.input(|i| i.modifiers);
     match pointed {
         Some(id) if modifiers.shift => Some(Clicked::Room { id, brief: false }),
