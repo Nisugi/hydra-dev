@@ -637,6 +637,53 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A key already rebound in the file being imported into is changed when
+/// the import says otherwise, though Hydra's default is what the import
+/// says: what counts as already so is what the key does there now.
+#[test]
+fn keys_import_changes_a_key_rebound_away_from_what_it_brings() {
+    let data = data("import-rebound");
+    std::fs::create_dir_all(data.join("layouts")).expect("a folder");
+    std::fs::write(
+        data.join(crate::keys::FILE),
+        "[keys]
+NumpadAdd = \"inventory\"
+",
+    )
+    .expect("every character's keys");
+    let wrayth = data.join("keys.xml");
+    std::fs::write(
+        &wrayth,
+        r"<settings><macros set='1'><keys id='0' name='(default)'><k key='Keypad +' action='look\r'/></keys></macros></settings>",
+    )
+    .expect("a Wrayth key set");
+    let (mut app, seat, _lines, _runtime) = ashryn(&data);
+    app.asked(
+        &egui::Context::default(),
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::Send(format!(".keys import global {}", wrayth.display())),
+    );
+    let every = std::fs::read_to_string(data.join(crate::keys::FILE)).unwrap_or_default();
+    let answered: Vec<String> = seat
+        .story()
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            hydra_ui::Shown::Said(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(
+        answered
+            .iter()
+            .any(|said| said.contains("1 imported") && !said.contains("not Hydra's")),
+        "{answered:?} {every}"
+    );
+    assert!(!every.contains("inventory"), "{every}");
+}
+
 /// `.doll`: its help, a facing that is not one refused, and an import of
 /// a folder's doll pictures into the data folder's; none of it sent to the
 /// game.

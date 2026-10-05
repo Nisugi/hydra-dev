@@ -227,6 +227,25 @@ impl Keybinds {
         self.of(None).does(chord)
     }
 
+    /// What `chord` does in set 0 as the file `whose` has it now: its own
+    /// line, binding or unbinding it, or else what is beneath it. A
+    /// character's own file is `mine`.
+    pub(crate) fn in_file<'a>(
+        &'a self,
+        whose: Whose,
+        mine: Option<&'a KeyFile>,
+        chord: &Chord,
+    ) -> Option<&'a Macro> {
+        let own = match whose {
+            Whose::Character => mine.and_then(|mine| mine.sets[0].get(chord)),
+            Whose::Every => self.every.sets[0].get(chord),
+        };
+        match own {
+            Some(made) => made.as_ref(),
+            None => self.beneath(whose, chord),
+        }
+    }
+
     /// What `chord` does in set 0 beneath a file's own line: under every
     /// character's, Hydra's default; under a character's, every
     /// character's, then Hydra's.

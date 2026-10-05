@@ -149,15 +149,19 @@ impl App {
                 format!("{}'s keys", seat.name),
             )
         };
-        // A key already doing what it would is left as it is.
+        // A key already doing what it would -- in that file as it is now,
+        // its own line counted -- is left as it is.
+        let mine = (!every)
+            .then(|| self.mine.get(&path).map(|(mine, _)| mine))
+            .flatten();
         let (mut changes, mut already, mut moved) = (Vec::new(), 0, Vec::new());
         for key in &imported {
             let beneath = self.keys.beneath(whose, &key.chord);
-            if key.set == 0 && beneath == Some(&key.does) {
+            if key.set == 0 && self.keys.in_file(whose, mine, &key.chord) == Some(&key.does) {
                 already += 1;
                 continue;
             }
-            if key.set == 0 && beneath.is_some() {
+            if key.set == 0 && beneath.is_some_and(|beneath| *beneath != key.does) {
                 moved.push(key.chord.written());
             }
             changes.push(KeyChange::Bind {
