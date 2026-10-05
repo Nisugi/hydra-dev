@@ -28,9 +28,10 @@ pub(crate) fn uncommented(xml: &str) -> String {
     out
 }
 
-/// The element `<name>` anywhere in `xml`: its own attributes, and each
-/// element inside it. `None` when there is none.
-pub(crate) fn section(xml: &str, name: &str) -> Option<(Attributes, Vec<Attributes>)> {
+/// The element `<name>` anywhere in `xml`: its own attributes, each element
+/// inside it, and how many inside it could not be read. `None` when there
+/// is none.
+pub(crate) fn section(xml: &str, name: &str) -> Option<(Attributes, Vec<Attributes>, usize)> {
     let opener = format!("<{name}");
     let at = xml.match_indices(&opener).map(|(at, _)| at).find(|&at| {
         xml.get(at + opener.len()..)
@@ -39,18 +40,25 @@ pub(crate) fn section(xml: &str, name: &str) -> Option<(Attributes, Vec<Attribut
     })?;
     let (own, closed, body_at) = element(xml, at)?;
     if closed {
-        return Some((own, Vec::new()));
+        return Some((own, Vec::new(), 0));
     }
     let end = xml.get(body_at..)?.find(&format!("</{name}>"))? + body_at;
     let body = xml.get(body_at..end)?;
-    let mut inside = Vec::new();
+    let (mut inside, mut unread) = (Vec::new(), 0);
     let mut from = 0;
     while let Some(next) = body.get(from..).and_then(|rest| rest.find('<')) {
-        let (attributes, _, after) = element(body, from + next)?;
-        inside.push(attributes);
-        from = after;
+        let at = from + next;
+        if let Some((attributes, _, after)) = element(body, at) {
+            inside.push(attributes);
+            from = after;
+        } else {
+            // One that never ends -- a quote left open -- is passed over, and
+            // the next is read from its own start: the rest are not lost.
+            unread += 1;
+            from = at + 1;
+        }
     }
-    Some((own, inside))
+    Some((own, inside, unread))
 }
 
 /// The element that opens at `at`: its attributes, whether it closes
@@ -122,4 +130,25 @@ fn decoded(text: &str) -> String {
     }
     out.push_str(rest);
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One element with a quote left open is not read; those after it are,
+    /// and the one lost is counted.
+    #[test]
+    fn an_element_that_never_ends_does_not_lose_its_section() {
+        let xml = "<strings>
+<h text=\"one\"/>
+<h text=\"two />
+<h text=\"three\"/>
+</strings>";
+        let (_, inside, unread) = section(xml, "strings").expect("the section");
+        let texts: Vec<_> = inside.iter().filter_map(|h| h.get("text")).collect();
+        assert!(texts.contains(&&"one".to_owned()), "{texts:?}");
+        assert!(texts.contains(&&"three".to_owned()), "{texts:?}");
+        assert!(unread > 0, "the one lost is counted");
+    }
 }

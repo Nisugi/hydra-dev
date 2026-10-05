@@ -65,7 +65,7 @@ pub fn import_wrayth(
         );
     }
     let palette: BTreeMap<String, String> = section(xml, "palette")
-        .map(|(_, entries)| entries)
+        .map(|(_, entries, _)| entries)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|mut entry| Some((entry.remove("id")?, entry.remove("color")?)))
@@ -76,9 +76,14 @@ pub fn import_wrayth(
         .retain(|_, rule| rule.origin.as_deref() != Some(origin));
     imported.replaced = before - file.rules.len();
     for (index, (category, found)) in sections.into_iter().enumerate() {
-        let Some((own, entries)) = found else {
+        let Some((own, entries, unread)) = found else {
             continue;
         };
+        if unread > 0 {
+            imported.notes.push(format!(
+                "{category}: {unread} could not be read, and the rest were"
+            ));
+        }
         if category == IGNORES {
             let on = own.get("disable").map(String::as_str) != Some("y");
             file.categories.insert(IGNORES.to_owned(), on);

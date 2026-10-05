@@ -98,17 +98,22 @@ pub fn pins_from_wrayth(presets: &BTreeMap<String, String>) -> (BTreeMap<Token, 
 pub fn settings_presets(xml: &str) -> (BTreeMap<String, String>, Vec<String>) {
     let xml = &uncommented(xml);
     let palette: BTreeMap<String, String> = section(xml, "palette")
-        .map(|(_, inside)| inside)
+        .map(|(_, inside, _)| inside)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|mut entry| Some((entry.remove("id")?, entry.remove("color")?)))
         .collect();
     let mut out = BTreeMap::new();
     let mut notes = Vec::new();
-    for entry in section(xml, "presets")
-        .map(|(_, inside)| inside)
-        .unwrap_or_default()
-    {
+    let (presets, unread) = section(xml, "presets")
+        .map(|(_, inside, unread)| (inside, unread))
+        .unwrap_or_default();
+    if unread > 0 {
+        notes.push(format!(
+            "{unread} of the presets could not be read, and the rest were"
+        ));
+    }
+    for entry in presets {
         let Some(id) = entry.get("id").filter(|id| !id.is_empty()) else {
             continue;
         };
