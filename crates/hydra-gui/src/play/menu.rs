@@ -440,7 +440,8 @@ fn items(
                 ui.label("Show for");
                 ui.radio_value(&mut whose, None, "This character");
                 for other in others {
-                    ui.radio_value(&mut whose, Some(other.name.clone()), &other.name);
+                    let key = other.key(others);
+                    ui.radio_value(&mut whose, Some(key.clone()), key);
                 }
                 if whose != now {
                     act = Some(Act::Follow(placed, whose));

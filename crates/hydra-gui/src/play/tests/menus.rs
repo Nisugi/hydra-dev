@@ -260,6 +260,35 @@ fn the_menus_advanced_entry_follows_another_character() {
     assert!(harness.query_by_label("Baelor HP 348/400 87%").is_some());
 }
 
+/// One name on two games: the menu offers each by its game, and the
+/// widget follows the one picked.
+#[test]
+fn the_menu_tells_one_name_on_two_games_apart() {
+    let mut scene = Scene::new();
+    let baelor = |game: &str| Character {
+        name: "Baelor".to_owned(),
+        game: game.to_owned(),
+        snapshot: Some(Arc::new(crate::fixture::snapshot())),
+        minimap: None,
+    };
+    scene.others = vec![baelor("GS3"), baelor("GSF")];
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
+    harness.run();
+    harness.get_by_label("HP 348/400 87%").click_secondary();
+    harness.run();
+    harness.get_by_label("Advanced").click();
+    harness.run();
+    harness.get_by_label("GSF:Baelor").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("GSF:Baelor HP 348/400 87%")
+            .is_some()
+    );
+}
+
 /// A widget following a character who is not running says so.
 #[test]
 fn a_widget_following_someone_not_running_says_so() {

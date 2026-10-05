@@ -386,7 +386,9 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
         Some(other) => {
             let seen = Seen {
                 snapshot: other.snapshot.as_deref(),
-                who: Some(&other.name),
+                // Named by its game too when the follow does: one name
+                // may be on two games.
+                who: Some(if who.contains(':') { who } else { &other.name }),
                 minimap: other.minimap.as_ref(),
                 travel: None,
                 ..drawing.seen
