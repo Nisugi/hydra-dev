@@ -26,7 +26,8 @@
 //! ```
 //!
 //! Below the level cap the last lines are `Exp until lvl:` instead; at it,
-//! `Exp to next TP:` and `PTPs/MTPs:`. Every line is kept, including the ones
+//! `Exp to next TP:` and `PTPs/MTPs:`, and with ascension `Exp to next ATP:`
+//! and `ATPs:` beside them. Every line is kept, including the ones
 //! that look disposable.
 
 use hydra_protocol::frame::ProgressBar;
@@ -94,6 +95,10 @@ pub struct Experience {
     pub until_training_point: Option<u32>,
     /// The report's `PTPs/MTPs:`, at the level cap: physical then mental.
     pub report_training: Option<(u32, u32)>,
+    /// `Exp to next ATP:`: experience to the next ascension point.
+    pub until_ascension_point: Option<u32>,
+    /// `ATPs:`: ascension points held.
+    pub ascension_points: Option<u32>,
 }
 
 /// Encumbrance, from the `encum` dialog.
@@ -210,6 +215,8 @@ impl Experience {
         set(&mut self.long_term_experience, "Long-Term Exp");
         set(&mut self.deeds, "Deeds");
         set(&mut self.until_training_point, "Exp to next TP");
+        set(&mut self.until_ascension_point, "Exp to next ATP");
+        set(&mut self.ascension_points, "ATPs");
         let set64 = |slot: &mut Option<u64>, label: &str| {
             if let Some(value) = field(line, label).and_then(grouped) {
                 *slot = Some(value);

@@ -205,3 +205,24 @@ mod gift {
         assert_eq!(state.character.experience.gift_pulses, 1);
     }
 }
+
+/// The report at the level cap with ascension: the experience to the next
+/// ascension point, and the points held. A real report.
+#[test]
+fn the_ascension_points_and_the_way_to_the_next_are_read() {
+    let report = concat!(
+        "          Level: 100                         Fame: 1,452,965,920\n",
+        "     Experience: 43,904,921             Field Exp: 0/1,403\n",
+        "  Ascension Exp: 24,832,375         Recent Deaths: 2\n",
+        "      Total Exp: 68,737,296         Death's Sting: Moderate\n",
+        "  Long-Term Exp: 16                         Deeds: 4\n",
+        " Exp to next TP: 79               Exp to next ATP: 17,625\n",
+        "      PTPs/MTPs: 3,673/0                     ATPs: 125\n",
+        "<prompt time=\"1\">&gt;</prompt>\n",
+    );
+    let exp = state_after(report).character.experience;
+    assert_eq!(exp.until_training_point, Some(79));
+    assert_eq!(exp.until_ascension_point, Some(17_625));
+    assert_eq!(exp.report_training, Some((3_673, 0)));
+    assert_eq!(exp.ascension_points, Some(125));
+}
