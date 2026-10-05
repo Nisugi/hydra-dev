@@ -76,6 +76,30 @@ fn listing(ids: &[&str]) -> Vec<ChunkLine> {
         .collect()
 }
 
+/// What `look in` answers: *In the sack you see* each item, a link with an
+/// id.
+fn inside(items: &[(&str, &str)]) -> Vec<ChunkLine> {
+    let mut line = ChunkLine::plain("In the sack you see ");
+    for (id, noun) in items {
+        let mut item = ChunkLine::plain(&format!("a {noun}"));
+        item.runs.runs[0].link = Some(Link {
+            kind: LinkKind::Exist {
+                id: (*id).into(),
+                noun: (*noun).into(),
+            },
+            text: format!("a {noun}"),
+            coord: None,
+        });
+        line.runs.runs.extend(item.runs.runs);
+    }
+    vec![line]
+}
+
+/// `look in #id`, waiting for its own answer.
+fn look_in(id: &str) -> Next {
+    Next::Ask(format!("look in #{id}"), LOOKED_IN)
+}
+
 fn put(command: &str) -> Next {
     Next::Put(command.into())
 }
@@ -162,7 +186,7 @@ fn a_ticket_in_a_known_container_is_found_and_taken() {
 #[test]
 fn a_shut_container_is_opened_searched_and_shut_again() {
     let mut cutter = Cutter::rivers_rest();
-    // 10's contents are known, so it is not opened; 20 is not the walker's.
+    // 10's contents are known, so it is not opened.
     let mut scene = with(
         pier(),
         &[
@@ -173,14 +197,11 @@ fn a_shut_container_is_opened_searched_and_shut_again() {
     );
     assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
     assert_eq!(scene.ask(&mut cutter), list_containers());
-    scene.answer = listing(&["10", "20", "30"]);
+    scene.answer = listing(&["10", "30"]);
     assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
-    // Opening it is what teaches the model what it holds.
-    let scene = with(
-        scene,
-        &[item("30", "sack", "player"), item("31", "paper", "30")],
-    )
-    .answered(&["You open a sack."]);
+    let mut scene = scene.answered(&["You open a sack."]);
+    assert_eq!(scene.ask(&mut cutter), look_in("30"));
+    scene.answer = inside(&[("31", "paper")]);
     assert_eq!(scene.ask(&mut cutter), put("look #31"));
     let scene = scene.answered(&[MINE]);
     assert_eq!(scene.ask(&mut cutter), put("get #31"));
@@ -197,8 +218,9 @@ fn a_container_already_open_is_looked_in_and_left_open() {
     scene.answer = listing(&["30"]);
     assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     let scene = scene.answered(&["That is already open."]);
-    assert_eq!(scene.ask(&mut cutter), put("look in #30"));
+    assert_eq!(scene.ask(&mut cutter), look_in("30"));
     // Nothing in it: no `close`, and with no leave to buy, the trip stops.
+    let scene = scene.answered(&["There is nothing in there."]);
     assert_eq!(scene.ask(&mut cutter), Next::Stop(NO_TICKET.into()));
 }
 
@@ -214,8 +236,45 @@ fn an_opened_container_without_the_ticket_is_shut_before_the_next() {
     scene.answer = listing(&["30", "40"]);
     assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     let scene = scene.answered(&["You open a sack."]);
+    assert_eq!(scene.ask(&mut cutter), look_in("30"));
+    let scene = scene.answered(&["There is nothing in there."]);
     assert_eq!(scene.ask(&mut cutter), put("close #30"));
     assert_eq!(scene.ask(&mut cutter), Next::Ask("open #40".into(), OPENED));
+}
+
+/// Live play: the model has no inventory snapshot, so every listed
+/// container is opened and looked in, and the ticket is read off what
+/// `look in` answers.
+#[test]
+fn a_ticket_is_found_by_looking_in_with_no_snapshot() {
+    let mut cutter = Cutter::rivers_rest();
+    let mut scene = pier();
+    assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
+    assert_eq!(scene.ask(&mut cutter), list_containers());
+    scene.answer = listing(&["30"]);
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
+    let mut scene = scene.answered(&["You open a sack."]);
+    assert_eq!(scene.ask(&mut cutter), look_in("30"));
+    scene.answer = inside(&[("31", "paper")]);
+    assert_eq!(scene.ask(&mut cutter), put("look #31"));
+    let scene = scene.answered(&[MINE]);
+    assert_eq!(scene.ask(&mut cutter), put("get #31"));
+    assert_eq!(scene.ask(&mut cutter), put("close #30"));
+}
+
+/// A look in that goes unanswered says nothing of what the container
+/// holds: no ticket is bought on it.
+#[test]
+fn an_unanswered_look_in_buys_nothing() {
+    let mut cutter = Cutter::rivers_rest();
+    let mut scene = buying(pier());
+    scene.ask(&mut cutter);
+    scene.ask(&mut cutter);
+    scene.answer = listing(&["30"]);
+    assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
+    let scene = scene.answered(&["You open a sack."]);
+    assert_eq!(scene.ask(&mut cutter), look_in("30"));
+    assert_eq!(scene.answered(&[]).ask(&mut cutter), Next::Failed);
 }
 
 #[test]

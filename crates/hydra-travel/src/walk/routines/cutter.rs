@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{CONTAINERS, Next, OPENED, Seen, Solver};
+use super::{CONTAINERS, LOOKED_IN, Next, OPENED, Seen, Solver};
 
 const TICKET_NOUNS: [&str; 6] = ["scrip", "scroll", "document", "parchment", "paper", "note"];
 /// How long the cutter is waited for: half an hour.
@@ -233,13 +233,24 @@ fn price(seen: &Seen<'_>) -> Option<String> {
 }
 
 /// The tickets a container is known to hold.
+/// The tickets in `container`: what the answer to looking in it names, and
+/// what the model's inventory holds in it, when it has one.
 fn tickets_in(seen: &Seen<'_>, container: &str) -> VecDeque<String> {
-    seen.state
-        .inventory_snapshot
-        .contents_of(container)
-        .filter(|item| is_ticket(&item.noun))
-        .map(|item| item.id.clone())
-        .collect()
+    let mut tickets: VecDeque<String> = seen
+        .answer
+        .iter()
+        .flat_map(hydra_model::ChunkLine::objects)
+        .filter_map(|link| match &link.kind {
+            LinkKind::Exist { id, noun } if is_ticket(noun) && id != container => Some(id.clone()),
+            _ => None,
+        })
+        .collect();
+    for item in seen.state.inventory_snapshot.contents_of(container) {
+        if is_ticket(&item.noun) && !tickets.contains(&item.id) {
+            tickets.push_back(item.id.clone());
+        }
+    }
+    tickets
 }
 
 impl Cutter {
@@ -338,7 +349,9 @@ impl Cutter {
         if !super::holds(seen.answer, CONTAINERS) {
             return Next::Failed;
         }
-        let inventory = &seen.state.inventory_snapshot;
+        // Every container listed, whether or not the model's inventory
+        // knows it: in play it is filled only when asked for, and nothing
+        // here asks.
         self.containers = seen
             .answer
             .iter()
@@ -347,7 +360,7 @@ impl Cutter {
                 LinkKind::Exist { id, .. } => Some(id.clone()),
                 _ => None,
             })
-            .filter(|id| !self.checked.contains(id) && inventory.get(id).is_some())
+            .filter(|id| !self.checked.contains(id))
             .collect();
         self.open_next(seen)
     }
@@ -451,15 +464,19 @@ impl Cutter {
                 if !super::holds(seen.answer, OPENED) {
                     return Next::Failed;
                 }
+                // Opened or open already, it is looked in: what it holds is
+                // read off the answer.
                 let opened = seen.answered("You open");
-                if seen.answered("That is already open.") {
-                    self.at = At::Searched(container.clone(), false, None);
-                    self.tickets.clear();
-                    return Next::Put(format!("look in #{container}"));
-                }
-                self.resume(At::Searched(container, opened, None), seen)
+                self.at = At::Searched(container.clone(), opened, None);
+                self.tickets.clear();
+                Next::Ask(format!("look in #{container}"), LOOKED_IN)
             }
             At::Searched(container, opened, None) => {
+                // Unanswered, what it holds is not known: no ticket is
+                // bought on it.
+                if !super::holds(seen.answer, LOOKED_IN) {
+                    return Next::Failed;
+                }
                 self.tickets = tickets_in(seen, &container);
                 self.searched(seen, container, opened, None)
             }
