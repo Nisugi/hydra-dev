@@ -154,6 +154,15 @@ A sail and a deck's cannons are told of the deck the character stands on.
 - A dock handler retrieving a ship: `"Looks like we have some space around
   the North 'Haven Quay, Green Pier."`; asked again, `"What?  You already
   have a ship docked at the North 'Haven Quay, Green Pier!"`.
+- Asked first, the handler names the fee: `"You're about to launch your
+  sloop.  It'll cost about 5,000 silvers to get it ready.  I'll take silvers
+  or a note.  Are you ready for adventure?"`. Without it: `"Hey, come back
+  to me when you have enough money for our arrangement!"`.
+- Storing a ship, `ASK <handler> TO STORE <hull>`, twice: `Are you sure you
+  would like to STORE your mistwood sloop?  This will clear out everyone
+  and everything on it!`, then `"Consider your ship stored here at Kraken's
+  Fall!"`. Hydra never stores one: a ship left at its pier lies there for
+  half an hour and more, and may be wanted again.
 - `SHIP HELP` and `OSA HELP` list help topics and say nothing of the ship.
 
 ## Another ship

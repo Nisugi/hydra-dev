@@ -177,9 +177,19 @@ course bends (`Ocean::course_holding`), an anchor dropped, a sail come loose
 and a wheel spun free put right, wind called again by the clock, the wheel
 turned to the port, and the gangplank put out. Its course is on the chart
 as it goes. `.sail route <port>` sends nothing: it keeps the course on the
-chart for a player who sails, taken afresh from where the ship is. Still to do: a click on the chart; the ship retrieved from a
-dock handler when it is not out; and `.go2` tying it together, land to sea to land: a walk to the pier,
-the voyage, and a walk on from the far pier to a place across the sea.
+chart for a player who sails, taken afresh from where the ship is. A click on a port on the chart shows
+the course there, and a click on the port the course rings sails it.
+
+`.go2` to a place no way by land reaches goes by the ship
+(`hydra/src/travel_command/sea.rs`): a walk to the nearest port, the ship
+asked of its dock handler when no pier is known for it, each room of the
+pier named walked until the ship is seen, the voyage to the port from which
+the place can be walked to with the shortest voyage, and the walk on. It
+takes the ship only when there is no way by land, never because the sea is
+shorter, and only for a character whose Travel page lets it (`use_own_ship`). A character without the handler's fee walks to the bank for it and
+back; whether the room the map calls the bank is one a withdrawal can be
+made in has not been seen in every town. Not handled: a ship that lies in another port than the nearest. The journey has no test of its own: it is a chain of
+walks and a voyage that each have theirs.
 
 What goes wrong at sea is read by wording not yet seen on the wire (`A
 large swell crashes into the side of the`, `The sound of ropes coming free
