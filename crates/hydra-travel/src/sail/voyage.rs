@@ -91,6 +91,8 @@ pub struct Voyage {
     needed: Option<u64>,
     /// The rooms still to sail, the ship's first: what the chart shows.
     course: Vec<i64>,
+    /// The last room of the ocean the ship was in.
+    sailed: Option<i64>,
 }
 
 impl Voyage {
@@ -108,6 +110,7 @@ impl Voyage {
             doing: Doing::default(),
             needed: None,
             course: Vec::new(),
+            sailed: None,
         }
     }
 
@@ -144,9 +147,17 @@ impl Voyage {
         };
         let gear = &state.ship.gear;
         let room = match at {
-            // Brought in: the gangplank out, and it is over.
-            Sailing::Docked { .. } => {
+            // Brought in: the gangplank out, and it is over -- at the port
+            // sailed for. One not known by name is the port of the last
+            // room sailed.
+            Sailing::Docked { port } => {
                 self.course.clear();
+                if port.or(self.sailed) != Some(self.goal) {
+                    return Act::Stop(
+                        "the ship has come in at another port than the one I sailed for."
+                            .to_owned(),
+                    );
+                }
                 if gear.gangplank_out == Some(true) {
                     return Act::Done;
                 }
@@ -160,7 +171,10 @@ impl Voyage {
                     )
                     .unwrap_or(Act::Done);
             }
-            Sailing::At { room, .. } => room,
+            Sailing::At { room, .. } => {
+                self.sailed = Some(room);
+                room
+            }
             Sailing::Ashore | Sailing::Lost => {
                 return Act::Stop(
                     "I have lost the ship's place: look at the ocean, and sail again.".to_owned(),
@@ -435,6 +449,23 @@ mod tests {
         sea.told(&["You give the mistwood gangplank a good shove, deploying it below."]);
         assert_eq!(sea.ask(&mut voyage, 27), Act::Done);
         assert!(voyage.course().is_empty());
+    }
+
+    /// Brought in at a port that is not the one sailed for: the voyage is
+    /// not over, and says so rather than putting the gangplank out.
+    #[test]
+    fn a_ship_brought_in_at_another_port_has_not_arrived() {
+        let mut sea = Sea::off_solhaven();
+        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        sea.turned("northwest");
+        assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
+        sea.told(&["The mistwood sloop drifts steadily toward the diverse port.  Shouts are heard from the piers nearby directing the sloop to North 'Haven Quay, Green Pier.  As the mistwood sloop sails toward the designated pier, a pair of workers swing aboard from a nearby platform."]);
+        sea.on("Main Deck");
+        sea.told(&["You give the mistwood gangplank a good shove, deploying it below."]);
+        let Act::Stop(why) = sea.ask(&mut voyage, 20) else {
+            panic!("docked at Solhaven, bound for Kraken's Fall");
+        };
+        assert!(why.contains("another port"), "{why}");
     }
 
     /// A step across the deck, the room's number told and its title not
