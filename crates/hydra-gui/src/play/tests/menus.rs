@@ -289,6 +289,43 @@ fn the_menu_tells_one_name_on_two_games_apart() {
     );
 }
 
+/// A follow kept as a bare name, with that name on two games, follows
+/// neither, and says to choose.
+#[test]
+fn a_bare_name_two_share_follows_neither() {
+    let mut scene = Scene::new();
+    let baelor = |game: &str| Character {
+        name: "Baelor".to_owned(),
+        game: game.to_owned(),
+        snapshot: Some(Arc::new(crate::fixture::snapshot())),
+        minimap: None,
+    };
+    scene.others = vec![baelor("GS3"), baelor("GSF")];
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
+    harness.run();
+    harness.get_by_label("HP 348/400 87%").click_secondary();
+    harness.run();
+    harness.get_by_label("Advanced").click();
+    harness.run();
+    harness.get_by_label("GS3:Baelor").click();
+    harness.run();
+    // As an older layout kept it: the name alone.
+    let layout = &mut harness.state_mut().play.layout;
+    if let Some(layout) = layout.as_mut() {
+        for who in layout.follows.values_mut() {
+            *who = "Baelor".to_owned();
+        }
+    }
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("More than one Baelor")
+            .is_some()
+    );
+}
+
 /// A widget following a character who is not running says so.
 #[test]
 fn a_widget_following_someone_not_running_says_so() {

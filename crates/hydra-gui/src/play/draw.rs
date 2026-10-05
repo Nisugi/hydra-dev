@@ -382,7 +382,17 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
         }
         return;
     };
-    match drawing.others.iter().find(|other| other.is(who)) {
+    // A bare name two characters share -- one name on two games -- names
+    // neither: which is meant is for the player to say.
+    let mut named = drawing.others.iter().filter(|other| other.is(who));
+    let (one, another) = (named.next(), named.next());
+    if another.is_some() {
+        ui.weak(format!(
+            "More than one {who} is running: choose which in this window's Show for."
+        ));
+        return;
+    }
+    match one {
         Some(other) => {
             let seen = Seen {
                 snapshot: other.snapshot.as_deref(),
