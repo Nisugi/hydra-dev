@@ -282,3 +282,23 @@ what the review said, to be confirmed first:
 - **The cutter's ticket look**: `look #id` at a ticket goes out as a plain
   send, since a look at an item has no fixed answer to wait for; a missed
   answer can still lead to a second ticket bought.
+
+## The swims of Sailor's Grief
+
+`.go2` swims between Talon Isle, the wrecks, the Seat of Storms and the
+Contempt (`hydra_travel::swim`, `travel_command/sea/swim.rs`). None of it has
+been seen on the wire yet, so each of these is on trust until a capture:
+
+- The answers to `sense <place>`: `...you are somewhere to the <way> of...`
+  and `...is just a short swim away`.
+- `swim water` from a shore and `jump water` from the Contempt's deck, and
+  `swim <place>` to land.
+- The shore rooms, and that the water's rooms are titled
+  `[Spicers' Sea, Waters]`.
+- Where the three still places lie on the water. The Contempt's anchorages
+  are not used: a swim to or from it senses before every stroke.
+
+Left for later: a journey that begins with a swim and then takes the ship
+(from the Seat of Storms to the mainland) is not found; walk to Talon Isle's
+docks first. Stamina spent in the water is only waited for, never restored.
+An item that teleports between the places is not used.
