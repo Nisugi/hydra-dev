@@ -137,6 +137,18 @@ impl Gear {
         let p = patterns();
         self.read_anchor(text);
         self.read_gangplank(text);
+        // The sails come loose and furl, every one.
+        if text.starts_with("The sound of ropes coming free of the rigging") {
+            for sail in self.sails.values_mut() {
+                *sail = Sail::Raised;
+            }
+        }
+        // The wheel is no longer where it was turned.
+        if text.contains(" suddenly drifts from its course as the ")
+            || text.ends_with(" wheel slowly turns off course.")
+        {
+            self.wheel = None;
+        }
         // The rest is said only aboard.
         let Some(deck) = deck else {
             return;
@@ -200,6 +212,8 @@ impl Gear {
         } else if text.contains("chain is unfurled and the anchor is deployed")
             || text.starts_with("The anchor is already released")
             || text.contains("a solid kick, releasing the anchor")
+            // A swell lets the anchor go.
+            || text.starts_with("A large swell crashes into the side of the ")
         {
             false
         } else {

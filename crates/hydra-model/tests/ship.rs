@@ -404,3 +404,38 @@ fn a_gangplank_already_out_is_known_from_the_pier() {
     }
     assert_eq!(state.ship.gear.gangplank_out, Some(true));
 }
+
+/// A swell lets the anchor go, the sails come loose, and the wheel spins
+/// free: each is the fitting's state from then.
+#[test]
+fn what_goes_wrong_at_sea_is_read_off_the_fittings() {
+    let mut state = after(&[BOARD, DECK_WALK, DEPART]);
+    let mut parser = Parser::new();
+    let mut tell = |state: &mut GameState, line: &str| {
+        for line in [line, "<prompt time=\"2\">&gt;</prompt>"] {
+            for frame in parser.parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+    };
+    tell(
+        &mut state,
+        "You grab hold of the wooden wheel and do your best to steer the ship to the north.",
+    );
+    assert_eq!(state.ship.gear.wheel.as_deref(), Some("to the north"));
+    tell(
+        &mut state,
+        "A large swell crashes into the side of the mistwood sloop.",
+    );
+    assert_eq!(state.ship.gear.anchor_up, Some(false));
+    tell(
+        &mut state,
+        "The sound of ropes coming free of the rigging fills the air.",
+    );
+    assert_eq!(state.ship.gear.sails.get("Main Deck"), Some(&Sail::Raised));
+    tell(
+        &mut state,
+        "The mistwood sloop suddenly drifts from its course as the wooden wheel spins out of control!",
+    );
+    assert_eq!(state.ship.gear.wheel, None);
+}
