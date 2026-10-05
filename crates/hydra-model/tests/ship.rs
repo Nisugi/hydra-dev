@@ -439,3 +439,36 @@ fn what_goes_wrong_at_sea_is_read_off_the_fittings() {
     );
     assert_eq!(state.ship.gear.wheel, None);
 }
+
+/// A dock handler names the fee, and turns away a character without it.
+#[test]
+fn a_dock_handler_names_the_fee_and_refuses_for_want_of_it() {
+    let mut parser = Parser::new();
+    let mut state = GameState::default();
+    let mut tell = |state: &mut GameState, line: &str| {
+        for line in [line, "<prompt time=\"1\">&gt;</prompt>"] {
+            for frame in parser.parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+    };
+    tell(
+        &mut state,
+        "A dock handler says, \"You're about to launch your sloop.  It'll cost about 5,000 silvers to get it ready.  I'll take silvers or a note.  Are you ready for adventure?\"",
+    );
+    assert_eq!(state.ship.launch.fee, Some(5000));
+    assert_eq!((state.ship.launch.fees, state.ship.launch.refusals), (1, 0));
+    tell(
+        &mut state,
+        "Tarence says, \"Hey, come back to me when you have enough money for our arrangement!\"",
+    );
+    assert_eq!(state.ship.launch.refusals, 1);
+    assert_eq!(state.ship.berth, None);
+    // Launched after all: the pier is named.
+    tell(
+        &mut state,
+        "Kilvath barks a few orders at some nearby workers who quickly burst into action.  \"Looks like we have some space around the North 'Haven Quay, Green Pier.\"",
+    );
+    assert_eq!(state.ship.launch.piers, 1);
+    assert!(state.ship.berth.is_some());
+}

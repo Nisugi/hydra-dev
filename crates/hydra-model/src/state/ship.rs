@@ -120,6 +120,21 @@ pub struct Berth {
     pub as_of: u32,
 }
 
+/// What dock handlers have said of launching a ship from storage. Each
+/// count only grows: a change of one is the answer to an asking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Launch {
+    /// The silvers it costs, as a handler last put it.
+    pub fee: Option<u32>,
+    /// How many times a handler has named the fee.
+    pub fees: u32,
+    /// How many times a handler has named the pier the ship is at.
+    pub piers: u32,
+    /// How many times a handler has turned the character away for want of
+    /// the fee.
+    pub refusals: u32,
+}
+
 /// How fast a move was made, by how the game worded it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pace {
@@ -203,6 +218,8 @@ pub struct Ship {
     pub waters: Option<Waters>,
     /// The pier the ship lies at, until it departs.
     pub berth: Option<Berth>,
+    /// What a dock handler last said of launching the ship.
+    pub launch: Launch,
     /// How many moves the game has told of. Wraps.
     pub moves: u32,
     /// The latest moves, oldest first.
@@ -240,6 +257,7 @@ struct Patterns {
     peered: Pat,
     sighted: Pat,
     retrieved: Pat,
+    fee: Pat,
 }
 
 fn patterns() -> &'static Patterns {
@@ -255,6 +273,7 @@ fn patterns() -> &'static Patterns {
         ),
         peered: Pat::new(r"^You peer (\w+) and see \.\.\.$"),
         sighted: Pat::new(r"^An? (.+?) carves through the ocean toward your "),
+        fee: Pat::new(r"You're about to launch your .+?  It'll cost about ([\d,]+) silvers to get it ready\."),
         retrieved: Pat::new(
             r#"(?:"Looks like we have some space around the (.+?)\."|"What\?  You already have a ship docked at the (.+?)!")"#,
         ),
@@ -336,11 +355,21 @@ impl Ship {
                 .map(|pier| pier.as_str().to_owned())
         });
         if let Some(pier) = pier {
+            self.launch.piers = self.launch.piers.wrapping_add(1);
             self.berth = Some(Berth {
                 port: None,
                 pier,
                 as_of: self.moves,
             });
+        }
+        for text in texts {
+            if let Some(found) = patterns().fee.captures(text) {
+                self.launch.fee = super::numbers::grouped(&found[1]);
+                self.launch.fees = self.launch.fees.wrapping_add(1);
+            }
+            if text.contains("come back to me when you have enough money for our arrangement") {
+                self.launch.refusals = self.launch.refusals.wrapping_add(1);
+            }
         }
     }
 
@@ -560,6 +589,7 @@ mod tests {
             &p.peered,
             &p.sighted,
             &p.retrieved,
+            &p.fee,
         ] {
             assert!(pattern.compiled());
         }
