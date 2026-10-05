@@ -137,10 +137,25 @@ pub fn walker_from(
             .map(|is| is.map_or_else(String::new, |society| society.as_str().to_owned())),
         society_rank: standing.society_rank.map(u32::from),
         citizenship: standing.citizenship.clone().map(Option::unwrap_or_default),
-        worn: worn.as_ref().map(|worn| names_of(worn)),
+        // The inventory snapshot when there is one; otherwise the worn list
+        // the login sends, which is what play has.
+        worn: worn.as_ref().map(|worn| names_of(worn)).or_else(|| {
+            state.worn.items().map(|items| {
+                items
+                    .iter()
+                    .flat_map(|item| listed_names(&item.text))
+                    .collect()
+            })
+        }),
         worn_nouns: worn
             .as_ref()
-            .map(|worn| worn.iter().map(|item| item.noun.clone()).collect()),
+            .map(|worn| worn.iter().map(|item| item.noun.clone()).collect())
+            .or_else(|| {
+                state
+                    .worn
+                    .items()
+                    .map(|items| items.iter().map(|item| item.noun.clone()).collect())
+            }),
         month: now.map(month_of),
         ..Walker::default()
     }
@@ -182,6 +197,18 @@ fn names_of(worn: &[&InventoryItem]) -> HashSet<String> {
                 .to_owned()
         })
         .collect()
+}
+
+/// The names a worn list's item answers to, as the map asks for them: its
+/// whole name, and its last adjective with its noun (`silver locket` for
+/// `tarnished silver locket`).
+fn listed_names(text: &str) -> Vec<String> {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let mut names = vec![words.join(" ")];
+    if words.len() > 2 {
+        names.push(words[words.len() - 2..].join(" "));
+    }
+    names
 }
 
 /// The number in `Level 100`, which the model keeps verbatim.
@@ -413,6 +440,32 @@ mod tests {
         let walker = walker(&state);
         assert_eq!(asked.ask(&walker), Some(false));
         assert!(Cond::Citizenship("Wehnimer's Landing".into()).holds(&walker));
+    }
+
+    /// In play the inventory snapshot is never asked for; what is worn comes
+    /// from the `inv` list the login sends.
+    #[test]
+    fn worn_is_read_from_the_worn_list_without_a_snapshot() {
+        let mut state = GameState::default();
+        let mut parser = hydra_protocol::Parser::new();
+        let wire = concat!(
+            "<clearStream id='inv' ifClosed=''/><pushStream id='inv'/>Your worn items are:\n",
+            "  a <a exist=\"2376165\" noun=\"keyring\">brass keyring</a>\n",
+            "  a <a exist=\"2376163\" noun=\"locket\">tarnished silver locket</a>\n",
+            "<popStream/><prompt time=\"1\">&gt;</prompt>\n",
+        );
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            state.apply(&frame);
+        }
+        let walker = walker(&state);
+        assert!(Cond::WearingNoun("keyring".into()).holds(&walker));
+        assert!(Cond::Wearing("brass keyring".into()).holds(&walker));
+        assert!(
+            Cond::Wearing("silver locket".into()).holds(&walker),
+            "{:?}",
+            walker.worn
+        );
+        assert_eq!(Cond::WearingNoun("cloak".into()).ask(&walker), Some(false));
     }
 
     #[test]

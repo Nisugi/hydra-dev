@@ -156,7 +156,8 @@ fn wearing(seen: &Seen<'_>, wanted: &str) -> bool {
             .is_some_and(|w| w.contains(wanted))
 }
 
-/// The id of the trinket, if it is worn.
+/// The id of the trinket, if it is worn: from the inventory snapshot, or
+/// else the worn list the login sends.
 fn worn_id(seen: &Seen<'_>, wanted: &str) -> Option<String> {
     seen.state
         .inventory_snapshot
@@ -166,6 +167,14 @@ fn worn_id(seen: &Seen<'_>, wanted: &str) -> Option<String> {
             named(full.trim(), &item.noun, wanted)
         })
         .map(|item| item.id.clone())
+        .or_else(|| {
+            seen.state
+                .worn
+                .items()?
+                .iter()
+                .find(|item| named(&item.text, &item.noun, wanted))
+                .map(|item| item.id.clone())
+        })
 }
 
 impl Solver for Trinket {
