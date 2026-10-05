@@ -20,10 +20,15 @@
 //! .route2 bank              show the way, and send nothing; on the minimap too
 //! .route2 bank --brief      ...in a line: what a click on the minimap asks
 //! .route2 clear             take it off the minimap
+//! .sail kraken              make your ship ready and sail it to a port
+//! .sail route kraken        the course there on the chart, kept as you sail;
+//!                           sends nothing
+//! .sail help                the ports, and how far each is
 //! .go2 help                 these
 //! ```
 //!
-//! **A command may be shortened**: `.go` is `.go2`, and `.ro` is `.route2`
+//! **A command may be shortened**: `.go` is `.go2`, `.ro` is `.route2`, and
+//! `.sa` is `.sail`
 //! -- any start of the word of two letters or more.
 //!
 //! A walk is stopped by `.go2 stop`, or by `.stop`, which stops everything.
@@ -45,6 +50,9 @@ pub const HELP: &[&str] = &[
     "route2 <place>           show the way, and send nothing; on the minimap too; --brief in a line",
     "                         (a click on the minimap shows the way to a room; a click on its goal walks)",
     "route2 clear             take the way off the minimap",
+    "sail <port>              make your ship ready and sail it to a port: sail kraken",
+    "sail route <port>        show the course there on the chart as you sail, and send nothing",
+    "sail help                the ports, and how far each is",
 ];
 
 /// One thing asked of travel.
@@ -89,6 +97,14 @@ pub enum Command {
     Stop,
     /// How much of the map the walker crosses yet.
     Coverage,
+    /// Sail the character's ship to a port, or show the course there.
+    Sail {
+        /// The port, as typed; `help` for the list of them.
+        port: String,
+        /// Send nothing: keep the course on the chart while the player
+        /// sails.
+        route: bool,
+    },
 }
 
 /// Whether `typed` is `word`, or a start of it of two letters or more.
@@ -116,6 +132,20 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
             Some("clear") if rest.len() == 1 => Ok(Command::ClearRoute),
             Some(_) => Ok(Command::Route { what: said, brief }),
             None => Err("route2 where? .route2 bank".to_owned()),
+        });
+    }
+    if is(&script, "sail") {
+        return Some(match first.as_deref() {
+            Some("route") if rest.len() > 1 => Ok(Command::Sail {
+                port: rest[1..].join(" "),
+                route: true,
+            }),
+            Some("route") => Err("the course where? .sail route kraken".to_owned()),
+            Some(_) => Ok(Command::Sail {
+                port: said,
+                route: false,
+            }),
+            None => Err("sail where? .sail kraken, or .sail help for the ports".to_owned()),
         });
     }
     if !is(&script, "go2") {
@@ -179,6 +209,22 @@ mod tests {
             what: what.into(),
             brief,
         }
+    }
+
+    #[test]
+    fn sail_names_a_port_and_route_only_shows_the_course() {
+        let sail = |port: &str, route: bool| Command::Sail {
+            port: port.into(),
+            route,
+        };
+        assert_eq!(ok("sail kraken"), sail("kraken", false));
+        assert_eq!(ok("sa Kraken's Fall"), sail("Kraken's Fall", false));
+        assert_eq!(ok("sail route kraken"), sail("kraken", true));
+        assert_eq!(ok("sail route Kraken's Fall"), sail("Kraken's Fall", true));
+        assert_eq!(ok("sail help"), sail("help", false));
+        assert!(parse("sail").unwrap().is_err());
+        assert!(parse("sail route").unwrap().is_err());
+        assert_eq!(parse("s kraken"), None);
     }
 
     /// The minimap's click asks for the way in a line; a companion is

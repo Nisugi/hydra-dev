@@ -20,6 +20,7 @@ pub mod facts;
 pub mod file;
 mod knows;
 pub mod route;
+pub mod sail;
 pub mod settings;
 pub mod walk;
 

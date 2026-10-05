@@ -16,6 +16,12 @@
 //! character running here stands in, as it is when asked: the walk goes
 //! there, and does not follow it on.
 //!
+//! `.sail <port>` makes the character's ship ready, puts to sea and sails
+//! it there (`hydra_travel::sail`), in the walk's place, and so does `.go2
+//! <port>` typed aboard a ship. `.sail route <port>` sends nothing: it
+//! keeps the course on the chart (`hydra_map::show_course`) while the
+//! player sails, as `.route2` does a walk's.
+//!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
 //! model from the session, its Travel page, and the travel file.
@@ -30,6 +36,7 @@ use hydra_session::{Notice, NoticeKind, SessionHandle};
 use hydra_travel::command::{Command, HELP, parse};
 use hydra_travel::file::{self, Notes, Whose};
 use hydra_travel::route::{self, Meant};
+use hydra_travel::sail::{Helm, Sailed};
 use hydra_travel::walk::Why;
 use hydra_travel::walk::drive::{self, Ended, Setting, Walked};
 use hydra_travel::walk::instability::{self, Into};
@@ -102,6 +109,7 @@ async fn answer(
         } else {
             "Nothing is walking.".to_owned()
         }])),
+        Command::Sail { port, route } => sail(handle, roster_name, &port, route).await,
         Command::Coverage => {
             let map = map().await?;
             blocking(move || Said::Table(hydra_travel::coverage::report(&map))).await
@@ -172,6 +180,12 @@ async fn answer(
             shown(handle, &dir, roster_name, what, brief, whom).await
         }
         Command::Go(what) => {
+            // Aboard a ship, a port is sailed to: there is no walking it.
+            if let Some(port) = port_from_aboard(handle, &what).await {
+                let ocean = hydra_map::ocean().as_ref().map_err(Clone::clone)?;
+                set_sail(handle, roster_name, ocean, port, Helm::Hydra);
+                return Ok(Said::Lines(vec![format!("Sailing for {}.", port.name)]));
+            }
             // A `.stop` from now stops it, while it is still finding its
             // way: the other character first, then the map.
             let claim = Claim::take(roster_name);
@@ -292,8 +306,199 @@ pub(crate) fn stop_walk(roster_name: &str) -> bool {
         > 0;
     if stopped {
         hydra_map::show_route(roster_name, None);
+        hydra_map::show_course(roster_name, None);
     }
     stopped
+}
+
+/// `.sail <port>`: the ship made ready and sailed there. With `route`,
+/// nothing is sent: the course is kept on the chart while the player
+/// sails. `.sail help` lists the ports.
+async fn sail(
+    handle: &SessionHandle,
+    roster_name: &str,
+    what: &str,
+    route: bool,
+) -> Result<Said, String> {
+    let ocean = hydra_map::ocean().as_ref().map_err(Clone::clone)?;
+    if matches!(
+        what.trim().to_lowercase().as_str(),
+        "help" | "list" | "ports"
+    ) {
+        return Ok(Said::Table(ports(handle, ocean).await));
+    }
+    let port = ocean.port_named(what).ok_or_else(|| {
+        let ports: Vec<&str> = ocean
+            .ports()
+            .iter()
+            .map(|port| port.name.as_str())
+            .collect();
+        format!(
+            "I know no port called {what}. The ports are: {}.",
+            ports.join(", ")
+        )
+    })?;
+    if !route {
+        set_sail(handle, roster_name, ocean, port, Helm::Hydra);
+        return Ok(Said::Lines(vec![format!("Sailing for {}.", port.name)]));
+    }
+    let course = whence(handle, ocean)
+        .await
+        .and_then(|from| ocean.course(from, port.uid));
+    let said = match course {
+        Some(course) if course.legs.is_empty() => format!("You are at {}.", port.name),
+        Some(course) => {
+            let legs: Vec<String> = course
+                .legs
+                .iter()
+                .map(|leg| format!("{} {}", leg.heading.word(), leg.rooms))
+                .collect();
+            format!(
+                "The course to {}: {}, then the port ({} rooms, {} turns of the wheel). It is on the chart; .stop takes it off.",
+                port.name,
+                legs.join(", "),
+                course.rooms.len(),
+                course.turns()
+            )
+        }
+        None => format!(
+            "The course to {} will be on the chart once I know where the ship is.",
+            port.name
+        ),
+    };
+    set_sail(handle, roster_name, ocean, port, Helm::Player);
+    Ok(Said::Lines(vec![said]))
+}
+
+/// The port `what` names, when the character stands aboard a ship: what
+/// `.go2` sails to and does not walk to.
+async fn port_from_aboard(handle: &SessionHandle, what: &str) -> Option<&'static hydra_map::Port> {
+    let snapshot = handle.snapshot().await?;
+    hydra_model::state::ship::aboard(&snapshot.state.room)?;
+    hydra_map::ocean().as_ref().ok()?.port_named(what)
+}
+
+/// Sail to `port` with `helm` at the wheel, in the walk's place, so `.stop`
+/// and another `.go2` stop it; its course on the chart as it goes; and how
+/// it ended said.
+fn set_sail(
+    handle: &SessionHandle,
+    roster_name: &str,
+    ocean: &'static hydra_map::Ocean,
+    port: &'static hydra_map::Port,
+    helm: Helm,
+) {
+    let mut claim = Claim::take(roster_name);
+    claim.set_out();
+    let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
+    let (handle, character) = (handle.clone(), roster_name.to_owned());
+    hydra_map::show_course(roster_name, None);
+    tokio::spawn(async move {
+        let teller = handle.clone();
+        let sailed = hydra_travel::sail::sail(
+            &handle,
+            &stop,
+            ocean,
+            port.uid,
+            helm,
+            |rooms| {
+                hydra_map::show_course(
+                    &character,
+                    rooms.map(|rooms| hydra_map::ShownCourse {
+                        rooms: rooms.to_vec(),
+                        port: port.name.clone(),
+                    }),
+                );
+            },
+            |said| {
+                teller.say(Notice::line(NoticeKind::Info, format!("Sailing: {said}")).answering());
+            },
+        )
+        .await;
+        if let Ok(mut walks) = walks().lock()
+            && let Some(walking) = walks.get_mut(&key)
+            && walking
+                .under_way
+                .as_ref()
+                .is_some_and(|(at, _)| *at == number)
+        {
+            walking.under_way = None;
+        }
+        // The wheel was Hydra's, and is given back; or it never was.
+        let yours = if helm == Helm::Hydra {
+            " The wheel is yours."
+        } else {
+            ""
+        };
+        let (kind, said) = match sailed {
+            Sailed::Arrived => (NoticeKind::Info, format!("in port at {}.", port.name)),
+            Sailed::Stopped => (NoticeKind::Info, format!("stopped.{yours}")),
+            Sailed::Lost => (
+                NoticeKind::Error,
+                "stopped, because the connection went away.".to_owned(),
+            ),
+            Sailed::Halted(why) => (NoticeKind::Error, format!("{why}{yours}")),
+        };
+        handle.say(Notice::line(kind, format!("Sailing: {said}")).answering());
+    });
+}
+
+/// The room of the ocean the character's ship is in or will depart into,
+/// when anything says: at sea, its room; in port or on a pier, the port's.
+async fn whence(handle: &SessionHandle, ocean: &'static hydra_map::Ocean) -> Option<i64> {
+    let snapshot = handle.snapshot().await?;
+    let state = &snapshot.state;
+    match hydra_map::Navigator::default().fix(ocean, state) {
+        hydra_map::Sailing::At { room, .. } => Some(room),
+        hydra_map::Sailing::Docked { port: Some(port) } => Some(port),
+        // On a pier, or aboard a ship put at one by a dock handler.
+        _ => state
+            .room
+            .id
+            .as_deref()
+            .and_then(|id| id.parse().ok())
+            .and_then(|land| ocean.port_of_pier(land))
+            .or_else(|| ocean.port_of_pier_titled(&state.ship.berth.as_ref()?.pier))
+            .map(|port| port.uid),
+    }
+}
+
+/// The ports, a line each, and how far each is from where the character
+/// or its ship is, when that is a port or a room of the ocean.
+async fn ports(handle: &SessionHandle, ocean: &'static hydra_map::Ocean) -> Vec<String> {
+    let from = whence(handle, ocean).await;
+    let mut lines = vec![
+        "sail <port>        make your ship ready and sail it there: sail kraken".to_owned(),
+        "sail route <port>  show the course there on the chart as you sail, and send nothing"
+            .to_owned(),
+    ];
+    let width = ocean
+        .ports()
+        .iter()
+        .map(|port| port.name.len())
+        .max()
+        .unwrap_or(0);
+    for port in ocean.ports() {
+        let far = from
+            .and_then(|from| ocean.course(from, port.uid))
+            .map(|course| {
+                if course.legs.is_empty() {
+                    "here".to_owned()
+                } else {
+                    format!(
+                        "{} rooms, {} turns of the wheel",
+                        course.rooms.len(),
+                        course.turns()
+                    )
+                }
+            });
+        lines.push(
+            format!("  {:width$}  {}", port.name, far.unwrap_or_default())
+                .trim_end()
+                .to_owned(),
+        );
+    }
+    lines
 }
 
 /// Set out for `what`: the walk runs on, and says how it ended.
