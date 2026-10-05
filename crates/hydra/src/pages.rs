@@ -497,6 +497,14 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
                     }
                 }
             };
+            // Checked as it will be, its default included: put back to `;`
+            // while Hydra's is `;`, the two would be one.
+            if commands.lich_symbol() == commands.symbol() {
+                return Err(format!(
+                    "{} is Hydra's command symbol: Lich's must be another.",
+                    commands.lich_symbol()
+                ));
+            }
             put(&mut file, claimant::SECTION, &commands)?;
             symbols = Some((commands.symbol(), commands.lich_symbol()));
             format!("Lich's command symbol is {}.", commands.lich_symbol())
@@ -672,6 +680,14 @@ mod tests {
             apply(&dir, &change(GENERAL, "lich_symbol", None)).symbols,
             Some(('.', ';'))
         );
+        // Hydra's is `;` once Lich's is not; putting Lich's back to its
+        // default `;` then is refused, not made the same as Hydra's.
+        apply(&dir, &change(GENERAL, "lich_symbol", Some(",")));
+        apply(&dir, &change(GENERAL, "symbol", Some(";")));
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), (';', ','));
+        let reset = apply(&dir, &change(GENERAL, "lich_symbol", None));
+        assert_eq!(reset.symbols, None, "{}", reset.said);
+        assert_eq!(symbols(&dir, "GS3:Ashryn"), (';', ','));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
