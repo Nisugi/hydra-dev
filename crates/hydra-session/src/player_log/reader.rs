@@ -457,7 +457,8 @@ pub fn export(
     streams: &Streams,
     out: &Path,
 ) -> io::Result<Exported> {
-    use std::io::Write as _;
+    // Each export's own name beside `out`: see below.
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let mut within: Vec<String> = days(root, character)?
         .into_iter()
         .filter(|day| day.as_str() >= from && day.as_str() <= to)
@@ -467,10 +468,45 @@ pub fn export(
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
     }
-    let partial = out.with_extension("partial");
-    let mut file = io::BufWriter::new(fs::File::create(&partial)?);
+    // Its own beside `out`: two exports to one file, asked at once, each
+    // write their own and the last renamed in wins, neither finding the
+    // other's gone from under it.
+    let partial = out.with_extension(format!(
+        "{}.{}.partial",
+        std::process::id(),
+        NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+    ));
+    let written = write_export(root, character, &within, streams, &partial);
+    let lines = match written {
+        Ok(lines) => lines,
+        Err(e) => {
+            let _ = fs::remove_file(&partial);
+            return Err(e);
+        }
+    };
+    if let Err(e) = fs::rename(&partial, out) {
+        let _ = fs::remove_file(&partial);
+        return Err(e);
+    }
+    Ok(Exported {
+        path: out.to_owned(),
+        lines,
+        days: within.len(),
+    })
+}
+
+/// The lines of `days` that `streams` keeps, written to `to`: how many.
+fn write_export(
+    root: &Path,
+    character: &str,
+    days: &[String],
+    streams: &Streams,
+    to: &Path,
+) -> io::Result<usize> {
+    use std::io::Write as _;
+    let mut file = io::BufWriter::new(fs::File::create(to)?);
     let mut lines = 0;
-    for day in &within {
+    for day in days {
         for entry in read_day(root, character, day)? {
             if streams.admits(&entry.stream) {
                 writeln!(
@@ -485,12 +521,7 @@ pub fn export(
     file.into_inner()
         .map_err(io::IntoInnerError::into_error)?
         .sync_all()?;
-    fs::rename(&partial, out)?;
-    Ok(Exported {
-        path: out.to_owned(),
-        lines,
-        days: within.len(),
-    })
+    Ok(lines)
 }
 
 /// Where an export of `from` to `to` goes when the player names no place:

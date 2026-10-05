@@ -250,3 +250,48 @@ fn an_unreadable_archive_does_not_stop_the_pruning() {
     assert_eq!(skipped.len(), 1, "{skipped:?}");
     assert!(skipped[0].contains("2026-05"), "{skipped:?}");
 }
+
+/// Exports of the same days to the same file, asked at once -- the button
+/// pressed twice -- each finish, none stepping on another's half-written
+/// file.
+#[test]
+fn exports_asked_at_once_each_finish() {
+    let root = temp_dir("exports-at-once");
+    for day in 1..=9 {
+        file(
+            &root,
+            &format!("2026-09-0{day}"),
+            &[("main", "a line of the day")],
+        )
+        .unwrap();
+    }
+    let out = root.join("export.log");
+    let mut failed = Vec::new();
+    for _ in 0..10 {
+        let done: Vec<_> = std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..6)
+                .map(|_| {
+                    scope.spawn(|| {
+                        reader::export(
+                            &root,
+                            "Nisugi",
+                            ("2026-09-01", "2026-09-09"),
+                            &Streams::all(),
+                            &out,
+                        )
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        failed.extend(
+            done.into_iter()
+                .filter_map(Result::err)
+                .map(|e| e.to_string()),
+        );
+    }
+    let written = fs::read_to_string(&out).unwrap_or_default();
+    let _ = fs::remove_dir_all(&root);
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(written.lines().count(), 9);
+}
