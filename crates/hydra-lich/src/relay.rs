@@ -85,6 +85,11 @@ const STOP_DEADLINE: Duration = Duration::from_secs(5);
 /// ended.
 const ERRORS_KEPT: usize = 20;
 
+/// How long Lich's last words on standard error are waited for once it has
+/// ended. They are read by a task of their own, which Lich's exit can
+/// outrun; a process Lich started can hold the pipe open, hence a limit.
+const ERRORS_DEADLINE: Duration = Duration::from_secs(1);
+
 /// The version line a frontend sends after the key. Lich passes it on, and
 /// the relay reads it and lets it go: the game has had Hydra's.
 const VERSION: &str = "/FE:WRAYTH /VERSION:1.0.1.28 /P:WIN_UNKNOWN /XML";
@@ -275,7 +280,7 @@ async fn relay(
         return Ended::Failed("its standard streams were not piped".to_owned());
     };
     show(stdout, door.clone());
-    let errors = keep_errors(stderr);
+    let mut errors = keep_errors(stderr);
     if let Err(why) = stdin
         .write_all(format!("{key}\n{VERSION}\n").as_bytes())
         .await
@@ -288,9 +293,9 @@ async fn relay(
         taken = accept_keyed(&listener, &key) => taken,
         () = tokio::time::sleep(CONNECT_DEADLINE) => {
             finish(child, stdin).await;
-            return Ended::NeverConnected { errors: tail(&errors) };
+            return Ended::NeverConnected { errors: errors.tail().await };
         }
-        status = child.wait() => return exited(status, &errors),
+        status = child.wait() => return exited(status, &mut errors).await,
         () = stop.cancelled() => {
             finish(child, stdin).await;
             return Ended::Stopped;
@@ -340,7 +345,7 @@ async fn relay(
                 }
                 None => typing_open = false,
             },
-            status = child.wait() => break exited(status, &errors),
+            status = child.wait() => break exited(status, &mut errors).await,
             () = stop.cancelled() => break let_go(child, &quit, Ended::Stopped).await,
         }
     };
@@ -515,11 +520,34 @@ fn show(mut stdout: ChildStdout, door: LichDoor) {
     });
 }
 
+/// Lich's last lines of standard error, and the task reading them.
+struct Errors {
+    kept: Arc<Mutex<VecDeque<String>>>,
+    /// Ends when Lich's standard error does; `None` once waited for.
+    reading: Option<JoinHandle<()>>,
+}
+
+impl Errors {
+    /// The lines kept, once Lich has ended: its last are waited for, no
+    /// longer than [`ERRORS_DEADLINE`], so what it died saying is among them.
+    async fn tail(&mut self) -> Vec<String> {
+        if let Some(reading) = self.reading.take() {
+            let _ = tokio::time::timeout(ERRORS_DEADLINE, reading).await;
+        }
+        self.kept
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
+    }
+}
+
 /// Keeps Lich's last [`ERRORS_KEPT`] lines of standard error.
-fn keep_errors(stderr: ChildStderr) -> Arc<Mutex<VecDeque<String>>> {
+fn keep_errors(stderr: ChildStderr) -> Errors {
     let kept = Arc::new(Mutex::new(VecDeque::new()));
     let keeping = Arc::clone(&kept);
-    tokio::spawn(async move {
+    let reading = tokio::spawn(async move {
         let mut lines = BufReader::new(stderr).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             let mut kept = keeping.lock().unwrap_or_else(PoisonError::into_inner);
@@ -529,26 +557,20 @@ fn keep_errors(stderr: ChildStderr) -> Arc<Mutex<VecDeque<String>>> {
             kept.push_back(line);
         }
     });
-    kept
+    Errors {
+        kept,
+        reading: Some(reading),
+    }
 }
 
-fn tail(errors: &Mutex<VecDeque<String>>) -> Vec<String> {
-    errors
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-        .cloned()
-        .collect()
-}
-
-fn exited(status: std::io::Result<ExitStatus>, errors: &Mutex<VecDeque<String>>) -> Ended {
+async fn exited(status: std::io::Result<ExitStatus>, errors: &mut Errors) -> Ended {
     let status = match status {
         Ok(status) => status.to_string(),
         Err(why) => why.to_string(),
     };
     Ended::Exited {
         status,
-        errors: tail(errors),
+        errors: errors.tail().await,
     }
 }
 
