@@ -214,3 +214,66 @@ fn a_window_declared_in_lichs_view_is_known_after() {
         shown(&story)
     );
 }
+
+/// What Lich never passed on, shown as it ends, goes where the game's line
+/// would have: a stream with no window of its own is not printed in the
+/// story.
+#[test]
+fn what_lich_never_passed_on_is_routed_as_the_games() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Lich));
+    game(
+        &mut story,
+        "<streamWindow id='speech' title='Speech' ifClosed='' resident='true'/>\n",
+    );
+    game(
+        &mut story,
+        "<pushStream id='speech'/>You say, \"Hi.\"\n<popStream/>Never passed on.\n",
+    );
+    story.hear(&Event::LichEnded);
+    let shown = shown(&story);
+    assert!(
+        !shown.iter().any(|line| line.contains("You say")),
+        "{shown:?}"
+    );
+    assert!(
+        shown.iter().any(|line| line == "Never passed on."),
+        "{shown:?}"
+    );
+}
+
+/// A line shown while the game's view was on is not shown again when Lich
+/// ends in Lich's view.
+#[test]
+fn a_line_shown_in_the_games_view_is_not_shown_again() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Game));
+    game(&mut story, "Seen once.\n");
+    story.hear(&Event::LichView(View::Lich));
+    story.hear(&Event::LichEnded);
+    let shown = shown(&story);
+    assert_eq!(
+        shown.iter().filter(|line| *line == "Seen once.").count(),
+        1,
+        "{shown:?}"
+    );
+}
+
+/// A line not shown in Lich's view is shown when Lich ends, though the
+/// game's view was switched to before.
+#[test]
+fn a_line_never_shown_is_shown_whichever_view_is_on_at_the_end() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    story.hear(&Event::LichView(View::Lich));
+    game(&mut story, "Never passed on.\n");
+    story.hear(&Event::LichView(View::Game));
+    story.hear(&Event::LichEnded);
+    let shown = shown(&story);
+    assert!(
+        shown.iter().any(|line| line == "Never passed on."),
+        "{shown:?}"
+    );
+}

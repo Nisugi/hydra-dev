@@ -218,16 +218,20 @@ struct Heard {
     at: Instant,
     stream: String,
     line: Vec<StyledRun>,
+    /// Shown as it came, the game's view being on: not shown again.
+    shown: bool,
 }
 
 impl LichShowing {
-    /// The game said `line` on `stream`, its bytes arriving `at`.
-    fn heard(&mut self, stream: &str, line: &[StyledRun], at: Instant) {
+    /// The game said `line` on `stream`, its bytes arriving `at`; `shown`
+    /// when the story showed it then.
+    fn heard(&mut self, stream: &str, line: &[StyledRun], at: Instant, shown: bool) {
         self.recent.push_back(Heard {
             text: plain(line),
             at,
             stream: stream.to_owned(),
             line: line.to_vec(),
+            shown,
         });
         while self.recent.len() > RECENT {
             self.recent.pop_front();
@@ -433,11 +437,10 @@ impl Story {
                 self.lich_ended = true;
                 self.switched();
                 // What the game said that Lich never passed on -- all of
-                // it, when Lich failed part-way -- is shown now.
-                if self.view == View::Lich {
-                    for heard in unseen.into_iter().flatten() {
-                        self.show_unseen(&heard.stream, heard.line);
-                    }
+                // it, when Lich failed part-way -- and that was not shown as
+                // it came, in whichever view, is shown now.
+                for heard in unseen.into_iter().flatten().filter(|heard| !heard.shown) {
+                    self.show_unseen(&heard.stream, heard.line);
                 }
             }
             Event::LichView(view) => {
@@ -638,8 +641,9 @@ impl Story {
         if let Some(lich) = self.lich.as_mut() {
             match role {
                 Role::Shown | Role::Calls => {
+                    let at = self.clock.unwrap_or_else(Instant::now);
                     for line in &lines {
-                        lich.heard(stream, line, self.clock.unwrap_or_else(Instant::now));
+                        lich.heard(stream, line, at, role == Role::Shown);
                     }
                 }
                 Role::Guess => lines.retain(|line| lich.forwarded(&plain(line)).is_none()),
@@ -684,6 +688,12 @@ impl Story {
             }
             lines = kept;
         }
+        self.place(stream, lines, arrived);
+    }
+
+    /// Lines of `stream`, as the highlights left them, put where the stream
+    /// goes: on its stream, and into the story as its window declared.
+    fn place(&mut self, stream: &str, lines: Vec<Vec<StyledRun>>, arrived: Option<Instant>) {
         let main = is_main(stream);
         if !main {
             self.streams.hear(stream, lines.iter().cloned());
@@ -735,13 +745,8 @@ impl Story {
         if !visible(&line) {
             return;
         }
-        if is_main(stream) {
-            self.push(Shown::Game(line));
-        } else {
-            self.streams.hear(stream, std::iter::once(line.clone()));
-            self.push(Shown::From(stream.to_owned(), line));
-        }
-        self.heard += 1;
+        // Routed as the game's line would have been as it came.
+        self.place(stream, vec![line], None);
     }
 
     /// `line` was written to the game: on the prompt line it follows, as a
