@@ -424,6 +424,9 @@ pub(crate) fn repeats(made: &Macro) -> bool {
                 | Action::Lock
                 | Action::Arrange
                 | Action::Character(_)
+                | Action::TargetNext
+                | Action::TargetPrevious
+                | Action::TargetClear
         ),
     }
 }

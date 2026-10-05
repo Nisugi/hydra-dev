@@ -235,6 +235,45 @@ F8 = { action = \"scroll_page_up\" }
     assert!(input.events.is_empty(), "every repeat is taken");
 }
 
+/// Targeting is done once a press: held, the next target would be asked
+/// for again before the game has said which is targeted, the same one each
+/// time; and clearing it again does nothing more.
+#[test]
+fn a_held_targeting_key_does_not_repeat() {
+    let (keybinds, _) = Keybinds::read(
+        "[keys]
+Tab = { action = \"target_next\" }
+F9 = { action = \"target_clear\" }
+",
+    );
+    let held = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: true,
+        modifiers: Modifiers::NONE,
+    };
+    let press = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    };
+    let mut input = egui::InputState::default();
+    input.events = vec![press(Key::Tab), press(Key::F9)];
+    assert_eq!(
+        keybinds.of(None).take(&mut input, |_| false),
+        [
+            Macro::Act(Action::TargetNext),
+            Macro::Act(Action::TargetClear)
+        ],
+        "bound, and done on a press"
+    );
+    input.events = vec![held(Key::Tab), held(Key::F9)];
+    assert!(keybinds.of(None).take(&mut input, |_| false).is_empty());
+}
+
 /// A numpad press the fork caught is a chord, named as winit names it, to
 /// be done by the window with the keyboard; one it let through to be typed
 /// is none.
