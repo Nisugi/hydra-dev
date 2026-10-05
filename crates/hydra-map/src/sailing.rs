@@ -18,7 +18,9 @@
 //! else, in port, by the pier's title; else, off a port, by how the port
 //! looks from the water or by the pier the ship was boarded from. Moves
 //! told since are followed from there. A room shown with nothing to say
-//! which it is leaves the position as it was reckoned.
+//! which it is leaves the position as it was reckoned. The model keeps only
+//! the latest moves; when one since the start is no longer kept, the ship
+//! is lost rather than reckoned from the wrong room.
 
 use hydra_model::GameState;
 use hydra_model::state::ship::{Ship, Waters, aboard};
@@ -125,7 +127,15 @@ impl Navigator {
         };
         let mut room = from;
         let mut stated = start.stated;
+        let mut after = start.as_of;
         for leg in ship.legs.iter().filter(|leg| leg.ordinal > start.as_of) {
+            // The model keeps only the latest moves: one between the start
+            // and the first kept is gone, and the room is not known.
+            if leg.ordinal != after.wrapping_add(1) {
+                self.reckoned = None;
+                return Sailing::Lost;
+            }
+            after = leg.ordinal;
             let next =
                 Heading::named(&leg.heading).and_then(|heading| ocean.room(room)?.toward(heading));
             let Some(next) = next else {
@@ -313,6 +323,37 @@ mod tests {
                 Sailing::Ashore,
             ]
         );
+    }
+
+    /// More moves than the model keeps, since the last place the game said:
+    /// a navigator that followed them all knows where the ship is; a fresh
+    /// one, with the first moves gone, does not guess.
+    #[test]
+    fn moves_no_longer_kept_leave_the_ship_lost() {
+        let ocean = ocean().as_ref().expect("the tables read");
+        let mut parser = Parser::new();
+        let mut state = GameState::default();
+        let mut following = Navigator::default();
+        let mut session = unnumbered(&[BOARD, DECK_WALK, DEPART].concat());
+        // North twice, to 7116355, then back and forth: the 65th move ends
+        // a room south of it.
+        for at in 0..65 {
+            let heading = if at < 2 || at % 2 == 1 {
+                "north"
+            } else {
+                "south"
+            };
+            session.push_str("The mistwood sloop cuts through the ocean, heading ");
+            session.push_str(heading);
+            session.push_str(" at full speed.\r\n<prompt time=\"1\">&gt;</prompt>\r\n");
+        }
+        for frame in parser.push_bytes(session.as_bytes()) {
+            state.apply(&frame);
+            let _ = following.fix(ocean, &state);
+        }
+        assert_eq!(state.ship.moves, 65);
+        assert_eq!(following.fix(ocean, &state), at(7_116_361, false));
+        assert_eq!(Navigator::default().fix(ocean, &state), Sailing::Lost);
     }
 
     /// Without the ocean watched no room is shown after a move, and the
