@@ -1,11 +1,15 @@
 //! Widgets that are lists of what the character has: the spellbook, the reserve
 //! (numbered R1, R2, ...), and the containers the game has shown. Each is drawn
 //! from a plain list read off the model, so the list is what it says and
-//! nothing else.
+//! nothing else. What the game named an object is a link to it, as in the
+//! story: live on the window's own character, shown on another's.
 
 use egui::RichText;
 use hydra_model::GameState;
+use hydra_ui::StyledRun;
 
+use super::Clicked;
+use super::described::{object_run, plain, say};
 use crate::theme::{self, T};
 
 /// The spells the game lists for the character: number, name, circle.
@@ -40,19 +44,29 @@ pub(super) fn spells_listed(ui: &mut egui::Ui, spells: &[(u32, &str, Option<&str
     }
 }
 
-/// What the character keeps in reserve, numbered R1, R2, and on.
-pub(super) fn reserve(ui: &mut egui::Ui, state: Option<&GameState>) {
-    let items: Option<Vec<&str>> = state.and_then(|state| {
-        state
-            .reserve
-            .items()
-            .map(|items| items.iter().map(|item| item.text.as_str()).collect())
+/// One object as a list holds it: its words, its id and its noun.
+pub(super) type Named<'a> = (&'a str, &'a str, &'a str);
+
+/// What the character keeps in reserve, numbered R1, R2, and on, each a
+/// link to it on the `own` character's.
+pub(super) fn reserve(ui: &mut egui::Ui, state: Option<&GameState>, own: bool) -> Option<Clicked> {
+    let items: Option<Vec<Named<'_>>> = state.and_then(|state| {
+        state.reserve.items().map(|items| {
+            items
+                .iter()
+                .map(|item| (item.text.as_str(), item.id.as_str(), item.noun.as_str()))
+                .collect()
+        })
     });
-    reserved(ui, items.as_deref());
+    reserved(ui, items.as_deref(), own)
 }
 
 /// `items` numbered from R1; `None` until the game has listed the reserve.
-pub(super) fn reserved(ui: &mut egui::Ui, items: Option<&[&str]>) {
+pub(super) fn reserved(
+    ui: &mut egui::Ui,
+    items: Option<&[Named<'_>]>,
+    own: bool,
+) -> Option<Clicked> {
     match items {
         None => {
             ui.weak("Reserve unknown");
@@ -61,26 +75,35 @@ pub(super) fn reserved(ui: &mut egui::Ui, items: Option<&[&str]>) {
             ui.weak("Nothing in reserve");
         }
         Some(items) => {
-            for (at, item) in items.iter().enumerate() {
-                ui.label(format!("R{}: {item}", at + 1));
+            let object = theme::color(ui.ctx(), T::Object);
+            let mut clicked = None;
+            for (at, (words, id, noun)) in items.iter().enumerate() {
+                let runs = [
+                    plain(&format!("R{}: ", at + 1)),
+                    object_run(words, (id, noun), object),
+                ];
+                clicked = clicked.or(say(ui, &runs, own));
             }
+            return clicked;
         }
     }
+    None
 }
 
 /// One container as the widget lists it: its title, the id an object
-/// carried onto it goes into, and what it holds, each its words and id.
-pub(super) type Listed<'a> = (String, String, Vec<(&'a str, &'a str)>);
+/// carried onto it goes into, and what it holds.
+pub(super) type Listed<'a> = (String, String, Vec<Named<'a>>);
 
 /// Every container the game has shown, each with what it holds; an object
 /// carried and let go on one goes into it, `_drag #<item> #<container>`,
 /// and on one of its items, into that. On the window's `own` character's,
-/// each item is carried from it with the drag key held (`carry.rs`).
+/// each item is a link to it, and carried from it with the drag key held
+/// (`carry.rs`).
 pub(super) fn containers(
     ui: &mut egui::Ui,
     state: Option<&GameState>,
     own: bool,
-) -> Option<String> {
+) -> Option<Clicked> {
     let Some(state) = state else {
         ui.weak("Containers unknown");
         return None;
@@ -97,7 +120,7 @@ pub(super) fn containers(
                 container
                     .items
                     .iter()
-                    .map(|item| (item.text.as_str(), item.id.as_str()))
+                    .map(|item| (item.text.as_str(), item.id.as_str(), item.noun.as_str()))
                     .collect(),
             )
         })
@@ -107,12 +130,12 @@ pub(super) fn containers(
 
 /// `containers`, each a heading that opens to what it holds; what is
 /// carried and let go on one, or on an item in it, put into it; on the
-/// `own` character's, each item carried from it.
+/// `own` character's, each item a link to it, and carried from it.
 pub(super) fn containers_listed(
     ui: &mut egui::Ui,
     containers: &[Listed<'_>],
     own: bool,
-) -> Option<String> {
+) -> Option<Clicked> {
     if containers.is_empty() {
         ui.weak("No container seen yet");
         return None;
@@ -126,36 +149,26 @@ pub(super) fn containers_listed(
                 if items.is_empty() {
                     ui.weak("empty");
                 }
-                for (words, item) in items {
-                    let object = theme::color(ui.ctx(), T::Object);
-                    let label = egui::Label::new(egui::RichText::new(*words).color(object))
-                        .selectable(false);
-                    if !own {
-                        ui.add(label);
-                        continue;
-                    }
-                    let response = ui.add(label.sense(crate::carry::sense(ui)));
-                    crate::carry::source(
-                        &response,
-                        crate::carry::Carried {
-                            exist: (*item).to_owned(),
-                            name: (*words).to_owned(),
-                        },
-                    );
-                    if put.is_none() {
-                        put = crate::carry::dropped(&response, &format!("#{item}"), Some(item));
-                    }
+                let object = theme::color(ui.ctx(), T::Object);
+                for (words, item, noun) in items {
+                    // A link: a click is the object's, and with the drag key
+                    // held it is carried, and what is let go on it goes in.
+                    let runs: [StyledRun; 1] = [object_run(words, (item, noun), object)];
+                    // Asked for even after a click, so every item is drawn.
+                    put = put.take().or(say(ui, &runs, own));
                 }
             });
         let onto = format!("#{target}");
-        put = put
-            .or_else(|| crate::carry::dropped(&shown.header_response, &onto, Some(target)))
-            .or_else(|| {
-                shown
-                    .body_response
-                    .as_ref()
-                    .and_then(|body| crate::carry::dropped(body, &onto, Some(target)))
-            });
+        put = put.or_else(|| {
+            crate::carry::dropped(&shown.header_response, &onto, Some(target))
+                .or_else(|| {
+                    shown
+                        .body_response
+                        .as_ref()
+                        .and_then(|body| crate::carry::dropped(body, &onto, Some(target)))
+                })
+                .map(Clicked::Quietly)
+        });
     }
     put
 }

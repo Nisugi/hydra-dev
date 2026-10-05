@@ -97,12 +97,17 @@ pub(super) fn draw(
             let look = chosen.quick.clone().unwrap_or_default();
             return super::quick::quick(ui, state, &look, seen.who.is_none());
         }
-        Widget::Reserve => scrolled(ui, &mut |ui| lists::reserve(ui, state)),
-        Widget::Containers => {
-            let mut put = None;
+        Widget::Reserve => {
+            let mut clicked = None;
             let own = seen.who.is_none();
-            scrolled(ui, &mut |ui| put = lists::containers(ui, state, own));
-            return put.map(super::Clicked::Quietly);
+            scrolled(ui, &mut |ui| clicked = lists::reserve(ui, state, own));
+            return clicked;
+        }
+        Widget::Containers => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| clicked = lists::containers(ui, state, own));
+            return clicked;
         }
         Widget::Pulse => status::pulse(ui, state, &named("Pulse"), look),
         Widget::Dialog(dialog_id) => {

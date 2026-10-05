@@ -640,16 +640,23 @@ fn the_lists_say_what_the_character_has() {
             ],
         );
         spells_listed(ui, &[]);
-        reserved(ui, Some(&["a steel broadsword", "a buckler"]));
-        reserved(ui, Some(&[]));
-        reserved(ui, None);
+        let _ = reserved(
+            ui,
+            Some(&[
+                ("a steel broadsword", "11", "broadsword"),
+                ("a buckler", "12", "buckler"),
+            ]),
+            true,
+        );
+        let _ = reserved(ui, Some(&[]), true);
+        let _ = reserved(ui, None, true);
         let _ = containers_listed(
             ui,
             &[
                 (
                     "My Cloak".to_owned(),
                     "64863904".to_owned(),
-                    vec![("a gold ring", "1"), ("a pink pearl", "2")],
+                    vec![("a gold ring", "1", "ring"), ("a pink pearl", "2", "pearl")],
                 ),
                 ("stow".to_owned(), "64863905".to_owned(), vec![]),
             ],
@@ -678,6 +685,66 @@ fn the_lists_say_what_the_character_has() {
     harness.get_by_label("My Cloak (2)").click();
     harness.run();
     assert!(harness.query_by_label("a gold ring").is_some(), "opened");
+}
+
+/// What the reserve and a container hold is each a link to the object, on
+/// the window's own character; on another's it only shows.
+#[test]
+fn what_a_list_holds_is_a_link() {
+    use super::lists::{containers_listed, reserved};
+    let clicked = |own: bool, label: &str| {
+        let mut harness = Harness::builder().with_size((300.0, 300.0)).build_ui_state(
+            move |ui, clicked: &mut Option<Clicked>| {
+                let reserve =
+                    reserved(ui, Some(&[("a steel broadsword", "11", "broadsword")]), own);
+                let container = containers_listed(
+                    ui,
+                    &[(
+                        "My Cloak".to_owned(),
+                        "64863904".to_owned(),
+                        vec![("a gold ring", "1", "ring")],
+                    )],
+                    own,
+                );
+                if let Some(now) = reserve.or(container) {
+                    *clicked = Some(now);
+                }
+            },
+            None,
+        );
+        harness.run();
+        harness.get_by_label("My Cloak (1)").click();
+        harness.run();
+        let at = harness.get_by_label(label).rect().right_center() - egui::vec2(4.0, 0.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        harness.hover_at(at);
+        harness.step();
+        harness.event(button(true));
+        harness.step();
+        harness.event(button(false));
+        harness.run();
+        harness.state().clone()
+    };
+    let object = |exist: &str, noun: &str| hydra_ui::RunLink::Object {
+        exist: exist.to_owned(),
+        noun: noun.to_owned(),
+        coord: None,
+    };
+    for (label, link) in [
+        ("R1: a steel broadsword", object("11", "broadsword")),
+        ("a gold ring", object("1", "ring")),
+    ] {
+        let Some(Clicked::Link(got, _)) = clicked(true, label) else {
+            panic!("{label}: a link clicked");
+        };
+        assert_eq!(got, link, "{label}");
+        assert_eq!(clicked(false, label), None, "{label}: another's only shows");
+    }
 }
 
 /// The pulse bar asks before the first pulse or the clock, counts down to

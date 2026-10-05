@@ -276,6 +276,21 @@ pub(super) fn item_runs(item: &RoomItem, (color, tags): (Color32, Tags<'_>)) -> 
     runs
 }
 
+/// An object the game named, its `words`, in `color`, a link to it by its
+/// `exist` id and `noun`, as the game's own link to it is.
+pub(super) fn object_run(words: &str, (exist, noun): (&str, &str), color: Color32) -> StyledRun {
+    StyledRun {
+        text: words.to_owned(),
+        color: Some(colour(color)),
+        link: Some(RunLink::Object {
+            exist: exist.to_owned(),
+            noun: noun.to_owned(),
+            coord: None,
+        }),
+        ..StyledRun::default()
+    }
+}
+
 /// The ways out the model holds, when the game sent no line of them, each
 /// a link that goes there.
 fn ways_out(exits: &[String]) -> Vec<StyledRun> {
