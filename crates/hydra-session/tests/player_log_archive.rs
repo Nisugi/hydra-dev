@@ -291,3 +291,25 @@ fn a_month_that_cannot_be_archived_does_not_stop_the_next() {
     assert!(swept.failed[0].contains("2026-07"), "{swept:?}");
     assert_eq!(left, 1, "July's day stays");
 }
+
+/// An archive that cannot be read does not hide the rest of the log: the
+/// days elsewhere are still listed and read, and the archive is named.
+#[test]
+fn an_unreadable_archive_does_not_hide_the_other_days() {
+    let root = temp_dir("unreadable-read");
+    file(&root, "2026-09-28", &["yesterday"]).expect("write");
+    fs::write(
+        archive::path(&root, "Nisugi", "2026-05"),
+        b"not a gzip archive",
+    )
+    .expect("write");
+    let days = reader::days(&root, "Nisugi");
+    let read = texts(&root, "2026-09-28");
+    let usage = archive::usage(&root, "Nisugi");
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(days.expect("days"), ["2026-09-28"]);
+    assert_eq!(read.expect("read"), ["yesterday"]);
+    let usage = usage.expect("usage");
+    assert_eq!(usage.unreadable.len(), 1, "{usage:?}");
+    assert!(usage.unreadable[0].contains("2026-05"), "{usage:?}");
+}

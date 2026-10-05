@@ -208,6 +208,9 @@ pub struct Found {
 
 /// Every day this character has a log for, `YYYY-MM-DD`, newest first.
 ///
+/// An archive that cannot be read is left out, so the days elsewhere are
+/// still listed: [`archive::usage`] names it.
+///
 /// # Errors
 ///
 /// A failure to read the directory. None at all is not one: a character who
@@ -218,8 +221,11 @@ pub fn days(root: &Path, character: &str) -> io::Result<Vec<String>> {
         .filter_map(|path| writer::day_of(path))
         .collect();
     for path in archive::archives(root, character)? {
+        let Ok(names) = archive::names(&path) else {
+            continue;
+        };
         days.extend(
-            archive::names(&path)?
+            names
                 .iter()
                 .filter_map(|name| writer::piece(name).map(|(day, _)| day)),
         );

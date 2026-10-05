@@ -185,7 +185,7 @@ pub fn archives(root: &Path, character: &str) -> io::Result<Vec<PathBuf>> {
 }
 
 /// What one character's player log takes on disk.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Usage {
     /// Plain day-files, in bytes.
     pub plain: u64,
@@ -193,12 +193,15 @@ pub struct Usage {
     pub archived: u64,
     /// Days with anything kept, plain or archived.
     pub days: usize,
+    /// Archives that cannot be read, each with why: their days are not
+    /// listed.
+    pub unreadable: Vec<String>,
 }
 
 impl Usage {
     /// Plain and archived together.
     #[must_use]
-    pub const fn total(self) -> u64 {
+    pub const fn total(&self) -> u64 {
         self.plain + self.archived
     }
 }
@@ -214,6 +217,14 @@ pub fn usage(root: &Path, character: &str) -> io::Result<Usage> {
         plain: writer::days(root, character)?.iter().map(size).sum(),
         archived: archives(root, character)?.iter().map(size).sum(),
         days: super::reader::days(root, character)?.len(),
+        unreadable: archives(root, character)?
+            .iter()
+            .filter_map(|path| {
+                names(path)
+                    .err()
+                    .map(|why| format!("{}: {why}", path.display()))
+            })
+            .collect(),
     })
 }
 

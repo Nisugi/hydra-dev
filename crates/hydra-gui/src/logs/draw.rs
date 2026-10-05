@@ -160,7 +160,7 @@ impl Logs {
             if ui.button("Open logs folder").clicked() {
                 self.said = open_folder(&self.folder()).err();
             }
-            if let Some(usage) = self.usage {
+            if let Some(usage) = &self.usage {
                 ui.label(format!(
                     "{} days · {} in all, {} plain, {} archived",
                     usage.days,
@@ -170,6 +170,13 @@ impl Logs {
                 ));
             }
         });
+        // An archive that cannot be read: its days are not listed.
+        for why in self.usage.iter().flat_map(|usage| &usage.unreadable) {
+            ui.colored_label(
+                crate::theme::color(ui.ctx(), crate::theme::T::Wrong),
+                format!("Could not read an archive, so its days are not listed: {why}"),
+            );
+        }
         if let Some(said) = &self.said {
             ui.label(said.as_str());
         }
