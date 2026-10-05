@@ -13,10 +13,11 @@ use hydra_ui::{RunLink, StyledRun};
 use crate::theme::rgb;
 
 /// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
-/// own colour, else its preset's ([`preset`]), else a link's
-/// ([`Token::Link`]) where it is not bold (a creature keeps its own), else
-/// the strong colour for a bold run, else the text colour; monospace runs
-/// in the monospace font.
+/// own colour, else a link's ([`Token::Link`]) where it is not bold (a
+/// creature keeps its own), else its preset's ([`preset`]), else the
+/// strong colour for a bold run, else the text colour; monospace runs in
+/// the monospace font. A link comes before a preset so that one in a
+/// room's description or in speech is seen as a link.
 pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
     let body = crate::theme::story_font(style);
     let mono = TextStyle::Monospace.resolve(style);
@@ -40,7 +41,6 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .color
                     .as_deref()
                     .and_then(|hex| Color32::from_hex(hex).ok())
-                    .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
                     .or_else(|| {
                         let token = match &run.link {
                             Some(RunLink::Command { .. }) => Token::Command,
@@ -48,6 +48,7 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                         };
                         (run.link.is_some() && !run.bold).then(|| rgb(palette.get(token)))
                     })
+                    .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
                     .unwrap_or(plain),
                 background: run
                     .background
@@ -259,6 +260,46 @@ mod tests {
             [
                 rgb(Palette::bare().get(Token::Link)),
                 style.visuals.strong_text_color(),
+            ]
+        );
+    }
+
+    /// A link in words the game gave a preset of their own, a room's
+    /// description or speech, is still drawn as a link; a creature's keeps
+    /// the creature colour.
+    #[test]
+    fn a_link_in_a_preset_is_still_a_link() {
+        let style = egui::Style::default();
+        let palette = Palette::bare();
+        let object = Some(hydra_ui::RunLink::Object {
+            exist: "-483342".to_owned(),
+            noun: "smithy".to_owned(),
+            coord: None,
+        });
+        let in_preset = |preset: &str, bold: bool| StyledRun {
+            preset: Some(preset.to_owned()),
+            bold,
+            link: object.clone(),
+            ..run("smithy")
+        };
+        let colors: Vec<Color32> = [
+            in_preset("roomDesc", false),
+            in_preset("speech", false),
+            in_preset("monsterbold", true),
+        ]
+        .iter()
+        .map(|run| {
+            job(std::slice::from_ref(run), &style, &palette).sections[0]
+                .format
+                .color
+        })
+        .collect();
+        assert_eq!(
+            colors,
+            [
+                rgb(palette.get(Token::Link)),
+                rgb(palette.get(Token::Link)),
+                rgb(palette.get(Token::Creature)),
             ]
         );
     }
