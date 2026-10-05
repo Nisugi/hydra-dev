@@ -50,7 +50,7 @@ pub use voyage::Voyage;
 const WHITE: &str = "a white flag";
 
 /// The nouns a ship lying at a pier is shown by.
-const SHIPS: [&str; 6] = [
+pub const SHIPS: [&str; 6] = [
     "sloop",
     "brigantine",
     "carrack",

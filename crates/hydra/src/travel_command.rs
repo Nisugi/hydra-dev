@@ -22,6 +22,9 @@
 //! keeps the course on the chart (`hydra_map::show_course`) while the
 //! player sails, as `.route2` does a walk's.
 //!
+//! A `.go2` to a place no way by land reaches goes by the character's ship
+//! ([`sea`]): a walk to it, the voyage, and a walk on.
+//!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
 //! model from the session, its Travel page, and the travel file.
@@ -41,6 +44,8 @@ use hydra_travel::walk::Why;
 use hydra_travel::walk::drive::{self, Ended, Setting, Walked};
 use hydra_travel::walk::instability::{self, Into};
 use hydra_travel::{Map, RoomId, Uid, Walker, facts};
+
+mod sea;
 
 use crate::relay::Characters;
 use tokio_util::sync::CancellationToken;
@@ -501,6 +506,12 @@ async fn ports(handle: &SessionHandle, ocean: &'static hydra_map::Ocean) -> Vec<
     lines
 }
 
+/// The way somewhere: by land to a room, or by the character's ship.
+enum Way {
+    Land(RoomId, Option<Into>),
+    Sea(sea::Passage),
+}
+
 /// Set out for `what`: the walk runs on, and says how it ended.
 async fn go(
     handle: &SessionHandle,
@@ -528,10 +539,12 @@ async fn go(
         here.notes.memories.clone(),
         here.notes.targets.clone(),
     );
+    // The way by sea, should there be none by land.
+    let by_sea = sea::asker(handle, dir, roster_name).await;
     let goal = blocking(move || {
         // The Confluence's own words first: no room of the map is them.
         if let Some(into) = instability::asked(&here.map, here.room, &what, None) {
-            return Ok((plane_room(&here.map), Some(into)));
+            return Ok(Way::Land(plane_room(&here.map), Some(into)));
         }
         match route::destination(
             &here.map,
@@ -545,21 +558,25 @@ async fn go(
                 // No way there: said before setting out, so the walk under
                 // way is not stopped for one that cannot go.
                 if !reachable(&here, goal) && into.is_none() {
-                    return Err(Said::Lines(vec![format!(
-                        "I know no way to {what} from here."
-                    )]));
+                    return by_sea(&here, &what, format!("I know no way to {what} from here."));
                 }
-                Ok((goal, into))
+                Ok(Way::Land(goal, into))
             }
             Meant::Several(rooms) => Err(Said::Lines(several(&here.map, &what, &rooms))),
-            Meant::Nowhere => Err(Said::Lines(vec![format!(
-                "I do not know a way to {what} from here."
-            )])),
+            Meant::Nowhere => by_sea(
+                &here,
+                &what,
+                format!("I do not know a way to {what} from here."),
+            ),
         }
     })
     .await?;
     let (goal, into) = match goal {
-        Ok(goal) => goal,
+        Ok(Way::Land(goal, into)) => (goal, into),
+        // No way by land: the character's ship is the way.
+        Ok(Way::Sea(passage)) => {
+            return sea::set_out(handle.clone(), roster_name.to_owned(), passage, claim);
+        }
         Err(said) => return Ok(said),
     };
     if goal == from && into.is_none() {

@@ -133,6 +133,12 @@ pub const TABLE: &[Key] = &[
         "Let a route sail with the portmasters.",
     ),
     Key::toggle(
+        "use_own_ship",
+        "Use your own ship",
+        "Let a walk with no way by land sail your own ship there. A dock handler's fee is \
+         paid when the ship is not out.",
+    ),
+    Key::toggle(
         "use_seeking",
         "Use Voln's symbol of seeking",
         "Let a route use the Order of Voln's symbol of seeking.",
