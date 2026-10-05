@@ -40,9 +40,11 @@ pub struct Currency {
     pub silver: Option<u64>,
     /// Silver in a container you are carrying.
     pub silver_container: Option<u64>,
-    /// `You are carrying a total of N silver.`
+    /// The whole: `You are carrying a total of N silver.`, or `N silver
+    /// between notes and coins.`
     pub silver_total: Option<u64>,
-    /// `Total note value: N` -- promissory notes, not coins.
+    /// Promissory notes, not coins: `Total note value: N`, or `wealth`'s
+    /// `<town> promissory notes valued at a total of N silver.`
     pub notes: Option<u64>,
     /// Voln favor. Signed: the wire can send a negative.
     pub voln_favor: Option<i64>,
@@ -131,6 +133,20 @@ impl Currency {
                 .and_then(|r| r.strip_suffix(" silver."))
             {
                 self.silver_total = number(amount);
+            } else if let Some(amount) = rest.strip_suffix(" silver between notes and coins.") {
+                // The whole, notes and coins.
+                self.silver_total = number(amount);
+            } else if let Some((_, amount)) = rest
+                .split_once(" promissory notes valued at a total of ")
+                .and_then(|(town, amount)| Some((town, amount.strip_suffix(" silver.")?)))
+            {
+                // `<town> promissory notes`: the whole is the coins and these,
+                // which a report with no coins does not state on a line of
+                // its own.
+                self.notes = number(amount);
+                if let (Some(coins), Some(notes)) = (self.silver, self.notes) {
+                    self.silver_total = Some(coins + notes);
+                }
             }
         }
 

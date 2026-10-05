@@ -266,3 +266,33 @@ fn a_figure_that_is_not_wholly_a_number_is_not_read() {
     assert_eq!(currency.silver_total, None);
     assert_eq!(currency.voln_favor, None);
 }
+
+/// A wealth report with promissory notes: the notes, and the whole --
+/// coins and notes -- as the report gives it.
+#[test]
+fn a_wealth_report_with_notes_states_the_notes_and_the_whole() {
+    let state = state_after(&[
+        "You have 20,934 silver with you.",
+        "You are carrying Mist Harbor promissory notes valued at a total of 20,421 silver.",
+        "You are carrying 41,355 silver between notes and coins.",
+        "[Enter WEALTH HELP for more details.]",
+    ]);
+    let currency = &state.character.currency;
+    assert_eq!(currency.silver, Some(20_934));
+    assert_eq!(currency.notes, Some(20_421));
+    assert_eq!(currency.silver_total, Some(41_355));
+}
+
+/// No coins, only notes: the whole is the notes, though no line says so.
+#[test]
+fn notes_and_no_coins_are_the_whole() {
+    let state = state_after(&[
+        "You are carrying a total of 900 silver.",
+        "You have no silver with you.",
+        "You are carrying Mist Harbor promissory notes valued at a total of 5,223 silver.",
+        "[Enter WEALTH HELP for more details.]",
+    ]);
+    let currency = &state.character.currency;
+    assert_eq!(currency.notes, Some(5_223));
+    assert_eq!(currency.silver_total, Some(5_223), "not the older 900");
+}
