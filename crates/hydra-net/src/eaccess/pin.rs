@@ -138,7 +138,7 @@ pub(super) fn verify(path: &Path, presented: &[u8]) -> Result<Pinned, EaccessErr
     let stored = match std::fs::read(path) {
         Ok(stored) => stored,
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            record(path, presented).map_err(|e| {
+            let recorded = record(path, presented).map_err(|e| {
                 refuse(format!(
                     "no certificate was pinned and one could not be recorded at \
                      {}: {e}. Refusing to log in: without a stored pin every login \
@@ -146,7 +146,11 @@ pub(super) fn verify(path: &Path, presented: &[u8]) -> Result<Pinned, EaccessErr
                     path.display()
                 ))
             })?;
-            return Ok(Pinned::FirstUse);
+            return match recorded {
+                Recorded::Ours => Ok(Pinned::FirstUse),
+                // Another login pinned first: held to its pin like any login.
+                Recorded::AlreadyThere => verify(path, presented),
+            };
         }
         Err(e) => {
             return Err(refuse(format!(
@@ -185,12 +189,24 @@ fn refuse(detail: String) -> EaccessError {
     err(STAGE, detail).fatal()
 }
 
-/// Write `der` to `path` as PEM, creating the directory if needed.
+/// What [`record`] did.
+#[derive(Debug, PartialEq, Eq)]
+enum Recorded {
+    /// The pin is this certificate.
+    Ours,
+    /// Another login pinned one first, and it was left alone.
+    AlreadyThere,
+}
+
+/// Write `der` to `path` as PEM, creating the directory if needed, unless a
+/// pin is already there.
 ///
-/// Written whole beside the pin, then moved into place: another character
-/// logging in at the same moment reads no pin, or all of one, never a file
-/// half-written -- which it would refuse as not a certificate, for good.
-fn record(path: &Path, der: &[u8]) -> io::Result<()> {
+/// Written whole beside the pin, then linked into place, which happens only
+/// where no pin is: another character logging in at the same moment reads
+/// no pin, or all of one, never a file half-written -- which it would refuse
+/// as not a certificate, for good -- and the login that loses the race does
+/// not write over the winner's.
+fn record(path: &Path, der: &[u8]) -> io::Result<Recorded> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent)?;
@@ -202,14 +218,13 @@ fn record(path: &Path, der: &[u8]) -> io::Result<()> {
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::write(&beside, &pem)?;
-    std::fs::rename(&beside, path).or_else(|e| {
-        let _ = std::fs::remove_file(&beside);
-        // Another login moved the same pin into place first.
-        match std::fs::read(path) {
-            Ok(stored) if stored == pem.as_bytes() => Ok(()),
-            _ => Err(e),
-        }
-    })
+    let linked = std::fs::hard_link(&beside, path);
+    let _ = std::fs::remove_file(&beside);
+    match linked {
+        Ok(()) => Ok(Recorded::Ours),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Recorded::AlreadyThere),
+        Err(e) => Err(e),
+    }
 }
 
 /// DER to PEM: the standard armour, 64-character lines, LF endings.

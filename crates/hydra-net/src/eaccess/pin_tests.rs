@@ -246,3 +246,24 @@ fn first_uses_at_the_same_moment_all_proceed() {
         );
     }
 }
+
+/// A first use that loses the race to another login's finds that pin in
+/// place: it is not written over, and the certificate is held to it.
+#[test]
+fn a_first_use_that_loses_the_race_keeps_the_winners_pin() {
+    let (dir, pin) = scratch("lost-race");
+    std::fs::create_dir_all(pin.parent().expect("has a parent")).expect("mkdir");
+    std::fs::write(&pin, fixture("loopback.cert.pem")).expect("the winner's pin");
+    let ours = der("rotated.cert.pem");
+    assert_eq!(
+        super::record(&pin, &ours).expect("recorded"),
+        super::Recorded::AlreadyThere
+    );
+    let kept = std::fs::read(&pin).expect("read");
+    let _ = std::fs::remove_dir_all(dir);
+    assert_eq!(
+        pem_to_der(&kept),
+        Ok(der("loopback.cert.pem")),
+        "the winner's, untouched"
+    );
+}
