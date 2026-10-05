@@ -260,7 +260,7 @@ impl Solver for SwordGorge {
 
 #[cfg(test)]
 mod tests {
-    use super::super::shopping::scenes::{buying, holding, line};
+    use super::super::shopping::scenes::{buying, count, holding, line, with_silver};
     use super::super::testing::Scene;
     use super::*;
 
@@ -393,13 +393,18 @@ mod tests {
         );
         let none_worn = here().answered(&["You are wearing nothing to keep things in."]);
         assert_eq!(none_worn.ask(gorge), Next::WalkToTag("bank".into()));
-        assert_eq!(here().ask(gorge), put("withdraw 200"));
+        assert_eq!(here().ask(gorge), count());
+        assert_eq!(with_silver(here(), 300).ask(gorge), put("withdraw 200"));
         let paid = here().answered(&["The teller hands you 200 silvers."]);
         assert_eq!(paid.ask(gorge), Next::WalkToTag("weaponshop".into()));
         assert_eq!(here().ask(gorge), put("order 3"));
         assert_eq!(here().ask(gorge), put("buy"));
         assert_eq!(here().ask(gorge), Next::WalkToTag("bank".into()));
-        assert_eq!(here().ask(gorge), put("deposit all"));
+        assert_eq!(here().ask(gorge), count());
+        assert_eq!(
+            with_silver(here(), 450).ask(gorge),
+            put("deposit 150 silvers")
+        );
     }
 
     #[test]
@@ -432,7 +437,11 @@ mod tests {
         here()
             .answered(&["You are wearing nothing to keep things in."])
             .ask(&mut gorge);
-        assert_eq!(here().ask(&mut gorge), put("withdraw 200"));
+        assert_eq!(here().ask(&mut gorge), count());
+        assert_eq!(
+            with_silver(here(), 300).ask(&mut gorge),
+            put("withdraw 200")
+        );
         let poor = here().answered(&["You don't seem to have that much."]);
         assert_eq!(poor.ask(&mut gorge), Next::Stop(POOR.into()));
     }

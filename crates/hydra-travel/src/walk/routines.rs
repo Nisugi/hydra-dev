@@ -184,6 +184,12 @@ pub(super) const OPENED: Answer = Answer {
     },
 };
 
+/// What answers `wealth quiet`: the silver carried, or none.
+pub(super) const WEALTH: Answer = Answer {
+    name: "the silver carried",
+    test: |line| line.starts_with("You have ") && line.ends_with(" silver with you."),
+};
+
 /// What answers `inventory containers`: what is worn or carried, or that
 /// nothing is.
 pub(super) const CONTAINERS: Answer = Answer {

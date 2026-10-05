@@ -19,16 +19,20 @@
 //!
 //! # Buying ([`BankRun`])
 //!
-//! Walk to the bank, `unhide` if hidden or invisible, withdraw, walk to the
-//! shop, `unhide`, `order N`, `buy`, walk to the bank, `unhide`, `deposit
-//! all`, and walk back. A withdrawal the teller does not answer with `hands
-//! you` stops the trip for the player, because walking on to the shop with
-//! no silver buys nothing. A walk that finds no way is [`Next::Failed`].
+//! Walk to the bank, `unhide` if hidden or invisible, count the silver
+//! carried, withdraw, walk to the shop, `unhide`, `order N`, `buy`, walk to
+//! the bank, `unhide`, count again, deposit what is carried beyond the first
+//! count, and walk back. Only the excess goes back: silver the trip fetched
+//! for tolls further on stays in hand. With either count unanswered,
+//! nothing is deposited. A withdrawal the teller does not answer with
+//! `hands you` stops the trip for the player, because walking on to the
+//! shop with no silver buys nothing. A walk that finds no way is
+//! [`Next::Failed`].
 
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{CONTAINERS, LOOKED_IN, Next, OPENED, Seen};
+use super::{CONTAINERS, LOOKED_IN, Next, OPENED, Seen, WEALTH};
 
 /// Containers one search looks in: the walker's stop, not an estimate.
 pub(super) const MAX_CONTAINERS: usize = 30;
@@ -256,19 +260,30 @@ pub(super) struct BankRun {
     back: RoomId,
     at: Leg,
     unhid: bool,
+    /// The silver carried before the withdrawal, when counted.
+    before: Option<u64>,
 }
 
 #[derive(Clone, Copy)]
 enum Leg {
     Leave,
     AtBank,
+    Counted,
     Withdrew,
     AtShop,
     Buy,
     Bought,
     AtBankAgain,
+    CountedAgain,
     Deposited,
     Returned,
+}
+
+/// The silver `wealth quiet` just counted, when it answered.
+fn counted(seen: &Seen<'_>) -> Option<u64> {
+    super::holds(seen.answer, WEALTH)
+        .then_some(seen.state.character.currency.silver)
+        .flatten()
 }
 
 impl BankRun {
@@ -278,6 +293,7 @@ impl BankRun {
             back,
             at: Leg::Leave,
             unhid: false,
+            before: None,
         }
     }
 
@@ -292,8 +308,8 @@ impl BankRun {
         Some(Ran::Ask(Next::Put("unhide".to_owned())))
     }
 
-    /// At a place walked to: the walk's failure, `unhide`, or the command.
-    fn arrived(&mut self, seen: &Seen<'_>, command: &str, then: Leg) -> Ran {
+    /// At a place walked to: the walk's failure, `unhide`, or `next`.
+    fn arrived(&mut self, seen: &Seen<'_>, next: Next, then: Leg) -> Ran {
         if !seen.ok {
             return Ran::Ask(Next::Failed);
         }
@@ -302,7 +318,12 @@ impl BankRun {
         }
         self.unhid = false;
         self.at = then;
-        Ran::Ask(Next::Put(command.to_owned()))
+        Ran::Ask(next)
+    }
+
+    /// `wealth quiet`, waiting for its own answer.
+    fn count() -> Next {
+        Next::Ask("wealth quiet".to_owned(), WEALTH)
     }
 
     fn walk(&mut self, tag: &str, then: Leg) -> Ran {
@@ -313,14 +334,19 @@ impl BankRun {
     pub fn next(&mut self, seen: &Seen<'_>) -> Ran {
         match self.at {
             Leg::Leave => self.walk("bank", Leg::AtBank),
-            Leg::AtBank => self.arrived(seen, self.buy.withdraw, Leg::Withdrew),
+            Leg::AtBank => self.arrived(seen, Self::count(), Leg::Counted),
+            Leg::Counted => {
+                self.before = counted(seen);
+                self.at = Leg::Withdrew;
+                Ran::Ask(Next::Put(self.buy.withdraw.to_owned()))
+            }
             Leg::Withdrew => {
                 if !seen.answered("hands you") {
                     return Ran::Ask(Next::Stop(self.buy.poor.to_owned()));
                 }
                 self.walk(self.buy.shop, Leg::AtShop)
             }
-            Leg::AtShop => self.arrived(seen, self.buy.order, Leg::Buy),
+            Leg::AtShop => self.arrived(seen, Next::Put(self.buy.order.to_owned()), Leg::Buy),
             Leg::Buy => {
                 self.at = Leg::Bought;
                 Ran::Ask(Next::Put("buy".to_owned()))
@@ -331,7 +357,18 @@ impl BankRun {
                 }
                 self.walk("bank", Leg::AtBankAgain)
             }
-            Leg::AtBankAgain => self.arrived(seen, "deposit all", Leg::Deposited),
+            Leg::AtBankAgain => self.arrived(seen, Self::count(), Leg::CountedAgain),
+            // Only what is carried beyond the first count goes back.
+            Leg::CountedAgain => match (self.before, counted(seen)) {
+                (Some(before), Some(now)) if now > before => {
+                    self.at = Leg::Deposited;
+                    Ran::Ask(Next::Put(format!("deposit {} silvers", now - before)))
+                }
+                _ => {
+                    self.at = Leg::Returned;
+                    Ran::Ask(Next::WalkTo(self.back))
+                }
+            },
             Leg::Deposited => {
                 self.at = Leg::Returned;
                 Ran::Ask(Next::WalkTo(self.back))
@@ -377,6 +414,17 @@ pub(super) mod scenes {
             name: name.into(),
         };
         scene
+    }
+
+    /// `wealth quiet`, as the errand asks it.
+    pub fn count() -> super::Next {
+        super::Next::Ask("wealth quiet".to_owned(), super::WEALTH)
+    }
+
+    /// The answer to `wealth quiet`: this much silver carried.
+    pub fn with_silver(mut scene: Scene, silver: u64) -> Scene {
+        scene.state.character.currency.silver = Some(silver);
+        scene.answered(&[&format!("You have {silver} silver with you.")])
     }
 
     pub fn buying(mut scene: Scene) -> Scene {
@@ -552,8 +600,9 @@ mod tests {
         hidden.walker.flags.insert("hidden".into(), true);
         assert_eq!(ran(&mut run, &hidden), ask(Next::WalkToTag("bank".into())));
         assert_eq!(ran(&mut run, &hidden), ask(Next::Put("unhide".into())));
+        assert_eq!(ran(&mut run, &hidden), ask(scenes::count()));
         assert_eq!(
-            ran(&mut run, &hidden),
+            ran(&mut run, &scenes::with_silver(hidden.clone(), 50)),
             ask(Next::Put("withdraw 200".into()))
         );
         let paid = Scene::at(1, 2).answered(&["The teller hands you 200 silvers."]);
@@ -563,6 +612,30 @@ mod tests {
         );
         assert_eq!(ran(&mut run, &hidden), ask(Next::Put("unhide".into())));
         assert_eq!(ran(&mut run, &hidden), ask(Next::Put("order 3".into())));
+    }
+
+    /// Silver unaccounted for -- a count unanswered -- stays in hand: the
+    /// trip may have fetched it for tolls further on.
+    #[test]
+    fn an_unanswered_count_deposits_nothing() {
+        let mut run = BankRun::new(SWORD, RoomId(6955));
+        let ask = |next: Next| Ran::Ask(next);
+        let here = Scene::at(1, 2);
+        assert_eq!(ran(&mut run, &here), ask(Next::WalkToTag("bank".into())));
+        assert_eq!(ran(&mut run, &here), ask(scenes::count()));
+        ran(&mut run, &scenes::with_silver(here.clone(), 300));
+        let paid = Scene::at(1, 2).answered(&["The teller hands you 200 silvers."]);
+        ran(&mut run, &paid);
+        ran(&mut run, &here);
+        ran(&mut run, &here);
+        let sold = Scene::at(1, 2).answered(&["The smith hands you a short sword."]);
+        assert_eq!(ran(&mut run, &sold), ask(Next::WalkToTag("bank".into())));
+        assert_eq!(ran(&mut run, &here), ask(scenes::count()));
+        assert_eq!(
+            ran(&mut run, &here.answered(&[])),
+            ask(Next::WalkTo(RoomId(6955))),
+            "no deposit"
+        );
     }
 
     #[test]

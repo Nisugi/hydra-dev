@@ -218,7 +218,7 @@ impl Solver for Giant {
 #[cfg(test)]
 mod tests {
     use super::super::shopping::MAX_CONTAINERS;
-    use super::super::shopping::scenes::{buying, holding, line};
+    use super::super::shopping::scenes::{buying, count, holding, line, with_silver};
     use super::super::testing::Scene;
     use super::*;
 
@@ -323,7 +323,8 @@ mod tests {
         to_the_cloak(giant, &here);
         let nothing = here().answered(&["There is nothing in there."]);
         assert_eq!(nothing.ask(giant), Next::WalkToTag("bank".into()));
-        assert_eq!(here().ask(giant), put(buy[0]));
+        assert_eq!(here().ask(giant), count());
+        assert_eq!(with_silver(here(), 300).ask(giant), put(buy[0]));
         let paid = here().answered(&["The teller hands you some silvers."]);
         assert_eq!(paid.ask(giant), Next::WalkToTag(buy[1].into()));
         assert_eq!(here().ask(giant), put(buy[2]));
@@ -342,7 +343,12 @@ mod tests {
         );
         let sold = here().answered(&["The alchemist hands you a crystal amulet."]);
         assert_eq!(sold.ask(&mut giant), Next::WalkToTag("bank".into()));
-        assert_eq!(here().ask(&mut giant), put("deposit all"));
+        assert_eq!(here().ask(&mut giant), count());
+        // 300 carried before; what is carried beyond it goes back.
+        assert_eq!(
+            with_silver(here(), 450).ask(&mut giant),
+            put("deposit 150 silvers")
+        );
         assert_eq!(here().ask(&mut giant), Next::WalkTo(RoomId(6000)));
         assert_eq!(
             here().ask(&mut giant),
@@ -362,7 +368,11 @@ mod tests {
         );
         let sold = here().answered(&["He hands you a piece of sun-washed driftwood."]);
         assert_eq!(sold.ask(&mut giant), Next::WalkToTag("bank".into()));
-        assert_eq!(here().ask(&mut giant), put("deposit all"));
+        assert_eq!(here().ask(&mut giant), count());
+        assert_eq!(
+            with_silver(here(), 450).ask(&mut giant),
+            put("deposit 150 silvers")
+        );
         assert_eq!(here().ask(&mut giant), Next::WalkTo(RoomId(11032)));
         assert_eq!(here().ask(&mut giant), put("put my driftwood in log"));
 
@@ -388,6 +398,7 @@ mod tests {
         let none_worn = here().answered(&["You are wearing nothing to keep things in."]);
         assert_eq!(none_worn.ask(&mut giant), Next::WalkToTag("bank".into()));
         here().ask(&mut giant);
+        with_silver(here(), 300).ask(&mut giant);
         here().answered(&["hands you"]).ask(&mut giant);
         here().ask(&mut giant);
         here().ask(&mut giant);
@@ -395,6 +406,7 @@ mod tests {
             .answered(&["hands you a crystal amulet"])
             .ask(&mut giant);
         here().ask(&mut giant);
+        with_silver(here(), 450).ask(&mut giant);
         assert_eq!(here().ask(&mut giant), Next::WalkTo(RoomId(6274)));
     }
 
@@ -406,7 +418,11 @@ mod tests {
         here()
             .answered(&["There is nothing in there."])
             .ask(&mut giant);
-        assert_eq!(here().ask(&mut giant), put("withdraw 2000 silvers"));
+        assert_eq!(here().ask(&mut giant), count());
+        assert_eq!(
+            with_silver(here(), 300).ask(&mut giant),
+            put("withdraw 2000 silvers")
+        );
         let poor = here().answered(&["You don't seem to have that much in the account."]);
         assert_eq!(poor.ask(&mut giant), Next::Stop(POOR_TO.into()));
 
