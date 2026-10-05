@@ -36,6 +36,48 @@ fn prone(state: &GameState) -> bool {
 mod status_order {
     use super::*;
 
+    /// The lizard in the room, as the game lists it, before the fight.
+    fn in_the_room(state: &mut GameState) {
+        run(
+            state,
+            &[concat!(
+                "<component id='room objs'>  You also see<crtrStatus exist=\"777\"/>",
+                "<b> <pushBold/>a <a exist=\"777\" noun=\"lizard\">cave lizard</a>",
+                "<popBold/></b>.</component>"
+            )],
+        );
+    }
+
+    /// A player standing up is no creature's stand-up: not by a name that
+    /// is part of the creature's (Liz, of a cave lizard), linked or not,
+    /// nor by a first word of it.
+    #[test]
+    fn a_player_standing_up_does_not_stand_a_creature_up() {
+        for player in [
+            "Liz".to_owned(),
+            "Cave".to_owned(),
+            "<a exist=\"-555\" noun=\"Liz\">Liz</a>".to_owned(),
+        ] {
+            let mut state = GameState::default();
+            in_the_room(&mut state);
+            let mut lines = knockdown();
+            lines.push(format!("{player} stands up."));
+            run(&mut state, &refs(&lines));
+            assert!(prone(&state), "{player} stood the lizard up");
+        }
+    }
+
+    /// Named, not linked, by the end of its name: the creature it is.
+    #[test]
+    fn a_creature_named_by_its_noun_stands_up() {
+        let mut state = GameState::default();
+        in_the_room(&mut state);
+        let mut lines = knockdown();
+        lines.push("The lizard stands up.".to_owned());
+        run(&mut state, &refs(&lines));
+        assert!(!prone(&state));
+    }
+
     #[test]
     fn leaves_a_creature_that_stood_up_after_a_knockdown_crit_standing() {
         let mut state = GameState::default();

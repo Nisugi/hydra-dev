@@ -80,6 +80,10 @@ impl Cursor<'_> {
         let Some(st) = StatusLine::classify(line) else {
             return;
         };
+        // A player's line -- linked to a player -- is no creature's.
+        if st.target.as_ref().is_some_and(Actor::is_player) {
+            return;
+        }
         let target_named = st.target_text.as_deref().filter(|t| !target::is_self(t));
         if let Some(lt) = ctx.line_target.clone().filter(|a| a.id.is_some()) {
             // ID-based: the most reliable

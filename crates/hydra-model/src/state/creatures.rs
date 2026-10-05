@@ -396,14 +396,28 @@ impl Creatures {
         Some(id)
     }
 
-    /// The one creature whose name contains `name`, if exactly one does
-    /// -- a status line that names its creature rather than linking it.
+    /// The one creature named `name`, if exactly one is -- a status line
+    /// that names its creature rather than linking it. Named whole, or by
+    /// the end of its name (`lizard` for a cave lizard), an article before
+    /// it set aside: never by a part of a word, or `Liz` standing up would
+    /// stand the lizard up.
     pub(super) fn only_named(&self, name: &str) -> Option<i64> {
-        let wanted = name.to_ascii_lowercase();
+        let lowered = name.trim().to_ascii_lowercase();
+        let wanted = ["the ", "a ", "an "]
+            .iter()
+            .find_map(|article| lowered.strip_prefix(article))
+            .unwrap_or(&lowered);
+        if wanted.is_empty() {
+            return None;
+        }
+        let ending = format!(" {wanted}");
         let mut found = self
             .instances
             .values()
-            .filter(|c| c.name.to_ascii_lowercase().contains(&wanted))
+            .filter(|c| {
+                let have = c.name.to_ascii_lowercase();
+                have == wanted || have.ends_with(&ending)
+            })
             .map(|c| c.id);
         let first = found.next()?;
         found.next().is_none().then_some(first)
