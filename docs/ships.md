@@ -76,6 +76,17 @@ anchor down and the sails raised.
 Hydra follows the ship from the port it departed by these lines alone; a
 room number, when one is shown, corrects the reckoning.
 
+A wheel turned where there is no water lets go, a move's time later, and
+the ship stops:
+
+```
+The wooden wheel slowly turns off course.
+Aimless, the mistwood sloop rocks idly in the ocean waters.
+```
+
+The first move after departing comes about a minute on; each after it,
+some twenty seconds, at full speed.
+
 ## The captain's map
 
 `LOOK MAP` in the Captain's Quarters, at sea:
@@ -157,7 +168,9 @@ In bold, the other ship a link. Kept as an event.
 
 No reader exists for these; each needs its wording from the wire first.
 
-- A heading the ship cannot take, and the ship drifting off its course.
+- The ship drifting off its course, a swell, and the sails coming loose.
+  These three are read, by wording
+  taken on trust, because a ship sailed for its captain must answer them.
 - The captain's map in a storm.
 - A sail looked at when half open or fully open.
 - The wheel turned at another ship.

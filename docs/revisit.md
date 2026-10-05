@@ -87,8 +87,9 @@ The 1,284 rooms a ship sails, each on a cell of one chart, with the room
 each heading leads to, and the twelve ports with their piers. Waiting for
 sailing: the chart draws it and follows the ship, and nothing yet finds a
 way across it or turns the wheel. The Southern Ocean is thin: the game names
-nineteen seas there and the table has rooms in six. Talon Isle is a port
-with no piers known, and Icemule's shoreline berth is not among its piers.
+nineteen seas there and the table has rooms in six. Sailor's Grief, on Talon Isle, has no dock
+handler's room or look from the water known, and every room of its docks is
+taken for a pier. Icemule's shoreline berth is not among its piers.
 
 `Navigator` (`hydra-map/src/sailing.rs`) follows one character's ship
 across it: docked at a port, at an ocean room stated or reckoned, or lost.
@@ -169,11 +170,27 @@ it should be. Yours to say.
 
 ### Sailing
 
-Nothing sails the ship. What it would take is all in place but the doing:
-a way across the ocean's rooms from one port to another (`Ocean` has every
-link), the wheel turned where the course changes, a drift put right, the
-anchor raised and the sails set before, and the wheel turned to the port at
-the end. A click on the chart does nothing until then.
+`.sail <port>` makes the ship ready, puts to sea and sails it to the port
+(`hydra-travel/src/sail.rs`), and so does `.go2 <port>` typed aboard: the white flag, the gangplank, the sail, wind
+called into it, the anchor, `DEPART`; then the wheel turned where the
+course bends (`Ocean::course_holding`), an anchor dropped, a sail come loose
+and a wheel spun free put right, wind called again by the clock, the wheel
+turned to the port, and the gangplank put out. Its course is on the chart
+as it goes. `.sail route <port>` sends nothing: it keeps the course on the
+chart for a player who sails, taken afresh from where the ship is. Still to do: a click on the chart; the ship retrieved from a
+dock handler when it is not out; and `.go2` tying it together, land to sea to land: a walk to the pier,
+the voyage, and a walk on from the far pier to a place across the sea.
+
+What goes wrong at sea is read by wording not yet seen on the wire (`A
+large swell crashes into the side of the`, `The sound of ropes coming free
+of the rigging`, `suddenly drifts from its course as the`): to be checked the first time each is met. So is what
+each does to the ship: that a swell lets the anchor go, and that loose
+ropes furl the sails.
+
+Making ready knows a sloop: one sail, on the main deck. A ship with more
+masts has a sail on other decks, which it does not lower, and the way
+between decks other than the main deck, helm, crow's nest, hold and
+captain's quarters is not known to it.
 
 The wheel stays where it is turned, and the ship keeps its heading from
 room to room. So a course is a few long straight runs, and the way to find
@@ -195,8 +212,6 @@ heading held in it, not over rooms alone. Open with it:
   to cross: the walk there, the cast and the walk back fit in one room,
   begun as the ship enters it, and the cast's roundtime does not hold the
   walk back.
-- Sailor's Grief is not among the ports: which room of the ocean a ship
-  reaches it from is to be learned by sailing there.
 - Whether `.go2` should take the character's own ship as a leg when the
   place asked for is across the sea: walk to the pier the ship lies at
   (`Ship::berth` names it), sail port to port, walk on from the pier the
