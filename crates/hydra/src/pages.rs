@@ -455,11 +455,34 @@ pub(crate) fn apply(dir: &Path, wanted: &Change) -> Done {
     })
 }
 
+/// `value` out of the quotes the settings menu writes words in, a quote or
+/// a backslash it escaped put back; anything else as it is.
+fn unquoted(value: &str) -> String {
+    let inside = value
+        .trim()
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'));
+    let Some(inside) = inside else {
+        return value.to_owned();
+    };
+    let mut plain = String::with_capacity(inside.len());
+    let mut letters = inside.chars();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '\\' => plain.extend(letters.next()),
+            letter => plain.push(letter),
+        }
+    }
+    plain
+}
+
 /// [`apply`], with the file's lock held.
 fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Result<Done, String> {
     let mut file = settings_store::load(dir, instance, name)
         .map_err(|why| format!("Nothing was changed: {why}"))?;
-    let (key, to) = (wanted.key.as_str(), wanted.to.as_deref());
+    // Words come from the settings menu in quotes: taken out of them here.
+    let plain = wanted.to.as_deref().map(unquoted);
+    let (key, to) = (wanted.key.as_str(), plain.as_deref());
     let mut symbols = None;
     let said = match (wanted.page.as_str(), key) {
         (GENERAL, "symbol") => {
@@ -639,6 +662,25 @@ mod tests {
         assert_eq!(who("GS3:Ashryn"), Ok(("Prime", "Ashryn")));
         assert!(who("Ashryn").is_err());
         assert!(who("XX:Ashryn").is_err());
+    }
+
+    /// Words the settings menu sends in quotes are kept without them: the
+    /// game is sent the sack's name, not its name in quotes.
+    #[test]
+    fn words_from_the_menu_are_kept_out_of_their_quotes() {
+        let dir = scratch("quoted");
+        let done = apply(&dir, &change(TRAVEL, "day_pass_sack", Some("\"cloak\"")));
+        assert_eq!(done.said, "Day pass sack is cloak.");
+        apply(&dir, &change(TRAVEL, "buy_day_pass", Some("yes")));
+        let kept = travel_settings(&dir, "GS3:Ashryn");
+        assert_eq!(
+            kept.0.get("day_pass_sack").map(String::as_str),
+            Some("cloak")
+        );
+        assert_eq!(kept.0.get("buy_day_pass").map(String::as_str), Some("yes"));
+        assert_eq!(unquoted(r#""a \"fine\" sack""#), r#"a "fine" sack"#);
+        let done = apply(&dir, &change(GENERAL, "symbol", Some("\"/\"")));
+        assert_eq!(done.symbols, Some(('/', ';')), "{}", done.said);
     }
 
     /// The symbol is set, read back, refused when it is not one mark, and
