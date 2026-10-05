@@ -218,6 +218,8 @@ mod history {
                 speaker: None,
                 listener_id: None,
                 listener: None,
+                lead: None,
+                to_you: false,
                 verb: "says".to_owned(),
                 body: index.to_string(),
             });
@@ -299,4 +301,72 @@ fn a_ghostly_voice_names_its_speaker() {
     assert_eq!(message.speaker.as_deref(), Some("Essital"));
     assert_eq!(message.listener, None);
     assert_eq!(message.verb, "says");
+}
+
+/// Someone the game voices, not in the preset: the speaker is named before
+/// it, and what follows the quote is not what was said.
+#[test]
+fn a_reply_names_its_speaker_before_the_preset() {
+    let state = state_after(&[concat!(
+        r#"The <pushBold/><a exist="-527782" noun="meddler">meddler</a><popBold/> "#,
+        r#"<preset id="speech">replies</preset>, "Are you sure you would like me to perform "#,
+        r#"this service?"  <pushBold/><a exist="-527782" noun="meddler">She</a><popBold/> "#,
+        r#"scribbles in her order book and shows it to you."#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker_id.as_deref(), Some("-527782"));
+    assert_eq!(message.speaker.as_deref(), Some("meddler"));
+    assert_eq!(message.verb, "replies");
+    assert_eq!(
+        message.body,
+        "Are you sure you would like me to perform this service?"
+    );
+}
+
+/// Said to the character: its tone and that it was to the character are
+/// kept.
+#[test]
+fn speech_to_you_keeps_how_and_to_whom() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>Speaking hoarsely to you, <a exist="-10000007" "#,
+        r#"noun="Ruzem">Ruzem</a> says</preset>, "Thank you.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker.as_deref(), Some("Ruzem"));
+    assert_eq!(message.lead.as_deref(), Some("Speaking hoarsely to you"));
+    assert!(message.to_you);
+    assert_eq!(message.listener, None);
+}
+
+/// A language and a listener both, kept in the lead.
+#[test]
+fn speech_in_a_language_keeps_it() {
+    let state = state_after(&[concat!(
+        r#"<preset id='speech'>Speaking in Elven to <a exist="-10000008" noun="Saesyra">"#,
+        r#"Saesyra</a>, <a exist="-10000009" noun="Meliyara">Meliyara</a> says</preset>, "#,
+        r#""He told me a trinket from disir.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker.as_deref(), Some("Meliyara"));
+    assert_eq!(message.listener.as_deref(), Some("Saesyra"));
+    assert_eq!(
+        message.lead.as_deref(),
+        Some("Speaking in Elven to Saesyra")
+    );
+    assert!(!message.to_you);
+}
+
+/// A group whisper names the player by a possessive: the speaker is the
+/// name.
+#[test]
+fn a_group_whisper_names_its_speaker_without_the_possessive() {
+    let state = state_after(&[concat!(
+        r#"<preset id="whisper">(OOC) <a exist="-10000010" noun="Nisugi">Nisugi's</a> "#,
+        r#"player whispers to the group,</preset> "Rallying now.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.channel, Channel::Whisper);
+    assert_eq!(message.speaker.as_deref(), Some("Nisugi"));
+    assert_eq!(message.verb, "player whispers to the group");
+    assert_eq!(message.body, "Rallying now.");
 }

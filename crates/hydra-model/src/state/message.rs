@@ -88,6 +88,12 @@ pub struct Message {
     pub listener_id: Option<String>,
     /// Who it was said to, as displayed.
     pub listener: Option<String>,
+    /// What the preset says before the speaker: how, in what tongue, and to
+    /// whom -- `Speaking hoarsely to you`, `Speaking in Elven to Saesyra`,
+    /// `The ghostly voice of`. `None` when the speaker opens it.
+    pub lead: Option<String>,
+    /// Said to the character: `Speaking ... to you`.
+    pub to_you: bool,
     /// The verb phrase, e.g. `"says"`, `"asks softly"`, `"exclaims"`.
     ///
     /// **Text, not an enum.** MEASURED: 14 distinct openers over 206 lines,
@@ -124,6 +130,9 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
             _ => None,
         })
         .collect();
+    let in_preset = |at: usize| runs.get(at).is_some_and(|run| run.style.preset.is_some());
+    let first = (0..runs.len()).find(|at| in_preset(*at))?;
+    let last = (0..runs.len()).rev().find(|at| in_preset(*at))?;
     // The character's own speech opens with `You`, and links its verb to
     // the `say` command: that link names nobody.
     let own = runs
@@ -133,40 +142,60 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
         .collect::<String>()
         .trim()
         == "You";
+    // Nobody named inside, and not the character's own: the one named just
+    // before the preset speaks -- `The <meddler> <preset>replies</preset>`.
+    let before = runs[..first]
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(at, run)| match run.object().map(|link| &link.kind) {
+            Some(LinkKind::Exist { id, .. }) => Some((at, id.clone(), run.text.clone())),
+            _ => None,
+        });
     // The speaker is named last, just before the verb: `Speaking to
     // <listener>, <speaker> asks`. Anyone named before them is spoken to.
     let (speaker, listener) = match &named[..] {
         _ if own => (None, None),
-        [] => (None, None),
+        [] => (before.as_ref(), None),
         [only] => (Some(only), None),
         [first, .., last] => (Some(last), Some(first)),
     };
 
-    // The verb phrase is what the preset holds after the speaker; the body is
-    // everything after the preset closes.
-    let after = speaker.map_or(0, |(at, ..)| at + 1);
+    // The lead is what the preset holds before the speaker, the verb what it
+    // holds after; the body is what follows the preset.
+    let inside = speaker.map(|(at, ..)| *at).filter(|at| in_preset(*at));
+    let mut lead = String::new();
     let mut verb = String::new();
-    let mut body = String::new();
-    for (at, run) in runs.iter().enumerate() {
-        if run.style.preset.is_none() {
-            body.push_str(&run.text);
-        } else if at >= after {
-            verb.push_str(&run.text);
+    for (at, run) in runs.iter().enumerate().filter(|(at, _)| in_preset(*at)) {
+        match inside {
+            Some(speaker) if at < speaker => lead.push_str(&run.text),
+            Some(speaker) if at == speaker => {}
+            _ => verb.push_str(&run.text),
         }
     }
+    let body: String = runs[last + 1..]
+        .iter()
+        .map(|run| run.text.as_str())
+        .collect();
+    let lead = lead.trim().trim_end_matches(',').trim().to_owned();
+    let to_you = lead.ends_with(" to you") || lead.contains(" to you ");
 
     Some(Message {
         channel,
         speaker_id: speaker.map(|(_, id, _)| id.clone()),
-        speaker: speaker.map(|(_, _, name)| name.clone()),
+        speaker: speaker.map(|(_, _, name)| name.trim_end_matches("'s").to_owned()),
         listener_id: listener.map(|(_, id, _)| id.clone()),
         listener: listener.map(|(_, _, name)| name.clone()),
+        lead: (!lead.is_empty()).then_some(lead),
+        to_you,
         verb: verb.trim().trim_end_matches(',').trim().to_owned(),
         body: unquote(&body),
     })
 }
 
-/// The quoted part of a body, without its quotes.
+/// The quoted part of a body, without its quotes: to the last quote, so
+/// what the game says after it -- *She scribbles in her order book* -- is
+/// not taken as said.
 ///
 /// The wire writes `, "Have fun!"` after a `speech` preset and `"See you
 /// there"` after a `whisper` one — MEASURED, 193 of 206 begin `, ` and the
@@ -175,7 +204,7 @@ fn unquote(body: &str) -> String {
     let trimmed = body.trim().trim_start_matches(',').trim();
     trimmed
         .strip_prefix('"')
-        .and_then(|rest| rest.strip_suffix('"'))
+        .and_then(|rest| rest.rfind('"').map(|end| &rest[..end]))
         .unwrap_or(trimmed)
         .to_owned()
 }
