@@ -270,20 +270,24 @@ impl Atlas {
             let laid = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 self.lay(map, areas, placeable, cache, &name)
             }));
-            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-            queue.taken.remove(&name);
-            match laid {
+            // Kept before it is no longer taken: one asked for in between,
+            // in neither, would be queued to be laid again.
+            let failed = match laid {
                 Ok(Some(scene)) => {
-                    drop(queue);
                     self.scenes
                         .write()
                         .unwrap_or_else(PoisonError::into_inner)
-                        .insert(name, Arc::new(scene));
+                        .insert(name.clone(), Arc::new(scene));
+                    false
                 }
-                Ok(None) | Err(_) => {
-                    queue.failed.insert(name);
-                }
+                Ok(None) | Err(_) => true,
+            };
+            let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
+            queue.taken.remove(&name);
+            if failed {
+                queue.failed.insert(name);
             }
+            drop(queue);
             self.ready.notify_all();
         }
     }
