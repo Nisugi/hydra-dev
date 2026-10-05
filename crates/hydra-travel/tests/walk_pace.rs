@@ -269,22 +269,93 @@ fn a_stalled_batch_sends_the_move_that_never_landed_alone() {
     );
 }
 
+/// A batched move refused by a line no rule knows, the move after it
+/// carrying the walker to a side room: two batches stopped in a row with
+/// the walker back where it was, and the trip goes one move at a time,
+/// where each answer is weighed -- not round and round.
+#[test]
+fn batches_that_get_nowhere_give_way_to_single_moves() {
+    let map = Map::from_rooms(serde_json::from_str::<Vec<Room>>(SIDE).unwrap()).unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(6));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    // From 2: east, east, north. 3 -> 4 refused unknown; the north from 3
+    // is the side room's way: carried on to 9.
+    assert_eq!(
+        trip.tick(&map, &walker, at(2, 100)),
+        all(&["east", "east", "north"])
+    );
+    trip.arrived();
+    trip.heard("A shimmering haze bars your way.");
+    trip.arrived();
+    assert_eq!(trip.tick(&map, &walker, at(9, 200)), Said::Hold);
+    // From 9, batched again: north, east, north. The same again.
+    let again = trip.tick(&map, &walker, at(9, 200 + SETTLE_MS));
+    assert_eq!(again, all(&["north", "east", "north"]));
+    trip.arrived();
+    trip.heard("A shimmering haze bars your way.");
+    trip.arrived();
+    // Never seen to leave 9: the batch stalls there.
+    let ms = 200 + SETTLE_MS + hydra_travel::walk::STEP_TIMEOUT_MS;
+    assert_eq!(trip.tick(&map, &walker, at(9, ms)), Said::Hold);
+    // Back where it was twice: one move at a time from here.
+    assert_eq!(
+        trip.tick(&map, &walker, at(9, ms + SETTLE_MS)),
+        Said::Send("north".into())
+    );
+    assert_eq!(
+        trip.tick(&map, &walker, at(3, ms + SETTLE_MS + 100)),
+        Said::Send("east".into()),
+        "the refused move, alone"
+    );
+}
+
 /// A batch that stops does not spend the trip's plans: a long walk whose
-/// batches are stopped many times, each harmlessly, goes on.
+/// batches are stopped many times, each harmlessly -- roundtime, a room
+/// further on each time -- goes on to its end.
 #[test]
 fn many_batch_stops_do_not_spend_the_plans() {
-    let map = map().unwrap();
+    let rooms: Vec<Room> = (1..=100)
+        .map(|id| {
+            let exits = if id < 100 {
+                format!(
+                    r#"[{{"to":{},"kind":"cardinal","cmd":"east","cost":1}}]"#,
+                    id + 1
+                )
+            } else {
+                "[]".to_owned()
+            };
+            serde_json::from_str(&format!(r#"{{"id":{id},"exits":{exits}}}"#)).unwrap()
+        })
+        .collect();
+    let map = Map::from_rooms(rooms).unwrap();
     let walker = standing(None);
-    let mut trip = Trip::to(RoomId(7));
+    let mut trip = Trip::to(RoomId(100));
     let _ = trip.tick(&map, &walker, at(1, 0));
-    let mut ms = 100;
-    for stop in 0..2 * hydra_travel::walk::MAX_REPLANS {
-        // Sent ahead from 1, carried back to it: off the way, a stop.
-        let _ = trip.tick(&map, &walker, at(2, ms));
-        assert_eq!(trip.tick(&map, &walker, at(1, ms + 100)), Said::Hold);
-        ms += 100 + SETTLE_MS;
-        let said = trip.tick(&map, &walker, at(1, ms));
-        assert!(!matches!(said, Said::Failed(_)), "stop {stop}: {said:?}");
+    let (mut here, mut ms, mut stops) = (2, 100, 0);
+    while here < 100 {
+        let said = trip.tick(&map, &walker, at(here, ms));
+        assert!(
+            !matches!(said, Said::Failed(_)),
+            "after {stops} stops: {said:?}"
+        );
         ms += 100;
+        match said {
+            // The first lands; roundtime refuses the next, and the batch stops.
+            Said::SendAll(..) => {
+                here += 1;
+                trip.arrived();
+                trip.heard("...wait 1 seconds.");
+                let _ = trip.tick(&map, &walker, at(here, ms));
+                ms += SETTLE_MS + 100;
+                stops += 1;
+            }
+            Said::Send(_) => here += 1,
+            _ => ms += SETTLE_MS,
+        }
     }
+    assert!(
+        stops > hydra_travel::walk::MAX_REPLANS,
+        "more stops than plans: {stops}"
+    );
 }

@@ -157,6 +157,11 @@ pub struct Trip {
     /// Batches stopped, and how many of the plans after them went uncounted
     /// ([`MAX_BATCH_STOPS`]).
     batch_stops: u32,
+    /// The room the last batch stopped with the walker in, and whether two
+    /// in a row have left it where the one before did: then moves go one at
+    /// a time for the rest of the trip, each answer weighed by the mover.
+    stopped_in: Option<RoomId>,
+    batching_gets_nowhere: bool,
     stops_planned: u32,
     /// Set once the trip has ended short; the answer it goes on giving.
     ended: Option<Why>,
@@ -230,6 +235,8 @@ impl Trip {
             wrong: Vec::new(),
             plans: 0,
             batch_stops: 0,
+            stopped_in: None,
+            batching_gets_nowhere: false,
             stops_planned: 0,
             ended: None,
             feedback: Vec::new(),

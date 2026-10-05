@@ -231,8 +231,10 @@ impl Trip {
         if self.alone.is_some_and(|(_, to)| to == here) {
             self.alone = None;
         }
-        // Never the trip's first move, and only on its feet.
+        // Never the trip's first move, only on its feet, and not once
+        // batching has got nowhere.
         if !self.left_first_room
+            || self.batching_gets_nowhere
             || self.run.is_some()
             || walker.posture.as_deref() != Some("standing")
             || super::mover::is_stunned(walker)
@@ -335,6 +337,13 @@ impl Trip {
                         .refused
                         .or_else(|| refused.then(|| batch.refused_from(here)).flatten())
                         .or_else(|| batch.unlanded());
+                }
+                // Stopped, not for going too fast, where the last stop
+                // left the walker: sending ahead is getting nowhere.
+                let too_fast = !feedback.is_empty()
+                    && feedback.iter().all(|said| *said == MoveFeedback::TypeAhead);
+                if !too_fast && self.stopped_in.replace(here) == Some(here) {
+                    self.batching_gets_nowhere = true;
                 }
                 self.batch = None;
                 self.ahead.clear();
