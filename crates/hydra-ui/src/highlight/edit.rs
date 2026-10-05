@@ -68,13 +68,15 @@ impl HighlightFile {
         if name.is_empty() {
             return Err("Give the highlight a name.".to_owned());
         }
+        // The highlight being changed, as the file names it.
+        let was = was.and_then(|was| self.named(was)).map(str::to_owned);
         if let Some(have) = self.named(name)
-            && was.is_none_or(|was| !was.eq_ignore_ascii_case(have))
+            && was.as_deref() != Some(have)
         {
             return Err(format!("There is already a highlight called {have}."));
         }
         super::Matcher::check_rule(name, &rule)?;
-        if let Some(was) = was.and_then(|was| self.named(was)).map(str::to_owned) {
+        if let Some(was) = was {
             self.rules.remove(&was);
         }
         self.rules.insert(name.to_owned(), rule);
@@ -203,6 +205,23 @@ mod tests {
         assert_eq!(file.rules["bob"].text.as_deref(), Some("bobby"));
         assert_eq!(file.remove("bob").unwrap(), "bob");
         assert!(file.rules.contains_key("Bob"));
+    }
+
+    /// Renaming Bob to bob, while another highlight is called bob, is
+    /// refused: the other is not written over.
+    #[test]
+    fn a_rename_onto_a_name_that_differs_only_in_case_is_refused() {
+        let mut file = HighlightFile::default();
+        file.rules.insert("Bob".to_owned(), rule("Bob"));
+        file.rules.insert("bob".to_owned(), rule("bob"));
+        assert!(file.put(Some("Bob"), "bob", rule("Bob")).is_err());
+        assert_eq!(file.rules["bob"].text.as_deref(), Some("bob"), "untouched");
+        assert!(file.rules.contains_key("Bob"));
+        // A rename of its own case, with nothing else so called, is fine.
+        let mut alone = HighlightFile::default();
+        alone.rules.insert("Bob".to_owned(), rule("Bob"));
+        alone.put(Some("Bob"), "BOB", rule("Bob")).unwrap();
+        assert!(alone.rules.contains_key("BOB") && !alone.rules.contains_key("Bob"));
     }
 
     #[test]
