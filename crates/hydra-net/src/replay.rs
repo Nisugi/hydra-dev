@@ -74,7 +74,9 @@ impl ByteSource for ReplaySource {
         if self.shutdown {
             return Ok(0);
         }
-        if self.partial.is_empty() {
+        // An empty chunk is passed over: `Ok(0)` is the end of the stream,
+        // and a recorded read of nothing is not that.
+        while self.partial.is_empty() {
             let Some(next) = self.chunks.pop_front() else {
                 return Ok(0);
             };
@@ -101,5 +103,25 @@ impl ByteSource for ReplaySource {
         // Idempotent by construction: setting a flag twice is setting it once.
         self.shutdown = true;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A recorded read of nothing is not the end of the recording: what was
+    /// read after it is still played.
+    #[tokio::test]
+    async fn an_empty_chunk_does_not_end_the_replay() {
+        let mut source = ReplaySource::new(vec![Vec::new(), b"look\n".to_vec(), Vec::new()]);
+        let mut buf = [0u8; 64];
+        let read = source.read(&mut buf).await.expect("read");
+        assert_eq!(&buf[..read], b"look\n");
+        assert_eq!(
+            source.read(&mut buf).await.expect("read"),
+            0,
+            "then it ends"
+        );
     }
 }
