@@ -129,10 +129,20 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
         Some("list") if alone => Ok(Command::List),
         Some("stop") if alone => Ok(Command::Stop),
         Some("coverage") if alone => Ok(Command::Coverage),
-        Some("save") => named(&rest[1..]).map(|(name, rooms)| Command::Save {
-            name,
-            rooms,
-            global,
+        Some("save") => named(&rest[1..]).and_then(|(name, rooms)| {
+            // `.go2 228` is room 228, and `u7120` a room by its number in the
+            // game: a name like that could never be gone to.
+            let digits = name.strip_prefix(['u', 'U']).unwrap_or(&name);
+            if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+                return Err(format!(
+                    "{name} is a room, not a name: .go2 {name} goes there. Give it a word:                      .go2 save den={name}"
+                ));
+            }
+            Ok(Command::Save {
+                name,
+                rooms,
+                global,
+            })
         }),
         Some("delete") => named(&rest[1..]).map(|(name, _)| Command::Forget { name, global }),
         Some(_) => Ok(Command::Go(said)),
@@ -249,6 +259,17 @@ mod tests {
                 global: true
             }
         );
+    }
+
+    /// A name that is a room's number could never be gone to: refused,
+    /// and how to say it instead. Deleting one stays possible.
+    #[test]
+    fn a_rooms_number_is_not_a_name_to_save() {
+        for line in ["go2 save 228", "go2 save u7120", "go2 save 228=229"] {
+            assert!(matches!(parse(line), Some(Err(_))), "{line}");
+        }
+        assert!(matches!(ok("go2 save den228"), Command::Save { .. }));
+        assert!(matches!(ok("go2 delete 228"), Command::Forget { .. }));
     }
 
     #[test]
