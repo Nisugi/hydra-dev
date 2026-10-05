@@ -203,7 +203,7 @@ fn game_links(ui: &mut egui::Ui, state: Option<&GameState>, id: &str) -> Option<
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
         } else if ui.link(words).on_hover_text(command).clicked() {
-            clicked = Some(Clicked::Send(command.to_owned()));
+            clicked = Some(Clicked::FromGame(command.to_owned()));
         }
     }
     clicked

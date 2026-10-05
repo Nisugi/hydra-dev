@@ -684,6 +684,34 @@ NumpadAdd = \"inventory\"
     assert!(!every.contains("inventory"), "{every}");
 }
 
+/// A line the game gave that is more than one line sends nothing, and
+/// the player is told; one line goes as it is.
+#[test]
+fn a_line_from_the_game_goes_only_as_one_game_line() {
+    let data = data("from-game");
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    let context = egui::Context::default();
+    app.asked(
+        &context,
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::FromGame(
+            "look
+quit"
+                .to_owned(),
+        ),
+    );
+    assert!(sent(&mut lines).is_empty(), "nothing sent");
+    app.asked(
+        &context,
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::FromGame("look".to_owned()),
+    );
+    assert_eq!(sent(&mut lines), ["look"]);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// `.doll`: its help, a facing that is not one refused, and an import of
 /// a folder's doll pictures into the data folder's; none of it sent to the
 /// game.

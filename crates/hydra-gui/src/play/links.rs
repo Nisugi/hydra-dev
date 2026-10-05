@@ -47,14 +47,14 @@ impl Play {
     ) {
         let state = snapshot.map(|snapshot| &snapshot.state);
         match link {
-            RunLink::Command { command } => self.out = Some(Asked::Send(command)),
+            RunLink::Command { command } => self.out = Some(Asked::FromGame(command)),
             RunLink::Url { href } => context.open_url(egui::OpenUrl::new_tab(href)),
             RunLink::Object { exist, noun, coord } => {
                 if let Some(command) = coord
                     .as_deref()
                     .and_then(|coord| link_command(coord, (&exist, &noun), state))
                 {
-                    self.out = Some(Asked::Send(command));
+                    self.out = Some(Asked::FromGame(command));
                     return;
                 }
                 self.menus_asked = self.menus_asked.wrapping_add(1);
@@ -117,7 +117,7 @@ impl Play {
                     .is_some_and(|at| !shown.response.rect.contains(at))
         });
         if let Some(command) = chosen {
-            self.out = Some(Asked::Send(command));
+            self.out = Some(Asked::FromGame(command));
             self.asking = None;
         } else if elsewhere {
             self.asking = None;

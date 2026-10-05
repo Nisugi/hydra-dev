@@ -39,11 +39,37 @@ use crate::widget::Widget;
 use holders::Engaged;
 pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures};
 
+/// A line the game gave to send on a click, checked: one line, no control
+/// characters, and not marked as Hydra's or Lich's (`symbols`), which a
+/// line from the game -- or from anyone between it and here, the stream
+/// being plain text -- must not be able to run. Its own `_` commands
+/// (`_menu`, `_drag`) are the game's, and go.
+///
+/// # Errors
+///
+/// Why it is not sent, for the player.
+pub(crate) fn game_line(line: &str, (hydra, lich): (char, char)) -> Result<&str, String> {
+    if line.chars().any(char::is_control) {
+        return Err(format!("the game's {line:?} is more than one line."));
+    }
+    let start = line.trim_start().chars().next();
+    if start == Some(hydra) || start == Some(lich) {
+        return Err(format!(
+            "the game's {line:?} is marked as Hydra's or Lich's, which it cannot run."
+        ));
+    }
+    Ok(line)
+}
+
 /// What a play window asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Asked {
     /// Send this line on the character, as typed.
     Send(String),
+    /// Send this line the game gave -- a link's command, a dialog's button,
+    /// an object menu's entry -- once checked ([`game_line`]): one line, and
+    /// never Hydra's or Lich's.
+    FromGame(String),
     /// Send this line as `Send` does: a menu asked for on a click, which the
     /// player did not type, and the story does not echo (`_menu`).
     Quietly(String),

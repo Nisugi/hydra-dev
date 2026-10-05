@@ -141,6 +141,13 @@ impl Seat {
         self.handle.as_ref()?.symbol()
     }
 
+    /// The symbol its session takes as Lich's, once it has a session.
+    pub(crate) fn lich_symbol(&self) -> Option<char> {
+        self.handle
+            .as_ref()
+            .map(hydra_session::SessionHandle::lich_symbol)
+    }
+
     /// Its session's player log, when it keeps one.
     pub(crate) fn log(&self) -> Option<&hydra_session::PlayerLog> {
         self.log.get()

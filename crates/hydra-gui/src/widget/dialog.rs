@@ -43,13 +43,8 @@ pub(super) fn dialog(
             }
         }
     });
-    sent.map(|command| {
-        if command.starts_with('_') {
-            Clicked::Quietly(command)
-        } else {
-            Clicked::Send(command)
-        }
-    })
+    // The game's: checked before it goes, whichever way.
+    sent.map(Clicked::FromGame)
 }
 
 /// Draw one part; the command it sends, when clicked or chosen.
@@ -191,10 +186,8 @@ mod tests {
                     hydra: true,
                 };
                 let clicked = widget.draw(ui, &seen, Id::new("dialog"));
-                let line = match clicked {
-                    Some(crate::widget::Clicked::Send(line)) => line,
-                    Some(crate::widget::Clicked::Quietly(line)) => format!("quietly {line}"),
-                    _ => return,
+                let Some(crate::widget::Clicked::FromGame(line)) = clicked else {
+                    return;
                 };
                 heard
                     .lock()
@@ -212,7 +205,7 @@ mod tests {
             *sent
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-            ["trade points", "quietly _cmbtpl configure dialog"]
+            ["trade points", "_cmbtpl configure dialog"]
         );
     }
 }

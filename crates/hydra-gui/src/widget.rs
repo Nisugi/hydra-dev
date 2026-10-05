@@ -155,6 +155,11 @@ impl Widget {
 pub(crate) enum Clicked {
     /// A line to send, as if typed: a compass's direction.
     Send(String),
+    /// A line the game gave, to send when clicked: a dialog's button, its
+    /// own quick link. Checked before it goes ([`Asked::FromGame`]).
+    ///
+    /// [`Asked::FromGame`]: crate::play::Asked::FromGame
+    FromGame(String),
     /// A line to send without an echo: an object carried and let go,
     /// `_drag #<item> <onto>` (`carry.rs`).
     Quietly(String),

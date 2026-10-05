@@ -113,6 +113,23 @@ impl App {
         }
     }
 
+    /// `seat`'s character's Lich symbol: as its session holds it, kept up
+    /// to date by the settings menu; else as its settings file says.
+    pub(super) fn lich_symbol_of(&self, seat: &Seat) -> char {
+        if let Some(symbol) = seat.lich_symbol() {
+            return symbol;
+        }
+        seat.instance
+            .as_deref()
+            .and_then(|instance| {
+                hydra_session::settings_store::load(&self.data, instance, &seat.name).ok()
+            })
+            .and_then(|file| file.section::<claimant::Settings>(claimant::SECTION).ok())
+            .map_or(claimant::DEFAULT_LICH_SYMBOL, |settings| {
+                settings.lich_symbol()
+            })
+    }
+
     /// `seat`'s character's command symbol: as its session holds it, kept
     /// up to date by the settings menu; else as its settings file says.
     pub(super) fn symbol_of(&self, seat: &Seat) -> char {

@@ -265,6 +265,7 @@ impl Play {
         let set = drawing.set.take();
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),
+            Some(Clicked::FromGame(line)) => self.out = Some(super::Asked::FromGame(line)),
             Some(Clicked::Quietly(line)) => self.out = Some(super::Asked::Quietly(line)),
             Some(Clicked::Link(link, at)) => self.clicked(context, (link, at), (snapshot, story)),
             Some(Clicked::Track(change)) => self.track(change),

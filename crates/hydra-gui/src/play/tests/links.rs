@@ -92,7 +92,7 @@ fn an_objects_menu_is_asked_for_and_chosen_from() {
     harness.run();
     assert_eq!(
         harness.state().asked.last(),
-        Some(&Asked::Send("attack #456".to_owned()))
+        Some(&Asked::FromGame("attack #456".to_owned()))
     );
     assert!(harness.query_by_label("attack").is_none(), "closed");
 }
@@ -150,7 +150,10 @@ fn a_command_link_sends_and_plain_words_do_not() {
         &mut harness,
         egui::pos2(line.right() - 4.0, line.center().y),
     );
-    assert_eq!(harness.state().asked, [Asked::Send("go north".to_owned())]);
+    assert_eq!(
+        harness.state().asked,
+        [Asked::FromGame("go north".to_owned())]
+    );
 }
 
 /// An object link whose own `coord=` names a command sends it at once, for
@@ -172,7 +175,7 @@ fn an_object_naming_its_own_command_sends_it() {
     harness.run();
     assert_eq!(
         harness.state().asked,
-        [Asked::Send("attack #456".to_owned())]
+        [Asked::FromGame("attack #456".to_owned())]
     );
 }
 
@@ -289,4 +292,25 @@ fn a_line_with_a_link_is_selected_and_copied() {
         "on from a plain line: {copied:?}"
     );
     assert!(harness.state().asked.is_empty(), "a drag is not a click");
+}
+
+/// A line the game gives to send is one line, and never Hydra's or
+/// Lich's: an encoded newline would send two commands on one click, and a
+/// symbol would run Hydra's or Lich's own.
+#[test]
+fn a_line_from_the_game_is_one_game_line() {
+    use crate::play::game_line;
+    let symbols = ('.', ';');
+    assert_eq!(game_line("look", symbols), Ok("look"));
+    assert_eq!(game_line("_menu #5 1", symbols), Ok("_menu #5 1"));
+    for refused in [
+        "look\nquit",
+        "look\rquit",
+        ".go2 bank",
+        ";kill",
+        "  ;e echo",
+        "say \u{7}",
+    ] {
+        assert!(game_line(refused, symbols).is_err(), "{refused:?}");
+    }
 }
