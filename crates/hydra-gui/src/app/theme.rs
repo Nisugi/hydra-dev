@@ -205,10 +205,22 @@ impl App {
 
     /// Write `theme` to the themes folder and read the themes again; what
     /// was done, for the editor.
-    fn save_theme(&mut self, theme: &Theme) -> String {
+    pub(super) fn save_theme(&mut self, theme: &Theme) -> String {
         let folder = self.data.join("themes");
         let stem = hydra_ui::theme::file_stem(&theme.name);
         let path = folder.join(format!("{stem}.toml"));
+        // Two names may make one file name ("Storm 2.0", "Storm 2-0"): the
+        // other theme is not written over.
+        if let Ok(text) = std::fs::read_to_string(&path)
+            && let Ok(there) = Theme::parse(&text, &stem)
+            && there.name != theme.name
+        {
+            return format!(
+                "{} already holds the theme {}: give this one another name.",
+                path.display(),
+                there.name
+            );
+        }
         match crate::store::save_bytes(&folder, &path, theme.to_toml().as_bytes()) {
             Ok(()) => {
                 self.themes = Themes::load(&folder);

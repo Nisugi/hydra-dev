@@ -712,6 +712,26 @@ quit"
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// Two theme names that make one file name: the second is refused, and
+/// the first's file is not written over.
+#[test]
+fn a_theme_is_not_saved_over_another_of_a_like_name() {
+    let data = data("theme-clash");
+    let (mut app, _seat, _lines, _runtime) = ashryn(&data);
+    let named = |name: &str| hydra_ui::theme::Theme {
+        name: name.to_owned(),
+        ..hydra_ui::theme::Theme::light()
+    };
+    let first = app.save_theme(&named("Storm 2.0"));
+    let second = app.save_theme(&named("Storm 2-0"));
+    let kept =
+        std::fs::read_to_string(data.join("themes").join("storm-2-0.toml")).unwrap_or_default();
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(first.contains("written"), "{first}");
+    assert!(second.contains("already holds"), "{second}");
+    assert!(kept.contains("Storm 2.0"), "{kept}");
+}
+
 /// `.doll`: its help, a facing that is not one refused, and an import of
 /// a folder's doll pictures into the data folder's; none of it sent to the
 /// game.
