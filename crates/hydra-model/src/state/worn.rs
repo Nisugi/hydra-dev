@@ -243,11 +243,6 @@ impl Reserve {
         self.items.as_deref()
     }
 
-    /// A list arriving now is dropped: a reconnect cut it off.
-    pub(super) fn drop_partial(&mut self) {
-        self.staging = Staging::default();
-    }
-
     fn close(&mut self) {
         let Some((lines, torn)) = self.staging.close() else {
             return;

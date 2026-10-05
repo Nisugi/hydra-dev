@@ -327,3 +327,19 @@ fn the_round_after_an_unpopped_list_is_the_main_windows() {
         "and is read whole"
     );
 }
+
+/// Every item id changes at a login, and the login does not list the
+/// reserve again: after a reconnect it is unknown, to be asked for, not a
+/// list of ids that name nothing.
+#[test]
+fn the_reserve_is_unknown_after_a_reconnect() {
+    let mut state = GameState::default();
+    feed(
+        &mut state,
+        "<pushStream id='reserve'/>  a <a exist=\"41\" noun=\"wand\">polished oak wand</a>\n<popStream/>\n",
+    );
+    feed(&mut state, PROMPT);
+    assert!(state.reserve.items().is_some());
+    state.invalidate_for_reconnect();
+    assert_eq!(state.reserve.items(), None);
+}

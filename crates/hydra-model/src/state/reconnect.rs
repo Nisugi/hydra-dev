@@ -99,7 +99,9 @@ impl GameState {
         }
         inventory_snapshot.lapse();
         worn.drop_partial();
-        reserve.drop_partial();
+        // Known by item id, which a login changes, and not listed again by
+        // it: unknown, to be asked for.
+        *reserve = super::worn::Reserve::default();
         *game_time = None;
         *game_time_received = super::Received(None);
         *idle_warning = super::IdleWarning::None;
