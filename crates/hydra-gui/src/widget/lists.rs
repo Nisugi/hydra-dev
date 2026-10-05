@@ -6,42 +6,69 @@
 
 use egui::RichText;
 use hydra_model::GameState;
-use hydra_ui::StyledRun;
+use hydra_ui::{RunLink, StyledRun};
 
 use super::Clicked;
 use super::described::{object_run, plain, say};
 use crate::theme::{self, T};
 
-/// The spells the game lists for the character: number, name, circle.
-pub(super) fn spellbook(ui: &mut egui::Ui, state: Option<&GameState>) {
+/// One spell as the spellbook lists it: number, name, circle, and the
+/// game's link to it.
+pub(super) type Spell<'a> = (u32, &'a str, Option<&'a str>, Option<RunLink>);
+
+/// The spells the game lists for the character: number, name, circle;
+/// each name the game's link to it, live on the `own` character's.
+pub(super) fn spellbook(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    own: bool,
+) -> Option<Clicked> {
     let Some(state) = state else {
         ui.weak("Spells unknown");
-        return;
+        return None;
     };
-    let spells: Vec<(u32, &str, Option<&str>)> = state
+    let spells: Vec<Spell<'_>> = state
         .known_spells
         .iter()
-        .map(|(number, spell)| (number, spell.name.as_str(), spell.circle.as_deref()))
+        .map(|(number, spell)| {
+            (
+                number,
+                spell.name.as_str(),
+                spell.circle.as_deref(),
+                RunLink::of(&spell.link),
+            )
+        })
         .collect();
-    spells_listed(ui, &spells);
+    spells_listed(ui, &spells, own)
 }
 
-/// `spells` under their circles, as the game's Spells window lists them.
-pub(super) fn spells_listed(ui: &mut egui::Ui, spells: &[(u32, &str, Option<&str>)]) {
+/// `spells` under their circles, as the game's Spells window lists them;
+/// each name its link, live when `own`.
+pub(super) fn spells_listed(ui: &mut egui::Ui, spells: &[Spell<'_>], own: bool) -> Option<Clicked> {
     if spells.is_empty() {
         ui.weak("No spells listed");
-        return;
+        return None;
     }
     let mut circle = None;
-    for (number, name, this) in spells {
+    let mut clicked = None;
+    for (number, name, this, link) in spells {
         if *this != circle {
             circle = *this;
             if let Some(circle) = circle {
                 ui.label(RichText::new(circle.to_uppercase()).small().weak());
             }
         }
-        ui.label(format!("{number} {name}"));
+        let runs = [
+            plain(&format!("{number} ")),
+            StyledRun {
+                text: (*name).to_owned(),
+                link: link.clone(),
+                ..StyledRun::default()
+            },
+        ];
+        clicked = clicked.or(say(ui, &runs, own));
     }
+    clicked
 }
 
 /// One object as a list holds it: its words, its id and its noun.

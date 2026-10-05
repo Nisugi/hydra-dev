@@ -14,7 +14,7 @@
 
 use std::collections::BTreeMap;
 
-use hydra_protocol::frame::LinkKind;
+use hydra_protocol::frame::{Link, LinkKind};
 use hydra_protocol::runs::Runs;
 
 /// The stream the list comes on.
@@ -27,6 +27,9 @@ pub struct KnownSpell {
     pub name: String,
     /// The circle header it was listed under: `Minor Spiritual`.
     pub circle: Option<String>,
+    /// The game's link to it, as the list sent it: what a click on the
+    /// spell asks.
+    pub link: Link,
 }
 
 /// The spells the game lists, by number.
@@ -92,9 +95,10 @@ impl KnownSpells {
     pub(super) fn read_line(&mut self, line: &Runs) {
         match classify(line) {
             Some(Row::Circle(circle)) => self.circle = Some(circle),
-            Some(Row::Spell { number, name }) => {
+            Some(Row::Spell { number, name, link }) => {
                 let circle = self.circle.clone();
-                self.spells.insert(number, KnownSpell { name, circle });
+                self.spells
+                    .insert(number, KnownSpell { name, circle, link });
             }
             None => {}
         }
@@ -112,6 +116,8 @@ pub enum Row {
         number: u32,
         /// As the list names it.
         name: String,
+        /// The game's link to it.
+        link: Link,
     },
 }
 
@@ -127,6 +133,7 @@ pub fn classify(line: &Runs) -> Option<Row> {
             return Some(Row::Spell {
                 number,
                 name: link.text.clone(),
+                link: link.clone(),
             });
         }
     }

@@ -97,7 +97,12 @@ pub(super) fn draw(
             });
             return clicked;
         }
-        Widget::Spellbook => scrolled(ui, &mut |ui| lists::spellbook(ui, state)),
+        Widget::Spellbook => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| clicked = lists::spellbook(ui, state, own));
+            return clicked;
+        }
         Widget::Quick => {
             let look = chosen.quick.clone().unwrap_or_default();
             return super::quick::quick(ui, state, &look, seen.who.is_none());

@@ -122,3 +122,20 @@ fn the_three_row_shapes_classify_as_themselves() {
         .count();
     assert_eq!((circles, spells), (5, 53));
 }
+
+#[test]
+fn a_spell_keeps_the_games_link_to_it() {
+    // The list's link is what a click on the spell asks: its id, its noun
+    // (the number) and its coord, as the game sent them.
+    let state = fed(LIST);
+    let link = &state.known_spells.get(102).expect("listed").link;
+    assert_eq!(link.text, "Spirit Barrier");
+    assert_eq!(link.coord.as_deref(), Some("2524,1865"));
+    assert_eq!(
+        link.kind,
+        hydra_protocol::frame::LinkKind::Exist {
+            id: "-10966483".to_owned(),
+            noun: "102".to_owned(),
+        }
+    );
+}

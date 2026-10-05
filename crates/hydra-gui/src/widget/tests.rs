@@ -688,15 +688,16 @@ fn hydras_messages_fall_back_to_the_story() {
 fn the_lists_say_what_the_character_has() {
     use super::lists::{containers_listed, reserved, spells_listed};
     let mut harness = Harness::builder().with_size((300.0, 500.0)).build_ui(|ui| {
-        spells_listed(
+        let _ = spells_listed(
             ui,
             &[
-                (101, "Spirit Warding I", Some("Minor Spiritual")),
-                (103, "Spirit Defense", Some("Minor Spiritual")),
-                (401, "Elemental Defense I", Some("Minor Elemental")),
+                (101, "Spirit Warding I", Some("Minor Spiritual"), None),
+                (103, "Spirit Defense", Some("Minor Spiritual"), None),
+                (401, "Elemental Defense I", Some("Minor Elemental"), None),
             ],
+            true,
         );
-        spells_listed(ui, &[]);
+        let _ = spells_listed(ui, &[], true);
         let _ = reserved(
             ui,
             Some(&[
@@ -744,12 +745,20 @@ fn the_lists_say_what_the_character_has() {
     assert!(harness.query_by_label("a gold ring").is_some(), "opened");
 }
 
-/// What the reserve and a container hold is each a link to the object, on
-/// the window's own character; on another's it only shows.
+/// What the reserve and a container hold, and each spell in the
+/// spellbook, is a link, on the window's own character; on another's it
+/// only shows.
 #[test]
 fn what_a_list_holds_is_a_link() {
-    use super::lists::{containers_listed, reserved};
+    use super::lists::{containers_listed, reserved, spells_listed};
+    let spell = hydra_ui::RunLink::Object {
+        exist: "-10966483".to_owned(),
+        noun: "102".to_owned(),
+        coord: Some("2524,1865".to_owned()),
+    };
+    let listed = spell.clone();
     let clicked = |own: bool, label: &str| {
+        let listed = listed.clone();
         let mut harness = Harness::builder().with_size((300.0, 300.0)).build_ui_state(
             move |ui, clicked: &mut Option<Clicked>| {
                 let reserve =
@@ -763,7 +772,12 @@ fn what_a_list_holds_is_a_link() {
                     )],
                     own,
                 );
-                if let Some(now) = reserve.or(container) {
+                let spells = spells_listed(
+                    ui,
+                    &[(102, "Spirit Barrier", None, Some(listed.clone()))],
+                    own,
+                );
+                if let Some(now) = reserve.or(container).or(spells) {
                     *clicked = Some(now);
                 }
             },
@@ -795,6 +809,7 @@ fn what_a_list_holds_is_a_link() {
     for (label, link) in [
         ("R1: a steel broadsword", object("11", "broadsword")),
         ("a gold ring", object("1", "ring")),
+        ("102 Spirit Barrier", spell),
     ] {
         let Some(Clicked::Link(got, _)) = clicked(true, label) else {
             panic!("{label}: a link clicked");
