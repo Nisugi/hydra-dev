@@ -109,11 +109,17 @@ pub(super) fn draw_route(
         painter.line_segment([to_screen(a), to_screen(b)], Stroke::new(width, colour));
     }
     if flow {
-        let along: Vec<Pos2> = rooms
-            .iter()
-            .filter_map(|room| drawn_at(layers, *room))
-            .map(to_screen)
-            .collect();
+        // Only along the line: where a room of the route is not drawn the
+        // line stops, and the marks stop with it rather than cut across.
+        let mut along: Vec<Pos2> = Vec::new();
+        for room in rooms {
+            if let Some(at) = drawn_at(layers, *room) {
+                along.push(to_screen(at));
+            } else {
+                draw_flow(painter, rect, &along, colour, width);
+                along.clear();
+            }
+        }
         draw_flow(painter, rect, &along, colour, width);
     }
     let goal = rooms.last().copied();
