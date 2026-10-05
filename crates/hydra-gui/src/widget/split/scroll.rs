@@ -106,14 +106,17 @@ struct Heights {
 }
 
 /// What else lays a line out, hashed: the line spacing, the wrap, and the
-/// story's font as well as the body's -- the game's lines are drawn in the
-/// story's, which a theme sizes on its own.
+/// story's font and the monospace one as well as the body's -- the game's
+/// lines are drawn in the story's, its tables in the monospace one, each
+/// sized on its own.
 fn look_of(ui: &egui::Ui) -> u64 {
     let story = crate::theme::story_font(ui.style());
+    let mono = egui::TextStyle::Monospace.resolve(ui.style());
     egui::util::hash((
         ui.spacing().item_spacing.y.to_bits(),
         format!("{:?}", ui.wrap_mode()),
         format!("{story:?}"),
+        format!("{mono:?}"),
     ))
 }
 
@@ -219,6 +222,26 @@ impl Tops {
 mod look_tests {
     /// The story's font sizes the game's lines: a change to it alone lays
     /// every line out anew.
+    #[test]
+    fn the_monospace_font_is_part_of_the_look() {
+        let looks: Vec<u64> = [12.0, 24.0]
+            .into_iter()
+            .map(|size| {
+                let look = std::cell::Cell::new(0);
+                let mut harness = egui_kittest::Harness::new_ui(|ui| {
+                    ui.style_mut()
+                        .text_styles
+                        .insert(egui::TextStyle::Monospace, egui::FontId::monospace(size));
+                    look.set(super::look_of(ui));
+                });
+                harness.run();
+                drop(harness);
+                look.get()
+            })
+            .collect();
+        assert_ne!(looks[0], looks[1]);
+    }
+
     #[test]
     fn the_story_font_is_part_of_the_look() {
         let looks: Vec<u64> = [14.0, 28.0]
