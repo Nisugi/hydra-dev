@@ -143,9 +143,28 @@ it should be. Yours to say.
   falls, and may name the listener as the speaker.
 - **The shipboard herb bounty** (`... aboard the <ship> ...`): no line in
   the logs; its town is read by the same rule as the culls', untested.
+- **Verse recited or sung**: a recited or sung line comes in pieces the
+  chunk readers do not yet put back together, so a fact said in verse is
+  not read.
 
 ## Smaller findings not yet taken up
 
+- **Routines that send again on an answer they do not know**
+  (`hydra-travel/src/walk/routines`): the rune staircase, the altar
+  levers, the signposts, the mirror and the bronze gate each send their
+  command again when the answer is not one they know, each with its own
+  loop and limit, rather than one rule shared by all.
+- **Where a batch left off**: during a batch of moves, locating the
+  character trusts "left room X" across several arrivals at once; a move
+  the game dropped in between could place it a room off.
+- **Tests on the shipped map** (`hydra-map/src/lay.rs`, travel's
+  reachability): tests name areas and room numbers of the map Hydra ships,
+  so a new map can fail them without a fault in the code. The check that
+  `.go2` finds a way before it stops the walk under way has no test,
+  since it needs a map with a known way and a known dead end.
+- **GPU pictures in tests**: picture tests are taken one at a time, since
+  several wgpu devices at once crashed the test run (an access violation).
+  Why they crash is not known; the lock hides it.
 - **Pictures** (`hydra-gui/src/pictures.rs`): a picture is decoded on the
   window's thread the first time it is drawn and each time its file
   changes, which a large one makes a pause; and its texture is freed when
