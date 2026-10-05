@@ -407,13 +407,16 @@ async fn let_go(child: Child, quit: &CancellationToken, ended: Ended) -> Ended {
 }
 
 fn spawn(launch: &Launch, port: u16) -> std::io::Result<Child> {
+    // Whole: Lich runs in its own folder, where a path relative to here
+    // would be looked for again from there.
+    let lich = std::path::absolute(&launch.lich).unwrap_or_else(|_| launch.lich.clone());
     let mut command = crate::child::command(&launch.ruby);
     command
         .arg("-e")
         .arg(STORMFRONT)
         .arg("-e")
         .arg(LOAD)
-        .arg(&launch.lich)
+        .arg(&lich)
         .args(["--pipe", "--stormfront", "--sentinel", "-g"])
         .arg(format!("127.0.0.1:{port}"))
         .args(&launch.args)
@@ -422,7 +425,7 @@ fn spawn(launch: &Launch, port: u16) -> std::io::Result<Child> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    if let Some(folder) = launch.lich.parent().filter(|f| !f.as_os_str().is_empty()) {
+    if let Some(folder) = lich.parent().filter(|f| !f.as_os_str().is_empty()) {
         command.current_dir(folder);
     }
     command.spawn()

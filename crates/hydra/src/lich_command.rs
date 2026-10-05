@@ -343,6 +343,8 @@ fn folder(dir: &Path) -> Result<Option<PathBuf>, String> {
 /// `lich.rbw`.
 fn keep_folder(dir: &Path, folder: &str) -> Result<String, String> {
     let folder = PathBuf::from(folder.trim().trim_matches('"'));
+    // Kept whole, so it means the same wherever Hydra is started from.
+    let folder = std::path::absolute(&folder).unwrap_or(folder);
     if !folder.join("lich.rbw").is_file() {
         return Err(format!("{} has no lich.rbw in it", folder.display()));
     }

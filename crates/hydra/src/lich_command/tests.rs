@@ -115,3 +115,26 @@ fn the_folder_is_kept_once_it_holds_lich() {
     assert_eq!(folder(&dir), Ok(Some(lich)));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A folder said relative to where Hydra was started is kept whole: Lich
+/// runs in its own folder, where the relative path would be looked for
+/// again from there.
+#[test]
+fn a_relative_folder_is_kept_whole() {
+    let dir = std::env::temp_dir().join(format!("hydra-lich-relative-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let relative = PathBuf::from(format!(
+        "../../target/hydra-lich-rel-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&relative).unwrap();
+    std::fs::write(relative.join("lich.rbw"), "").unwrap();
+    let kept = keep_folder(&dir, &relative.display().to_string());
+    let saved = folder(&dir);
+    let _ = std::fs::remove_dir_all(&relative);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(kept.is_ok(), "{kept:?}");
+    let saved = saved.unwrap().unwrap();
+    assert!(saved.is_absolute(), "{}", saved.display());
+}
