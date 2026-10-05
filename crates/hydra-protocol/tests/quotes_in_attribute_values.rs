@@ -131,13 +131,18 @@ fn a_possessive_noun_is_read_whole() {
         Frame::Component { body, .. } => Some(
             body.runs
                 .iter()
-                .filter_map(|r| r.link.as_ref().map(|l| l.text.as_str()))
+                .filter_map(|r| match r.link.as_ref().map(|l| &l.kind) {
+                    Some(hydra_protocol::frame::LinkKind::Exist { noun, .. }) => Some(noun.clone()),
+                    _ => None,
+                })
                 .collect::<String>(),
         ),
         _ => None,
     })
     .collect();
-    assert_eq!(nouns, vec!["a jack-o'-lantern".to_owned()]);
+    // The `noun` attribute, which is what is keyed on -- not the link's
+    // text, which carries no quote to stop at.
+    assert_eq!(nouns, vec!["jack-o'-lantern".to_owned()]);
 }
 
 #[test]

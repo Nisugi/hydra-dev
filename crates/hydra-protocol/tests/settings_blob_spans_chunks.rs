@@ -201,27 +201,38 @@ fn an_ordinary_runaway_line_is_still_truncated_and_reported() {
     );
 }
 
+/// The byte that trips the cap is kept: a runaway line is reported as one
+/// `MalformedTag` holding every byte up to and with that one. Seen on a
+/// plain line, since a settings blob's bytes are consumed unseen.
 #[test]
 fn the_byte_that_trips_the_cap_is_not_lost() {
-    // A line of exactly `CAP + 1` printable bytes with a marker at the very end.
-    // The cap arm never pushed the triggering byte, so one byte per boundary was
-    // silently dropped -- invisible in a blob, but this is a parser, and a byte
-    // it says it saw must be a byte it saw.
-    let mut wire = "<settings client='1'>".to_owned();
-    while wire.len() < CAP - 1 {
-        wire.push('y');
-    }
-    // These two bytes straddle the cap.
-    wire.push('A');
-    wire.push('B');
-    wire.push_str("</settings>\n<nav rm='7'/>\n");
+    let mut wire = "y".repeat(CAP);
+    // The byte past the cap: the one that trips it.
+    wire.push('Z');
+    wire.push_str(
+        "the rest of the runaway line
+<nav rm='7'/>
+",
+    );
     let found = frames(wire.as_bytes());
-
+    let raw = found
+        .iter()
+        .find_map(|f| match f {
+            Frame::MalformedTag { raw } => Some(raw.as_str()),
+            _ => None,
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        raw.len(),
+        CAP + 1,
+        "every byte up to the cap, and the one past it"
+    );
+    assert!(raw.ends_with('Z'), "the byte that tripped the cap is kept");
     assert!(
         found
             .iter()
             .any(|f| matches!(f, Frame::RoomId { id } if id.as_deref() == Some("7"))),
-        "the region did not close, so the following line was swallowed"
+        "the parser resumes on the next line"
     );
 }
 

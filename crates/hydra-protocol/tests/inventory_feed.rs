@@ -407,6 +407,25 @@ mod view_item {
         );
     }
 
+    /// A `<br>` inside a section breaks the line there, as a line's end
+    /// does.
+    #[test]
+    fn a_br_inside_a_section_is_a_newline() {
+        let results = detail(&[
+            r"<inventoryViewItem id='iv1' exist='9'><result command='analyze'>First line.<br/>Second line.",
+            r"</result></inventoryViewItem>",
+        ])
+        .results;
+        assert_eq!(
+            sections(&results),
+            [(
+                "analyze",
+                "First line.
+Second line."
+            )]
+        );
+    }
+
     #[test]
     fn a_closed_container_is_flagged_by_presence() {
         // The value is irrelevant; the wire sends `closed='1'`, and only
