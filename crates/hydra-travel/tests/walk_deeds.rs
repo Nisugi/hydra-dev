@@ -64,6 +64,15 @@ fn map_of(rooms: &str) -> Option<Map> {
 }
 
 async fn set_out(stop: &CancellationToken, map: Map) -> (Walking, TranscriptHandle) {
+    set_out_with(stop, map, 3).await
+}
+
+/// [`set_out`], walking to `goal`.
+async fn set_out_with(
+    stop: &CancellationToken,
+    map: Map,
+    goal: u32,
+) -> (Walking, TranscriptHandle) {
     let (source, game) = AnsweringSource::logged_in(PROMPT);
     game.say(b"<right exist=\"11\" noun=\"sword\">broadsword</right>\n<left>Empty</left>\n");
     game.say(&arrival(1001));
@@ -77,7 +86,7 @@ async fn set_out(stop: &CancellationToken, map: Map) -> (Walking, TranscriptHand
         let walked = walk(
             &handle,
             &map,
-            RoomId(3),
+            RoomId(goal),
             Setting::default(),
             &stop,
             |_| {},
@@ -165,7 +174,7 @@ async fn a_key_goes_back_where_the_game_said_it_came_from() {
             "go spiked gate"
         ]
     );
-    assert_eq!(walked.still_out, None);
+    assert!(walked.still_out.is_empty());
 }
 
 /// A key the game would not take back -- its cloak shut -- is still out
@@ -190,10 +199,61 @@ async fn a_key_the_game_would_not_take_back_is_still_out() {
     game.answer("go spiked gate", &arrival(1003));
     let (walked, _) = walking.await.unwrap();
     assert_eq!(walked.ended, Ended::Arrived);
-    assert_eq!(
-        walked.still_out.as_ref().map(|(name, _)| name.as_str()),
-        Some("heavy key")
+    let out: Vec<&str> = walked
+        .still_out
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(out, ["heavy key"]);
+}
+
+/// Two gates, a key for each.
+const TWO_GATES: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[
+     {"to":3,"kind":"scripted","cost":1,"steps":[{"take_out":"heavy key"},
+        {"put":"unlock spiked gate with my heavy key"},{"put_back":null},
+        {"move":"go spiked gate"}]}]},
+  {"id":3,"uid":[1003],"exits":[
+     {"to":4,"kind":"scripted","cost":1,"steps":[{"take_out":"brass key"},
+        {"put":"unlock iron door with my brass key"},{"put_back":null},
+        {"move":"go iron door"}]}]},
+  {"id":4,"uid":[1004]}
+]"#;
+
+/// A key the game would not take back is still owed after another is
+/// taken out and put back on the same walk: the second does not hide it.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_key_still_out_is_not_forgotten_for_a_later_one() {
+    let stop = CancellationToken::new();
+    let (walking, game) = set_out_with(&stop, map_of(TWO_GATES).unwrap(), 4).await;
+    game.answer(
+        "get my heavy key",
+        b"You remove <a exist=\"77\" noun=\"key\">a heavy iron key</a> from in <a exist=\"88\" noun=\"cloak\">your cloak</a>.\n<prompt time=\"2\">&gt;</prompt>\n",
     );
+    game.answer("unlock spiked gate with my heavy key", PROMPT);
+    game.answer(
+        "put #77 in #88",
+        b"Your cloak is closed.\n<prompt time=\"3\">&gt;</prompt>\n",
+    );
+    game.answer("go spiked gate", &arrival(1003));
+    game.answer(
+        "get my brass key",
+        b"You remove <a exist=\"66\" noun=\"key\">a brass key</a> from in <a exist=\"89\" noun=\"pouch\">your pouch</a>.\n<prompt time=\"4\">&gt;</prompt>\n",
+    );
+    game.answer("unlock iron door with my brass key", PROMPT);
+    game.answer(
+        "put #66 in #89",
+        b"You put <a exist=\"66\" noun=\"key\">a brass key</a> in <a exist=\"89\" noun=\"pouch\">your pouch</a>.\n<prompt time=\"5\">&gt;</prompt>\n",
+    );
+    game.answer("go iron door", &arrival(1004));
+    let (walked, _) = walking.await.unwrap();
+    assert_eq!(walked.ended, Ended::Arrived);
+    let out: Vec<&str> = walked
+        .still_out
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(out, ["heavy key"]);
 }
 
 /// No key: nothing is unlocked, and the walk goes the long way.

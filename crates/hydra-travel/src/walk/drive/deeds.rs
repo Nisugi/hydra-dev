@@ -91,25 +91,31 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             }
             Deed::TakeOut(name) => {
                 self.put(trip, &format!("get my {name}")).await?;
-                self.taken = kept::taken_from(&self.answer).map(|(thing, container)| Taken {
-                    thing,
-                    container,
-                    name,
-                    sent_back: false,
-                });
-                if self.taken.is_none() {
-                    trip.could_not();
+                match kept::taken_from(&self.answer) {
+                    Some((thing, container)) => self.taken.push(Taken {
+                        thing,
+                        container,
+                        name,
+                        sent_back: false,
+                        owed: true,
+                    }),
+                    None => trip.could_not(),
                 }
             }
             Deed::PutBack => {
-                if let Some(taken) = &self.taken {
+                // The crossing's own take-out: the last still owed a put-back.
+                if let Some(at) = self.taken.iter().rposition(|taken| taken.owed) {
+                    let taken = &self.taken[at];
                     let command = format!("put #{} in #{}", taken.thing, taken.container);
                     let answer = self.put(trip, &command).await?;
                     // Forgotten only once the game says it went back: a shut
                     // container or a full one leaves it out, and the player
-                    // is told so as the walk ends.
+                    // is told so as the walk ends. Either way this crossing's
+                    // put-back is done.
                     if kept::put_back(&answer) {
-                        self.taken = None;
+                        self.taken.remove(at);
+                    } else {
+                        self.taken[at].owed = false;
                     }
                 }
             }

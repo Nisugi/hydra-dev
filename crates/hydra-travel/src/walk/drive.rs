@@ -147,9 +147,10 @@ pub struct Walked {
     pub stance_before: Option<String>,
     /// The language a crossing replaced and did not put back.
     pub speech_before: Option<String>,
-    /// What a crossing took out of a container (as the map names it) and
-    /// was not seen to put back; and whether a stop's one put-back was sent.
-    pub still_out: Option<(String, bool)>,
+    /// What crossings took out of containers (as the map names each) and
+    /// were not seen to put back; and whether a stop's one put-back was
+    /// sent for each.
+    pub still_out: Vec<(String, bool)>,
     /// The instabilities seen lately, when the walk changed them: to keep.
     pub instabilities: Option<Vec<super::instability::Seen>>,
 }
@@ -197,7 +198,7 @@ pub async fn walk(
         stored: Vec::new(),
         stance_before: None,
         speech_before: None,
-        taken: None,
+        taken: Vec::new(),
         behind: Vec::new(),
         found: HashMap::new(),
         unanswered: None,
@@ -237,7 +238,11 @@ pub async fn walk(
         still_stored: driver.stored,
         stance_before: driver.stance_before,
         speech_before: driver.speech_before,
-        still_out: driver.taken.map(|taken| (taken.name, taken.sent_back)),
+        still_out: driver
+            .taken
+            .into_iter()
+            .map(|taken| (taken.name, taken.sent_back))
+            .collect(),
         instabilities: driver.instabilities_changed.then_some(driver.instabilities),
     }
 }
@@ -252,7 +257,7 @@ fn gone(trip: &Trip) -> Walked {
         still_stored: Vec::new(),
         stance_before: None,
         speech_before: None,
-        still_out: None,
+        still_out: Vec::new(),
         instabilities: None,
     }
 }
@@ -296,6 +301,8 @@ struct Taken {
     container: String,
     name: String,
     sent_back: bool,
+    /// Its crossing's put-back is still to come.
+    owed: bool,
 }
 
 struct Driver<'a, F, W> {
@@ -322,7 +329,9 @@ struct Driver<'a, F, W> {
     stored: Vec<Stored>,
     stance_before: Option<String>,
     speech_before: Option<String>,
-    taken: Option<Taken>,
+    /// What the crossings took out, first first: the last is the one a
+    /// put-back puts back.
+    taken: Vec<Taken>,
     /// Who a crossing is still waiting for, by id.
     behind: Vec<String>,
     /// Facts the pre-flight found out: the day passes held.
@@ -704,7 +713,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         if self.dead() {
             return;
         }
-        if let Some(taken) = &mut self.taken {
+        for taken in self.taken.iter_mut().rev() {
             let command = format!("put #{} in #{}", taken.thing, taken.container);
             taken.sent_back = self.handle.write(&command, Origin::Travel).await;
         }

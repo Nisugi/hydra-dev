@@ -554,7 +554,7 @@ fn ended(handle: &SessionHandle, roster_name: &str, walked: &Walked, ours: bool)
 /// language.
 fn left_undone(walked: &Walked) -> Vec<String> {
     let mut said = Vec::new();
-    if let Some((name, sent_back)) = &walked.still_out {
+    for (name, sent_back) in &walked.still_out {
         said.push(if *sent_back {
             format!("your {name} was out; I put it back once, and did not wait to see.")
         } else {

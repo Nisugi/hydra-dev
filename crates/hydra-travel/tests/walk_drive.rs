@@ -80,7 +80,7 @@ async fn set_out_after(
                     still_stored: Vec::new(),
                     stance_before: None,
                     speech_before: None,
-                    still_out: None,
+                    still_out: Vec::new(),
                     instabilities: None,
                 },
                 Vec::new(),
