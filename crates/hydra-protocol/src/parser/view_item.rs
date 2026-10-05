@@ -185,8 +185,12 @@ impl Parser {
                 }
                 ControlFlow::Continue(())
             }
+            // The break itself, not through the text path, which strips
+            // control characters and would take the newline with them.
             ("br", _) => {
-                self.view_item_text("\n");
+                if let Some(view) = self.view_item.as_mut() {
+                    view.append_text("\n");
+                }
                 ControlFlow::Continue(())
             }
             // An item link inside the prose. This parser already types
