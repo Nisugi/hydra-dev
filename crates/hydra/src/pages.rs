@@ -392,15 +392,27 @@ fn theme_change(
 /// says it.
 fn disk_used(character: &str) -> String {
     use hydra_ui::settings::size;
+    use std::fmt::Write as _;
     match archive::usage(&writer::root(), character) {
         Ok(usage) if usage.days == 0 => "Nothing is kept yet.".to_owned(),
-        Ok(usage) => format!(
-            "Kept now: {} days, {} in all ({} plain, {} archived).",
-            usage.days,
-            size(usage.total()),
-            size(usage.plain),
-            size(usage.archived)
-        ),
+        Ok(usage) => {
+            let mut said = format!(
+                "Kept now: {} days, {} in all ({} plain, {} archived).",
+                usage.days,
+                size(usage.total()),
+                size(usage.plain),
+                size(usage.archived)
+            );
+            if !usage.unreadable.is_empty() {
+                let _ = write!(
+                    said,
+                    " {} archive(s) could not be read, and their days are not listed: {}.",
+                    usage.unreadable.len(),
+                    usage.unreadable.join("; ")
+                );
+            }
+            said
+        }
         Err(why) => format!("The log could not be read: {why}"),
     }
 }

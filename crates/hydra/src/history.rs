@@ -427,6 +427,11 @@ fn days(root: &Path, character: &str, keep_days: u32) -> std::io::Result<Vec<Str
     if days.len() > DAYS_SHOWN {
         lines.push(format!("  and {} more", days.len() - DAYS_SHOWN));
     }
+    for why in &usage.unreadable {
+        lines.push(format!(
+            "Could not read an archive, so its days are not listed: {why}"
+        ));
+    }
     if keep_days > 0 {
         let doomed = retention::doomed(root, character, keep_days, &hydra_net::date_dir())?;
         lines.push(format!(
@@ -590,6 +595,33 @@ mod tests {
         assert_eq!(lines[1], "06:47:13 [main] A kobold dies.");
         assert!(run(&root, "Nisugi", 0, parsed("history search /(/")).is_err());
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// An archive that cannot be read: the days and the search still
+    /// answer from what can be, and the days name it.
+    #[test]
+    fn an_unreadable_archive_is_named_and_the_rest_read() {
+        let root = std::env::temp_dir().join(format!("hydra-history-bad-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let path = writer::day_path(&root, "Nisugi", "2026-09-21");
+        std::fs::create_dir_all(path.parent().expect("a parent")).expect("mkdir");
+        std::fs::write(
+            &path,
+            "[06:47:12.481][main] You see a rock.
+",
+        )
+        .expect("write");
+        let broken = hydra_session::player_log::archive::path(&root, "Nisugi", "2026-09");
+        std::fs::write(&broken, "not a gzip archive").expect("write");
+        let days = run(&root, "Nisugi", 0, parsed("history")).expect("days");
+        let found = run(&root, "Nisugi", 0, parsed("history search rock")).expect("search");
+        let _ = std::fs::remove_dir_all(&root);
+        assert!(
+            days.iter()
+                .any(|line| line.contains("Could not read an archive")),
+            "{days:?}"
+        );
+        assert_eq!(found.len(), 2, "{found:?}");
     }
 
     #[test]

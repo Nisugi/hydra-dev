@@ -248,9 +248,12 @@ pub fn days(root: &Path, character: &str) -> io::Result<Vec<String>> {
 /// under way (or cut off by a power loss), and half a line would read as a
 /// whole one.
 ///
+/// An archive that cannot be read is passed over: what it held of the day
+/// is not given, and the rest is.
+///
 /// # Errors
 ///
-/// A failure to read a file or an archive that exists.
+/// A failure to read a day-file that exists.
 pub fn read_day(root: &Path, character: &str, day: &str) -> io::Result<Vec<Entry>> {
     let ours = |name: &str| writer::piece(name).filter(|(of, _)| of == day);
     let mut parts: BTreeMap<(Date, String), Vec<u8>> = BTreeMap::new();
@@ -271,7 +274,13 @@ pub fn read_day(root: &Path, character: &str, day: &str) -> io::Result<Vec<Entry
         }
     }
     for path in archives_for(root, character, day) {
-        for (name, bytes) in archive::read(&path, |name| ours(name).is_some())? {
+        // One that cannot be read gives none of its lines, and the rest of
+        // the day is still read: the disk-use summary names it
+        // ([`archive::usage`]).
+        let Ok(members) = archive::read(&path, |name| ours(name).is_some()) else {
+            continue;
+        };
+        for (name, bytes) in members {
             if let Some((_, stretch)) = ours(&name) {
                 parts.entry((stretch, name)).or_insert(bytes);
             }

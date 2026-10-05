@@ -313,3 +313,19 @@ fn an_unreadable_archive_does_not_hide_the_other_days() {
     assert_eq!(usage.unreadable.len(), 1, "{usage:?}");
     assert!(usage.unreadable[0].contains("2026-05"), "{usage:?}");
 }
+
+/// A day beside an archive that cannot be read is still read, from the
+/// files that can be: the archive is named in the disk-use summary.
+#[test]
+fn a_day_beside_an_unreadable_archive_is_still_read() {
+    let root = temp_dir("unreadable-beside");
+    file(&root, "2026-09-28", &["yesterday"]).expect("write");
+    fs::write(
+        archive::path(&root, "Nisugi", "2026-09"),
+        b"not a gzip archive",
+    )
+    .expect("write");
+    let read = texts(&root, "2026-09-28");
+    let _ = fs::remove_dir_all(&root);
+    assert_eq!(read.expect("read"), ["yesterday"]);
+}
