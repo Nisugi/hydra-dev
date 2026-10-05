@@ -168,6 +168,8 @@ pub struct Ocean {
     piers: HashMap<i64, usize>,
     /// Each pier's title, and the port it belongs to.
     pier_titles: HashMap<String, usize>,
+    /// Each pier's land room, and its title.
+    pier_rooms: Vec<(i64, String)>,
 }
 
 impl Ocean {
@@ -199,6 +201,7 @@ impl Ocean {
             ocean.piers.insert(pier, port);
             if let Some(title) = row.get(2) {
                 ocean.pier_titles.insert((*title).to_owned(), port);
+                ocean.pier_rooms.push((pier, (*title).to_owned()));
             }
         }
         Ok(ocean)
@@ -254,6 +257,20 @@ impl Ocean {
         self.pier_titles
             .get(title)
             .and_then(|&at| self.ports.get(at))
+    }
+
+    /// The land rooms of the pier titled `title`, in the game's order: a
+    /// pier is several rooms long, and a ship lies in one of them.
+    #[must_use]
+    pub fn piers_titled(&self, title: &str) -> Vec<i64> {
+        let mut rooms: Vec<i64> = self
+            .pier_rooms
+            .iter()
+            .filter(|(_, known)| known == title)
+            .map(|(room, _)| *room)
+            .collect();
+        rooms.sort_unstable();
+        rooms
     }
 
     /// The port the game describes from the water as `looks`: `diverse`.
@@ -459,6 +476,9 @@ mod tests {
             ("Solhaven", 7_116_362)
         );
         assert_eq!(ocean.piers_of(solhaven).count(), 25);
+        let green = ocean.piers_titled("North 'Haven Quay, Green Pier");
+        assert_eq!(green.len(), 5, "a pier is five rooms: {green:?}");
+        assert!(green.contains(&7_124_001));
         assert_eq!(
             ocean.port_of_pier(7_124_101),
             None,
