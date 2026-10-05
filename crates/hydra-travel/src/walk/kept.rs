@@ -53,7 +53,8 @@ pub(super) fn put_back(answer: &[ChunkLine]) -> bool {
         .any(|line| line.text().starts_with("You put "))
 }
 
-/// `#id` for the thing with exactly this name: on the walker first, then in
+/// `#id` for the thing with exactly this name: on the walker first -- the
+/// inventory snapshot, then the worn list -- then in
 /// the room -- its objects, and what its description links (a building with
 /// a long name). Names are as the game links them: no article.
 pub(super) fn item_id(state: &GameState, name: &str) -> Option<String> {
@@ -61,6 +62,13 @@ pub(super) fn item_id(state: &GameState, name: &str) -> Option<String> {
         let named = format!("{} {}", item.adjective, item.noun);
         (named.trim() == name || item.name == name).then(|| item.id.clone())
     });
+    // Worn, by the list the login sends: its whole name, or its end, as
+    // the map names a thing by its last adjective and noun.
+    let worn = || {
+        state.worn.items()?.iter().find_map(|item| {
+            (item.text == name || item.text.ends_with(&format!(" {name}"))).then(|| item.id.clone())
+        })
+    };
     let room = &state.room;
     let shown = || {
         room.objects
@@ -77,7 +85,7 @@ pub(super) fn item_id(state: &GameState, name: &str) -> Option<String> {
                 _ => None,
             })
     };
-    carried.or_else(shown).or_else(described)
+    carried.or_else(worn).or_else(shown).or_else(described)
 }
 
 /// A command with every `{item:name}` made `#id`. `None` when the walker has
@@ -99,6 +107,30 @@ pub(super) fn with_items(command: &str, state: &GameState) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A worn thing, named as a crossing names it, is found by the worn
+    /// list the login sends: play has no inventory snapshot.
+    #[test]
+    fn a_worn_thing_is_found_by_the_worn_list() {
+        let mut state = GameState::default();
+        let mut parser = hydra_protocol::Parser::new();
+        let wire = concat!(
+            "<clearStream id='inv' ifClosed=''/><pushStream id='inv'/>Your worn items are:
+",
+            "  a <a exist=\"2376165\" noun=\"key\">heavy iron key</a>
+",
+            "<popStream/><prompt time=\"1\">&gt;</prompt>
+",
+        );
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            state.apply(&frame);
+        }
+        assert_eq!(item_id(&state, "iron key").as_deref(), Some("2376165"));
+        assert_eq!(
+            with_items("turn {item:heavy iron key}", &state).as_deref(),
+            Some("turn #2376165")
+        );
+    }
 
     #[test]
     fn guildspeak_is_what_speak_wizard_sets() {
