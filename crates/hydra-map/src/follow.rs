@@ -60,6 +60,8 @@ pub fn room_of(map: &Map, state: &GameState, whence: Origin) -> Option<RoomId> {
 pub struct Follower {
     last: Option<(u32, RoomId)>,
     next_door: Option<NextDoorKept>,
+    /// Its ship, followed across the ocean.
+    navigator: crate::Navigator,
 }
 
 /// The maps next door of the sheet `.0`, worked out when `.1` sheets were
@@ -70,6 +72,29 @@ impl Follower {
     /// Where `state` puts the character, as its minimap draws it, over the
     /// one `map` and `atlas` every character shares.
     pub fn view(&mut self, map: &Map, atlas: &Atlas, state: &GameState) -> MinimapView {
+        let land = self.land_view(map, atlas, state);
+        let Ok(ocean) = crate::ocean() else {
+            return land;
+        };
+        match self.navigator.fix(ocean, state) {
+            crate::Sailing::Ashore => land,
+            sailing => MinimapView::Ocean {
+                sailing,
+                heading: state
+                    .ship
+                    .legs
+                    .back()
+                    .and_then(|leg| crate::Heading::named(&leg.heading)),
+                deck: match land {
+                    MinimapView::Here { scene, room, .. } => Some((scene, room)),
+                    _ => None,
+                },
+            },
+        }
+    }
+
+    /// The room `state` puts the character in, on its area's sheet.
+    fn land_view(&mut self, map: &Map, atlas: &Atlas, state: &GameState) -> MinimapView {
         let room = room_of(map, state, whence(self.last, state.arrivals));
         self.last = room.map(|room| (state.arrivals, room));
         let Some(room) = room else {

@@ -11,7 +11,9 @@ mod atlas;
 mod follow;
 mod lay;
 mod next_door;
+pub(crate) mod ocean;
 mod room;
+mod sailing;
 mod scene;
 mod shown;
 
@@ -21,7 +23,9 @@ use std::sync::{Arc, OnceLock};
 pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
 pub use follow::{Follower, room_of};
+pub use ocean::{Heading, Ocean, OceanRoom, Port, ocean};
 pub use room::described;
+pub use sailing::{Navigator, Sailing};
 pub use scene::{
     EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
 };

@@ -26,6 +26,16 @@ pub enum MinimapView {
         /// The route travel shows on it, if any ([`crate::show_route`]).
         route: Option<Arc<crate::ShownRoute>>,
     },
+    /// Aboard a ship: where it is on the ocean, and the deck.
+    Ocean {
+        /// Where the ship is.
+        sailing: crate::Sailing,
+        /// The way it last moved.
+        heading: Option<crate::Heading>,
+        /// The deck plan, laid out, and the room of it the character is
+        /// in; `None` until it is laid out.
+        deck: Option<(Arc<MapScene>, u32)>,
+    },
     /// Nothing to draw yet, and why, to say where the map would be.
     Waiting(String),
 }
