@@ -8,7 +8,6 @@ use hydra_ui::StyledRun;
 
 use super::{Seen, Widget, character, lists, room, status};
 use crate::bar::{self, Amount, Bar};
-use crate::text;
 use crate::theme::{self, T};
 
 /// Draw `widget` for `seen` into `ui`. Following another character, a
@@ -210,12 +209,15 @@ pub(super) fn draw(
             .color(theme::color(ui.ctx(), T::RoomName))
             .strong(),
         ),
-        Widget::RoomDescription => scrolled(ui, &mut |ui| {
-            match state.and_then(hydra_ui::room_description) {
-                Some(runs) => ui.label(text::job(&runs, ui.style(), &theme::palette(ui.ctx()))),
-                None => ui.weak("Description unknown"),
-            };
-        }),
+        // Another character's description only shows, as its room does.
+        Widget::RoomDescription => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| {
+                clicked = super::described::description(ui, state, own);
+            });
+            return clicked;
+        }
         Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => {
             let items = room_list(ui.ctx(), widget, seen.snapshot, seen.tags);
             let (listing, own) = (chosen.list.unwrap_or_default(), seen.who.is_none());
@@ -269,14 +271,9 @@ pub(super) fn draw(
             });
             return clicked;
         }
-        Widget::Exits => line(
-            ui,
-            named(&match state.and_then(|state| state.room.exits.as_ref()) {
-                Some(exits) if exits.is_empty() => "Obvious exits: none".to_owned(),
-                Some(exits) => format!("Obvious exits: {}", exits.join(", ")),
-                None => "Exits unknown".to_owned(),
-            }),
-        ),
+        Widget::Exits => {
+            return super::described::exits(ui, state, seen.who, seen.who.is_none());
+        }
     }
     None
 }

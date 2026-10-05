@@ -85,14 +85,7 @@ pub(super) fn room(
     };
     let mut clicked = None;
     let mut said = |ui: &mut egui::Ui, runs: &[StyledRun]| {
-        let job = text::job(runs, ui.style(), &theme::palette(ui.ctx()));
-        if own && runs.iter().any(|run| run.link.is_some()) {
-            clicked = clicked
-                .take()
-                .or_else(|| text::linked(ui, job, runs).map(super::Clicked::from));
-        } else {
-            ui.label(job);
-        }
+        clicked = clicked.take().or_else(|| say(ui, runs, own));
     };
     let room = &snapshot.state.room;
     if parts.title {
@@ -159,6 +152,76 @@ pub(super) fn room(
         }
     }
     clicked
+}
+
+/// `runs` drawn, their links drawn as links; a click on one is the link's
+/// when `own`, the window's own character's, and another's only shows.
+pub(super) fn say(ui: &mut egui::Ui, runs: &[StyledRun], own: bool) -> Option<super::Clicked> {
+    let job = text::job(runs, ui.style(), &theme::palette(ui.ctx()));
+    if own && runs.iter().any(|run| run.link.is_some()) {
+        text::linked(ui, job, runs).map(super::Clicked::from)
+    } else {
+        ui.label(job);
+        None
+    }
+}
+
+/// The description of the room in `state`, as the game gave it: its links
+/// live when `own`.
+pub(super) fn description(
+    ui: &mut egui::Ui,
+    state: Option<&hydra_model::GameState>,
+    own: bool,
+) -> Option<super::Clicked> {
+    let Some(description) = state.and_then(hydra_ui::room_description) else {
+        ui.weak("Description unknown");
+        return None;
+    };
+    say(ui, &description, own)
+}
+
+/// The ways out of the room in `state`, each a link, as the game gave
+/// them, after `who` when following another character; its links live
+/// when `own`. One line, cut short where it does not fit.
+pub(super) fn exits(
+    ui: &mut egui::Ui,
+    state: Option<&hydra_model::GameState>,
+    who: Option<&str>,
+    own: bool,
+) -> Option<super::Clicked> {
+    ui.scope(|ui| {
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        ways_out_line(ui, state, who, own)
+    })
+    .inner
+}
+
+/// [`exits`], in a `ui` that keeps it to one line.
+fn ways_out_line(
+    ui: &mut egui::Ui,
+    state: Option<&hydra_model::GameState>,
+    who: Option<&str>,
+    own: bool,
+) -> Option<super::Clicked> {
+    let room = state.map(|state| &state.room);
+    let mut runs: Vec<StyledRun> = who
+        .map(|who| plain(&format!("{who} ")))
+        .into_iter()
+        .collect();
+    match (
+        room.and_then(|room| room.component("room exits")),
+        room.and_then(|room| room.exits.as_ref()),
+    ) {
+        (Some(exits), _) => runs.extend(styled(exits, false)),
+        (None, Some(exits)) if exits.is_empty() => runs.push(plain("Obvious exits: none")),
+        (None, Some(exits)) => runs.extend(ways_out(exits)),
+        (None, None) => {
+            runs.push(plain("Exits unknown"));
+            ui.weak(runs.iter().map(|run| run.text.as_str()).collect::<String>());
+            return None;
+        }
+    }
+    say(ui, &runs, own)
 }
 
 /// Who else is here, each a link to them, painted as the triggers paint a
@@ -531,6 +594,102 @@ mod tests {
             hydra_model::targetid::tag(mark, style, None)
         );
         assert!(harness.query_by_label(&tagged).is_some(), "{tagged}");
+    }
+
+    /// What a click at the right end of the words `label` asks, in a widget
+    /// `drawn` asks of its own.
+    fn clicked_at_end(
+        label: &str,
+        drawn: impl Fn(&mut egui::Ui) -> Option<crate::widget::Clicked> + 'static,
+    ) -> Option<crate::widget::Clicked> {
+        let mut harness = Harness::builder().with_size((420.0, 260.0)).build_ui_state(
+            move |ui, clicked: &mut Option<crate::widget::Clicked>| {
+                if let Some(now) = drawn(ui) {
+                    *clicked = Some(now);
+                }
+            },
+            None,
+        );
+        harness.run();
+        let at = harness.get_by_label(label).rect().right_center() - egui::vec2(4.0, 0.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        harness.hover_at(at);
+        harness.step();
+        harness.event(button(true));
+        harness.step();
+        harness.event(button(false));
+        harness.run();
+        harness.state().clone()
+    }
+
+    /// A room as the game sends it, its description and ways out with
+    /// links in them.
+    fn smithy() -> hydra_model::GameState {
+        let wire = concat!(
+            "<compDef id='room desc'>Smoke belches from a nearby ",
+            "<a exist=\"-483342\" noun=\"smithy\">smithy</a></compDef>\r\n",
+            "<compDef id='room exits'>Obvious paths: <d>north</d>, <d>out</d></compDef>\r\n",
+        );
+        let mut state = hydra_model::GameState::default();
+        for frame in hydra_protocol::Parser::new().push_bytes(wire.as_bytes()) {
+            state.apply(&frame);
+        }
+        state
+    }
+
+    /// A link in the room's description, drawn on its own, is a link; in
+    /// another character's, it only shows.
+    #[test]
+    fn a_link_in_the_description_is_a_link() {
+        let clicked = |own: bool| {
+            let state = smithy();
+            clicked_at_end("Smoke belches from a nearby smithy", move |ui| {
+                description(ui, Some(&state), own)
+            })
+        };
+        let Some(crate::widget::Clicked::Link(link, _)) = clicked(true) else {
+            panic!("a link clicked");
+        };
+        assert_eq!(
+            link,
+            RunLink::Object {
+                exist: "-483342".to_owned(),
+                noun: "smithy".to_owned(),
+                coord: None,
+            }
+        );
+        assert_eq!(clicked(false), None, "another's description only shows");
+    }
+
+    /// The ways out, drawn on their own, are links, as the game gave them;
+    /// another character's only show, after its name.
+    #[test]
+    fn a_way_out_is_a_link() {
+        let clicked = |who: Option<&'static str>| {
+            let state = smithy();
+            let label = format!(
+                "{}Obvious paths: north, out",
+                who.map_or(String::new(), |who| format!("{who} "))
+            );
+            clicked_at_end(&label, move |ui| {
+                exits(ui, Some(&state), who, who.is_none())
+            })
+        };
+        let Some(crate::widget::Clicked::Link(link, _)) = clicked(None) else {
+            panic!("a link clicked");
+        };
+        assert_eq!(
+            link,
+            RunLink::Command {
+                command: "out".to_owned()
+            }
+        );
+        assert_eq!(clicked(Some("Regyy")), None, "another's ways out only show");
     }
 
     #[test]
