@@ -98,7 +98,24 @@ impl Target {
 
     /// Fill in what the command line left out from the roster.
     pub(crate) fn resolve(self) -> Result<Login, String> {
-        let roster = account::from_roster(&self.roster_name())?;
+        self.resolve_with(account::from_roster)
+    }
+
+    /// [`Self::resolve`], asking `roster` -- only when the command line left
+    /// something out: with the account and the game both given, a roster
+    /// that cannot be read stops nothing.
+    fn resolve_with(
+        self,
+        roster: impl FnOnce(&str) -> Result<Option<Login>, String>,
+    ) -> Result<Login, String> {
+        if let (Some(account), Some(game_code)) = (&self.account, &self.game) {
+            return Ok(Login {
+                account: account.clone(),
+                game_code: game_code.clone(),
+                character: self.character,
+            });
+        }
+        let roster = roster(&self.roster_name())?;
         let account = self
             .account
             .or_else(|| roster.as_ref().map(|l| l.account.clone()))
@@ -265,6 +282,28 @@ mod tests {
         assert_eq!(t.character, "Nisugi");
         assert_eq!(t.account.as_deref(), Some("acct"));
         assert_eq!(t.game.as_deref(), Some("GS3"));
+    }
+
+    /// With the account and the game given, the roster is not asked: one
+    /// that cannot be read does not stop the login.
+    #[test]
+    fn a_full_command_line_needs_no_roster() {
+        let full =
+            Target::from_args(&args(&["Nisugi", "--account", "acct", "--game", "GS3"])).unwrap();
+        let login = full
+            .resolve_with(|_| Err("roster.json is not readable".to_owned()))
+            .unwrap();
+        assert_eq!(
+            (login.account.as_str(), login.game_code.as_str()),
+            ("acct", "GS3")
+        );
+        let partial = Target::from_args(&args(&["Nisugi", "--account", "acct"])).unwrap();
+        assert!(
+            partial
+                .resolve_with(|_| Err("roster.json is not readable".to_owned()))
+                .is_err(),
+            "the game still to find: the roster's error is said"
+        );
     }
 
     /// The roster is asked with the game when one was said, either way.
