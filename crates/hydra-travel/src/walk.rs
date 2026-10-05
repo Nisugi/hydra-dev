@@ -303,8 +303,23 @@ impl Trip {
     /// A line of text from the game. Kept for the next [`Self::tick`]: see
     /// the module docs for why nothing happens here.
     pub fn heard(&mut self, line: &str) {
-        self.feedback.extend(movement::classify(line));
+        let said = movement::classify(line);
+        if let (Some(batch), Some(said)) = (self.batch.as_mut(), said)
+            && said != MoveFeedback::TypeAhead
+        {
+            batch.refusal_heard();
+        }
+        self.feedback.extend(said);
         self.lines.push(line.to_owned());
+    }
+
+    /// The character arrived in a room, as the game told it: in the game's
+    /// order with what [`Self::heard`] is told, which is how a refusal among
+    /// moves sent ahead is put to the move it refused.
+    pub fn arrived(&mut self) {
+        if let Some(batch) = self.batch.as_mut() {
+            batch.arrivals += 1;
+        }
     }
 
     /// The game has prompted: whatever was sent has been answered.

@@ -578,7 +578,11 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
     fn fold(&mut self, trip: &mut Trip, event: &Event) -> Result<(), Ended> {
         match event {
             Event::Frame(frame) => {
+                let arrivals = self.state.arrivals;
                 self.state.apply(frame);
+                if self.state.arrivals != arrivals {
+                    trip.arrived();
+                }
                 // Dead, the walker goes nowhere: a move, a routine's command
                 // or a wait would go on and on. Heard here, every one of them
                 // stops at once.

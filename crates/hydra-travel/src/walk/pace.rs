@@ -114,6 +114,12 @@ pub(super) struct Batch {
     pub(super) at: RoomId,
     /// When the walker last moved on the way, or the batch began.
     pub(super) moved_at: u64,
+    /// Every move sent, in order, as the rooms it leaves and enters.
+    pub(super) moves: Vec<(RoomId, RoomId)>,
+    /// Arrivals anywhere since the batch began, as the game told them.
+    pub(super) arrivals: usize,
+    /// The move the game refused, known by the arrivals before the refusal.
+    pub(super) refused: Option<(RoomId, RoomId)>,
 }
 
 /// What a batch under way comes to this tick.
@@ -133,7 +139,26 @@ impl Batch {
             expected: VecDeque::new(),
             at,
             moved_at: ms,
+            moves: Vec::new(),
+            arrivals: 0,
+            refused: None,
         }
+    }
+
+    /// The game refused a move, as told: it is the move after every one that
+    /// has arrived so far, since a refused move arrives nowhere. Told in the
+    /// game's order, so however far the moves after it have gone by the
+    /// trip's next look.
+    pub(super) fn refusal_heard(&mut self) {
+        if self.refused.is_none() {
+            self.refused = self.moves.get(self.arrivals).copied();
+        }
+    }
+
+    /// The first move sent that has not landed on the way.
+    fn unlanded(&self) -> Option<(RoomId, RoomId)> {
+        let landed = self.moves.len().saturating_sub(self.expected.len());
+        self.moves.get(landed).copied()
     }
 
     /// The move the game refused when the walker was in `here`: the next
@@ -227,6 +252,7 @@ impl Trip {
             .unwrap_or(here);
         let mut lines = Vec::new();
         let mut rooms = Vec::new();
+        let mut moves = Vec::new();
         for &next in self.ahead.iter().take(room) {
             let Some(exit) = self.exit_between(map, walker, leaving, next) else {
                 break;
@@ -242,6 +268,7 @@ impl Trip {
             }
             lines.push(command.clone());
             rooms.push(next);
+            moves.push((leaving, next));
             leaving = next;
         }
         // A batch of one is a move like any other: it goes with its remedies.
@@ -249,10 +276,9 @@ impl Trip {
             return None;
         }
         self.ahead.drain(..lines.len());
-        self.batch
-            .get_or_insert_with(|| Batch::new(here, ms))
-            .expected
-            .extend(rooms);
+        let batch = self.batch.get_or_insert_with(|| Batch::new(here, ms));
+        batch.expected.extend(rooms);
+        batch.moves.extend(moves);
         Some(Said::SendAll(lines, gap))
     }
 
@@ -297,10 +323,18 @@ impl Trip {
                         outstanding,
                     );
                 }
-                // Refused for a reason of its own, not for going too fast:
-                // that move is met alone next time.
-                if feedback.iter().any(|said| *said != MoveFeedback::TypeAhead) {
-                    self.alone = batch.refused_from(here);
+                // Refused for a reason of its own, not for going too fast,
+                // or stalled where it was with nothing any rule knows said:
+                // the move that did not land is met alone next time, where
+                // its remedies and its answer are weighed. Carried off the
+                // way with nothing said, no move is to blame.
+                let refused = feedback.iter().any(|said| *said != MoveFeedback::TypeAhead);
+                let stalled = feedback.is_empty() && here == batch.at;
+                if refused || stalled {
+                    self.alone = batch
+                        .refused
+                        .or_else(|| refused.then(|| batch.refused_from(here)).flatten())
+                        .or_else(|| batch.unlanded());
                 }
                 self.batch = None;
                 self.ahead.clear();

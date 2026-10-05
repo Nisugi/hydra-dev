@@ -154,6 +154,7 @@ fn a_move_refused_in_a_batch_goes_alone_next_time() {
     let _ = trip.tick(&map, &walker, at(1, 0));
     let _ = trip.tick(&map, &walker, at(2, 100));
     // The first east of the batch lands; the second is refused.
+    trip.arrived();
     trip.heard("You can't go there.");
     assert_eq!(trip.tick(&map, &walker, at(3, 200)), Said::Hold);
     assert_eq!(
@@ -189,6 +190,7 @@ fn the_refused_move_goes_alone_even_after_a_detour() {
     let _ = trip.tick(&map, &walker, at(1, 0));
     let _ = trip.tick(&map, &walker, at(2, 100));
     // At 3 the east is refused, and the walker is found in 9 once still.
+    trip.arrived();
     trip.heard("You can't go there.");
     assert_eq!(trip.tick(&map, &walker, at(3, 200)), Said::Hold);
     assert_eq!(trip.tick(&map, &walker, at(9, 300)), Said::Hold);
@@ -200,6 +202,70 @@ fn the_refused_move_goes_alone_even_after_a_detour() {
         trip.tick(&map, &walker, at(3, 400 + SETTLE_MS)),
         Said::Send("east".into()),
         "the refused move, alone"
+    );
+}
+
+/// The detour map: east is refused at 3, and the walker is carried to 9.
+const SIDE: &str = r#"[
+  {"id":1,"exits":[{"to":2,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":2,"exits":[{"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":3,"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1},
+                   {"to":9,"kind":"cardinal","cmd":"south","cost":1}]},
+  {"id":9,"exits":[{"to":3,"kind":"cardinal","cmd":"north","cost":1}]},
+  {"id":4,"exits":[{"to":5,"kind":"cardinal","cmd":"north","cost":1}]},
+  {"id":5,"exits":[{"to":6,"kind":"cardinal","cmd":"north","cost":1}]},
+  {"id":6}
+]"#;
+
+/// On a fast link the moves after a refused one have landed before the
+/// trip looks: it never sees the room the refusal came from. The refused
+/// move is known by the arrivals before it, and goes alone all the same.
+#[test]
+fn a_refusal_on_a_fast_link_is_known_by_the_arrivals_before_it() {
+    let map = Map::from_rooms(serde_json::from_str::<Vec<Room>>(SIDE).unwrap()).unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(6));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    let _ = trip.tick(&map, &walker, at(2, 100));
+    // Landed in 3; east refused there; then carried on to 9, all before
+    // the trip's next look.
+    trip.arrived();
+    trip.heard("You can't go there.");
+    trip.arrived();
+    assert_eq!(trip.tick(&map, &walker, at(9, 200)), Said::Hold);
+    assert_eq!(
+        trip.tick(&map, &walker, at(9, 200 + SETTLE_MS)),
+        Said::Send("north".into())
+    );
+    assert_eq!(
+        trip.tick(&map, &walker, at(3, 300 + SETTLE_MS)),
+        Said::Send("east".into()),
+        "the refused move, alone"
+    );
+}
+
+/// A batch that stalls on a line no rule knows is not sent again whole:
+/// the move that never landed goes alone, where its answer is weighed.
+#[test]
+fn a_stalled_batch_sends_the_move_that_never_landed_alone() {
+    let map = map().unwrap();
+    let walker = standing(None);
+    let mut trip = Trip::to(RoomId(7));
+    let _ = trip.tick(&map, &walker, at(1, 0));
+    assert_eq!(
+        trip.tick(&map, &walker, at(2, 100)),
+        all(&["east", "east", "north"])
+    );
+    trip.arrived();
+    trip.heard("A shimmering haze bars your way.");
+    // In 3 it stays: 3 -> 4 never lands.
+    let stalled = 150 + hydra_travel::walk::STEP_TIMEOUT_MS;
+    assert_eq!(trip.tick(&map, &walker, at(3, 150)), all(&["north"]));
+    assert_eq!(trip.tick(&map, &walker, at(3, stalled)), Said::Hold);
+    assert_eq!(
+        trip.tick(&map, &walker, at(3, stalled + SETTLE_MS)),
+        Said::Send("east".into()),
+        "the move that never landed, alone"
     );
 }
 
