@@ -223,7 +223,25 @@ fn record(path: &Path, der: &[u8]) -> io::Result<Recorded> {
     match linked {
         Ok(()) => Ok(Recorded::Ours),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Recorded::AlreadyThere),
-        Err(e) => Err(e),
+        // A filesystem with no hard links (exFAT, some shares): made new in
+        // place instead -- never over another's pin, though a reader at the
+        // very moment could see it short, and refuse it.
+        Err(_) => {
+            use std::io::Write as _;
+            match std::fs::File::options()
+                .write(true)
+                .create_new(true)
+                .open(path)
+            {
+                Ok(mut file) => {
+                    file.write_all(pem.as_bytes())?;
+                    file.sync_all()?;
+                    Ok(Recorded::Ours)
+                }
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(Recorded::AlreadyThere),
+                Err(e) => Err(e),
+            }
+        }
     }
 }
 
