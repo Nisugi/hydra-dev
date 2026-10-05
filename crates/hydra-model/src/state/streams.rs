@@ -332,4 +332,26 @@ mod tests {
         let seen = state.creatures.get(123_456).and_then(|c| c.last_seen_at);
         assert_eq!(seen, Some(1000));
     }
+
+    /// A creature in the room's things, and its status, are stamped with
+    /// the game's time too.
+    #[test]
+    fn the_rooms_creatures_are_stamped_with_the_games_time() {
+        let mut state = GameState::default();
+        let mut parser = Parser::new();
+        feed(
+            &mut state,
+            &mut parser,
+            "<prompt time=\"1000\">&gt;</prompt>",
+        );
+        state.game_time_received =
+            super::super::Received(Instant::now().checked_sub(Duration::from_secs(30)));
+        feed(
+            &mut state,
+            &mut parser,
+            "<component id='room objs'>  You also see<crtrStatus exist=\"123456\" inferior=\"1\"/>             <b> <pushBold/>a <a exist=\"123456\" noun=\"kobold\">grimy kobold</a><popBold/></b>.             </component>",
+        );
+        let seen = state.creatures.get(123_456).and_then(|c| c.last_seen_at);
+        assert_eq!(seen, Some(1000));
+    }
 }

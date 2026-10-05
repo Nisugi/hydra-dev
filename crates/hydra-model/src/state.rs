@@ -249,7 +249,7 @@ impl GameState {
                     id,
                     attrs.iter().map(|(k, v)| (k.as_str(), v.as_str())),
                 );
-                self.creatures.note_status(status, self.game_time_now());
+                self.creatures.note_status(status, self.game_time);
             }
             Frame::Compass { directions } => {
                 // `Some` even when empty: the server said there are no
@@ -325,7 +325,7 @@ impl GameState {
             Frame::StreamPush { id } => self.list_opened(id),
             Frame::StreamPopForced { id } => self.list_torn(id),
             Frame::Pulse { mana, min, max } => {
-                self.world.pulsed(self.game_time_now(), *min, *max, *mana);
+                self.world.pulsed(self.game_time, *min, *max, *mana);
             }
             Frame::WorldEvent {
                 realm,
@@ -333,7 +333,7 @@ impl GameState {
                 text,
             } => self
                 .world
-                .announced(self.game_time_now(), realm, *expires_min, text),
+                .announced(self.game_time, realm, *expires_min, text),
             _ => {}
         }
         false
@@ -360,7 +360,9 @@ impl GameState {
     fn apply_room_component(&mut self, id: &str, body: &hydra_protocol::runs::Runs) {
         self.room.apply_component(id, body);
         if id == "room objs" {
-            let now = self.game_time_now();
+            // The game's time, as the last prompt gave it: not the wall
+            // clock, so a session and its replay keep the same creatures.
+            let now = self.game_time;
             self.creatures.apply_room_objs(&self.room.creatures, now);
         }
     }

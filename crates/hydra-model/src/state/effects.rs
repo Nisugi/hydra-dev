@@ -235,11 +235,13 @@ fn fold_name(name: &str) -> String {
 pub const SHROUD_OF_DECEPTION: &str = "1212";
 
 impl super::GameState {
-    /// Whether Shroud of Deception is up, as the active spells list it. With
-    /// the game's clock not yet known, listed is taken as up: refusing one
-    /// true identity costs less than keeping a false one.
+    /// Whether Shroud of Deception is up, as the active spells list it, at
+    /// the game's time as the last prompt gave it: read while frames are
+    /// applied, so a session and its replay decide alike. With the game's
+    /// clock not yet known, listed is taken as up: refusing one true
+    /// identity costs less than keeping a false one.
     pub(super) fn shroud_is_up(&self) -> bool {
-        match self.game_time_now() {
+        match self.game_time {
             Some(now) => {
                 self.effects
                     .active_in("Active Spells", SHROUD_OF_DECEPTION, now)
