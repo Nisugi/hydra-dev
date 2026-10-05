@@ -225,7 +225,7 @@ fn the_find_bar_as_drawn() {
         .get_by_role_and_label(Role::TextInput, "Find")
         .type_text("line 7");
     harness.run_steps(8);
-    harness.snapshot("find");
+    crate::fixture::picture(&mut harness, "find");
 }
 
 /// With no window showing, the window keys go round nothing, and do not

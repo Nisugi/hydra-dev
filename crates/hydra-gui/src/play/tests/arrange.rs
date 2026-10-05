@@ -347,7 +347,7 @@ fn a_widget_dragged_out_shows_where_it_goes() {
         harness.hover_at(exits + (to - exits) * (f32::from(step) / 4.0));
         harness.step();
     }
-    harness.snapshot("arrange");
+    crate::fixture::picture(&mut harness, "arrange");
     harness.drop_at(to);
     harness.step();
 }

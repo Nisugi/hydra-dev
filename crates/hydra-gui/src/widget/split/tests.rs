@@ -223,7 +223,7 @@ fn the_split_as_drawn() {
         );
     harness.run();
     wheel(&mut harness, 600.0);
-    harness.snapshot("split");
+    crate::fixture::picture(&mut harness, "split");
 }
 
 /// A key asked of the widget by its id, and the frames it takes.

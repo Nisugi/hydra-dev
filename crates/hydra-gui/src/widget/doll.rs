@@ -633,7 +633,7 @@ mod tests {
     fn a_whole_body() {
         let mut harness = drawn(BTreeMap::new());
         harness.run();
-        harness.snapshot("injuries_whole");
+        crate::fixture::picture(&mut harness, "injuries_whole");
     }
 
     /// Each rank of wound and scar once, the back and the nerves in their
@@ -652,7 +652,7 @@ mod tests {
             ("rightFoot", 1, 0),
         ]));
         harness.run();
-        harness.snapshot("injuries_hurt");
+        crate::fixture::picture(&mut harness, "injuries_hurt");
     }
 
     /// A picture of the test's own, with its calibration file beside it:
@@ -697,7 +697,7 @@ diameter = 0.1
             .with_size((180.0, 240.0))
             .build_ui(move |ui| super::doll(ui, Some(&hurt), Some(&look)));
         harness.run();
-        harness.snapshot("injuries_picture");
+        crate::fixture::picture(&mut harness, "injuries_picture");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -736,7 +736,7 @@ diameter = 0.1
             .with_size((180.0, 240.0))
             .build_ui(move |ui| super::doll(ui, Some(&hurt), Some(&look)));
         harness.run();
-        harness.snapshot("injuries_plus");
+        crate::fixture::picture(&mut harness, "injuries_plus");
         assert!(!crate::pictures::was_read(
             &harness.ctx,
             &scar.to_string_lossy()

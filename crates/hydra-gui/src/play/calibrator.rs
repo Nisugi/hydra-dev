@@ -265,7 +265,7 @@ mod tests {
                 open,
             );
         harness.run();
-        harness.snapshot("calibrator");
+        crate::fixture::picture(&mut harness, "calibrator");
 
         let drawn = harness.state().drawn_at.expect("the picture drawn");
         // A click: pressed and let go where it was pressed.

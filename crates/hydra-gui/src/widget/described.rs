@@ -590,7 +590,7 @@ mod tests {
                 let _ = room(ui, Some(&snapshot), parts, (true, None));
             });
         harness.run();
-        harness.snapshot(name);
+        crate::fixture::picture(&mut harness, name);
     }
 
     /// The Room widget as a player sees it, joined as the game joins it.

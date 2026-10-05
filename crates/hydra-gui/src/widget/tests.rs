@@ -384,7 +384,7 @@ fn indicators_and_effects_as_drawn() {
             });
         });
     harness.run();
-    harness.snapshot("status");
+    crate::fixture::picture(&mut harness, "status");
 }
 
 /// A compass over `snapshot`, for `who` when another character's, and the
@@ -543,7 +543,7 @@ fn the_compass_and_combat_as_drawn() {
             });
         });
     harness.run();
-    harness.snapshot("room");
+    crate::fixture::picture(&mut harness, "room");
 }
 
 /// A stream's widget shows its lines, or that none has come yet; its count

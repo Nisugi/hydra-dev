@@ -133,5 +133,5 @@ fn worn_while_editing_the_draft_is_sent_once_per_change() {
             let _ = editor.show(ui, &themes, &super::Names::default());
         });
     harness.run();
-    harness.snapshot("theme_editor");
+    crate::fixture::picture(&mut harness, "theme_editor");
 }

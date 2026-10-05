@@ -141,5 +141,5 @@ fn the_editor_as_drawn() {
             let _ = editor.show(ui, &file);
         });
     harness.run();
-    harness.snapshot("highlight_editor");
+    crate::fixture::picture(&mut harness, "highlight_editor");
 }

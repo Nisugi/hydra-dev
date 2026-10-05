@@ -399,7 +399,7 @@ fn the_window_as_drawn() {
         .wgpu()
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
-    harness.snapshot("play");
+    crate::fixture::picture(&mut harness, "play");
 }
 
 /// The window's layout, once it has one.

@@ -161,7 +161,7 @@ fn with_farm(room: u32) -> MinimapView {
 fn a_map_next_door_is_drawn_dimmed_and_clicked() {
     let mut harness = drawn(with_farm(3));
     harness.run();
-    harness.snapshot("minimap_next_door");
+    crate::fixture::picture(&mut harness, "minimap_next_door");
     let (town, farm) = (town(), farm());
     let layers = [(&town, Vec2::ZERO), (farm.scene.as_ref(), vec2(12.0, 0.0))];
     assert_eq!(hit(&layers, vec2(16.1, 0.0), 0.5), Some(91));
@@ -219,7 +219,7 @@ fn crossing_into_a_map_next_door_does_not_jump() {
 fn the_minimap_draws_the_area_and_you() {
     let mut harness = drawn(here(2));
     harness.run();
-    harness.snapshot("minimap");
+    crate::fixture::picture(&mut harness, "minimap");
 }
 
 /// In the shop, the shop, and the rest of the town dimmed round it,
@@ -228,7 +228,7 @@ fn the_minimap_draws_the_area_and_you() {
 fn in_a_place_the_rest_is_dimmed() {
     let mut harness = drawn(here(5));
     harness.run();
-    harness.snapshot("minimap_inside");
+    crate::fixture::picture(&mut harness, "minimap_inside");
 }
 
 /// Into the shop, the camera glides to the inside zoom; back out, to
@@ -447,7 +447,7 @@ fn waiting_says_why() {
         "Laying out the map: 3 of 207 areas.".to_owned(),
     ));
     harness.run();
-    harness.snapshot("minimap_waiting");
+    crate::fixture::picture(&mut harness, "minimap_waiting");
 }
 
 /// The camera stays put while you are in the middle of the view, and
@@ -600,7 +600,7 @@ fn a_route_is_drawn_from_you_to_the_goal() {
         route: Some(Arc::new(route)),
     });
     harness.run();
-    harness.snapshot("minimap_route");
+    crate::fixture::picture(&mut harness, "minimap_route");
 }
 
 /// A room on a route is at its square, or at the dot that stands for it;

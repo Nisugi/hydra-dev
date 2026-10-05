@@ -255,7 +255,7 @@ fn a_tab_stack_as_drawn() {
     }
     harness.run();
     harness.step();
-    harness.snapshot("tabs");
+    crate::fixture::picture(&mut harness, "tabs");
 }
 
 /// While a cell is carried over the middle of another, the other lights up:
@@ -281,7 +281,7 @@ fn the_cell_it_would_stack_onto_lights_up() {
         harness.hover_at(objects + (creatures - objects) * (f32::from(step) / 4.0));
         harness.step();
     }
-    harness.snapshot("stack");
+    crate::fixture::picture(&mut harness, "stack");
     harness.drop_at(creatures);
     harness.step();
 }
