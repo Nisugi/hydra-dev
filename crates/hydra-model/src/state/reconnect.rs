@@ -22,6 +22,10 @@ impl GameState {
         reason = "names every field, so a new one must be placed on a side"
     )]
     pub fn invalidate_for_reconnect(&mut self) {
+        // The server's second as the connection ended: what effects have
+        // left is counted to here, not to the last prompt, which may be
+        // long before it.
+        let ended_at = self.game_time_now();
         let Self {
             room,
             arrivals,
@@ -87,7 +91,7 @@ impl GameState {
         (*cast_time_ends, *stun_ends) = (None, None);
         (*prepared, *prepared_id) = (None, None);
         // Effects keep what they had LEFT, dated again by the next prompt.
-        if let Some(then) = *game_time {
+        if let Some(then) = ended_at {
             effects.unanchor(then);
         }
         for id in super::afflictions::Affliction::ALL {
@@ -129,5 +133,46 @@ impl GameState {
             unknown_tags,
             unknown_tag_counts,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use hydra_protocol::Parser;
+
+    use super::GameState;
+
+    fn feed(state: &mut GameState, parser: &mut Parser, wire: &str) {
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            state.apply(&frame);
+        }
+    }
+
+    /// An effect keeps what it had left when the connection ended, not what
+    /// it had at the last prompt: time spent since is spent. Celerity, 104
+    /// seconds at the prompt, has run out two minutes later, and stays out.
+    #[test]
+    fn an_effect_keeps_what_it_had_left_when_the_connection_ended() {
+        let mut state = GameState::default();
+        let mut parser = Parser::new();
+        feed(
+            &mut state,
+            &mut parser,
+            "<dialogData id='Buffs'><progressBar id='506' value='100' text=\"Celerity\" \
+             time='00:01:44'/></dialogData>\n<prompt time=\"500\">&gt;</prompt>\n",
+        );
+        // The connection ends two minutes after that prompt.
+        state.game_time_received =
+            super::super::Received(Instant::now().checked_sub(Duration::from_mins(2)));
+        state.invalidate_for_reconnect();
+        // The new connection's first prompt, an hour of server time later.
+        feed(
+            &mut state,
+            &mut parser,
+            "<prompt time=\"4100\">&gt;</prompt>\n",
+        );
+        assert_eq!(state.effects.active("506", 4100), Some(false));
     }
 }
