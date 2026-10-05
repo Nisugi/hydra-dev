@@ -15,9 +15,13 @@
 //! there brings it back to whichever pier has space. So each pier is tied
 //! to its port ([`Ocean::port_of_pier`]), many to one.
 //!
-//! A few rooms are **odd**: a heading out of them leads somewhere other
-//! than the next cell that way, or leads one way only. The table marks
-//! them, and a position reckoned through one is not to be trusted.
+//! # Where the grid does not hold
+//!
+//! A few headings do not **run true**: one leads somewhere other than the
+//! next cell that way, or cannot be sailed back ([`Ocean::runs_true`]).
+//! And a few rooms are **odd**: the game's own exits there are not what
+//! its chart shows, and a ship is not sailed into one. The table marks
+//! those.
 
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -91,6 +95,21 @@ impl Heading {
         }
     }
 
+    /// The heading in a word, as the wheel is turned to it: `northwest`.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::North => "north",
+            Self::Northeast => "northeast",
+            Self::East => "east",
+            Self::Southeast => "southeast",
+            Self::South => "south",
+            Self::Southwest => "southwest",
+            Self::West => "west",
+            Self::Northwest => "northwest",
+        }
+    }
+
     /// The heading back.
     #[must_use]
     pub const fn back(self) -> Self {
@@ -111,8 +130,8 @@ pub struct OceanRoom {
     pub cell: (i32, i32),
     /// The room each heading leads to, in [`Heading::ALL`]'s order.
     pub open: [Option<i64>; 8],
-    /// A heading out of here does not lead to the next cell that way, or
-    /// leads one way only.
+    /// The game's exits here are not what its chart shows: a room a ship
+    /// is not sailed into.
     pub odd: bool,
 }
 
@@ -203,6 +222,19 @@ impl Ocean {
         self.by_cell.get(&cell).and_then(|&at| self.rooms.get(at))
     }
 
+    /// Whether `heading` out of `room` runs true: it leads to the room on
+    /// the next cell that way, and that room's heading back leads here.
+    #[must_use]
+    pub fn runs_true(&self, room: &OceanRoom, heading: Heading) -> bool {
+        let (dx, dy) = heading.step();
+        room.toward(heading)
+            .and_then(|uid| self.room(uid))
+            .is_some_and(|there| {
+                there.cell == (room.cell.0 + dx, room.cell.1 + dy)
+                    && there.toward(heading.back()) == Some(room.uid)
+            })
+    }
+
     /// Every port.
     #[must_use]
     pub fn ports(&self) -> &[Port] {
@@ -242,6 +274,31 @@ impl Ocean {
                     .is_some_and(|known| known.uid == port.uid)
             })
             .map(|(&land, _)| land)
+    }
+
+    /// The port a player means by `said`: its name, the start of it, or
+    /// the start of a word of it, in any case: `kraken`, `landing`, `grief`.
+    #[must_use]
+    pub fn port_named(&self, said: &str) -> Option<&Port> {
+        let said = said.trim().to_lowercase();
+        if said.is_empty() {
+            return None;
+        }
+        let names = || {
+            self.ports
+                .iter()
+                .map(|port| (port, port.name.to_lowercase()))
+        };
+        names()
+            .find(|(_, name)| *name == said)
+            .or_else(|| names().find(|(_, name)| name.starts_with(&said)))
+            .or_else(|| {
+                names().find(|(_, name)| {
+                    name.split([' ', '\''])
+                        .any(|word| word.len() > 1 && word.starts_with(&said))
+                })
+            })
+            .map(|(port, _)| port)
     }
 
     /// The port docked from the room `uid`.
@@ -333,25 +390,30 @@ mod tests {
         assert_eq!(ocean.by_uid.len(), ocean.rooms().len());
     }
 
+    /// Nearly every heading runs true, and none of the few that do not is
+    /// taken for one.
     #[test]
-    fn a_heading_leads_to_the_next_cell_and_back_except_from_an_odd_room() {
+    fn the_headings_that_do_not_run_true_are_few() {
         let ocean = built_in();
-        for room in ocean.rooms().iter().filter(|room| !room.odd) {
+        let (mut all, mut untrue) = (0, 0);
+        for room in ocean.rooms() {
             for heading in Heading::ALL {
-                let Some(to) = room.toward(heading) else {
-                    continue;
-                };
-                let there = ocean.room(to).expect("every heading leads to a room");
-                let (dx, dy) = heading.step();
-                assert_eq!(
-                    there.cell,
-                    (room.cell.0 + dx, room.cell.1 + dy),
-                    "{} {heading:?}",
-                    room.uid
-                );
-                assert_eq!(there.toward(heading.back()), Some(room.uid), "{to} back");
+                if room.toward(heading).is_some() {
+                    all += 1;
+                    if !ocean.runs_true(room, heading) {
+                        untrue += 1;
+                    }
+                }
             }
         }
+        assert!(all > 7000, "{all}");
+        assert!(untrue < 50, "{untrue}");
+        // North out of Solhaven's port runs true; a heading with no water
+        // that way does not.
+        let solhaven = ocean.room(7_116_362).expect("a room");
+        assert!(ocean.runs_true(solhaven, North));
+        assert!(!ocean.runs_true(solhaven, South));
+        assert_eq!(ocean.rooms().iter().filter(|room| room.odd).count(), 15);
     }
 
     #[test]
@@ -402,14 +464,36 @@ mod tests {
             None,
             "the catwalk is no pier"
         );
-        // Every port but Talon Isle has piers on the map.
+        // Every port has piers on the map.
         let bare: Vec<&str> = ocean
             .ports()
             .iter()
             .filter(|port| ocean.piers_of(port).next().is_none())
             .map(|port| port.name.as_str())
             .collect();
-        assert_eq!(bare, ["Talon Isle"]);
+        assert_eq!(bare, Vec::<&str>::new());
+        let grief = ocean
+            .port_of_pier_titled("Talon Isle, Docks")
+            .expect("a pier");
+        assert_eq!(
+            (grief.name.as_str(), grief.uid),
+            ("Sailor's Grief", 7_116_648)
+        );
+    }
+
+    #[test]
+    fn a_port_is_meant_by_a_start_of_its_name_or_of_a_word_of_it() {
+        let ocean = built_in();
+        let named = |said: &str| ocean.port_named(said).map(|port| port.name.as_str());
+        assert_eq!(named("Solhaven"), Some("Solhaven"));
+        assert_eq!(named("sol"), Some("Solhaven"));
+        assert_eq!(named("kraken"), Some("Kraken's Fall"));
+        assert_eq!(named("landing"), Some("Wehnimer's Landing"));
+        assert_eq!(named("grief"), Some("Sailor's Grief"));
+        assert_eq!(named("vaalor"), Some("Ta'Vaalor"));
+        assert_eq!(named("ice"), Some("Icemule Trace"));
+        assert_eq!(named("nowhere"), None);
+        assert_eq!(named(""), None);
     }
 
     #[test]

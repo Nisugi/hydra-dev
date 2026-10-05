@@ -8,6 +8,7 @@
 //! which the layout engine reads too.
 
 mod atlas;
+mod course;
 mod follow;
 mod lay;
 mod next_door;
@@ -22,6 +23,7 @@ use std::sync::{Arc, OnceLock};
 
 pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
+pub use course::{Course, Leg};
 pub use follow::{Follower, room_of};
 pub use ocean::{Heading, Ocean, OceanRoom, Port, ocean};
 pub use room::described;
@@ -29,7 +31,7 @@ pub use sailing::{Navigator, Sailing};
 pub use scene::{
     EdgeKind, MapScene, MinimapView, NextDoor, SceneDoor, SceneEdge, SceneLabel, SceneRoom,
 };
-pub use shown::{ShownRoute, show_route, shown_route};
+pub use shown::{ShownCourse, ShownRoute, show_course, show_route, shown_course, shown_route};
 
 /// The variable naming a map file to use in place of the one built in: a
 /// map being curated in the mapper.

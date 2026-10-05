@@ -89,6 +89,7 @@ impl Follower {
                     MinimapView::Here { scene, room, .. } => Some((scene, room)),
                     _ => None,
                 },
+                course: None,
             },
         }
     }

@@ -35,6 +35,8 @@ pub enum MinimapView {
         /// The deck plan, laid out, and the room of it the character is
         /// in; `None` until it is laid out.
         deck: Option<(Arc<MapScene>, u32)>,
+        /// The course travel shows on it, if any ([`crate::show_course`]).
+        course: Option<Arc<crate::ShownCourse>>,
     },
     /// Nothing to draw yet, and why, to say where the map would be.
     Waiting(String),

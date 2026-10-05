@@ -1,6 +1,7 @@
 //! The route each character's minimap draws: put here by travel
 //! (`.route2`, `hydra-travel`), read by the minimap, and kept until it is
-//! cleared or another takes its place.
+//! cleared or another takes its place. And the course each character's
+//! ocean chart draws, put by `.sail`.
 //!
 //! One board for the process, as the map is one ([`crate::shared`]): the
 //! commands that put a route and the windows that draw it are on different
@@ -34,6 +35,58 @@ impl ShownRoute {
             None => &self.rooms,
         }
     }
+}
+
+/// A course to draw on the ocean's chart: the rooms in order, the one it
+/// starts from first, and the port it makes for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownCourse {
+    /// The ocean's rooms, by the game's numbers: where it starts, each it
+    /// passes, and the port's last.
+    pub rooms: Vec<i64>,
+    /// The port's name.
+    pub port: String,
+}
+
+impl ShownCourse {
+    /// What is left of it with the ship in `room`: the rooms from there
+    /// on, or the whole of it when `room` is not on it.
+    #[must_use]
+    pub fn from(&self, room: i64) -> &[i64] {
+        match self.rooms.iter().rposition(|on| *on == room) {
+            Some(at) => &self.rooms[at..],
+            None => &self.rooms,
+        }
+    }
+}
+
+type Courses = Mutex<HashMap<String, Arc<ShownCourse>>>;
+
+fn courses() -> &'static Courses {
+    static COURSES: OnceLock<Courses> = OnceLock::new();
+    COURSES.get_or_init(Courses::default)
+}
+
+/// Show `course` on `character`'s chart, or none.
+pub fn show_course(character: &str, course: Option<ShownCourse>) {
+    let Ok(mut courses) = courses().lock() else {
+        return;
+    };
+    let key = character.to_lowercase();
+    match course {
+        Some(course) => courses.insert(key, Arc::new(course)),
+        None => courses.remove(&key),
+    };
+}
+
+/// The course `character`'s chart draws, if any.
+#[must_use]
+pub fn shown_course(character: &str) -> Option<Arc<ShownCourse>> {
+    courses()
+        .lock()
+        .ok()?
+        .get(&character.to_lowercase())
+        .cloned()
 }
 
 type Board = Mutex<HashMap<String, Arc<ShownRoute>>>;
