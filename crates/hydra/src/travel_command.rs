@@ -172,15 +172,25 @@ async fn answer(
             shown(handle, &dir, roster_name, what, brief, whom).await
         }
         Command::Go(what) => {
+            // A `.stop` from now stops it, while it is still finding its
+            // way: the other character first, then the map.
+            let claim = Claim::take(roster_name);
             let (what, whom) = whither(characters, roster_name, what).await?;
-            go(handle, &dir, roster_name, what, whom).await
+            go(handle, &dir, roster_name, what, whom, claim).await
         }
     }
 }
 
-/// Each character's walk under way, by the roster's name for it in lower
-/// case: a number for it, and what stops it.
-type Walks = Mutex<HashMap<String, (u64, CancellationToken)>>;
+/// One character's walks: the one under way, and a `.go2` still finding
+/// its way, each with its number and what stops it.
+#[derive(Default)]
+struct Walking {
+    under_way: Option<(u64, CancellationToken)>,
+    setting_out: Option<(u64, CancellationToken)>,
+}
+
+/// Each character's walks, by the roster's name for it in lower case.
+type Walks = Mutex<HashMap<String, Walking>>;
 
 fn walks() -> &'static Walks {
     static WALKS: OnceLock<Walks> = OnceLock::new();
@@ -189,7 +199,9 @@ fn walks() -> &'static Walks {
 
 /// A walk's place among [`walks`], taken the moment `.go2` is asked --
 /// before the map is loaded and the goal found -- so a `.stop` from then on
-/// stops it. Given back when dropped, unless the walk set out.
+/// stops it. The walk under way goes on until this one sets out: a `.go2`
+/// that finds no way stops nothing. Given back when dropped, unless the
+/// walk set out.
 struct Claim {
     key: String,
     number: u64,
@@ -198,14 +210,19 @@ struct Claim {
 }
 
 impl Claim {
-    /// Take `roster_name`'s place, stopping any walk before it.
+    /// Take `roster_name`'s place, stopping any `.go2` still finding its
+    /// way before it.
     fn take(roster_name: &str) -> Claim {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
         let stop = CancellationToken::new();
         let key = roster_name.to_lowercase();
         if let Ok(mut walks) = walks().lock()
-            && let Some((_, before)) = walks.insert(key.clone(), (number, stop.clone()))
+            && let Some((_, before)) = walks
+                .entry(key.clone())
+                .or_default()
+                .setting_out
+                .replace((number, stop.clone()))
         {
             before.cancel();
         }
@@ -221,6 +238,24 @@ impl Claim {
     fn stopped(&self) -> bool {
         self.stop.is_cancelled()
     }
+
+    /// The walk sets out: in place of the one under way, which stops.
+    fn set_out(&mut self) {
+        self.set_out = true;
+        if let Ok(mut walks) = walks().lock() {
+            let walking = walks.entry(self.key.clone()).or_default();
+            if walking
+                .setting_out
+                .as_ref()
+                .is_some_and(|(at, _)| *at == self.number)
+            {
+                walking.setting_out = None;
+            }
+            if let Some((_, before)) = walking.under_way.replace((self.number, self.stop.clone())) {
+                before.cancel();
+            }
+        }
+    }
 }
 
 impl Drop for Claim {
@@ -229,24 +264,32 @@ impl Drop for Claim {
             return;
         }
         if let Ok(mut walks) = walks().lock()
-            && walks
-                .get(&self.key)
+            && let Some(walking) = walks.get_mut(&self.key)
+            && walking
+                .setting_out
+                .as_ref()
                 .is_some_and(|(at, _)| *at == self.number)
         {
-            walks.remove(&self.key);
+            walking.setting_out = None;
         }
     }
 }
 
-/// Stop `roster_name`'s walk, if one is under way: whether one was.
+/// Stop `roster_name`'s walk, under way or still finding its way: whether
+/// there was one.
 pub(crate) fn stop_walk(roster_name: &str) -> bool {
     let Ok(mut walks) = walks().lock() else {
         return false;
     };
-    let stopped = walks
-        .remove(&roster_name.to_lowercase())
+    let Some(walking) = walks.remove(&roster_name.to_lowercase()) else {
+        return false;
+    };
+    let stopped = [walking.under_way, walking.setting_out]
+        .into_iter()
+        .flatten()
         .map(|(_, stop)| stop.cancel())
-        .is_some();
+        .count()
+        > 0;
     if stopped {
         hydra_map::show_route(roster_name, None);
     }
@@ -260,10 +303,8 @@ async fn go(
     roster_name: &str,
     what: String,
     whom: Option<String>,
+    claim: Claim,
 ) -> Result<Said, String> {
-    // The walk is the character's from now: a `.stop` while the map loads
-    // stops it before it sets out.
-    let claim = Claim::take(roster_name);
     let here = here(handle, dir, roster_name).await?;
     let (instance, name) = crate::pages::who(roster_name)?;
     let _ = file::save_last_room(dir, instance, name, here.room.0);
@@ -374,7 +415,7 @@ fn set_out(
     setting: Setting,
     mut claim: Claim,
 ) {
-    claim.set_out = true;
+    claim.set_out();
     let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
     let (session, character) = (handle.clone(), roster_name.clone());
     // The walk runs in a task of its own, so one that fails outright is
@@ -409,9 +450,15 @@ fn set_out(
         let walked = walking.await;
         // Only its own: a walk that replaced it is not this one's to end.
         let ours = walks().lock().is_ok_and(|mut walks| {
-            let ours = walks.get(&key).is_some_and(|(at, _)| *at == number);
+            let Some(walking) = walks.get_mut(&key) else {
+                return false;
+            };
+            let ours = walking
+                .under_way
+                .as_ref()
+                .is_some_and(|(at, _)| *at == number);
             if ours {
-                walks.remove(&key);
+                walking.under_way = None;
             }
             ours
         });
@@ -805,6 +852,22 @@ mod tests {
             stop_walk("GS3:Twice"),
             "the first, dropped, leaves the second's"
         );
+    }
+
+    /// A `.go2` that finds no way -- mistyped, or several places -- stops
+    /// nothing: the walk under way goes on. One that sets out replaces it.
+    #[test]
+    fn only_a_go2_that_sets_out_stops_the_walk_under_way() {
+        let mut walking = Claim::take("GS3:Underway");
+        walking.set_out();
+        drop(Claim::take("GS3:Underway"));
+        assert!(!walking.stopped(), "a .go2 that found no way");
+        let mut next = Claim::take("GS3:Underway");
+        next.set_out();
+        assert!(walking.stopped(), "replaced");
+        assert!(!next.stopped());
+        assert!(stop_walk("GS3:Underway"));
+        assert!(next.stopped());
     }
 
     /// `to` and one name is a character; a place with more words, or
