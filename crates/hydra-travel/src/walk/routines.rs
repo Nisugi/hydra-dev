@@ -168,6 +168,9 @@ pub(super) const LOOKED_IN: Answer = Answer {
         line.starts_with("In the ")
             || line.starts_with("There is nothing in")
             || line.starts_with("That is closed")
+            // A container of pockets: "This treasure sack has multiple
+            // pockets ... reveals the following contents:", then a list.
+            || line.contains("reveals the following contents")
     },
 };
 
@@ -364,5 +367,21 @@ pub(super) mod testing {
                 random: self.random,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod answer_tests {
+    use super::LOOKED_IN;
+
+    /// A container of pockets answers `look in` with a list of its own: an
+    /// answer, not none. The line is the game's.
+    #[test]
+    fn a_pocketed_containers_list_answers_look_in() {
+        assert!((LOOKED_IN.test)(
+            "This treasure sack has multiple pockets and storage units sewn inside.  \
+             Closer inspection of the pockets reveals the following contents:"
+        ));
+        assert!(!(LOOKED_IN.test)("You see nothing unusual."));
     }
 }
