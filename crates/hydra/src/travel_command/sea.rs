@@ -15,6 +15,10 @@
 //!    The ship is left at the far pier, not stored: it lies there a good
 //!    while, and may be wanted again.
 //! 3. Down the gangplank, and the walk on, found afresh from the far pier.
+//!
+//! The places of Sailor's Grief have open water between them, which the
+//! map does not cross: the way on, there, is a swim ([`swim`]) and then a
+//! walk, and a journey between two of them is that alone, with no ship.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -32,6 +36,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Claim, Here, ended, here, walks};
 
+mod swim;
+
 /// The travel setting that lets a walk take the character's own ship.
 const OWN_SHIP: &str = "use_own_ship";
 
@@ -40,12 +46,15 @@ const OWN_SHIP: &str = "use_own_ship";
 /// said, with the ship offered when it would have served.
 fn way(passage: Option<Passage>, own_ship: bool, none: String) -> Result<super::Way, super::Said> {
     match passage {
-        Some(passage) if own_ship => Ok(super::Way::Sea(passage)),
-        Some(passage) => Err(super::Said::Lines(vec![format!(
+        Some(passage) if own_ship || passage.sail.is_none() => Ok(super::Way::Sea(passage)),
+        Some(Passage {
+            sail: Some((from, to)),
+            ..
+        }) => Err(super::Said::Lines(vec![format!(
             "{none} Your own ship could take you, from {} to {}: turn on \"Use your own ship\" \n             on the Travel page.",
-            passage.from.name, passage.to.name
+            from.name, to.name
         )])),
-        None => Err(super::Said::Lines(vec![none])),
+        Some(_) | None => Err(super::Said::Lines(vec![none])),
     }
 }
 
@@ -71,11 +80,10 @@ pub(super) async fn asker(
 /// A way somewhere that crosses the sea.
 #[derive(Debug, Clone)]
 pub(super) struct Passage {
-    /// The port the ship sails from: the nearest by land, or the one the
-    /// ship the character stands on lies in.
-    pub(super) from: &'static Port,
-    /// The port it sails to.
-    pub(super) to: &'static Port,
+    /// The port the ship sails from -- the nearest by land, or the one the
+    /// ship the character stands on lies in -- and the port it sails to.
+    /// `None`: no ship is taken, the way being a swim alone.
+    pub(super) sail: Option<(&'static Port, &'static Port)>,
     /// The place asked for, as typed: found again from the far pier.
     pub(super) what: String,
     /// Its title, to say.
@@ -115,6 +123,21 @@ fn passage(here: &Here, ocean: &'static Ocean, state: &GameState, what: &str) ->
     let steps = |from: RoomId, to: RoomId| {
         route::itinerary(&here.map, &here.walker, from, to).map(|legs| legs.len())
     };
+    let named = |goal: RoomId| {
+        let room = here.map.room(goal);
+        room.and_then(|room| room.title.first().cloned())
+            .unwrap_or_default()
+    };
+    // A swim alone, between two places of Sailor's Grief.
+    if aboard(&state.room).is_none()
+        && let Some(crossing) = swim::crossing(here, here.room, what)
+    {
+        return Some(Passage {
+            sail: None,
+            what: what.to_owned(),
+            named: named(crossing.goal),
+        });
+    }
     // From the ship stood on, the port it lies in; else the nearest by land.
     let from = if aboard(&state.room).is_some() {
         match hydra_map::Navigator::default().fix(ocean, state) {
@@ -144,21 +167,20 @@ fn passage(here: &Here, ocean: &'static Ocean, state: &GameState, what: &str) ->
             else {
                 return None;
             };
-            steps(pier, goal)?;
+            // Walked to from the pier, or swum to from it.
+            let goal = match steps(pier, goal) {
+                Some(_) => goal,
+                None => swim::crossing(here, pier, what)?.goal,
+            };
             let voyage = ocean.course(from.uid, port.uid)?.rooms.len();
             Some((voyage, port, goal))
         })
         .min_by_key(|(voyage, ..)| *voyage)
         .map(|(_, port, goal)| (port, goal))?;
     Some(Passage {
-        from,
-        to,
+        sail: Some((from, to)),
         what: what.to_owned(),
-        named: here
-            .map
-            .room(goal)
-            .and_then(|room| room.title.first().cloned())
-            .unwrap_or_default(),
+        named: named(goal),
     })
 }
 
@@ -176,10 +198,13 @@ pub(super) fn set_out(
             "Stopped before setting out.".to_owned(),
         ]));
     }
-    let said = format!(
-        "To {} by sea: from {} to {}, and on by land.",
-        passage.named, passage.from.name, passage.to.name
-    );
+    let said = match passage.sail {
+        Some((from, to)) => format!(
+            "To {} by sea: from {} to {}, and on from there.",
+            passage.named, from.name, to.name
+        ),
+        None => format!("To {}, by a swim.", passage.named),
+    };
     claim.set_out();
     let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
     tokio::spawn(async move {
@@ -210,31 +235,74 @@ async fn journey(
     passage: &Passage,
     stop: &CancellationToken,
 ) -> Result<(), Halt> {
+    if let Some((from, to)) = passage.sail {
+        Box::pin(voyage(handle, dir, roster_name, ocean, (from, to), stop)).await?;
+    }
+    Box::pin(onward(handle, dir, roster_name, stop, &passage.what)).await
+}
+
+/// The way on to `what` from where the character stands: a walk; or, with
+/// open water between, a swim and then a walk.
+async fn onward(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+    stop: &CancellationToken,
+    what: &str,
+) -> Result<(), Halt> {
+    let none = || Halt::Because(format!("I know no way on to {what} from here."));
+    let mut from = here(handle, dir, roster_name).await?;
+    let goal = |from: &Here| {
+        let meant = route::destination(
+            &from.map,
+            &from.walker,
+            from.room,
+            what,
+            &from.notes.targets,
+        );
+        match meant {
+            Meant::Room(goal) => Some(goal),
+            _ => None,
+        }
+    };
+    let walked_to = |from: &Here, goal: RoomId| {
+        goal == from.room || route::itinerary(&from.map, &from.walker, from.room, goal).is_some()
+    };
+    if !goal(&from).is_some_and(|goal| walked_to(&from, goal)) {
+        let crossing = swim::crossing(&from, from.room, what).ok_or_else(none)?;
+        Box::pin(swim::cross(handle, dir, roster_name, stop, &crossing)).await?;
+        from = here(handle, dir, roster_name).await?;
+    }
+    let goal = goal(&from).ok_or_else(none)?;
+    Box::pin(walk(handle, dir, roster_name, stop, from, goal)).await
+}
+
+/// To the ship at `from`, the voyage to `to`, and down its gangplank.
+async fn voyage(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+    ocean: &'static Ocean,
+    (from, to): (&'static Port, &'static Port),
+    stop: &CancellationToken,
+) -> Result<(), Halt> {
     let state = state_of(handle).await?;
     if aboard(&state.room).is_none() {
-        Box::pin(to_the_ship(
-            handle,
-            dir,
-            roster_name,
-            ocean,
-            passage.from,
-            stop,
-        ))
-        .await?;
+        Box::pin(to_the_ship(handle, dir, roster_name, ocean, from, stop)).await?;
     }
     let teller = handle.clone();
     let sailed = hydra_travel::sail::sail(
         handle,
         stop,
         ocean,
-        passage.to.uid,
+        to.uid,
         Helm::Hydra,
         |rooms| {
             hydra_map::show_course(
                 roster_name,
                 rooms.map(|rooms| hydra_map::ShownCourse {
                     rooms: rooms.to_vec(),
-                    port: passage.to.name.clone(),
+                    port: to.name.clone(),
                 }),
             );
         },
@@ -262,23 +330,10 @@ async fn journey(
     if !ashore {
         return Err(Halt::Because(format!(
             "in port at {}, and I could not get ashore.",
-            passage.to.name
+            to.name
         )));
     }
-    let from = here(handle, dir, roster_name).await?;
-    let Meant::Room(goal) = route::destination(
-        &from.map,
-        &from.walker,
-        from.room,
-        &passage.what,
-        &from.notes.targets,
-    ) else {
-        return Err(Halt::Because(format!(
-            "ashore at {}, and I know no way on to {}.",
-            passage.to.name, passage.what
-        )));
-    };
-    Box::pin(walk(handle, dir, roster_name, stop, from, goal)).await
+    Ok(())
 }
 
 /// What a dock handler answered, asked for the ship.

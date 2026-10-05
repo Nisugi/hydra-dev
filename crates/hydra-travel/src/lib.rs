@@ -22,6 +22,7 @@ mod knows;
 pub mod route;
 pub mod sail;
 pub mod settings;
+pub mod swim;
 pub mod walk;
 
 pub use cena_map::{Map, RoomId, Target, Uid, Walker};
