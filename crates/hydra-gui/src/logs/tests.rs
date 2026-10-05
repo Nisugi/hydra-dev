@@ -252,3 +252,20 @@ fn an_older_search_answering_late_is_not_shown() {
         .map(|found| found.entries[0].text.clone());
     assert_eq!(shown.as_deref(), Some("A kobold growls."));
 }
+
+/// Lines the log could not keep up with are said, so a day read back is
+/// not taken for whole.
+#[test]
+fn lines_the_log_dropped_are_said() {
+    let mut logs = Logs::new("Nisugi");
+    logs.dropped = 12;
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 640.0))
+        .build_ui_state(|ui, logs: &mut Logs| logs.show(ui), logs);
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("12 lines this session")
+            .is_some()
+    );
+}

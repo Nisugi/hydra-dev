@@ -29,6 +29,7 @@ impl App {
             let Some(logs) = self.logs.get_mut(&seat.id).filter(|logs| logs.open) else {
                 continue;
             };
+            logs.dropped = seat.log().map_or(0, hydra_session::PlayerLog::dropped);
             let viewport = egui::ViewportId::from_hash_of(("log", seat.id));
             let closed = self.placements.show(
                 context,

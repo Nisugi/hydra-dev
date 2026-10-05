@@ -170,6 +170,17 @@ impl Logs {
                 ));
             }
         });
+        // Lines the log fell behind on: the days read are not whole.
+        if self.dropped > 0 {
+            ui.colored_label(
+                crate::theme::color(ui.ctx(), crate::theme::T::Wrong),
+                format!(
+                    "{} lines this session came faster than the log could keep, and were not \
+                     recorded.",
+                    self.dropped
+                ),
+            );
+        }
         // An archive that cannot be read: its days are not listed.
         for why in self.usage.iter().flat_map(|usage| &usage.unreadable) {
             ui.colored_label(

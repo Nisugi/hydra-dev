@@ -55,6 +55,8 @@ pub(crate) struct Logs {
     pub(super) to: String,
     /// What the window last had to say: an error, where an export went.
     pub(super) said: Option<String>,
+    /// Lines the character's log could not keep up with and did not record.
+    pub(crate) dropped: u64,
     /// Reads asked and not yet answered.
     pub(super) waiting: usize,
     /// Asks made before the window was first drawn: its days.
@@ -85,6 +87,7 @@ impl Logs {
             from: String::new(),
             to: String::new(),
             said: None,
+            dropped: 0,
             waiting: 0,
             asked: vec![Ask::Days],
             inbox: Inbox::default(),
