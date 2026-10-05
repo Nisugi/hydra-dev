@@ -331,15 +331,16 @@ impl Creatures {
     /// A `<crtrStatus>` arrived. A known creature takes it at once
     /// (choice 1 in the module doc); a held `room objs` link is claimed,
     /// registering the creature; otherwise the tag is held.
-    pub fn note_status(&mut self, status: CreatureStatus, now: Option<u32>) {
+    pub fn note_status(&mut self, status: CreatureStatus, times: (Option<u32>, Option<u32>)) {
         let Ok(id) = status.id.parse::<i64>() else {
             return;
         };
+        let (seen, _) = times;
         if let Some(c) = self.instances.get_mut(&id) {
-            c.sync_crtr_status(&status, now);
+            c.sync_crtr_status_at(&status, times);
         } else if let Some((name, noun)) = self.pending_links.remove(&id) {
-            if let Some(c) = self.register(id, &name, Some(&noun), now) {
-                c.sync_crtr_status(&status, now);
+            if let Some(c) = self.register(id, &name, Some(&noun), seen) {
+                c.sync_crtr_status_at(&status, times);
             }
         } else {
             self.pending_status.insert(id, status);
@@ -352,7 +353,8 @@ impl Creatures {
     /// registered now. The rest are held for the tags that follow the
     /// component -- a bold link no tag ever vouches for (a ridden mount) is
     /// never registered.
-    pub fn apply_room_objs(&mut self, items: &[RoomItem], now: Option<u32>) {
+    pub fn apply_room_objs(&mut self, items: &[RoomItem], times: (Option<u32>, Option<u32>)) {
+        let (now, _) = times;
         self.clear_room();
         self.pending_links.clear();
         for item in items {
@@ -366,7 +368,7 @@ impl Creatures {
                 }
             } else if let Some(status) = self.pending_status.remove(&id) {
                 if let Some(c) = self.register(id, &item.text, Some(&item.noun), now) {
-                    c.sync_crtr_status(&status, now);
+                    c.sync_crtr_status_at(&status, times);
                 }
             } else {
                 self.pending_links

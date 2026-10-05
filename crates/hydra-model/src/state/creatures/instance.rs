@@ -324,11 +324,23 @@ impl CreatureInstance {
     /// appear in the tag; reconciling them here would clear them on the
     /// next one.
     pub fn sync_crtr_status(&mut self, status: &CreatureStatus, now: Option<u32>) {
-        self.touch_seen(now);
+        self.sync_crtr_status_at(status, (now, now));
+    }
+
+    /// [`Self::sync_crtr_status`], the creature `seen` at one time -- the
+    /// game's, as the last prompt gave it, which a replay agrees on -- and
+    /// a status it comes into `started` at another: the game's time now,
+    /// so a status's own few seconds are not spent before it is seen.
+    pub fn sync_crtr_status_at(
+        &mut self,
+        status: &CreatureStatus,
+        (seen, started): (Option<u32>, Option<u32>),
+    ) {
+        self.touch_seen(seen);
         for s in Status::ALL {
             let canonical = StatusName::from_crtr(s);
             if status.is(s) {
-                self.add_status(canonical, now, None);
+                self.add_status(canonical, started, None);
             } else if self.statuses.contains_key(&canonical) {
                 self.remove_status(canonical);
             }

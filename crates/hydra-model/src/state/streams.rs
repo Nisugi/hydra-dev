@@ -333,6 +333,36 @@ mod tests {
         assert_eq!(seen, Some(1000));
     }
 
+    /// A status a creature comes into is timed from the game's time now: a
+    /// creature calmed half a minute after the last prompt is still calm a
+    /// few seconds on, not born expired.
+    #[test]
+    fn a_status_is_timed_from_now_not_the_last_prompt() {
+        let mut state = GameState::default();
+        let mut parser = Parser::new();
+        feed(
+            &mut state,
+            &mut parser,
+            "<prompt time=\"1000\">&gt;</prompt>",
+        );
+        feed(
+            &mut state,
+            &mut parser,
+            "<component id='room objs'>  You also see<crtrStatus exist=\"123456\"/>             <b> <pushBold/>a <a exist=\"123456\" noun=\"kobold\">grimy kobold</a><popBold/></b>.             </component>",
+        );
+        state.game_time_received =
+            super::super::Received(Instant::now().checked_sub(Duration::from_secs(30)));
+        feed(
+            &mut state,
+            &mut parser,
+            "<crtrStatus exist=\"123456\" calmed=\"1\"/>",
+        );
+        let calm = state.creatures.get(123_456).is_some_and(|c| {
+            c.has_status(crate::state::combat::status::StatusName::Calm, Some(1035))
+        });
+        assert!(calm, "calmed at 1030, for fifteen seconds");
+    }
+
     /// A creature in the room's things, and its status, are stamped with
     /// the game's time too.
     #[test]
