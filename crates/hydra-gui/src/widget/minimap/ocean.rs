@@ -1,0 +1,389 @@
+//! The minimap aboard a ship: the ocean's chart, the ship on it, and the
+//! deck plan small in a corner.
+//!
+//! The chart is the whole ocean, a room a cell, drawn from
+//! [`hydra_map::ocean`]: each room a dot, a line to each room a heading
+//! leads to when that room is the next cell that way, each port ringed and
+//! named, each sea named over its middle. The ship is ringed where it is
+//! ([`Sailing`]), with a tick the way it last moved; in port the ring is on
+//! the port. A ring drawn broken is a place reckoned from the ship's moves,
+//! not one the game stated.
+//!
+//! The camera is the minimap's own kind, kept apart from the land map's:
+//! it follows the ship, the wheel zooms, a drag pans, a double-click comes
+//! back.
+
+use std::sync::{Arc, OnceLock};
+
+use egui::{FontId, Id, Pos2, Rect, Shape, Stroke, Vec2, vec2};
+use hydra_map::{Heading, MapScene, MinimapView, Ocean, OceanRoom, Sailing};
+
+use super::{Camera, DEAD_ZONE, GLIDE, cell, draw_lines, draw_rooms, keep_in_view, steer, waiting};
+use crate::theme::{self, T};
+
+/// Pixels an ocean cell at first.
+const ZOOM: f32 = 16.0;
+/// The deck plan's corner: its share of the view's width, and the most
+/// pixels it takes each way.
+const DECK_SHARE: f32 = 0.4;
+const DECK_MOST: Vec2 = vec2(150.0, 110.0);
+/// Below this many pixels a cell, the seas are named and the ports are not.
+const NAMES_PORTS_FROM: f32 = 6.0;
+
+/// What the minimap draws aboard.
+struct Aboard<'a> {
+    /// Where the ship is.
+    sailing: Sailing,
+    /// The way it last moved.
+    heading: Option<Heading>,
+    /// The deck plan, and the room of it the character is in.
+    deck: Option<(&'a Arc<MapScene>, u32)>,
+}
+
+/// Each sea's name and the middle of its rooms, worked out once.
+fn seas(ocean: &Ocean) -> &'static [(String, Vec2)] {
+    static SEAS: OnceLock<Vec<(String, Vec2)>> = OnceLock::new();
+    SEAS.get_or_init(|| {
+        let mut sums: std::collections::BTreeMap<&str, (Vec2, f32)> =
+            std::collections::BTreeMap::new();
+        for room in ocean.rooms() {
+            let (sum, count) = sums.entry(room.sea.as_str()).or_default();
+            *sum += cell(room.cell);
+            *count += 1.0;
+        }
+        sums.into_iter()
+            .map(|(sea, (sum, count))| (sea.to_owned(), sum / count.max(1.0)))
+            .collect()
+    })
+}
+
+/// Draw `view` when it is the view aboard a ship, and say whether it was.
+pub(super) fn shown(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    rect: Rect,
+    id: Id,
+    view: Option<&MinimapView>,
+) -> bool {
+    let Some(MinimapView::Ocean {
+        sailing,
+        heading,
+        deck,
+    }) = view
+    else {
+        return false;
+    };
+    let aboard = Aboard {
+        sailing: *sailing,
+        heading: *heading,
+        deck: deck.as_ref().map(|(scene, room)| (scene, *room)),
+    };
+    draw(ui, response, rect, id, &aboard);
+    true
+}
+
+/// Draw the chart into `rect`, already filled with the map's ground.
+fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &Aboard<'_>) {
+    let painter = ui.painter_at(rect);
+    let ocean = match hydra_map::ocean() {
+        Ok(ocean) => ocean,
+        Err(why) => {
+            waiting(&painter, rect, &format!("No ocean chart: {why}."));
+            return;
+        }
+    };
+    let (ship, stated) = match aboard.sailing {
+        Sailing::At { room, stated } => (ocean.room(room), stated),
+        Sailing::Docked { port } => (port.and_then(|port| ocean.room(port)), true),
+        Sailing::Ashore | Sailing::Lost => (None, false),
+    };
+    // Until the ship is found, the first port's waters.
+    let home = ocean
+        .ports()
+        .first()
+        .and_then(|port| ocean.room(port.uid))
+        .map_or(Vec2::ZERO, |room| cell(room.cell));
+    let camera = aimed(
+        ui,
+        id.with("ocean"),
+        response,
+        rect,
+        ship.map(|at| cell(at.cell)),
+        home,
+    );
+    let now = ui.input(|i| i.time);
+    let (centre, zoom) = camera.drawn(now);
+    if camera.glide.is_some_and(|(.., start)| now - start < GLIDE) {
+        ui.ctx().request_repaint();
+    }
+    let to_screen = |p: Vec2| rect.center() + (p - centre) * zoom;
+    draw_water(&painter, rect, ocean, &to_screen, zoom);
+    draw_names(&painter, rect, ocean, &to_screen, zoom);
+    if let Some(at) = ship {
+        draw_ship(&painter, to_screen(cell(at.cell)), zoom, stated, aboard);
+    }
+    let note = match aboard.sailing {
+        Sailing::Lost => Some("The ship's place is not known.".to_owned()),
+        Sailing::Docked { port } => Some(port.and_then(|port| ocean.port_at(port)).map_or_else(
+            || "In port.".to_owned(),
+            |port| format!("In port: {}.", port.name),
+        )),
+        Sailing::At { .. } | Sailing::Ashore => None,
+    };
+    if let Some(note) = note {
+        // On the map's ground, so the water under it does not show through.
+        let muted = theme::color(ui.ctx(), T::MapMuted);
+        let words = painter.layout_no_wrap(note, FontId::proportional(11.0), muted);
+        let at = rect.left_top() + vec2(4.0, 4.0);
+        let backing = Rect::from_min_size(at, words.size() + vec2(8.0, 4.0));
+        let ground = theme::color(ui.ctx(), T::MapBackground);
+        painter.rect_filled(backing, theme::corner(ui.ctx()), ground);
+        painter.galley(at + vec2(4.0, 2.0), words, muted);
+    }
+    let from_screen = |p: Pos2| centre + (p - rect.center()) / zoom;
+    hover(ui, response, ocean, &from_screen);
+    if let Some((scene, room)) = aboard.deck {
+        draw_deck(ui, rect, scene, room);
+    }
+}
+
+/// The camera for this frame, kept for the next: on the ship, following it.
+fn aimed(
+    ui: &egui::Ui,
+    id: Id,
+    response: &egui::Response,
+    rect: Rect,
+    ship: Option<Vec2>,
+    home: Vec2,
+) -> Camera {
+    let now = ui.input(|i| i.time);
+    let kept = ui.data(|d| d.get_temp::<Camera>(id));
+    let mut camera = kept.unwrap_or(Camera {
+        centre: ship.unwrap_or(home),
+        zoom: ZOOM,
+        follow: true,
+        area: 0,
+        inside: false,
+        glide: None,
+    });
+    let before = (camera.centre, camera.zoom);
+    steer(ui, response, rect, &mut camera);
+    if (camera.centre, camera.zoom) != before {
+        camera.glide = None;
+    } else if camera.follow
+        && let Some(ship) = ship
+    {
+        let was = camera.drawn(now);
+        keep_in_view(&mut camera, ship, rect.size(), DEAD_ZONE);
+        if camera.centre != before.0 {
+            camera.glide_from(was, now);
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(id, camera));
+    camera
+}
+
+/// The rooms and the open water between them.
+fn draw_water(
+    painter: &egui::Painter,
+    rect: Rect,
+    ocean: &Ocean,
+    to_screen: &dyn Fn(Vec2) -> Pos2,
+    zoom: f32,
+) {
+    let line = Stroke::new(
+        1.0,
+        theme::color(painter.ctx(), T::MapLine).gamma_multiply(0.6),
+    );
+    let room_colour = theme::color(painter.ctx(), T::MapRoom);
+    let edge = theme::color(painter.ctx(), T::MapRoomEdge);
+    let dot = (zoom * 0.22).clamp(1.2, 4.5);
+    let seen = rect.expand(zoom);
+    for room in ocean.rooms() {
+        let at = to_screen(cell(room.cell));
+        if !seen.contains(at) {
+            continue;
+        }
+        // Each link once: the four headings that lead east or south.
+        for heading in [
+            Heading::East,
+            Heading::Southeast,
+            Heading::South,
+            Heading::Southwest,
+        ] {
+            if let Some(there) = neighbour(ocean, room, heading) {
+                painter.line_segment([at, to_screen(cell(there.cell))], line);
+            }
+        }
+    }
+    for room in ocean.rooms() {
+        let at = to_screen(cell(room.cell));
+        if seen.contains(at) {
+            painter.circle(at, dot, room_colour, Stroke::new(0.8, edge));
+        }
+    }
+}
+
+/// The room `heading` leads to from `room`, when it is the next cell that
+/// way: a heading that leads anywhere else is not a line on the chart.
+fn neighbour<'a>(ocean: &'a Ocean, room: &OceanRoom, heading: Heading) -> Option<&'a OceanRoom> {
+    let (dx, dy) = heading.step();
+    let next = (room.cell.0 + dx, room.cell.1 + dy);
+    let there = room
+        .toward(heading)
+        .and_then(|uid| ocean.room(uid))
+        .filter(|there| there.cell == next);
+    // A link told from the far side only is one too.
+    there.or_else(|| {
+        ocean
+            .at(next)
+            .filter(|there| there.toward(heading.back()) == Some(room.uid))
+    })
+}
+
+/// The seas' names, and the ports ringed and named.
+fn draw_names(
+    painter: &egui::Painter,
+    rect: Rect,
+    ocean: &Ocean,
+    to_screen: &dyn Fn(Vec2) -> Pos2,
+    zoom: f32,
+) {
+    let muted = theme::color(painter.ctx(), T::MapMuted);
+    for (sea, middle) in seas(ocean) {
+        let at = to_screen(*middle);
+        if rect.expand(60.0).contains(at) {
+            painter.text(
+                at,
+                egui::Align2::CENTER_CENTER,
+                sea,
+                FontId::proportional((zoom * 0.9).clamp(9.0, 15.0)),
+                muted.gamma_multiply(0.75),
+            );
+        }
+    }
+    let door = theme::color(painter.ctx(), T::MapDoor);
+    for port in ocean.ports() {
+        let Some(room) = ocean.room(port.uid) else {
+            continue;
+        };
+        let at = to_screen(cell(room.cell));
+        if !rect.expand(zoom).contains(at) {
+            continue;
+        }
+        let r = (zoom * 0.4).clamp(3.0, 7.0);
+        painter.circle_filled(at, r, door);
+        if zoom >= NAMES_PORTS_FROM {
+            painter.text(
+                at + vec2(r + 3.0, 0.0),
+                egui::Align2::LEFT_CENTER,
+                &port.name,
+                FontId::proportional(11.0),
+                door,
+            );
+        }
+    }
+}
+
+/// The ship: a ring, broken when its place is reckoned, and a tick the way
+/// it last moved.
+fn draw_ship(painter: &egui::Painter, at: Pos2, zoom: f32, stated: bool, aboard: &Aboard<'_>) {
+    let you = theme::color(painter.ctx(), T::MapYou);
+    let r = (zoom * 0.45).clamp(5.0, 11.0);
+    let stroke = Stroke::new(2.5, you);
+    if stated {
+        painter.circle_stroke(at, r, stroke);
+    } else {
+        let around: Vec<Pos2> = (0..=24u8)
+            .map(|step| {
+                let angle = f32::from(step) / 24.0 * std::f32::consts::TAU;
+                at + vec2(angle.cos(), angle.sin()) * r
+            })
+            .collect();
+        painter.extend(Shape::dashed_line(&around, stroke, 4.0, 3.0));
+    }
+    let at_sea = matches!(aboard.sailing, Sailing::At { .. });
+    if let Some(heading) = aboard.heading.filter(|_| at_sea) {
+        let (dx, dy) = heading.step();
+        #[allow(clippy::cast_precision_loss)]
+        let way = vec2(dx as f32, dy as f32).normalized();
+        painter.line_segment([at + way * r, at + way * (r + r * 0.9)], stroke);
+    }
+}
+
+/// The card for the ocean room under the pointer: its sea, its number, and
+/// its port.
+fn hover(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    ocean: &Ocean,
+    from_screen: &dyn Fn(Pos2) -> Vec2,
+) {
+    let pressing = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
+    let Some(room) = response
+        .hover_pos()
+        .filter(|_| !pressing)
+        .map(from_screen)
+        .and_then(|at| {
+            #[allow(clippy::cast_possible_truncation)]
+            let nearest = (at.x.round() as i32, at.y.round() as i32);
+            ocean
+                .at(nearest)
+                .filter(|room| (cell(room.cell) - at).length() <= 0.45)
+        })
+    else {
+        return;
+    };
+    let mut lines = vec![
+        format!("{}, {}", room.sea, room.ocean),
+        room.uid.to_string(),
+    ];
+    if let Some(port) = ocean.port_at(room.uid) {
+        lines.insert(0, format!("Port: {}", port.name));
+    }
+    response.clone().on_hover_ui_at_pointer(|ui| {
+        for line in lines {
+            ui.add(egui::Label::new(line).selectable(false));
+        }
+    });
+}
+
+/// The deck plan, fitted into the view's lower right corner, the room the
+/// character is in ringed.
+fn draw_deck(ui: &egui::Ui, rect: Rect, scene: &MapScene, you: u32) {
+    let Some(first) = scene.rooms.first() else {
+        return;
+    };
+    let size = vec2(rect.width() * DECK_SHARE, rect.height() * DECK_SHARE).min(DECK_MOST);
+    let corner = Rect::from_min_size(rect.right_bottom() - size - vec2(4.0, 4.0), size);
+    let painter = ui.painter_at(corner);
+    let ground = theme::color(ui.ctx(), T::MapBackground);
+    let edge = theme::color(ui.ctx(), T::MapRoomEdge);
+    painter.rect(
+        corner,
+        theme::corner(ui.ctx()),
+        ground,
+        Stroke::new(1.0, edge.gamma_multiply(0.6)),
+        egui::StrokeKind::Inside,
+    );
+    let (mut least, mut most) = (cell(first.cell), cell(first.cell));
+    for room in &scene.rooms {
+        least = least.min(cell(room.cell));
+        most = most.max(cell(room.cell));
+    }
+    let span = (most - least).max(vec2(1.0, 1.0));
+    let room_for = (corner.size() - vec2(28.0, 28.0)).max(vec2(8.0, 8.0));
+    let zoom = (room_for.x / span.x).min(room_for.y / span.y).min(12.0);
+    let middle = (least + most) / 2.0;
+    let to_screen = |p: Vec2| corner.center() + (p - middle) * zoom;
+    draw_lines(&painter, scene, &to_screen, zoom, &|_| 1.0);
+    draw_rooms(&painter, corner, scene, &to_screen, zoom, &|_| 1.0);
+    if let Some(here) = scene.room(you) {
+        let square = (zoom * 0.7).clamp(3.0, 10.0);
+        painter.circle_stroke(
+            to_screen(cell(here.cell)),
+            square * 0.9 + 2.0,
+            Stroke::new(2.0, theme::color(ui.ctx(), T::MapYou)),
+        );
+    }
+}

@@ -655,3 +655,57 @@ fn a_click_on_the_goal_walks_and_on_nothing_clears() {
         None
     );
 }
+
+/// Aboard, with the town standing in for the deck plan.
+fn aboard(sailing: hydra_map::Sailing, heading: Option<hydra_map::Heading>) -> MinimapView {
+    MinimapView::Ocean {
+        sailing,
+        heading,
+        deck: Some((Arc::new(town()), 2)),
+    }
+}
+
+/// At sea north of Solhaven, where the game stated: the chart, the port
+/// named, the ship ringed with a tick the way it moved, the deck in the
+/// corner.
+#[test]
+fn aboard_the_minimap_is_the_oceans_chart() {
+    let at = hydra_map::Sailing::At {
+        room: 7_116_361,
+        stated: true,
+    };
+    let mut harness = drawn(aboard(at, Some(hydra_map::Heading::North)));
+    harness.run();
+    crate::fixture::picture(&mut harness, "minimap_ocean");
+}
+
+/// A place reckoned from the ship's moves is ringed with a broken line.
+#[test]
+fn a_reckoned_place_is_ringed_broken() {
+    let at = hydra_map::Sailing::At {
+        room: 7_116_355,
+        stated: false,
+    };
+    let mut harness = drawn(aboard(at, Some(hydra_map::Heading::South)));
+    harness.run();
+    crate::fixture::picture(&mut harness, "minimap_ocean_reckoned");
+}
+
+/// In port the ring is on the port, which is named at the top.
+#[test]
+fn in_port_the_port_is_ringed() {
+    let docked = hydra_map::Sailing::Docked {
+        port: Some(7_116_362),
+    };
+    let mut harness = drawn(aboard(docked, None));
+    harness.run();
+    crate::fixture::picture(&mut harness, "minimap_ocean_docked");
+}
+
+/// Lost, the chart is drawn with no ship on it, and says so.
+#[test]
+fn lost_the_chart_says_so() {
+    let mut harness = drawn(aboard(hydra_map::Sailing::Lost, None));
+    harness.run();
+    crate::fixture::picture(&mut harness, "minimap_ocean_lost");
+}

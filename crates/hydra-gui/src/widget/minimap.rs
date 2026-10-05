@@ -1,7 +1,8 @@
 //! The minimap: the area the character is in, laid out by hydra-mapper's
 //! engine (`hydra_map`), drawn in the theme's map colours and following
 //! you, with the maps next door drawn dimmed beside it. Its route is in
-//! [`route`]: what `.route2` shows.
+//! [`route`]: what `.route2` shows. Aboard a ship it is the ocean's chart
+//! ([`ocean`]).
 //!
 //! A pure painter over a [`MapScene`] and a camera kept in egui's memory
 //! for the widget. The camera follows you, moving only when you leave a dead
@@ -97,6 +98,9 @@ pub(super) fn minimap(
     let painter = ui.painter_at(rect);
     let ground = theme::color(ui.ctx(), T::MapBackground);
     painter.rect_filled(rect, theme::corner(ui.ctx()), ground);
+    if ocean::shown(ui, &response, rect, id, view) {
+        return None;
+    }
     let Some(MinimapView::Here {
         scene,
         room: you,
@@ -519,6 +523,7 @@ fn cell((x, y): (i32, i32)) -> Vec2 {
 
 pub(crate) mod look;
 mod marks;
+mod ocean;
 mod route;
 #[cfg(test)]
 mod tests;
