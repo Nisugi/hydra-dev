@@ -152,6 +152,52 @@ async fn a_patrol_goes_round_until_it_sees_the_way_out_and_then_plans_again() {
     session.cancel();
 }
 
+/// Batched there: 1 -east- 2 -east- 3 -east- 4, and the patrol at 4.
+const BATCHED_RIFT: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[{"to":2,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":2,"uid":[1002],"exits":[{"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":3,"uid":[1003],"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":4,"uid":[1004],"exits":[
+     {"to":9,"kind":"scripted","cost":1,"routine":{"name":"patrol",
+        "starts":[4,5],"dirs":["north","south"],
+        "landmarks":[{"noun":"thread","enter":"climb thread"}]}}]},
+  {"id":5,"uid":[1005]},
+  {"id":6,"uid":[1006],"exits":[{"to":9,"kind":"cardinal","cmd":"out","cost":1}]},
+  {"id":9,"uid":[1009]}
+]"#;
+
+/// A routine that reads the room is not asked before the room is told:
+/// arriving by a batch, the move lands at `<nav>`, and the room's things
+/// come after it. The patrol here waits for them, and sees the thread.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_routine_waits_for_the_room_it_arrived_in_to_be_told() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(BATCHED_RIFT).unwrap(), 9, TravelNotes::default()).await;
+    transcript
+        .say(b"<indicator id=\"IconSTANDING\" visible=\"y\"/>\n<prompt time=\"1\">&gt;</prompt>\n");
+    transcript.answer("east", &arrival(1002));
+    transcript.answer("east", &arrival(1003));
+    // The last east: the room changes, and is told a moment later.
+    transcript.answer("east", b"<nav rm='1004'/>\n");
+    transcript.answer("climb thread", &arrival(1006));
+    transcript.answer("out", &arrival(1009));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    transcript.say(
+        b"<component id='room objs'>You also see a <a exist=\"5\" noun=\"thread\">thread</a>.\
+          </component>\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    let lines = transcript.lines();
+    assert_eq!(lines[..3], ["east", "east", "east"], "{lines:?}");
+    assert_eq!(
+        lines.get(3).map(String::as_str),
+        Some("climb thread"),
+        "{lines:?}"
+    );
+    session.cancel();
+}
+
 /// 1 --north, fifty silver--> 2, and a bank east of 1.
 const FERRY: &str = r#"[
   {"id":1,"uid":[1001],"tags":["silver-cost:2:50"],"exits":[

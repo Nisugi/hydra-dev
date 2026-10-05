@@ -203,6 +203,7 @@ pub async fn walk(
         unanswered: None,
         kept: super::routines::Kept::default(),
         prompts: 0,
+        arrived_at_prompt: None,
         instabilities: setting.instabilities.clone(),
         instabilities_changed: false,
         now: setting.now,
@@ -331,6 +332,9 @@ struct Driver<'a, F, W> {
     /// What routines have learned on this trip: the Confluence's ways, the
     /// maze's.
     kept: super::routines::Kept,
+    /// [`Self::prompts`] as the character last arrived somewhere: the room
+    /// is told by the prompt after it.
+    arrived_at_prompt: Option<u64>,
     /// How many prompts the game has sent: what tells a line's own prompt
     /// from one before it.
     prompts: u64,
@@ -413,6 +417,10 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             Said::Failed(why) => return Err(Ended::Failed(why)),
             Said::Aside(worked) => return Ok(Turn::Aside(worked)),
             Said::Routine(routine) => {
+                // A routine reads the room it is in: not before the room is
+                // told, which ends with the prompt after the arrival. A move
+                // sent ahead lands at its `<nav>`, before the room's things.
+                self.until_the_room_is_told(trip).await?;
                 // A routine moves by asking the trip to, which comes back
                 // through here: boxed, as recursion must be.
                 if !Box::pin(self.solve(trip, map, setting, &routine)).await? {
@@ -448,6 +456,17 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
             Said::Do(deed) => self.deed(trip, deed, setting).await?,
         }
         Ok(Turn::On)
+    }
+
+    /// Until a prompt has followed the last arrival, so what the room holds
+    /// has been told; no longer than [`DEED_DEADLINE`].
+    async fn until_the_room_is_told(&mut self, trip: &mut Trip) -> Result<(), Ended> {
+        let until = Instant::now() + DEED_DEADLINE;
+        while self.arrived_at_prompt.is_some_and(|at| self.prompts <= at) && Instant::now() < until
+        {
+            self.hold(trip, until - Instant::now()).await?;
+        }
+        Ok(())
     }
 
     /// The walker's facts now: the model's, the Travel page's, the
@@ -581,6 +600,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
                 let arrivals = self.state.arrivals;
                 self.state.apply(frame);
                 if self.state.arrivals != arrivals {
+                    self.arrived_at_prompt = Some(self.prompts);
                     trip.arrived();
                 }
                 // Dead, the walker goes nowhere: a move, a routine's command
