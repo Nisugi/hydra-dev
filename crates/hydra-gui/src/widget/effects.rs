@@ -30,6 +30,10 @@ fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
     let now = state.game_time_now();
     let mut rows: Vec<Up<'_>> = Vec::new();
     for (id, effect) in state.effects.in_category(category.game_id()) {
+        // Still listed, but run out by the clock: down, as Missing has it.
+        if now.is_some_and(|now| state.effects.active(id, now) == Some(false)) {
+            continue;
+        }
         let left = now.and_then(|now| state.effects.remaining(id, now));
         match rows.iter_mut().find(|row| row.effect.text == effect.text) {
             Some(row) if left > row.left => {
@@ -529,6 +533,31 @@ mod tests {
             tracked.apply(Change::Track(*category, (*name).to_owned()));
         }
         tracked
+    }
+
+    /// An effect still listed but run out by the clock is down: not a row
+    /// of the list, where it would show as a live 0:00 beside Missing.
+    #[test]
+    fn a_run_out_effect_is_not_a_row() {
+        let mut state = listing(&[(Category::Buffs, &["Heroism"])]);
+        state.effects.insert(
+            "Buffs:Celerity".to_owned(),
+            Effect {
+                category: "Buffs".to_owned(),
+                text: "Celerity".to_owned(),
+                ends_at: Some(100),
+                percent: 0,
+            },
+        );
+        let mut parser = hydra_protocol::Parser::new();
+        for frame in parser.parse_line("<prompt time=\"200\">&gt;</prompt>") {
+            state.apply(&frame);
+        }
+        let names: Vec<&str> = up(&state, Category::Buffs)
+            .iter()
+            .map(|row| row.effect.text.as_str())
+            .collect();
+        assert_eq!(names, ["Heroism"]);
     }
 
     /// A list shows a tracked effect that is down in its Missing box, a
