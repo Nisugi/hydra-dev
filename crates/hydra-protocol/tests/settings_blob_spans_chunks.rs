@@ -236,6 +236,61 @@ fn the_byte_that_trips_the_cap_is_not_lost() {
     );
 }
 
+/// `<settingsInfo` begins as `<settings` does and is no blob: a runaway line
+/// of it is cut and reported as any other, not handed on from the cut to be
+/// read as a line of its own.
+#[test]
+fn a_runaway_settings_info_line_is_not_taken_for_the_blob() {
+    let mut wire = String::from("<settingsInfo client='1'/>");
+    wire.push_str(&"y".repeat(CAP));
+    wire.push_str("TAIL\n<nav rm='7'/>\n");
+    let found = frames(wire.as_bytes());
+
+    assert_eq!(
+        found
+            .iter()
+            .filter(|f| matches!(f, Frame::MalformedTag { raw } if raw.len() == CAP + 1))
+            .count(),
+        1,
+        "the runaway line is reported once, whole to the cap"
+    );
+    assert!(
+        !found
+            .iter()
+            .any(|f| matches!(f, Frame::Text(t) if t.content.contains("TAIL"))),
+        "what followed the cut was read as a line of its own"
+    );
+    assert!(
+        found
+            .iter()
+            .any(|f| matches!(f, Frame::RoomId { id } if id.as_deref() == Some("7"))),
+        "the parser resumes on the next line"
+    );
+}
+
+/// The game ends its lines `\r\n`. The blob's own line is not a blank line
+/// for ending that way, as it is not for ending `\n`.
+#[test]
+fn a_blob_whose_line_ends_crlf_leaves_no_blank_line() {
+    let wire = blob_then_burst(CAP * 3);
+    let text = String::from_utf8_lossy(&wire).replace('\n', "\r\n");
+    let found = frames(text.as_bytes());
+
+    assert!(
+        !found
+            .iter()
+            .any(|f| matches!(f, Frame::Text(t) if t.content.is_empty())),
+        "the blob's line was read as a blank line: {:?}",
+        found.iter().take(4).collect::<Vec<_>>()
+    );
+    assert!(
+        found
+            .iter()
+            .any(|f| matches!(f, Frame::RoomId { id } if id.as_deref() == Some("7503251"))),
+        "and the burst after it is read"
+    );
+}
+
 /// A blob whose `</settings>` never arrives, then a prompt and the burst.
 const UNCLOSED: &str = concat!(
     "<settings client='1'><h id='1' text='a highlight'/>\n",

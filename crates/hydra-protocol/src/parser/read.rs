@@ -37,10 +37,12 @@ impl Parser {
                 self.settings_tail.clear();
                 // A blob line that closed with nothing after it is not a
                 // blank line; `parse_line` yields nothing for it, and so
-                // does this. See `SettingsRegion::ClosedThisLine`.
+                // does this. See `SettingsRegion::ClosedThisLine`. A line
+                // ended `\r\n` leaves its `\r` here, and that is nothing too.
                 if self.settings == SettingsRegion::ClosedThisLine {
                     self.settings = SettingsRegion::Outside;
-                    if self.pending.is_empty() {
+                    if self.pending.iter().all(|&byte| byte == b'\r') {
+                        self.pending.clear();
                         continue;
                     }
                 }
@@ -131,7 +133,10 @@ impl Parser {
                 let raw = decode_wire_line(&self.pending);
                 self.pending.clear();
                 self.dropping_oversized_line = true;
-                if raw.trim_start().starts_with("<settings") {
+                // The blob's own tag, as `parse_line` knows it: `<settingsInfo`
+                // begins the same and opens no region.
+                let opens = raw.trim_start();
+                if opens.starts_with("<settings ") || opens.starts_with("<settings>") {
                     frames.extend(self.parse_line(&raw));
                     // The region now owns the rest of the line, so the tail
                     // is fed through rather than dropped.
