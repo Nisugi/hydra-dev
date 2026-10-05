@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use hydra_session::player_log::reader::{Entry, Streams};
+use hydra_session::player_log::reader::{Entry, Found, Streams};
 use hydra_session::player_log::writer;
 
 use super::view::Filtered;
@@ -120,14 +120,14 @@ fn the_reads_answer_from_the_log_on_disk() {
     };
     assert_eq!(lines.len(), 2);
 
-    let Reply::Found(Ok(found)) = run(&root, "Nisugi", Ask::Search("ARCHON".to_owned(), false))
+    let Reply::Found(_, Ok(found)) = run(&root, "Nisugi", Ask::Search("ARCHON".to_owned(), false))
     else {
         panic!("a search");
     };
     assert_eq!(found.entries.len(), 1);
     assert!(matches!(
         run(&root, "Nisugi", Ask::Search("(".to_owned(), true)),
-        Reply::Found(Err(_))
+        Reply::Found(_, Err(_))
     ));
 
     // An export of the window's ticks: `main` by class is the story without
@@ -225,4 +225,30 @@ fn the_window_draws_a_day_and_a_preset_hides_what_it_does_not_tick() {
             .query_by_label("You bull-rush an ice archon.")
             .is_some()
     );
+}
+
+/// Two searches run at once: the first, slower, answering last does not
+/// put its lines under the second's words.
+#[test]
+fn an_older_search_answering_late_is_not_shown() {
+    let mut logs = Logs::new("Nisugi");
+    logs.ask_search("archon", false);
+    logs.ask_search("kobold", false);
+    let found = |text: &str| Found {
+        entries: vec![entry("main", text)],
+        more: false,
+    };
+    logs.answer(Reply::Found(
+        ("kobold".to_owned(), false),
+        Ok(found("A kobold growls.")),
+    ));
+    logs.answer(Reply::Found(
+        ("archon".to_owned(), false),
+        Ok(found("The archon falls.")),
+    ));
+    let shown = logs
+        .found
+        .as_ref()
+        .map(|found| found.entries[0].text.clone());
+    assert_eq!(shown.as_deref(), Some("A kobold growls."));
 }

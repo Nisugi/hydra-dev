@@ -39,6 +39,9 @@ pub(crate) struct Logs {
     pub(super) query: String,
     pub(super) regex: bool,
     pub(super) found: Option<Found>,
+    /// The search last asked: searches run at once, and only its answer is
+    /// shown.
+    pub(super) searched: Option<(String, bool)>,
     /// Bumped whenever the day's lines or what was found change: what the
     /// filtered rows are kept against.
     pub(super) generation: u64,
@@ -73,6 +76,7 @@ impl Logs {
             query: String::new(),
             regex: false,
             found: None,
+            searched: None,
             generation: 0,
             day_rows: super::view::Filtered::default(),
             found_rows: super::view::Filtered::default(),
@@ -97,6 +101,14 @@ impl Logs {
         let asked = std::mem::take(&mut self.asked);
         self.waiting += asked.len();
         asked
+    }
+
+    /// Ask for a search for `query`, a regular expression when `regex`: the
+    /// one whose answer is shown, whatever answers before or after it.
+    pub(crate) fn ask_search(&mut self, query: &str, regex: bool) {
+        let search = (query.to_owned(), regex);
+        self.searched = Some(search.clone());
+        self.asked.push(Ask::Search(search.0, search.1));
     }
 
     /// Take what the reads answered.
@@ -133,7 +145,9 @@ impl Logs {
                     self.generation += 1;
                 }
             }
-            Reply::Found(Ok(found)) => {
+            // A search asked before the last one, answering late.
+            Reply::Found(search, _) if self.searched.as_ref() != Some(&search) => {}
+            Reply::Found(_, Ok(found)) => {
                 self.learn(&found.entries);
                 self.found = Some(found);
                 self.generation += 1;
@@ -148,7 +162,7 @@ impl Logs {
             }
             Reply::Days(Err(why))
             | Reply::Day(_, Err(why))
-            | Reply::Found(Err(why))
+            | Reply::Found(_, Err(why))
             | Reply::Exported(Err(why)) => self.said = Some(why),
         }
     }

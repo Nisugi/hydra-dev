@@ -28,8 +28,9 @@ pub(crate) enum Reply {
     Days(Result<(Days, Usage), String>),
     /// A day's lines.
     Day(String, Result<Vec<Entry>, String>),
-    /// What a search found.
-    Found(Result<Found, String>),
+    /// What a search found, with the search it answers: the text, and
+    /// whether it is a regular expression.
+    Found((String, bool), Result<Found, String>),
     /// What an export wrote.
     Exported(Result<Exported, String>),
 }
@@ -51,6 +52,7 @@ pub(crate) fn run(root: &Path, character: &str, ask: Ask) -> Reply {
             Reply::Day(day, lines)
         }
         Ask::Search(query, regex) => Reply::Found(
+            (query.clone(), regex),
             if regex {
                 Pattern::regex(&query)
             } else {

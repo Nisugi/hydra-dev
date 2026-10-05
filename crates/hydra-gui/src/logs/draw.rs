@@ -103,8 +103,8 @@ impl Logs {
                 .on_hover_text("A regular expression, where case matters unless it says (?i)");
             let entered = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
             if (ui.button("Search").clicked() || entered) && !self.query.trim().is_empty() {
-                self.asked
-                    .push(Ask::Search(self.query.trim().to_owned(), self.regex));
+                let query = self.query.trim().to_owned();
+                self.ask_search(&query, self.regex);
             }
         });
         self.filters(ui);
