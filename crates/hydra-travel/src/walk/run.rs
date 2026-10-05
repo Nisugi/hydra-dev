@@ -101,6 +101,11 @@ pub(super) enum Out {
         ban: bool,
         wrong: bool,
     },
+    /// The game answered the move with lines no rule knows, and the walker
+    /// never moved. Perhaps a refusal of a kind not yet named; perhaps the
+    /// room's own talk, while the move is only slow. Given up, and the exit
+    /// banned the second time.
+    Doubted,
     /// The game said a move landed where no room change could show it.
     Believed(RoomId),
 }

@@ -187,13 +187,10 @@ impl Mover {
             return Moved::Not(Out::Hold);
         }
         // Answered, with nothing any rule knows, and the walker never moved:
-        // a refusal of a kind not yet named. Sent again, or planned again
-        // through, it would be refused again.
+        // a refusal of a kind not yet named, or the room's talk while the
+        // move is slow. The trip decides, by how often it has been so.
         if self.reply == Reply::Answered {
-            return Moved::Not(Out::GiveUp {
-                ban: true,
-                wrong: false,
-            });
+            return Moved::Not(Out::Doubted);
         }
         // Silence. Not a failure: the game may only be slow.
         if self.resends < MAX_RESENDS {

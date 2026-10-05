@@ -297,10 +297,12 @@ fn pitch_dark_is_taken_as_having_arrived() {
 /// A line no rule names, as the game answered the move.
 const UNKNOWN: &str = "A shimmering haze bars your way.";
 
-/// A move the game answered with a line nothing here knows is a refusal,
-/// not silence: it is not sent again, and the exit is gone round.
+/// A move the game answered with a line nothing here knows is not
+/// silence: it is not resent as if unheard. Once, it may be the room's talk
+/// while the move was slow, and the trip plans again through the exit; the
+/// second time the exit is gone round.
 #[test]
-fn an_answer_nobody_knows_is_a_refusal_not_silence() {
+fn an_answer_nobody_knows_is_doubted_once_and_then_gone_round() {
     assert!(classify(UNKNOWN).is_none(), "the line must be unknown");
     let (map, walker) = (map().unwrap(), Walker::default());
     let mut trip = Trip::to(RoomId(3));
@@ -308,10 +310,21 @@ fn an_answer_nobody_knows_is_a_refusal_not_silence() {
     trip.heard(UNKNOWN);
     trip.prompted();
     assert_eq!(trip.tick(&map, &walker, at(1, 100)), Said::Hold);
+    let mut ms = STEP_TIMEOUT_MS;
     assert_eq!(
-        trip.tick(&map, &walker, at(1, STEP_TIMEOUT_MS)),
+        trip.tick(&map, &walker, at(1, ms)),
+        send("go gate"),
+        "doubted once: planned through again"
+    );
+    ms += ORPHAN_MS;
+    trip.heard(UNKNOWN);
+    trip.prompted();
+    assert_eq!(trip.tick(&map, &walker, at(1, ms)), Said::Hold);
+    ms += STEP_TIMEOUT_MS;
+    assert_eq!(
+        trip.tick(&map, &walker, at(1, ms)),
         send("east"),
-        "gone round, not sent again"
+        "the second time, gone round"
     );
 }
 
@@ -325,6 +338,13 @@ fn an_answer_nobody_knows_further_along_is_not_tried_again() {
     assert_eq!(trip.tick(&map, &walker, at(2, 10)), send("north"));
     trip.heard(UNKNOWN);
     trip.prompted();
-    let said = trip.tick(&map, &walker, at(2, 10 + STEP_TIMEOUT_MS));
+    let mut ms = 10 + STEP_TIMEOUT_MS;
+    assert_eq!(trip.tick(&map, &walker, at(2, ms)), send("north"));
+    ms += ORPHAN_MS;
+    trip.heard(UNKNOWN);
+    trip.prompted();
+    assert_eq!(trip.tick(&map, &walker, at(2, ms)), Said::Hold);
+    ms += STEP_TIMEOUT_MS;
+    let said = trip.tick(&map, &walker, at(2, ms));
     assert_eq!(said, Said::Failed(Why::NoRoute), "room 2 has no other way");
 }

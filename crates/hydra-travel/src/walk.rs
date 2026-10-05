@@ -147,6 +147,9 @@ pub struct Trip {
     /// Exits the trip will not offer again: one exit between two rooms by
     /// its place in the room's list, or every exit between them (`None`).
     banned: HashSet<(RoomId, RoomId, Option<usize>)>,
+    /// Exits the game answered once with lines no rule knows: banned the
+    /// next time ([`Out::Doubted`]).
+    doubted: HashSet<(RoomId, RoomId, Option<usize>)>,
     /// Of those, the ones the game said do not exist: facts about the map.
     wrong: Vec<(RoomId, RoomId)>,
     /// How many times the trip has planned, the first included.
@@ -223,6 +226,7 @@ impl Trip {
             ahead: Vec::new(),
             run: None,
             banned: HashSet::new(),
+            doubted: HashSet::new(),
             wrong: Vec::new(),
             plans: 0,
             batch_stops: 0,
@@ -264,6 +268,18 @@ impl Trip {
     /// Never offer the exit `run` was crossing again: that one alone, when
     /// it is known which, so another way between the same rooms (a climb
     /// beside a locked gate) stays open.
+    /// `run`'s exit is given up: what is heard for a while is about it,
+    /// and it is banned for the trip, or named wrong for the map, as asked.
+    fn give_up(&mut self, run: &Run, ban: bool, wrong: bool, ms: u64) {
+        self.deaf_until = ms + ORPHAN_MS;
+        if ban {
+            self.ban_run(run);
+        }
+        if wrong {
+            self.wrong.push((run.leaving, run.expected));
+        }
+    }
+
     fn ban_run(&mut self, run: &Run) {
         self.banned.insert((run.leaving, run.expected, run.exit));
     }
@@ -530,13 +546,12 @@ impl Trip {
                 self.step_from(map, walker, landed, now.ms)
             }
             Out::GiveUp { ban, wrong } => {
-                self.deaf_until = now.ms + ORPHAN_MS;
-                if ban {
-                    self.ban_run(&run);
-                }
-                if wrong {
-                    self.wrong.push((run.leaving, run.expected));
-                }
+                self.give_up(&run, ban, wrong, now.ms);
+                self.replan(map, walker, here, now.ms)
+            }
+            Out::Doubted => {
+                let again = !self.doubted.insert((run.leaving, run.expected, run.exit));
+                self.give_up(&run, again, false, now.ms);
                 self.replan(map, walker, here, now.ms)
             }
             Out::Replan => self.replan(map, walker, here, now.ms),
@@ -574,7 +589,7 @@ impl Trip {
                 self.in_aside = false;
                 Said::Aside(true)
             }
-            Out::GiveUp { .. } | Out::Replan => {
+            Out::GiveUp { .. } | Out::Doubted | Out::Replan => {
                 self.in_aside = false;
                 self.deaf_until = ms + ORPHAN_MS;
                 Said::Aside(false)
