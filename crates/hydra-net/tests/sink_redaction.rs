@@ -707,3 +707,32 @@ fn every_cut_leaves_a_longer_word_whole() {
     assert!(text.contains("McGrimm waves to <ACCOUNT>."), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two recordings begun in the same second for the same stem -- one name on
+/// two games, say -- get files of their own: the second does not empty the
+/// first's.
+#[test]
+fn a_second_recording_with_the_same_stem_does_not_empty_the_first() {
+    let dir = std::env::temp_dir().join(format!("hydra-sink-twice-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let mut first = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
+        .expect("the first opens");
+    first.flush().expect("flush");
+    let first_log = std::fs::read_to_string(first.events_path()).expect("read");
+    let second = hydra_net::SessionSink::create(&dir, "Tester", "stamp", Redactions::new())
+        .expect("the second opens");
+    let (one, two) = (
+        first.events_path().to_owned(),
+        second.events_path().to_owned(),
+    );
+    let (one_bytes, two_bytes) = (
+        first.bytes_path().to_owned(),
+        second.bytes_path().to_owned(),
+    );
+    drop((first, second));
+    let still = std::fs::read_to_string(&one).expect("read");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_ne!(one, two);
+    assert_ne!(one_bytes, two_bytes);
+    assert_eq!(still, first_log, "the first's log is as it was");
+}

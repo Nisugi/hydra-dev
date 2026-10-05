@@ -125,11 +125,12 @@ impl SessionSink {
         fs::create_dir_all(dir)?;
         // The character name is a filename component, so it must not be able
         // to escape the directory or name a device. Characters are
-        // alphabetical in practice; anything else is dropped rather than
-        // substituted, so two names cannot collide through substitution.
+        // alphabetical in practice, with `_` between a game and a name;
+        // anything else is dropped rather than substituted, so two names
+        // cannot collide through substitution.
         let safe: String = character
             .chars()
-            .filter(char::is_ascii_alphanumeric)
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
             .collect();
         let safe = if safe.is_empty() {
             "session".to_owned()
@@ -146,11 +147,32 @@ impl SessionSink {
         // one, and reading a directory in name order would replay the session
         // out of order. The reassembly assertion in `sink_redaction.rs` pins
         // this.
-        let safe_stem = format!("{safe}-{stamp}");
-        let bytes_path = dir.join(format!("{safe_stem}-000.bytes"));
-        let events_path = dir.join(format!("{safe_stem}.log"));
-        let bytes = BufWriter::new(File::create(&bytes_path)?);
-        let mut events = BufWriter::new(File::create(&events_path)?);
+        //
+        // Files are made new, never opened over: a second recording with the
+        // same stem -- begun the same second -- takes the next, `_2`.
+        let (safe_stem, bytes_path, events_path, bytes, events) = {
+            let mut n = 1u32;
+            loop {
+                let stem = if n == 1 {
+                    format!("{safe}-{stamp}")
+                } else {
+                    format!("{safe}-{stamp}_{n}")
+                };
+                let bytes_path = dir.join(format!("{stem}-000.bytes"));
+                let events_path = dir.join(format!("{stem}.log"));
+                let new = |path: &Path| File::options().write(true).create_new(true).open(path);
+                match new(&bytes_path) {
+                    Ok(bytes) => {
+                        let events = new(&events_path)?;
+                        break (stem, bytes_path, events_path, bytes, events);
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists && n < 100 => n += 1,
+                    Err(e) => return Err(e),
+                }
+            }
+        };
+        let bytes = BufWriter::new(bytes);
+        let mut events = BufWriter::new(events);
 
         // Say what this file is and what it is not, in the file itself. A log
         // read six months from now must not have to guess whether it was

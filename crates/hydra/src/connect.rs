@@ -162,9 +162,13 @@ async fn authenticate_and_open_log(login: &Login) -> Result<(LaunchPayload, Sess
     let mut redactions = Redactions::new();
     redactions.account_of(&login.account, &login.character);
     let dir = hydra_net::log_dir().join(hydra_net::date_dir());
-    let mut sink =
-        SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)
-            .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
+    let mut sink = SessionSink::create(
+        &dir,
+        &format!("{}_{}", login.game_code, login.character),
+        &hydra_net::file_stamp(),
+        redactions,
+    )
+    .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
     sink.redact_key(&payload.key);
     Ok((payload, sink))
 }

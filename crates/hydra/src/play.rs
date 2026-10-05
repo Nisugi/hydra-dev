@@ -175,9 +175,13 @@ pub fn supervised_with(
         let mut redactions = Redactions::new();
         redactions.account_of(&login.account, &login.character);
         let dir = hydra_net::log_dir().join(hydra_net::date_dir());
-        let sink =
-            SessionSink::create(&dir, &login.character, &hydra_net::file_stamp(), redactions)
-                .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
+        let sink = SessionSink::create(
+            &dir,
+            &format!("{}_{}", login.game_code, login.character),
+            &hydra_net::file_stamp(),
+            redactions,
+        )
+        .map_err(|e| format!("cannot open the session log in {}: {e}", dir.display()))?;
         eprintln!(
             "[hydra] recording {} on {} in {}",
             login.character,
