@@ -221,7 +221,12 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         let left = std::mem::replace(&mut self.stored, outer);
         self.stored.extend(left);
         match walked {
-            Ended::Arrived => Ok(true),
+            // The routine reads the room it walked to: not before it is
+            // told, which a move sent ahead lands well ahead of.
+            Ended::Arrived => {
+                self.until_the_room_is_told(trip).await?;
+                Ok(true)
+            }
             Ended::Failed(_) => Ok(false),
             stopped => Err(stopped),
         }

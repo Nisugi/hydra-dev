@@ -469,7 +469,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
 
     /// Until a prompt has followed the last arrival, so what the room holds
     /// has been told; no longer than [`DEED_DEADLINE`].
-    async fn until_the_room_is_told(&mut self, trip: &mut Trip) -> Result<(), Ended> {
+    pub(super) async fn until_the_room_is_told(&mut self, trip: &mut Trip) -> Result<(), Ended> {
         let until = Instant::now() + DEED_DEADLINE;
         while self.arrived_at_prompt.is_some_and(|at| self.prompts <= at) && Instant::now() < until
         {

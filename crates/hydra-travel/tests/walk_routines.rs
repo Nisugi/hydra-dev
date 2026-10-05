@@ -198,6 +198,45 @@ async fn a_routine_waits_for_the_room_it_arrived_in_to_be_told() {
     session.cancel();
 }
 
+/// A search that walks: 1 -east- 2 -east- 3 -east- 4, the portal sought
+/// in 4, and through it to 9.
+const SEARCHED: &str = r#"[
+  {"id":1,"uid":[1001],"exits":[
+     {"to":2,"kind":"cardinal","cmd":"east","cost":50},
+     {"to":9,"kind":"scripted","cost":1,"routine":{"name":"search_rooms",
+        "rooms":[4],"sees":"portal","enter":"go portal"}}]},
+  {"id":2,"uid":[1002],"exits":[{"to":3,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":3,"uid":[1003],"exits":[{"to":4,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":4,"uid":[1004]},
+  {"id":9,"uid":[1009]}
+]"#;
+
+/// A routine's walk to a room ends when the room is told, not at its
+/// `<nav>`: sent ahead, the last move lands before the room's things come,
+/// and the search here waits for them and sees the portal.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_routines_walk_ends_when_the_room_is_told() {
+    let (walk, transcript, session) =
+        set_out_on(map_of(SEARCHED).unwrap(), 9, TravelNotes::default()).await;
+    transcript
+        .say(b"<indicator id=\"IconSTANDING\" visible=\"y\"/>\n<prompt time=\"1\">&gt;</prompt>\n");
+    transcript.answer("east", &arrival(1002));
+    transcript.answer("east", &arrival(1003));
+    // The last east: the room changes, and is told a moment later.
+    transcript.answer("east", b"<nav rm='1004'/>\n");
+    transcript.answer("go portal", &arrival(1009));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    transcript.say(
+        b"<component id='room objs'>You also see a <a exist=\"5\" noun=\"portal\">portal</a>.\
+          </component>\n<prompt time=\"2\">&gt;</prompt>\n",
+    );
+    let travelled = walk.await.expect("the walk must not panic");
+    let lines = transcript.lines();
+    assert_eq!(travelled.ended, Ended::Arrived, "{lines:?}");
+    assert_eq!(lines, ["east", "east", "east", "go portal"]);
+    session.cancel();
+}
+
 /// 1 --north, fifty silver--> 2, and a bank east of 1.
 const FERRY: &str = r#"[
   {"id":1,"uid":[1001],"tags":["silver-cost:2:50"],"exits":[
