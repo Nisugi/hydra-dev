@@ -46,7 +46,12 @@ pub(super) fn draw(
         Widget::Compass => {
             return room::compass(ui, state, seen.who.is_none()).map(super::Clicked::Send);
         }
-        Widget::Combat => scrolled(ui, &mut |ui| room::combat(ui, state)),
+        Widget::Combat => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| clicked = room::combat(ui, state, own));
+            return clicked;
+        }
         Widget::Injuries => {
             #[cfg(feature = "doll-infinite")]
             if chosen

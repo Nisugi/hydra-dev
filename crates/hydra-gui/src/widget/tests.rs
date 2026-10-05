@@ -467,6 +467,8 @@ fn the_combat_list_sorts_friends_from_foes() {
     use super::room::{Fighter, fighting};
     let fighter = |name: &str, friend, dead, statuses: &[&str], health| Fighter {
         name: name.to_owned(),
+        id: 1,
+        noun: None,
         friend,
         dead,
         statuses: statuses.iter().map(|status| (*status).to_owned()).collect(),
@@ -486,8 +488,8 @@ fn the_combat_list_sorts_friends_from_foes() {
     let harness = Harness::builder()
         .with_size((300.0, 300.0))
         .build_ui(move |ui| {
-            fighting(ui, Some("defensive (100%)"), &fighters);
-            fighting(ui, None, &[]);
+            let _ = fighting(ui, Some("defensive (100%)"), &fighters, true);
+            let _ = fighting(ui, None, &[], true);
         });
     for (label, count) in [
         ("FRIENDLY", 2),
@@ -505,6 +507,59 @@ fn the_combat_list_sorts_friends_from_foes() {
     }
 }
 
+/// Each fighter's name is a link to it, on the window's own character; on
+/// another's it only shows.
+#[test]
+fn a_fighter_is_a_link() {
+    use super::room::{Fighter, fighting};
+    let clicked = |own: bool| {
+        let fighters = vec![Fighter {
+            name: "a kobold".to_owned(),
+            id: 4242,
+            noun: Some("kobold".to_owned()),
+            friend: false,
+            dead: false,
+            statuses: vec![],
+            health: None,
+        }];
+        let mut harness = Harness::builder().with_size((300.0, 200.0)).build_ui_state(
+            move |ui, clicked: &mut Option<Clicked>| {
+                if let Some(now) = fighting(ui, None, &fighters, own) {
+                    *clicked = Some(now);
+                }
+            },
+            None,
+        );
+        harness.run();
+        let at = harness.get_by_label("a kobold").rect().right_center() - egui::vec2(4.0, 0.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        harness.hover_at(at);
+        harness.step();
+        harness.event(button(true));
+        harness.step();
+        harness.event(button(false));
+        harness.run();
+        harness.state().clone()
+    };
+    let Some(Clicked::Link(link, _)) = clicked(true) else {
+        panic!("a link clicked");
+    };
+    assert_eq!(
+        link,
+        hydra_ui::RunLink::Object {
+            exist: "4242".to_owned(),
+            noun: "kobold".to_owned(),
+            coord: None,
+        }
+    );
+    assert_eq!(clicked(false), None, "another's only shows");
+}
+
 /// A compass and a combat list as drawn.
 #[test]
 fn the_compass_and_combat_as_drawn() {
@@ -514,6 +569,8 @@ fn the_compass_and_combat_as_drawn() {
     let story = story();
     let fighters = vec![Fighter {
         name: "a kobold".to_owned(),
+        id: 1,
+        noun: Some("kobold".to_owned()),
         friend: false,
         dead: false,
         statuses: vec!["stunned".to_owned()],
@@ -538,7 +595,7 @@ fn the_compass_and_combat_as_drawn() {
                     let _ = Widget::Compass.draw(ui, &seen, Id::new("compass"));
                 });
                 ui.allocate_ui(egui::vec2(240.0, 140.0), |ui| {
-                    ui.vertical(|ui| fighting(ui, Some("defensive (100%)"), &fighters));
+                    ui.vertical(|ui| fighting(ui, Some("defensive (100%)"), &fighters, true));
                 });
             });
         });

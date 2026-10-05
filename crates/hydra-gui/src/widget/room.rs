@@ -88,6 +88,10 @@ pub(super) fn compass(ui: &mut egui::Ui, state: Option<&GameState>, goes: bool) 
 pub(super) struct Fighter {
     /// Its name.
     pub(super) name: String,
+    /// Its id, which its link is to.
+    pub(super) id: i64,
+    /// Its noun, when the game named one.
+    pub(super) noun: Option<String>,
     /// Whether it is on the character's side.
     pub(super) friend: bool,
     /// Whether it is dead.
@@ -114,6 +118,8 @@ impl Fighter {
         });
         Self {
             name: creature.name.clone(),
+            id: creature.id,
+            noun: creature.noun.clone(),
             friend: creature.hostile() == Some(false),
             dead: creature.dead(),
             statuses: creature
@@ -126,11 +132,16 @@ impl Fighter {
     }
 }
 
-/// Who is fighting here: the character and its friends, then its foes.
-pub(super) fn combat(ui: &mut egui::Ui, state: Option<&GameState>) {
+/// Who is fighting here: the character and its friends, then its foes;
+/// each a link to it, live when `own`, the window's own character's.
+pub(super) fn combat(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    own: bool,
+) -> Option<super::Clicked> {
     let Some(state) = state else {
         ui.weak("Combat unknown");
-        return;
+        return None;
     };
     let now = state.game_time_now();
     let fighters: Vec<Fighter> = state
@@ -138,12 +149,18 @@ pub(super) fn combat(ui: &mut egui::Ui, state: Option<&GameState>) {
         .in_room()
         .map(|creature| Fighter::of(creature, now))
         .collect();
-    fighting(ui, state.character.stance.as_deref(), &fighters);
+    fighting(ui, state.character.stance.as_deref(), &fighters, own)
 }
 
 /// The combat list: *FRIENDLY*, the character with its `stance` and its
-/// friends; *FOES*, the rest, or that there are none.
-pub(super) fn fighting(ui: &mut egui::Ui, stance: Option<&str>, fighters: &[Fighter]) {
+/// friends; *FOES*, the rest, or that there are none. Each a link to it,
+/// live when `own`.
+pub(super) fn fighting(
+    ui: &mut egui::Ui,
+    stance: Option<&str>,
+    fighters: &[Fighter],
+    own: bool,
+) -> Option<super::Clicked> {
     ui.label(egui::RichText::new("FRIENDLY").small().weak());
     let player = theme::color(ui.ctx(), T::Player);
     ui.horizontal(|ui| {
@@ -152,8 +169,9 @@ pub(super) fn fighting(ui: &mut egui::Ui, stance: Option<&str>, fighters: &[Figh
             ui.weak(stance);
         }
     });
+    let mut clicked = None;
     for friend in fighters.iter().filter(|fighter| fighter.friend) {
-        fighter(ui, friend, player);
+        clicked = clicked.or(fighter(ui, friend, player, own));
     }
     ui.label(egui::RichText::new("FOES").small().weak());
     let mut foes = fighters.iter().filter(|fighter| !fighter.friend).peekable();
@@ -161,21 +179,34 @@ pub(super) fn fighting(ui: &mut egui::Ui, stance: Option<&str>, fighters: &[Figh
         ui.weak("No foes.");
     }
     for foe in foes {
-        fighter(ui, foe, theme::color(ui.ctx(), T::Creature));
+        clicked = clicked.or(fighter(ui, foe, theme::color(ui.ctx(), T::Creature), own));
     }
+    clicked
 }
 
-/// One fighter: its name, whether it is dead, its statuses, and its health
-/// as a thin bar when stated.
-fn fighter(ui: &mut egui::Ui, fighter: &Fighter, color: Color32) {
-    ui.horizontal_wrapped(|ui| {
-        ui.colored_label(color, &fighter.name);
+/// One fighter: its name, a link to it, live when `own`; whether it is
+/// dead, its statuses, and its health as a thin bar when stated.
+fn fighter(
+    ui: &mut egui::Ui,
+    fighter: &Fighter,
+    color: Color32,
+    own: bool,
+) -> Option<super::Clicked> {
+    let clicked = ui.horizontal_wrapped(|ui| {
+        let id = fighter.id.to_string();
+        let name = super::described::object_run(
+            &fighter.name,
+            (&id, fighter.noun.as_deref().unwrap_or_default()),
+            color,
+        );
+        let clicked = super::described::say(ui, &[name], own);
         if fighter.dead {
             ui.weak("dead");
         }
         if !fighter.statuses.is_empty() {
             ui.weak(fighter.statuses.join(", "));
         }
+        clicked
     });
     if let Some(percent) = fighter.health {
         let bar = Bar::new(
@@ -196,4 +227,5 @@ fn fighter(ui: &mut egui::Ui, fighter: &Fighter, color: Color32) {
         });
         ui.add(bar);
     }
+    clicked.inner
 }
