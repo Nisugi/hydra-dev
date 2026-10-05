@@ -52,7 +52,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::GemAssignment,
         "Hmm, I've got a task here from the town of Ta'Vaalor.  The local gem dealer, Areacne, has an order to fill and wants our help. Head over there and see what you can do.  Be sure to ASK about BOUNTIES.",
-        None,
+        Some("Ta'Vaalor"),
         &[],
     ),
     (
@@ -70,7 +70,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::BanditAssignment,
         "Hmm, I've got a task here from the town of Ta'Illistim.  It appears they have a bandit problem they'd like you to solve.  Go report to one of the guardsmen just inside the Ta'Illistim City Gate to find out more.  Be sure to ASK about BOUNTIES.",
-        None,
+        Some("Ta'Illistim"),
         &[],
     ),
     (
@@ -224,7 +224,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Gem,
         "The gem dealer in Ta'Illistim, Tanzania, has received orders from multiple customers requesting an azure blazestar.  You have been tasked to retrieve 10 of them.  You can SELL them to the gem dealer as you find them.",
-        None,
+        Some("Ta'Illistim"),
         &[("gem", "azure blazestar"), ("number", "10")],
     ),
     (
@@ -248,7 +248,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Herb,
         "The herbalist's assistant in Ta'Illistim, Jhiseth, is working on a concoction that requires a sprig of holly found in Griffin's Keen near Ta'Illistim.  These samples must be in pristine condition.  You have been tasked to retrieve 6 samples.",
-        None,
+        Some("Ta'Illistim"),
         &[
             ("herb", "sprig of holly"),
             ("area", "Griffin's Keen"),
@@ -258,7 +258,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Herb,
         "The healer in Icemule Trace, Mirtag, is working on a concoction that requires a withered deathblossom found in the Rift.  These samples must be in pristine condition.  You have been tasked to retrieve 7 samples.",
-        None,
+        Some("Icemule Trace"),
         &[
             ("herb", "withered deathblossom"),
             ("area", "Rift"),
@@ -268,7 +268,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Herb,
         "The healer in Icemule Trace, Mirtag, is working on a concoction that requires a withered black mushroom found in the subterranean tunnels under Icemule Trace.  These samples must be in pristine condition.  You have been tasked to retrieve 5 samples.",
-        None,
+        Some("Icemule Trace"),
         &[
             ("herb", "withered black mushroom"),
             ("area", "subterranean tunnels"),
@@ -278,7 +278,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Herb,
         "The healer in Icemule Trace, Mirtag, is working on a concoction that requires some bolmara lichen found on the Icemule Trail between Wehnimer's Landing and Icemule Trace.  These samples must be in pristine condition.  You have been tasked to retrieve 9 samples.",
-        None,
+        Some("Icemule Trace"),
         &[
             ("herb", "bolmara lichen"),
             ("area", "Icemule Trail"),
@@ -294,7 +294,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Dangerous,
         "You have been tasked to hunt down and kill a particularly dangerous nedum vereri that has established a territory near the Temple of Love near Wehnimer's Landing.  You can get its attention by killing other creatures of the same type in its territory.",
-        None,
+        Some("Wehnimer's Landing"),
         &[("area", "Temple of Love"), ("creature", "nedum vereri")],
     ),
     (
@@ -320,7 +320,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Rescue,
         "You have been tasked to rescue the young runaway son of a local citizen.  A local divinist has had visions of the child fleeing from a black forest ogre in the Blighted Forest near Ta'Illistim.  Find the area where the child was last seen and clear out the creatures that have been tormenting him in order to bring him out of hiding.",
-        None,
+        Some("Ta'Illistim"),
         &[
             ("area", "Blighted Forest"),
             ("creature", "black forest ogre"),
@@ -329,7 +329,7 @@ const CASES: &[Case] = &[
     (
         TaskKind::Rescue,
         "You have been tasked to rescue the young kidnapped daughter of a local citizen.  A local divinist has had visions of the child fleeing from a stone sentinel in Darkstone Castle near Wehnimer's Landing.  Find the area where the child was last seen and clear out the creatures that have been tormenting her in order to bring her out of hiding.",
-        None,
+        Some("Wehnimer's Landing"),
         &[("area", "Darkstone Castle"), ("creature", "stone sentinel")],
     ),
     (
@@ -341,13 +341,13 @@ const CASES: &[Case] = &[
     (
         TaskKind::Rescue,
         "You have been tasked to rescue the young runaway daughter of a local citizen.  A local divinist has had visions of the child fleeing from a nedum vereri near the Temple of Love near Wehnimer's Landing.  Find the area where the child was last seen and clear out the creatures that have been tormenting her in order to bring her out of hiding.",
-        None,
+        Some("Wehnimer's Landing"),
         &[("area", "Temple of Love"), ("creature", "nedum vereri")],
     ),
     (
         TaskKind::Rescue,
         "You have been tasked to rescue the young runaway daughter of a local citizen.  A local divinist has had visions of the child fleeing from a rotting corpse in Castle Varunar between Wehnimer's Landing and Solhaven.  Find the area where the child was last seen and clear out the creatures that have been tormenting her in order to bring her out of hiding.",
-        None,
+        Some("Wehnimer's Landing and Solhaven"),
         &[("area", "Castle Varunar"), ("creature", "rotting corpse")],
     ),
     (
@@ -405,25 +405,25 @@ const CASES: &[Case] = &[
     (
         TaskKind::DangerousSpawned,
         "You have been tasked to hunt down and kill a particularly dangerous critter type that has established a territory in some hunting ground near a place.  You have provoked his attention and now you must kill him!",
-        None,
+        Some("a place"),
         &[],
     ),
     (
         TaskKind::DangerousSpawned,
         "You have been tasked to hunt down and kill a particularly dangerous critter type that has established a territory in some hunting ground near a place.  You have provoked his attention and now you must kill her!",
-        None,
+        Some("a place"),
         &[],
     ),
     (
         TaskKind::DangerousSpawned,
         "You have been tasked to hunt down and kill a particularly dangerous critter type that has established a territory in some hunting ground near a place.  You have provoked his attention and now you must kill it!",
-        None,
+        Some("a place"),
         &[],
     ),
     (
         TaskKind::DangerousSpawned,
         "You have been tasked to hunt down and kill a particularly dangerous critter type that has established a territory in some hunting ground near a place.  You have provoked his attention and now you must return to where you left her and kill it!",
-        None,
+        Some("a place"),
         &[],
     ),
     (
@@ -484,14 +484,13 @@ fn every_case_classifies() {
     );
 }
 
-/// Every case resolves the town it states.
+/// Every case resolves the town it states, and none where it states none.
 #[test]
 fn every_case_resolves_its_town() {
     let mut wrong = Vec::new();
     for (_, description, want, _) in CASES {
-        let Some(want) = want else { continue };
         let got = classify(description).and_then(|t| t.town);
-        if got.as_deref() != Some(*want) {
+        if got.as_deref() != *want {
             wrong.push(format!("{got:?} != {want:?}: {description}"));
         }
     }
