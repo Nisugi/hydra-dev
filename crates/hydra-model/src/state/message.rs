@@ -144,12 +144,20 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
         == "You";
     // Nobody named inside, and not the character's own: the one named just
     // before the preset speaks -- `The <meddler> <preset>replies</preset>`.
+    // Named by a pronoun -- `She adds` -- it is the noun behind it.
     let before = runs[..first]
         .iter()
         .enumerate()
         .rev()
         .find_map(|(at, run)| match run.object().map(|link| &link.kind) {
-            Some(LinkKind::Exist { id, .. }) => Some((at, id.clone(), run.text.clone())),
+            Some(LinkKind::Exist { id, noun }) => {
+                let name = if is_pronoun(&run.text) {
+                    noun.clone()
+                } else {
+                    run.text.clone()
+                };
+                Some((at, id.clone(), name))
+            }
             _ => None,
         });
     // The speaker is named last, just before the verb: `Speaking to
@@ -193,20 +201,36 @@ pub fn classify(line: &ChunkLine) -> Option<Message> {
     })
 }
 
-/// The quoted part of a body, without its quotes: to the last quote, so
-/// what the game says after it -- *She scribbles in her order book* -- is
-/// not taken as said.
+/// The quoted parts of a body, without their quotes, joined: what the game
+/// says between and after them -- *and shows you a service menu*, *She
+/// scribbles in her order book* -- is not taken as said. A body with no
+/// quote at all is kept whole.
 ///
 /// The wire writes `, "Have fun!"` after a `speech` preset and `"See you
 /// there"` after a `whisper` one — MEASURED, 193 of 206 begin `, ` and the
 /// rest go straight into the quote. Both forms give the same body.
 fn unquote(body: &str) -> String {
     let trimmed = body.trim().trim_start_matches(',').trim();
+    if !trimmed.starts_with('"') {
+        return trimmed.to_owned();
+    }
+    // Between the 1st and 2nd quotes, the 3rd and 4th, and so on; a last
+    // quote never closed runs to the end.
     trimmed
-        .strip_prefix('"')
-        .and_then(|rest| rest.rfind('"').map(|end| &rest[..end]))
-        .unwrap_or(trimmed)
-        .to_owned()
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether a speaker's link text is a pronoun, not a name.
+fn is_pronoun(text: &str) -> bool {
+    ["he", "she", "it", "they"]
+        .iter()
+        .any(|pronoun| text.trim().eq_ignore_ascii_case(pronoun))
 }
 
 /// The most recent messages, oldest first.

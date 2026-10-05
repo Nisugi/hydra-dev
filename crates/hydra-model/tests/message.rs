@@ -370,3 +370,32 @@ fn a_group_whisper_names_its_speaker_without_the_possessive() {
     assert_eq!(message.verb, "player whispers to the group");
     assert_eq!(message.body, "Rallying now.");
 }
+
+/// A voiced reply that names its speaker by a pronoun: the speaker is the
+/// noun behind it.
+#[test]
+fn a_reply_by_a_pronoun_names_the_noun() {
+    let state = state_after(&[concat!(
+        r#"<pushBold/><a exist="-527782" noun="meddler">She</a><popBold/> "#,
+        r#"<preset id="speech">adds</preset>, "Ask me about my discount.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(message.speaker.as_deref(), Some("meddler"));
+    assert_eq!(message.body, "Ask me about my discount.");
+}
+
+/// Narration between two quotes is not what was said: only the quoted
+/// parts are.
+#[test]
+fn narration_between_quotes_is_not_said() {
+    let state = state_after(&[concat!(
+        r#"The <pushBold/><a exist="-527782" noun="meddler">meddler</a><popBold/> "#,
+        r#"<preset id="speech">replies</preset>, "Here you are," and shows you a service "#,
+        r#"menu.  "To learn more, specify their menu numbers.""#,
+    )]);
+    let message = state.messages.all().first().expect("one message");
+    assert_eq!(
+        message.body,
+        "Here you are, To learn more, specify their menu numbers."
+    );
+}
