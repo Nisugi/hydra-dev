@@ -478,30 +478,56 @@ fn whose(character: &str) -> (Option<&str>, &str) {
 /// The game logs were kept for before games were told apart: Prime's.
 const UNSCOPED_GAME: &str = "GS3";
 
+/// What [`adopt_unscoped`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Adopted {
+    /// There was nothing kept under the name alone.
+    Nothing,
+    /// This many files moved to Prime's folder.
+    Moved(usize),
+    /// A log is kept under the name alone, at this folder, and taken to be
+    /// Prime's: this character is on another game, and starts its own.
+    LeftForPrime(PathBuf),
+}
+
 /// Move `character`'s log from where logs were kept before games were told
-/// apart, `player/<name>/`, to its game's folder, once: for Prime's
-/// character only, whose those logs almost always are, and only when its
-/// game's folder does not exist yet. `false` when there was nothing to move.
+/// apart, `player/<name>/`, to its game's folder: for Prime's character
+/// only, whose those logs almost always are.
+///
+/// File by file, none written over, and the old folder removed once empty:
+/// a move cut short -- or one the writer's own folder got in the way of --
+/// is finished the next time, and a file of the same name in both stays
+/// where it was.
 ///
 /// # Errors
 ///
-/// The folder could not be moved.
-pub fn adopt_unscoped(root: &Path, character: &str) -> io::Result<bool> {
+/// The folders could not be read or made.
+pub fn adopt_unscoped(root: &Path, character: &str) -> io::Result<Adopted> {
     let (Some(game), name) = whose(character) else {
-        return Ok(false);
+        return Ok(Adopted::Nothing);
     };
-    if !game.eq_ignore_ascii_case(UNSCOPED_GAME) {
-        return Ok(false);
-    }
     let (old, new) = (dir(root, name), dir(root, character));
-    if !old.is_dir() || new.exists() {
-        return Ok(false);
+    if !old.is_dir() {
+        return Ok(Adopted::Nothing);
     }
-    if let Some(parent) = new.parent() {
-        fs::create_dir_all(parent)?;
+    if !game.eq_ignore_ascii_case(UNSCOPED_GAME) {
+        return Ok(Adopted::LeftForPrime(old));
     }
-    fs::rename(old, new)?;
-    Ok(true)
+    fs::create_dir_all(&new)?;
+    let mut moved = 0;
+    for entry in fs::read_dir(&old)? {
+        let from = entry?.path();
+        let Some(file) = from.file_name() else {
+            continue;
+        };
+        let to = new.join(file);
+        if !to.exists() && fs::rename(&from, &to).is_ok() {
+            moved += 1;
+        }
+    }
+    // Empty now, or holding what was left: removed only when empty.
+    let _ = fs::remove_dir(&old);
+    Ok(Adopted::Moved(moved))
 }
 
 /// The file one character's lines for `key` go to, under `root`: a

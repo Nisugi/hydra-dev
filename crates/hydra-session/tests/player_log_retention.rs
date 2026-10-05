@@ -7,7 +7,7 @@ use hydra_net::eastern;
 use hydra_session::player_log::archive::{self, Archive};
 use hydra_session::player_log::reader::{self, Streams};
 use hydra_session::player_log::retention;
-use hydra_session::player_log::writer;
+use hydra_session::player_log::writer::{self, Adopted};
 
 fn temp_dir(test: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -185,23 +185,51 @@ fn the_same_name_on_two_games_keeps_two_logs() {
 }
 
 /// A log kept before games were told apart -- under the name alone -- is
-/// moved to Prime's folder once; another game's character starts its own.
+/// moved to Prime's folder; another game's character is told where it is.
 #[test]
-fn a_log_kept_by_name_alone_moves_to_primes_folder_once() {
+fn a_log_kept_by_name_alone_moves_to_primes_folder() {
     let root = temp_dir("adopt");
     file(&root, "2026-09-01", &[("main", "kept")]).unwrap();
-    assert!(
-        !writer::adopt_unscoped(&root, "GST:Nisugi").unwrap(),
+    assert_eq!(
+        writer::adopt_unscoped(&root, "GST:Nisugi").unwrap(),
+        Adopted::LeftForPrime(writer::dir(&root, "Nisugi")),
         "not Test's"
     );
-    assert!(writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap());
+    assert_eq!(
+        writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap(),
+        Adopted::Moved(1)
+    );
     assert!(writer::day_path(&root, "GS3:Nisugi", "2026-09-01").exists());
     assert!(!writer::dir(&root, "Nisugi").exists());
-    assert!(
-        !writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap(),
-        "once"
+    assert_eq!(
+        writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap(),
+        Adopted::Nothing,
+        "nothing left to move"
     );
     let _ = fs::remove_dir_all(&root);
+}
+
+/// A move that did not happen -- Prime's folder made since, by the writer --
+/// is made the next time, file by file, and none written over.
+#[test]
+fn a_move_left_undone_is_finished_later_without_writing_over() {
+    let root = temp_dir("adopt-later");
+    file(&root, "2026-09-01", &[("main", "old")]).unwrap();
+    file(&root, "2026-09-02", &[("main", "old twin")]).unwrap();
+    let prime = writer::dir(&root, "GS3:Nisugi");
+    fs::create_dir_all(&prime).unwrap();
+    let twin = writer::day_path(&root, "GS3:Nisugi", "2026-09-02");
+    fs::write(&twin, "[12:00:00.000][main] new\n").unwrap();
+    assert_eq!(
+        writer::adopt_unscoped(&root, "GS3:Nisugi").unwrap(),
+        Adopted::Moved(1)
+    );
+    assert!(writer::day_path(&root, "GS3:Nisugi", "2026-09-01").exists());
+    let kept = fs::read_to_string(&twin).unwrap();
+    let left = writer::dir(&root, "Nisugi").exists();
+    let _ = fs::remove_dir_all(&root);
+    assert!(kept.contains("new"), "not written over");
+    assert!(left, "the old twin stays where it was");
 }
 
 /// One archive that cannot be read does not stop the rest: the old day is

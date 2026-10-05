@@ -211,10 +211,25 @@ fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
     let root = hydra_net::log_dir();
     // Before the writer opens anything: a log kept before games were told
     // apart goes to its game's folder first.
-    if let Err(e) = writer::adopt_unscoped(&root, character) {
-        eprintln!("[hydra] {character}'s player log could not be moved to its game's folder: {e}");
-    }
+    let adopted = writer::adopt_unscoped(&root, character);
     let (log, sink) = PlayerLog::new();
+    // Said in the player's own log as well as here.
+    let said = match adopted {
+        Ok(writer::Adopted::LeftForPrime(old)) => Some(format!(
+            "Logs kept under this name before games were told apart are in {}, \
+             and are taken to be Prime's.",
+            old.display()
+        )),
+        Err(e) => Some(format!(
+            "The player log kept under this name alone could not be moved to its \
+             game's folder: {e}. It is tried again next time."
+        )),
+        Ok(_) => None,
+    };
+    if let Some(said) = said {
+        eprintln!("[hydra] {character}: {said}");
+        log.notice(&said);
+    }
     tokio::spawn(writer::PlayerWriter::new(&root, character).run(sink));
     let character = character.to_owned();
     let (choice, keep_days) = (
