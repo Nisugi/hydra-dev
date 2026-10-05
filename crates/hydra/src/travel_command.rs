@@ -335,10 +335,17 @@ async fn go(
             &what,
             &here.notes.targets,
         ) {
-            Meant::Room(goal) => Ok((
-                goal,
-                instability::asked(&here.map, here.room, &what, Some(goal)),
-            )),
+            Meant::Room(goal) => {
+                let into = instability::asked(&here.map, here.room, &what, Some(goal));
+                // No way there: said before setting out, so the walk under
+                // way is not stopped for one that cannot go.
+                if !reachable(&here, goal) && into.is_none() {
+                    return Err(Said::Lines(vec![format!(
+                        "I know no way to {what} from here."
+                    )]));
+                }
+                Ok((goal, into))
+            }
             Meant::Several(rooms) => Err(Said::Lines(several(&here.map, &what, &rooms))),
             Meant::Nowhere => Err(Said::Lines(vec![format!(
                 "I do not know a way to {what} from here."
@@ -391,6 +398,20 @@ async fn go(
         },
     };
     Ok(Said::Lines(vec![said]))
+}
+
+/// Whether any way leads from where the character is to `goal`.
+fn reachable(here: &Here, goal: RoomId) -> bool {
+    goal == here.room
+        || here
+            .map
+            .routes(
+                here.room,
+                hydra_travel::Target::Room(goal),
+                route::pricing(&here.walker),
+            )
+            .path_to(goal)
+            .is_some()
 }
 
 /// A room of the Elemental Confluence: the goal a walk into the plane is
