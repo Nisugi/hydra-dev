@@ -334,7 +334,8 @@ struct Driver<'a, F, W> {
     taken: Vec<Taken>,
     /// Who a crossing is still waiting for, by id.
     behind: Vec<String>,
-    /// Facts the pre-flight found out: the day passes held.
+    /// Facts the walk found out: the day passes held, at the pre-flight,
+    /// and a mount, when the game refuses something for it.
     found: HashMap<String, bool>,
     /// When the last single command went out, while its prompt has not come.
     unanswered: Option<Instant>,
@@ -663,7 +664,12 @@ impl<F: FnMut(&[u32]), W: FnMut(&BTreeMap<String, String>)> Driver<'_, F, W> {
         let total = chunk.dropped() + lines.len();
         let fresh = total.saturating_sub(self.heard).min(lines.len());
         for line in &lines[lines.len() - fresh..] {
-            trip.heard(&line.text());
+            let text = line.text();
+            trip.heard(&text);
+            // The one way the game tells of a mount: by refusing.
+            if text.ends_with("while mounted.") {
+                self.found.insert("mounted".to_owned(), true);
+            }
             self.answer.push(line.clone());
             if let Some(GroupEvent::Joined(member) | GroupEvent::Added(member)) =
                 group::classify(line)

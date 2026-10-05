@@ -20,7 +20,8 @@
 //! | `memories` | the travel file |
 //! | `profession`, `race`, `gender` | `character.identity` |
 //! | `level` | the number in `Level 100` |
-//! | `posture`; flags `stunned`, `hidden` | `status`, only when reported |
+//! | `posture`; flags `stunned`, `hidden`, `invisible` | `status`, only when reported |
+//! | flag `mounted` | no, until the game says otherwise (below) |
 //! | flags `premium_account`, `platinum` | the account the game named |
 //! | flag `urchin_access` | the urchins' paid-for date, with `use_urchins` on |
 //! | `exits`, `sees` | the room |
@@ -32,9 +33,16 @@
 //! | `worn`, `worn_nouns` | what the inventory lists `worn` on the player |
 //! | `month` | the game's clock |
 //!
-//! **Not yet**, and so unknown: `invisible`, `mounted` (learned from a
-//! refusal on the road), `hunting`, `own_disk_here`, `leading_group`, and the
-//! day passes held -- each is the walk's to learn.
+//! # Mounted is the one fact taken as no
+//!
+//! The game has no indicator for a mount and never says a character is on
+//! foot, so `mounted` could never be known to be no, and every way that
+//! asks for a walker on foot -- the urchin guides are one -- would stay
+//! shut for good. It is no here; a walk that is refused for being mounted
+//! says yes for the rest of that walk.
+//!
+//! **Not yet**, and so unknown: `hunting`, `own_disk_here`,
+//! `leading_group`, and the day passes held -- each is the walk's to learn.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -175,6 +183,10 @@ fn flags(state: &GameState, settings: &TravelSettings, now: Option<u32>) -> Hash
     [
         ("stunned", status.stunned()),
         ("hidden", status.hidden()),
+        ("invisible", status.invisible()),
+        // Never stated either way: no, until a walk is refused for it
+        // (module docs).
+        ("mounted", Some(false)),
         ("urchin_access", urchins),
         // Platinum counts as Premium: it has everything Premium has.
         (
@@ -254,10 +266,13 @@ mod tests {
         assert_eq!(
             Walker {
                 settings: HashMap::default(),
+                flags: HashMap::default(),
                 ..walker.clone()
             },
             Walker::default()
         );
+        // The one fact taken as no (module docs).
+        assert_eq!(walker.flags, HashMap::from([("mounted".to_owned(), false)]));
         assert_eq!(Cond::Flag("stunned".into()).ask(&walker), None);
         assert_eq!(Cond::Sees("door".into()).ask(&walker), None);
         assert_eq!(Cond::Month(10).ask(&walker), None);
@@ -271,6 +286,11 @@ mod tests {
         let walker = walker(&state);
         assert_eq!(walker.flags.get("stunned"), Some(&false));
         assert_eq!(walker.flags.get("hidden"), None, "never reported");
+        assert_eq!(walker.flags.get("invisible"), None, "never reported");
+        state.status.set("invisible", false);
+        let walker = super::tests::walker(&state);
+        assert_eq!(walker.flags.get("invisible"), Some(&false));
+        assert_eq!(walker.flags.get("mounted"), Some(&false));
         assert_eq!(walker.posture.as_deref(), Some("kneeling"));
     }
 
