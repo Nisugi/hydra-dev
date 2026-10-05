@@ -7,7 +7,9 @@
 //! named, each sea named over its middle. The ship is ringed where it is
 //! ([`Sailing`]), with a tick the way it last moved; in port the ring is on
 //! the port. A ring drawn broken is a place reckoned from the ship's moves,
-//! not one the game stated.
+//! not one the game stated. A course travel shows (`.sail`) is drawn from
+//! the ship on, and said at the top: the rooms left, and the heading to
+//! hold next.
 //!
 //! The camera is the minimap's own kind, kept apart from the land map's:
 //! it follows the ship, the wheel zooms, a drag pans, a double-click comes
@@ -16,7 +18,7 @@
 use std::sync::{Arc, OnceLock};
 
 use egui::{FontId, Id, Pos2, Rect, Shape, Stroke, Vec2, vec2};
-use hydra_map::{Heading, MapScene, MinimapView, Ocean, OceanRoom, Sailing};
+use hydra_map::{Heading, MapScene, MinimapView, Ocean, OceanRoom, Sailing, ShownCourse};
 
 use super::{Camera, DEAD_ZONE, GLIDE, cell, draw_lines, draw_rooms, keep_in_view, steer, waiting};
 use crate::theme::{self, T};
@@ -38,6 +40,8 @@ struct Aboard<'a> {
     heading: Option<Heading>,
     /// The deck plan, and the room of it the character is in.
     deck: Option<(&'a Arc<MapScene>, u32)>,
+    /// The course shown.
+    course: Option<&'a ShownCourse>,
 }
 
 /// Each sea's name and the middle of its rooms, worked out once.
@@ -69,6 +73,7 @@ pub(super) fn shown(
         sailing,
         heading,
         deck,
+        course,
     }) = view
     else {
         return false;
@@ -77,6 +82,7 @@ pub(super) fn shown(
         sailing: *sailing,
         heading: *heading,
         deck: deck.as_ref().map(|(scene, room)| (scene, *room)),
+        course: course.as_deref(),
     };
     draw(ui, response, rect, id, &aboard);
     true
@@ -119,6 +125,9 @@ fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &A
     let to_screen = |p: Vec2| rect.center() + (p - centre) * zoom;
     draw_water(&painter, rect, ocean, &to_screen, zoom);
     draw_names(&painter, rect, ocean, &to_screen, zoom);
+    let ahead = aboard
+        .course
+        .map(|course| draw_course(&painter, ocean, course, ship, &to_screen, zoom));
     if let Some(at) = ship {
         draw_ship(&painter, to_screen(cell(at.cell)), zoom, stated, aboard);
     }
@@ -128,7 +137,7 @@ fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &A
             || "In port.".to_owned(),
             |port| format!("In port: {}.", port.name),
         )),
-        Sailing::At { .. } | Sailing::Ashore => None,
+        Sailing::At { .. } | Sailing::Ashore => ahead.flatten(),
     };
     if let Some(note) = note {
         // On the map's ground, so the water under it does not show through.
@@ -283,6 +292,59 @@ fn draw_names(
             );
         }
     }
+}
+
+/// The course from the ship on, in the route's colour: a line room to
+/// room and a ring on the port. What it says of it: the rooms left, and
+/// the heading to hold next and for how many rooms.
+fn draw_course(
+    painter: &egui::Painter,
+    ocean: &Ocean,
+    course: &ShownCourse,
+    ship: Option<&OceanRoom>,
+    to_screen: &dyn Fn(Vec2) -> Pos2,
+    zoom: f32,
+) -> Option<String> {
+    let rooms = ship.map_or(course.rooms.as_slice(), |ship| course.from(ship.uid));
+    let cells: Vec<(i32, i32)> = rooms
+        .iter()
+        .filter_map(|uid| ocean.room(*uid))
+        .map(|room| room.cell)
+        .collect();
+    if cells.len() < 2 {
+        return None;
+    }
+    let colour = theme::color(painter.ctx(), T::MapRoute);
+    let width = (zoom * 0.2).clamp(2.0, 4.0);
+    let points: Vec<Pos2> = cells.iter().map(|at| to_screen(cell(*at))).collect();
+    painter.add(Shape::line(points.clone(), Stroke::new(width, colour)));
+    if let Some(port) = points.last() {
+        painter.circle_stroke(
+            *port,
+            (zoom * 0.4).clamp(3.0, 7.0) + 4.0,
+            Stroke::new(2.5, colour),
+        );
+    }
+    // The first run: the heading out of the first room, held while it lasts.
+    let step = |pair: &[(i32, i32)]| (pair[1].0 - pair[0].0, pair[1].1 - pair[0].1);
+    let first = cells.windows(2).next().map(step)?;
+    let run = cells
+        .windows(2)
+        .take_while(|pair| step(pair) == first)
+        .count();
+    let left = cells.len() - 1;
+    let rooms_word = |count: usize| if count == 1 { "room" } else { "rooms" };
+    let hold = Heading::ALL
+        .into_iter()
+        .find(|heading| heading.step() == first)
+        .map_or_else(String::new, |heading| {
+            format!(" Hold {} for {run}.", heading.word())
+        });
+    Some(format!(
+        "To {}: {left} {}.{hold}",
+        course.port,
+        rooms_word(left)
+    ))
 }
 
 /// The ship: a ring, broken when its place is reckoned, and a tick the way

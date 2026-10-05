@@ -662,7 +662,34 @@ fn aboard(sailing: hydra_map::Sailing, heading: Option<hydra_map::Heading>) -> M
         sailing,
         heading,
         deck: Some((Arc::new(town()), 2)),
+        course: None,
     }
+}
+
+/// A course shown is drawn from the ship on, with the heading to hold.
+#[test]
+fn a_course_is_drawn_from_the_ship_on() {
+    let ocean = hydra_map::ocean().as_ref().expect("the tables read");
+    let sailed = ocean.course(7_116_362, 7_116_096).expect("a course");
+    let mut rooms = vec![7_116_362];
+    rooms.extend(&sailed.rooms);
+    // Three rooms along it: what is behind is not drawn.
+    let at = rooms[3];
+    let view = MinimapView::Ocean {
+        sailing: hydra_map::Sailing::At {
+            room: at,
+            stated: true,
+        },
+        heading: Some(hydra_map::Heading::Southwest),
+        deck: None,
+        course: Some(Arc::new(hydra_map::ShownCourse {
+            rooms,
+            port: "Kraken's Fall".to_owned(),
+        })),
+    };
+    let mut harness = drawn(view);
+    harness.run();
+    crate::fixture::picture(&mut harness, "minimap_ocean_course");
 }
 
 /// At sea north of Solhaven, where the game stated: the chart, the port

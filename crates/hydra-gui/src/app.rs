@@ -362,8 +362,20 @@ impl App {
         // The route travel shows each, by the roster's name for it.
         for character in self.characters.values() {
             let seat = &character.seat;
-            if let Some(hydra_map::MinimapView::Here { route, .. }) = maps.get_mut(&seat.id) {
-                *route = hydra_map::shown_route(&format!("{}:{}", seat.game, seat.name));
+            let name = format!("{}:{}", seat.game, seat.name);
+            match maps.get_mut(&seat.id) {
+                Some(hydra_map::MinimapView::Here { route, .. }) => {
+                    *route = hydra_map::shown_route(&name);
+                }
+                // A course is sailed out: in port again, it comes off.
+                Some(hydra_map::MinimapView::Ocean {
+                    sailing: hydra_map::Sailing::Docked { .. },
+                    ..
+                }) => hydra_map::show_course(&name, None),
+                Some(hydra_map::MinimapView::Ocean { course, .. }) => {
+                    *course = hydra_map::shown_course(&name);
+                }
+                _ => {}
             }
         }
         if maps

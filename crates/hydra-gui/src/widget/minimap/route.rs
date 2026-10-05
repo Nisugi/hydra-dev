@@ -3,7 +3,7 @@
 //! goal, and a ring at the goal. Walking it, by hand or not, what is behind
 //! you is no longer drawn; at the goal, nothing is.
 
-use egui::{Align2, FontId, Pos2, Rect, Stroke, Vec2, vec2};
+use egui::{FontId, Pos2, Rect, Stroke, Vec2, vec2};
 use hydra_map::{MapScene, ShownRoute};
 
 use crate::theme::{self, T};
@@ -57,15 +57,16 @@ pub(super) fn draw_route(
         painter.circle_stroke(to_screen(at), square * 0.9 + 4.0, Stroke::new(2.5, colour));
     }
     let steps = rooms.len() - 1;
-    painter.text(
-        rect.left_top() + vec2(6.0, 6.0),
-        Align2::LEFT_TOP,
-        format!(
-            "To {}: {steps} step{}",
-            goal.unwrap_or_default(),
-            if steps == 1 { "" } else { "s" }
-        ),
-        FontId::proportional(11.0),
-        colour,
+    let said = format!(
+        "To {}: {steps} step{}",
+        goal.unwrap_or_default(),
+        if steps == 1 { "" } else { "s" }
     );
+    // On the map's ground, so the rooms under it do not show through.
+    let words = painter.layout_no_wrap(said, FontId::proportional(11.0), colour);
+    let at = rect.left_top() + vec2(4.0, 4.0);
+    let backing = Rect::from_min_size(at, words.size() + vec2(8.0, 4.0));
+    let ground = theme::color(painter.ctx(), T::MapBackground);
+    painter.rect_filled(backing, theme::corner(painter.ctx()), ground);
+    painter.galley(at + vec2(4.0, 2.0), words, colour);
 }
