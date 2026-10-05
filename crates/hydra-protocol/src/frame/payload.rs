@@ -518,6 +518,9 @@ pub enum ObjectivesAction {
     Patch,
     /// `delete-objective`: remove these.
     Delete,
+    /// `delete-group`: remove the rows its `<group>`s name -- a finished
+    /// bounty, whose group's id is its row's.
+    DeleteGroup,
     /// An action this parser has not seen. Kept rather than dropped, because
     /// a new verb is a protocol change and silently ignoring it would apply
     /// the wrong operation to the list.
@@ -532,6 +535,7 @@ impl ObjectivesAction {
             "full-refresh" => Self::FullRefresh,
             "patch-objective" => Self::Patch,
             "delete-objective" => Self::Delete,
+            "delete-group" => Self::DeleteGroup,
             // A leak-free `Other`: the three above are every action seen in
             // recorded sessions, so an unknown one is a change worth seeing
             // rather than a string worth keeping.

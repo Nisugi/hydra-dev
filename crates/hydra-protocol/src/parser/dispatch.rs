@@ -603,7 +603,12 @@ impl Parser {
             "inventoryViewItem" => return self.open_view_item(tag, frames),
             _ => {
                 frames.push(objectives(tag));
-                &["objective"]
+                // A deleted group's `<group>`s are its rows, read above.
+                if text::attribute(open_tag(tag), "action").as_deref() == Some("delete-group") {
+                    &["objective", "group"]
+                } else {
+                    &["objective"]
+                }
             }
         };
         // Every other tag in the body is reported as any tag is: a child
@@ -632,6 +637,19 @@ pub(super) fn menu_item(tag: &str) -> crate::frame::MenuItem {
 }
 
 fn objectives(tag: &str) -> Frame {
+    let action = crate::frame::ObjectivesAction::parse(
+        &text::attribute(open_tag(tag), "action").unwrap_or_default(),
+    );
+    // A group deleted names its rows by `<group>`, read as the rows they are.
+    if action == crate::frame::ObjectivesAction::DeleteGroup {
+        return Frame::ObjectivesUpdate {
+            action,
+            entries: children(tag, "group")
+                .iter()
+                .map(|row| objective(row))
+                .collect(),
+        };
+    }
     let mut inside = super::inner::inside_each(tag, "objective").into_iter();
     let entries = children(tag, "objective")
         .iter()
@@ -655,12 +673,7 @@ fn objectives(tag: &str) -> Frame {
             objective
         })
         .collect();
-    Frame::ObjectivesUpdate {
-        action: crate::frame::ObjectivesAction::parse(
-            &text::attribute(open_tag(tag), "action").unwrap_or_default(),
-        ),
-        entries,
-    }
+    Frame::ObjectivesUpdate { action, entries }
 }
 
 /// One `<objective>` row. Every attribute the wire sends is typed; see

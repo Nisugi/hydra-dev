@@ -37,7 +37,7 @@ impl Objectives {
                 self.entries.clear();
                 self.known = true;
             }
-            ObjectivesAction::Patch | ObjectivesAction::Delete => {}
+            ObjectivesAction::Patch | ObjectivesAction::Delete | ObjectivesAction::DeleteGroup => {}
             // An action this code does not know. Applying a guess could
             // delete a list the server meant to extend, so it changes
             // nothing -- and `Frame::ObjectivesUpdate` still reached every
@@ -45,7 +45,10 @@ impl Objectives {
             ObjectivesAction::Other(_) => return,
         }
         for entry in entries {
-            if action == ObjectivesAction::Delete {
+            if matches!(
+                action,
+                ObjectivesAction::Delete | ObjectivesAction::DeleteGroup
+            ) {
                 self.entries.remove(&entry.id);
             } else {
                 self.entries.insert(entry.id.clone(), entry.clone());

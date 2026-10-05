@@ -254,3 +254,14 @@ mod without_an_envelope {
         assert!(state.objectives.is_empty() && state.objectives.is_known());
     }
 }
+
+/// `delete-group` takes a finished bounty off the list: its group's id is
+/// the bounty's row. The lines are the game's.
+#[test]
+fn a_deleted_group_takes_its_bounty_off_the_list() {
+    let state = state_after(&[
+        "<objectives action='full-refresh'><objective id='17755' type='BOUNTY'/></objectives>",
+        "<objectives action='delete-group'><group id='17755' type='BOUNTY'/></objectives>",
+    ]);
+    assert!(state.objectives.get("17755").is_none(), "taken off");
+}
