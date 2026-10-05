@@ -245,22 +245,13 @@ heading held in it, not over rooms alone. Open with it:
 Found by a code review and not yet checked against the code, so each is
 what the review said, to be confirmed first:
 
-- **Fame in speech**: a line of speech with `Fame:` in it can set the
-  experience report's fame.
 - **A calmed creature**: when the feed says a creature is calmed, the model
   expires it on a 15-second timer of its own rather than when the game says.
-- **A window's place**: a window reopens where it was after its character is
-  removed or reconnected, and the place kept is lost.
 - **Recordings**: a flush in the middle of a stream would write a secret
-  split across the flush in the clear (nothing flushes mid-stream today);
-  an empty chunk ends a replay early.
-- **Protocol**: closed XML comments make no frame; a settings blob under
-  CRLF adds a blank line; the long-line exemption matches `<settingsInfo` by
-  prefix.
-- **Lich**: the last lines of standard error can be missed when Lich exits;
-  the one-character-per-account guard has a 10-second gap during a goodbye.
-- **Settings import**: one malformed element drops a whole section of a
-  Wrayth settings import with no note.
+  split across the flush in the clear (nothing flushes mid-stream today).
+- **Protocol**: closed XML comments make no frame.
+- **Lich**: the one-character-per-account guard has a 10-second gap during
+  a goodbye.
 - **Tests**: `Table::start`, reconnecting and taking a character off the
   table are not tested.
 - **The cutter's ticket look**: `look #id` at a ticket goes out as a plain
