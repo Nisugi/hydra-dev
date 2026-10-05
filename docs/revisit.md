@@ -72,6 +72,15 @@ each refusal. The two cover different lines and name some of the same lines
 differently. When `state/movement.rs` gets a reader, the two fold into one,
 the lines each knows kept.
 
+### Character facts by age (`hydra-model/src/state/character/snapshot.rs`)
+
+`stale_groups` names the groups of stored character facts -- stats,
+skills, standing and the rest -- too old to trust, so a login could send
+`info`, `skills` and the rest to bring them up to date. Nothing calls it:
+sending commands the player did not type at login is a decision not yet
+made. Until then a stored snapshot is applied whatever its age, as the
+last facts known, and replaced as the game tells them again.
+
 ## Open questions
 
 ### Bard song costs
@@ -108,6 +117,11 @@ to the next. Ignoring a prompt sooner than the quickest round trip yet seen
 would catch some of these, and be fooled by the rest. Open: whether anything
 on the wire tells an answer from a prompt nobody asked for.
 
+The same limit the other way: a line the game never prompts for -- a
+client command it answers silently -- holds the next queued command's
+answer until it is forgotten, 30 seconds on. A shorter wait would
+misread a slow answer instead.
+
 ### The name table beside the fixtures
 
 `PSEUDONYMS` in `hydra-protocol/tests/fixtures_are_scrubbed.rs` turns real
@@ -115,7 +129,27 @@ names into the pseudonyms the fixtures use, beside fixtures that keep the
 game's real `exist` ids. Harmless while the repository is private; before it is made
 public, decide whether the table goes, and whether the ids are scrubbed too.
 
+### A saved name against a map tag
+
+`.go2 bank`, with `bank alley` saved, goes to the alley: a saved name
+that begins with the words typed is preferred to a map tag that is them
+exactly. The order is written down as intended; a review asked whether
+it should be. Yours to say.
+
+### Lines still to see on the wire
+
+- **The character's own speech to someone** (`You say to ...`, or
+  `Speaking to ..., you say`): no line in the logs, so it is read as it
+  falls, and may name the listener as the speaker.
+- **The shipboard herb bounty** (`... aboard the <ship> ...`): no line in
+  the logs; its town is read by the same rule as the culls', untested.
+
 ## Smaller findings not yet taken up
+
+- **Pictures** (`hydra-gui/src/pictures.rs`): a picture is decoded on the
+  window's thread the first time it is drawn and each time its file
+  changes, which a large one makes a pause; and its texture is freed when
+  replaced, not when it is no longer shown.
 
 Found by a code review and not yet checked against the code, so each is
 what the review said, to be confirmed first:
