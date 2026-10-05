@@ -105,6 +105,18 @@ struct Heights {
     lowest: Option<u64>,
 }
 
+/// What else lays a line out, hashed: the line spacing, the wrap, and the
+/// story's font as well as the body's -- the game's lines are drawn in the
+/// story's, which a theme sizes on its own.
+fn look_of(ui: &egui::Ui) -> u64 {
+    let story = crate::theme::story_font(ui.style());
+    egui::util::hash((
+        ui.spacing().item_spacing.y.to_bits(),
+        format!("{:?}", ui.wrap_mode()),
+        format!("{story:?}"),
+    ))
+}
+
 impl Tops {
     /// Marks from the top of `ui`'s content, in the pane the player
     /// scrolls (`player`) or the other.
@@ -112,11 +124,10 @@ impl Tops {
         let heights_id = ui.id().with("heights");
         let width = ui.available_width();
         let row = ui.text_style_height(&egui::TextStyle::Body);
-        let spacing = ui.spacing().item_spacing.y;
         let mut heights: Heights = ui
             .data_mut(|data| data.get_temp(heights_id))
             .unwrap_or_default();
-        let look = egui::util::hash((spacing.to_bits(), format!("{:?}", ui.wrap_mode())));
+        let look = look_of(ui);
         if (heights.width - width).abs() > 0.5
             || (heights.row - row).abs() > 0.01
             || heights.look != look
@@ -201,5 +212,31 @@ impl Tops {
     /// The next line kept starts here, drawn or not.
     pub(crate) fn mark(&mut self, ui: &egui::Ui) {
         self.ys.push(ui.cursor().top() - self.origin);
+    }
+}
+
+#[cfg(test)]
+mod look_tests {
+    /// The story's font sizes the game's lines: a change to it alone lays
+    /// every line out anew.
+    #[test]
+    fn the_story_font_is_part_of_the_look() {
+        let looks: Vec<u64> = [14.0, 28.0]
+            .into_iter()
+            .map(|size| {
+                let look = std::cell::Cell::new(0);
+                let mut harness = egui_kittest::Harness::new_ui(|ui| {
+                    ui.style_mut().text_styles.insert(
+                        crate::theme::story_style(),
+                        egui::FontId::proportional(size),
+                    );
+                    look.set(super::look_of(ui));
+                });
+                harness.run();
+                drop(harness);
+                look.get()
+            })
+            .collect();
+        assert_ne!(looks[0], looks[1]);
     }
 }
