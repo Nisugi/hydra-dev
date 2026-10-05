@@ -13,13 +13,15 @@
 //!
 //! The camera is the minimap's own kind, kept apart from the land map's:
 //! it follows the ship, the wheel zooms, a drag pans, a double-click comes
-//! back.
+//! back. A click on a port asks for its course to be shown, and a click on
+//! the port the course shown rings asks for it to be sailed.
 
 use std::sync::{Arc, OnceLock};
 
 use egui::{FontId, Id, Pos2, Rect, Shape, Stroke, Vec2, vec2};
 use hydra_map::{Heading, MapScene, MinimapView, Ocean, OceanRoom, Sailing, ShownCourse};
 
+use super::super::Clicked;
 use super::{Camera, DEAD_ZONE, GLIDE, cell, draw_lines, draw_rooms, keep_in_view, steer, waiting};
 use crate::theme::{self, T};
 
@@ -42,6 +44,8 @@ struct Aboard<'a> {
     deck: Option<(&'a Arc<MapScene>, u32)>,
     /// The course shown.
     course: Option<&'a ShownCourse>,
+    /// Whether marks run along it.
+    flow: bool,
 }
 
 /// Each sea's name and the middle of its rooms, worked out once.
@@ -61,14 +65,22 @@ fn seas(ocean: &Ocean) -> &'static [(String, Vec2)] {
     })
 }
 
-/// Draw `view` when it is the view aboard a ship, and say whether it was.
+/// Whether the chart was drawn.
+pub(super) enum Chart {
+    /// The view is not the one aboard a ship: nothing was drawn.
+    NotAboard,
+    /// It was, and this is what a click on it asked for.
+    Drawn(Option<Clicked>),
+}
+
+/// Draw `view` when it is the view aboard a ship.
 pub(super) fn shown(
     ui: &egui::Ui,
     response: &egui::Response,
     rect: Rect,
-    id: Id,
+    (id, look): (Id, super::MinimapLook),
     view: Option<&MinimapView>,
-) -> bool {
+) -> Chart {
     let Some(MinimapView::Ocean {
         sailing,
         heading,
@@ -76,26 +88,32 @@ pub(super) fn shown(
         course,
     }) = view
     else {
-        return false;
+        return Chart::NotAboard;
     };
     let aboard = Aboard {
         sailing: *sailing,
         heading: *heading,
         deck: deck.as_ref().map(|(scene, room)| (scene, *room)),
         course: course.as_deref(),
+        flow: look.flow,
     };
-    draw(ui, response, rect, id, &aboard);
-    true
+    Chart::Drawn(draw(ui, response, rect, id, &aboard))
 }
 
 /// Draw the chart into `rect`, already filled with the map's ground.
-fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &Aboard<'_>) {
+fn draw(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    rect: Rect,
+    id: Id,
+    aboard: &Aboard<'_>,
+) -> Option<Clicked> {
     let painter = ui.painter_at(rect);
     let ocean = match hydra_map::ocean() {
         Ok(ocean) => ocean,
         Err(why) => {
             waiting(&painter, rect, &format!("No ocean chart: {why}."));
-            return;
+            return None;
         }
     };
     let (ship, stated) = match aboard.sailing {
@@ -125,9 +143,10 @@ fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &A
     let to_screen = |p: Vec2| rect.center() + (p - centre) * zoom;
     draw_water(&painter, rect, ocean, &to_screen, zoom);
     draw_names(&painter, rect, ocean, &to_screen, zoom);
-    let ahead = aboard
-        .course
-        .map(|course| draw_course(&painter, ocean, course, ship, &to_screen, zoom));
+    let ahead = aboard.course.map(|course| {
+        let how = (zoom, aboard.flow);
+        draw_course(&painter, (rect, ocean), course, ship, &to_screen, how)
+    });
     if let Some(at) = ship {
         draw_ship(&painter, to_screen(cell(at.cell)), zoom, stated, aboard);
     }
@@ -150,10 +169,22 @@ fn draw(ui: &egui::Ui, response: &egui::Response, rect: Rect, id: Id, aboard: &A
         painter.galley(at + vec2(4.0, 2.0), words, muted);
     }
     let from_screen = |p: Pos2| centre + (p - rect.center()) / zoom;
-    hover(ui, response, ocean, &from_screen);
+    let pointed = hover(ui, response, ocean, &from_screen);
     if let Some((scene, room)) = aboard.deck {
         draw_deck(ui, rect, scene, room);
     }
+    // A click on a port: its course shown, or sailed when it is shown.
+    let port = pointed.and_then(|room| ocean.port_at(room))?;
+    let plain = response.clicked() && !response.double_clicked();
+    if !plain || ui.input(|i| i.modifiers.any()) {
+        return None;
+    }
+    let shown = aboard.course.is_some_and(|course| course.port == port.name);
+    Some(Clicked::Command(if shown {
+        format!("sail {}", port.name)
+    } else {
+        format!("sail route {}", port.name)
+    }))
 }
 
 /// The camera for this frame, kept for the next: on the ship, following it.
@@ -299,11 +330,11 @@ fn draw_names(
 /// the heading to hold next and for how many rooms.
 fn draw_course(
     painter: &egui::Painter,
-    ocean: &Ocean,
+    (rect, ocean): (Rect, &Ocean),
     course: &ShownCourse,
     ship: Option<&OceanRoom>,
     to_screen: &dyn Fn(Vec2) -> Pos2,
-    zoom: f32,
+    (zoom, flow): (f32, bool),
 ) -> Option<String> {
     let rooms = ship.map_or(course.rooms.as_slice(), |ship| course.from(ship.uid));
     let cells: Vec<(i32, i32)> = rooms
@@ -318,6 +349,9 @@ fn draw_course(
     let width = (zoom * 0.2).clamp(2.0, 4.0);
     let points: Vec<Pos2> = cells.iter().map(|at| to_screen(cell(*at))).collect();
     painter.add(Shape::line(points.clone(), Stroke::new(width, colour)));
+    if flow {
+        super::route::draw_flow(painter, rect, &points, colour, width);
+    }
     if let Some(port) = points.last() {
         painter.circle_stroke(
             *port,
@@ -374,17 +408,18 @@ fn draw_ship(painter: &egui::Painter, at: Pos2, zoom: f32, stated: bool, aboard:
 }
 
 /// The card for the ocean room under the pointer: its sea, its number, and
-/// its port.
+/// its port; not while a button is down or let go, or the click would land
+/// on it. The room pointed at, card or none.
 fn hover(
     ui: &egui::Ui,
     response: &egui::Response,
     ocean: &Ocean,
     from_screen: &dyn Fn(Pos2) -> Vec2,
-) {
+) -> Option<i64> {
     let pressing = ui.input(|i| i.pointer.any_down() || i.pointer.any_released());
-    let Some(room) = response
+    let room = response
         .hover_pos()
-        .filter(|_| !pressing)
+        .or_else(|| response.interact_pointer_pos())
         .map(from_screen)
         .and_then(|at| {
             #[allow(clippy::cast_possible_truncation)]
@@ -392,10 +427,10 @@ fn hover(
             ocean
                 .at(nearest)
                 .filter(|room| (cell(room.cell) - at).length() <= 0.45)
-        })
-    else {
-        return;
-    };
+        })?;
+    if pressing {
+        return Some(room.uid);
+    }
     let mut lines = vec![
         format!("{}, {}", room.sea, room.ocean),
         room.uid.to_string(),
@@ -408,6 +443,7 @@ fn hover(
             ui.add(egui::Label::new(line).selectable(false));
         }
     });
+    Some(room.uid)
 }
 
 /// The deck plan, fitted into the view's lower right corner, the room the

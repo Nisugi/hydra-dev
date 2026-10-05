@@ -2,7 +2,8 @@
 //! each the one a door resets to, how many maps out it draws next door, and
 //! whether it follows: keeps the room you are in at the centre of the
 //! window, instead of waiting for you to reach the edge before moving the
-//! map. Kept with the layout, by the widget.
+//! map; and whether a route shown on it moves. Kept with the layout, by the
+//! widget.
 
 use hydra_ui::settings::{Row, RowKind, Value};
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,14 @@ pub(crate) struct MinimapLook {
     /// once you near the edge. Off in a layout kept before it was a setting.
     #[serde(default)]
     pub(crate) centred: bool,
+    /// Marks run along a route or a course shown, the way it goes. On in
+    /// a layout kept before it was a setting.
+    #[serde(default = "on")]
+    pub(crate) flow: bool,
+}
+
+const fn on() -> bool {
+    true
 }
 
 impl Default for MinimapLook {
@@ -29,6 +38,7 @@ impl Default for MinimapLook {
             inside: super::ZOOM_INSIDE,
             maps_out: 1,
             centred: false,
+            flow: true,
         }
     }
 }
@@ -96,6 +106,17 @@ pub(crate) fn rows(look: Option<&MinimapLook>) -> Vec<Row> {
             here: now.centred != default.centred,
             from: None,
         },
+        Row {
+            key: "flow".to_owned(),
+            label: "Moving route".to_owned(),
+            help: "On, marks run along a route or a ship's course shown on the map, the \
+                   way it goes. Off, it is a plain line."
+                .to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(now.flow),
+            here: now.flow != default.flow,
+            from: None,
+        },
     ]
 }
 
@@ -131,6 +152,14 @@ pub(crate) fn set(look: &mut MinimapLook, key: &str, to: Option<&str>) -> Result
                 Some("on" | "true") => true,
                 Some("off" | "false") => false,
                 Some(_) => return Err("Keep you centred is on or off.".to_owned()),
+            };
+        }
+        "flow" => {
+            look.flow = match to.map(str::trim) {
+                None => default.flow,
+                Some("on" | "true") => true,
+                Some("off" | "false") => false,
+                Some(_) => return Err("Moving route is on or off.".to_owned()),
             };
         }
         _ => return Err(format!("The minimap has no setting {key}.")),

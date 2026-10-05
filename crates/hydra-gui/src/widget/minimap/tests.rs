@@ -86,14 +86,17 @@ fn drawn(view: MinimapView) -> Harness<'static, ()> {
     Harness::builder()
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
-            minimap(
-                ui,
-                Some(&view),
-                Id::new("minimap"),
-                true,
-                MinimapLook::default(),
-            );
+            minimap(ui, Some(&view), Id::new("minimap"), true, still());
         })
+}
+
+/// The default look with nothing moving on it: a picture is of a still map,
+/// and marks that run along a route never come to rest.
+fn still() -> MinimapLook {
+    MinimapLook {
+        flow: false,
+        ..MinimapLook::default()
+    }
 }
 
 /// You in the town at `room`.
@@ -178,13 +181,7 @@ fn crossing_into_a_map_next_door_does_not_jump() {
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
             let view = shown.lock().expect("unpoisoned").clone();
-            minimap(
-                ui,
-                Some(&view),
-                Id::new("minimap"),
-                true,
-                MinimapLook::default(),
-            );
+            minimap(ui, Some(&view), Id::new("minimap"), true, still());
         });
     harness.run();
     let camera = |harness: &Harness<'_, ()>| {
@@ -241,13 +238,7 @@ fn a_door_crossed_zooms_to_that_sides_default() {
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
             let view = shown.lock().expect("unpoisoned").clone();
-            minimap(
-                ui,
-                Some(&view),
-                Id::new("minimap"),
-                true,
-                MinimapLook::default(),
-            );
+            minimap(ui, Some(&view), Id::new("minimap"), true, still());
         });
     let camera = |harness: &Harness<'_, ()>| {
         harness
@@ -297,13 +288,7 @@ fn click(
     let mut harness = Harness::builder()
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
-            if let Some(clicked) = minimap(
-                ui,
-                Some(&view),
-                Id::new("minimap"),
-                own,
-                MinimapLook::default(),
-            ) {
+            if let Some(clicked) = minimap(ui, Some(&view), Id::new("minimap"), own, still()) {
                 *out.lock().expect("unpoisoned") = Some(clicked);
             }
         });
@@ -337,13 +322,7 @@ fn double_click(view: MinimapView, at: Pos2) -> Option<Clicked> {
         .with_size((260.0, 200.0))
         .with_step_dt(1.0 / 60.0)
         .build_ui(move |ui| {
-            if let Some(clicked) = minimap(
-                ui,
-                Some(&view),
-                Id::new("minimap"),
-                true,
-                MinimapLook::default(),
-            ) {
+            if let Some(clicked) = minimap(ui, Some(&view), Id::new("minimap"), true, still()) {
                 *out.lock().expect("unpoisoned") = Some(clicked);
             }
         });

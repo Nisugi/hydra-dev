@@ -21,7 +21,9 @@
 //! and a click on the goal it rings walks it (`.go2`); a click on nothing
 //! takes the way off (right-click is the window's menu). A way-in dot stands
 //! for the place behind it. The zooms and how many maps out are the widget's
-//! own page's ([`look`]).
+//! own page's ([`look`]). On the ocean's chart a click on a port shows the
+//! course there (`.sail route`), and a click on the port the course rings
+//! sails it (`.sail`).
 
 use hydra_map::{EdgeKind, MapScene, MinimapView, NextDoor, SceneEdge};
 
@@ -98,8 +100,8 @@ pub(super) fn minimap(
     let painter = ui.painter_at(rect);
     let ground = theme::color(ui.ctx(), T::MapBackground);
     painter.rect_filled(rect, theme::corner(ui.ctx()), ground);
-    if ocean::shown(ui, &response, rect, id, view) {
-        return None;
+    if let ocean::Chart::Drawn(asked) = ocean::shown(ui, &response, rect, (id, look), view) {
+        return asked.filter(|_| own);
     }
     let Some(MinimapView::Here {
         scene,
@@ -175,7 +177,15 @@ pub(super) fn minimap(
     marks::draw_marks(&painter, scene, &to_screen, zoom, &fade);
     marks::draw_labels(&painter, scene, &to_screen, zoom, &fade);
     if let Some(route) = route {
-        route::draw_route(&painter, rect, &layers, route, you, &to_screen, zoom);
+        route::draw_route(
+            &painter,
+            rect,
+            &layers,
+            route,
+            you,
+            &to_screen,
+            (zoom, look.flow),
+        );
     }
     painter.circle_stroke(
         to_screen(here_cell),
@@ -184,20 +194,27 @@ pub(super) fn minimap(
     );
     let from_screen = |p: Pos2| centre + (p - rect.center()) / zoom;
     let reach = (square * 0.9 + 3.0) / zoom;
-    // The card for the room under the pointer, on anyone's minimap.
-    marks::hover(
-        ui,
-        &response,
-        &|at| hit(&layers, from_screen(at), reach),
-        &layers,
-    );
+    let pointed = |at: Pos2| hit(&layers, from_screen(at), reach);
+    let goal = route::goal(route.as_deref(), you);
+    pointer(ui, &response, &layers, &pointed, (own, goal))
+}
+
+/// The card for the room under the pointer, on anyone's minimap; and, on
+/// the character's `own`, what a click asked, `goal` the room the way shown
+/// rings.
+fn pointer(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    layers: &[(&MapScene, Vec2)],
+    pointed: &dyn Fn(Pos2) -> Option<u32>,
+    (own, goal): (bool, Option<u32>),
+) -> Option<Clicked> {
+    marks::hover(ui, response, pointed, layers);
     if !own {
         return None;
     }
-    let pointed = response
-        .interact_pointer_pos()
-        .and_then(|at| hit(&layers, from_screen(at), reach));
-    clicked(ui, &response, pointed, route::goal(route.as_deref(), you))
+    let at = response.interact_pointer_pos().and_then(pointed);
+    clicked(ui, response, at, goal)
 }
 
 /// One sheet's lines, each as dim as `fade` says for the building it is in.
