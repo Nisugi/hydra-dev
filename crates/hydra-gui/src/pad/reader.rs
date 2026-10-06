@@ -5,6 +5,7 @@
 //! program of a pad's buttons only while one of its windows has the focus.
 
 use std::collections::BTreeSet;
+use std::time::Instant;
 
 use gilrs::{Axis, Button, EventType, Gilrs};
 
@@ -75,6 +76,8 @@ pub(super) struct Polled {
 /// The pads.
 pub(super) struct Reader {
     gilrs: Gilrs,
+    /// The rumbles playing, each until it is over: gilrs stops one let go.
+    playing: Vec<(gilrs::ff::Effect, Instant)>,
 }
 
 impl Reader {
@@ -85,8 +88,53 @@ impl Reader {
     /// Why no pad can be read on this computer.
     pub(super) fn new() -> Result<Self, String> {
         Gilrs::new()
-            .map(|gilrs| Self { gilrs })
+            .map(|gilrs| Self {
+                gilrs,
+                playing: Vec::new(),
+            })
             .map_err(|why| why.to_string())
+    }
+
+    /// `pulses` played at `now` on every pad that can rumble.
+    pub(super) fn play(&mut self, pulses: super::rumble::Buzz, now: Instant) {
+        use gilrs::ff::{BaseEffect, BaseEffectType, EffectBuilder, Replay, Ticks};
+        self.playing.retain(|(_, until)| *until > now);
+        let pads: Vec<gilrs::GamepadId> = self
+            .gilrs
+            .gamepads()
+            .filter(|(_, pad)| pad.is_ff_supported())
+            .map(|(id, _)| id)
+            .collect();
+        if pads.is_empty() {
+            return;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a strength 0 to 1, of the most a pad gives"
+        )]
+        let magnitude = (pulses.strength.clamp(0.0, 1.0) * f32::from(u16::MAX)) as u16;
+        let mut builder = EffectBuilder::new();
+        for pulse in 0..pulses.pulses {
+            builder.add_effect(BaseEffect {
+                kind: BaseEffectType::Strong { magnitude },
+                scheduling: Replay {
+                    after: Ticks::from_ms(pulse * (pulses.pulse_ms + pulses.gap_ms)),
+                    play_for: Ticks::from_ms(pulses.pulse_ms),
+                    with_delay: Ticks::from_ms(0),
+                },
+                envelope: gilrs::ff::Envelope::default(),
+            });
+        }
+        for pad in &pads {
+            builder.add_gamepad(&self.gilrs.gamepad(*pad));
+        }
+        if let Ok(effect) = builder.finish(&mut self.gilrs)
+            && effect.play().is_ok()
+        {
+            let until = now + pulses.length() + std::time::Duration::from_millis(100);
+            self.playing.push((effect, until));
+        }
     }
 
     /// What is held now, on any pad.

@@ -42,6 +42,7 @@ struct Built {
     sound: Option<String>,
     alert: Option<super::Say>,
     notify: Option<super::Say>,
+    rumble: Option<String>,
     cooldown: Duration,
     timer: Option<Timer>,
 }
@@ -80,6 +81,8 @@ pub struct Fired {
     pub alert: Option<String>,
     /// The notification it shows.
     pub notify: Option<String>,
+    /// The controller's rumble it plays, by its pattern's name.
+    pub rumble: Option<String>,
     /// How long before it calls again.
     pub cooldown: Duration,
     /// The timer it starts or clears.
@@ -176,6 +179,7 @@ impl Matcher {
                     sound: None,
                     alert: None,
                     notify: None,
+                    rumble: None,
                     cooldown: built.cooldown,
                     timer: Some(Timing {
                         name: timer.name.clone(),
@@ -206,12 +210,14 @@ impl Matcher {
                 sound: built.sound.clone(),
                 alert: built.alert.as_ref().and_then(|say| say.of(&text)),
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
+                rumble: built.rumble.clone(),
                 cooldown: built.cooldown,
                 timer: built.timing(&text),
             };
             if calls.sound.is_some()
                 || calls.alert.is_some()
                 || calls.notify.is_some()
+                || calls.rumble.is_some()
                 || calls.timer.is_some()
             {
                 fired.push(calls);
@@ -310,6 +316,12 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         sound,
         alert: rule.alert.clone(),
         notify: rule.notify.clone(),
+        rumble: rule
+            .rumble
+            .as_deref()
+            .map(str::trim)
+            .filter(|rumble| !rumble.is_empty() && *rumble != "off")
+            .map(str::to_owned),
         cooldown,
         timer,
     })

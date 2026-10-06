@@ -197,6 +197,7 @@ mod tests {
                 name: "shout".to_owned(),
                 sound: Some(sound.to_owned()),
                 notify: None,
+                rumble: None,
             },
         }
     }

@@ -29,6 +29,9 @@
 //! with a button, aimed with a stick and fired; the portals wheel is the
 //! room's ways out.
 //!
+//! **Rumble** (`rumble.rs`): on roundtime ending, being stunned, dying,
+//! and a highlight that names a pattern.
+//!
 //! **The legend**, `controller_overlay`, lists the binds the file names
 //! beside the play window's right edge, a chord's drawn strong while its
 //! modifiers are held (`legend.rs`).
@@ -46,6 +49,7 @@ mod legend;
 mod names;
 #[cfg(feature = "gamepad")]
 mod reader;
+mod rumble;
 mod stick;
 mod tuning;
 mod wheel;
@@ -73,6 +77,7 @@ pub(crate) struct Binds {
     overlay: Vec<String>,
     tuning: tuning::Tuning,
     wheels: wheel::Wheels,
+    rumble: rumble::Rumble,
 }
 
 impl Binds {
@@ -84,6 +89,7 @@ impl Binds {
         let mut overlay = every.overlay.clone().unwrap_or_default();
         let mut tuning = every.tuning.clone().unwrap_or_default();
         let mut wheels = every.wheels.clone();
+        let mut rumble = every.rumble.clone().unwrap_or_default();
         if let Some(own) = own {
             binds.extend(
                 own.binds
@@ -97,12 +103,16 @@ impl Binds {
                 tuning = own.clone();
             }
             wheels.over(&own.wheels);
+            if let Some(own) = &own.rumble {
+                rumble = own.clone();
+            }
         }
         Self {
             by_key: binds,
             overlay,
             tuning,
             wheels,
+            rumble,
         }
     }
 
@@ -209,6 +219,10 @@ pub(crate) struct Pad {
     wheeling: wheeling::Wheeling,
     /// The time the frame is driven at; none, the clock's.
     now: Option<std::time::Instant>,
+    /// The character last looked at for the moments the pad rumbles at.
+    watch: rumble::Watch,
+    /// When a highlight's rumble last played.
+    highlighted: rumble::Highlighted,
 }
 
 /// Both sticks: left and right, each (x, y up).
@@ -249,6 +263,47 @@ impl Pad {
         Binds::of(&self.every, self.own.get(own))
     }
 
+    /// The pad rumbled for the moments since the character of `session`
+    /// (in `state`) was last looked at, and for the first of `highlights`,
+    /// by `binds`' patterns.
+    pub(crate) fn rumble(
+        &mut self,
+        binds: &Binds,
+        (session, state): (u32, Option<&hydra_model::GameState>),
+        highlights: Vec<String>,
+    ) {
+        let now = self.now.unwrap_or_else(std::time::Instant::now);
+        let moments = state.map_or_else(Vec::new, |state| self.watch.moments(session, state));
+        let highlight = self.highlighted.take(highlights, now);
+        if !binds.rumble.enabled {
+            return;
+        }
+        let named = moments
+            .into_iter()
+            .map(|moment| match moment {
+                rumble::Moment::Free => binds.rumble.roundtime_end.as_str(),
+                rumble::Moment::Stunned => binds.rumble.stunned.as_str(),
+                rumble::Moment::Died => binds.rumble.death.as_str(),
+            })
+            .chain(highlight.as_deref());
+        for name in named {
+            if let Some(pulses) = binds.rumble.pattern(name) {
+                self.play(pulses, now);
+            }
+        }
+    }
+
+    /// `pulses` played on every pad that can rumble.
+    #[cfg_attr(not(feature = "gamepad"), expect(clippy::unused_self))]
+    fn play(&mut self, pulses: rumble::Buzz, now: std::time::Instant) {
+        #[cfg(feature = "gamepad")]
+        if let Some(reader) = &mut self.reader {
+            reader.play(pulses, now);
+        }
+        #[cfg(not(feature = "gamepad"))]
+        let _ = (pulses, now);
+    }
+
     /// What is held now.
     pub(crate) fn held(&self) -> &BTreeSet<&'static str> {
         &self.held
@@ -258,6 +313,7 @@ impl Pad {
     /// sticks kept for [`Self::drive`], and what was said of pads connected
     /// or gone. Whether one is connected, for the next frame to be asked
     /// for.
+    #[cfg_attr(not(feature = "gamepad"), expect(clippy::unused_self))]
     pub(crate) fn poll(&mut self) -> (Vec<String>, bool) {
         #[cfg(feature = "gamepad")]
         if let Some(reader) = &mut self.reader {

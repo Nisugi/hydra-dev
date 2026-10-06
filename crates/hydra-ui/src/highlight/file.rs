@@ -75,6 +75,10 @@ pub struct Rule {
     /// A notification from the computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<Say>,
+    /// A rumble of the game controller, by its pattern's name: `short`,
+    /// `long`, `double`, or one of the controller file's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rumble: Option<String>,
     /// Seconds before its sound, banner or notification comes again; 3
     /// unless said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -129,6 +133,7 @@ impl Default for Rule {
             sound: None,
             alert: None,
             notify: None,
+            rumble: None,
             cooldown: None,
             timer: None,
             seconds: None,

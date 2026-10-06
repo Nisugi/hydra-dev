@@ -224,6 +224,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             sound: Some("ding.wav".to_owned()),
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
+            rumble: None,
             cooldown: Duration::from_secs(3),
             timer: None,
         }]
@@ -438,4 +439,33 @@ fn a_highlights_timer_shows_in_its_list() {
         panic!("taken");
     };
     assert!(said.contains("sometimes"), "{said}");
+}
+
+/// A highlight with only a rumble calls for it; `off` is none.
+#[test]
+fn a_rumble_alone_calls() {
+    let rules = file(vec![
+        (
+            "knock",
+            Rule {
+                rumble: Some(" knock ".to_owned()),
+                ..rule("knocks")
+            },
+        ),
+        (
+            "quiet",
+            Rule {
+                rumble: Some("off".to_owned()),
+                ..rule("door")
+            },
+        ),
+    ]);
+    let (matcher, _) = Matcher::new(&rules, "GS3:Ashryn");
+    let response = matcher.respond(&[StyledRun::plain("Someone knocks on the door.")]);
+    let rumbles: Vec<Option<&str>> = response
+        .fired
+        .iter()
+        .map(|fired| fired.rumble.as_deref())
+        .collect();
+    assert_eq!(rumbles, [Some("knock")]);
 }

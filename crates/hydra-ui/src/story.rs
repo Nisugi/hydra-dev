@@ -110,6 +110,8 @@ pub struct Call {
     pub sound: Option<String>,
     /// What the notification says.
     pub notify: Option<String>,
+    /// The controller's rumble, by its pattern's name.
+    pub rumble: Option<String>,
 }
 
 /// One line of the story.
@@ -339,11 +341,12 @@ impl Story {
             if let Some(timing) = fired.timer {
                 self.timers.push(timing);
             }
-            if fired.sound.is_some() || fired.notify.is_some() {
+            if fired.sound.is_some() || fired.notify.is_some() || fired.rumble.is_some() {
                 self.calls.push(Call {
                     name: fired.name,
                     sound: fired.sound,
                     notify: fired.notify,
+                    rumble: fired.rumble,
                 });
             }
         }

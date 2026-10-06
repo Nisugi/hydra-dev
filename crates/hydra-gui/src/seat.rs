@@ -82,6 +82,9 @@ pub struct Seat {
     handle: Option<SessionHandle>,
     /// Its skill trainer (`trainer.rs`).
     trainer: Mutex<crate::trainer::Trainer>,
+    /// The controller rumbles its highlights called for, by their patterns'
+    /// names, until the window takes them.
+    rumbles: Mutex<Vec<String>>,
 }
 
 impl Seat {
@@ -110,6 +113,7 @@ impl Seat {
             log: std::sync::OnceLock::new(),
             handle: Some(handle.clone()),
             trainer: Mutex::default(),
+            rumbles: Mutex::default(),
         });
         runtime.spawn(feed(
             Arc::clone(&seat),
@@ -138,6 +142,7 @@ impl Seat {
             log: std::sync::OnceLock::new(),
             handle: None,
             trainer: Mutex::default(),
+            rumbles: Mutex::default(),
         });
         (seat, lines)
     }
@@ -186,6 +191,11 @@ impl Seat {
     /// How the session is connected, as last heard.
     pub fn lifecycle(&self) -> State {
         *lock(&self.lifecycle)
+    }
+
+    /// The rumbles its highlights called for since last taken.
+    pub(crate) fn rumbles(&self) -> Vec<String> {
+        std::mem::take(&mut *lock(&self.rumbles))
     }
 
     /// What its skill trainer shows.
@@ -298,6 +308,9 @@ async fn feed(
                         let timers = story.timers();
                         drop(story);
                         for call in calls {
+                            if let Some(rumble) = &call.rumble {
+                                lock(&seat.rumbles).push(rumble.clone());
+                            }
                             highlights.call(&seat.name, call);
                         }
                         // A highlight's timer of the player's own, kept with

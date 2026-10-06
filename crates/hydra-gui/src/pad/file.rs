@@ -127,6 +127,8 @@ pub(crate) struct ControllerFile {
     pub(crate) tuning: Option<super::tuning::Tuning>,
     /// Its wheels (`wheel.rs`).
     pub(crate) wheels: super::wheel::Wheels,
+    /// Its rumble; `None` when the file says nothing of it.
+    pub(crate) rumble: Option<super::rumble::Rumble>,
 }
 
 impl ControllerFile {
@@ -168,6 +170,11 @@ impl ControllerFile {
         let (wheels, wrong) = super::wheel::Wheels::read(&table);
         file.wheels = wheels;
         problems.extend(wrong);
+        match super::rumble::Rumble::read(&table) {
+            Some(Ok(rumble)) => file.rumble = Some(rumble),
+            Some(Err(why)) => problems.push(why),
+            None => {}
+        }
         if table.contains_key("controller_tuning") {
             file.tuning = Some(super::tuning::Tuning::read(&table));
         }

@@ -476,6 +476,18 @@ impl App {
             }
         }
         let pad_held = self.pad.held().clone();
+        // The rumbles every character's highlights called for, and the
+        // moments of the character the pad drives.
+        let highlight_rumbles: Vec<String> = self
+            .characters
+            .values()
+            .flat_map(|character| character.seat.rumbles())
+            .collect();
+        if let Some((seat, binds)) = &pad_binds {
+            let snapshot = seat.snapshot();
+            let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
+            self.pad.rumble(binds, (seat.id, state), highlight_rumbles);
+        }
         let pad_portals = pad_session.map_or_else(Vec::new, |session| self.mapped.portals(session));
         // Each character's own keys, read before the windows borrow the app.
         let files: BTreeMap<u32, PathBuf> = self

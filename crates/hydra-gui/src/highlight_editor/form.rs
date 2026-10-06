@@ -69,6 +69,8 @@ pub(crate) struct Draft {
     line: bool,
     squelch: bool,
     sound: String,
+    /// The controller's rumble, by its pattern's name.
+    rumble: String,
     alert: (Says, String),
     notify: (Says, String),
     cooldown: f64,
@@ -123,6 +125,7 @@ impl Draft {
             line: rule.line,
             squelch: rule.squelch,
             sound: rule.sound.clone().unwrap_or_default(),
+            rumble: rule.rumble.clone().unwrap_or_default(),
             alert: Says::of(rule.alert.as_ref()),
             notify: Says::of(rule.notify.as_ref()),
             cooldown: rule.cooldown.unwrap_or(COOLDOWN),
@@ -163,6 +166,7 @@ impl Draft {
             line: self.line,
             squelch: self.squelch,
             sound: (!self.sound.trim().is_empty()).then(|| self.sound.trim().to_owned()),
+            rumble: (!self.rumble.trim().is_empty()).then(|| self.rumble.trim().to_owned()),
             alert: self.alert.0.say(&self.alert.1),
             notify: self.notify.0.say(&self.notify.1),
             cooldown: ((self.cooldown - COOLDOWN).abs() > f64::EPSILON).then_some(self.cooldown),
@@ -302,6 +306,13 @@ impl Draft {
                 .hint_text("a file name in the data folder's sounds folder"),
         );
         ui.end_row();
+        ui.label("Rumble");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.rumble)
+                .hint_text("short, long, double, or a pattern's name"),
+        )
+        .on_hover_text("The game controller rumbles so");
+        ui.end_row();
         for (label, id, (says, words)) in [
             ("Banner", "highlight-alert", &mut self.alert),
             ("Notification", "highlight-notify", &mut self.notify),
@@ -429,6 +440,9 @@ impl Draft {
             }
             if let Some(notify) = &fired.notify {
                 said.push(format!("Notification: {notify}"));
+            }
+            if let Some(rumble) = &fired.rumble {
+                said.push(format!("Rumble: {rumble}"));
             }
             if let Some(timing) = &fired.timer {
                 said.push(match timing.seconds {
