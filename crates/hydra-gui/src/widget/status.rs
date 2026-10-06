@@ -336,28 +336,26 @@ pub(super) fn pulse(
     ui.add(drawn.fitted(ui));
 }
 
-/// What the pulse bar says at server second `now`, and how full it is:
-/// *"Next pulse in 12-41s"*, *"Next mana pulse in ..."* when it will be one,
-/// *"Pulse due"* once it may come any second, and `name` asking before the
-/// first pulse or the game's clock.
+/// What the pulse bar says at server second `now`, and how full it is: a
+/// countdown to the earliest the next pulse can come, which goes on below
+/// zero until it does -- *"Pulse 20s"*, *"Pulse 0s"*, *"Pulse -3s"* -- the
+/// bar filling as it nears and full once it is due; `name` asking before
+/// the first pulse or the game's clock.
 pub(super) fn pulse_said(
     pulse: Option<&Pulse>,
     now: Option<u32>,
     name: &str,
 ) -> (String, Option<u32>) {
-    let due = pulse
+    let clock = pulse
         .zip(now)
-        .and_then(|(pulse, now)| pulse.due(now).map(|due| (pulse, due)));
-    match due {
+        .and_then(|(pulse, now)| pulse_clock(pulse, now).map(|left| (pulse, left)));
+    match clock {
         None => (format!("{name} ?"), None),
-        Some((_, (0, _))) => ("Pulse due".to_owned(), Some(100)),
-        Some((pulse, (least, most))) => {
-            let kind = if pulse.mana { "mana pulse" } else { "pulse" };
-            let passed = pulse.min.saturating_sub(least);
-            (
-                format!("Next {kind} in {least}-{most}s"),
-                Some(passed * 100 / pulse.min.max(1)),
-            )
+        Some((pulse, left)) => {
+            let min = i64::from(pulse.min.max(1));
+            let passed = (min - left).clamp(0, min);
+            let full = u32::try_from(passed * 100 / min).unwrap_or(100);
+            (format!("{name} {left}s"), Some(full))
         }
     }
 }

@@ -828,7 +828,8 @@ fn what_a_list_holds_is_a_link() {
 }
 
 /// The pulse bar asks before the first pulse or the clock, counts down to
-/// the next, says a mana pulse, and is due once the least has passed.
+/// the earliest the next can come, and on below zero until it does, full
+/// once it is due.
 #[test]
 fn the_pulse_bar_says_when_the_next_comes() {
     use super::status::pulse_said;
@@ -850,15 +851,20 @@ fn the_pulse_bar_says_when_the_next_comes() {
     );
     assert_eq!(
         pulse_said(Some(&pulse(false)), Some(1_000), "Pulse"),
-        ("Next pulse in 46-75s".to_owned(), Some(0))
+        ("Pulse 46s".to_owned(), Some(0))
     );
     assert_eq!(
         pulse_said(Some(&pulse(true)), Some(1_023), "Pulse"),
-        ("Next mana pulse in 23-52s".to_owned(), Some(50))
+        ("Pulse 23s".to_owned(), Some(50))
     );
     assert_eq!(
         pulse_said(Some(&pulse(false)), Some(1_046), "Pulse"),
-        ("Pulse due".to_owned(), Some(100))
+        ("Pulse 0s".to_owned(), Some(100))
+    );
+    assert_eq!(
+        pulse_said(Some(&pulse(false)), Some(1_049), "Pulse"),
+        ("Pulse -3s".to_owned(), Some(100)),
+        "late: below zero until it comes"
     );
 }
 

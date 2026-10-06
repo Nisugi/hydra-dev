@@ -6,6 +6,11 @@
 //!
 //! Installed fonts are found through `fontdb`.
 //!
+//! **Hydra's own symbols font** comes last in every family: `DejaVu Sans`,
+//! built into Hydra, for the marks egui's own fonts do not hold -- a
+//! timer's list (▲ ▼ ✦ ◆), a dot, an arrow -- which would be drawn as an
+//! empty box. Its licence is beside it, in `fonts/`.
+//!
 //! **Only what the theme names is loaded**, not the folder whole nor the
 //! computer's hundreds; and a file that does not parse as a font is refused
 //! before egui sees it, since egui stops on one it cannot read.
@@ -21,6 +26,23 @@ use std::sync::Arc;
 
 use egui::{FontData, FontDefinitions, FontFamily};
 use hydra_ui::theme::Type;
+
+/// Hydra's symbols font, by the name egui knows it.
+const SYMBOLS: &str = "Hydra symbols (DejaVu Sans)";
+
+/// egui's own fonts, and Hydra's symbols font after them in each family:
+/// what every window draws with before a theme names a font of its own.
+pub(crate) fn hydras() -> FontDefinitions {
+    let mut definitions = FontDefinitions::default();
+    definitions.font_data.insert(
+        SYMBOLS.to_owned(),
+        Arc::new(FontData::from_static(include_bytes!("../fonts/DejaVuSans.ttf"))),
+    );
+    for chain in definitions.families.values_mut() {
+        chain.push(SYMBOLS.to_owned());
+    }
+    definitions
+}
 
 /// The families in force in `ctx`: the fonts a theme names that egui has
 /// now. Fonts given take effect at the start of the next pass, so those
@@ -185,7 +207,7 @@ impl Fonts {
             return false;
         }
         let (names, fallbacks) = &wanted;
-        let mut definitions = FontDefinitions::default();
+        let mut definitions = hydras();
         let on_disk = files(&self.folder);
         self.missing.clear();
         let mut found = BTreeSet::new();
@@ -289,6 +311,35 @@ fn files(folder: &Path) -> BTreeMap<String, PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every mark Hydra draws in its own widgets and editors -- a timer's
+    /// list, a dot, an arrow, a star, a check -- is in Hydra's fonts, and
+    /// is not drawn as an empty box.
+    #[test]
+    fn hydras_fonts_hold_every_mark_it_draws() {
+        let context = egui::Context::default();
+        context.set_fonts(hydras());
+        let _ = context.run_ui(egui::RawInput::default(), |_| {});
+        // Asked of the proportional family: egui says a mark is missing
+        // when the face that has it is also the one its missing-glyph box
+        // comes from, which in the monospace family is this one.
+        let font = egui::FontId::proportional(14.0);
+        for mark in [
+            '\u{25b2}', '\u{25bc}', '\u{2726}', '\u{25c6}', '\u{23f1}', '\u{25cf}', '\u{2605}',
+            '\u{2713}', '\u{25be}',
+        ] {
+            let held = context.fonts_mut(|fonts| fonts.has_glyph(&font, mark));
+            assert!(held, "{mark}");
+        }
+        // And every family falls back on it.
+        for (family, chain) in &hydras().families {
+            assert_eq!(
+                chain.last().map(String::as_str),
+                Some(SYMBOLS),
+                "{family:?}"
+            );
+        }
+    }
 
     /// A file that is not a font is refused, and a name nothing knows is
     /// said missing; egui keeps its own, and nothing is in force until the
