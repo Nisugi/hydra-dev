@@ -21,15 +21,15 @@ impl Play {
 
     /// Whether the command input has the keyboard, or nothing does, with
     /// nothing open that a key would close or move in first: the object's
-    /// menu once it shows, a widget's, the list of widgets to add, a drop-down or a menu
-    /// of the bar. What an action on the input waits for
-    /// ([`Action::on_input`](crate::keys::Action::on_input)).
+    /// menu once it shows, a widget's, a drop-down or a menu of the bar.
+    /// The Add-a-widget list stays open beside the play, and holds the keys
+    /// only while its search has the keyboard. What an action on the input
+    /// waits for ([`Action::on_input`](crate::keys::Action::on_input)).
     pub(crate) fn typing(&self, context: &egui::Context) -> bool {
         let focused = context.memory(egui::Memory::focused);
         focused.is_none_or(|id| id == self.input_id())
             && self.asking.as_ref().is_none_or(|asking| !asking.shown)
             && self.menu.is_none()
-            && self.adding.is_none()
             && !egui::Popup::is_any_open(context)
     }
 

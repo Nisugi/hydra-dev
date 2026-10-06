@@ -30,6 +30,23 @@ fn open_the_list(harness: &mut Harness<'_, Scene>) {
     harness.run();
 }
 
+/// The list left open holds no keys: the arrows still walk the history,
+/// until its search has the keyboard.
+#[test]
+fn the_list_left_open_holds_no_keys() {
+    let mut harness = harness();
+    open_the_list(&mut harness);
+    assert!(harness.state().play.adding.is_some(), "open");
+    assert!(harness.state().play.typing(&harness.ctx));
+    harness
+        .query_all_by_role(Role::TextInput)
+        .find(|input| !input.is_focused())
+        .expect("the search")
+        .click();
+    harness.run();
+    assert!(!harness.state().play.typing(&harness.ctx), "searching");
+}
+
 /// Type `text` into the list's search, as a player does: a click into it,
 /// then the keys, over what was searched before.
 fn search(harness: &mut Harness<'_, Scene>, text: &str) {
