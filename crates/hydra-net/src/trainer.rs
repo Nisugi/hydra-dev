@@ -9,7 +9,9 @@
 //! -- is pure and kept apart from what fetches it.
 
 pub mod goals;
+pub mod http;
 pub mod page;
 
 pub use goals::{Refused, Row, SkillGoals};
+pub use http::{Applied, Trainer};
 pub use page::{Answer, answer, form, read_page, resolved};
