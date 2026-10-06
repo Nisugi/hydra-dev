@@ -187,17 +187,22 @@ fn draw(
     if let Some((scene, room)) = aboard.deck {
         draw_deck(ui, rect, scene, room);
     }
-    // A click on a port: its course shown, or sailed when it is shown.
-    let port = pointed.and_then(|room| ocean.port_at(room))?;
+    // A click on a room: its course shown, or sailed when it is shown. A
+    // port by its name; any other room by its number, where the anchor
+    // is dropped.
+    let room = pointed?;
     let plain = response.clicked() && !response.double_clicked();
     if !plain || ui.input(|i| i.modifiers.any()) {
         return None;
     }
-    let shown = aboard.course.is_some_and(|course| course.port == port.name);
+    let name = ocean
+        .port_at(room)
+        .map_or_else(|| room.to_string(), |port| port.name.clone());
+    let shown = aboard.course.is_some_and(|course| course.port == name);
     Some(Clicked::Command(if shown {
-        format!("sail {}", port.name)
+        format!("sail {name}")
     } else {
-        format!("sail route {}", port.name)
+        format!("sail route {name}")
     }))
 }
 
