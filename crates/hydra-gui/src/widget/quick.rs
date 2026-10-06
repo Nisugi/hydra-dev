@@ -142,7 +142,9 @@ fn capitalised(words: &str) -> String {
 }
 
 /// The page that shows: the pick while the game's bar is the one it was
-/// picked over, else the game's bar, else the main one.
+/// picked over, else the bar switched to, else the main one. A switch may
+/// name one of the player's own pages (`.quick`, a script's
+/// `<switchQuickBar>`), in either case.
 fn showing(state: Option<&GameState>, look: &QuickLook) -> String {
     let game = state.and_then(|state| state.dialogs.quick_bar.clone());
     if let Some(picked) = &look.picked
@@ -150,7 +152,11 @@ fn showing(state: Option<&GameState>, look: &QuickLook) -> String {
     {
         return picked.page.clone();
     }
-    game.unwrap_or_else(|| "quick".to_owned())
+    let shown = game.unwrap_or_else(|| "quick".to_owned());
+    look.own_pages()
+        .into_iter()
+        .find(|page| page.eq_ignore_ascii_case(&shown))
+        .unwrap_or(shown)
 }
 
 /// Draw the bar: the page menu's button, then the page's links. What a click
@@ -485,6 +491,23 @@ mod tests {
         assert_eq!(
             clicked_on(state, QuickLook::default(), &["stop"]),
             Some(Clicked::Send(";kill foreach".to_owned()))
+        );
+    }
+
+    /// A switch to the player's own page -- `.quick hunt`, or a script's
+    /// `<switchQuickBar>` -- shows it, by its name in either case.
+    #[test]
+    fn a_switch_to_an_own_page_shows_it() {
+        let mut state = with_foreach();
+        state.apply(&hydra_protocol::Frame::QuickbarSwitch {
+            id: "hunt".to_owned(),
+        });
+        let mut look = QuickLook::default();
+        set(&mut look, LINKS, Some(r#"[["Hunt","hide","hide"]]"#)).unwrap();
+        assert_eq!(showing(Some(&state), &look), "Hunt");
+        assert_eq!(
+            clicked_on(state, look, &["hide"]),
+            Some(Clicked::Send("hide".to_owned()))
         );
     }
 

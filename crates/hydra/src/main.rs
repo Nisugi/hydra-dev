@@ -18,6 +18,7 @@ mod history;
 mod lich_command;
 mod pages;
 mod play;
+mod quick_command;
 mod relay;
 mod render;
 mod replay;
