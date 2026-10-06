@@ -201,3 +201,38 @@ fn the_games_word_follows_the_label() {
         "HP 87%"
     );
 }
+
+/// A bar with thresholds fills in the colour of the highest its percent
+/// has reached; below them all, in its own colour; unknown, in its own.
+#[test]
+fn a_bar_takes_the_colour_of_the_threshold_it_has_reached() {
+    let look = Look {
+        color: Some([1, 1, 1]),
+        thresholds: vec![
+            Threshold {
+                from: 50,
+                color: [5, 5, 5],
+            },
+            Threshold {
+                from: 20,
+                color: [2, 2, 2],
+            },
+            Threshold {
+                from: 80,
+                color: [8, 8, 8],
+            },
+        ],
+        ..crate::widget::Widget::Encumbrance
+            .bar_look()
+            .expect("a bar")
+    };
+    let fill = |value: Option<Amount>| Bar::new("Encumbrance", value).look(&look).fill;
+    let rgb = |n| Some(Color32::from_rgb(n, n, n));
+    assert_eq!(fill(Some(amount(0))), rgb(1), "below them all");
+    assert_eq!(fill(Some(amount(19))), rgb(1));
+    assert_eq!(fill(Some(amount(20))), rgb(2), "from its threshold");
+    assert_eq!(fill(Some(amount(64))), rgb(5));
+    assert_eq!(fill(Some(amount(80))), rgb(8));
+    assert_eq!(fill(Some(amount(100))), rgb(8));
+    assert_eq!(fill(None), rgb(1), "unknown");
+}

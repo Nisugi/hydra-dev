@@ -242,6 +242,7 @@ impl Play {
                 let rows = match (&one.widget, one.widget.bar_look()) {
                     (_, Some(default)) => {
                         let pulse = one.widget == Widget::Pulse;
+                        let graded = one.widget == Widget::Encumbrance;
                         bar_rows(
                             layout
                                 .looks
@@ -252,7 +253,7 @@ impl Play {
                                 .as_ref(),
                             &default,
                             &pictures.overlays,
-                            pulse,
+                            (pulse, graded),
                         )
                     }
                     (Widget::Injuries, None) => {

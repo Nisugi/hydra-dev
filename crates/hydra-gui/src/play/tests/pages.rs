@@ -807,3 +807,59 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
         "titled again"
     );
 }
+
+/// The Encumbrance bar's page takes thresholds, each a percent and the
+/// colour the bar fills with from it: as many as the player writes, kept
+/// with the layout; one not a percent or not a colour is refused. Other
+/// bars have no such row.
+#[test]
+fn the_encumbrance_bars_page_takes_thresholds() {
+    let mut harness = harness();
+    harness.run();
+    let Some(laid) = &mut harness.state_mut().play.layout else {
+        panic!("laid out");
+    };
+    let encumbrance = laid.add_widget(Widget::Encumbrance, None);
+    let page = format!("widget:{encumbrance}");
+    harness.run();
+    assert!(keys(&harness, &page).contains(&"thresholds".to_owned()));
+    let (_, health) = health_page(&harness);
+    assert!(!keys(&harness, &health).contains(&"thresholds".to_owned()));
+
+    let play = &mut harness.state_mut().play;
+    play.widget_change(
+        &page,
+        "thresholds",
+        Some(r##"[["50","#c0a000"],["20","#00a000"],["80","#c00000"],["",""]]"##),
+    )
+    .expect("taken");
+    let kept = layout(&harness)
+        .looks
+        .get(&encumbrance)
+        .map(|look| look.thresholds.clone())
+        .unwrap_or_default();
+    let threshold = |from, color| crate::bar::Threshold { from, color };
+    assert_eq!(
+        kept,
+        [
+            threshold(20, [0x00, 0xa0, 0x00]),
+            threshold(50, [0xc0, 0xa0, 0x00]),
+            threshold(80, [0xc0, 0x00, 0x00]),
+        ],
+        "in order, the empty row left out"
+    );
+    let play = &mut harness.state_mut().play;
+    for wrong in [r##"[["101","#c00000"]]"##, r#"[["50","red"]]"#, "not rows"] {
+        assert!(
+            play.widget_change(&page, "thresholds", Some(wrong))
+                .is_err(),
+            "{wrong}"
+        );
+    }
+    play.widget_change(&page, "thresholds", None)
+        .expect("put back");
+    assert!(
+        !layout(&harness).looks.contains_key(&encumbrance),
+        "none kept"
+    );
+}

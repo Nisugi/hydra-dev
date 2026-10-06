@@ -291,6 +291,7 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         fill_image: None,
         ring: 50,
         clock: false,
+        thresholds: Vec::new(),
     };
     let round = |label, percent, fills| {
         Bar::new(label, Some(amount(percent)))

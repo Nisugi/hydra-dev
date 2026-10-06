@@ -499,6 +499,7 @@ impl Widget {
             fill_image: None,
             ring: Look::RING,
             clock: false,
+            thresholds: Vec::new(),
         })
     }
 

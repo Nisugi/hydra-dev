@@ -120,6 +120,21 @@ pub struct Look {
     /// until it comes.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub clock: bool,
+    /// Colours by how full it is: from each threshold's percent up, its
+    /// colour, over [`Self::color`]; below them all, that one. In order,
+    /// the lowest first.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub thresholds: Vec<Threshold>,
+}
+
+/// From `from` percent up, a bar fills in `color`, until a higher
+/// threshold takes over.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Threshold {
+    /// The percent it begins at, 0-100.
+    pub from: u8,
+    /// Its colour, red, green and blue.
+    pub color: [u8; 3],
 }
 
 impl Look {
@@ -265,7 +280,14 @@ impl<'a> Bar<'a> {
     /// thickness. Its images are the caller's to load.
     pub fn look(self, look: &Look) -> Self {
         let mut drawn = self.fills(look.fills).text(look.place).says(look.says);
-        if let Some(color) = look.color {
+        // The highest threshold reached, else its own colour.
+        let reached = drawn.value.and_then(|value| {
+            look.thresholds
+                .iter()
+                .filter(|threshold| u32::from(threshold.from) <= value.percent)
+                .max_by_key(|threshold| threshold.from)
+        });
+        if let Some(color) = reached.map(|threshold| threshold.color).or(look.color) {
             drawn = drawn.fill(crate::theme::rgb(color));
         }
         drawn.ring = look.ring;

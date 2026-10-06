@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use hydra_ui::settings::{Row, RowKind, Value};
 
 use super::{FILLS, PLACES, choice, on_off, overlay_choice};
-use crate::bar::{Fills, Look, Place};
+use crate::bar::{Fills, Look, Place, Threshold};
 
 /// `look`'s `key` set to `to`, or to `default`'s.
 pub(super) fn set(
@@ -56,9 +56,70 @@ pub(super) fn set(
         ("background", Some(path)) => look.background = Some(path.to_owned()),
         ("fill_image", Some("") | None) => look.fill_image = None,
         ("fill_image", Some(path)) => look.fill_image = Some(path.to_owned()),
+        (THRESHOLDS, Some(written)) => look.thresholds = thresholds(written)?,
+        (THRESHOLDS, None) => look.thresholds.clone_from(&default.thresholds),
         (key, _) => return Err(format!("A bar has no setting {key}.")),
     }
     Ok(())
+}
+
+/// The key of a bar's thresholds row.
+pub(super) const THRESHOLDS: &str = "thresholds";
+
+/// The thresholds a table `written` says, each row a percent and a colour,
+/// lowest first; a row with both empty left out.
+fn thresholds(written: &str) -> Result<Vec<Threshold>, String> {
+    let rows: Vec<Vec<String>> =
+        serde_json::from_str(written).map_err(|_| "not rows of cells".to_owned())?;
+    let mut thresholds = rows
+        .into_iter()
+        .filter_map(|mut cells| {
+            cells.resize(2, String::new());
+            let (from, color) = (cells[0].trim().to_owned(), cells[1].trim().to_owned());
+            if from.is_empty() && color.is_empty() {
+                return None;
+            }
+            Some(
+                from.trim_end_matches('%')
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|from| *from <= 100)
+                    .ok_or_else(|| format!("{from:?} is not a percent from 0 to 100"))
+                    .and_then(|from| {
+                        crate::menu::rgb(&color)
+                            .map(|color| Threshold { from, color })
+                            .ok_or_else(|| format!("{color:?} is not a colour #rrggbb"))
+                    }),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    thresholds.sort_by_key(|threshold| threshold.from);
+    Ok(thresholds)
+}
+
+/// The thresholds row: from each percent up, the bar's colour.
+fn thresholds_row(now: &Look, default: &Look) -> Row {
+    Row {
+        key: THRESHOLDS.to_owned(),
+        label: "Colour by how full".to_owned(),
+        help: "From each percent up, the bar fills in that row's colour, #rrggbb, until a \
+               higher row's percent; below them all, its Colour. As many rows as you like."
+            .to_owned(),
+        kind: RowKind::Table(vec!["From %".to_owned(), "Colour".to_owned()]),
+        value: Value::Table(
+            now.thresholds
+                .iter()
+                .map(|threshold| {
+                    vec![
+                        threshold.from.to_string(),
+                        crate::menu::hex(threshold.color),
+                    ]
+                })
+                .collect(),
+        ),
+        here: now.thresholds != default.thresholds,
+        from: None,
+    }
 }
 
 /// How `fills` is written on the page.
@@ -79,12 +140,13 @@ fn place_value(place: Place) -> String {
         .to_owned()
 }
 
-/// A bar widget's rows: how it draws, as `look` says, or its kind's own.
+/// A bar widget's rows: how it draws, as `look` says, or its kind's own;
+/// `clock`, the pulse's clock row, and `graded`, the thresholds row.
 pub(super) fn bar_rows(
     look: Option<&Look>,
     default: &Look,
     overlays: &[PathBuf],
-    clock: bool,
+    (clock, graded): (bool, bool),
 ) -> Vec<Row> {
     let now = look.unwrap_or(default);
     let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value, here: bool| Row {
@@ -176,6 +238,7 @@ pub(super) fn bar_rows(
         ),
     ]
     .into_iter()
+    .chain(graded.then(|| thresholds_row(now, default)))
     .chain(clock.then(|| clock_row(now, default)))
     .chain(image_rows(now, overlays))
     .collect()

@@ -25,6 +25,10 @@ fn a_bars_look_is_kept_with_the_layout() {
         fill_image: None,
         ring: 40,
         clock: false,
+        thresholds: vec![crate::bar::Threshold {
+            from: 60,
+            color: [0xc0, 0, 0],
+        }],
     };
     layout.looks.insert(7, look.clone());
     let lines = crate::widget::Lines {
