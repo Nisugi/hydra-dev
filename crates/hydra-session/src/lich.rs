@@ -376,11 +376,12 @@ impl LichDoor {
     /// whose line it was, to the windows.
     pub fn show(&self, chunk: &[u8]) {
         let frames = lock(&self.handle.lich).text.read(chunk);
-        // A script's own dialogs are for the frontend, as the game's are:
-        // its quick bar, its windows. The game's, passed on, are already in.
+        // A script's own dialogs and timers are for the frontend, as the
+        // game's are: its quick bar, its windows, its countdowns. The
+        // game's, passed on, are already in.
         let dialogs: Vec<Frame> = frames
             .iter()
-            .filter(|(frame, mark)| *mark == Mark::Lich && is_dialog(frame))
+            .filter(|(frame, mark)| *mark == Mark::Lich && for_the_frontend(frame))
             .map(|(frame, _)| frame.clone())
             .collect();
         for (frame, mark) in frames {
@@ -444,11 +445,12 @@ impl LichDoor {
     }
 }
 
-/// Whether `frame` is one of a dialog's: what a script draws in the
-/// frontend's own windows and quick bar.
-fn is_dialog(frame: &Frame) -> bool {
+/// Whether `frame` is one a script sends its frontend for the state: a
+/// dialog's, for its own windows and quick bar, or a timer.
+fn for_the_frontend(frame: &Frame) -> bool {
     match frame {
-        Frame::DialogOpen { .. }
+        Frame::Timer { .. }
+        | Frame::DialogOpen { .. }
         | Frame::DialogPanelOpen { .. }
         | Frame::ClearDialogData { .. }
         | Frame::CloseDialog { .. }

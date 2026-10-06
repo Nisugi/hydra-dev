@@ -145,6 +145,7 @@ pub(super) fn thin_frame(name: &str, tag: &str, dialog: Option<&str>) -> Frame {
             items: vec![crate::parser::dispatch::menu_item(tag)],
         }),
         "switchQuickBar" => Frame::QuickbarSwitch { id: id() },
+        "vellumTimer" => script_timer(tag),
         "openDialog" | "opendialog" => {
             let title = text::attribute(tag, "title");
             if text::attribute(tag, "resident").as_deref() == Some("true") {
@@ -326,5 +327,19 @@ fn stray_objective(tag: &str) -> Frame {
     Frame::ObjectivesUpdate {
         action: crate::frame::ObjectivesAction::Patch,
         entries: vec![crate::parser::dispatch::objective(tag)],
+    }
+}
+
+/// A script's timer, `<vellumTimer id= value=>`: a name, and the second it
+/// ends. One with no name, or no number for its end, cannot be read.
+fn script_timer(tag: &str) -> Frame {
+    match (
+        text::attribute(tag, "id").filter(|id| !id.is_empty()),
+        text::attribute_u32(tag, "value"),
+    ) {
+        (Some(id), Some(value)) => Frame::Timer { id, value },
+        _ => Frame::MalformedTag {
+            raw: tag.to_owned(),
+        },
     }
 }

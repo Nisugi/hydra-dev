@@ -218,6 +218,9 @@ static KNOWN_WIRE_TAGS: &[&str] = &[
     "upDownEditBox",
     "updateverbs",
     "vScrollBar",
+    // A Lich script's timer: the game never sends it, but a script that
+    // shows one sends it to its frontend, and Hydra reads it.
+    "vellumTimer",
     "worldEvent",
 ];
 

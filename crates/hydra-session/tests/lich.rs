@@ -154,6 +154,11 @@ async fn a_scripts_dialog_reaches_the_model() {
         state.dialogs.get("gamebar").is_none(),
         "the game's, not Lich's"
     );
+    // A script's timer, the same way.
+    door.show(b"<vellumTimer id='cata' value='1764904999'/>\n");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let timers = handle.snapshot().await.expect("a snapshot").state;
+    assert_eq!(timers.custom_timers.get("cata"), Some(1_764_904_999));
     let switched = std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
         matches!(&event, Event::Frame(frame)
             if matches!(**frame, hydra_protocol::Frame::QuickbarSwitch { ref id } if id == "quick-foreach-1"))

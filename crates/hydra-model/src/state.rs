@@ -18,6 +18,7 @@ pub mod cooldowns;
 pub mod creature;
 pub mod creature_message;
 pub mod creatures;
+pub mod custom_timers;
 pub mod departure;
 pub mod dialogs;
 pub mod disk;
@@ -163,6 +164,8 @@ pub struct GameState {
     pub learned_commands: menu::LearnedCommands,
     /// The game's own dialogs that nothing else reads.
     pub dialogs: dialogs::Dialogs,
+    /// The player's own timers, a script's or Hydra's.
+    pub custom_timers: custom_timers::CustomTimers,
     /// The whole-inventory snapshot.
     pub inventory_snapshot: inventory_snapshot::InventorySnapshot,
     /// The ship the character sails, and the ocean. Boxed: it is large,
@@ -242,6 +245,7 @@ impl GameState {
     /// `true` when the frame closed a round trip: the prompt.
     pub fn apply(&mut self, frame: &Frame) -> bool {
         self.dialogs.read(frame);
+        self.custom_timers.read(frame);
         match frame {
             Frame::RoomId { id } => self.arrive(id.as_deref()),
             Frame::StreamWindow { .. } => self.apply_stream_window(frame),

@@ -76,6 +76,7 @@ impl GameState {
             bank,
             learned_commands,
             dialogs,
+            custom_timers,
         } = self;
         // --- Forgotten: who and what is here, and what was under way -------
         room.forget_contents();
@@ -133,6 +134,8 @@ impl GameState {
             objectives,
             learned_commands,
             dialogs,
+            // The player's own, which the game neither ends nor restates.
+            custom_timers,
             tally,
             incidents,
             unknown_tags,

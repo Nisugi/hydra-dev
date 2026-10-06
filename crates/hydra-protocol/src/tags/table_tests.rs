@@ -21,11 +21,13 @@ fn the_table_is_sorted_and_has_no_duplicates() {
 }
 
 #[test]
-fn the_table_holds_126_tags() {
+fn the_table_holds_127_tags() {
+    // 127 since `vellumTimer`: a Lich script's timer, read for the player's
+    // own timers.
     assert_eq!(
         known_count(),
-        126,
-        "the table holds 126 tags. If a tag was deliberately added or \
+        127,
+        "the table holds 127 tags. If a tag was deliberately added or \
          removed, change this number in the same commit and say why."
     );
     for (tag, why) in [
@@ -122,8 +124,10 @@ fn membership_works_at_both_ends_and_rejects_novelty() {
     assert!(!is_known("unknownFutureTag"));
     assert!(!is_known(""));
     // Tags a client injects into its own log, not wire protocol. If one ever
-    // arrives it must reach Frame::UnknownTag, not a handler.
+    // arrives it must reach Frame::UnknownTag, not a handler -- but for
+    // `vellumTimer`, which a Lich script sends its frontend and Hydra reads
+    // as the player's own timer.
     assert!(!is_known("vellumImg"));
     assert!(!is_known("vellumCmd"));
-    assert!(!is_known("vellumTimer"));
+    assert!(is_known("vellumTimer"));
 }

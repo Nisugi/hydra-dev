@@ -81,6 +81,17 @@ pub enum Frame {
         value: u32,
     },
 
+    /// `<vellumTimer id= value=>`: a timer of the player's own, as a Lich
+    /// script sets one -- the game never sends it.
+    Timer {
+        /// `id=`: the timer's name, never empty.
+        id: String,
+        /// `value=`: the epoch second it ends, as a roundtime's; 0 clears
+        /// it. A tag with no name, or no number here, is
+        /// [`Frame::MalformedTag`].
+        value: u32,
+    },
+
     // --- room and vitals --------------------------------------------------
     /// `<resource picture=>`.
     RoomPicture {
