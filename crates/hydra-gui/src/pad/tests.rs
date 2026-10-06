@@ -236,6 +236,7 @@ fn drive_with(
             session: 1,
             snapshot: Some(snapshot),
             story: &story,
+            portals: &[],
         };
         driven = Some(pad.drive(ui.ctx(), &binds, play, &window));
     });
@@ -304,4 +305,75 @@ fn interact_mode_focuses_and_acts() {
     );
     drive(&mut pad, &mut play, &snapshot, &[("east", &[])], None);
     assert!(pad.interact.is_none(), "left");
+}
+
+/// The wheel held open with `r2`, its trigger pulled: aimed up at its first
+/// slice and held, then let go, the slice fires once; the wheel stays shut
+/// while the trigger is down, and the stick that aimed it does not walk.
+#[test]
+fn the_wheel_opens_aims_and_fires_on_release() {
+    use std::time::{Duration, Instant};
+    let snapshot = crate::fixture::snapshot();
+    let mut play = crate::play::Play::new(1, "Ashryn", None, None);
+    let mut pad = Pad::default();
+    let began = Instant::now();
+    let mut frame = |pad: &mut Pad, millis: u64, trigger: f32, aim: (f32, f32)| {
+        pad.now = Some(began + Duration::from_millis(millis));
+        pad.wheeling.triggers = (0.0, trigger);
+        drive(pad, &mut play, &snapshot, &[], Some(((0.0, 0.0), aim)))
+    };
+    assert!(frame(&mut pad, 0, 1.0, (0.0, 0.0)).made.is_empty());
+    assert!(pad.wheeling.open.is_some(), "open");
+    frame(&mut pad, 10, 1.0, (0.0, 1.0));
+    frame(&mut pad, 200, 1.0, (0.0, 1.0));
+    assert_eq!(
+        pad.wheeling.open.as_ref().and_then(|open| open.aimed),
+        Some(0)
+    );
+    let fired = frame(&mut pad, 300, 0.0, (0.0, 1.0));
+    assert_eq!(fired.made, vec![Macro::Send("look".into())]);
+    assert!(pad.wheeling.open.is_none(), "shut");
+    let again = frame(&mut pad, 400, 1.0, (0.0, 1.0));
+    assert!(again.made.is_empty());
+    assert!(pad.wheeling.open.is_some(), "a new hold opens it");
+    assert_eq!(
+        pad.wheeling.open.as_ref().and_then(|open| open.aimed),
+        None,
+        "nothing aimed until the stick is back in the middle"
+    );
+}
+
+/// The portals wheel is the map's ways out and the room's doors by their
+/// nouns; a crossing Hydra walks itself fires as its own command.
+#[test]
+fn the_portals_wheel_fires_hydras_go2() {
+    let mut state = hydra_model::GameState::default();
+    state.room.objects = vec![hydra_model::state::room::RoomItem {
+        id: "1".into(),
+        noun: "gate".into(),
+        text: "iron gate".into(),
+        before: None,
+        after: None,
+        status: None,
+    }];
+    let portals = vec![wheel::Slice {
+        label: "Town Square".into(),
+        command: "go2 228".into(),
+        hydra: true,
+        ..wheel::Slice::default()
+    }];
+    let (file, _) = ControllerFile::hydras();
+    let binds = Binds::of(&file, None);
+    let view = Pad::view(&binds, wheel::PORTALS, &[], (&portals, Some(&state))).expect("a ring");
+    let labels: Vec<&str> = view
+        .slices
+        .iter()
+        .map(|slice| slice.label.as_str())
+        .collect();
+    assert_eq!(labels, ["Town Square", "gate"]);
+    assert_eq!(view.slices[1].command, "go gate");
+    assert!(
+        Pad::view(&binds, wheel::PORTALS, &[], (&[], None)).is_none(),
+        "no ways, no wheel"
+    );
 }

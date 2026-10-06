@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use cena_map::{Located, Map, Origin, RoomId, Sighting, Uid, title_from_subtitle};
+use cena_map::{Crossing, Located, Map, Origin, RoomId, Sighting, Uid, title_from_subtitle};
 use hydra_model::GameState;
 use hydra_protocol::runs::Runs;
 
@@ -120,6 +120,84 @@ impl Follower {
                 MinimapView::Waiting(format!("Laying out the map: {done} of {of} areas."))
             }
         }
+    }
+}
+
+/// One way out of a room that is not a compass direction: as shown, and
+/// what walks it -- the game command, or for a crossing Hydra walks itself,
+/// the room it leads to (`.go2` there).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WayOut {
+    pub label: String,
+    pub command: Option<String>,
+    pub to: u32,
+}
+
+/// The compass's ways, which a way out is not.
+const COMPASS: [&str; 19] = [
+    "n",
+    "ne",
+    "e",
+    "se",
+    "s",
+    "sw",
+    "w",
+    "nw",
+    "north",
+    "northeast",
+    "east",
+    "southeast",
+    "south",
+    "southwest",
+    "west",
+    "northwest",
+    "up",
+    "down",
+    "out",
+];
+
+impl Follower {
+    /// The ways out of the room the character was last found in, on `map`,
+    /// that are not the compass's, each once, in the map's order: `go
+    /// gate` shown `gate`; a crossing walked by more than one command shown
+    /// by where it leads.
+    #[must_use]
+    pub fn ways_out(&self, map: &Map) -> Vec<WayOut> {
+        let Some(room) = self.last.and_then(|(_, room)| map.room(room)) else {
+            return Vec::new();
+        };
+        let mut seen = std::collections::BTreeSet::new();
+        let mut ways = Vec::new();
+        for exit in &room.exits {
+            let (label, command) = if let Crossing::Command(command) = &exit.crossing {
+                let command = command.trim();
+                if COMPASS.contains(&command.to_ascii_lowercase().as_str()) {
+                    continue;
+                }
+                let label = command
+                    .split_once(' ')
+                    .map_or(command, |(_, rest)| rest)
+                    .to_owned();
+                (label, Some(command.to_owned()))
+            } else {
+                let title = map
+                    .room(exit.to)
+                    .and_then(|to| to.title.first())
+                    .map_or_else(
+                        || format!("room {}", exit.to.0),
+                        |title| title.trim_matches(['[', ']']).to_owned(),
+                    );
+                (title, None)
+            };
+            if seen.insert(label.to_ascii_lowercase()) {
+                ways.push(WayOut {
+                    label,
+                    command,
+                    to: exit.to.0,
+                });
+            }
+        }
+        ways
     }
 }
 

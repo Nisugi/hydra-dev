@@ -25,6 +25,10 @@
 //! it, choose and close. Which stick walks is `[controller_tuning]`'s
 //! (`tuning.rs`).
 //!
+//! **The wheel** (`wheel.rs`, `wheeling.rs`): a ring of commands held open
+//! with a button, aimed with a stick and fired; the portals wheel is the
+//! room's ways out.
+//!
 //! **The legend**, `controller_overlay`, lists the binds the file names
 //! beside the play window's right edge, a chord's drawn strong while its
 //! modifiers are held (`legend.rs`).
@@ -44,10 +48,13 @@ mod names;
 mod reader;
 mod stick;
 mod tuning;
+mod wheel;
+mod wheeling;
 
 pub(crate) use drive::{Window, focus_of};
 pub(crate) use file::Menu;
 pub(crate) use legend::legend;
+pub(crate) use wheel::Slice;
 
 /// Every character's controller file, in the data folder.
 pub(crate) const FILE: &str = "controller.toml";
@@ -60,11 +67,12 @@ pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str)
 
 /// The binds in force for one character: every character's, its own taken
 /// over them key by key, and the legend's entries.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Binds {
     by_key: std::collections::BTreeMap<String, Bound>,
     overlay: Vec<String>,
     tuning: tuning::Tuning,
+    wheels: wheel::Wheels,
 }
 
 impl Binds {
@@ -74,7 +82,8 @@ impl Binds {
     pub(crate) fn of(every: &ControllerFile, own: Option<&ControllerFile>) -> Self {
         let mut binds = every.binds.clone();
         let mut overlay = every.overlay.clone().unwrap_or_default();
-        let mut tuning = every.tuning.unwrap_or_default();
+        let mut tuning = every.tuning.clone().unwrap_or_default();
+        let mut wheels = every.wheels.clone();
         if let Some(own) = own {
             binds.extend(
                 own.binds
@@ -84,14 +93,16 @@ impl Binds {
             if let Some(own) = &own.overlay {
                 overlay.clone_from(own);
             }
-            if let Some(own) = own.tuning {
-                tuning = own;
+            if let Some(own) = &own.tuning {
+                tuning = own.clone();
             }
+            wheels.over(&own.wheels);
         }
         Self {
             by_key: binds,
             overlay,
             tuning,
+            wheels,
         }
     }
 
@@ -194,6 +205,10 @@ pub(crate) struct Pad {
     aim: drive::Aim,
     /// Interact mode, on the window of this session.
     interact: Option<(u32, interact::Interact)>,
+    /// The wheel (`wheeling.rs`).
+    wheeling: wheeling::Wheeling,
+    /// The time the frame is driven at; none, the clock's.
+    now: Option<std::time::Instant>,
 }
 
 /// Both sticks: left and right, each (x, y up).
@@ -250,6 +265,7 @@ impl Pad {
             self.held.clone_from(&polled.held);
             self.presses = polled.pressed;
             self.sticks = polled.sticks;
+            self.wheeling.triggers = polled.triggers;
             if !polled.said.is_empty() {
                 // A pad come or gone: its sticks are not trusted to scroll
                 // until seen in the middle.

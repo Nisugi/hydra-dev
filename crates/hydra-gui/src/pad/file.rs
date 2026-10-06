@@ -117,7 +117,7 @@ fn named(name: &str) -> Result<Bound, String> {
 
 /// One controller file: its binds by key, and the legend's entries when it
 /// names them.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ControllerFile {
     /// What each key does, by its key as written in order (`l2+south`).
     pub(crate) binds: BTreeMap<String, Bound>,
@@ -125,6 +125,8 @@ pub(crate) struct ControllerFile {
     pub(crate) overlay: Option<Vec<String>>,
     /// How the controller feels; `None` when the file says nothing of it.
     pub(crate) tuning: Option<super::tuning::Tuning>,
+    /// Its wheels (`wheel.rs`).
+    pub(crate) wheels: super::wheel::Wheels,
 }
 
 impl ControllerFile {
@@ -163,6 +165,9 @@ impl ControllerFile {
                 }
             }
         }
+        let (wheels, wrong) = super::wheel::Wheels::read(&table);
+        file.wheels = wheels;
+        problems.extend(wrong);
         if table.contains_key("controller_tuning") {
             file.tuning = Some(super::tuning::Tuning::read(&table));
         }

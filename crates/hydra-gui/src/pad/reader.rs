@@ -67,6 +67,9 @@ pub(super) struct Polled {
     pub(super) connected: bool,
     /// The first pad's sticks.
     pub(super) sticks: Option<super::Sticks>,
+    /// How far the analog triggers `l2` and `r2` are pulled, 0 to 1, the
+    /// furthest of any pad's.
+    pub(super) triggers: (f32, f32),
 }
 
 /// The pads.
@@ -137,12 +140,25 @@ impl Reader {
                 (pad.value(Axis::RightStickX), pad.value(Axis::RightStickY)),
             )
         });
+        let pulled = |button| {
+            self.gilrs
+                .gamepads()
+                .map(|(_, pad)| {
+                    pad.button_data(button).map_or_else(
+                        || if pad.is_pressed(button) { 1.0 } else { 0.0 },
+                        gilrs::ev::state::ButtonData::value,
+                    )
+                })
+                .fold(0.0_f32, f32::max)
+        };
+        let triggers = (pulled(Button::LeftTrigger2), pulled(Button::RightTrigger2));
         Polled {
             pressed,
             held,
             said,
             connected: sticks.is_some(),
             sticks,
+            triggers,
         }
     }
 }

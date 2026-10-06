@@ -476,6 +476,7 @@ impl App {
             }
         }
         let pad_held = self.pad.held().clone();
+        let pad_portals = pad_session.map_or_else(Vec::new, |session| self.mapped.portals(session));
         // Each character's own keys, read before the windows borrow the app.
         let files: BTreeMap<u32, PathBuf> = self
             .characters
@@ -570,9 +571,11 @@ impl App {
                         session: seat.id,
                         snapshot: snapshot.as_deref(),
                         story: &story,
+                        portals: &pad_portals,
                     };
                     let driven = pad.drive(ui.ctx(), binds, play, &window);
                     pressed.extend(driven.made);
+                    asked.extend(driven.hydra.into_iter().map(Asked::Command));
                     pad_notes = driven.said;
                 }
                 for made in pressed {
@@ -609,6 +612,13 @@ impl App {
                     }
                     let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
                     pad.interact_line(ui.ctx(), seat.id, state);
+                    let window = crate::pad::Window {
+                        session: seat.id,
+                        snapshot: snapshot.as_deref(),
+                        story: &story,
+                        portals: &pad_portals,
+                    };
+                    pad.draw_wheel(ui.ctx(), binds, &window);
                 }
                 drop(story);
                 // Its lines drawn: each shown since the last frame is timed,

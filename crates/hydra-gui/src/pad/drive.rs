@@ -73,6 +73,9 @@ pub(crate) struct Window<'a> {
     pub(crate) snapshot: Option<&'a Snapshot>,
     /// Its story.
     pub(crate) story: &'a Story,
+    /// The ways out of its room the map knows, as the portals wheel's
+    /// slices.
+    pub(crate) portals: &'a [super::Slice],
 }
 
 /// What the pad did on the window: the macros to do as a key's, and what
@@ -80,6 +83,8 @@ pub(crate) struct Window<'a> {
 #[derive(Debug, Default)]
 pub(crate) struct Driven {
     pub(crate) made: Vec<Macro>,
+    /// Hydra's own commands, to run with the command symbol before them.
+    pub(crate) hydra: Vec<String>,
     pub(crate) said: Vec<String>,
 }
 
@@ -153,7 +158,14 @@ impl Pad {
             self.interact = None;
         }
         let menu = play.menu_open(context);
+        let now = self.now.unwrap_or_else(Instant::now);
+        let world = (window.portals, state);
+        let mut fired = super::wheeling::Fired::default();
+        self.wheel_frame(binds, world, now, &mut fired);
         for press in std::mem::take(&mut self.presses) {
+            if self.wheel_press(binds, press.button, world, now, &mut fired) {
+                continue;
+            }
             let bound = binds.pressed(press.button, &press.held).cloned();
             if menu {
                 if let Some(part) = part(binds, press.button) {
@@ -201,7 +213,11 @@ impl Pad {
                 _ => {}
             }
         }
-        self.sticks(context, binds, play, (state, menu), &mut driven);
+        self.wheel_aim(binds, world, now, &mut fired);
+        self.sticks(context, binds, play, (state, menu, now), &mut driven);
+        driven.made.extend(fired.sent);
+        driven.hydra = fired.hydra;
+        driven.said.extend(fired.said);
         let focus = self
             .interact
             .as_mut()
@@ -218,7 +234,7 @@ impl Pad {
     }
 
     /// The thing in interact mode's focus, in the room `state` knows.
-    fn focused(
+    pub(super) fn focused(
         &mut self,
         state: Option<&hydra_model::GameState>,
     ) -> Option<super::interact::Thing> {
@@ -270,7 +286,7 @@ impl Pad {
         context: &egui::Context,
         binds: &Binds,
         play: &Play,
-        (state, menu): (Option<&hydra_model::GameState>, bool),
+        (state, menu, now): (Option<&hydra_model::GameState>, bool, Instant),
         driven: &mut Driven,
     ) {
         let Some((left, right)) = self.sticks else {
@@ -286,12 +302,12 @@ impl Pad {
         if menu {
             return;
         }
-        if let Some(way) = walked {
+        if let Some(way) = walked.filter(|_| !self.wheel_has_walk(binds, now)) {
             driven
                 .made
                 .push(Macro::Send(stick::COMPASS[way].to_owned()));
         }
-        if !binds.tuning.other_scrolls {
+        if !binds.tuning.other_scrolls || self.wheel_has_aim() {
             return;
         }
         if let Some((_, interact)) = self.interact.as_mut()
@@ -308,7 +324,7 @@ impl Pad {
             return;
         }
         let wheeled = context.input(|input| input.smooth_scroll_delta.y != 0.0);
-        if self.aim.trusted(other, Instant::now()) && !wheeled {
+        if self.aim.trusted(other, now) && !wheeled {
             let points = stick::scroll(other.1);
             if points != 0 {
                 play.scroll_in_use(context, Scroll::By(points));

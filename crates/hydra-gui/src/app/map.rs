@@ -53,6 +53,35 @@ impl Mapped {
         self.ready = Some(ready);
     }
 
+    /// The ways out of the room `session`'s character was last found in that
+    /// are not the compass's, as the controller's portals wheel's slices: a
+    /// crossing Hydra walks itself is its `go2` there. None before the map
+    /// is loaded.
+    pub(super) fn portals(&self, session: u32) -> Vec<crate::pad::Slice> {
+        let (Some(Some(Ok((map, _)))), Some(follower)) = (
+            self.ready.as_ref().map(|ready| ready.get()),
+            self.followers.get(&session),
+        ) else {
+            return Vec::new();
+        };
+        follower
+            .ways_out(map)
+            .into_iter()
+            .map(|way| {
+                let (command, hydra) = match way.command {
+                    Some(command) => (command, false),
+                    None => (format!("go2 {}", way.to), true),
+                };
+                crate::pad::Slice {
+                    label: way.label,
+                    command,
+                    hydra,
+                    ..crate::pad::Slice::default()
+                }
+            })
+            .collect()
+    }
+
     /// Where each of `seen` (a session, and its last snapshot) is on the
     /// map, the map loaded from `data` the first time `wanted`; nothing
     /// before.

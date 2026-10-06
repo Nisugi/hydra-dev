@@ -26,3 +26,57 @@ select = "controller_overlay"            # The legend, shown or put away
 # The binds the legend lists.
 [controller_overlay]
 buttons = ["start", "l2", "r2", "l2+south"]
+
+# The command wheel, held open with r2: aim at a slice with the stick that
+# does not walk, hold it there, and let go to fire. A slice with slices of
+# its own is a folder: hold on it to open it, and on Back to come out.
+[[controller_wheel]]
+label = "look"
+command = "look"
+
+[[controller_wheel]]
+label = "search"
+command = "search"
+
+[[controller_wheel]]
+label = "stand"
+command = "stand"
+
+[[controller_wheel]]
+label = "hide"
+command = "hide"
+
+[[controller_wheel]]
+label = "exp"
+command = "exp"
+
+[[controller_wheel]]
+label = "health"
+command = "health"
+
+[[controller_wheel]]
+label = "glance"
+command = "glance"
+
+[[controller_wheel]]
+label = "stance"
+
+  [[controller_wheel.slices]]
+  label = "defensive"
+  command = "stance defensive"
+  color = "#2e8b57"
+
+  [[controller_wheel.slices]]
+  label = "neutral"
+  command = "stance neutral"
+  color = "#4682b4"
+
+  [[controller_wheel.slices]]
+  label = "forward"
+  command = "stance forward"
+  color = "#cc8844"
+
+  [[controller_wheel.slices]]
+  label = "offensive"
+  command = "stance offensive"
+  color = "#b03030"
