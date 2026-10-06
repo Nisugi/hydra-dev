@@ -83,6 +83,11 @@ pub use streams::{Kept, MAX_STREAM, Streams};
 
 use crate::run::{StyledRun, styled};
 
+/// The most commands the triggers send in [`SEND_WINDOW`].
+const SENDS: usize = 5;
+/// The window the triggers' sends are counted in.
+const SEND_WINDOW: Duration = Duration::from_secs(10);
+
 /// Lines a story keeps, newest last.
 pub const MAX_STORY: usize = 1000;
 /// Hydra's messages a story keeps for Hydra's own pane.
@@ -179,6 +184,12 @@ pub struct Story {
     pub flags: crate::condition::Flags,
     /// The custom statuses the triggers lit.
     pub statuses: crate::condition::Flags,
+    /// The game commands the triggers sent and not yet taken.
+    sends: Vec<String>,
+    /// When the triggers last sent, for their pace.
+    triggered_at: VecDeque<Instant>,
+    /// When a send too many was last said to be dropped.
+    warned_at: Option<Instant>,
     /// Each condition alone, watched for the moment it comes to hold.
     edges: HashMap<String, crate::condition::Edge>,
     /// The banners raised, oldest first, each with when.
@@ -377,6 +388,51 @@ impl Story {
             .collect()
     }
 
+    /// The game commands the triggers sent since last taken.
+    pub fn sends(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sends)
+    }
+
+    /// `commands` a trigger sends at `now`: none while the character is not
+    /// yet ready to play, as when the game is still logging it in; none past
+    /// [`SENDS`] in [`SEND_WINDOW`], and that said once a window.
+    fn send(&mut self, commands: Vec<String>, now: Instant) {
+        if commands.is_empty() {
+            return;
+        }
+        let ready = self
+            .seen
+            .as_ref()
+            .is_some_and(|seen| seen.lifecycle == State::Ready);
+        if !ready {
+            return;
+        }
+        while self
+            .triggered_at
+            .front()
+            .is_some_and(|at| now.saturating_duration_since(*at) >= SEND_WINDOW)
+        {
+            self.triggered_at.pop_front();
+        }
+        for command in commands {
+            if self.triggered_at.len() >= SENDS {
+                let warned = self
+                    .warned_at
+                    .is_some_and(|at| now.saturating_duration_since(at) < SEND_WINDOW);
+                if !warned {
+                    self.warned_at = Some(now);
+                    self.tell(&format!(
+                        "A trigger's `{command}` was not sent: triggers send at most {SENDS} commands each {} seconds, and one may be answering its own line.",
+                        SEND_WINDOW.as_secs()
+                    ));
+                }
+                return;
+            }
+            self.triggered_at.push_back(now);
+            self.sends.push(command);
+        }
+    }
+
     /// The sounds and notifications called for since last taken.
     pub fn calls(&mut self) -> Vec<Call> {
         std::mem::take(&mut self.calls)
@@ -421,6 +477,8 @@ impl Story {
                 continue;
             }
             self.called.insert(fired.name.clone(), now);
+            // A send shares its highlight's cooldown with what it calls for.
+            self.send(fired.send.clone(), now);
             if let Some(alert) = fired.alert {
                 self.alerts.push_back((now, alert));
                 while self.alerts.len() > MAX_ALERTS {
@@ -1418,6 +1476,47 @@ text = \"You feel spent\"
         );
         assert!(!story.flags.is_up("ready", Some(1001)));
         assert!(story.statuses.is_up("primed", Some(5000)), "until cleared");
+    }
+    /// A trigger sends only once the character is ready to play, and at
+    /// most five commands in ten seconds, the rest dropped and that said
+    /// once.
+    #[test]
+    fn a_trigger_sends_when_ready_and_at_its_pace() {
+        use crate::highlight::{HighlightFile, Matcher};
+        let file = HighlightFile::parse(
+            "[highlight.answer]\nregex = 'attacks (\\w+)'\nsend = \"look at $1\"\ncooldown = 0\n",
+        )
+        .expect("the file");
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        let seen = |lifecycle| {
+            Arc::new(hydra_session::Snapshot {
+                state: GameState::default(),
+                lifecycle,
+                generation: hydra_session::Generation::FIRST,
+            })
+        };
+        story.see(seen(State::Syncing));
+        heard(
+            &mut story,
+            "It attacks you.\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        assert!(story.sends().is_empty(), "not while logging in");
+        story.see(seen(State::Ready));
+        let lines: String = (0..7).map(|_| "It attacks you.\n").collect();
+        heard(
+            &mut story,
+            &format!("{lines}<prompt time=\"2\">&gt;</prompt>\n"),
+        );
+        assert_eq!(story.sends(), vec!["look at you".to_owned(); 5]);
+        let told = story
+            .said
+            .iter()
+            .filter(|said| said.contains("at most 5 commands"))
+            .count();
+        assert_eq!(told, 1, "{:?}", story.said);
     }
 }
 

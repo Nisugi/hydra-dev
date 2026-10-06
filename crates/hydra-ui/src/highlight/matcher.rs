@@ -53,6 +53,9 @@ struct Built {
     substitute: Option<String>,
     flag: Option<super::Mark>,
     status: Option<super::Mark>,
+    /// The commands it sends, as written, each a command; none while an
+    /// imported one waits to be approved.
+    send: Vec<String>,
     /// The stream the line goes to, and whether it stays where it was.
     redirect: Option<(String, bool)>,
     /// What must hold for it to act.
@@ -107,6 +110,8 @@ pub struct Fired {
     pub flag: Option<super::Mark>,
     /// The custom status it lights or puts out.
     pub status: Option<super::Mark>,
+    /// The game commands it sends, its groups filled.
+    pub send: Vec<String>,
 }
 
 /// What the highlights made of one line.
@@ -220,6 +225,7 @@ impl Matcher {
             timer: built.timing(""),
             flag: built.flag.clone(),
             status: built.status.clone(),
+            send: built.send.clone(),
         })
     }
 
@@ -285,6 +291,7 @@ impl Matcher {
                 timer: built.timing(&text),
                 flag: built.flag.clone(),
                 status: built.status.clone(),
+                send: built.sends(&text),
             };
             if calls.sound.is_some()
                 || calls.alert.is_some()
@@ -293,6 +300,7 @@ impl Matcher {
                 || calls.timer.is_some()
                 || calls.flag.is_some()
                 || calls.status.is_some()
+                || !calls.send.is_empty()
             {
                 fired.push(calls);
             }
@@ -351,12 +359,33 @@ impl Built {
             cooldown: self.cooldown,
             flag: None,
             status: None,
+            send: Vec::new(),
             timer: Some(Timing {
                 name: timer.name.clone(),
                 seconds: None,
                 list: timer.list,
             }),
         })
+    }
+
+    /// Its commands, filled from its first find in `text`.
+    fn sends(&self, text: &str) -> Vec<String> {
+        if self.send.is_empty() {
+            return Vec::new();
+        }
+        let caught = self.pattern.captures(text);
+        self.send
+            .iter()
+            .map(|command| {
+                let Some(caught) = &caught else {
+                    return command.clone();
+                };
+                let mut filled = String::new();
+                caught.expand(command, &mut filled);
+                // A group's words stay on the command's own line.
+                filled.replace(['\r', '\n'], " ")
+            })
+            .collect()
     }
 
     /// Its substitute's words for each of its finds in `text`, added to
@@ -402,12 +431,66 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
         || rule.rumble.is_some()
         || rule.timer.is_some()
         || rule.flag.is_some()
-        || rule.status.is_some();
+        || rule.status.is_some()
+        || rule.send.is_some();
+    if rule.send.as_deref().is_some_and(|send| send.contains('$')) {
+        return Err("is a condition alone, with no words for its send's $ to name".to_owned());
+    }
     if acts {
         Ok(())
     } else {
         Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned())
     }
+}
+
+/// `rule`'s send, each command apart: refused when one is Hydra's or Lich's,
+/// is chosen by a group, or names a group the pattern has not. Held back,
+/// none, while one an import brought is not the send approved.
+fn sends(rule: &Rule, pattern: &Regex) -> Result<Vec<String>, String> {
+    let Some(written) = rule.send.as_deref() else {
+        return Ok(Vec::new());
+    };
+    let commands: Vec<String> = written
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|command| !command.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if commands.is_empty() {
+        return Err("its send has no command".to_owned());
+    }
+    let groups = pattern.captures_len() - 1;
+    for command in &commands {
+        if command.starts_with(['.', ';', ',']) {
+            return Err(format!(
+                "its send `{command}` is not a game command: Hydra's and Lich's are never sent"
+            ));
+        }
+        let verb = command.split_whitespace().next().unwrap_or_default();
+        if verb.contains('$') {
+            return Err(format!(
+                "its send `{command}` lets the game's words choose the command: a group may fill its words, not its first"
+            ));
+        }
+        if let Some(group) = named_groups(command).find(|group| *group > groups) {
+            return Err(format!(
+                "its send names group ${group}, and its pattern has {groups}"
+            ));
+        }
+    }
+    if rule.origin.is_some() && rule.approved.as_deref() != Some(written) {
+        return Ok(Vec::new());
+    }
+    Ok(commands)
+}
+
+/// The group numbers `written` names: `$1`, `${2}`.
+fn named_groups(written: &str) -> impl Iterator<Item = usize> + '_ {
+    written.match_indices('$').filter_map(|(at, _)| {
+        let after = written[at + 1..].trim_start_matches('{');
+        let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+        digits.parse::<usize>().ok()
+    })
 }
 
 /// A flag or status, `what`, as written; refused with no name.
@@ -489,6 +572,7 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
     let cooldown = seconds(rule.cooldown, "cooldown", COOLDOWN)?;
     let timer = timer(rule, &pattern)?;
     let substitute = substitute(rule, &pattern)?;
+    let send = sends(rule, &pattern)?;
     Ok(Built {
         name: name.to_owned(),
         pattern,
@@ -508,6 +592,7 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         cooldown,
         timer,
         substitute,
+        send,
         flag: mark(rule.flag.as_ref(), "flag")?,
         status: mark(rule.status.as_ref(), "status")?,
         redirect: match rule.redirect.as_deref().map(str::trim) {
@@ -639,14 +724,7 @@ fn substitute(rule: &Rule, pattern: &Regex) -> Result<Option<String>, String> {
         return Ok(None);
     };
     let groups = pattern.captures_len() - 1;
-    let named = written
-        .match_indices('$')
-        .filter_map(|(at, _)| {
-            let after = written[at + 1..].trim_start_matches('{');
-            let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
-            digits.parse::<usize>().ok()
-        })
-        .find(|group| *group > groups);
+    let named = named_groups(&written).find(|group| *group > groups);
     if let Some(group) = named {
         return Err(format!(
             "its substitute names group ${group}, and its pattern has {groups}"

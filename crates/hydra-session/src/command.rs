@@ -19,6 +19,8 @@ pub enum Origin {
     Lich,
     /// Hydra's own travel walking the character (`hydra-travel`).
     Travel,
+    /// A trigger of the player's: one of their highlights that sends.
+    Trigger,
 }
 
 /// How a command's round trip ended.

@@ -229,6 +229,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             timer: None,
             flag: None,
             status: None,
+            send: Vec::new(),
         }]
     );
     assert_eq!(
@@ -675,4 +676,54 @@ fn a_flag_needs_a_name_and_is_enough_to_act() {
     assert_eq!(problems.len(), 1, "{problems:?}");
     let fired = matcher.fired_alone("flagger").expect("it acts");
     assert_eq!(fired.flag, Some(Mark::Named("busy".to_owned())));
+}
+
+/// A send is game commands: its groups fill a command's words, never the
+/// command; Hydra's and Lich's are refused; one an import brought is held
+/// until the send approved is it.
+#[test]
+fn a_send_is_game_commands_alone() {
+    let send = |name: &str, regex: &str, send: &str| {
+        (
+            name.to_owned(),
+            Rule {
+                regex: Some(regex.to_owned()),
+                send: Some(send.to_owned()),
+                ..Rule::default()
+            },
+        )
+    };
+    let rules = file(
+        [
+            send("a target", r"(\w+) attacks you", "target $1\rattack $1"),
+            send("b hydra", "x", ".go2 bank"),
+            send("c lich", "x", ";go2 bank"),
+            send("d chosen", "(x)", "$1 now"),
+            send("e missing", "x", "look at $1"),
+        ]
+        .iter()
+        .map(|(name, rule)| (name.as_str(), rule.clone()))
+        .collect(),
+    );
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    let response = matcher.respond(&[StyledRun::plain("A kobold attacks you!")]);
+    assert_eq!(response.fired[0].send, ["target kobold", "attack kobold"]);
+
+    let imported = |approved: Option<&str>| Rule {
+        text: Some("kobold".to_owned()),
+        send: Some("attack kobold".to_owned()),
+        origin: Some("Wrayth: x.xml".to_owned()),
+        approved: approved.map(str::to_owned),
+        ..Rule::default()
+    };
+    for (approved, sends) in [(None, false), (Some("attack kobold"), true)] {
+        let (matcher, _) = Matcher::new(&file(vec![("i", imported(approved))]), "GS3:Ashryn");
+        let response = matcher.respond(&[StyledRun::plain("A kobold.")]);
+        assert_eq!(
+            response.fired.iter().any(|fired| !fired.send.is_empty()),
+            sends,
+            "{approved:?}"
+        );
+    }
 }

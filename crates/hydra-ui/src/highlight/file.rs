@@ -120,6 +120,15 @@ pub struct Rule {
     /// A flag set or cleared: what a condition's `flag` reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flag: Option<Mark>,
+    /// Game commands sent: `\r` between two, `$1` and `$2` the pattern's
+    /// groups, which may fill a command's words but never choose the
+    /// command. Never Hydra's or Lich's commands.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<String>,
+    /// For one an import brought: the send the player approved. A send is
+    /// sent only when it is the one approved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub approved: Option<String>,
     /// A custom status lit or put out: shown in the Custom statuses widget,
     /// and read by a condition's `indicator` as the game's own are.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,6 +211,8 @@ impl Default for Rule {
             copy: false,
             flag: None,
             status: None,
+            send: None,
+            approved: None,
             sound: None,
             alert: None,
             notify: None,

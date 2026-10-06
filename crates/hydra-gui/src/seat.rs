@@ -269,6 +269,14 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// A trigger's commands written to the game alone: never Hydra's command
+/// line or Lich's.
+async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
+    for command in commands {
+        let _ = handle.write(&command, hydra_session::Origin::Trigger).await;
+    }
+}
+
 /// Hear the session's events into `seat` until it ends, refreshing its
 /// snapshot while they come; its story looks through `highlights`, built
 /// again when they change, and what they call for goes to their desk.
@@ -302,11 +310,12 @@ async fn feed(
                         {
                             seat.launched(url, &wake);
                         }
-                        let mut story = seat.story();
-                        story.hear(&event);
-                        let calls = story.calls();
-                        let timers = story.timers();
-                        drop(story);
+                        let (calls, timers, sends) = {
+                            let mut story = seat.story();
+                            story.hear(&event);
+                            (story.calls(), story.timers(), story.sends())
+                        };
+                        triggered(&handle, sends).await;
                         for call in calls {
                             if let Some(rumble) = &call.rumble {
                                 lock(&seat.rumbles).push(rumble.clone());
@@ -343,10 +352,13 @@ async fn feed(
                     // The live prompt loses its `R` when roundtime ends,
                     // which no event says: so a roundtime keeps it asking.
                     let snapshot = Arc::new(snapshot);
-                    let mut story = seat.story();
-                    story.settle(&snapshot.state);
-                    story.see(Arc::clone(&snapshot));
-                    drop(story);
+                    let sends = {
+                        let mut story = seat.story();
+                        story.settle(&snapshot.state);
+                        story.see(Arc::clone(&snapshot));
+                        story.sends()
+                    };
+                    triggered(&handle, sends).await;
                     dirty = snapshot.state.in_roundtime() == Some(true);
                     *lock(&seat.lifecycle) = snapshot.lifecycle;
                     *lock(&seat.snapshot) = Some(snapshot);

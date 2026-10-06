@@ -99,6 +99,8 @@ pub(crate) struct Draft {
     copy: bool,
     flag: Option<hydra_ui::highlight::Mark>,
     status: Option<hydra_ui::highlight::Mark>,
+    send: Option<String>,
+    approved: Option<String>,
     /// Kept as it was: the list switches it.
     off: bool,
     /// The line to try it on.
@@ -158,6 +160,8 @@ impl Draft {
             copy: rule.copy,
             flag: rule.flag.clone(),
             status: rule.status.clone(),
+            send: rule.send.clone(),
+            approved: rule.approved.clone(),
             off: rule.off,
             test: String::new(),
         }
@@ -208,6 +212,8 @@ impl Draft {
             copy: self.copy,
             flag: self.flag.clone(),
             status: self.status.clone(),
+            send: self.send.clone(),
+            approved: self.approved.clone(),
             off: self.off,
         }
     }
