@@ -444,7 +444,7 @@ pub(crate) fn draw(
 /// A ring's wedges: each slice's tint from its floor to the rim (faint at
 /// rest, strong while `selected`), the lines between them, the labels, and
 /// an arc where a slice's own floor is further out than `deadzone`.
-fn ring(
+pub(super) fn ring(
     painter: &egui::Painter,
     visuals: &egui::Visuals,
     (centre, outer, hub, label_radius): (egui::Pos2, f32, f32, f32),

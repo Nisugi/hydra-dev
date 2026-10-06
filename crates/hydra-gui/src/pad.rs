@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 pub(crate) use file::{Bound, ControllerFile};
 pub(crate) use names::BindKey;
 
+mod designer;
 mod drive;
 mod file;
 mod interact;
@@ -348,6 +349,11 @@ impl Pad {
     /// Whether a pad is connected.
     pub(crate) fn connected(&self) -> bool {
         self.connected
+    }
+
+    /// The first pad's sticks, as last read.
+    pub(crate) fn stick_values(&self) -> Option<Sticks> {
+        self.sticks
     }
 
     /// The first button pressed this frame, taken from the play window:

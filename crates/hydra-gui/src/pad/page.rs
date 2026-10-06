@@ -39,6 +39,8 @@ pub(crate) struct ControllerView<'a> {
     pub(crate) connected: bool,
     /// The button pressed on the pad while the page waited for one.
     pub(crate) captured: Option<&'a str>,
+    /// The pad's sticks, for the designer to show where one points.
+    pub(crate) sticks: Option<super::Sticks>,
 }
 
 /// What the page asks.
@@ -914,6 +916,7 @@ mod tests {
                 from: "Hydra's own, until a change writes controller.toml",
                 connected: true,
                 captured: None,
+                sticks: None,
             };
             let _ = page.show(ui, &view);
         });
@@ -939,6 +942,7 @@ mod tests {
                 from: "",
                 connected: true,
                 captured: Some("west"),
+                sticks: None,
             };
             let _ = page.show(ui, &view);
         });
@@ -969,6 +973,7 @@ pulses = 3
                 from: "Every character's: controller.toml",
                 connected: false,
                 captured: None,
+                sticks: None,
             };
             let _ = page.show(ui, &view);
         });

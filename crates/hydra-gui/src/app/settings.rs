@@ -73,6 +73,7 @@ impl App {
                 from: &from,
                 connected: self.pad.connected(),
                 captured,
+                sticks: self.pad.stick_values(),
             },
             widgets: &widgets,
             fonts,

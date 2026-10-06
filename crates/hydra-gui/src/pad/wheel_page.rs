@@ -12,6 +12,7 @@ use super::names::BUTTONS;
 use super::page::{ControllerView, PageAsked};
 use super::wheel::{self, DEFAULT, MIN_SPAN, PORTALS, Slice};
 use super::write::ControllerChange;
+use egui::RichText;
 
 /// A change to the tree, made once it is drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,6 +42,10 @@ pub(crate) struct WheelEditor {
     new_name: String,
     /// *Take this wheel out* was pressed once: the next takes it out.
     deleting: bool,
+    /// The folder the designer shows, by its path; the top for none.
+    level: Vec<usize>,
+    /// The designer (`designer.rs`).
+    designer: super::designer::Designer,
 }
 
 /// The slices of every wheel in effect: the file's over those beneath it.
@@ -131,7 +136,7 @@ impl WheelEditor {
         }
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                ui.set_min_width(260.0);
+                ui.set_min_width(220.0);
                 let mut edits = Vec::new();
                 tree(ui, &self.ring, &mut Vec::new(), &self.selected, &mut edits);
                 for edit in edits {
@@ -140,15 +145,118 @@ impl WheelEditor {
             });
             ui.separator();
             ui.vertical(|ui| {
-                let in_folder = self.selected.len() > 1;
-                match at_mut(&mut self.ring, &self.selected) {
-                    Some(slice) => fields(ui, slice, in_folder),
-                    None => {
-                        ui.weak("Pick a slice to change it.");
-                    }
+                if let Some(turned) = self.design(ui, &name, &wheels, view) {
+                    asked = Some(turned);
                 }
             });
         });
+        ui.separator();
+        let in_folder = self.selected.len() > 1;
+        match at_mut(&mut self.ring, &self.selected) {
+            Some(slice) => fields(ui, slice, in_folder),
+            None => {
+                ui.weak("Pick a slice, in the tree or on the ring, to change it.");
+            }
+        }
+        asked
+    }
+
+    /// The designer over the level shown: where it is, its tools, and the
+    /// ring; the wheel's first slice turned, when asked.
+    fn design(
+        &mut self,
+        ui: &mut egui::Ui,
+        name: &str,
+        wheels: &wheel::Wheels,
+        view: &ControllerView<'_>,
+    ) -> Option<PageAsked> {
+        // The level follows the slice picked, and is a folder of the ring.
+        if let Some((_, folder)) = self.selected.split_last() {
+            folder.clone_into(&mut self.level);
+        }
+        while !self.level.is_empty()
+            && super::designer::level_mut(&mut self.ring, &self.level)
+                .is_none_or(|level| level.is_empty())
+        {
+            self.level.pop();
+        }
+        let tuning = view
+            .file
+            .tuning
+            .clone()
+            .or_else(|| view.beneath.and_then(|beneath| beneath.tuning.clone()))
+            .unwrap_or_default();
+        let meta = wheels.meta.get(name).cloned().unwrap_or_default();
+        let start = meta.start.unwrap_or(0.0);
+        let mut asked = None;
+        ui.horizontal(|ui| {
+            let mut trail = name.to_owned();
+            let mut ring = self.ring.as_slice();
+            for at in &self.level {
+                let Some(folder) = ring.get(*at) else {
+                    break;
+                };
+                trail.push_str(" > ");
+                trail.push_str(&folder.label);
+                ring = &folder.slices;
+            }
+            ui.label(RichText::new(trail).strong());
+            if !self.level.is_empty() && ui.small_button("Up").clicked() {
+                self.level.pop();
+                self.selected.clone_from(&self.level);
+            }
+        });
+        if let Some(turn) = self.designer.tools(ui, &mut self.ring, &self.level) {
+            asked = Some(PageAsked::Change(ControllerChange::WheelMeta {
+                name: name.to_owned(),
+                stick: meta.stick.clone(),
+                start: Some((start + turn).rem_euclid(360.0)).filter(|start| *start > 0.0),
+            }));
+        }
+        let level: Vec<Slice> = super::designer::level_mut(&mut self.ring, &self.level)
+            .map(|level| level.clone())
+            .unwrap_or_default();
+        if level.is_empty() {
+            ui.weak("No slices yet: add one.");
+            return asked;
+        }
+        let shown =
+            super::designer::view_of(&level, !self.level.is_empty(), &tuning.back_slice, start);
+        let aim_right = match meta.stick.as_deref() {
+            Some("right") => true,
+            Some("left") => false,
+            _ => !tuning.walk_right,
+        };
+        let stick = view
+            .sticks
+            .map(|(left, right)| if aim_right { right } else { left });
+        let picked = self
+            .selected
+            .split_last()
+            .filter(|(_, folder)| *folder == self.level.as_slice())
+            .map(|(at, _)| *at);
+        let deadzone = tuning.timing().deadzone;
+        let designed = self.designer.canvas(
+            ui,
+            (&mut self.ring, &self.level),
+            (&shown, picked),
+            (deadzone, stick, 300.0),
+        );
+        if let Some(at) = designed.picked {
+            self.selected = self.level.clone();
+            self.selected.push(at);
+        }
+        if let Some(at) = designed.into {
+            self.level.push(at);
+            self.selected.clone_from(&self.level);
+        }
+        if designed.up {
+            self.level.pop();
+            self.selected.clone_from(&self.level);
+        }
+        if stick.is_some() {
+            ui.ctx().request_repaint();
+        }
         asked
     }
 
@@ -226,6 +334,9 @@ impl WheelEditor {
 
     /// `edit` made to the copy.
     fn edit(&mut self, edit: Edit) {
+        if !matches!(edit, Edit::Pick(_)) {
+            self.designer.keep(&self.ring);
+        }
         match edit {
             Edit::Pick(path) => self.selected = path,
             Edit::Up(path) => {
@@ -655,6 +766,7 @@ mod tests {
                 from: "",
                 connected: false,
                 captured: None,
+                sticks: None,
             };
             let _ = editor.show(ui, &view);
             if editor.selected.is_empty() {
