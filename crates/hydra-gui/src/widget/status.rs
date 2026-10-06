@@ -82,7 +82,7 @@ impl Indicator {
     ];
 
     /// The model's id for it (`StatusInfo`), which is its name there.
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Indicator::Standing => "standing",
             Indicator::Kneeling => "kneeling",

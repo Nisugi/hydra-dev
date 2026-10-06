@@ -6,7 +6,7 @@ use std::cell::RefCell;
 
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
-use hydra_ui::highlight::{HighlightFile, Rule, Say};
+use hydra_ui::highlight::{HighlightFile, Mark, Rule, Say};
 
 use super::{Asked, Draft, Editor};
 
@@ -52,6 +52,38 @@ fn the_form_holds_every_part_of_a_highlight() {
         ..Rule::default()
     };
     assert_eq!(Draft::of("stun", &stun).rule(), stun);
+    // A trigger: a condition, a rewrite, a move, a flag, a status, sends.
+    let trigger = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        when: Some(hydra_ui::condition::Condition::Not {
+            condition: Box::new(hydra_ui::condition::Condition::RtActive),
+        }),
+        substitute: Some("[$1 attacks]".to_owned()),
+        redirect: Some("combat".to_owned()),
+        copy: true,
+        flag: Some(Mark::Full {
+            name: "fighting".to_owned(),
+            seconds: Some(30),
+            clear: false,
+        }),
+        status: Some(Mark::Named("Fight".to_owned())),
+        send: Some("target $1\rattack $1".to_owned()),
+        origin: Some("Wrayth: x.xml".to_owned()),
+        approved: Some("target $1\rattack $1".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(Draft::of("trigger", &trigger).rule(), trigger);
+    let alone = Rule {
+        when: Some(hydra_ui::condition::Condition::RtActive),
+        rearm: Some(10.0),
+        flag: Some(Mark::Full {
+            name: "busy".to_owned(),
+            seconds: None,
+            clear: true,
+        }),
+        ..Rule::default()
+    };
+    assert_eq!(Draft::of("alone", &alone).rule(), alone);
 }
 
 /// Draw `editor` over `file`, doing `then` to the harness after a first
@@ -154,4 +186,57 @@ fn the_editor_as_drawn() {
         });
     harness.run();
     crate::fixture::picture(&mut harness, "highlight_editor");
+}
+
+/// The form of a trigger: its When open on a group of tests, one turned
+/// over and one a group of its own, and what it does; tried on a line.
+#[test]
+fn a_trigger_as_drawn() {
+    use hydra_ui::condition::{Cmp, Condition, VitalKind, VitalUnit};
+    let trigger = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        when: Some(Condition::All {
+            conditions: vec![
+                Condition::Vital {
+                    vital: VitalKind::Health,
+                    cmp: Cmp::Gt,
+                    value: 50,
+                    unit: VitalUnit::Percent,
+                },
+                Condition::Not {
+                    condition: Box::new(Condition::RtActive),
+                },
+                Condition::Any {
+                    conditions: vec![Condition::Stance {
+                        stance: "offensive".to_owned(),
+                    }],
+                },
+            ],
+        }),
+        substitute: Some("[$1 attacks]".to_owned()),
+        flag: Some(Mark::Full {
+            name: "fighting".to_owned(),
+            seconds: Some(30),
+            clear: false,
+        }),
+        send: Some("target $1\rattack $1".to_owned()),
+        ..Rule::default()
+    };
+    let mut file = HighlightFile::default();
+    file.rules.insert("answer".to_owned(), trigger.clone());
+    let mut editor = Editor {
+        chosen: Some("answer".to_owned()),
+        draft: Draft::of("answer", &trigger),
+        ..Editor::default()
+    };
+    editor.draft.test = "A kobold attacks you!".to_owned();
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 900.0))
+        .build_ui(|ui| {
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                let _ = editor.show(ui, &file);
+            });
+        });
+    harness.run();
+    crate::fixture::picture(&mut harness, "highlight_trigger");
 }

@@ -2,7 +2,7 @@
 
 use hydra_model::state::custom_timers::List;
 use hydra_ui::StyledRun;
-use hydra_ui::highlight::{HighlightFile, Matcher, Rule, Say};
+use hydra_ui::highlight::{HighlightFile, Mark, Matcher, Rule, Say};
 use hydra_ui::theme::{Rgb, hex, parse_hex};
 
 use super::Asked;
@@ -50,6 +50,74 @@ impl Says {
 /// The cooldown a highlight has unless it says.
 const COOLDOWN: f64 = 3.0;
 
+/// The rearm a condition alone has unless it says.
+const REARM: f64 = 3.0;
+
+/// A flag or a status as the form edits it: its name, its seconds (none
+/// until cleared), or that it clears.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct MarkDraft {
+    name: String,
+    seconds: u32,
+    clear: bool,
+}
+
+impl MarkDraft {
+    fn of(mark: Option<&Mark>) -> Self {
+        mark.map_or_else(Self::default, |mark| Self {
+            name: mark.name().to_owned(),
+            seconds: mark.seconds().unwrap_or(0),
+            clear: mark.clears(),
+        })
+    }
+
+    fn mark(&self) -> Option<Mark> {
+        let name = self.name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        Some(if self.clear {
+            Mark::Full {
+                name: name.to_owned(),
+                seconds: None,
+                clear: true,
+            }
+        } else if self.seconds > 0 {
+            Mark::Full {
+                name: name.to_owned(),
+                seconds: Some(self.seconds),
+                clear: false,
+            }
+        } else {
+            Mark::Named(name.to_owned())
+        })
+    }
+
+    /// Its row: the name, then set for so long or until cleared, or cleared.
+    fn show(&mut self, ui: &mut egui::Ui, hint: &str) {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.name)
+                    .hint_text(hint)
+                    .desired_width(140.0),
+            );
+            if self.name.trim().is_empty() {
+                return;
+            }
+            ui.checkbox(&mut self.clear, "clears it");
+            if !self.clear {
+                ui.label("for");
+                ui.add(
+                    egui::DragValue::new(&mut self.seconds)
+                        .range(0..=86_400)
+                        .suffix(" s"),
+                )
+                .on_hover_text("0: until cleared");
+            }
+        });
+    }
+}
+
 /// One highlight as the form edits it.
 #[expect(
     clippy::struct_excessive_bools,
@@ -89,17 +157,19 @@ pub(crate) struct Draft {
     list: List,
     /// Kept as it was: where an import brought it from.
     origin: Option<String>,
-    /// What must hold for it to act, and a condition alone's rearm: kept
-    /// as the file has them.
+    /// What must hold for it to act, and a condition alone's rearm.
     when: Option<hydra_ui::condition::Condition>,
-    rearm: Option<f64>,
-    /// Its substitute and redirect, kept as the file has them.
-    substitute: Option<String>,
-    redirect: Option<String>,
+    rearm: f64,
+    /// What the words found are written as instead.
+    substitute: String,
+    /// The stream the line goes to, and whether it stays too.
+    redirect: String,
     copy: bool,
-    flag: Option<hydra_ui::highlight::Mark>,
-    status: Option<hydra_ui::highlight::Mark>,
-    send: Option<String>,
+    flag: MarkDraft,
+    status: MarkDraft,
+    /// The game commands it sends, one a line.
+    send: String,
+    /// For an import's: the send approved.
     approved: Option<String>,
     /// Kept as it was: the list switches it.
     off: bool,
@@ -154,13 +224,18 @@ impl Draft {
                 .unwrap_or_default(),
             origin: rule.origin.clone(),
             when: rule.when.clone(),
-            rearm: rule.rearm,
-            substitute: rule.substitute.clone(),
-            redirect: rule.redirect.clone(),
+            rearm: rule.rearm.unwrap_or(REARM),
+            substitute: rule.substitute.clone().unwrap_or_default(),
+            redirect: rule.redirect.clone().unwrap_or_default(),
             copy: rule.copy,
-            flag: rule.flag.clone(),
-            status: rule.status.clone(),
-            send: rule.send.clone(),
+            flag: MarkDraft::of(rule.flag.as_ref()),
+            status: MarkDraft::of(rule.status.as_ref()),
+            send: rule
+                .send
+                .as_deref()
+                .unwrap_or_default()
+                .replace("\r\n", "\n")
+                .replace('\r', "\n"),
             approved: rule.approved.clone(),
             off: rule.off,
             test: String::new(),
@@ -206,13 +281,13 @@ impl Draft {
             list: (self.list != List::Custom).then(|| self.list.name().to_owned()),
             origin: self.origin.clone(),
             when: self.when.clone(),
-            rearm: self.rearm,
-            substitute: self.substitute.clone(),
-            redirect: self.redirect.clone(),
-            copy: self.copy,
-            flag: self.flag.clone(),
-            status: self.status.clone(),
-            send: self.send.clone(),
+            rearm: ((self.rearm - REARM).abs() > f64::EPSILON).then_some(self.rearm),
+            substitute: (!self.substitute.is_empty()).then(|| self.substitute.clone()),
+            redirect: written(&self.redirect),
+            copy: self.copy && !self.redirect.trim().is_empty(),
+            flag: self.flag.mark(),
+            status: self.status.mark(),
+            send: self.sends(),
             approved: self.approved.clone(),
             off: self.off,
         }
@@ -240,6 +315,26 @@ impl Draft {
                 self.look(ui);
                 self.attention(ui);
                 self.timed(ui);
+                self.does(ui);
+            });
+        ui.add_space(6.0);
+        egui::CollapsingHeader::new("When")
+            .id_salt("highlight-when")
+            .default_open(self.when.is_some())
+            .show(ui, |ui| {
+                ui.weak("It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
+                super::when::when_ui(ui, &mut self.when);
+                if self.when.is_some() && self.pattern.trim().is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label("Again only once it has not held for");
+                        ui.add(
+                            egui::DragValue::new(&mut self.rearm)
+                                .range(0.0..=3600.0)
+                                .speed(0.5)
+                                .suffix(" s"),
+                        );
+                    });
+                }
             });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -429,6 +524,72 @@ impl Draft {
         ui.end_row();
     }
 
+    /// Its send as the file writes it: a command a line, `\r` between.
+    fn sends(&self) -> Option<String> {
+        let commands: Vec<&str> = self
+            .send
+            .lines()
+            .map(str::trim)
+            .filter(|command| !command.is_empty())
+            .collect();
+        (!commands.is_empty()).then(|| commands.join("\r"))
+    }
+
+    /// What it does to the line and beyond: rewrites it, moves it, sets a
+    /// flag, lights a status, sends commands.
+    fn does(&mut self, ui: &mut egui::Ui) {
+        ui.label("Write instead");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.substitute)
+                .hint_text("nothing; or words: $1 a group"),
+        );
+        ui.end_row();
+        ui.label("Move to");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.redirect)
+                    .hint_text("a stream's name")
+                    .desired_width(140.0),
+            )
+            .on_hover_text("The line goes to that stream's windows: add a Stream widget of it");
+            if !self.redirect.trim().is_empty() {
+                ui.checkbox(&mut self.copy, "and keep it here");
+            }
+        });
+        ui.end_row();
+        ui.label("Flag");
+        self.flag.show(ui, "a flag's name");
+        ui.end_row();
+        ui.label("Status");
+        self.status.show(ui, "a status's name");
+        ui.end_row();
+        ui.label("Send");
+        ui.vertical(|ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.send)
+                    .hint_text("game commands, one a line; $1 may fill a command's words")
+                    .desired_rows(2),
+            )
+            .on_hover_text(
+                "Never Hydra's or Lich's: at most five commands in ten seconds, and only while the character is ready to play",
+            );
+            if self.origin.is_some() && let Some(send) = self.sends() {
+                if self.approved.as_deref() == Some(send.as_str()) {
+                    ui.weak("This send is approved.");
+                } else {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "An import brought this: its send waits for you to approve it.",
+                    );
+                    if ui.button("Approve this send").clicked() {
+                        self.approved = Some(send);
+                    }
+                }
+            }
+        });
+        ui.end_row();
+    }
+
     /// A line to try the highlight on, and what it makes of it.
     fn try_it(&mut self, ui: &mut egui::Ui) {
         ui.strong("Try it");
@@ -447,6 +608,16 @@ impl Draft {
             ui.colored_label(ui.visuals().warn_fg_color, why);
             return;
         }
+        if self.pattern.trim().is_empty() {
+            ui.weak("A condition alone acts as its condition comes to hold, not on a line.");
+            return;
+        }
+        // Tried as if its condition held: the window has no character here.
+        if rule.when.take().is_some() {
+            ui.weak("It acts only while its condition holds; tried here as if it did.");
+        }
+        // Tried as if approved, so what it would send shows.
+        rule.approved.clone_from(&rule.send);
         let mut file = HighlightFile::default();
         file.rules.insert("this".to_owned(), rule);
         let (matcher, _) = Matcher::new(&file, "");
@@ -480,6 +651,28 @@ impl Draft {
                     None => format!("Timer {}: ended", timing.name),
                 });
             }
+            for (what, mark) in [("Flag", &fired.flag), ("Status", &fired.status)] {
+                let Some(mark) = mark else {
+                    continue;
+                };
+                said.push(match (mark.clears(), mark.seconds()) {
+                    (true, _) => format!("{what} {}: cleared", mark.name()),
+                    (false, Some(seconds)) => {
+                        format!("{what} {}: set for {seconds} s", mark.name())
+                    }
+                    (false, None) => format!("{what} {}: set", mark.name()),
+                });
+            }
+            for command in &fired.send {
+                said.push(format!("Sends: {command}"));
+            }
+        }
+        if let Some((stream, copy)) = &response.redirect {
+            said.push(if *copy {
+                format!("The line goes to the {stream} stream too.")
+            } else {
+                format!("The line goes to the {stream} stream instead.")
+            });
         }
         for line in said {
             ui.label(line);

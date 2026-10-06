@@ -7,6 +7,7 @@
 //! (`hydra_ui::highlight::change`).
 
 mod form;
+mod when;
 
 use hydra_ui::highlight::{HighlightFile, Rule};
 
