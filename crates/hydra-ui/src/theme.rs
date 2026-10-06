@@ -98,6 +98,10 @@ pub enum Token {
     Player,
     /// An object's name in the room window.
     Object,
+    /// A container in the Inventory panel: a bag, a pack, a sheath.
+    Container,
+    /// A container shut or locked, in the Inventory panel.
+    Shut,
     /// The `speech` preset.
     Speech,
     /// The `whisper` preset.
@@ -220,7 +224,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 75] = [
+    pub const ALL: [Token; 77] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -240,6 +244,8 @@ impl Token {
         Token::Creature,
         Token::Player,
         Token::Object,
+        Token::Container,
+        Token::Shut,
         Token::Speech,
         Token::Whisper,
         Token::Thought,
@@ -321,6 +327,8 @@ impl Token {
             Token::Creature => "creature",
             Token::Player => "player",
             Token::Object => "object",
+            Token::Container => "container",
+            Token::Shut => "shut",
             Token::Speech => "speech",
             Token::Whisper => "whisper",
             Token::Thought => "thought",
@@ -458,7 +466,9 @@ impl Token {
             | Token::MarkLocksmith
             | Token::MarkHealer
             | Token::MarkHerbalist
-            | Token::MarkAlchemist => anchored(0.0, 0.0),
+            | Token::MarkAlchemist
+            | Token::Container
+            | Token::Shut => anchored(0.0, 0.0),
             Token::Wrong | Token::Pulse => anchored(0.06, 0.0),
             Token::Blood => anchored(-0.15, 0.0),
             // Injuries: a wound's ramp is in its hues (brown, orange, red),
@@ -514,6 +524,8 @@ impl Token {
             | Token::Creature
             | Token::Player
             | Token::Object
+            | Token::Container
+            | Token::Shut
             | Token::Speech
             | Token::Whisper
             | Token::Thought
@@ -594,6 +606,8 @@ impl Token {
             Token::Creature => [0xbd, 0x8c, 0xff],
             Token::Player => [0x8c, 0xa8, 0xff],
             Token::Object => [0xb7, 0xbd, 0xc3],
+            Token::Container => [0x6c, 0xa6, 0xe0],
+            Token::Shut => [0xe0, 0x8c, 0x3c],
             Token::Speech => [0xf0, 0xee, 0xe8],
             Token::Whisper | Token::Thought => [0xa9, 0xbb, 0xf5],
             Token::Health | Token::Bleeding | Token::Debuffs => [0xcd, 0x4d, 0x4d],
