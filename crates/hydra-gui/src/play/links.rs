@@ -9,7 +9,9 @@
 //!   dictionary (`hydra_ui::object_menu`); an entry chosen sends its command.
 //!   Only an answer that came after the request, on its connection: a
 //!   reconnect closes the request, and a window reopened, its numbers
-//!   begun again, takes no answer the story kept from before;
+//!   begun again, takes no answer the story kept from before. One the game
+//!   never answers is given up after [`WAIT`] seconds, or a press anywhere:
+//!   until the menu shows, the keys stay the input's;
 //! - a web address opens in the browser.
 
 use egui::{Id, Order, Pos2};
@@ -17,6 +19,9 @@ use hydra_ui::{MenuGroup, RunLink, link_command, object_menu};
 
 use super::{Asked, Play, PlayView};
 use hydra_ui::Story;
+
+/// Seconds an object's menu is waited for.
+const WAIT: f64 = 10.0;
 
 /// An object's menu, asked of the game, until it is chosen from or closed.
 #[derive(Debug)]
@@ -34,6 +39,10 @@ pub(super) struct Asking {
     /// The answers the story had heard when it was asked: only one after
     /// them is its.
     after: Option<u64>,
+    /// When it was asked, in egui's seconds.
+    since: f64,
+    /// The game answered, and the menu is showing: the keys are its.
+    pub(super) shown: bool,
 }
 
 impl Play {
@@ -67,6 +76,8 @@ impl Play {
                     at,
                     generation: snapshot.map(|snapshot| snapshot.generation),
                     after: story.menu.as_ref().map(|(count, _)| *count),
+                    since: context.input(|input| input.time),
+                    shown: false,
                 });
             }
         }
@@ -94,6 +105,15 @@ impl Play {
             .as_ref()
             .filter(|(count, menu)| Some(*count) > asking.after && menu.id == number);
         let Some((_, menu)) = answer else {
+            // Not answered: given up once it has waited long enough, or
+            // the player pressed elsewhere.
+            let (now, pressed) =
+                context.input(|input| (input.time, input.pointer.primary_pressed()));
+            if pressed || now - asking.since > WAIT {
+                self.asking = None;
+            } else {
+                context.request_repaint_after(std::time::Duration::from_secs(1));
+            }
             return;
         };
         let state = view.snapshot.map(|snapshot| &snapshot.state);
@@ -121,6 +141,8 @@ impl Play {
             self.asking = None;
         } else if elsewhere {
             self.asking = None;
+        } else if let Some(asking) = &mut self.asking {
+            asking.shown = true;
         }
     }
 }

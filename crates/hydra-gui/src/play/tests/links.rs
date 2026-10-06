@@ -130,6 +130,35 @@ fn a_menu_waits_for_its_own_answer_and_escape_closes_it() {
     );
 }
 
+/// A menu the game never answers holds nothing: the arrows walk the
+/// history while it waits, and a press anywhere gives it up, as does
+/// waiting long enough.
+#[test]
+fn a_menu_never_answered_holds_no_keys_and_is_given_up() {
+    let mut harness = harness();
+    heard(harness.state_mut(), &[("a grey rat", Some(rat()))]);
+    harness.run();
+    harness.get_by_label("a grey rat").click();
+    harness.run();
+    assert!(harness.state().play.asking.is_some(), "asked");
+    assert!(
+        harness.state().play.typing(&harness.ctx),
+        "the keys are the input's while nothing shows"
+    );
+    click_at(&mut harness, egui::pos2(5.0, 5.0));
+    assert!(harness.state().play.asking.is_none(), "a press gives it up");
+
+    harness.get_by_label("a grey rat").click();
+    harness.run();
+    assert!(harness.state().play.asking.is_some());
+    // Each step a quarter of a second: twelve seconds.
+    harness.run_steps(48);
+    assert!(harness.state().play.asking.is_none(), "waited long enough");
+    answered(harness.state_mut(), "2", &["2524,1543"]);
+    harness.run();
+    assert!(harness.query_by_label("attack").is_none(), "too late");
+}
+
 /// A command link sends its command, as typed; a click on the line's plain
 /// words does nothing.
 #[test]
