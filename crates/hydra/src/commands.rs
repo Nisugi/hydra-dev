@@ -10,7 +10,7 @@
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
-//! (`travel_command`), `quick`, `timer`, and `stop`.
+//! (`travel_command`), `quick`, `timer`, `inventory`, and `stop`.
 
 use std::sync::Arc;
 
@@ -34,6 +34,7 @@ pub(crate) const HELP: &[&str] = &[
     "go2 help         travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
     "quick <page>         the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
     "timer help       countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
+    "inventory help   the whole inventory for the Inventory panel, and an item's detail",
     "stop             stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
@@ -64,6 +65,7 @@ pub(crate) fn install(
         crate::travel_command::family(handle.clone(), roster_name.clone(), characters),
         crate::quick_command::family(handle.clone()),
         crate::timer_command::family(handle.clone(), roster_name.clone()),
+        crate::inventory_command::family(handle.clone()),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
