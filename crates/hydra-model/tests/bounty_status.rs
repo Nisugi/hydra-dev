@@ -163,3 +163,19 @@ fn an_assignment_is_work_and_a_finished_task_is_not() {
         "a finished task is not work to do"
     );
 }
+
+/// The game's `bounty` stream says the task as it changes, unasked: it is
+/// the current task, as the same words typed BOUNTY would be.
+#[test]
+fn the_bounty_stream_states_the_task() {
+    let state = fed(&format!(
+        "<clearStream id='bounty'/><pushStream id='bounty'/>\n{CULL}\n<popStream id='bounty'/>\n<prompt time=\"1\">&gt;</prompt>\n"
+    ));
+    let task = state.bounty.task().expect("the stream's task");
+    assert_eq!(task.kind, TaskKind::Cull);
+    assert_eq!(task.number(), Some(12));
+    let state = fed(&format!(
+        "<clearStream id='bounty'/><pushStream id='bounty'/>\n{NONE}\n<popStream id='bounty'/>\n"
+    ));
+    assert_eq!(state.bounty.kind(), Some(TaskKind::None), "none, said");
+}

@@ -59,7 +59,10 @@ const CASES: &[Case] = &[
         TaskKind::HerbAssignment,
         "Hmm, I've got a task here from the town of Ta'Illistim.  The local herbalist's assistant, Jhiseth, has asked for our aid.  Head over there and see what you can do.  Be sure to ASK about BOUNTIES.",
         Some("Ta'Illistim"),
-        &[],
+        &[
+            ("npc_role", "herbalist's assistant"),
+            ("npc_name", "Jhiseth"),
+        ],
     ),
     (
         TaskKind::RescueAssignment,
@@ -134,6 +137,7 @@ const CASES: &[Case] = &[
             ("area", "Old Ta'Faendryl"),
             ("creature", "festering taint"),
             ("item", "dainty pearl string bracelet"),
+            ("initials", "VF"),
         ],
     ),
     (
@@ -145,6 +149,7 @@ const CASES: &[Case] = &[
             ("area", "Darkstone Castle"),
             ("creature", "centaur"),
             ("item", "onyx-inset copper torc"),
+            ("initials", "ZK"),
         ],
     ),
     (
@@ -167,6 +172,7 @@ const CASES: &[Case] = &[
             ("area", "Blighted Forest"),
             ("creature", "black forest viper"),
             ("item", "interlaced gold and ora ring"),
+            ("initials", "MS"),
         ],
     ),
     (

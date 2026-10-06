@@ -46,6 +46,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
+/// The stream the game says the current task on, as it changes.
+pub const STREAM: &str = "bounty";
+
 /// What kind of bounty this is.
 ///
 /// The `*Assignment` variants are the guild's referral; the others are the
@@ -300,7 +303,7 @@ fn assignment_specs() -> Vec<(TaskKind, String)> {
         (
             TaskKind::HerbAssignment,
             format!(
-                r"{hmm}The local [^,]+?, (?P<npc_name>[^,]+), has asked for our aid\.  Head over there and see what you can do\.  Be sure to ASK about BOUNTIES\.|{maybe}I've got a mission for you\.  Our [^,]+?, (?P<npc_name2>[^,]+), has asked for our aid\.  Head over there and see what you can do\."
+                r"{hmm}The local (?P<npc_role>[^,]+?), (?P<npc_name>[^,]+), has asked for our aid\.  Head over there and see what you can do\.  Be sure to ASK about BOUNTIES\.|{maybe}I've got a mission for you\.  Our (?P<npc_role2>[^,]+?), (?P<npc_name2>[^,]+), has asked for our aid\.  Head over there and see what you can do\."
             ),
         ),
         (
@@ -384,7 +387,7 @@ fn task_specs() -> Vec<(TaskKind, String)> {
         (
             TaskKind::Heirloom,
             format!(
-                r"^You have been tasked to recover (?:an?|some) (?P<item>[^.]+) that an unfortunate citizen lost after being attacked by an? (?P<creature>[^.]+?) {loc}\.  The heirloom can be identified by the initials \w+ engraved upon it\.  [^.]*?(?P<action>LOOT|SEARCH)[^.]+\.$"
+                r"^You have been tasked to recover (?:an?|some) (?P<item>[^.]+) that an unfortunate citizen lost after being attacked by an? (?P<creature>[^.]+?) {loc}\.  The heirloom can be identified by the initials (?P<initials>\w+) engraved upon it\.  [^.]*?(?P<action>LOOT|SEARCH)[^.]+\.$"
             ),
         ),
         (

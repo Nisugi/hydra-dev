@@ -201,6 +201,11 @@ impl GameState {
             if text.stream == super::known_spells::STREAM {
                 self.known_spells.read_line(&line);
             }
+            // The game says the task here as it changes, unasked: the words
+            // BOUNTY would print.
+            if text.stream == super::bounty::STREAM {
+                self.bounty.read_line(&line.plain());
+            }
             if !past {
                 self.list_line(&text.stream, &line);
             }
