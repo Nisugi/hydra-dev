@@ -90,6 +90,10 @@ pub enum Frame {
         /// it. A tag with no name, or no number here, is
         /// [`Frame::MalformedTag`].
         value: u32,
+        /// `category=`: the list it shows in, as the player names it --
+        /// `buff`, `debuff`, `active spell`, `cooldown`, `custom`; none,
+        /// the player's own.
+        category: Option<String>,
     },
 
     // --- room and vitals --------------------------------------------------

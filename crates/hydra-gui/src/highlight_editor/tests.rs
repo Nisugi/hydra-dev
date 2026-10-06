@@ -48,6 +48,7 @@ fn the_form_holds_every_part_of_a_highlight() {
         caught: Some("$1".to_owned()),
         times: Some(5),
         down: Some("You shake off the stun".to_owned()),
+        list: Some("debuff".to_owned()),
         ..Rule::default()
     };
     assert_eq!(Draft::of("stun", &stun).rule(), stun);

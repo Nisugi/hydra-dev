@@ -17,6 +17,8 @@ use std::time::Duration;
 
 use regex::{Regex, RegexBuilder};
 
+use hydra_model::state::custom_timers::List;
+
 use super::file::{HighlightFile, Rule};
 use crate::run::StyledRun;
 use crate::theme::{hex, parse_hex};
@@ -53,6 +55,7 @@ struct Timer {
     seconds: u32,
     caught: Option<(usize, u32)>,
     down: Option<Regex>,
+    list: List,
 }
 
 /// A timer of the player's own a highlight starts or ends.
@@ -62,6 +65,8 @@ pub struct Timing {
     pub name: String,
     /// How many seconds it runs; `None` clears it.
     pub seconds: Option<u32>,
+    /// The list it shows in.
+    pub list: List,
 }
 
 /// What a highlight that found something calls for.
@@ -175,6 +180,7 @@ impl Matcher {
                     timer: Some(Timing {
                         name: timer.name.clone(),
                         seconds: None,
+                        list: timer.list,
                     }),
                 });
             }
@@ -321,7 +327,8 @@ fn timer(rule: &Rule, pattern: &Regex) -> Result<Option<Timer>, String> {
         let timed = rule.seconds.is_some()
             || rule.caught.is_some()
             || rule.times.is_some()
-            || rule.down.is_some();
+            || rule.down.is_some()
+            || rule.list.is_some();
         return if timed {
             Err("it has a timer's seconds or down message, and no timer to name".to_owned())
         } else {
@@ -358,11 +365,18 @@ fn timer(rule: &Rule, pattern: &Regex) -> Result<Option<Timer>, String> {
                 .map_err(|why| format!("its down message does not read: {why}"))
         })
         .transpose()?;
+    let list = match rule.list.as_deref().map(str::trim) {
+        None | Some("") => List::Custom,
+        Some(words) => List::named(words).ok_or_else(|| {
+            format!("its list `{words}` is none of active spell, buff, debuff, cooldown or custom")
+        })?,
+    };
     Ok(Some(Timer {
         name: name.to_owned(),
         seconds,
         caught,
         down,
+        list,
     }))
 }
 
@@ -379,20 +393,22 @@ impl Built {
         Some(Timing {
             name: timer.name.clone(),
             seconds: Some(caught.unwrap_or(timer.seconds)),
+            list: timer.list,
         })
     }
 }
 
 impl Matcher {
-    /// The default duration of the timer `name`, in seconds, as its
-    /// highlight gives it: what `.timer <name>` runs it for.
+    /// The default duration of the timer `name`, in seconds, and the list
+    /// it shows in, as its highlight gives them: what `.timer <name>` runs
+    /// it for.
     #[must_use]
-    pub fn timer_seconds(&self, name: &str) -> Option<u32> {
+    pub fn timer_default(&self, name: &str) -> Option<(u32, List)> {
         self.built
             .iter()
             .filter_map(|built| built.timer.as_ref())
             .find(|timer| timer.name.eq_ignore_ascii_case(name))
-            .map(|timer| timer.seconds)
+            .map(|timer| (timer.seconds, timer.list))
     }
 }
 

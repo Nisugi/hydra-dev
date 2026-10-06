@@ -903,6 +903,7 @@ mod tests {
             [Timing {
                 name: "stun".to_owned(),
                 seconds: Some(15),
+                list: hydra_model::state::custom_timers::List::Custom,
             }],
             "once in its cooldown"
         );

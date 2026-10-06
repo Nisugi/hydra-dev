@@ -319,6 +319,7 @@ fn a_timers_up_message_starts_it_and_its_down_message_ends_it() {
         Some(Timing {
             name: "cata".to_owned(),
             seconds: Some(seconds),
+            list: hydra_model::state::custom_timers::List::Custom,
         })
     };
     assert_eq!(
@@ -330,13 +331,14 @@ fn a_timers_up_message_starts_it_and_its_down_message_ends_it() {
         Some(Timing {
             name: "cata".to_owned(),
             seconds: None,
+            list: hydra_model::state::custom_timers::List::Custom,
         }),
         "down"
     );
     assert_eq!(timed(cata.clone(), "You feel fine."), None);
     assert_eq!(
-        matcher(vec![("t", cata)]).timer_seconds("CATA"),
-        Some(300),
+        matcher(vec![("t", cata)]).timer_default("CATA"),
+        Some((300, hydra_model::state::custom_timers::List::Custom)),
         "its default, for .timer cata"
     );
 
@@ -354,6 +356,7 @@ fn a_timers_up_message_starts_it_and_its_down_message_ends_it() {
         Some(Timing {
             name: "stun".to_owned(),
             seconds: Some(15),
+            list: hydra_model::state::custom_timers::List::Custom,
         }),
         "the rounds it says"
     );
@@ -362,6 +365,7 @@ fn a_timers_up_message_starts_it_and_its_down_message_ends_it() {
         Some(Timing {
             name: "stun".to_owned(),
             seconds: Some(10),
+            list: hydra_model::state::custom_timers::List::Custom,
         }),
         "its default when it says none"
     );
@@ -403,4 +407,35 @@ fn a_timer_that_cannot_run_is_refused() {
         };
         assert!(said.contains(why), "{said}");
     }
+}
+
+/// A highlight's timer shows in the list it names; a list it cannot name
+/// is refused.
+#[test]
+fn a_highlights_timer_shows_in_its_list() {
+    use hydra_model::state::custom_timers::List;
+    let cata = Rule {
+        timer: Some("cata".to_owned()),
+        seconds: Some(300),
+        list: Some("buff".to_owned()),
+        ..rule("You feel the dark cataclysm")
+    };
+    assert_eq!(
+        timed(cata.clone(), "You feel the dark cataclysm.").map(|timing| timing.list),
+        Some(List::Buffs)
+    );
+    assert_eq!(
+        matcher(vec![("t", cata)]).timer_default("cata"),
+        Some((300, List::Buffs))
+    );
+    let odd = Rule {
+        timer: Some("cata".to_owned()),
+        seconds: Some(300),
+        list: Some("sometimes".to_owned()),
+        ..rule("cataclysm")
+    };
+    let Err(said) = Matcher::check_rule("t", &odd) else {
+        panic!("taken");
+    };
+    assert!(said.contains("sometimes"), "{said}");
 }

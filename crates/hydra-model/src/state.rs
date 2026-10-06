@@ -245,7 +245,7 @@ impl GameState {
     /// `true` when the frame closed a round trip: the prompt.
     pub fn apply(&mut self, frame: &Frame) -> bool {
         self.dialogs.read(frame);
-        self.custom_timers.read(frame);
+        self.custom_timers.read(frame, self.game_time_now());
         match frame {
             Frame::RoomId { id } => self.arrive(id.as_deref()),
             Frame::StreamWindow { .. } => self.apply_stream_window(frame),

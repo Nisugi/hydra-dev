@@ -337,7 +337,11 @@ fn script_timer(tag: &str) -> Frame {
         text::attribute(tag, "id").filter(|id| !id.is_empty()),
         text::attribute_u32(tag, "value"),
     ) {
-        (Some(id), Some(value)) => Frame::Timer { id, value },
+        (Some(id), Some(value)) => Frame::Timer {
+            id,
+            value,
+            category: text::attribute(tag, "category").filter(|list| !list.is_empty()),
+        },
         _ => Frame::MalformedTag {
             raw: tag.to_owned(),
         },

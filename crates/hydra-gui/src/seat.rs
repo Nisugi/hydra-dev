@@ -237,6 +237,7 @@ async fn feed(
                                     )
                                 }),
                                 id: timing.name,
+                                category: Some(timing.list.name().to_owned()),
                             })
                             .collect();
                         let _ = handle.fold_in(frames);

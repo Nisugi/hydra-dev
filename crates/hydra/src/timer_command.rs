@@ -4,7 +4,9 @@
 //! `.timer <name> <time>` starts it, or starts it again: the time is
 //! seconds, or minutes and seconds (`90`, `90s`, `5m`, `1m30s`). `.timer
 //! <name>` alone starts it for its default duration, as the highlight that
-//! makes it a timer gives it. `.timer <name> off` clears it, and `.timer`
+//! makes it a timer gives it. A list after either -- `active spell`,
+//! `buff`, `debuff`, `cooldown`, `custom` -- is the one it shows in; none,
+//! its highlight's, or the player's own. `.timer <name> off` clears it, and `.timer`
 //! alone lists those running. It ends
 //! by the game's clock, as a roundtime does, and is kept in the
 //! character's state, where the Timers widget shows it with the effects.
@@ -12,6 +14,7 @@
 use std::sync::Arc;
 
 use hydra_model::GameState;
+use hydra_model::state::custom_timers::List;
 use hydra_protocol::Frame;
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
@@ -22,6 +25,7 @@ use crate::commands::Handler;
 const HELP: &[&str] = &[
     "timer <name> <time>   a countdown of your own: 90, 90s, 5m or 1m30s; again, it starts over",
     "timer <name>          for its default duration, as its highlight gives it",
+    "timer <name> 5m buff  shown with the buffs: active spell, buff, debuff, cooldown or custom",
     "timer <name> off      clears it",
     "timer                 the timers running, and what is left of each",
 ];
@@ -33,12 +37,16 @@ pub(crate) enum Asked {
     List,
     /// What it does.
     Help,
-    /// Start `name`, `seconds` from now.
-    Start { name: String, seconds: u32 },
+    /// Start `name`, `seconds` from now, in `list` when one was named.
+    Start {
+        name: String,
+        seconds: u32,
+        list: Option<List>,
+    },
     /// Clear `name`.
     Off(String),
-    /// Start `name` for its default duration.
-    Default(String),
+    /// Start `name` for its default duration, in `list` when one was named.
+    Default { name: String, list: Option<List> },
 }
 
 /// `90`, `90s`, `5m` or `1m30s`, in seconds; none for anything else, or
@@ -72,26 +80,52 @@ pub(crate) fn asked(rest: &str) -> Asked {
     if rest.eq_ignore_ascii_case("help") {
         return Asked::Help;
     }
-    let Some((name, last)) = rest.rsplit_once(char::is_whitespace) else {
-        return Asked::Default(rest.to_owned());
-    };
-    let name = name.trim().to_owned();
-    if last.eq_ignore_ascii_case("off") {
-        return Asked::Off(name);
+    if let Some(name) = rest
+        .strip_suffix(" off")
+        .or_else(|| rest.strip_suffix(" OFF"))
+        .or_else(|| rest.strip_suffix(" Off"))
+    {
+        return Asked::Off(name.trim().to_owned());
     }
-    match seconds(last) {
-        Some(seconds) => Asked::Start { name, seconds },
-        None => Asked::Default(rest.to_owned()),
+    // A list last: one word, or `active spell`.
+    let (rest, list) = [2, 1]
+        .into_iter()
+        .find_map(|words| {
+            let (front, back) = split_last(rest, words)?;
+            Some((front, List::named(back)?))
+        })
+        .map_or((rest, None), |(front, list)| (front, Some(list)));
+    match split_last(rest, 1) {
+        Some((name, time)) if seconds(time).is_some() => Asked::Start {
+            name: name.to_owned(),
+            seconds: seconds(time).unwrap_or_default(),
+            list,
+        },
+        _ => Asked::Default {
+            name: rest.to_owned(),
+            list,
+        },
     }
 }
 
-/// The default duration of the timer `name`, as the highlights in the
-/// data folder that are `character`'s give it.
-fn default_seconds(character: &str, name: &str) -> Option<u32> {
+/// `line` with its last `words` words apart from the rest, when there are
+/// more than that many.
+fn split_last(line: &str, words: usize) -> Option<(&str, &str)> {
+    let mut at = line.len();
+    for _ in 0..words {
+        at = line[..at].trim_end().rfind(char::is_whitespace)?;
+    }
+    let front = line[..at].trim();
+    (!front.is_empty()).then(|| (front, line[at..].trim()))
+}
+
+/// The default duration of the timer `name`, and its list, as the
+/// highlights in the data folder that are `character`'s give them.
+fn default_of(character: &str, name: &str) -> Option<(u32, List)> {
     let file = hydra_ui::highlight::HighlightFile::load(&crate::account::data_dir()).ok()?;
     hydra_ui::highlight::Matcher::new(&file, character)
         .0
-        .timer_seconds(name)
+        .timer_default(name)
 }
 
 /// The game's second now, as the state reckons it; this machine's clock
@@ -145,46 +179,61 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
                 return;
             };
             let state = &snapshot.state;
-            let set = |id: String, value: u32| handle.fold_in(vec![Frame::Timer { id, value }]);
+            let set = |id: String, value: u32, list: List| {
+                handle.fold_in(vec![Frame::Timer {
+                    id,
+                    value,
+                    category: Some(list.name().to_owned()),
+                }])
+            };
+            let started = |name: &str, seconds: u32, list: List| {
+                let shown = match list {
+                    List::Custom => String::new(),
+                    list => format!(", with the {}s", list.name()),
+                };
+                vec![format!("Timer {name}: {}{shown}.", left(seconds))]
+            };
             match asked {
                 Asked::List => say(NoticeKind::Info, listed(state, now(state))),
                 Asked::Help => say(
                     NoticeKind::Info,
                     HELP.iter().map(|&line| line.to_owned()).collect(),
                 ),
-                Asked::Default(name) => match default_seconds(&character, &name) {
-                    Some(seconds) if set(name.clone(), state.timer_ends_in(seconds)) => {
-                        say(
-                            NoticeKind::Info,
-                            vec![format!("Timer {name}: {}.", left(seconds))],
-                        );
+                Asked::Default { name, list } => match default_of(&character, &name) {
+                    Some((seconds, own)) => {
+                        let list = list.unwrap_or(own);
+                        if set(name.clone(), state.timer_ends_in(seconds), list) {
+                            say(NoticeKind::Info, started(&name, seconds, list));
+                        }
                     }
-                    Some(_) => {}
                     None => say(
                         NoticeKind::Warn,
                         vec![format!(
-                            "Timer {name} has no default duration: .timer {name} <time>, as 90,                              5m or 1m30s; or give a highlight the timer {name} and its duration."
+                            "Timer {name} has no default duration: .timer {name} <time>, as 90, 5m or 1m30s; or give a highlight the timer {name} and its duration."
                         )],
                     ),
                 },
                 Asked::Off(name) => {
                     let kept = state.custom_timers.get(&name).is_some();
-                    if set(name.clone(), 0) && kept {
-                        say(NoticeKind::Info, vec![format!("Timer {name}: cleared.")]);
-                    } else if !kept {
+                    if !kept {
                         say(
                             NoticeKind::Info,
                             vec![format!("No timer {name} is running.")],
                         );
+                    } else if set(name.clone(), 0, List::Custom) {
+                        say(NoticeKind::Info, vec![format!("Timer {name}: cleared.")]);
                     }
                 }
-                Asked::Start { name, seconds } => {
-                    let ends = state.timer_ends_in(seconds);
-                    if set(name.clone(), ends) {
-                        say(
-                            NoticeKind::Info,
-                            vec![format!("Timer {name}: {}.", left(seconds))],
-                        );
+                Asked::Start {
+                    name,
+                    seconds,
+                    list,
+                } => {
+                    let list = list
+                        .or_else(|| default_of(&character, &name).map(|(_, list)| list))
+                        .unwrap_or_default();
+                    if set(name.clone(), state.timer_ends_in(seconds), list) {
+                        say(NoticeKind::Info, started(&name, seconds, list));
                     }
                 }
             }
@@ -218,22 +267,34 @@ mod tests {
         }
     }
 
-    /// The last word is the time or `off`, and the words before it the
-    /// name, which may be more than one.
+    /// The time is last, or a list after it, or `off`; the words before
+    /// are the name, which may be more than one.
     #[test]
     fn a_line_names_its_timer_then_its_time() {
+        let start = |name: &str, seconds, list| Asked::Start {
+            name: name.to_owned(),
+            seconds,
+            list,
+        };
+        let default = |name: &str, list| Asked::Default {
+            name: name.to_owned(),
+            list,
+        };
         assert_eq!(asked(""), Asked::List);
         assert_eq!(asked("help"), Asked::Help);
+        assert_eq!(asked("dark cata 5m"), start("dark cata", 300, None));
         assert_eq!(
-            asked("dark cata 5m"),
-            Asked::Start {
-                name: "dark cata".to_owned(),
-                seconds: 300
-            }
+            asked("dark cata 5m buff"),
+            start("dark cata", 300, Some(List::Buffs))
+        );
+        assert_eq!(
+            asked("cata 90 active spell"),
+            start("cata", 90, Some(List::ActiveSpells))
         );
         assert_eq!(asked("cata off"), Asked::Off("cata".to_owned()));
-        assert_eq!(asked("cata"), Asked::Default("cata".to_owned()));
-        assert_eq!(asked("dark cata"), Asked::Default("dark cata".to_owned()));
+        assert_eq!(asked("cata"), default("cata", None));
+        assert_eq!(asked("dark cata"), default("dark cata", None));
+        assert_eq!(asked("stun debuff"), default("stun", Some(List::Debuffs)));
     }
 
     #[test]
@@ -243,6 +304,7 @@ mod tests {
             state.apply(&Frame::Timer {
                 id: id.to_owned(),
                 value,
+                category: None,
             });
         }
         assert_eq!(

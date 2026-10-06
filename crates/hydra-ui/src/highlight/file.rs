@@ -98,6 +98,10 @@ pub struct Rule {
     /// The timer's down message: words that end it, as `text` finds them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub down: Option<String>,
+    /// The list its timer shows in: `active spell`, `buff`, `debuff`,
+    /// `cooldown`, or `custom`, the player's own, unless said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list: Option<String>,
     /// Whose it is, by name or `GAME:Name`; none, everyone's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<String>,
@@ -131,6 +135,7 @@ impl Default for Rule {
             caught: None,
             times: None,
             down: None,
+            list: None,
             characters: Vec::new(),
             origin: None,
             off: false,

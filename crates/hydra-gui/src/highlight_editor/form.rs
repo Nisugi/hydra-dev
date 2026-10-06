@@ -1,5 +1,6 @@
 //! The form: one highlight, every part of it, and a line to try it on.
 
+use hydra_model::state::custom_timers::List;
 use hydra_ui::StyledRun;
 use hydra_ui::highlight::{HighlightFile, Matcher, Rule, Say};
 use hydra_ui::theme::{Rgb, hex, parse_hex};
@@ -82,6 +83,8 @@ pub(crate) struct Draft {
     times: u32,
     /// Its down message.
     down: String,
+    /// The list it shows in.
+    list: List,
     /// Kept as it was: where an import brought it from.
     origin: Option<String>,
     /// Kept as it was: the list switches it.
@@ -129,6 +132,11 @@ impl Draft {
             caught: rule.caught.clone().unwrap_or_default(),
             times: rule.times.unwrap_or(1),
             down: rule.down.clone().unwrap_or_default(),
+            list: rule
+                .list
+                .as_deref()
+                .and_then(List::named)
+                .unwrap_or_default(),
             origin: rule.origin.clone(),
             off: rule.off,
             test: String::new(),
@@ -170,6 +178,7 @@ impl Draft {
             caught: written(&self.caught),
             times: (self.times != 1).then_some(self.times),
             down: written(&self.down),
+            list: (self.list != List::Custom).then(|| self.list.name().to_owned()),
             origin: self.origin.clone(),
             off: self.off,
         }
@@ -368,6 +377,15 @@ impl Draft {
         ui.label("Down message");
         ui.add(egui::TextEdit::singleline(&mut self.down).hint_text("words that end it"));
         ui.end_row();
+        ui.label("Shows in");
+        egui::ComboBox::from_id_salt("highlight-timer-list")
+            .selected_text(list_name(self.list))
+            .show_ui(ui, |ui| {
+                for list in List::ALL {
+                    ui.selectable_value(&mut self.list, list, list_name(list));
+                }
+            });
+        ui.end_row();
     }
 
     /// A line to try the highlight on, and what it makes of it.
@@ -429,4 +447,15 @@ impl Draft {
 fn written(words: &str) -> Option<String> {
     let words = words.trim();
     (!words.is_empty()).then(|| words.to_owned())
+}
+
+/// A timer's list as the form names it.
+fn list_name(list: List) -> &'static str {
+    match list {
+        List::ActiveSpells => "Active spells",
+        List::Buffs => "Buffs",
+        List::Debuffs => "Debuffs",
+        List::Cooldowns => "Cooldowns",
+        List::Custom => "Custom",
+    }
 }
