@@ -26,6 +26,10 @@ use crate::theme::{hex, parse_hex};
 /// How long a highlight waits before it calls again, unless it says.
 const COOLDOWN: Duration = Duration::from_secs(3);
 
+/// How long a condition alone must not hold before it acts again, unless
+/// it says.
+const REARM: Duration = Duration::from_secs(3);
+
 /// A pattern's most compiled size: a pasted wall of text is refused, not
 /// built.
 const SIZE_LIMIT: usize = 1 << 20;
@@ -45,6 +49,12 @@ struct Built {
     rumble: Option<String>,
     cooldown: Duration,
     timer: Option<Timer>,
+    /// What must hold for it to act.
+    when: Option<crate::condition::Condition>,
+    /// It is a condition alone: no words, acting as `when` comes to hold.
+    alone: bool,
+    /// How long a condition alone must not hold before it acts again.
+    rearm: Duration,
 }
 
 /// A built highlight's timer: its name, its default duration, the group
@@ -158,9 +168,55 @@ impl Matcher {
         self.built.is_empty()
     }
 
-    /// What the highlights make of the line `runs`.
+    /// What the highlights make of the line `runs`, none with a condition
+    /// acting: what [`Self::respond_in`] makes of it with no world.
     #[must_use]
     pub fn respond(&self, runs: &[StyledRun]) -> Response {
+        self.respond_in(runs, None)
+    }
+
+    /// The conditions alone, each by name with whether it holds in `world`,
+    /// and how long it must not hold before it acts again.
+    pub fn conditions<'a>(
+        &'a self,
+        world: &'a crate::condition::World<'a>,
+    ) -> impl Iterator<Item = (&'a str, bool, Duration)> + 'a {
+        self.built
+            .iter()
+            .filter(|built| built.alone)
+            .map(move |built| {
+                let holds = built.when.as_ref().is_some_and(|when| when.holds(world));
+                (built.name.as_str(), holds, built.rearm)
+            })
+    }
+
+    /// What the condition alone `name` calls for as it comes to hold.
+    #[must_use]
+    pub fn fired_alone(&self, name: &str) -> Option<Fired> {
+        let built = self
+            .built
+            .iter()
+            .find(|built| built.alone && built.name == name)?;
+        Some(Fired {
+            name: built.name.clone(),
+            sound: built.sound.clone(),
+            alert: built.alert.as_ref().and_then(|say| say.of(&built.name)),
+            notify: built.notify.as_ref().and_then(|say| say.of(&built.name)),
+            rumble: built.rumble.clone(),
+            cooldown: built.cooldown,
+            timer: built.timing(""),
+        })
+    }
+
+    /// What the highlights make of the line `runs`, the character as
+    /// `world` has it: a highlight whose `when` does not hold there, or
+    /// with no world, leaves the line as it is.
+    #[must_use]
+    pub fn respond_in(
+        &self,
+        runs: &[StyledRun],
+        world: Option<&crate::condition::World<'_>>,
+    ) -> Response {
         let text: String = runs.iter().map(|run| run.text.as_str()).collect();
         let mut color: Vec<Option<&str>> = vec![None; text.len()];
         let mut background: Vec<Option<&str>> = vec![None; text.len()];
@@ -187,6 +243,14 @@ impl Matcher {
                         list: timer.list,
                     }),
                 });
+            }
+            if built.alone {
+                continue;
+            }
+            if let Some(when) = &built.when
+                && !world.is_some_and(|world| when.holds(world))
+            {
+                continue;
             }
             let mut found = built
                 .pattern
@@ -272,7 +336,34 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         }
         (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
         (Some(_), Some(_)) => return Err("says both text and regex: say one".to_owned()),
-        _ => return Err("says no text to look for".to_owned()),
+        // No words: a condition alone, whose pattern finds nothing.
+        _ if rule.when.is_some() => r"[^\s\S]".to_owned(),
+        _ => return Err("says no text to look for, and no condition".to_owned()),
+    };
+    let alone = rule
+        .text
+        .as_deref()
+        .is_none_or(|text| text.trim().is_empty())
+        && rule.regex.as_deref().is_none_or(str::is_empty);
+    if alone {
+        if rule.squelch || rule.line || rule.color.is_some() || rule.background.is_some() {
+            return Err("is a condition alone, with no line to colour or hide".to_owned());
+        }
+        let acts = rule.sound.is_some()
+            || rule.alert.is_some()
+            || rule.notify.is_some()
+            || rule.rumble.is_some()
+            || rule.timer.is_some();
+        if !acts {
+            return Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned());
+        }
+    }
+    let rearm = match rule.rearm {
+        Some(seconds) if seconds.is_finite() && seconds >= 0.0 => {
+            Duration::from_secs_f64(seconds.min(86_400.0))
+        }
+        Some(seconds) => return Err(format!("its rearm {seconds} is not a number of seconds")),
+        None => REARM,
     };
     let pattern = RegexBuilder::new(&body)
         .case_insensitive(!rule.case_sensitive)
@@ -324,6 +415,9 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
             .map(str::to_owned),
         cooldown,
         timer,
+        when: rule.when.clone(),
+        alone,
+        rearm,
     })
 }
 

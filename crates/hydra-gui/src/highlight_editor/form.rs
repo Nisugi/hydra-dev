@@ -89,6 +89,10 @@ pub(crate) struct Draft {
     list: List,
     /// Kept as it was: where an import brought it from.
     origin: Option<String>,
+    /// What must hold for it to act, and a condition alone's rearm: kept
+    /// as the file has them.
+    when: Option<hydra_ui::condition::Condition>,
+    rearm: Option<f64>,
     /// Kept as it was: the list switches it.
     off: bool,
     /// The line to try it on.
@@ -141,6 +145,8 @@ impl Draft {
                 .and_then(List::named)
                 .unwrap_or_default(),
             origin: rule.origin.clone(),
+            when: rule.when.clone(),
+            rearm: rule.rearm,
             off: rule.off,
             test: String::new(),
         }
@@ -184,6 +190,8 @@ impl Draft {
             down: written(&self.down),
             list: (self.list != List::Custom).then(|| self.list.name().to_owned()),
             origin: self.origin.clone(),
+            when: self.when.clone(),
+            rearm: self.rearm,
             off: self.off,
         }
     }

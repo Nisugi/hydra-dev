@@ -469,3 +469,103 @@ fn a_rumble_alone_calls() {
         .collect();
     assert_eq!(rumbles, [Some("knock")]);
 }
+
+/// A highlight with `when` acts only where it holds; with no world, never.
+#[test]
+fn when_gates_a_highlight() {
+    use crate::condition::{Condition, Flags, World};
+    let rules = file(vec![(
+        "kneeling",
+        Rule {
+            color: Some("#ff0000".to_owned()),
+            sound: Some("ding.wav".to_owned()),
+            when: Some(Condition::Indicator {
+                id: "kneeling".to_owned(),
+                active: true,
+            }),
+            ..rule("kobold")
+        },
+    )]);
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert!(problems.is_empty(), "{problems:?}");
+    let line = [StyledRun::plain("A kobold growls.")];
+    let mut state = hydra_model::GameState::default();
+    let flags = Flags::default();
+    let acts = |state: &hydra_model::GameState| {
+        let world = World {
+            state,
+            flags: &flags,
+            unix: 0,
+        };
+        let response = matcher.respond_in(&line, Some(&world));
+        let painted = response
+            .runs
+            .iter()
+            .any(|run| run.color.as_deref() == Some("#ff0000"));
+        assert_eq!(painted, !response.fired.is_empty());
+        painted
+    };
+    assert!(matcher.respond(&line).fired.is_empty(), "no world");
+    assert!(!acts(&state));
+    state.status.set("kneeling", true);
+    assert!(acts(&state));
+}
+
+/// A condition alone needs something to do, and no line to paint; it is
+/// listed with whether it holds, and calls for its banner by its name.
+#[test]
+fn a_condition_alone_is_built_and_watched() {
+    use crate::condition::{Condition, Flags, World};
+    let stunned = || Condition::Indicator {
+        id: "stunned".to_owned(),
+        active: true,
+    };
+    let rules = file(vec![
+        (
+            "stunned!",
+            Rule {
+                when: Some(stunned()),
+                alert: Some(Say::Line(true)),
+                rearm: Some(5.0),
+                ..Rule::default()
+            },
+        ),
+        (
+            "idle",
+            Rule {
+                when: Some(stunned()),
+                ..Rule::default()
+            },
+        ),
+        (
+            "painted",
+            Rule {
+                when: Some(stunned()),
+                color: Some("#ff0000".to_owned()),
+                sound: Some("ding.wav".to_owned()),
+                ..Rule::default()
+            },
+        ),
+    ]);
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    let mut state = hydra_model::GameState::default();
+    state.status.set("stunned", true);
+    let flags = Flags::default();
+    let world = World {
+        state: &state,
+        flags: &flags,
+        unix: 0,
+    };
+    let watched: Vec<(&str, bool, Duration)> = matcher.conditions(&world).collect();
+    assert_eq!(watched, [("stunned!", true, Duration::from_secs(5))]);
+    let fired = matcher.fired_alone("stunned!").expect("its call");
+    assert_eq!(fired.alert.as_deref(), Some("stunned!"));
+    assert!(
+        matcher
+            .respond_in(&[StyledRun::plain("anything")], Some(&world))
+            .fired
+            .is_empty(),
+        "no line is its"
+    );
+}

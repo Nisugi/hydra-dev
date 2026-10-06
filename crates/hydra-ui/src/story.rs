@@ -173,6 +173,12 @@ pub struct Story {
     highlights: Option<Arc<crate::highlight::Matcher>>,
     /// When each highlight last called.
     called: HashMap<String, Instant>,
+    /// The character as last seen, for the highlights' conditions.
+    seen: Option<Arc<hydra_session::Snapshot>>,
+    /// The flags the triggers set.
+    pub flags: crate::condition::Flags,
+    /// Each condition alone, watched for the moment it comes to hold.
+    edges: HashMap<String, crate::condition::Edge>,
     /// The banners raised, oldest first, each with when.
     alerts: VecDeque<(Instant, String)>,
     /// Sounds and notifications not yet taken.
@@ -297,6 +303,65 @@ impl Story {
     /// Look at each line from now with `highlights`; `None`, none.
     pub fn highlight_with(&mut self, highlights: Option<Arc<crate::highlight::Matcher>>) {
         self.highlights = highlights.filter(|matcher| !matcher.is_empty());
+    }
+
+    /// The character as it now is, `snapshot`: the highlights' conditions
+    /// read it, and each condition alone that has come to hold acts.
+    pub fn see(&mut self, snapshot: Arc<hydra_session::Snapshot>) {
+        self.see_at(snapshot, Instant::now());
+    }
+
+    /// [`Self::see`] at `now`.
+    pub fn see_at(&mut self, snapshot: Arc<hydra_session::Snapshot>, now: Instant) {
+        self.seen = Some(snapshot);
+        let Some(highlights) = self.highlights.clone() else {
+            return;
+        };
+        let rising = {
+            let Some(world) = self.world() else {
+                return;
+            };
+            highlights
+                .conditions(&world)
+                .map(|(name, holds, rearm)| (name.to_owned(), holds, rearm))
+                .collect::<Vec<_>>()
+        };
+        let rising: Vec<String> = rising
+            .into_iter()
+            .filter(|(name, holds, rearm)| {
+                self.edges
+                    .entry(name.clone())
+                    .or_default()
+                    .observe(*holds, now, *rearm)
+            })
+            .map(|(name, ..)| name)
+            .collect();
+        let fired = rising
+            .iter()
+            .filter_map(|name| highlights.fired_alone(name))
+            .collect();
+        self.attend(fired);
+    }
+
+    /// The world the highlights' conditions read: the character as last
+    /// seen, the flags, the time.
+    fn world(&self) -> Option<crate::condition::World<'_>> {
+        let seen = self.seen.as_ref()?;
+        Some(crate::condition::World {
+            state: &seen.state,
+            flags: &self.flags,
+            unix: jiff::Timestamp::now().as_second(),
+        })
+    }
+
+    /// What the highlights make of `line`, as the character now is.
+    fn respond(
+        &self,
+        highlights: &crate::highlight::Matcher,
+        line: &[StyledRun],
+    ) -> crate::highlight::Response {
+        let world = self.world();
+        highlights.respond_in(line, world.as_ref())
     }
 
     /// The banners still shown at `now`, oldest first.
@@ -681,7 +746,8 @@ impl Story {
         if role == Role::Calls {
             if let Some(highlights) = self.highlights.clone() {
                 for line in &lines {
-                    self.attend(highlights.respond(line).fired);
+                    let fired = self.respond(&highlights, line).fired;
+                    self.attend(fired);
                 }
             }
             return;
@@ -692,7 +758,7 @@ impl Story {
         if let Some(highlights) = self.highlights.clone() {
             let mut kept = Vec::with_capacity(lines.len());
             for line in lines {
-                let response = highlights.respond(&line);
+                let response = self.respond(&highlights, &line);
                 if role == Role::Shown {
                     self.attend(response.fired);
                 }
@@ -748,7 +814,7 @@ impl Story {
     fn show_unseen(&mut self, stream: &str, line: Vec<StyledRun>) {
         let line = match self.highlights.clone() {
             Some(highlights) => {
-                let response = highlights.respond(&line);
+                let response = self.respond(&highlights, &line);
                 if response.squelched {
                     return;
                 }
@@ -1169,6 +1235,51 @@ mod tests {
             .map(|runs| runs.iter().map(|run| run.text.as_str()).collect())
             .collect();
         assert_eq!(texts, ["one", "", "three"]);
+    }
+    /// A condition alone raises its banner as it comes to hold, the first
+    /// look aside, and its sound is called for.
+    #[test]
+    fn a_condition_alone_acts_as_the_character_changes() {
+        use crate::condition::Condition;
+        use crate::highlight::{HighlightFile, Matcher, Rule, Say};
+        let mut file = HighlightFile::default();
+        file.rules.insert(
+            "stunned!".to_owned(),
+            Rule {
+                when: Some(Condition::Indicator {
+                    id: "stunned".to_owned(),
+                    active: true,
+                }),
+                alert: Some(Say::Words("Stunned!".to_owned())),
+                sound: Some("ding.wav".to_owned()),
+                ..Rule::default()
+            },
+        );
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        let seen = |stunned: bool| {
+            let mut state = GameState::default();
+            state.status.set("stunned", stunned);
+            Arc::new(hydra_session::Snapshot {
+                state,
+                lifecycle: State::Ready,
+                generation: hydra_session::Generation::FIRST,
+            })
+        };
+        let now = Instant::now();
+        story.see_at(seen(false), now);
+        story.see_at(seen(true), now + Duration::from_secs(1));
+        let alerts: Vec<&str> = story
+            .alerts_at(now + Duration::from_secs(1))
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(alerts, ["Stunned!"]);
+        assert_eq!(story.calls().len(), 1);
+        story.see_at(seen(true), now + Duration::from_secs(2));
+        assert!(story.calls().is_empty(), "still stunned");
     }
 }
 

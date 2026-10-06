@@ -335,6 +335,42 @@ impl Flags {
     }
 }
 
+/// A condition watched for the moment it comes to hold: it acts then, and
+/// again only once it has not held for its rearm. The first look only
+/// learns where it stands, so what already holds as a character is first
+/// seen does not act.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Edge {
+    last: Option<bool>,
+    spent: bool,
+    false_since: Option<std::time::Instant>,
+}
+
+impl Edge {
+    /// It `holds` at `now`: whether it acts, its rearm `rearm`.
+    pub fn observe(
+        &mut self,
+        holds: bool,
+        now: std::time::Instant,
+        rearm: std::time::Duration,
+    ) -> bool {
+        let was = self.last.replace(holds);
+        if holds {
+            self.false_since = None;
+            if was == Some(false) && !self.spent {
+                self.spent = true;
+                return true;
+            }
+            return false;
+        }
+        let since = *self.false_since.get_or_insert(now);
+        if self.spent && now.saturating_duration_since(since) >= rearm {
+            self.spent = false;
+        }
+        false
+    }
+}
+
 /// What a condition is tested against: the character's state, the flags
 /// up, and the time.
 #[derive(Clone, Copy, Debug)]

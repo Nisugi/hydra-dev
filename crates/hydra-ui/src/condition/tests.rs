@@ -194,3 +194,23 @@ fn the_day_has_its_parts() {
     // Noon UTC on 2026-01-15 is 7 in the morning in New York.
     assert_eq!(DayPhase::at(1_768_478_400), Some(DayPhase::Dawn));
 }
+
+/// A condition acts as it comes to hold, never on the first look, and
+/// again only once it has not held for its rearm.
+#[test]
+fn an_edge_acts_as_it_comes_to_hold() {
+    use std::time::{Duration, Instant};
+    let start = Instant::now();
+    let at = |seconds: u64| start + Duration::from_secs(seconds);
+    let rearm = Duration::from_secs(3);
+    let mut edge = Edge::default();
+    assert!(!edge.observe(true, at(0), rearm), "already so");
+    assert!(!edge.observe(false, at(1), rearm));
+    assert!(edge.observe(true, at(2), rearm), "came to hold");
+    assert!(!edge.observe(true, at(3), rearm), "still holds");
+    assert!(!edge.observe(false, at(4), rearm));
+    assert!(!edge.observe(true, at(5), rearm), "not rearmed yet");
+    assert!(!edge.observe(false, at(6), rearm));
+    assert!(!edge.observe(false, at(9), rearm), "rearmed");
+    assert!(edge.observe(true, at(10), rearm));
+}

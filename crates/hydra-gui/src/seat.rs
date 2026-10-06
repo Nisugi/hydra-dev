@@ -342,10 +342,14 @@ async fn feed(
                 if let Some(snapshot) = handle.snapshot().await {
                     // The live prompt loses its `R` when roundtime ends,
                     // which no event says: so a roundtime keeps it asking.
-                    seat.story().settle(&snapshot.state);
+                    let snapshot = Arc::new(snapshot);
+                    let mut story = seat.story();
+                    story.settle(&snapshot.state);
+                    story.see(Arc::clone(&snapshot));
+                    drop(story);
                     dirty = snapshot.state.in_roundtime() == Some(true);
                     *lock(&seat.lifecycle) = snapshot.lifecycle;
-                    *lock(&seat.snapshot) = Some(Arc::new(snapshot));
+                    *lock(&seat.snapshot) = Some(snapshot);
                 } else {
                     // The session has ended; its last snapshot stays.
                     *lock(&seat.lifecycle) = State::Closed;

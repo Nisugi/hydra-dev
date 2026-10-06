@@ -106,6 +106,15 @@ pub struct Rule {
     /// `cooldown`, or `custom`, the player's own, unless said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub list: Option<String>,
+    /// What must hold of the character for it to act: a line found while
+    /// it does not hold is left as it is. With no words to look for, it is
+    /// a condition alone, acting each time it comes to hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<crate::condition::Condition>,
+    /// A condition alone acts again only once it has not held this many
+    /// seconds; 3 unless said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rearm: Option<f64>,
     /// Whose it is, by name or `GAME:Name`; none, everyone's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<String>,
@@ -134,6 +143,8 @@ impl Default for Rule {
             alert: None,
             notify: None,
             rumble: None,
+            when: None,
+            rearm: None,
             cooldown: None,
             timer: None,
             seconds: None,
