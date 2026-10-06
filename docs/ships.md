@@ -187,4 +187,4 @@ No reader exists for these; each needs its wording from the wire first.
 - A room damaged, and mended.
 - A boarding: the ships closing, the fight, the search, the razing.
 - A floating crate, the net-launcher, and salvage turned in.
-- The ocean's rooms beyond the six seas of the Southern Ocean the table has.
+- The ocean's rooms beyond the thirteen seas of the Southern Ocean the table has.

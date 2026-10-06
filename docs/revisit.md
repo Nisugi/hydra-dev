@@ -83,11 +83,16 @@ last facts known, and replaced as the game tells them again.
 
 ### The ocean (`hydra-map/src/ocean.rs`)
 
-The 1,284 rooms a ship sails, each on a cell of one chart, with the room
-each heading leads to, and the twelve ports with their piers. Waiting for
-sailing: the chart draws it and follows the ship, and nothing yet finds a
-way across it or turns the wheel. The Southern Ocean is thin: the game names
-nineteen seas there and the table has rooms in six. Sailor's Grief, on Talon Isle, has no dock
+The 1,893 rooms a ship sails, each on a cell of one chart, with the room
+each heading leads to, and the twelve ports with their piers. The Southern
+Ocean is part done: 623 of its rooms are as the game showed them, in
+thirteen of its nineteen seas, named as the captain's map names them.
+Where two of those rooms lie a square apart and each has open water toward
+the other, they are joined, though no ship was seen to cross. Twenty more
+of its rooms, the line down to Sleeping Drake Harbor among them, are as
+they were first put down and have not been seen: their numbers and links
+are on trust. Seventy-three rooms seen there have no sea named yet. One
+room there, 7143832, is odd: the game shows it on the square of 7143382. Sailor's Grief, on Talon Isle, has no dock
 handler's room or look from the water known, and every room of its docks is
 taken for a pier. Icemule's shoreline berth is not among its piers.
 
