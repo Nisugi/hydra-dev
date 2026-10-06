@@ -889,3 +889,34 @@ fn a_bars_page_takes_thresholds() {
         "none kept"
     );
 }
+
+/// The bounty stream's page has Summary, kept with the layout; another
+/// stream's does not, and refuses it.
+#[test]
+fn the_bounty_streams_page_has_summary() {
+    let mut harness = harness();
+    harness.run();
+    let Some(laid) = &mut harness.state_mut().play.layout else {
+        panic!("laid out");
+    };
+    let bounty = laid.add_widget(Widget::Stream("bounty".to_owned()), None);
+    let thoughts = laid.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    let (bounty_page, thoughts_page) = (format!("widget:{bounty}"), format!("widget:{thoughts}"));
+    harness.run();
+    assert!(keys(&harness, &bounty_page).contains(&"summary".to_owned()));
+    assert!(!keys(&harness, &thoughts_page).contains(&"summary".to_owned()));
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&bounty_page, "summary", Some("on"))
+        .expect("taken");
+    assert!(
+        play.widget_change(&thoughts_page, "summary", Some("on"))
+            .is_err()
+    );
+    assert!(
+        layout(&harness)
+            .lines
+            .get(&bounty)
+            .is_some_and(|lines| lines.summary),
+        "kept"
+    );
+}

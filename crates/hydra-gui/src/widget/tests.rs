@@ -983,3 +983,51 @@ fn lag_says_the_games_answers_median() {
         "the median of the last ten"
     );
 }
+
+/// The bounty stream's widget, Summary on, says the task in brief; off,
+/// the game's words. A task it cannot put in brief is shown as said.
+#[test]
+fn the_bounty_widget_says_the_task_in_brief() {
+    const CULL: &str = "You have been tasked to suppress kobold activity in the Rift.  You need to kill 12 more of them to complete your task.";
+    let drawn = |summary: bool, said: &str| {
+        let mut story = story();
+        crate::fixture::said(&mut story, "bounty", said);
+        // An older task in the model: the brief is the stream's own.
+        let mut ashryn = snapshot();
+        ashryn
+            .state
+            .bounty
+            .read_line("You are not currently assigned a task.");
+        let chosen = Chosen {
+            lines: Some(Lines {
+                summary,
+                ..Lines::default()
+            }),
+            ..Chosen::default()
+        };
+        Harness::builder()
+            .with_size((300.0, 200.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: Some(&ashryn),
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    minimap: None,
+                    travel: None,
+                    hydra: true,
+                };
+                let bounty = Widget::Stream("bounty".to_owned());
+                let _ = bounty.draw_with(ui, &seen, Id::new("bounty"), &chosen);
+            })
+    };
+    let brief = drawn(true, CULL);
+    for line in ["Culling Task", "12 kobold", "Rift"] {
+        assert!(brief.query_by_label(line).is_some(), "{line}");
+    }
+    assert!(brief.query_by_label(CULL).is_none(), "in brief");
+    assert!(drawn(false, CULL).query_by_label(CULL).is_some(), "as said");
+    let odd = "The guild's ledger is being rewritten.";
+    assert!(drawn(true, odd).query_by_label(odd).is_some(), "not a task");
+}

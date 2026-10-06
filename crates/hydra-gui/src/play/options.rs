@@ -277,7 +277,7 @@ impl Play {
                         None,
                     ) => list_rows(layout.lists.get(&one.id).copied()),
                     (Widget::Story | Widget::Stream(_), None) => {
-                        lines_rows(layout.lines.get(&one.id), one.widget == Widget::Story)
+                        lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
                     }
                     _ => Vec::new(),
                 };
@@ -414,9 +414,9 @@ impl Play {
                 |look| crate::widget::minimap::look::set(look, key, to),
             )?,
             Widget::Story | Widget::Stream(_) => {
-                let story = widget == Widget::Story;
+                let kind = lines_kind(&widget);
                 keep(&mut layout.lines, placed, &Lines::default(), |lines| {
-                    lines_set(lines, key, to, story)
+                    lines_set(lines, key, to, kind)
                 })?;
             }
             _ => {
@@ -493,7 +493,31 @@ fn room_set(parts: &mut RoomParts, key: &str, to: Option<&str>) -> Result<(), St
 
 /// How lines are drawn, `key` set to `to` or to the kind's own; the
 /// prompts and what was typed only on the `story`.
-fn lines_set(lines: &mut Lines, key: &str, to: Option<&str>, story: bool) -> Result<(), String> {
+/// Which widget of lines it is, for the rows only some have: the story's
+/// prompts and echo, the bounty's summary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LinesKind {
+    Story,
+    Bounty,
+    Stream,
+}
+
+/// The kind of `widget`, a widget of lines.
+fn lines_kind(widget: &Widget) -> LinesKind {
+    match widget {
+        Widget::Story => LinesKind::Story,
+        Widget::Stream(id) if id == hydra_model::state::bounty::STREAM => LinesKind::Bounty,
+        _ => LinesKind::Stream,
+    }
+}
+
+fn lines_set(
+    lines: &mut Lines,
+    key: &str,
+    to: Option<&str>,
+    kind: LinesKind,
+) -> Result<(), String> {
+    let story = kind == LinesKind::Story;
     let default = Lines::default();
     let switch = |to: Option<&str>, default: bool| to.map_or(Ok(default), on_off);
     match (key, to) {
@@ -517,6 +541,9 @@ fn lines_set(lines: &mut Lines, key: &str, to: Option<&str>, story: bool) -> Res
         ("wrap", to) => lines.wrap = switch(to, default.wrap)?,
         ("prompts", to) if story => lines.prompts = switch(to, default.prompts)?,
         ("echo", to) if story => lines.echo = switch(to, default.echo)?,
+        ("summary", to) if kind == LinesKind::Bounty => {
+            lines.summary = switch(to, default.summary)?;
+        }
         (key, _) => return Err(format!("It has no setting {key}.")),
     }
     Ok(())
@@ -546,7 +573,8 @@ fn room_rows(parts: Option<&RoomParts>) -> Vec<Row> {
 
 /// A story's or a stream's rows: how it draws its lines, as `lines` says or
 /// as it always has; the prompts and what was typed only on the `story`.
-fn lines_rows(lines: Option<&Lines>, story: bool) -> Vec<Row> {
+fn lines_rows(lines: Option<&Lines>, kind: LinesKind) -> Vec<Row> {
+    let story = kind == LinesKind::Story;
     let default = Lines::default();
     let now = lines.copied().unwrap_or_default();
     let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value, here: bool| Row {
@@ -622,6 +650,15 @@ fn lines_rows(lines: Option<&Lines>, story: bool) -> Vec<Row> {
             "Each line you send, after the prompt it followed.",
             now.echo,
             default.echo,
+        ));
+    }
+    if kind == LinesKind::Bounty {
+        rows.push(switch(
+            "summary",
+            "Summary",
+            "The task in brief, up to four lines: what kind, what and how many, where.",
+            now.summary,
+            default.summary,
         ));
     }
     rows

@@ -50,6 +50,9 @@ pub(crate) struct Lines {
     pub(crate) prompts: bool,
     /// The story shows what the player typed.
     pub(crate) echo: bool,
+    /// The bounty stream's widget says the task in brief
+    /// (`hydra_ui::bounty::brief`), not as the game words it.
+    pub(crate) summary: bool,
 }
 
 impl Default for Lines {
@@ -63,6 +66,7 @@ impl Default for Lines {
             wrap: true,
             prompts: true,
             echo: true,
+            summary: false,
         }
     }
 }
@@ -322,8 +326,22 @@ pub(super) fn stream(
     stream: &str,
     (id, options): (Id, Lines),
 ) -> Option<Clicked> {
-    let mut clicked = None;
     let kept = seen.story.streams.get(stream);
+    // The bounty in brief, when its page asks and what the stream says is
+    // a task: read from its own words, so it is never another's.
+    if options.summary
+        && stream == hydra_model::state::bounty::STREAM
+        && let Some(task) = kept.and_then(|kept| {
+            let said: Vec<_> = kept.lines.iter().map(|(_, runs)| plain(runs)).collect();
+            hydra_model::state::bounty::classify(&said.join(" "))
+        })
+    {
+        for line in hydra_ui::bounty::brief(&task) {
+            ui.label(line);
+        }
+        return None;
+    }
+    let mut clicked = None;
     // Its first kept line's number: what it heard, less what it keeps.
     let first = kept.map_or(0, |kept| {
         kept.heard
