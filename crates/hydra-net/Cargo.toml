@@ -36,6 +36,8 @@ jiff = "0.2.37"
 # The PEM framing around it is hand-rolled because native-tls's
 # `Certificate::from_pem` is a stub on iOS.
 base64 = "0.22"
+# The skill manager page keeps its state in its script: read with patterns.
+regex = "1"
 
 # The HTTPS web-login fallback. Chosen as the workspace's HTTP client, not just
 # for this module: a web frontend and push notifications to remote endpoints

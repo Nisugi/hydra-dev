@@ -1862,6 +1862,7 @@ dependencies = [
  "futures-util",
  "jiff",
  "native-tls",
+ "regex",
  "reqwest",
  "socket2",
  "tokio",

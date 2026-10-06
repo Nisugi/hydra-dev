@@ -11,6 +11,7 @@
 //! - [`sink`]: writes a session's raw wire to `<char>-<stamp>.bytes` plus a small `.log`.
 //! - [`answering`]: a stand-in game for tests in this and higher crates.
 //! - [`eastern`]: the US Eastern clock the game's own day runs on.
+//! - [`trainer`]: the play.net skill manager, read and answered without a browser.
 
 pub mod answering;
 pub mod bytes;
@@ -27,6 +28,7 @@ pub mod live;
 pub mod record;
 pub mod replay;
 pub mod sink;
+pub mod trainer;
 
 pub use answering::{AnsweringSource, LOGIN_BURST, TranscriptHandle};
 pub use bytes::ByteSource;
