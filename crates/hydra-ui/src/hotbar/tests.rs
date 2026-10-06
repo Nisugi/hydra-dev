@@ -1,0 +1,316 @@
+use hydra_model::GameState;
+use hydra_model::state::effects::Effect;
+use hydra_protocol::Frame;
+
+use super::*;
+use crate::condition::Flags;
+
+/// A bar as Vellum's own documentation writes one: a countdown of an
+/// effect, a state, a default look, an icon Hydra does not read yet.
+const VELLUMS: &str = r##"
+[[bars]]
+name = "combat"
+title = "Combat"
+icon_size = 32
+
+[[bars.buttons]]
+id = "hide"
+label = "Hide"
+command = "hide"
+hotkey = "alt+h"
+tooltip = "Attempt to hide"
+category = "Stealth"
+icon_mode = "icon"
+
+[bars.buttons.icon]
+sheet = "rogue"
+cell = 5
+
+[bars.buttons.countdown]
+source = "effect"
+category = "Cooldowns"
+name = "Shadow Mastery"
+name_match = "contains"
+
+[[bars.buttons.states]]
+[bars.buttons.states.when]
+type = "indicator"
+id = "hidden"
+active = true
+[bars.buttons.states.style]
+label = "Hidden"
+fg = "#80ff80"
+
+[[bars.buttons.states]]
+[bars.buttons.states.when]
+type = "rt_active"
+[bars.buttons.states.style]
+dim = true
+
+[bars.buttons.default_style]
+fg = "#d0d0d0"
+"##;
+
+/// A character at server second 1000, standing in the open.
+fn state() -> GameState {
+    let mut state = GameState::default();
+    state.apply(&Frame::Prompt {
+        time: "1000".to_owned(),
+        text: ">".to_owned(),
+    });
+    state
+}
+
+fn look(button: &Button, state: &GameState) -> Look {
+    button.look(&World {
+        state,
+        flags: &Flags::default(),
+        statuses: &Flags::default(),
+        unix: 0,
+    })
+}
+
+fn button(id: &str) -> Button {
+    Button {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        command: id.to_owned(),
+        ..Button::default()
+    }
+}
+
+#[test]
+fn a_bar_written_for_vellum_reads_and_is_written_back_whole() {
+    let file = HotbarFile::parse(VELLUMS).unwrap();
+    let bar = file.bar("COMBAT").unwrap();
+    assert_eq!(bar.title.as_deref(), Some("Combat"));
+    let hide = &bar.buttons[0];
+    assert_eq!(hide.hotkey.as_deref(), Some("alt+h"));
+    assert_eq!(hide.states.len(), 2);
+    assert_eq!(
+        hide.countdown,
+        Some(Countdown::Effect {
+            category: EffectCategory::Cooldowns,
+            name: "Shadow Mastery".to_owned(),
+            name_match: NameMatch::Contains,
+        })
+    );
+    // What Hydra does not read yet is kept, and written back.
+    assert!(bar.rest.contains_key("icon_size"));
+    assert!(hide.rest.contains_key("icon") && hide.rest.contains_key("icon_mode"));
+    assert_eq!(HotbarFile::parse(&file.to_toml()).unwrap(), file);
+}
+
+#[test]
+fn an_unknown_condition_does_not_read() {
+    let text = "[[bars]]\nname = \"a\"\n[[bars.buttons]]\nid = \"x\"\nlabel = \"x\"\n\
+                command = \"x\"\n[[bars.buttons.states]]\nwhen = { type = \"moon_full\" }\n";
+    assert!(HotbarFile::parse(text).is_err());
+}
+
+#[test]
+fn the_first_state_that_holds_styles_the_button() {
+    let file = HotbarFile::parse(VELLUMS).unwrap();
+    let hide = &file.bars[0].buttons[0];
+    let mut state = state();
+    // Neither holds: the default look, the button's label.
+    let plain = look(hide, &state);
+    assert_eq!(
+        (
+            plain.label.as_str(),
+            plain.fg.as_deref(),
+            plain.dim,
+            plain.state
+        ),
+        ("Hide", Some("#d0d0d0"), false, None)
+    );
+    // In roundtime: dimmed, the default look's colour beneath.
+    state.apply(&Frame::RoundTime { value: 1005 });
+    let busy = look(hide, &state);
+    assert_eq!(
+        (busy.dim, busy.fg.as_deref(), busy.state),
+        (true, Some("#d0d0d0"), Some(1))
+    );
+    // Hidden as well: the first state wins, whole.
+    state.status.set("hidden", true);
+    let hidden = look(hide, &state);
+    assert_eq!(
+        (
+            hidden.label.as_str(),
+            hidden.fg.as_deref(),
+            hidden.dim,
+            hidden.state
+        ),
+        ("Hidden", Some("#80ff80"), false, Some(0))
+    );
+    assert_eq!(hidden.command, "hide");
+}
+
+#[test]
+fn a_state_counts_down_and_sends_instead_of_the_button() {
+    let mut attack = button("attack");
+    attack.countdown = Some(Countdown::Roundtime);
+    attack.states.push(ButtonState {
+        when: Condition::CtActive,
+        style: Style::default(),
+        countdown: Some(Countdown::Casttime),
+        command: Some("stance defensive".to_owned()),
+    });
+    let mut state = state();
+    // Nothing running: no countdown.
+    assert_eq!(look(&attack, &state).countdown, None);
+    state.apply(&Frame::RoundTime { value: 1003 });
+    let swinging = look(&attack, &state);
+    assert_eq!(
+        (swinging.countdown, swinging.command.as_str()),
+        (Some(3), "attack")
+    );
+    state.apply(&Frame::CastTime { value: 1007 });
+    let casting = look(&attack, &state);
+    assert_eq!(
+        (casting.countdown, casting.command.as_str()),
+        (Some(7), "stance defensive")
+    );
+}
+
+#[test]
+fn an_effect_counts_down_its_time_left() {
+    let countdown = Countdown::Effect {
+        category: EffectCategory::Cooldowns,
+        name: "shadow".to_owned(),
+        name_match: NameMatch::Contains,
+    };
+    let mut state = state();
+    let left = |state: &GameState| {
+        countdown.left(&World {
+            state,
+            flags: &Flags::default(),
+            statuses: &Flags::default(),
+            unix: 0,
+        })
+    };
+    assert_eq!(left(&state), None);
+    state.effects.insert(
+        "9701".to_owned(),
+        Effect {
+            category: "Cooldowns".to_owned(),
+            text: "Shadow Mastery".to_owned(),
+            ends_at: Some(1090),
+            percent: 50,
+        },
+    );
+    assert_eq!(left(&state), Some(90));
+}
+
+#[test]
+fn a_characters_bar_replaces_one_of_its_name_whole() {
+    let bar = |name: &str, ids: &[&str]| Bar {
+        name: name.to_owned(),
+        buttons: ids.iter().map(|id| button(id)).collect(),
+        ..Bar::default()
+    };
+    let every = HotbarFile {
+        bars: vec![bar("combat", &["attack", "hide"]), bar("travel", &["go"])],
+    };
+    let own = HotbarFile {
+        bars: vec![bar("combat", &["cast"]), bar("magic", &["prep"])],
+    };
+    let merged = every.merged(own);
+    let names: Vec<_> = merged.bars.iter().map(|bar| bar.name.as_str()).collect();
+    assert_eq!(names, ["combat", "travel", "magic"]);
+    assert_eq!(merged.bars[0].buttons.len(), 1);
+    assert_eq!(merged.bars[0].buttons[0].id, "cast");
+}
+
+#[test]
+fn a_button_is_found_by_its_id_or_its_nickname() {
+    let mut hide = button("hide");
+    hide.nickname = Some("Sneak".to_owned());
+    let mut other = button("sneak-attack");
+    other.nickname = Some("hide".to_owned());
+    let bar = Bar {
+        name: "combat".to_owned(),
+        buttons: vec![other, hide],
+        ..Bar::default()
+    };
+    assert_eq!(bar.button("SNEAK").map(|b| b.id.as_str()), Some("hide"));
+    // An id is found before a nickname.
+    assert_eq!(bar.button("hide").map(|b| b.id.as_str()), Some("hide"));
+    assert_eq!(
+        bar.button("Sneak-Attack").map(|b| b.id.as_str()),
+        Some("sneak-attack")
+    );
+    assert!(bar.button("stab").is_none());
+}
+
+#[test]
+fn a_bar_with_no_grid_is_one_row_of_its_buttons() {
+    let bar = Bar {
+        buttons: vec![button("a"), button("b"), button("c")],
+        ..Bar::default()
+    };
+    let grid = bar.grid();
+    assert_eq!((grid.rows, grid.columns), (1, 3));
+    assert_eq!(grid.slots, [Some(0), Some(1), Some(2)]);
+    assert_eq!(Bar::default().grid().slots, [None]);
+}
+
+#[test]
+fn buttons_take_their_slots_and_the_rest_fill_in() {
+    let mut placed = button("b");
+    placed.slot = Some(0);
+    let mut clash = button("c");
+    clash.slot = Some(0);
+    let mut off = button("d");
+    off.slot = Some(40);
+    let mut corner = button("e");
+    corner.slot = Some(5);
+    let bar = Bar {
+        rows: Some(2),
+        columns: Some(3),
+        buttons: vec![button("a"), placed, clash, off, corner],
+        ..Bar::default()
+    };
+    let grid = bar.grid();
+    assert_eq!((grid.rows, grid.columns), (2, 3));
+    // b holds slot 0; a, the taken c and the off-grid d fill in in order.
+    assert_eq!(
+        grid.slots,
+        [Some(1), Some(0), Some(2), Some(3), None, Some(4)]
+    );
+}
+
+#[test]
+fn a_grid_too_small_grows_rows() {
+    let bar = Bar {
+        rows: Some(1),
+        columns: Some(2),
+        buttons: vec![button("a"), button("b"), button("c")],
+        ..Bar::default()
+    };
+    let grid = bar.grid();
+    assert_eq!((grid.rows, grid.columns), (2, 2));
+    assert_eq!(grid.slots, [Some(0), Some(1), Some(2), None]);
+}
+
+#[test]
+fn a_button_moved_trades_places_and_the_rest_stay() {
+    let mut bar = Bar {
+        rows: Some(2),
+        columns: Some(2),
+        buttons: vec![button("a"), button("b"), button("c")],
+        ..Bar::default()
+    };
+    // To an empty slot.
+    bar.move_button(0, 3);
+    assert_eq!(bar.grid().slots, [None, Some(1), Some(2), Some(0)]);
+    // Onto another: the two trade.
+    bar.move_button(3, 1);
+    assert_eq!(bar.grid().slots, [None, Some(0), Some(2), Some(1)]);
+    // Off the grid, or from an empty slot: nothing moves.
+    bar.move_button(1, 9);
+    bar.move_button(0, 2);
+    assert_eq!(bar.grid().slots, [None, Some(0), Some(2), Some(1)]);
+    let slots: Vec<_> = bar.buttons.iter().map(|button| button.slot).collect();
+    assert_eq!(slots, [Some(1), Some(3), Some(2)]);
+}

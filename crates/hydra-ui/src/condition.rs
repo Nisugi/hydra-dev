@@ -190,7 +190,7 @@ pub enum NameMatch {
 }
 
 impl NameMatch {
-    fn matches(self, hay: &str, needle: &str) -> bool {
+    pub(crate) fn matches(self, hay: &str, needle: &str) -> bool {
         let (hay, needle) = (hay.to_lowercase(), needle.to_lowercase());
         match self {
             Self::Exact => hay == needle,

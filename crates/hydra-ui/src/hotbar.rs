@@ -1,0 +1,391 @@
+//! Hotbars: bars of the player's own buttons, each sending a command and
+//! restyled by the character's state.
+//!
+//! **The file is `hotbars.toml`**, in the data folder for every character
+//! and beside a character's layout for that one; a character's bar replaces
+//! every character's bar of the same name, whole. A file written for Vellum
+//! reads as it is:
+//!
+//! ```toml
+//! [[bars]]
+//! name = "combat"
+//! rows = 2                 # the grid: rows and columns of slots
+//! columns = 6
+//! button_width = 80        # each button's size, in points
+//! button_height = 28
+//!
+//! [[bars.buttons]]
+//! id = "hide"
+//! nickname = "sneak"       # the player's own name for it
+//! slot = 3                 # where on the grid, 0 the top left
+//! label = "Hide"
+//! command = "hide"
+//! countdown = { source = "roundtime" }
+//!
+//! [[bars.buttons.states]]
+//! when = { type = "indicator", id = "hidden" }
+//! style = { label = "Hidden", fg = "#80ff80" }
+//! ```
+//!
+//! **A button's look is worked out from its states**: the first whose
+//! condition holds styles it, and its unset parts come from the button's
+//! `default_style`, then from the button. A state may count down instead of
+//! the button, and send its own command instead of the button's.
+//!
+//! **A bar is a grid of slots.** A button sits in its `slot`; one with
+//! none, or one whose slot is taken or off the grid, takes the first free
+//! slot, in the file's order. A grid never hides a button: one too small
+//! grows rows until every button has a slot. A button is found by its id
+//! or its nickname, never by its slot, so moving it breaks nothing that
+//! presses it.
+//!
+//! What Hydra does not read yet -- a button's icon and how its face is
+//! drawn -- is kept as the file has it.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::condition::{Condition, EffectCategory, NameMatch, World};
+
+/// The file's name in the data folder.
+pub const FILE: &str = "hotbars.toml";
+
+/// Every bar, in the file's order.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct HotbarFile {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub bars: Vec<Bar>,
+}
+
+/// A bar: its name, its grid, its buttons.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct Bar {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Rows of slots; one unless it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows: Option<u16>,
+    /// Slots in a row; as many as it has buttons unless it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub columns: Option<u16>,
+    /// A button's size, in points; the widget's own unless it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_width: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub button_height: Option<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<Button>,
+    /// What else the file says of the bar, kept as it is.
+    #[serde(flatten)]
+    pub rest: BTreeMap<String, toml::Value>,
+}
+
+/// A button.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct Button {
+    /// Its id, one to a bar.
+    pub id: String,
+    /// The player's own name for it, by which it is pressed as by its id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
+    /// Its slot on the bar's grid, 0 the top left, along each row.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<u16>,
+    pub label: String,
+    pub command: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hotkey: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tooltip: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub category: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub countdown: Option<Countdown>,
+    /// In order: the first that holds styles it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<ButtonState>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_style: Option<Style>,
+    /// What else the file says of the button, kept as it is.
+    #[serde(flatten)]
+    pub rest: BTreeMap<String, toml::Value>,
+}
+
+/// The seconds a button counts down.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(tag = "source", rename_all = "snake_case")]
+pub enum Countdown {
+    Roundtime,
+    Casttime,
+    /// An effect's time left.
+    Effect {
+        category: EffectCategory,
+        name: String,
+        #[serde(default)]
+        name_match: NameMatch,
+    },
+}
+
+/// A look a button takes while a condition holds.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+pub struct ButtonState {
+    pub when: Condition,
+    #[serde(default)]
+    pub style: Style,
+    /// Counted down instead of the button's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub countdown: Option<Countdown>,
+    /// Sent instead of the button's command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
+}
+
+/// A look: what is unset comes from beneath.
+#[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub struct Style {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Text and background colours, `#rrggbb`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fg: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub dim: bool,
+    /// What else the file says of the look, kept as it is.
+    #[serde(flatten)]
+    pub rest: BTreeMap<String, toml::Value>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde's skip_serializing_if passes a reference"
+)]
+const fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// A button as it is now: what it shows and what a press sends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub label: String,
+    pub fg: Option<String>,
+    pub bg: Option<String>,
+    pub dim: bool,
+    /// The seconds left of what it counts down; none when nothing is
+    /// running.
+    pub countdown: Option<u32>,
+    pub command: String,
+    /// The state that styles it, by its place; none for none.
+    pub state: Option<usize>,
+}
+
+/// A bar's grid: its shape, and the button in each slot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Grid {
+    pub rows: u16,
+    pub columns: u16,
+    /// Along each row, top to bottom: the button's place in the bar's
+    /// list, or none for an empty slot.
+    pub slots: Vec<Option<usize>>,
+}
+
+impl HotbarFile {
+    /// Read from `text`.
+    ///
+    /// # Errors
+    ///
+    /// Why it does not read.
+    pub fn parse(text: &str) -> Result<Self, String> {
+        toml::from_str(text).map_err(|why| why.to_string())
+    }
+
+    /// As the file writes it.
+    #[must_use]
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).unwrap_or_default()
+    }
+
+    /// The file at `path`; none there, no bars.
+    ///
+    /// # Errors
+    ///
+    /// It is there and does not read.
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let name = path.file_name().map_or_else(
+            || FILE.to_owned(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        match std::fs::read_to_string(path) {
+            Ok(text) => Self::parse(&text).map_err(|why| format!("{name}: {why}")),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(why) => Err(format!("{name} cannot be read: {why}")),
+        }
+    }
+
+    /// Every character's bars with one character's over them: a bar of the
+    /// same name replaces the other whole; a bar of its own comes after.
+    #[must_use]
+    pub fn merged(mut self, character: Self) -> Self {
+        for bar in character.bars {
+            match self.bars.iter_mut().find(|had| had.name == bar.name) {
+                Some(had) => *had = bar,
+                None => self.bars.push(bar),
+            }
+        }
+        self
+    }
+
+    /// The bar named `name`, case aside.
+    #[must_use]
+    pub fn bar(&self, name: &str) -> Option<&Bar> {
+        let name = name.trim();
+        self.bars
+            .iter()
+            .find(|bar| bar.name.eq_ignore_ascii_case(name))
+    }
+}
+
+impl Bar {
+    /// The button whose id or nickname is `key`, case aside: an id first.
+    #[must_use]
+    pub fn button(&self, key: &str) -> Option<&Button> {
+        let key = key.trim();
+        self.buttons
+            .iter()
+            .find(|button| button.id.eq_ignore_ascii_case(key))
+            .or_else(|| {
+                self.buttons.iter().find(|button| {
+                    button
+                        .nickname
+                        .as_deref()
+                        .is_some_and(|nickname| nickname.trim().eq_ignore_ascii_case(key))
+                })
+            })
+    }
+
+    /// Its grid, every button in a slot.
+    #[must_use]
+    pub fn grid(&self) -> Grid {
+        let count = self.buttons.len();
+        let columns = self
+            .columns
+            .filter(|columns| *columns > 0)
+            .unwrap_or_else(|| u16::try_from(count.max(1)).unwrap_or(u16::MAX));
+        let mut rows = self.rows.filter(|rows| *rows > 0).unwrap_or(1);
+        let width = usize::from(columns);
+        while usize::from(rows) * width < count && rows < u16::MAX {
+            rows += 1;
+        }
+        let mut slots = vec![None; usize::from(rows) * width];
+        let mut unplaced = Vec::new();
+        for (place, button) in self.buttons.iter().enumerate() {
+            match button.slot.map(usize::from) {
+                Some(slot) if slot < slots.len() && slots[slot].is_none() => {
+                    slots[slot] = Some(place);
+                }
+                _ => unplaced.push(place),
+            }
+        }
+        let mut free = (0..slots.len())
+            .filter(|slot| slots[*slot].is_none())
+            .collect::<Vec<_>>();
+        free.reverse();
+        for place in unplaced {
+            if let Some(slot) = free.pop() {
+                slots[slot] = Some(place);
+            }
+        }
+        Grid {
+            rows,
+            columns,
+            slots,
+        }
+    }
+
+    /// The button in slot `from` moved to slot `to`, trading places with
+    /// one there. Every button's slot is written as the grid has it, so
+    /// none moves but these.
+    pub fn move_button(&mut self, from: u16, to: u16) {
+        let grid = self.grid();
+        for (slot, place) in grid.slots.iter().enumerate() {
+            if let Some(place) = place {
+                self.buttons[*place].slot = u16::try_from(slot).ok();
+            }
+        }
+        let at = |slot: u16| grid.slots.get(usize::from(slot)).copied().flatten();
+        if usize::from(to) >= grid.slots.len() {
+            return;
+        }
+        let (moving, there) = (at(from), at(to));
+        if let Some(moving) = moving {
+            self.buttons[moving].slot = Some(to);
+            if let Some(there) = there {
+                self.buttons[there].slot = Some(from);
+            }
+        }
+    }
+}
+
+impl Button {
+    /// How it looks in `world`, and what a press sends.
+    #[must_use]
+    pub fn look(&self, world: &World<'_>) -> Look {
+        let state = self.states.iter().position(|state| state.when.holds(world));
+        let matched = state.map(|place| &self.states[place]);
+        let style = matched.map(|state| &state.style);
+        let base = self.default_style.as_ref();
+        let pick = |part: fn(&Style) -> Option<&String>| {
+            style
+                .and_then(part)
+                .or_else(|| base.and_then(part))
+                .cloned()
+        };
+        Look {
+            label: pick(|style| style.label.as_ref()).unwrap_or_else(|| self.label.clone()),
+            fg: pick(|style| style.fg.as_ref()),
+            bg: pick(|style| style.bg.as_ref()),
+            dim: style.map_or_else(|| base.is_some_and(|base| base.dim), |style| style.dim),
+            countdown: matched
+                .and_then(|state| state.countdown.as_ref())
+                .or(self.countdown.as_ref())
+                .and_then(|countdown| countdown.left(world)),
+            command: matched
+                .and_then(|state| state.command.clone())
+                .unwrap_or_else(|| self.command.clone()),
+            state,
+        }
+    }
+}
+
+impl Countdown {
+    /// The seconds left in `world`; none when nothing is running.
+    #[must_use]
+    pub fn left(&self, world: &World<'_>) -> Option<u32> {
+        let state = world.state;
+        let left = match self {
+            Self::Roundtime => state.roundtime_remaining()?,
+            Self::Casttime => state.casttime_remaining()?,
+            Self::Effect {
+                category,
+                name,
+                name_match,
+            } => {
+                let now = state.game_time_now()?;
+                state
+                    .effects
+                    .in_category(category.dialog())
+                    .filter(|(_, effect)| name_match.matches(&effect.text, name))
+                    .filter_map(|(id, _)| state.effects.remaining(id, now))
+                    .max()?
+            }
+        };
+        (left > 0).then_some(left)
+    }
+}
+
+#[cfg(test)]
+mod tests;
