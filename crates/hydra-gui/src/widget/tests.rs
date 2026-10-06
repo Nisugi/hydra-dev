@@ -22,6 +22,7 @@ fn drawn<'a>(snapshot: Option<Snapshot>) -> Harness<'a, ()> {
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             for widget in Widget::all() {
@@ -142,6 +143,7 @@ fn a_one_line_widget_stays_one_line() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             let mut heights = seen_heights
@@ -364,6 +366,7 @@ fn indicators_and_effects_as_drawn() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             ui.horizontal(|ui| {
@@ -407,6 +410,7 @@ fn compass<'a>(
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             if let Some(super::Clicked::Send(line)) =
@@ -588,6 +592,7 @@ fn the_compass_and_combat_as_drawn() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             ui.horizontal(|ui| {
@@ -619,6 +624,7 @@ fn a_streams_widget_shows_its_lines() {
         tags: None,
         minimap: None,
         travel: None,
+        trainer: None,
         hydra: true,
     };
     assert_eq!(thoughts.count(&seen), Some(1));
@@ -636,6 +642,7 @@ fn a_streams_widget_shows_its_lines() {
                 tags: None,
                 minimap: None,
                 travel: None,
+                trainer: None,
                 hydra: true,
             };
             ui.allocate_ui(egui::vec2(280.0, 80.0), |ui| {
@@ -667,6 +674,7 @@ fn hydras_messages_fall_back_to_the_story() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra,
                 };
                 let _ = Widget::Story.draw(ui, &seen, Id::new("story"));
@@ -961,6 +969,7 @@ fn lag_says_the_games_answers_median() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 Widget::Lag.draw(ui, &seen, Id::new("lag"));
@@ -1016,6 +1025,7 @@ fn the_bounty_widget_says_the_task_in_brief() {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let bounty = Widget::Stream("bounty".to_owned());

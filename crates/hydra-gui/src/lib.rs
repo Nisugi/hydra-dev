@@ -41,6 +41,7 @@ mod text;
 mod theme;
 mod theme_editor;
 mod tracked;
+mod trainer;
 mod widget;
 
 pub use app::{TITLE, run};

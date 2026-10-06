@@ -111,6 +111,9 @@ pub(crate) enum Widget {
     /// The whole inventory, as the game's inventory manager gives it:
     /// every container, open or not, with weights and capacities.
     Inventory,
+    /// The skill trainer: the character's skills and goals, from the
+    /// play.net skill manager `goals` opens, changed and applied here.
+    Trainer,
     /// When the next pulse comes.
     Pulse,
     /// The world events under way.
@@ -202,6 +205,7 @@ impl Widget {
         every.extend([
             Widget::Containers,
             Widget::Inventory,
+            Widget::Trainer,
             Widget::Compass,
             Widget::Quick,
             Widget::Room,
@@ -357,6 +361,7 @@ impl Widget {
             Widget::Reserve => "Reserve slots",
             Widget::Containers => "Containers",
             Widget::Inventory => "Inventory",
+            Widget::Trainer => "Skill trainer",
             Widget::Pulse => "Pulse timer",
             Widget::WorldEvents => "World events",
             Widget::Indicator(indicator) => indicator.name(),
@@ -379,6 +384,7 @@ impl Widget {
             Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
             Widget::Containers
             | Widget::Inventory
+            | Widget::Trainer
             | Widget::Compass
             | Widget::Minimap
             | Widget::Travel
@@ -577,6 +583,7 @@ impl Widget {
             Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => (260.0, 40.0),
             Widget::ExperienceTotals | Widget::Resources | Widget::Reserve => (260.0, 60.0),
             Widget::Spellbook | Widget::Containers | Widget::Inventory => (280.0, 200.0),
+            Widget::Trainer => (460.0, 380.0),
             Widget::WorldEvents => (300.0, 80.0),
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)

@@ -121,6 +121,7 @@ impl Play {
             tags: view.tags,
             minimap: view.minimap,
             travel: view.travel,
+            trainer: view.trainer,
             hydra,
         };
         let ((drawn, insides), released) = self.draw_windows(&context, area, seen, view.others);
@@ -271,6 +272,7 @@ impl Play {
             Some(Clicked::Track(change)) => self.track(change),
             Some(Clicked::Room { id, brief }) => self.out = Some(super::Asked::Room { id, brief }),
             Some(Clicked::Command(line)) => self.out = Some(super::Asked::Command(line)),
+            Some(Clicked::Trainer(ask)) => self.out = Some(super::Asked::Trainer(ask)),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}
         }

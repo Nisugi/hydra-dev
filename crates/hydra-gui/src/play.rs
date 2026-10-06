@@ -101,6 +101,8 @@ pub(crate) enum Asked {
     /// Run this on the character's own command line, its command symbol
     /// put before it: a travel command from its minimap.
     Command(String),
+    /// Do this with the character's skill trainer.
+    Trainer(crate::trainer::Ask),
 }
 
 /// What a play window shows this frame.
@@ -127,6 +129,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
     /// What its Travel widget shows; `None` with none placed.
     pub(crate) travel: Option<&'a crate::widget::travel::TravelView>,
+    /// What its skill trainer shows.
+    pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
     /// How its creatures' tags look, while `.targetid` shows them.
     pub(crate) tags: Option<hydra_model::targetid::Style>,
 }

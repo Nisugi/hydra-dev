@@ -401,6 +401,7 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
                 who: Some(if who.contains(':') { who } else { &other.name }),
                 minimap: other.minimap.as_ref(),
                 travel: None,
+                trainer: None,
                 ..drawing.seen
             };
             // Another character's widget sends nothing on this one's.

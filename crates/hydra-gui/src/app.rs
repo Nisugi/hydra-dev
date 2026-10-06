@@ -279,11 +279,37 @@ impl App {
         found
     }
 
+    /// What the Skill trainer widget on `seat` asked, done.
+    fn trainer_asked(&self, seats: &[Arc<Seat>], seat: &Seat, ask: crate::trainer::Ask) {
+        use crate::trainer::{Ask, Asked as For};
+        match ask {
+            Ask::Load | Ask::Web => {
+                seat.ask_goals(if ask == Ask::Load {
+                    For::Trainer
+                } else {
+                    For::Web
+                });
+                seat.send("goals");
+            }
+            Ask::Change(change) => seat.change_goals(change),
+            Ask::Apply => {
+                if let Some(seat) = seats.iter().find(|each| each.id == seat.id) {
+                    seat.apply_goals(&self.runtime, self.sessions.wake());
+                }
+            }
+        }
+    }
+
     /// What a play window asked for, done.
     fn asked(&mut self, context: &egui::Context, seats: &[Arc<Seat>], seat: &Seat, asked: Asked) {
         match asked {
             Asked::Send(line) => {
                 if !self.window_command(seat, &line) {
+                    // `goals` is the trainer's; `goals web`, the browser's.
+                    let (line, asked) = crate::trainer::typed(&line);
+                    if let Some(asked) = asked {
+                        seat.ask_goals(asked);
+                    }
                     seat.send(&line);
                 }
             }
@@ -302,6 +328,7 @@ impl App {
                 }
             }
             Asked::Command(line) => seat.send(&format!("{}{line}", self.symbol_of(seat))),
+            Asked::Trainer(ask) => self.trainer_asked(seats, seat, ask),
             Asked::SavePreset(preset) => self.presets.keep(preset),
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {
@@ -395,6 +422,11 @@ impl App {
                 let seat = &character.seat;
                 Some((seat.id, self.saved.view(&self.data, seat, now)?))
             })
+            .collect();
+        let trainers: BTreeMap<u32, crate::trainer::TrainerView> = self
+            .characters
+            .values()
+            .map(|character| (character.seat.id, character.seat.trainer()))
             .collect();
         let everyone: Vec<(u32, Other)> = self
             .characters
@@ -511,6 +543,7 @@ impl App {
                     set: chosen,
                     minimap: maps.get(&seat.id),
                     travel: travels.get(&seat.id),
+                    trainer: trainers.get(&seat.id),
                     tags: tags.get(&seat.id).copied(),
                 };
                 asked.extend(

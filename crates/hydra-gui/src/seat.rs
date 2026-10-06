@@ -42,6 +42,13 @@ impl Wake {
         }
     }
 
+    /// Open `url` in the browser.
+    fn open(&self, url: &str) {
+        if let Some(context) = self.0.get() {
+            context.open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+
     /// Repaint the hub and the play window `viewport`.
     fn wake(&self, viewport: egui::ViewportId) {
         if let Some(context) = self.0.get() {
@@ -73,6 +80,8 @@ pub struct Seat {
     log: std::sync::OnceLock<hydra_session::PlayerLog>,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
+    /// Its skill trainer (`trainer.rs`).
+    trainer: Mutex<crate::trainer::Trainer>,
 }
 
 impl Seat {
@@ -100,6 +109,7 @@ impl Seat {
             typed,
             log: std::sync::OnceLock::new(),
             handle: Some(handle.clone()),
+            trainer: Mutex::default(),
         });
         runtime.spawn(feed(
             Arc::clone(&seat),
@@ -127,6 +137,7 @@ impl Seat {
             typed,
             log: std::sync::OnceLock::new(),
             handle: None,
+            trainer: Mutex::default(),
         });
         (seat, lines)
     }
@@ -177,6 +188,75 @@ impl Seat {
         *lock(&self.lifecycle)
     }
 
+    /// What its skill trainer shows.
+    pub(crate) fn trainer(&self) -> crate::trainer::TrainerView {
+        lock(&self.trainer).view.clone()
+    }
+
+    /// `goals` was typed, for `asked`: the link the game answers with goes
+    /// there.
+    pub(crate) fn ask_goals(&self, asked: crate::trainer::Asked) {
+        lock(&self.trainer).ask(asked);
+    }
+
+    /// A change to its trainer's goals: `id` stepped up or down `times`
+    /// ranks, or every goal put back.
+    pub(crate) fn change_goals(&self, change: crate::trainer::Change) {
+        let mut trainer = lock(&self.trainer);
+        let Some(goals) = trainer.view.goals.as_mut() else {
+            return;
+        };
+        match change {
+            crate::trainer::Change::Step { id, up, times } => {
+                let _ = goals.step(id, times, up);
+            }
+            crate::trainer::Change::Reset => goals.reset(),
+        }
+    }
+
+    /// Apply its trainer's goals on the website, on `runtime`, waking
+    /// `wake` with what came of it.
+    pub(crate) fn apply_goals(self: &Arc<Self>, runtime: &tokio::runtime::Handle, wake: Wake) {
+        let (session, goals) = {
+            let mut trainer = lock(&self.trainer);
+            let (Some(session), Some(goals)) =
+                (trainer.session.clone(), trainer.view.goals.clone())
+            else {
+                return;
+            };
+            trainer.view.status = crate::trainer::Status::Applying;
+            (session, goals)
+        };
+        let seat = Arc::clone(self);
+        runtime.spawn(async move {
+            let applied = session.apply(&goals).await;
+            lock(&seat.trainer).applied(applied);
+            wake.wake(seat.viewport());
+        });
+    }
+
+    /// The game sent the link `url`: read as the trainer's, opened in the
+    /// browser, or neither, as `goals` asked.
+    fn launched(self: &Arc<Self>, url: &str, wake: &Wake) {
+        let link = lock(&self.trainer).launched(url);
+        match link {
+            crate::trainer::Link::Open(url) => wake.open(&url),
+            crate::trainer::Link::Refused => {}
+            crate::trainer::Link::Read(url) => {
+                let seat = Arc::clone(self);
+                let wake = wake.clone();
+                tokio::spawn(async move {
+                    let read = match hydra_net::trainer::Trainer::new() {
+                        Ok(session) => session.fetch(&url).await.map(|goals| (session, goals)),
+                        Err(why) => Err(why),
+                    };
+                    lock(&seat.trainer).read(read);
+                    wake.wake(seat.viewport());
+                });
+            }
+        }
+    }
+
     /// Its play window's own native window.
     #[must_use]
     pub fn viewport(&self) -> egui::ViewportId {
@@ -215,6 +295,11 @@ async fn feed(
                             let (generation, matcher) = highlights.for_character(&character);
                             built = generation;
                             seat.story().highlight_with(Some(matcher));
+                        }
+                        if let Event::Frame(frame) = &event
+                            && let hydra_protocol::Frame::LaunchUrl { url } = frame.as_ref()
+                        {
+                            seat.launched(url, &wake);
                         }
                         let mut story = seat.story();
                         story.hear(&event);

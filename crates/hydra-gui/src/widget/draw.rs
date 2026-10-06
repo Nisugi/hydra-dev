@@ -113,6 +113,14 @@ pub(super) fn draw(
             scrolled(ui, &mut |ui| clicked = lists::reserve(ui, state, own));
             return clicked;
         }
+        // Only the window's own character's: another's has none here.
+        Widget::Trainer => {
+            let mut clicked = None;
+            scrolled(ui, &mut |ui| {
+                clicked = super::trainer::trainer(ui, seen.trainer);
+            });
+            return clicked;
+        }
         // Another character's only shows: its ids are not this window's to
         // send.
         Widget::Inventory => {

@@ -46,6 +46,7 @@ impl Scene {
             set: 0,
             minimap: None,
             travel: None,
+            trainer: None,
             tags: None,
         };
         if let Some(asked) = self.play.show(ui, &view) {

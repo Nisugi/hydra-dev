@@ -420,6 +420,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let chosen = Chosen {
@@ -489,6 +490,7 @@ mod tests {
                         tags: None,
                         minimap: None,
                         travel: None,
+                        trainer: None,
                         hydra: true,
                     };
                     let chosen = Chosen {
@@ -565,6 +567,7 @@ mod tests {
                         tags: None,
                         minimap: None,
                         travel: None,
+                        trainer: None,
                         hydra: true,
                     };
                     let _ = Widget::Story.draw_with(ui, &seen, Id::new("p"), &Chosen::default());
@@ -602,6 +605,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, Id::new("b"), &Chosen::default());
@@ -630,6 +634,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, Id::new("long"), &Chosen::default());
@@ -673,6 +678,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let _ = Widget::Story.draw_with(ui, &seen, Id::new("hidden"), &Chosen::default());

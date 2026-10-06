@@ -183,6 +183,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    trainer: None,
                     hydra: true,
                 };
                 let clicked = widget.draw(ui, &seen, Id::new("dialog"));

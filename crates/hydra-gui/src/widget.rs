@@ -30,6 +30,7 @@ pub(crate) mod minimap;
 pub(crate) mod quick;
 mod room;
 mod split;
+mod trainer;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
@@ -72,6 +73,9 @@ pub(crate) struct Seen<'a> {
     /// Its saved places and the way travel shows, for a Travel widget;
     /// `None` on another character's window.
     pub(crate) travel: Option<&'a travel::TravelView>,
+    /// Its skill trainer, for a Skill trainer widget; `None` on another
+    /// character's window.
+    pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
 }
 
 /// Another character running in this Hydra, as a widget that follows it sees
@@ -189,6 +193,8 @@ pub(crate) enum Clicked {
     /// A line for the character's own command line, its command symbol
     /// put before it: the minimap's `route2` and `go2`.
     Command(String),
+    /// What the Skill trainer widget asks of the character's trainer.
+    Trainer(crate::trainer::Ask),
 }
 
 impl From<crate::text::Acted> for Clicked {
