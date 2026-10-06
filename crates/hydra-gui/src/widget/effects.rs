@@ -7,7 +7,10 @@
 //! an amber Missing box at the top. Right-click a row to track it, untrack
 //! it, or change what it carries; *Track all listed* tracks every row.
 
+use std::borrow::Cow;
+
 use egui::{Color32, RichText, Sense};
+use hydra_model::state::custom_timers::List;
 use hydra_model::{Effect, GameState};
 use serde::{Deserialize, Serialize};
 
@@ -17,11 +20,43 @@ use crate::bar::{Amount, Bar, Says};
 use crate::theme::{self, T};
 use crate::tracked::{self, Change, Tracked, TrackedEffects};
 
-/// One row of a list: an effect that is up, and its time left.
+/// One row of a list: an effect that is up, and its time left. A timer of
+/// the player's own is a row too, made an effect of its list.
 struct Up<'a> {
     category: Category,
-    effect: &'a Effect,
+    effect: Cow<'a, Effect>,
     left: Option<u32>,
+}
+
+/// The player's own timers in `list` that are running at the game's
+/// second `now`: each as an effect of the list `game_id`, filled by how
+/// much of it is left, and its seconds left.
+fn own_timers(state: &GameState, list: List, game_id: &str) -> Vec<(Effect, u32)> {
+    let Some(now) = state.game_time_now() else {
+        return Vec::new();
+    };
+    state
+        .custom_timers
+        .timers()
+        .filter(|(_, timer)| timer.list == list)
+        .filter_map(|(name, timer)| {
+            let left = timer.ends.checked_sub(now).filter(|left| *left > 0)?;
+            let whole = timer
+                .set_at
+                .and_then(|set_at| timer.ends.checked_sub(set_at))
+                .filter(|whole| *whole >= left);
+            let percent = whole.map_or(100, |whole| left * 100 / whole);
+            Some((
+                Effect {
+                    category: game_id.to_owned(),
+                    text: name.to_owned(),
+                    ends_at: Some(timer.ends),
+                    percent,
+                },
+                left,
+            ))
+        })
+        .collect()
 }
 
 /// The effects of `category` that are up, one per name: the one with the
@@ -37,16 +72,25 @@ fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
         let left = now.and_then(|now| state.effects.remaining(id, now));
         match rows.iter_mut().find(|row| row.effect.text == effect.text) {
             Some(row) if left > row.left => {
-                row.effect = effect;
+                row.effect = Cow::Borrowed(effect);
                 row.left = left;
             }
             Some(_) => {}
             None => rows.push(Up {
                 category,
-                effect,
+                effect: Cow::Borrowed(effect),
                 left,
             }),
         }
+    }
+    // The player's own timers filed with this list, after the game's.
+    let list = List::named(category.game_id()).unwrap_or_default();
+    for (effect, left) in own_timers(state, list, category.game_id()) {
+        rows.push(Up {
+            category,
+            effect: Cow::Owned(effect),
+            left: Some(left),
+        });
     }
     rows
 }
@@ -113,15 +157,25 @@ pub(crate) struct TimersLook {
     pub(crate) only_tracked: bool,
     /// The Missing box at the top.
     pub(crate) missing: bool,
+    /// The player's own custom timers, after the lists.
+    #[serde(default = "shown")]
+    pub(crate) custom: bool,
+}
+
+/// On, for a switch a page kept before it had it.
+const fn shown() -> bool {
+    true
 }
 
 impl Default for TimersLook {
-    /// Buffs, debuffs and cooldowns, every one, no Missing box.
+    /// Buffs, debuffs and cooldowns, every one, no Missing box, and the
+    /// player's own timers.
     fn default() -> Self {
         Self {
             lists: vec![Category::Buffs, Category::Debuffs, Category::Cooldowns],
             only_tracked: false,
             missing: false,
+            custom: true,
         }
     }
 }
@@ -160,6 +214,12 @@ pub(super) fn timers(
         missing_box(ui, state, &gone, &mut clicked);
     }
     let mut any = false;
+    if look.custom {
+        for (effect, left) in own_timers(state, List::Custom, "") {
+            any = true;
+            own_bar(ui, &effect, left);
+        }
+    }
     for category in shown {
         let rows = up(state, category);
         let names: Vec<String> = rows.iter().map(|row| row.effect.text.clone()).collect();
@@ -177,6 +237,32 @@ pub(super) fn timers(
         ui.weak("None.");
     }
     clicked
+}
+
+/// One of the player's own custom timers in the Timers panel: its mark,
+/// its name and time left, and a bar of how much is left.
+fn own_bar(ui: &mut egui::Ui, effect: &Effect, left: u32) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("◆").color(theme::color(ui.ctx(), T::Accent)));
+        ui.add(
+            Bar::new(
+                &format!("{} {}", effect.text, clock(left)),
+                Some(Amount {
+                    percent: effect.percent,
+                    current: None,
+                    max: None,
+                }),
+            )
+            .fill(theme::color(ui.ctx(), T::Accent))
+            .size([ui.available_width(), 16.0])
+            .says(Says {
+                label: true,
+                numbers: false,
+                percent: false,
+                words: false,
+            }),
+        );
+    });
 }
 
 /// A list's mark in the Timers panel.
@@ -418,7 +504,12 @@ fn typed(
 }
 
 /// The Timers panel's two switches, as its page names each: key, label, help.
-const SWITCHES: [(&str, &str, &str); 2] = [
+const SWITCHES: [(&str, &str, &str); 3] = [
+    (
+        "custom",
+        "Your own timers",
+        "Show your custom timers, from .timer, a highlight or a script.",
+    ),
     (
         "only_tracked",
         "Only tracked",
@@ -436,6 +527,7 @@ fn is_on(look: &TimersLook, key: &str) -> Option<bool> {
     match key {
         "only_tracked" => Some(look.only_tracked),
         "missing" => Some(look.missing),
+        "custom" => Some(look.custom),
         _ => Category::ALL
             .into_iter()
             .find(|category| category.game_id() == key)
@@ -484,6 +576,7 @@ pub(crate) fn timers_set(look: &mut TimersLook, key: &str, to: Option<&str>) -> 
     match key {
         "only_tracked" => look.only_tracked = on,
         "missing" => look.missing = on,
+        "custom" => look.custom = on,
         _ => {
             let category = Category::ALL
                 .into_iter()
@@ -553,11 +646,77 @@ mod tests {
         for frame in parser.parse_line("<prompt time=\"200\">&gt;</prompt>") {
             state.apply(&frame);
         }
-        let names: Vec<&str> = up(&state, Category::Buffs)
-            .iter()
-            .map(|row| row.effect.text.as_str())
-            .collect();
+        let rows = up(&state, Category::Buffs);
+        let names: Vec<&str> = rows.iter().map(|row| row.effect.text.as_str()).collect();
         assert_eq!(names, ["Heroism"]);
+    }
+
+    /// The state at the game's second `now`, with the player's own timers
+    /// `timers`: a name, the second it ends, its list.
+    fn timed(now: u32, timers: &[(&str, u32, &str)]) -> GameState {
+        let mut state = listing(&[(Category::Buffs, &["Heroism"])]);
+        let mut parser = hydra_protocol::Parser::new();
+        for frame in parser.parse_line(&format!("<prompt time=\"{now}\">&gt;</prompt>")) {
+            state.apply(&frame);
+        }
+        for (name, ends, list) in timers {
+            state.apply(&hydra_protocol::Frame::Timer {
+                id: (*name).to_owned(),
+                value: *ends,
+                category: Some((*list).to_owned()),
+            });
+        }
+        state
+    }
+
+    /// A timer of the player's own filed with the buffs is a row of the
+    /// Buffs list, with its time left and how much of it is left; one run
+    /// out, or filed elsewhere, is not.
+    #[test]
+    fn a_players_timer_is_a_row_of_its_list() {
+        let mut state = timed(
+            1_000,
+            &[
+                ("cata", 1_090, "buff"),
+                ("gone", 900, "buff"),
+                ("stun", 1_030, "debuff"),
+                ("mine", 1_030, "custom"),
+            ],
+        );
+        // Set at 1,000; half its time gone at 1,045.
+        let mut parser = hydra_protocol::Parser::new();
+        for frame in parser.parse_line("<prompt time=\"1045\">&gt;</prompt>") {
+            state.apply(&frame);
+        }
+        let rows = up(&state, Category::Buffs);
+        let names: Vec<&str> = rows.iter().map(|row| row.effect.text.as_str()).collect();
+        assert_eq!(names, ["Heroism", "cata"]);
+        let cata = rows
+            .iter()
+            .find(|row| row.effect.text == "cata")
+            .expect("a row");
+        assert_eq!(cata.left, Some(45));
+        assert_eq!(cata.effect.percent, 50);
+    }
+
+    /// The Timers panel shows the player's own custom timers, marked as
+    /// theirs, until its page says not to.
+    #[test]
+    fn the_timers_panel_shows_the_players_own() {
+        let state = timed(1_000, &[("mine", 1_090, "custom")]);
+        let drawn = |look: TimersLook| {
+            let state = state.clone();
+            let harness = Harness::builder()
+                .with_size((300.0, 200.0))
+                .build_ui(move |ui| {
+                    let _ = timers(ui, Some(&state), None, &look);
+                });
+            harness.query_by_label_contains("mine").is_some()
+        };
+        assert!(drawn(TimersLook::default()), "shown");
+        let mut off = TimersLook::default();
+        timers_set(&mut off, "custom", Some("off")).expect("a switch");
+        assert!(!drawn(off), "switched off");
     }
 
     /// A list shows a tracked effect that is down in its Missing box, a
