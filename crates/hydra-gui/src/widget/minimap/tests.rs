@@ -640,6 +640,7 @@ fn aboard(sailing: hydra_map::Sailing, heading: Option<hydra_map::Heading>) -> M
     MinimapView::Ocean {
         sailing,
         heading,
+        wheel: Some("to the south".to_owned()),
         deck: Some((Arc::new(town()), 2)),
         course: None,
     }
@@ -660,6 +661,7 @@ fn a_course_is_drawn_from_the_ship_on() {
             stated: true,
         },
         heading: Some(hydra_map::Heading::Southwest),
+        wheel: None,
         deck: None,
         course: Some(Arc::new(hydra_map::ShownCourse {
             rooms,

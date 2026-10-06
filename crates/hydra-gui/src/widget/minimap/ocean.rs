@@ -8,7 +8,8 @@
 //! ([`Sailing`]), with a tick the way it last moved; in port the ring is on
 //! the port. A ring drawn broken is a place reckoned from the ship's moves,
 //! not one the game stated. A course travel shows (`.sail`) is drawn from
-//! the ship on, and said at the top: the rooms left, and the heading to
+//! the ship on, and said at the top: where the wheel is turned, the rooms
+//! left, and the heading to
 //! hold next.
 //!
 //! The camera is the minimap's own kind, kept apart from the land map's:
@@ -40,6 +41,8 @@ struct Aboard<'a> {
     sailing: Sailing,
     /// The way it last moved.
     heading: Option<Heading>,
+    /// Where the wheel is turned, as the game put it.
+    wheel: Option<&'a str>,
     /// The deck plan, and the room of it the character is in.
     deck: Option<(&'a Arc<MapScene>, u32)>,
     /// The course shown.
@@ -84,6 +87,7 @@ pub(super) fn shown(
     let Some(MinimapView::Ocean {
         sailing,
         heading,
+        wheel,
         deck,
         course,
     }) = view
@@ -93,6 +97,7 @@ pub(super) fn shown(
     let aboard = Aboard {
         sailing: *sailing,
         heading: *heading,
+        wheel: wheel.as_deref(),
         deck: deck.as_ref().map(|(scene, room)| (scene, *room)),
         course: course.as_deref(),
         flow: look.flow,
@@ -157,6 +162,15 @@ fn draw(
             |port| format!("In port: {}.", port.name),
         )),
         Sailing::At { .. } | Sailing::Ashore => ahead.flatten(),
+    };
+    // The wheel first: it is what the player turns.
+    let wheel = aboard
+        .wheel
+        .filter(|_| !matches!(aboard.sailing, Sailing::Docked { .. }))
+        .map(|wheel| format!("Wheel {wheel}."));
+    let note = match (wheel, note) {
+        (Some(wheel), Some(note)) => Some(format!("{wheel} {note}")),
+        (wheel, note) => wheel.or(note),
     };
     if let Some(note) = note {
         // On the map's ground, so the water under it does not show through.
@@ -289,18 +303,36 @@ fn draw_names(
     to_screen: &dyn Fn(Vec2) -> Pos2,
     zoom: f32,
 ) {
+    // Each name on a patch of the map's ground, so the water does not
+    // run through its letters; and none over another: a name that would
+    // land on one placed before it moves down until it is clear.
     let muted = theme::color(painter.ctx(), T::MapMuted);
+    let ground = theme::color(painter.ctx(), T::MapBackground);
+    let font = FontId::proportional((zoom * 0.9).clamp(10.0, 15.0));
+    let mut placed: Vec<Rect> = Vec::new();
     for (sea, middle) in seas(ocean) {
         let at = to_screen(*middle);
-        if rect.expand(60.0).contains(at) {
-            painter.text(
-                at,
-                egui::Align2::CENTER_CENTER,
-                sea,
-                FontId::proportional((zoom * 0.9).clamp(9.0, 15.0)),
-                muted.gamma_multiply(0.75),
-            );
+        if !rect.expand(60.0).contains(at) {
+            continue;
         }
+        let words = painter.layout_no_wrap(sea.clone(), font.clone(), muted);
+        let size = words.size() + vec2(8.0, 2.0);
+        let mut backing = Rect::from_center_size(at, size);
+        for _ in 0..8 {
+            match placed.iter().find(|taken| taken.intersects(backing)) {
+                Some(taken) => {
+                    backing = backing.translate(vec2(0.0, taken.max.y - backing.min.y + 2.0));
+                }
+                None => break,
+            }
+        }
+        placed.push(backing);
+        painter.rect_filled(
+            backing,
+            theme::corner(painter.ctx()),
+            ground.gamma_multiply(0.85),
+        );
+        painter.galley(backing.min + vec2(4.0, 1.0), words, muted);
     }
     let door = theme::color(painter.ctx(), T::MapDoor);
     for port in ocean.ports() {

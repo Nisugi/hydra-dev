@@ -32,6 +32,9 @@ pub enum MinimapView {
         sailing: crate::Sailing,
         /// The way it last moved.
         heading: Option<crate::Heading>,
+        /// Where the wheel is turned, as the game put it: `to the south`,
+        /// `toward a port`, `nowhere in particular`; `None` when not known.
+        wheel: Option<String>,
         /// The deck plan, laid out, and the room of it the character is
         /// in; `None` until it is laid out.
         deck: Option<(Arc<MapScene>, u32)>,

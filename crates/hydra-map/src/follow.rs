@@ -85,6 +85,7 @@ impl Follower {
                     .legs
                     .back()
                     .and_then(|leg| crate::Heading::named(&leg.heading)),
+                wheel: state.ship.gear.wheel.clone(),
                 deck: match land {
                     MinimapView::Here { scene, room, .. } => Some((scene, room)),
                     _ => None,
