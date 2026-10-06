@@ -97,6 +97,8 @@ pub(crate) struct Draft {
     substitute: Option<String>,
     redirect: Option<String>,
     copy: bool,
+    flag: Option<hydra_ui::highlight::Mark>,
+    status: Option<hydra_ui::highlight::Mark>,
     /// Kept as it was: the list switches it.
     off: bool,
     /// The line to try it on.
@@ -154,6 +156,8 @@ impl Draft {
             substitute: rule.substitute.clone(),
             redirect: rule.redirect.clone(),
             copy: rule.copy,
+            flag: rule.flag.clone(),
+            status: rule.status.clone(),
             off: rule.off,
             test: String::new(),
         }
@@ -202,6 +206,8 @@ impl Draft {
             substitute: self.substitute.clone(),
             redirect: self.redirect.clone(),
             copy: self.copy,
+            flag: self.flag.clone(),
+            status: self.status.clone(),
             off: self.off,
         }
     }

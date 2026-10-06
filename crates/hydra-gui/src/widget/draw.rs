@@ -282,6 +282,12 @@ pub(super) fn draw(
         Widget::Indicator(indicator) => {
             status::indicator(ui, *indicator, state, &named(indicator.name()));
         }
+        Widget::Statuses => {
+            let now = state.and_then(hydra_model::GameState::game_time_now);
+            scrolled(ui, &mut |ui| {
+                status::statuses(ui, &seen.story.statuses, now);
+            });
+        }
         Widget::Effects(category) => {
             let mut clicked = None;
             scrolled(ui, &mut |ui| {

@@ -326,6 +326,18 @@ impl Flags {
         }
     }
 
+    /// The flags up at `now`, by name, each with the seconds it has left;
+    /// none for one set until cleared.
+    pub fn lit(&self, now: Option<u32>) -> impl Iterator<Item = (&str, Option<u32>)> {
+        self.up.iter().filter_map(move |(name, until)| match until {
+            None => Some((name.as_str(), None)),
+            Some(until) => {
+                let now = now?;
+                (now < *until).then(|| (name.as_str(), Some(until - now)))
+            }
+        })
+    }
+
     /// The flags up at `now`, by name.
     pub fn names(&self, now: Option<u32>) -> impl Iterator<Item = &str> {
         self.up
@@ -377,6 +389,8 @@ impl Edge {
 pub struct World<'a> {
     pub state: &'a GameState,
     pub flags: &'a Flags,
+    /// The custom statuses lit, which `indicator` reads as the game's.
+    pub statuses: &'a Flags,
     /// The wall clock's seconds, for the time of day.
     pub unix: i64,
 }
@@ -420,7 +434,10 @@ impl Condition {
             }),
             Self::RtActive => state.in_roundtime() == Some(true),
             Self::CtActive => state.in_casttime() == Some(true),
-            Self::Indicator { id, active } => state.status.get(id) == *active,
+            Self::Indicator { id, active } => {
+                let lit = state.status.get(id) || world.statuses.is_up(id, now);
+                lit == *active
+            }
             Self::Vital {
                 vital,
                 cmp,

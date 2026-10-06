@@ -51,6 +51,8 @@ struct Built {
     timer: Option<Timer>,
     /// What the words found are written as instead.
     substitute: Option<String>,
+    flag: Option<super::Mark>,
+    status: Option<super::Mark>,
     /// The stream the line goes to, and whether it stays where it was.
     redirect: Option<(String, bool)>,
     /// What must hold for it to act.
@@ -101,6 +103,10 @@ pub struct Fired {
     pub cooldown: Duration,
     /// The timer it starts or clears.
     pub timer: Option<Timing>,
+    /// The flag it sets or clears.
+    pub flag: Option<super::Mark>,
+    /// The custom status it lights or puts out.
+    pub status: Option<super::Mark>,
 }
 
 /// What the highlights made of one line.
@@ -212,6 +218,8 @@ impl Matcher {
             rumble: built.rumble.clone(),
             cooldown: built.cooldown,
             timer: built.timing(""),
+            flag: built.flag.clone(),
+            status: built.status.clone(),
         })
     }
 
@@ -275,12 +283,16 @@ impl Matcher {
                 rumble: built.rumble.clone(),
                 cooldown: built.cooldown,
                 timer: built.timing(&text),
+                flag: built.flag.clone(),
+                status: built.status.clone(),
             };
             if calls.sound.is_some()
                 || calls.alert.is_some()
                 || calls.notify.is_some()
                 || calls.rumble.is_some()
                 || calls.timer.is_some()
+                || calls.flag.is_some()
+                || calls.status.is_some()
             {
                 fired.push(calls);
             }
@@ -337,6 +349,8 @@ impl Built {
             notify: None,
             rumble: None,
             cooldown: self.cooldown,
+            flag: None,
+            status: None,
             timer: Some(Timing {
                 name: timer.name.clone(),
                 seconds: None,
@@ -386,11 +400,21 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
         || rule.alert.is_some()
         || rule.notify.is_some()
         || rule.rumble.is_some()
-        || rule.timer.is_some();
+        || rule.timer.is_some()
+        || rule.flag.is_some()
+        || rule.status.is_some();
     if acts {
         Ok(())
     } else {
         Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned())
+    }
+}
+
+/// A flag or status, `what`, as written; refused with no name.
+fn mark(written: Option<&super::Mark>, what: &str) -> Result<Option<super::Mark>, String> {
+    match written {
+        Some(mark) if mark.name().is_empty() => Err(format!("its {what} has no name")),
+        other => Ok(other.cloned()),
     }
 }
 
@@ -484,6 +508,8 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         cooldown,
         timer,
         substitute,
+        flag: mark(rule.flag.as_ref(), "flag")?,
+        status: mark(rule.status.as_ref(), "status")?,
         redirect: match rule.redirect.as_deref().map(str::trim) {
             Some(stream) if !stream.is_empty() => Some((stream.to_owned(), rule.copy)),
             _ => None,

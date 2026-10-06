@@ -31,6 +31,47 @@ impl Say {
     }
 }
 
+/// A flag or a custom status a highlight sets: by its name alone, set
+/// until cleared; or `{ name = "ready", seconds = 30 }`, set for that long;
+/// or `{ name = "ready", clear = true }`, cleared.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum Mark {
+    Named(String),
+    Full {
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        seconds: Option<u32>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        clear: bool,
+    },
+}
+
+impl Mark {
+    /// Its name.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Named(name) | Self::Full { name, .. } => name.trim(),
+        }
+    }
+
+    /// How long it is set for; `None` until cleared.
+    #[must_use]
+    pub const fn seconds(&self) -> Option<u32> {
+        match self {
+            Self::Named(_) => None,
+            Self::Full { seconds, .. } => *seconds,
+        }
+    }
+
+    /// It clears, rather than sets.
+    #[must_use]
+    pub const fn clears(&self) -> bool {
+        matches!(self, Self::Full { clear: true, .. })
+    }
+}
+
 /// One highlight.
 #[expect(
     clippy::struct_excessive_bools,
@@ -76,6 +117,13 @@ pub struct Rule {
     /// The line redirected is kept where it was as well.
     #[serde(default, skip_serializing_if = "is_false")]
     pub copy: bool,
+    /// A flag set or cleared: what a condition's `flag` reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flag: Option<Mark>,
+    /// A custom status lit or put out: shown in the Custom statuses widget,
+    /// and read by a condition's `indicator` as the game's own are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<Mark>,
     /// A sound to play: a file name in the sounds folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
@@ -152,6 +200,8 @@ impl Default for Rule {
             substitute: None,
             redirect: None,
             copy: false,
+            flag: None,
+            status: None,
             sound: None,
             alert: None,
             notify: None,

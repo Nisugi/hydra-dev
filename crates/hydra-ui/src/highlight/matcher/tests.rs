@@ -227,6 +227,8 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             rumble: None,
             cooldown: Duration::from_secs(3),
             timer: None,
+            flag: None,
+            status: None,
         }]
     );
     assert_eq!(
@@ -495,6 +497,7 @@ fn when_gates_a_highlight() {
         let world = World {
             state,
             flags: &flags,
+            statuses: &flags,
             unix: 0,
         };
         let response = matcher.respond_in(&line, Some(&world));
@@ -555,6 +558,7 @@ fn a_condition_alone_is_built_and_watched() {
     let world = World {
         state: &state,
         flags: &flags,
+        statuses: &flags,
         unix: 0,
     };
     let watched: Vec<(&str, bool, Duration)> = matcher.conditions(&world).collect();
@@ -642,4 +646,33 @@ fn a_redirect_names_its_stream() {
             .redirect,
         None
     );
+}
+
+/// A flag or status with no name is refused; a condition alone may only
+/// set a flag.
+#[test]
+fn a_flag_needs_a_name_and_is_enough_to_act() {
+    use crate::condition::Condition;
+    use crate::highlight::Mark;
+    let rules = file(vec![
+        (
+            "nameless",
+            Rule {
+                flag: Some(Mark::Named("  ".to_owned())),
+                ..rule("x")
+            },
+        ),
+        (
+            "flagger",
+            Rule {
+                when: Some(Condition::RtActive),
+                flag: Some(Mark::Named("busy".to_owned())),
+                ..Rule::default()
+            },
+        ),
+    ]);
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    let fired = matcher.fired_alone("flagger").expect("it acts");
+    assert_eq!(fired.flag, Some(Mark::Named("busy".to_owned())));
 }

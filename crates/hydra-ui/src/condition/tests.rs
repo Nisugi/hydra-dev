@@ -61,6 +61,7 @@ fn holds(condition: &Condition, state: &GameState, flags: &Flags) -> bool {
     condition.holds(&World {
         state,
         flags,
+        statuses: &Flags::default(),
         unix: 0,
     })
 }

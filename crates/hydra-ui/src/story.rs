@@ -177,6 +177,8 @@ pub struct Story {
     seen: Option<Arc<hydra_session::Snapshot>>,
     /// The flags the triggers set.
     pub flags: crate::condition::Flags,
+    /// The custom statuses the triggers lit.
+    pub statuses: crate::condition::Flags,
     /// Each condition alone, watched for the moment it comes to hold.
     edges: HashMap<String, crate::condition::Edge>,
     /// The banners raised, oldest first, each with when.
@@ -350,6 +352,7 @@ impl Story {
         Some(crate::condition::World {
             state: &seen.state,
             flags: &self.flags,
+            statuses: &self.statuses,
             unix: jiff::Timestamp::now().as_second(),
         })
     }
@@ -388,7 +391,28 @@ impl Story {
     /// cooldown.
     fn attend(&mut self, fired: Vec<crate::highlight::Fired>) {
         let now = Instant::now();
+        let clock = self
+            .seen
+            .as_ref()
+            .and_then(|seen| seen.state.game_time_now());
         for fired in fired {
+            // A flag or a status is set at every find, its cooldown aside.
+            for (mark, kept) in [
+                (&fired.flag, &mut self.flags),
+                (&fired.status, &mut self.statuses),
+            ] {
+                let Some(mark) = mark else {
+                    continue;
+                };
+                if mark.clears() {
+                    kept.clear(mark.name());
+                } else {
+                    let until = mark
+                        .seconds()
+                        .and_then(|seconds| clock.map(|clock| clock.saturating_add(seconds)));
+                    kept.set(mark.name(), until);
+                }
+            }
             let waiting = self
                 .called
                 .get(&fired.name)
@@ -1332,6 +1356,68 @@ A kobold arrives.
             .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
             .collect();
         assert_eq!(loot, ["You gather 50 silver.", "A kobold arrives."]);
+    }
+    /// A line sets a flag for its seconds, on the game's clock, another
+    /// clears it; a status lit is what a condition's indicator reads.
+    #[test]
+    fn a_line_sets_a_flag_and_lights_a_status() {
+        use crate::condition::{Condition, World};
+        use crate::highlight::{HighlightFile, Matcher};
+        let file = HighlightFile::parse(concat!(
+            "[highlight.ready]
+text = \"You feel ready\"
+",
+            "flag = { name = \"ready\", seconds = 30 }
+status = \"Primed\"
+",
+            "[highlight.spent]
+text = \"You feel spent\"
+",
+            "flag = { name = \"ready\", clear = true }
+",
+        ))
+        .expect("the file");
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        let mut state = GameState::default();
+        state.apply(&Frame::Prompt {
+            time: "1000".to_owned(),
+            text: ">".to_owned(),
+        });
+        story.see(Arc::new(hydra_session::Snapshot {
+            state: state.clone(),
+            lifecycle: State::Ready,
+            generation: hydra_session::Generation::FIRST,
+        }));
+        heard(
+            &mut story,
+            "You feel ready.
+<prompt time=\"1000\">&gt;</prompt>
+",
+        );
+        assert!(story.flags.is_up("ready", Some(1029)));
+        assert!(!story.flags.is_up("ready", Some(1030)), "for its seconds");
+        let primed = Condition::Indicator {
+            id: "primed".to_owned(),
+            active: true,
+        };
+        let world = World {
+            state: &state,
+            flags: &story.flags,
+            statuses: &story.statuses,
+            unix: 0,
+        };
+        assert!(primed.holds(&world), "a status is an indicator");
+        heard(
+            &mut story,
+            "You feel spent.
+<prompt time=\"1001\">&gt;</prompt>
+",
+        );
+        assert!(!story.flags.is_up("ready", Some(1001)));
+        assert!(story.statuses.is_up("primed", Some(5000)), "until cleared");
     }
 }
 

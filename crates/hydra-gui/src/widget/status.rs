@@ -263,6 +263,32 @@ pub(super) fn indicator(
     );
 }
 
+/// The custom statuses `lit` at server second `now`, each lit with its name
+/// and the time it has left; a line saying so when none is.
+pub(super) fn statuses(ui: &mut egui::Ui, lit: &hydra_ui::condition::Flags, now: Option<u32>) {
+    let shown: Vec<(&str, Option<u32>)> = lit.lit(now).collect();
+    if shown.is_empty() {
+        ui.weak("No custom status is lit.");
+        return;
+    }
+    let fill = theme::color(ui.ctx(), T::Accent);
+    ui.horizontal_wrapped(|ui| {
+        for (name, left) in shown {
+            let text = match left {
+                Some(left) => format!("{name} {}", clock(left)),
+                None => name.to_owned(),
+            };
+            egui::Frame::new()
+                .fill(fill)
+                .corner_radius(theme::corner(ui.ctx()))
+                .inner_margin(egui::Margin::symmetric(6, 2))
+                .show(ui, |ui| {
+                    ui.label(egui::RichText::new(text).color(readable_on(fill)));
+                });
+        }
+    });
+}
+
 /// Seconds as a clock: `1:59`, or `1:02:03` past the hour.
 pub(super) fn clock(seconds: u32) -> String {
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
@@ -381,5 +407,32 @@ pub(super) fn events_listed(ui: &mut egui::Ui, events: &[(Option<&str>, &str, Op
             line = format!("{line} ({} left)", clock(*left));
         }
         ui.label(line);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable as _;
+
+    use super::*;
+
+    /// The custom statuses lit, one with its time left and one until
+    /// cleared; none lit says so.
+    #[test]
+    fn the_custom_statuses_as_drawn() {
+        let mut lit = hydra_ui::condition::Flags::default();
+        lit.set("primed", Some(1090));
+        lit.set("ready", None);
+        let mut harness = Harness::builder()
+            .with_size((260.0, 60.0))
+            .build_ui(|ui| statuses(ui, &lit, Some(1000)));
+        harness.run();
+        crate::fixture::picture(&mut harness, "custom_statuses");
+        let none = hydra_ui::condition::Flags::default();
+        let harness = Harness::builder()
+            .with_size((260.0, 40.0))
+            .build_ui(|ui| statuses(ui, &none, Some(1000)));
+        assert!(harness.query_by_label("No custom status is lit.").is_some());
     }
 }

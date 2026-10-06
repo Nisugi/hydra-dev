@@ -89,6 +89,9 @@ pub(crate) enum Widget {
     Objectives,
     /// One status indicator: stunned, hidden, poisoned, ...
     Indicator(Indicator),
+    /// The custom statuses the triggers lit, each with its time left
+    /// (`widget/status.rs`).
+    Statuses,
     /// One of the game's lists of effects.
     Effects(Category),
     /// The room's ways out, as a compass rose.
@@ -258,6 +261,7 @@ impl Widget {
             Widget::GameState,
         ]);
         every.extend(Indicator::ALL.map(Widget::Indicator));
+        every.push(Widget::Statuses);
         every
     }
 
@@ -365,6 +369,7 @@ impl Widget {
             Widget::Pulse => "Pulse timer",
             Widget::WorldEvents => "World events",
             Widget::Indicator(indicator) => indicator.name(),
+            Widget::Statuses => "Custom statuses",
             Widget::Effects(category) => category.name(),
             Widget::Stream(id) => return stream_name(id),
             Widget::Dialog(id) => return dialog_name(id),
@@ -428,7 +433,7 @@ impl Widget {
             | Widget::ExperienceTotals
             | Widget::Combat => Group::Info,
             Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag => Group::Hydra,
-            Widget::Indicator(_) => Group::Indicators,
+            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
         }
     }
 
@@ -438,7 +443,7 @@ impl Widget {
     pub(crate) fn tab_group(&self) -> Group {
         match self {
             Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,
-            Widget::Indicator(_) => Group::Indicators,
+            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
             Widget::Health
             | Widget::Mana
             | Widget::Stamina
@@ -589,6 +594,7 @@ impl Widget {
                 (300.0, 100.0)
             }
             Widget::Indicator(_) => (100.0, LINE),
+            Widget::Statuses => (220.0, 60.0),
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
             Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
