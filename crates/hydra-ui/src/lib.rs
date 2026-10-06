@@ -13,6 +13,7 @@
 //! - [`bounty`]: a bounty in brief, for a bounty window kept small.
 
 pub mod bounty;
+pub mod condition;
 pub mod highlight;
 mod history;
 mod hub;

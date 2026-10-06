@@ -1,0 +1,196 @@
+use hydra_model::state::effects::Effect;
+use hydra_protocol::Frame;
+
+use super::*;
+
+/// A character with a clock at server second 1000: hurt to 40%, mana 30 of
+/// 100, holding a sword, Celerity up for a minute, kneeling, its right arm
+/// wounded and its neck scarred, in a town square, offensive.
+fn state() -> GameState {
+    let mut state = GameState::default();
+    state.apply(&Frame::Prompt {
+        time: "1000".to_owned(),
+        text: ">".to_owned(),
+    });
+    let vital = |percent, current| hydra_model::state::vitals::Vital {
+        percent,
+        current: Some(current),
+        max: Some(100),
+    };
+    state.vitals.insert("health".to_owned(), vital(40, 40));
+    state.vitals.insert("mana".to_owned(), vital(30, 30));
+    state.status.set("kneeling", true);
+    state.right_hand = Hand::Holding {
+        id: Some("1".to_owned()),
+        noun: Some("broadsword".to_owned()),
+        name: "steel broadsword".to_owned(),
+    };
+    state.left_hand = Hand::Empty;
+    state.effects.clear_category("Buffs");
+    state.effects.insert(
+        "506".to_owned(),
+        Effect {
+            category: "Buffs".to_owned(),
+            text: "Celerity".to_owned(),
+            ends_at: Some(1060),
+            percent: 50,
+        },
+    );
+    state.character.injuries.insert(
+        "rightArm".to_owned(),
+        hydra_model::state::character::Injury { wound: 2, scar: 0 },
+    );
+    state.character.injuries.insert(
+        "neck".to_owned(),
+        hydra_model::state::character::Injury { wound: 0, scar: 1 },
+    );
+    state.room.title = Some("Wehnimer's Landing, Town Square".to_owned());
+    state.character.stance = Some("offensive".to_owned());
+    state
+}
+
+fn read(text: &str) -> Condition {
+    #[derive(Deserialize)]
+    struct Holder {
+        when: Condition,
+    }
+    toml::from_str::<Holder>(text).expect("a condition").when
+}
+
+fn holds(condition: &Condition, state: &GameState, flags: &Flags) -> bool {
+    condition.holds(&World {
+        state,
+        flags,
+        unix: 0,
+    })
+}
+
+/// A condition written as a Vellum file writes it reads, and holds as the
+/// state says.
+#[test]
+fn a_tree_reads_and_holds() {
+    let state = state();
+    let flags = Flags::default();
+    let when = read(
+        r#"
+when = { type = "all", conditions = [
+    { type = "vital", vital = "health", cmp = "<", value = 50 },
+    { type = "not", condition = { type = "rt_active" } },
+    { type = "effect_active", category = "Buffs", name = "celerity" },
+    { type = "indicator", id = "KNEELING" },
+    { type = "any", conditions = [
+        { type = "hand_empty", hand = "left" },
+        { type = "spell_prepared" },
+    ] },
+] }
+"#,
+    );
+    assert!(holds(&when, &state, &flags));
+    let mut standing = state.clone();
+    standing.status.set("kneeling", false);
+    assert!(!holds(&when, &standing, &flags));
+}
+
+/// Each test against the character.
+#[test]
+fn each_test_reads_the_state() {
+    let state = state();
+    let mut flags = Flags::default();
+    let cases = [
+        (
+            r#"when = { type = "vital", vital = "mana", cmp = ">=", value = 30, unit = "absolute" }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "vital", vital = "spirit", cmp = ">=", value = 0 }"#,
+            false,
+        ),
+        (
+            r#"when = { type = "effect_time", category = "Buffs", name = "Cel", name_match = "contains", cmp = "<", seconds = 90 }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "effect_inactive", category = "Buffs", name = "Spirit Shield" }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "effect_inactive", category = "Debuffs", name = "Poison" }"#,
+            false,
+        ),
+        (
+            r#"when = { type = "injury", area = "rightArm", cmp = ">=", level = 2 }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "injury", area = "neck", cmp = "<=", level = 3 }"#,
+            false,
+        ),
+        (
+            r#"when = { type = "injury", area = "neck", cmp = ">=", level = 4 }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "indicator", id = "poisoned", active = false }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "hand_holds", hand = "either", item_type = "weapon" }"#,
+            true,
+        ),
+        (
+            r#"when = { type = "hand_holds", name = "sword", name_match = "contains" }"#,
+            true,
+        ),
+        (r#"when = { type = "hand_holds", hand = "left" }"#, false),
+        (r#"when = { type = "room", name = "town square" }"#, true),
+        (r#"when = { type = "stance", stance = "offensive" }"#, true),
+        (r#"when = { type = "crtr_status", id = "stunned" }"#, false),
+        (r#"when = { type = "flag", name = "ready" }"#, false),
+    ];
+    for (text, want) in cases {
+        let Ok(holder) = toml::from_str::<toml::Table>(text) else {
+            panic!("{text}");
+        };
+        let Ok(condition) = holder["when"].clone().try_into::<Condition>() else {
+            assert!(!want, "{text} does not read");
+            continue;
+        };
+        assert_eq!(holds(&condition, &state, &flags), want, "{text}");
+    }
+    flags.set("Ready", None);
+    let ready = read(r#"when = { type = "flag", name = "ready" }"#);
+    assert!(holds(&ready, &state, &flags));
+    flags.set("ready", Some(900));
+    assert!(!holds(&ready, &state, &flags), "it ran out");
+    flags.clear("ready");
+    assert_eq!(flags.names(Some(1000)).count(), 0);
+}
+
+/// What is not known reads false: a vital not told, an effect list never
+/// filled, the clock not yet read.
+#[test]
+fn what_is_not_known_is_false() {
+    let state = GameState::default();
+    let flags = Flags::default();
+    for text in [
+        r#"when = { type = "vital", vital = "health", cmp = "<", value = 50 }"#,
+        r#"when = { type = "effect_inactive", category = "Buffs", name = "Celerity" }"#,
+        r#"when = { type = "rt_active" }"#,
+        r#"when = { type = "hand_empty" }"#,
+    ] {
+        assert!(!holds(&read(text), &state, &flags), "{text}");
+    }
+}
+
+/// The game's day keeps the Eastern clock: dawn from 6, day from 8, dusk
+/// from 18, night from 20.
+#[test]
+fn the_day_has_its_parts() {
+    assert_eq!(DayPhase::at_hour(5), DayPhase::Night);
+    assert_eq!(DayPhase::at_hour(6), DayPhase::Dawn);
+    assert_eq!(DayPhase::at_hour(12), DayPhase::Day);
+    assert_eq!(DayPhase::at_hour(19), DayPhase::Dusk);
+    assert_eq!(DayPhase::at_hour(23), DayPhase::Night);
+    // Noon UTC on 2026-01-15 is 7 in the morning in New York.
+    assert_eq!(DayPhase::at(1_768_478_400), Some(DayPhase::Dawn));
+}
