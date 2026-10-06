@@ -236,3 +236,28 @@ fn a_bar_takes_the_colour_of_the_threshold_it_has_reached() {
     assert_eq!(fill(Some(amount(100))), rgb(8));
     assert_eq!(fill(None), rgb(1), "unknown");
 }
+
+/// Encumbrance is green to 20, yellow to 40 and red from 41 unless the
+/// player sets its own; no other bar has thresholds of its own.
+#[test]
+fn encumbrance_is_green_yellow_then_red_and_no_other_bar_is_graded() {
+    use crate::widget::Widget;
+    let look = Widget::Encumbrance.bar_look().expect("a bar");
+    let fill = |percent| {
+        Bar::new("Encumbrance", Some(amount(percent)))
+            .look(&look)
+            .fill
+    };
+    let (green, yellow, red) = (
+        Some(Color32::from_rgb(0x40, 0xa0, 0x40)),
+        Some(Color32::from_rgb(0xd0, 0xb0, 0x00)),
+        Some(Color32::from_rgb(0xc0, 0x30, 0x30)),
+    );
+    assert_eq!([fill(0), fill(20)], [green, green]);
+    assert_eq!([fill(21), fill(40)], [yellow, yellow]);
+    assert_eq!([fill(41), fill(60), fill(100)], [red, red, red]);
+    for widget in [Widget::Health, Widget::Mana, Widget::Stance, Widget::Pulse] {
+        let look = widget.bar_look().expect("a bar");
+        assert!(look.thresholds.is_empty(), "{widget:?}");
+    }
+}

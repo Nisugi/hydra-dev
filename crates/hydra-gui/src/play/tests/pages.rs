@@ -98,6 +98,7 @@ fn a_bar_is_drawn_as_its_page_says() {
             "numbers",
             "percent",
             "color",
+            "thresholds",
             "fill_image",
             "background",
             "overlay",
@@ -808,12 +809,28 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
     );
 }
 
-/// The Encumbrance bar's page takes thresholds, each a percent and the
-/// colour the bar fills with from it: as many as the player writes, kept
-/// with the layout; one not a percent or not a colour is refused. Other
-/// bars have no such row.
+/// The thresholds row of page `page`: its rows of cells.
+fn thresholds_shown(harness: &Harness<'_, Scene>, page: &str) -> Vec<Vec<String>> {
+    harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .and_then(|found| found.rows.into_iter().find(|row| row.key == "thresholds"))
+        .map(|row| match row.value {
+            hydra_ui::settings::Value::Table(rows) => rows,
+            other => panic!("a table, not {other:?}"),
+        })
+        .expect("a thresholds row")
+}
+
+/// Every bar's page takes thresholds, each a percent and the colour the
+/// bar fills with from it: as many as the player writes, kept with the
+/// layout; one not a percent or not a colour is refused. A bar has none
+/// unless set, but Encumbrance: green from 0, yellow from 21, red from 41.
 #[test]
-fn the_encumbrance_bars_page_takes_thresholds() {
+fn a_bars_page_takes_thresholds() {
     let mut harness = harness();
     harness.run();
     let Some(laid) = &mut harness.state_mut().play.layout else {
@@ -822,9 +839,18 @@ fn the_encumbrance_bars_page_takes_thresholds() {
     let encumbrance = laid.add_widget(Widget::Encumbrance, None);
     let page = format!("widget:{encumbrance}");
     harness.run();
-    assert!(keys(&harness, &page).contains(&"thresholds".to_owned()));
     let (_, health) = health_page(&harness);
-    assert!(!keys(&harness, &health).contains(&"thresholds".to_owned()));
+    assert!(thresholds_shown(&harness, &health).is_empty(), "none set");
+    let cells = |from: &str, color: &str| vec![from.to_owned(), color.to_owned()];
+    assert_eq!(
+        thresholds_shown(&harness, &page),
+        [
+            cells("0", "#40a040"),
+            cells("21", "#d0b000"),
+            cells("41", "#c03030"),
+        ],
+        "Encumbrance's own"
+    );
 
     let play = &mut harness.state_mut().play;
     play.widget_change(

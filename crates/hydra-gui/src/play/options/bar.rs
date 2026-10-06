@@ -141,12 +141,12 @@ fn place_value(place: Place) -> String {
 }
 
 /// A bar widget's rows: how it draws, as `look` says, or its kind's own;
-/// `clock`, the pulse's clock row, and `graded`, the thresholds row.
+/// `clock`, the pulse's clock row.
 pub(super) fn bar_rows(
     look: Option<&Look>,
     default: &Look,
     overlays: &[PathBuf],
-    (clock, graded): (bool, bool),
+    clock: bool,
 ) -> Vec<Row> {
     let now = look.unwrap_or(default);
     let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value, here: bool| Row {
@@ -238,7 +238,7 @@ pub(super) fn bar_rows(
         ),
     ]
     .into_iter()
-    .chain(graded.then(|| thresholds_row(now, default)))
+    .chain([thresholds_row(now, default)])
     .chain(clock.then(|| clock_row(now, default)))
     .chain(image_rows(now, overlays))
     .collect()

@@ -459,7 +459,7 @@ impl Widget {
     /// one bar: a vital says its label, numbers and percent; the pulse its
     /// words. `None` for a widget that is not a bar.
     pub(crate) fn bar_look(&self) -> Option<crate::bar::Look> {
-        use crate::bar::{Fills, Look, Place, Says};
+        use crate::bar::{Fills, Look, Place, Says, Threshold};
         let vital = Says {
             label: true,
             numbers: true,
@@ -499,7 +499,27 @@ impl Widget {
             fill_image: None,
             ring: Look::RING,
             clock: false,
-            thresholds: Vec::new(),
+            // Encumbrance grades itself: green to 20, yellow to 40, red
+            // from 41. No other bar has thresholds unless the player sets
+            // them.
+            thresholds: if *self == Widget::Encumbrance {
+                vec![
+                    Threshold {
+                        from: 0,
+                        color: [0x40, 0xa0, 0x40],
+                    },
+                    Threshold {
+                        from: 21,
+                        color: [0xd0, 0xb0, 0x00],
+                    },
+                    Threshold {
+                        from: 41,
+                        color: [0xc0, 0x30, 0x30],
+                    },
+                ]
+            } else {
+                Vec::new()
+            },
         })
     }
 
