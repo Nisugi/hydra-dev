@@ -9,16 +9,17 @@ use crate::frame::{ActiveEffect, Attrs, DialogWidgets, Frame};
 use crate::tags;
 use crate::text;
 
-/// Shortest interval between mana/health pulses, in seconds.
+/// Shortest interval between pulses, in seconds.
 ///
 /// The wire sends `<pulse mana="1"/>` bare -- the only form in a 272-file
 /// corpus sample, 1,419 of 1,419 occurrences -- so the interval is implied
 /// rather than stated and a default is the only way to have one. `0` would
-/// claim the pulse is instantaneous.
-const PULSE_MIN_SECS: u32 = 46;
+/// claim the pulse is instantaneous. Measured over 4,068 gaps between two
+/// pulses in 250 Lich logs: 45 seconds at the fifth percentile, 60 at the
+/// median, 75 at the ninety-fifth, spread evenly between, each gap its own.
+const PULSE_MIN_SECS: u32 = 45;
 
-/// Longest interval between mana/health pulses, in seconds. See
-/// [`PULSE_MIN_SECS`].
+/// Longest interval between pulses, in seconds. See [`PULSE_MIN_SECS`].
 const PULSE_MAX_SECS: u32 = 75;
 
 /// The thin tier: a typed frame carrying the wire's own attributes.
@@ -211,9 +212,12 @@ fn thin_frame_rest(name: &str, tag: &str) -> Frame {
         // `mana` is the attribute's VALUE, not its presence. Presence carries
         // no information at all: the wire always sends the attribute, and
         // over 272 corpus files the split is almost exactly even -- 710
-        // `mana="1"` against 709 `mana="0"`.
+        // `mana="1"` against 709 `mana="0"`. The two alternate, and `1` says
+        // the NEXT pulse brings mana: over 4,307 pulses in 250 Lich logs the
+        // mana bar rose with a pulse 708 times, every one of them `mana="0"`,
+        // the pulse after a `mana="1"`.
         //
-        // The `min`/`max` defaults of 46/75 are load bearing: every `<pulse>`
+        // The `min`/`max` defaults of 45/75 are load bearing: every `<pulse>`
         // in that sample is bare (`<pulse mana="1"/>`), so the wire states
         // the alternation and leaves the interval implied.
         "pulse" => Frame::Pulse {

@@ -308,39 +308,36 @@ pub(super) fn pulse(
     look: Option<&crate::bar::Look>,
 ) {
     let now = state.and_then(GameState::game_time_now);
+    let pulse = state.and_then(|state| state.world.pulse.as_ref());
+    // The next pulse brings mana: drawn in the mana's colour.
+    let colour = theme::color(
+        ui.ctx(),
+        if pulse.is_some_and(|pulse| pulse.mana) {
+            T::Mana
+        } else {
+            T::Pulse
+        },
+    );
+    let (label, percent) = pulse_said(pulse, now, name);
     if look.is_some_and(|look| look.clock) {
-        let pulse = state.and_then(|state| state.world.pulse.as_ref());
-        let said = match pulse
-            .zip(now)
-            .and_then(|(pulse, now)| pulse_clock(pulse, now))
-        {
-            Some(left) => format!("{name} {left}s"),
-            None => format!("{name} ?"),
-        };
-        let pulse = theme::color(ui.ctx(), T::Pulse);
-        super::draw::line(ui, egui::RichText::new(said).color(pulse));
+        super::draw::line(ui, egui::RichText::new(label).color(colour));
         return;
     }
-    let (label, percent) = pulse_said(
-        state.and_then(|state| state.world.pulse.as_ref()),
-        now,
-        name,
-    );
     let amount = percent.map(|percent| Amount {
         percent,
         current: None,
         max: None,
     });
-    let pulse = theme::color(ui.ctx(), T::Pulse);
-    let drawn = super::draw::as_looks(ui, Bar::new(&label, amount).fill(pulse), look);
+    let drawn = super::draw::as_looks(ui, Bar::new(&label, amount).fill(colour), look);
     ui.add(drawn.fitted(ui));
 }
 
 /// What the pulse bar says at server second `now`, and how full it is: a
-/// countdown to the earliest the next pulse can come, which goes on below
-/// zero until it does -- *"Pulse 20s"*, *"Pulse 0s"*, *"Pulse -3s"* -- the
-/// bar filling as it nears and full once it is due; `name` asking before
-/// the first pulse or the game's clock.
+/// countdown from the pulse to the earliest the next can come, 45 seconds,
+/// which goes on below zero until it does -- *"Pulse 20s"*, *"Pulse 0s"*,
+/// *"Pulse -12s"*, the next coming by -30 -- and a mark, `✦`, when the next
+/// brings mana; the bar filling as it nears and full once it is due;
+/// `name` asking before the first pulse or the game's clock.
 pub(super) fn pulse_said(
     pulse: Option<&Pulse>,
     now: Option<u32>,
@@ -355,7 +352,8 @@ pub(super) fn pulse_said(
             let min = i64::from(pulse.min.max(1));
             let passed = (min - left).clamp(0, min);
             let full = u32::try_from(passed * 100 / min).unwrap_or(100);
-            (format!("{name} {left}s"), Some(full))
+            let mana = if pulse.mana { " \u{2726}" } else { "" };
+            (format!("{name} {left}s{mana}"), Some(full))
         }
     }
 }

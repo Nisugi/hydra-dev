@@ -836,7 +836,7 @@ fn the_pulse_bar_says_when_the_next_comes() {
     use hydra_model::state::world::Pulse;
     let pulse = |mana| Pulse {
         at: Some(1_000),
-        min: 46,
+        min: 45,
         max: 75,
         mana,
     };
@@ -851,20 +851,25 @@ fn the_pulse_bar_says_when_the_next_comes() {
     );
     assert_eq!(
         pulse_said(Some(&pulse(false)), Some(1_000), "Pulse"),
-        ("Pulse 46s".to_owned(), Some(0))
+        ("Pulse 45s".to_owned(), Some(0))
     );
     assert_eq!(
-        pulse_said(Some(&pulse(true)), Some(1_023), "Pulse"),
-        ("Pulse 23s".to_owned(), Some(50))
+        pulse_said(Some(&pulse(false)), Some(1_027), "Pulse"),
+        ("Pulse 18s".to_owned(), Some(60))
     );
     assert_eq!(
-        pulse_said(Some(&pulse(false)), Some(1_046), "Pulse"),
+        pulse_said(Some(&pulse(false)), Some(1_045), "Pulse"),
         ("Pulse 0s".to_owned(), Some(100))
     );
     assert_eq!(
-        pulse_said(Some(&pulse(false)), Some(1_049), "Pulse"),
-        ("Pulse -3s".to_owned(), Some(100)),
+        pulse_said(Some(&pulse(false)), Some(1_075), "Pulse"),
+        ("Pulse -30s".to_owned(), Some(100)),
         "late: below zero until it comes"
+    );
+    // The next brings mana: marked.
+    assert_eq!(
+        pulse_said(Some(&pulse(true)), Some(1_027), "Pulse"),
+        ("Pulse 18s \u{2726}".to_owned(), Some(60))
     );
 }
 

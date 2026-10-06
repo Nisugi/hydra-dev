@@ -116,12 +116,12 @@ fn a_pulse_reports_the_mana_flag_the_wire_sent() {
         frames.iter().any(|f| matches!(
             f,
             Frame::Pulse {
-                min: 46,
+                min: 45,
                 max: 75,
                 ..
             }
         )),
-        "a bare pulse implies the 46/75 interval: {frames:#?}"
+        "a bare pulse implies the 45/75 interval: {frames:#?}"
     );
 }
 
