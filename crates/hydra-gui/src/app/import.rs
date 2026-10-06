@@ -1,7 +1,8 @@
 //! The commands a play window does itself, since what they change is the
 //! window's: `.keys import`, a Wrayth key set into this character's keys or
 //! every character's; and `.doll`, its Injuries widgets turned, or a
-//! folder's doll pictures brought into Hydra's `dolls` folder. Answered in
+//! folder's doll pictures brought into Hydra's `dolls` folder; and
+//! `.controller`, the settings menu opened at its page. Answered in
 //! the story, as a command is.
 
 use std::fmt::Write as _;
@@ -43,6 +44,8 @@ impl App {
             self.keys_command(seat, rest)
         } else if word.eq_ignore_ascii_case("doll") {
             self.doll_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("controller") {
+            self.controller_command(seat, rest)
         } else {
             return false;
         };
@@ -55,6 +58,28 @@ impl App {
         story.hear(&Event::Claimed(line.to_owned()));
         story.push(hydra_ui::Shown::Said(Notice::prose(kind, said).answering()));
         true
+    }
+
+    /// `.controller`: the settings menu opened at the Controller page, the
+    /// character's own, or with `global` every character's; `.controller
+    /// reload` reads the controller files again.
+    fn controller_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
+        if rest.eq_ignore_ascii_case("reload") {
+            self.pad.read(&self.data);
+            let mut said = vec!["The controller files are read again.".to_owned()];
+            said.extend(self.pad.said.iter().cloned());
+            return said;
+        }
+        let whose =
+            (!rest.eq_ignore_ascii_case("global")).then(|| format!("{}:{}", seat.game, seat.name));
+        let said = if whose.is_some() {
+            "The Controller page is open, on this character's own."
+        } else {
+            "The Controller page is open, on every character's."
+        };
+        self.settings
+            .open_at(whose, Some(crate::settings_menu::CONTROLLER));
+        vec![said.to_owned()]
     }
 
     /// `.keys`, its words after it `rest`: what was done.

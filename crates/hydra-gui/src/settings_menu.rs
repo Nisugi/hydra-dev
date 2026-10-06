@@ -136,6 +136,12 @@ impl SettingsMenu {
         self.character.as_deref()
     }
 
+    /// The page showing, by its id.
+    #[cfg(test)]
+    pub(crate) fn page(&self) -> Option<&str> {
+        self.page.as_deref()
+    }
+
     /// Whether the *Keys* page waits for a key: the window then hands it
     /// every key the fork catches.
     pub(crate) fn waiting_for_key(&self) -> bool {

@@ -637,6 +637,32 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// `.controller` opens the settings menu at the Controller page, the
+/// character's own or with `global` every character's; never the game's.
+#[test]
+fn controller_opens_its_settings_page() {
+    let data = data("controller");
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    let ask = |app: &mut App, line: &str| {
+        app.asked(
+            &egui::Context::default(),
+            &[Arc::clone(&seat)],
+            &seat,
+            Asked::Send(line.to_owned()),
+        );
+    };
+    ask(&mut app, ".controller");
+    assert!(sent(&mut lines).is_empty(), "never the game's");
+    assert!(app.settings.open);
+    assert_eq!(app.settings.page(), Some(crate::settings_menu::CONTROLLER));
+    assert_eq!(app.settings.character(), Some("GS3:Ashryn"));
+    ask(&mut app, ".controller global");
+    assert_eq!(app.settings.character(), None);
+    ask(&mut app, ".controller reload");
+    assert!(sent(&mut lines).is_empty());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// A key already rebound in the file being imported into is changed when
 /// the import says otherwise, though Hydra's default is what the import
 /// says: what counts as already so is what the key does there now.
