@@ -257,3 +257,57 @@ fn the_next_login_s_snapshot_names_the_same_items_by_new_ids() {
     let inside: Vec<&str> = inv.contents_of("9706").map(|i| i.id.as_str()).collect();
     assert_eq!(inside, ["9758"]);
 }
+
+/// A big container comes a page at a time: the first response says where
+/// it was cut off, and each page answering a cursor is added to the tree,
+/// not put in its place; the tree is whole when no cursor is left. A fresh
+/// request, no cursor echoed, starts the tree over.
+#[test]
+fn the_pages_of_a_big_container_make_one_tree() {
+    let first = concat!(
+        r"<inventoryManager id='im1' room='7503206'>",
+        r#"<i id='706' loc='worn,player' name="a nacreous,plumille,cloak" weight='4' in_max='2000'/>"#,
+        r#"<i id='758' loc='in,706' name="a sapphire-set,platinum,crown" weight='2'/>"#,
+        r"<continuation root='706' last='758'/>",
+        r"</inventoryManager>",
+    );
+    let second = concat!(
+        r"<inventoryManager id='im2' room='7503206' root='706' after='758'>",
+        r#"<i id='760' loc='in,706' name="a,gold,ring" weight='0'/>"#,
+        r"<continuation root='706' last='760'/>",
+        r"</inventoryManager>",
+    );
+    let third = concat!(
+        r"<inventoryManager id='im3' room='7503206' root='706' after='760'>",
+        r#"<i id='761' loc='in,706' name="a,pink,pearl" weight='0'/>"#,
+        r"</inventoryManager>",
+    );
+    let state = state_after(&[first]);
+    let inv = &state.inventory_snapshot;
+    assert!(!inv.is_complete(), "cut off");
+    assert_eq!(inv.pending().len(), 1);
+
+    let state = state_after(&[first, second]);
+    let inv = &state.inventory_snapshot;
+    assert_eq!(inv.len(), 3, "added to, not put in its place");
+    assert_eq!(
+        inv.pending().len(),
+        1,
+        "the answered cursor gone, the new one kept"
+    );
+    assert_eq!(inv.pending()[0].last, "760");
+
+    let state = state_after(&[first, second, third]);
+    let inv = &state.inventory_snapshot;
+    assert_eq!(inv.len(), 4);
+    assert!(inv.is_complete(), "every page in");
+    assert_eq!(inv.contents_of("706").count(), 3);
+
+    let state = state_after(&[first, second, third, SNAPSHOT]);
+    assert_eq!(
+        state.inventory_snapshot.len(),
+        4,
+        "a fresh request starts over"
+    );
+    assert!(state.inventory_snapshot.get("760").is_none());
+}

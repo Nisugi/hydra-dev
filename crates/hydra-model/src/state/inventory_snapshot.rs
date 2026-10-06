@@ -46,6 +46,9 @@ pub struct InventorySnapshot {
     state: Option<String>,
     /// Detail sections by exist id, from `<inventoryViewItem>`.
     details: BTreeMap<String, Vec<ItemDetail>>,
+    /// Whether each container a detail described is closed, by exist id:
+    /// what the game says, where the item row's flags may not.
+    closed: BTreeMap<String, bool>,
     /// Whether a snapshot has ever arrived.
     known: bool,
 }
@@ -79,17 +82,59 @@ impl InventorySnapshot {
         self.known = true;
         // Details describe items; the ones that left are no longer ours.
         self.details.retain(|id, _| self.items.contains_key(id));
+        self.closed.retain(|id, _| self.items.contains_key(id));
+    }
+
+    /// Absorb one page of a big container: a response that answers the
+    /// cursor `answering`, its root and the last item before it. Its items
+    /// are added to the tree, not put in its place; its cursor is answered,
+    /// and the cursors it brings wait their turn. A page carrying the
+    /// server's error marker is recorded and adds nothing.
+    pub fn apply_page(
+        &mut self,
+        items: &[InventoryItem],
+        continuations: &[Continuation],
+        (state, answering): (Option<&str>, (&str, &str)),
+    ) {
+        self.state = state.map(str::to_owned);
+        if state.is_some() {
+            return;
+        }
+        let (root, after) = answering;
+        for item in items {
+            self.items.insert(item.id.clone(), item.clone());
+        }
+        self.pending
+            .retain(|cursor| !(cursor.root == root && cursor.last == after));
+        for cursor in continuations {
+            if !self.pending.contains(cursor) {
+                self.pending.push(cursor.clone());
+            }
+        }
     }
 
     /// Absorb one `<inventoryViewItem>` response.
     ///
     /// A torn or failed response is not recorded: a partial description
     /// replacing a complete one loses information.
-    pub fn apply_detail(&mut self, exist: &str, results: &[ItemDetail], state: Option<&str>) {
+    pub fn apply_detail(
+        &mut self,
+        exist: &str,
+        results: &[ItemDetail],
+        (state, closed): (Option<&str>, bool),
+    ) {
         if state.is_some() || results.is_empty() {
             return;
         }
         self.details.insert(exist.to_owned(), results.to_vec());
+        self.closed.insert(exist.to_owned(), closed);
+    }
+
+    /// Whether the container `id` is closed, as its detail last said; none
+    /// before one has.
+    #[must_use]
+    pub fn is_closed(&self, id: &str) -> Option<bool> {
+        self.closed.get(id).copied()
     }
 
     /// Forget the tree at a reconnect: every id in it died with the login.
@@ -212,17 +257,25 @@ impl super::GameState {
     pub(super) fn apply_inventory(&mut self, frame: &hydra_protocol::Frame) {
         match frame {
             hydra_protocol::Frame::InventoryManager(snap) => {
-                self.inventory_snapshot.apply_snapshot(
-                    &snap.room,
-                    &snap.items,
-                    &snap.continuations,
-                    snap.state.as_deref(),
-                );
+                // A page answering a cursor echoes it; a fresh tree does not.
+                match snap.root.as_deref().zip(snap.after.as_deref()) {
+                    Some(answering) => self.inventory_snapshot.apply_page(
+                        &snap.items,
+                        &snap.continuations,
+                        (snap.state.as_deref(), answering),
+                    ),
+                    None => self.inventory_snapshot.apply_snapshot(
+                        &snap.room,
+                        &snap.items,
+                        &snap.continuations,
+                        snap.state.as_deref(),
+                    ),
+                }
             }
             hydra_protocol::Frame::InventoryViewItem(view) => self.inventory_snapshot.apply_detail(
                 &view.exist,
                 &view.results,
-                view.state.as_deref(),
+                (view.state.as_deref(), view.closed),
             ),
             // The caller matches exactly the two arms above; anything else
             // reaching here would be a caller bug, not a wire fact, so there
