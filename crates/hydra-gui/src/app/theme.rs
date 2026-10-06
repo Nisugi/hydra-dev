@@ -1,8 +1,8 @@
 //! The theme Hydra wears, as its own settings choose it, and the theme
 //! editor's window.
 
-use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use hydra_ui::theme::{Theme, Themes};
 
@@ -96,38 +96,34 @@ impl App {
     }
 
     /// Read the themes folder again when a file in it has come, gone or
-    /// changed, once a second at most: a theme `.theme import` wrote, or
-    /// one edited by hand, can be worn at once.
+    /// changed, once a second at most, off the window's thread
+    /// (`crate::disk`): a theme `.theme import` wrote, or one edited by
+    /// hand, can be worn at once.
     fn read_themes_again(&mut self) {
-        let now = Instant::now();
-        if self
-            .themes_checked
-            .is_some_and(|checked| now.duration_since(checked) < Duration::from_secs(1))
-        {
+        let folder = self.data.join("themes");
+        let key = format!("themes:{}", folder.display());
+        let disk = crate::disk::Disk::hydras();
+        let had = self.theme_files.clone();
+        let read = disk.kept(&key, &folder, None, move |folder| {
+            let files = theme_files(folder);
+            // Read whole only when what is there has changed.
+            let themes = (files != had).then(|| Themes::load(folder));
+            Some((files, themes))
+        });
+        // Looked at again within the second: a file edited in place does
+        // not change the folder.
+        disk.look_again(&key);
+        let Some((_, (files, themes))) = read else {
+            return;
+        };
+        if files == self.theme_files || crate::store::pending(&folder) {
             return;
         }
-        self.themes_checked = Some(now);
-        let folder = self.data.join("themes");
-        let mut files: Vec<(PathBuf, Option<SystemTime>)> = std::fs::read_dir(&folder)
-            .map(|entries| {
-                entries
-                    .filter_map(Result::ok)
-                    .map(|entry| {
-                        let modified = entry.metadata().and_then(|m| m.modified()).ok();
-                        (entry.path(), modified)
-                    })
-                    .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "toml"))
-                    .collect()
-            })
-            .unwrap_or_default();
-        files.sort();
-        if files != self.theme_files {
-            let first = self.theme_files.is_empty() && self.worn.is_none();
-            self.theme_files = files;
-            if !first {
-                self.themes = Themes::load(&folder);
-                self.worn = None;
-            }
+        let first = self.theme_files.is_empty() && self.worn.is_none();
+        self.theme_files = files;
+        if !first && let Some(themes) = themes {
+            self.themes = themes;
+            self.worn = None;
         }
     }
 
@@ -190,7 +186,6 @@ impl App {
                     let said = match said {
                         Ok((made, said)) => {
                             self.themes = Themes::load(&folder);
-                            self.themes_checked = None;
                             // Opened in the editor, to see and change.
                             self.themer.start_from(&self.themes, &made);
                             said
@@ -203,35 +198,47 @@ impl App {
         }
     }
 
-    /// Write `theme` to the themes folder and read the themes again; what
-    /// was done, for the editor.
+    /// Write `theme` to the themes folder with the next batch of saves,
+    /// and in use at once; what was done, for the editor.
     pub(super) fn save_theme(&mut self, theme: &Theme) -> String {
         let folder = self.data.join("themes");
         let stem = hydra_ui::theme::file_stem(&theme.name);
         let path = folder.join(format!("{stem}.toml"));
         // Two names may make one file name ("Storm 2.0", "Storm 2-0"): the
         // other theme is not written over.
-        if let Ok(text) = std::fs::read_to_string(&path)
-            && let Ok(there) = Theme::parse(&text, &stem)
-            && there.name != theme.name
-        {
+        if let Some(there) = self.themes.names().into_iter().find(|name| {
+            hydra_ui::theme::file_stem(name) == stem && *name != theme.name
+        }) {
             return format!(
-                "{} already holds the theme {}: give this one another name.",
-                path.display(),
-                there.name
+                "{} already holds the theme {there}: give this one another name.",
+                path.display()
             );
         }
-        match crate::store::save_bytes(&folder, &path, theme.to_toml().as_bytes()) {
-            Ok(()) => {
-                self.themes = Themes::load(&folder);
-                self.themes_checked = None;
-                self.worn = None;
-                format!(
-                    "{} written. Choose it on Settings' Window page.",
-                    path.display()
-                )
-            }
-            Err(why) => format!("{} was not written: {why}.", path.display()),
-        }
+        crate::store::whole(&folder, &path, theme.to_toml().into_bytes());
+        self.themes.add(theme.clone());
+        self.worn = None;
+        format!(
+            "{} written. Choose it on Settings' Window page.",
+            path.display()
+        )
     }
+}
+
+/// The `.toml` files in the themes folder `folder`, each with when it was
+/// last changed, in order.
+fn theme_files(folder: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
+    let mut files: Vec<(PathBuf, Option<SystemTime>)> = std::fs::read_dir(folder)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| {
+                    let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                    (entry.path(), modified)
+                })
+                .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "toml"))
+                .collect()
+        })
+        .unwrap_or_default();
+    files.sort();
+    files
 }

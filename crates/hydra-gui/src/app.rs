@@ -153,9 +153,8 @@ struct App {
     /// Each character's own theme and accent, as its file says.
     looks: looks::Looks,
     /// The themes folder's files and their modified times, as last looked
-    /// at, and when: read again when they change.
+    /// at: read again when they change.
     theme_files: Vec<(PathBuf, Option<std::time::SystemTime>)>,
-    themes_checked: Option<Instant>,
     /// The highlights file as last read.
     highlights: crate::highlights::Watched,
     /// The highlights editor.
@@ -214,7 +213,6 @@ impl App {
             hub_kind: hydra_ui::theme::Type::default(),
             looks: looks::Looks::default(),
             theme_files: Vec::new(),
-            themes_checked: None,
             highlights: crate::highlights::Watched::default(),
             highlighter: crate::highlight_editor::Editor::default(),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
@@ -745,6 +743,9 @@ impl App {
                 .read_again(&self.data, &self.sessions.highlights(), Some(&context))
         {
             self.hub.tell(said);
+        }
+        for why in crate::store::untold() {
+            self.hub.tell(why);
         }
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);

@@ -72,6 +72,8 @@ struct State {
     flush: bool,
     /// Why each file's last write failed, while it has.
     failed: HashMap<PathBuf, String>,
+    /// Each failure not yet told, for the hub to say.
+    untold: Vec<String>,
 }
 
 /// The batches, and the thread that writes them.
@@ -149,6 +151,12 @@ pub(crate) fn failed(path: &Path) -> Option<String> {
     lock(&saves().state).failed.get(path).cloned()
 }
 
+/// Each write that failed since last asked, said: whatever asked for it
+/// may have moved on, so the hub says it.
+pub(crate) fn untold() -> Vec<String> {
+    std::mem::take(&mut lock(&saves().state).untold)
+}
+
 /// Everything waiting written now, waited for: Hydra closing.
 pub(crate) fn flush() {
     saves().flush();
@@ -209,9 +217,14 @@ impl Saves {
     fn record(&self, path: &Path, result: Result<(), String>) {
         let mut state = lock(&self.state);
         match result {
-            Ok(()) => state.failed.remove(path),
-            Err(why) => state.failed.insert(path.to_owned(), why),
-        };
+            Ok(()) => {
+                state.failed.remove(path);
+            }
+            Err(why) => {
+                state.untold.push(format!("{} was not saved: {why}", path.display()));
+                state.failed.insert(path.to_owned(), why);
+            }
+        }
     }
 
     /// Everything waiting written now, waited for.
