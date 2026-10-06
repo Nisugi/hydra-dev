@@ -755,6 +755,7 @@ impl Story {
         if matches!(role, Role::Own | Role::Guess) {
             lines.retain(|line| visible(line));
         }
+        let mut redirected = Vec::new();
         if let Some(highlights) = self.highlights.clone() {
             let mut kept = Vec::with_capacity(lines.len());
             for line in lines {
@@ -762,13 +763,26 @@ impl Story {
                 if role == Role::Shown {
                     self.attend(response.fired);
                 }
-                if !response.squelched {
-                    kept.push(response.runs);
+                if response.squelched {
+                    continue;
+                }
+                match response.redirect {
+                    Some((to, copy)) if !to.eq_ignore_ascii_case(stream) => {
+                        if copy {
+                            kept.push(response.runs.clone());
+                        }
+                        redirected.push((to, response.runs));
+                    }
+                    _ => kept.push(response.runs),
                 }
             }
             lines = kept;
         }
         self.place(stream, lines, arrived);
+        // A line redirected goes to its stream's windows alone.
+        for (to, runs) in redirected {
+            self.streams.hear(&to, std::iter::once(runs));
+        }
     }
 
     /// Lines of `stream`, as the highlights left them, put where the stream
@@ -1280,6 +1294,44 @@ mod tests {
         assert_eq!(story.calls().len(), 1);
         story.see_at(seen(true), now + Duration::from_secs(2));
         assert!(story.calls().is_empty(), "still stunned");
+    }
+    /// A line redirected goes to its stream's windows, out of the story;
+    /// with copy, into both.
+    #[test]
+    fn a_redirected_line_goes_to_its_stream() {
+        use crate::highlight::{HighlightFile, Matcher, Rule};
+        let mut file = HighlightFile::default();
+        for (name, text, copy) in [("loot", "silver", false), ("copied", "kobold", true)] {
+            file.rules.insert(
+                name.to_owned(),
+                Rule {
+                    text: Some(text.to_owned()),
+                    redirect: Some("loot".to_owned()),
+                    copy,
+                    ..Rule::default()
+                },
+            );
+        }
+        let (matcher, _) = Matcher::new(&file, "GS3:Ashryn");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            "You gather 50 silver.
+A kobold arrives.
+<prompt time=\"1\">&gt;</prompt>
+",
+        );
+        assert_eq!(shown(&story), ["A kobold arrives.", ">"]);
+        let loot: Vec<String> = story
+            .streams
+            .get("loot")
+            .expect("kept")
+            .lines
+            .iter()
+            .map(|(_, runs)| runs.iter().map(|run| run.text.as_str()).collect())
+            .collect();
+        assert_eq!(loot, ["You gather 50 silver.", "A kobold arrives."]);
     }
 }
 

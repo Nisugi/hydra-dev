@@ -49,6 +49,10 @@ struct Built {
     rumble: Option<String>,
     cooldown: Duration,
     timer: Option<Timer>,
+    /// What the words found are written as instead.
+    substitute: Option<String>,
+    /// The stream the line goes to, and whether it stays where it was.
+    redirect: Option<(String, bool)>,
     /// What must hold for it to act.
     when: Option<crate::condition::Condition>,
     /// It is a condition alone: no words, acting as `when` comes to hold.
@@ -108,6 +112,9 @@ pub struct Response {
     pub squelched: bool,
     /// Each highlight that found something and calls for attention.
     pub fired: Vec<Fired>,
+    /// The stream the line goes to, the first highlight's that says, and
+    /// whether it stays where it was too.
+    pub redirect: Option<(String, bool)>,
 }
 
 /// The highlights of one character, built.
@@ -223,26 +230,13 @@ impl Matcher {
         let mut squelched = false;
         let mut fired = Vec::new();
         let mut whole_lines = Vec::new();
+        let mut redirect = None;
+        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
         for built in &self.built {
             // A timer's down message ends it: its own call, apart from what
             // the up message calls for.
-            if let Some(timer) = &built.timer
-                && let Some(down) = &timer.down
-                && down.is_match(&text)
-            {
-                fired.push(Fired {
-                    name: format!("{} (down)", built.name),
-                    sound: None,
-                    alert: None,
-                    notify: None,
-                    rumble: None,
-                    cooldown: built.cooldown,
-                    timer: Some(Timing {
-                        name: timer.name.clone(),
-                        seconds: None,
-                        list: timer.list,
-                    }),
-                });
+            if let Some(down) = built.down_fired(&text) {
+                fired.push(down);
             }
             if built.alone {
                 continue;
@@ -261,6 +255,10 @@ impl Matcher {
                 continue;
             }
             squelched |= built.squelch;
+            if redirect.is_none() {
+                redirect.clone_from(&built.redirect);
+            }
+            built.substitutions(&text, &mut edits);
             if built.line {
                 whole_lines.push(built);
             } else {
@@ -296,10 +294,17 @@ impl Matcher {
         } else {
             runs.to_vec()
         };
+        let runs = if edits.is_empty() {
+            runs
+        } else {
+            edits.sort_by_key(|(range, _)| range.start);
+            substituted(runs, &edits)
+        };
         Response {
             runs,
             squelched,
             fired,
+            redirect,
         }
     }
 }
@@ -315,6 +320,90 @@ fn whose(rule: &Rule, character: &str) -> bool {
             let named = named.trim();
             named.eq_ignore_ascii_case(name) || named.eq_ignore_ascii_case(character)
         })
+}
+
+impl Built {
+    /// What a timer's down message found in `text` calls for: its timer
+    /// ended.
+    fn down_fired(&self, text: &str) -> Option<Fired> {
+        let timer = self.timer.as_ref()?;
+        if !timer.down.as_ref()?.is_match(text) {
+            return None;
+        }
+        Some(Fired {
+            name: format!("{} (down)", self.name),
+            sound: None,
+            alert: None,
+            notify: None,
+            rumble: None,
+            cooldown: self.cooldown,
+            timer: Some(Timing {
+                name: timer.name.clone(),
+                seconds: None,
+                list: timer.list,
+            }),
+        })
+    }
+
+    /// Its substitute's words for each of its finds in `text`, added to
+    /// `edits`; one over an earlier highlight's left.
+    fn substitutions(&self, text: &str, edits: &mut Vec<(std::ops::Range<usize>, String)>) {
+        let Some(substitute) = &self.substitute else {
+            return;
+        };
+        for caught in self.pattern.captures_iter(text) {
+            let Some(whole) = caught.get(0).filter(|whole| !whole.is_empty()) else {
+                continue;
+            };
+            if edits
+                .iter()
+                .any(|(range, _)| range.start < whole.end() && whole.start() < range.end)
+            {
+                continue;
+            }
+            let mut written = String::new();
+            caught.expand(substitute, &mut written);
+            edits.push((whole.range(), written));
+        }
+    }
+}
+
+/// A condition alone's checks: no line to paint, hide, rewrite or move,
+/// and something to do.
+fn alone_does(rule: &Rule) -> Result<(), String> {
+    if rule.squelch
+        || rule.line
+        || rule.color.is_some()
+        || rule.background.is_some()
+        || rule.substitute.is_some()
+        || rule.redirect.is_some()
+    {
+        return Err(
+            "is a condition alone, with no line to colour, hide, rewrite or move".to_owned(),
+        );
+    }
+    let acts = rule.sound.is_some()
+        || rule.alert.is_some()
+        || rule.notify.is_some()
+        || rule.rumble.is_some()
+        || rule.timer.is_some();
+    if acts {
+        Ok(())
+    } else {
+        Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned())
+    }
+}
+
+/// A number of seconds written for `what`, at most a day; `default` for
+/// none.
+fn seconds(written: Option<f64>, what: &str, default: Duration) -> Result<Duration, String> {
+    match written {
+        Some(seconds) if seconds.is_finite() && seconds >= 0.0 => {
+            Ok(Duration::from_secs_f64(seconds.min(86_400.0)))
+        }
+        Some(seconds) => Err(format!("its {what} {seconds} is not a number of seconds")),
+        None => Ok(default),
+    }
 }
 
 /// `rule`, named `name`, built; or why not.
@@ -346,25 +435,9 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         .is_none_or(|text| text.trim().is_empty())
         && rule.regex.as_deref().is_none_or(str::is_empty);
     if alone {
-        if rule.squelch || rule.line || rule.color.is_some() || rule.background.is_some() {
-            return Err("is a condition alone, with no line to colour or hide".to_owned());
-        }
-        let acts = rule.sound.is_some()
-            || rule.alert.is_some()
-            || rule.notify.is_some()
-            || rule.rumble.is_some()
-            || rule.timer.is_some();
-        if !acts {
-            return Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned());
-        }
+        alone_does(rule)?;
     }
-    let rearm = match rule.rearm {
-        Some(seconds) if seconds.is_finite() && seconds >= 0.0 => {
-            Duration::from_secs_f64(seconds.min(86_400.0))
-        }
-        Some(seconds) => return Err(format!("its rearm {seconds} is not a number of seconds")),
-        None => REARM,
-    };
+    let rearm = seconds(rule.rearm, "rearm", REARM)?;
     let pattern = RegexBuilder::new(&body)
         .case_insensitive(!rule.case_sensitive)
         .size_limit(SIZE_LIMIT)
@@ -389,14 +462,9 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         }
         _ => None,
     };
-    let cooldown = match rule.cooldown {
-        Some(seconds) if seconds.is_finite() && seconds >= 0.0 => {
-            Duration::from_secs_f64(seconds.min(86_400.0))
-        }
-        Some(seconds) => return Err(format!("its cooldown {seconds} is not a number of seconds")),
-        None => COOLDOWN,
-    };
+    let cooldown = seconds(rule.cooldown, "cooldown", COOLDOWN)?;
     let timer = timer(rule, &pattern)?;
+    let substitute = substitute(rule, &pattern)?;
     Ok(Built {
         name: name.to_owned(),
         pattern,
@@ -415,6 +483,11 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
             .map(str::to_owned),
         cooldown,
         timer,
+        substitute,
+        redirect: match rule.redirect.as_deref().map(str::trim) {
+            Some(stream) if !stream.is_empty() => Some((stream.to_owned(), rule.copy)),
+            _ => None,
+        },
         when: rule.when.clone(),
         alone,
         rearm,
@@ -531,6 +604,70 @@ fn paint<'a>(slots: &mut [Option<&'a str>], range: std::ops::Range<usize>, with:
     for slot in slots.get_mut(range).into_iter().flatten() {
         slot.get_or_insert(with);
     }
+}
+
+/// `rule`'s substitute, against its built `pattern`: refused when it names
+/// a group the pattern does not have.
+fn substitute(rule: &Rule, pattern: &Regex) -> Result<Option<String>, String> {
+    let Some(written) = rule.substitute.clone() else {
+        return Ok(None);
+    };
+    let groups = pattern.captures_len() - 1;
+    let named = written
+        .match_indices('$')
+        .filter_map(|(at, _)| {
+            let after = written[at + 1..].trim_start_matches('{');
+            let digits: String = after.chars().take_while(char::is_ascii_digit).collect();
+            digits.parse::<usize>().ok()
+        })
+        .find(|group| *group > groups);
+    if let Some(group) = named {
+        return Err(format!(
+            "its substitute names group ${group}, and its pattern has {groups}"
+        ));
+    }
+    Ok(Some(written))
+}
+
+/// `runs` with the text of each of `edits`' ranges written as its words, in
+/// the style of the run the range begins in; the ranges in order, apart.
+fn substituted(runs: Vec<StyledRun>, edits: &[(std::ops::Range<usize>, String)]) -> Vec<StyledRun> {
+    let mut out = Vec::with_capacity(runs.len() + edits.len());
+    let mut at = 0;
+    for run in runs {
+        let end = at + run.text.len();
+        let mut start = at;
+        while start < end {
+            if let Some((range, words)) = edits
+                .iter()
+                .find(|(range, _)| range.start <= start && start < range.end)
+            {
+                if range.start == start {
+                    out.push(StyledRun {
+                        text: words.clone(),
+                        ..run.clone()
+                    });
+                }
+                start = range.end.min(end);
+            } else {
+                let stop = edits
+                    .iter()
+                    .map(|(range, _)| range.start)
+                    .filter(|begins| *begins > start)
+                    .min()
+                    .unwrap_or(end)
+                    .min(end);
+                out.push(StyledRun {
+                    text: run.text[start - at..stop - at].to_owned(),
+                    ..run.clone()
+                });
+                start = stop;
+            }
+        }
+        at = end;
+    }
+    out.retain(|run| !run.text.is_empty());
+    out
 }
 
 /// `runs` cut where the paint changes, each piece in its paint.

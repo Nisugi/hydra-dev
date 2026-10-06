@@ -66,6 +66,16 @@ pub struct Rule {
     /// The line is hidden.
     #[serde(default, skip_serializing_if = "is_false")]
     pub squelch: bool,
+    /// The words found written instead as this: `$1`, `$2` the pattern's
+    /// groups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub substitute: Option<String>,
+    /// The line sent to this stream's windows, out of the story.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirect: Option<String>,
+    /// The line redirected is kept where it was as well.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub copy: bool,
     /// A sound to play: a file name in the sounds folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
@@ -139,6 +149,9 @@ impl Default for Rule {
             background: None,
             line: false,
             squelch: false,
+            substitute: None,
+            redirect: None,
+            copy: false,
             sound: None,
             alert: None,
             notify: None,

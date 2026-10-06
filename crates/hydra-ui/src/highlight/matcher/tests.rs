@@ -569,3 +569,77 @@ fn a_condition_alone_is_built_and_watched() {
         "no line is its"
     );
 }
+
+/// A substitute writes the words found as its own, `$1` the pattern's
+/// group, keeping the paint; one over an earlier one's words is left; one
+/// naming a group the pattern has not is refused.
+#[test]
+fn a_substitute_writes_the_words_found() {
+    let rules = file(vec![
+        (
+            "a growl",
+            Rule {
+                regex: Some(r"The (\w+) growls".to_owned()),
+                substitute: Some("[$1 growls]".to_owned()),
+                color: Some("#ff0000".to_owned()),
+                ..Rule::default()
+            },
+        ),
+        (
+            "b kobold",
+            Rule {
+                substitute: Some("KOBOLD".to_owned()),
+                ..rule("kobold")
+            },
+        ),
+        (
+            "c wrong",
+            Rule {
+                regex: Some("x".to_owned()),
+                substitute: Some("$2".to_owned()),
+                ..Rule::default()
+            },
+        ),
+    ]);
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains("$2"));
+    let response = matcher.respond(&[StyledRun::plain("The kobold growls at you, kobold.")]);
+    let text: String = response.runs.iter().map(|run| run.text.as_str()).collect();
+    assert_eq!(text, "[kobold growls] at you, KOBOLD.");
+    assert_eq!(response.runs[0].text, "[kobold growls]");
+    assert_eq!(response.runs[0].color.as_deref(), Some("#ff0000"));
+}
+
+/// A redirect names its stream, the first highlight's that says; with
+/// copy, the line stays too.
+#[test]
+fn a_redirect_names_its_stream() {
+    let rules = file(vec![
+        (
+            "a loot",
+            Rule {
+                redirect: Some("loot".to_owned()),
+                copy: true,
+                ..rule("silver")
+            },
+        ),
+        (
+            "b also",
+            Rule {
+                redirect: Some("other".to_owned()),
+                ..rule("coins")
+            },
+        ),
+    ]);
+    let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
+    assert!(problems.is_empty(), "{problems:?}");
+    let response = matcher.respond(&[StyledRun::plain("You gather 50 silver coins.")]);
+    assert_eq!(response.redirect, Some(("loot".to_owned(), true)));
+    assert_eq!(
+        matcher
+            .respond(&[StyledRun::plain("Nothing here.")])
+            .redirect,
+        None
+    );
+}

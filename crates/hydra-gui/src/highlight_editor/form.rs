@@ -93,6 +93,10 @@ pub(crate) struct Draft {
     /// as the file has them.
     when: Option<hydra_ui::condition::Condition>,
     rearm: Option<f64>,
+    /// Its substitute and redirect, kept as the file has them.
+    substitute: Option<String>,
+    redirect: Option<String>,
+    copy: bool,
     /// Kept as it was: the list switches it.
     off: bool,
     /// The line to try it on.
@@ -147,6 +151,9 @@ impl Draft {
             origin: rule.origin.clone(),
             when: rule.when.clone(),
             rearm: rule.rearm,
+            substitute: rule.substitute.clone(),
+            redirect: rule.redirect.clone(),
+            copy: rule.copy,
             off: rule.off,
             test: String::new(),
         }
@@ -192,6 +199,9 @@ impl Draft {
             origin: self.origin.clone(),
             when: self.when.clone(),
             rearm: self.rearm,
+            substitute: self.substitute.clone(),
+            redirect: self.redirect.clone(),
+            copy: self.copy,
             off: self.off,
         }
     }
