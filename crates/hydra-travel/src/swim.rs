@@ -146,6 +146,26 @@ pub fn sensed<S: AsRef<str>>(lines: &[S]) -> Option<Sensed> {
     })
 }
 
+/// How the game ends the answer to a stroke the sea turned back: the
+/// swimmer is where it was.
+pub const TURNED_BACK: &str = "and you retreat back to safer waters.";
+
+/// What the game says of a wind that carries the swimmer: where to is not
+/// said.
+pub const CARRIED: &str = "A sudden tailwind catches you by surprise";
+
+/// The eight ways a stroke is sent.
+pub const WAYS_OUT: [&str; 8] = [
+    "north",
+    "northeast",
+    "east",
+    "southeast",
+    "south",
+    "southwest",
+    "west",
+    "northwest",
+];
+
 /// Each way, and the way back.
 const WAYS: [(&str, &str); 8] = [
     ("north", "south"),

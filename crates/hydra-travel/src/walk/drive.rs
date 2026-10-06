@@ -235,7 +235,13 @@ pub async fn walk(
         last_room: driver.was.map(|(_, room)| room),
         typeahead: driver.typeahead,
         wrong_for_the_map: trip.wrong_for_the_map().to_vec(),
-        still_stored: driver.stored,
+        // Still put away: what no hand holds as the walk ends, whatever the
+        // record says of when it was taken back.
+        still_stored: driver
+            .stored
+            .into_iter()
+            .filter(|stored| driver.state.hand_holding(&stored.id).is_none())
+            .collect(),
         stance_before: driver.stance_before,
         speech_before: driver.speech_before,
         still_out: driver

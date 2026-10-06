@@ -41,7 +41,7 @@ use hydra_model::GameState;
 use hydra_model::state::ship::gear::Sail;
 use hydra_model::state::ship::{Aboard, aboard};
 
-use super::{Act, BREEZE, go};
+use super::{Act, go};
 
 /// Seconds between calls of wind into the sail.
 pub const BREEZE_EVERY: u64 = 360;
@@ -76,10 +76,10 @@ enum Wind {
 /// A ship being sailed to a port.
 #[derive(Clone, Debug)]
 pub struct Voyage {
-    /// The port's room of the ocean.
+    /// The room of the ocean sailed for: a port's, or one of the open sea.
     goal: i64,
-    /// Whether the character can call wind into the sail.
-    breeze: bool,
+    /// The spell the character calls wind into the sail with, if any.
+    breeze: Option<u32>,
     /// When wind was last called, in the voyage's seconds.
     breezed: u64,
     /// The moves the game had told of when wind was last thought of.
@@ -89,10 +89,31 @@ pub struct Voyage {
     doing: Doing,
     /// When something first needed the character on another deck.
     needed: Option<u64>,
+    /// Whether Hydra itself walked the character off the helm, for the
+    /// sail: it walks back, so the next turn of the wheel is not late.
+    strayed: bool,
     /// The rooms still to sail, the ship's first: what the chart shows.
     course: Vec<i64>,
     /// The last room of the ocean the ship was in.
     sailed: Option<i64>,
+    /// When the wheel was first wanted and the character was not at it:
+    /// the room, the voyage's second, and the deck it was on.
+    wanted: Option<(i64, u64, String)>,
+    /// What is to be said of the voyage, once.
+    notes: Vec<String>,
+    /// The course last found, by the room and the heading held it was found
+    /// from: the search is over the whole ocean, and is asked at every line
+    /// the game sends.
+    found: Option<Found>,
+}
+
+/// A course found: from where, holding what; its rooms, the ship's first;
+/// and the heading its first leg takes.
+#[derive(Clone, Debug)]
+struct Found {
+    from: (i64, Option<Heading>),
+    rooms: Vec<i64>,
+    heading: Option<Heading>,
 }
 
 impl Voyage {
@@ -100,7 +121,7 @@ impl Voyage {
     /// seconds, wind called into the sail just before by a character who
     /// can (`breeze`).
     #[must_use]
-    pub fn new(goal: i64, breeze: bool, now: u64) -> Self {
+    pub fn new(goal: i64, breeze: Option<u32>, now: u64) -> Self {
         Self {
             goal,
             breeze,
@@ -109,6 +130,10 @@ impl Voyage {
             wind: Wind::Still,
             doing: Doing::default(),
             needed: None,
+            strayed: false,
+            wanted: None,
+            notes: Vec::new(),
+            found: None,
             course: Vec::new(),
             sailed: None,
         }
@@ -118,6 +143,20 @@ impl Voyage {
     #[must_use]
     pub fn course(&self) -> &[i64] {
         &self.course
+    }
+
+    /// Wind is to be called into the sail at the first chance: after the
+    /// wheel is turned and the anchor is up.
+    pub fn wind_now(&mut self) {
+        if self.breeze.is_some() {
+            self.wind = Wind::Due;
+        }
+    }
+
+    /// What the voyage has to say since last asked: a turn made late, and
+    /// why.
+    pub fn notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     /// Count one more sending of `what` in `room`; `false` once it has been
@@ -171,6 +210,18 @@ impl Voyage {
                     )
                     .unwrap_or(Act::Done);
             }
+            // At the room sailed for, on the open sea: the anchor goes down,
+            // or the ship sails on the way the wheel is turned.
+            Sailing::At { room, .. } if room == self.goal && ocean.port_at(room).is_none() => {
+                self.sailed = Some(room);
+                self.course = vec![room];
+                if gear.anchor_up == Some(false) {
+                    return Act::Done;
+                }
+                return self
+                    .attend(&deck, "Helm", (Some(room), "anchor"), now, "kick capstan")
+                    .unwrap_or_else(|| Act::Stop("the anchor will not go down.".to_owned()));
+            }
             Sailing::At { room, .. } => {
                 self.sailed = Some(room);
                 room
@@ -187,16 +238,16 @@ impl Voyage {
             .as_deref()
             .and_then(|wheel| wheel.strip_prefix("to the "))
             .and_then(Heading::named);
-        let Some(course) = ocean.course_holding(room, held, self.goal) else {
+        let Some(found) = self.find(ocean, room, held) else {
             return Act::Stop("I find no course from here.".to_owned());
         };
-        self.course = std::iter::once(room)
-            .chain(course.rooms.iter().copied())
-            .collect();
+        self.course.clone_from(&found.rooms);
         // The wheel: to the course's heading, or to the port off it.
-        let heading = course.legs.first().map(|leg| leg.heading);
+        let heading = found.heading;
+        self.found = Some(found);
         if !turned_to(gear.wheel.as_deref(), heading) {
             let turn = format!("turn wheel {}", heading.map_or("port", Heading::word));
+            self.wheel_wanted(&deck, room, now);
             return self
                 .attend(&deck, "Helm", (Some(room), "wheel"), now, &turn)
                 .unwrap_or_else(|| {
@@ -216,9 +267,52 @@ impl Voyage {
         if let Some(act) = self.wind(state, now) {
             return act;
         }
-        // Nothing to do: the character is left wherever it has wandered.
         self.needed = None;
+        // Nothing to do. A character Hydra walked away from the helm is
+        // walked back to it, a step at a time; one who wandered off alone
+        // is left wherever it has wandered.
+        if self.strayed {
+            match go(&deck, "Helm") {
+                Some(step) => return step,
+                None => self.strayed = false,
+            }
+        }
         Act::Wait
+    }
+
+    /// The course from `room` holding `held`: the one found last, when it
+    /// was found from there, else found now. `None`: no course.
+    fn find(&mut self, ocean: &Ocean, room: i64, held: Option<Heading>) -> Option<Found> {
+        let from = (room, held);
+        if let Some(found) = self.found.take().filter(|found| found.from == from) {
+            return Some(found);
+        }
+        let course = ocean.course_holding(room, held, self.goal)?;
+        Some(Found {
+            from,
+            rooms: std::iter::once(room)
+                .chain(course.rooms.iter().copied())
+                .collect(),
+            heading: course.legs.first().map(|leg| leg.heading),
+        })
+    }
+
+    /// The wheel is wanted now, in `room`: noted when the character is not
+    /// at it, and said when it is reached late, with where it was.
+    fn wheel_wanted(&mut self, deck: &Aboard, room: i64, now: u64) {
+        if deck.deck != "Helm" {
+            self.wanted
+                .get_or_insert_with(|| (room, now, deck.deck.clone()));
+            return;
+        }
+        if let Some((at, since, from)) = self.wanted.take() {
+            let late = now.saturating_sub(since);
+            if late > GRACE + 5 {
+                self.notes.push(format!(
+                    "I was {late} seconds getting to the wheel from the {from}, wanted at {at}."
+                ));
+            }
+        }
     }
 
     /// Send `line` from the deck `wanted`, for the thing `what` names: at
@@ -243,6 +337,7 @@ impl Voyage {
         Some(if now.saturating_sub(since) < GRACE {
             Act::Wait
         } else {
+            self.strayed = true;
             step
         })
     }
@@ -250,20 +345,22 @@ impl Voyage {
     /// Wind called into the sail when it is due, begun as the ship enters a
     /// room: the walk to the sail, the spell, the cast.
     fn wind(&mut self, state: &GameState, now: u64) -> Option<Act> {
-        if !self.breeze {
-            return None;
-        }
+        let spell = self.breeze?;
         let deck = aboard(&state.room)?;
         if self.wind == Wind::Still {
             let entered = state.ship.moves != self.moves;
             self.moves = state.ship.moves;
-            if !entered || now.saturating_sub(self.breezed) < BREEZE_EVERY {
+            // By the clock: the game says nothing of the wind ending where the
+            // wheel is, and what it says by the sail is of a recast's extra
+            // gust, not the wind itself.
+            let due = now.saturating_sub(self.breezed) >= BREEZE_EVERY;
+            if !entered || !due {
                 return None;
             }
             self.wind = Wind::Due;
         }
         let line = if self.wind == Wind::Due {
-            format!("prep {BREEZE}")
+            format!("prep {spell}")
         } else {
             "cast sail".to_owned()
         };
@@ -381,7 +478,7 @@ mod tests {
     #[test]
     fn the_wheel_is_turned_only_where_the_course_bends() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, None, 0);
         assert_eq!(sea.ask(&mut voyage, 0), send("turn wheel northwest"));
         assert_eq!(voyage.course().first(), Some(&SOLHAVEN));
         assert_eq!(voyage.course().last(), Some(&KRAKENS_FALL));
@@ -403,7 +500,7 @@ mod tests {
     #[test]
     fn what_goes_wrong_at_sea_is_put_right() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, None, 0);
         sea.turned("northwest");
         sea.told(&["A large swell crashes into the side of the mistwood sloop."]);
         assert_eq!(sea.ask(&mut voyage, 1), send("push capstan"));
@@ -437,7 +534,7 @@ mod tests {
     #[test]
     fn off_the_port_the_ship_is_brought_in_and_the_gangplank_put_out() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(SOLHAVEN, false, 0);
+        let mut voyage = Voyage::new(SOLHAVEN, None, 0);
         assert_eq!(sea.ask(&mut voyage, 0), send("turn wheel port"));
         sea.told(&["You grab hold of the wooden wheel and do your best to steer the ship toward the diverse port."]);
         assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
@@ -456,7 +553,7 @@ mod tests {
     #[test]
     fn a_ship_brought_in_at_another_port_has_not_arrived() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, None, 0);
         sea.turned("northwest");
         assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
         sea.told(&["The mistwood sloop drifts steadily toward the diverse port.  Shouts are heard from the piers nearby directing the sloop to North 'Haven Quay, Green Pier.  As the mistwood sloop sails toward the designated pier, a pair of workers swing aboard from a nearby platform."]);
@@ -473,7 +570,7 @@ mod tests {
     #[test]
     fn a_room_not_yet_named_is_waited_for() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, None, 0);
         sea.turned("northwest");
         for frame in sea.parser.parse_line("<nav rm='-7117010'/>") {
             sea.state.apply(&frame);
@@ -489,7 +586,7 @@ mod tests {
     #[test]
     fn a_character_away_from_the_wheel_is_given_a_moment_to_come_back() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, false, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, None, 0);
         sea.turned("northwest");
         sea.on("Crow's Nest");
         assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
@@ -518,7 +615,7 @@ mod tests {
     #[test]
     fn wind_is_called_again_by_the_clock_as_a_room_is_entered() {
         let mut sea = Sea::off_solhaven();
-        let mut voyage = Voyage::new(KRAKENS_FALL, true, 0);
+        let mut voyage = Voyage::new(KRAKENS_FALL, Some(612), 0);
         sea.turned("northwest");
         assert_eq!(sea.ask(&mut voyage, 1), Act::Wait);
         sea.moved("northwest");
@@ -532,7 +629,10 @@ mod tests {
         sea.on("Main Deck");
         assert_eq!(sea.ask(&mut voyage, 407), send("prep 612"));
         assert_eq!(sea.ask(&mut voyage, 408), send("cast sail"));
-        assert_eq!(sea.ask(&mut voyage, 409), Act::Wait, "and left by the sail");
+        // Walked there by Hydra, the character is walked back to the helm.
+        assert_eq!(sea.ask(&mut voyage, 409), send("west"));
+        sea.on("Helm");
+        assert_eq!(sea.ask(&mut voyage, 410), Act::Wait);
     }
 
     #[test]

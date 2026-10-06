@@ -139,6 +139,11 @@ pub const TABLE: &[Key] = &[
          paid when the ship is not out.",
     ),
     Key::toggle(
+        "call_wind",
+        "Call wind into the sail",
+        "Sailing your own ship, cast Breeze (612) into the sail now and then, when this \n         character knows it.",
+    ),
+    Key::toggle(
         "use_seeking",
         "Use Voln's symbol of seeking",
         "Let a route use the Order of Voln's symbol of seeking.",
@@ -282,6 +287,8 @@ pub const TABLE: &[Key] = &[
     ),
 ];
 
+/// Call wind into the sail while Hydra sails the character's ship.
+pub const CALL_WIND: &str = "call_wind";
 /// Walk to a bank for the silver a route or a routine charges, when short.
 pub const GET_SILVERS: &str = "get_silvers";
 /// The container day passes are kept in.

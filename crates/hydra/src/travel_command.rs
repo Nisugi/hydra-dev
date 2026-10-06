@@ -114,7 +114,7 @@ async fn answer(
         } else {
             "Nothing is walking.".to_owned()
         }])),
-        Command::Sail { port, route } => sail(handle, roster_name, &port, route).await,
+        Command::Sail { port, route } => sail(handle, &dir, roster_name, &port, route).await,
         Command::Coverage => {
             let map = map().await?;
             blocking(move || Said::Table(hydra_travel::coverage::report(&map))).await
@@ -188,8 +188,14 @@ async fn answer(
             // Aboard a ship, a port is sailed to: there is no walking it.
             if let Some(port) = port_from_aboard(handle, &what).await {
                 let ocean = hydra_map::ocean().as_ref().map_err(Clone::clone)?;
-                set_sail(handle, roster_name, ocean, port, Helm::Hydra);
-                return Ok(Said::Lines(vec![format!("Sailing for {}.", port.name)]));
+                let said = format!("Sailing for {}.", port.name);
+                let bound = hydra_map::Bound {
+                    uid: port.uid,
+                    name: port.name.clone(),
+                    port: true,
+                };
+                set_sail(handle, roster_name, ocean, bound, helm(&dir, roster_name));
+                return Ok(Said::Lines(vec![said]));
             }
             // A `.stop` from now stops it, while it is still finding its
             // way: the other character first, then the map.
@@ -321,6 +327,7 @@ pub(crate) fn stop_walk(roster_name: &str) -> bool {
 /// sails. `.sail help` lists the ports.
 async fn sail(
     handle: &SessionHandle,
+    dir: &Path,
     roster_name: &str,
     what: &str,
     route: bool,
@@ -332,26 +339,27 @@ async fn sail(
     ) {
         return Ok(Said::Table(ports(handle, ocean).await));
     }
-    let port = ocean.port_named(what).ok_or_else(|| {
+    let bound = ocean.bound(what).ok_or_else(|| {
         let ports: Vec<&str> = ocean
             .ports()
             .iter()
             .map(|port| port.name.as_str())
             .collect();
         format!(
-            "I know no port called {what}. The ports are: {}.",
+            "I know no port called {what}, and no room of the sea numbered so. The ports are: {}.",
             ports.join(", ")
         )
     })?;
     if !route {
-        set_sail(handle, roster_name, ocean, port, Helm::Hydra);
-        return Ok(Said::Lines(vec![format!("Sailing for {}.", port.name)]));
+        let said = format!("Sailing for {}.", bound.name);
+        set_sail(handle, roster_name, ocean, bound, helm(dir, roster_name));
+        return Ok(Said::Lines(vec![said]));
     }
     let course = whence(handle, ocean)
         .await
-        .and_then(|from| ocean.course(from, port.uid));
+        .and_then(|from| ocean.course(from, bound.uid));
     let said = match course {
-        Some(course) if course.legs.is_empty() => format!("You are at {}.", port.name),
+        Some(course) if course.legs.is_empty() => format!("You are at {}.", bound.name),
         Some(course) => {
             let legs: Vec<String> = course
                 .legs
@@ -359,19 +367,20 @@ async fn sail(
                 .map(|leg| format!("{} {}", leg.heading.word(), leg.rooms))
                 .collect();
             format!(
-                "The course to {}: {}, then the port ({} rooms, {} turns of the wheel). It is on the chart; .stop takes it off.",
-                port.name,
+                "The course to {}: {}, then {} ({} rooms, {} turns of the wheel). It is on the chart; .stop takes it off.",
+                bound.name,
                 legs.join(", "),
+                if bound.port { "the port" } else { "the anchor" },
                 course.rooms.len(),
                 course.turns()
             )
         }
         None => format!(
             "The course to {} will be on the chart once I know where the ship is.",
-            port.name
+            bound.name
         ),
     };
-    set_sail(handle, roster_name, ocean, port, Helm::Player);
+    set_sail(handle, roster_name, ocean, bound, Helm::Player);
     Ok(Said::Lines(vec![said]))
 }
 
@@ -383,14 +392,21 @@ async fn port_from_aboard(handle: &SessionHandle, what: &str) -> Option<&'static
     hydra_map::ocean().as_ref().ok()?.port_named(what)
 }
 
-/// Sail to `port` with `helm` at the wheel, in the walk's place, so `.stop`
+/// Hydra at the wheel, calling wind into the sail when the Travel page asks.
+fn helm(dir: &Path, roster_name: &str) -> Helm {
+    Helm::Hydra {
+        wind: crate::pages::travel_settings(dir, roster_name).on(hydra_travel::settings::CALL_WIND),
+    }
+}
+
+/// Sail to `bound` with `helm` at the wheel, in the walk's place, so `.stop`
 /// and another `.go2` stop it; its course on the chart as it goes; and how
 /// it ended said.
 fn set_sail(
     handle: &SessionHandle,
     roster_name: &str,
     ocean: &'static hydra_map::Ocean,
-    port: &'static hydra_map::Port,
+    bound: hydra_map::Bound,
     helm: Helm,
 ) {
     let mut claim = Claim::take(roster_name);
@@ -404,14 +420,14 @@ fn set_sail(
             &handle,
             &stop,
             ocean,
-            port.uid,
+            bound.uid,
             helm,
             |rooms| {
                 hydra_map::show_course(
                     &character,
                     rooms.map(|rooms| hydra_map::ShownCourse {
                         rooms: rooms.to_vec(),
-                        port: port.name.clone(),
+                        port: bound.name.clone(),
                     }),
                 );
             },
@@ -430,13 +446,19 @@ fn set_sail(
             walking.under_way = None;
         }
         // The wheel was Hydra's, and is given back; or it never was.
-        let yours = if helm == Helm::Hydra {
+        let yours = if matches!(helm, Helm::Hydra { .. }) {
             " The wheel is yours."
         } else {
             ""
         };
         let (kind, said) = match sailed {
-            Sailed::Arrived => (NoticeKind::Info, format!("in port at {}.", port.name)),
+            Sailed::Arrived if bound.port => {
+                (NoticeKind::Info, format!("in port at {}.", bound.name))
+            }
+            Sailed::Arrived => (
+                NoticeKind::Info,
+                format!("at {}, and the anchor is down.{yours}", bound.name),
+            ),
             Sailed::Stopped => (NoticeKind::Info, format!("stopped.{yours}")),
             Sailed::Lost => (
                 NoticeKind::Error,

@@ -24,7 +24,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hydra_map::{Ocean, Port};
+use hydra_map::{Bound, Ocean, Port};
 use hydra_model::GameState;
 use hydra_model::state::ship::aboard;
 use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
@@ -44,8 +44,24 @@ const OWN_SHIP: &str = "use_own_ship";
 /// The way by sea, for a walk with none by land: `passage` when there is
 /// one and the character lets its ship be taken (`own_ship`); else `none`
 /// said, with the ship offered when it would have served.
-fn way(passage: Option<Passage>, own_ship: bool, none: String) -> Result<super::Way, super::Said> {
+fn way(
+    passage: Option<Passage>,
+    (own_ship, sure): (bool, bool),
+    none: String,
+) -> Result<super::Way, super::Said> {
     match passage {
+        // A room of the open sea, asked for from land: said back first, so
+        // a number mistyped does not put to sea.
+        Some(Passage {
+            sail: Some((from, to)),
+            what,
+            named,
+        }) if own_ship && !to.port && !sure => Err(super::Said::Lines(vec![format!(
+            "{named} is a room of the open sea, {} by ship from {}. To sail there and drop \
+             anchor: .go2 {what} --no-confirm",
+            rooms_word(to.uid, from),
+            from.name
+        )])),
         Some(passage) if own_ship || passage.sail.is_none() => Ok(super::Way::Sea(passage)),
         Some(Passage {
             sail: Some((from, to)),
@@ -70,10 +86,23 @@ pub(super) async fn asker(
     let state = handle.snapshot().await.map(|snapshot| snapshot.state);
     let own_ship = crate::pages::travel_settings(dir, roster_name).on(OWN_SHIP);
     move |here: &Here, what: &str, none: String| {
+        let (what, sure) = match what.strip_suffix(" --no-confirm") {
+            Some(what) => (what, true),
+            None => (what, false),
+        };
         let passage = ocean
             .zip(state.as_ref())
             .and_then(|(ocean, state)| passage(here, ocean, state, what));
-        way(passage, own_ship, none)
+        way(passage, (own_ship, sure), none)
+    }
+}
+
+/// How far `room` is from `port` by ship, in words.
+fn rooms_word(room: i64, port: &Port) -> String {
+    let ocean = hydra_map::ocean().as_ref().ok();
+    match ocean.and_then(|ocean| ocean.course(port.uid, room)) {
+        Some(course) => format!("{} rooms", course.rooms.len()),
+        None => "no known course".to_owned(),
     }
 }
 
@@ -82,8 +111,10 @@ pub(super) async fn asker(
 pub(super) struct Passage {
     /// The port the ship sails from -- the nearest by land, or the one the
     /// ship the character stands on lies in -- and the port it sails to.
-    /// `None`: no ship is taken, the way being a swim alone.
-    pub(super) sail: Option<(&'static Port, &'static Port)>,
+    /// `None`: no ship is taken, the way being a swim alone. The far end is
+    /// a port, or a room of the open sea, where the anchor goes down and the
+    /// journey ends.
+    pub(super) sail: Option<(&'static Port, Bound)>,
     /// The place asked for, as typed: found again from the far pier.
     pub(super) what: String,
     /// Its title, to say.
@@ -156,6 +187,16 @@ fn passage(here: &Here, ocean: &'static Ocean, state: &GameState, what: &str) ->
             .min_by_key(|(far, _)| *far)?
             .1
     };
+    // A room of the open sea: sailed to from the port, and the anchor dropped.
+    if let Some(bound) = ocean.bound(what).filter(|bound| !bound.port) {
+        let sea = ocean.room(bound.uid).map_or("", |room| room.sea.as_str());
+        let named = format!("{} ({sea})", bound.name);
+        return Some(Passage {
+            sail: Some((from, bound)),
+            what: what.to_owned(),
+            named,
+        });
+    }
     let (to, goal) = ocean
         .ports()
         .iter()
@@ -178,7 +219,14 @@ fn passage(here: &Here, ocean: &'static Ocean, state: &GameState, what: &str) ->
         .min_by_key(|(voyage, ..)| *voyage)
         .map(|(_, port, goal)| (port, goal))?;
     Some(Passage {
-        sail: Some((from, to)),
+        sail: Some((
+            from,
+            Bound {
+                uid: to.uid,
+                name: to.name.clone(),
+                port: true,
+            },
+        )),
         what: what.to_owned(),
         named: named(goal),
     })
@@ -198,7 +246,8 @@ pub(super) fn set_out(
             "Stopped before setting out.".to_owned(),
         ]));
     }
-    let said = match passage.sail {
+    let said = match &passage.sail {
+        Some((_, to)) if !to.port => format!("To {}, by sea, to drop anchor there.", passage.named),
         Some((from, to)) => format!(
             "To {} by sea: from {} to {}, and on from there.",
             passage.named, from.name, to.name
@@ -235,8 +284,12 @@ async fn journey(
     passage: &Passage,
     stop: &CancellationToken,
 ) -> Result<(), Halt> {
-    if let Some((from, to)) = passage.sail {
+    if let Some((from, to)) = &passage.sail {
         Box::pin(voyage(handle, dir, roster_name, ocean, (from, to), stop)).await?;
+        // At a room of the sea the journey ends, at anchor.
+        if !to.port {
+            return Ok(());
+        }
     }
     Box::pin(onward(handle, dir, roster_name, stop, &passage.what)).await
 }
@@ -283,7 +336,7 @@ async fn voyage(
     dir: &Path,
     roster_name: &str,
     ocean: &'static Ocean,
-    (from, to): (&'static Port, &'static Port),
+    (from, to): (&'static Port, &Bound),
     stop: &CancellationToken,
 ) -> Result<(), Halt> {
     let state = state_of(handle).await?;
@@ -296,7 +349,10 @@ async fn voyage(
         stop,
         ocean,
         to.uid,
-        Helm::Hydra,
+        Helm::Hydra {
+            wind: crate::pages::travel_settings(dir, roster_name)
+                .on(hydra_travel::settings::CALL_WIND),
+        },
         |rooms| {
             hydra_map::show_course(
                 roster_name,
@@ -312,6 +368,19 @@ async fn voyage(
     )
     .await;
     match sailed {
+        Sailed::Arrived if !to.port => {
+            handle.say(
+                Notice::line(
+                    NoticeKind::Info,
+                    format!(
+                        "Travel: at {}, and the anchor is down. The wheel is yours.",
+                        to.name
+                    ),
+                )
+                .answering(),
+            );
+            return Ok(());
+        }
         Sailed::Arrived => {}
         Sailed::Stopped => return Err(Halt::Because("stopped. The wheel is yours.".to_owned())),
         Sailed::Lost => {

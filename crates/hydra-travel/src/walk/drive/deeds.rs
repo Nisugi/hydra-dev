@@ -171,6 +171,14 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         while let Some(stored) = untried.pop() {
             let command = take_back(&self.state, &stored);
             asked = self.put(trip, &command).await.map(drop);
+            // The hand is told a moment after the answer: a weapon drawn from
+            // a sheath is reached for first, and the draw follows.
+            let until = Instant::now() + Duration::from_secs(2);
+            while self.state.hand_holding(&stored.id).is_none() && Instant::now() < until {
+                if self.hold(trip, until - Instant::now()).await.is_err() {
+                    break;
+                }
+            }
             if self.state.hand_holding(&stored.id).is_none() {
                 missed.push(stored);
             }

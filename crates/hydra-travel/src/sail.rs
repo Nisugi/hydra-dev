@@ -39,8 +39,17 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-/// The spell that fills a sail with wind.
-pub const BREEZE: u32 = 612;
+/// The spells that fill a sail with wind, the first known of them cast:
+/// Breeze, and Call Wind.
+pub const WINDS: [u32; 2] = [612, 912];
+
+/// The wind spell `state`'s character knows, if any.
+#[must_use]
+pub fn wind_known(state: &GameState) -> Option<u32> {
+    WINDS
+        .into_iter()
+        .find(|spell| state.known_spells.knows(*spell) == Some(true))
+}
 
 mod voyage;
 
@@ -89,6 +98,8 @@ pub enum Act {
 /// How many times each thing has been sent.
 #[derive(Clone, Copy, Debug, Default)]
 struct Sent {
+    look: u8,
+    watch: u8,
     board: u8,
     flag_asked: bool,
     flag: u8,
@@ -102,16 +113,16 @@ struct Sent {
 /// A ship being made ready and put to sea.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct MakeReady {
-    /// Whether the character can call wind into the sail.
-    breeze: bool,
+    /// The spell the character calls wind into the sail with, if any.
+    breeze: Option<u32>,
     sent: Sent,
     flag_settled: bool,
 }
 
 impl MakeReady {
-    /// For a character who knows [`BREEZE`], or does not.
+    /// For a character who knows `breeze`, one of [`WINDS`], or none.
     #[must_use]
-    pub fn new(breeze: bool) -> Self {
+    pub fn new(breeze: Option<u32>) -> Self {
         Self {
             breeze,
             ..Self::default()
@@ -131,6 +142,21 @@ impl MakeReady {
         if deck.enemy {
             return Act::Stop("this is not your ship.".to_owned());
         }
+        // Where the ship lies is not known until the game has shown it: a
+        // look at the ocean says, in port or out.
+        let unknown = state.ship.waters.is_none()
+            && state.ship.berth.is_none()
+            && state.ship.boarded.is_none();
+        if unknown && self.sent.look == 0 {
+            self.sent.look += 1;
+            return Act::Send("look ocean".to_owned());
+        }
+        // The ocean watched, so every move states the room: a voyage is
+        // steered by it.
+        if !state.ship.watched_ocean && self.sent.watch == 0 {
+            self.sent.watch += 1;
+            return Act::Send("watch ocean".to_owned());
+        }
         // At sea already: the game has shown open water and no pier since.
         let at_sea = state.ship.berth.is_none()
             && state
@@ -138,13 +164,16 @@ impl MakeReady {
                 .waters
                 .as_ref()
                 .is_some_and(|waters| waters.at_sea);
-        if at_sea && self.sent.depart > 0 {
-            return Act::Done;
-        }
         if let Some(act) = self.flag(&deck, state) {
             return act;
         }
-        if !at_sea && gear.gangplank_out != Some(false) && self.sent.gangplank < 2 {
+        // At sea, at anchor: the rest is the voyage's, in its order -- the
+        // wheel to the course, the anchor up, and then wind in the sail --
+        // so the ship does not pull at its anchor the wrong way.
+        if at_sea {
+            return Act::Done;
+        }
+        if gear.gangplank_out != Some(false) && self.sent.gangplank < 2 {
             return go(&deck, "Main Deck").unwrap_or_else(|| {
                 self.sent.gangplank += 1;
                 Act::Send("pull gangplank".to_owned())
@@ -156,11 +185,11 @@ impl MakeReady {
                 Act::Send("lower sail".to_owned())
             });
         }
-        if self.breeze && self.sent.breeze < 2 {
+        if self.breeze.is_some() && self.sent.breeze < 2 {
             return go(&deck, "Main Deck").unwrap_or_else(|| {
                 self.sent.breeze += 1;
                 Act::Send(if self.sent.breeze == 1 {
-                    format!("prep {BREEZE}")
+                    format!("prep {}", self.breeze.unwrap_or(WINDS[0]))
                 } else {
                     "cast sail".to_owned()
                 })
@@ -171,9 +200,6 @@ impl MakeReady {
                 self.sent.capstan += 1;
                 Act::Send("push capstan".to_owned())
             });
-        }
-        if at_sea {
-            return Act::Done;
         }
         // Refused for the gangplank: draw it in, and say it again.
         if gear.gangplank_out == Some(true) && self.sent.depart > 0 && self.sent.gangplank < 4 {
@@ -359,18 +385,44 @@ impl Runner<'_> {
             match self.hold(BEAT).await? {
                 Heard::Sent(sent) if sent.trim() == line.trim() => gone_out = true,
                 Heard::Prompt if gone_out => break,
-                _ => {}
+                _ => self.wheel_already_turned(line),
             }
         }
         self.out_of_roundtime().await
+    }
+
+    /// `turn wheel <way>` answered with `The wooden wheel is already turned
+    /// that way!`: the game names no way, so the model cannot read where
+    /// the wheel is from it. The way is the one just asked for, and the
+    /// model is told so, else the wheel would be turned again and again.
+    fn wheel_already_turned(&mut self, line: &str) {
+        let Some(way) = line.trim().strip_prefix("turn wheel ") else {
+            return;
+        };
+        let already = self
+            .state
+            .open_chunk()
+            .lines()
+            .iter()
+            .any(|heard| heard.text().ends_with("wheel is already turned that way!"));
+        if already {
+            self.state.ship.gear.wheel = Some(match way {
+                "port" => "toward a port".to_owned(),
+                way => format!("to the {way}"),
+            });
+        }
     }
 }
 
 /// Who has the wheel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Helm {
-    /// Hydra: it makes the ship ready and sails it.
-    Hydra,
+    /// Hydra: it makes the ship ready and sails it, calling wind into the
+    /// sail on the way when `wind` is asked and the character knows how.
+    Hydra {
+        /// Whether to call wind into the sail (Breeze).
+        wind: bool,
+    },
     /// The player: Hydra sends nothing, and shows the course.
     Player,
 }
@@ -403,7 +455,7 @@ pub async fn sail(
         events,
     };
     let sailed = match helm {
-        Helm::Hydra => voyage(&mut runner, ocean, goal, &mut shown, &mut told).await,
+        Helm::Hydra { wind } => voyage(&mut runner, ocean, goal, wind, &mut shown, &mut told).await,
         Helm::Player => guide(&mut runner, ocean, goal, &mut shown).await,
     };
     shown(None);
@@ -438,6 +490,7 @@ fn guided(ocean: &Ocean, state: &GameState, at: Sailing, goal: i64, sailed: bool
         .and_then(|wheel| wheel.strip_prefix("to the "))
         .and_then(hydra_map::Heading::named);
     let (from, held) = match at {
+        Sailing::At { room, .. } if room == goal => return Guided::Arrived,
         Sailing::At { room, .. } => (room, held),
         Sailing::Docked { port: Some(port) } if port == goal => return Guided::Arrived,
         Sailing::Docked { port: Some(port) } => (port, None),
@@ -499,10 +552,11 @@ async fn voyage(
     runner: &mut Runner<'_>,
     ocean: &Ocean,
     goal: i64,
+    wind: bool,
     shown: &mut impl FnMut(Option<&[i64]>),
     told: &mut impl FnMut(String),
 ) -> Result<(), Sailed> {
-    let breeze = runner.state.known_spells.knows(BREEZE) == Some(true);
+    let breeze = wind_known(&runner.state).filter(|_| wind);
     let mut ready = MakeReady::new(breeze);
     // The course from the port, shown while the ship is made ready.
     let mut in_port = Navigator::default();
@@ -527,11 +581,18 @@ async fn voyage(
     let began = Instant::now();
     let mut navigator = Navigator::default();
     let mut voyage = Voyage::new(goal, breeze, 0);
+    // Wind not called while making ready is called once under way.
+    if ready.sent.breeze == 0 {
+        voyage.wind_now();
+    }
     let mut last_shown: Vec<i64> = Vec::new();
     for _ in 0..MOST_TURNS {
         let at = navigator.fix(ocean, &runner.state);
         let now = began.elapsed().as_secs();
         let act = voyage.next(ocean, &runner.state, at, now);
+        for note in voyage.notes() {
+            told(note);
+        }
         if voyage.course() != last_shown.as_slice() {
             // Said once, at sea: a ship is slow, and a silence reads as a fault.
             if last_shown.is_empty() && voyage.course().len() > 1 {
@@ -589,13 +650,32 @@ mod tests {
         Act::Send(line.to_owned())
     }
 
+    /// The ocean looked at from the deck: the pier the ship lies at.
+    fn at_a_pier(state: &mut GameState) {
+        told(
+            state,
+            &[
+                "<resource picture=\"0\"/><style id=\"roomName\" />[North 'Haven Quay, Green Pier] (7124001)",
+                "<style id=\"\"/>Rotting planks run out into the bay.",
+                "Obvious paths: <a exist=\"-10966483\" noun=\"east\">east</a>",
+            ],
+        );
+    }
+
     /// From the main deck of a ship just boarded, with nothing known: every
     /// step in a captain's order, each answered as the game answers it.
     #[test]
     fn a_ship_is_made_ready_in_a_captains_order() {
         let mut state = GameState::default();
-        let mut ready = MakeReady::new(true);
+        let mut ready = MakeReady::new(Some(612));
         on(&mut state, "Main Deck");
+        assert_eq!(ready.next(&state), send("look ocean"));
+        at_a_pier(&mut state);
+        assert_eq!(ready.next(&state), send("watch ocean"));
+        told(
+            &mut state,
+            &["You begin to watch the ocean waters surrounding the ship...."],
+        );
         assert_eq!(ready.next(&state), send("ship flag"));
         told(
             &mut state,
@@ -685,7 +765,14 @@ mod tests {
             &mut state,
             &["The canvas sail is already lowered as far as it can go!"],
         );
-        let mut ready = MakeReady::new(false);
+        let mut ready = MakeReady::new(None);
+        assert_eq!(ready.next(&state), send("look ocean"));
+        at_a_pier(&mut state);
+        assert_eq!(ready.next(&state), send("watch ocean"));
+        told(
+            &mut state,
+            &["You begin to watch the ocean waters surrounding the ship...."],
+        );
         assert_eq!(ready.next(&state), send("west"));
         on(&mut state, "Helm");
         assert_eq!(ready.next(&state), send("depart"));
@@ -701,7 +788,14 @@ mod tests {
             &mut state,
             &["The mistwood sloop is currently flying a black flag."],
         );
-        let mut ready = MakeReady::new(false);
+        let mut ready = MakeReady::new(None);
+        assert_eq!(ready.next(&state), send("look ocean"));
+        at_a_pier(&mut state);
+        assert_eq!(ready.next(&state), send("watch ocean"));
+        told(
+            &mut state,
+            &["You begin to watch the ocean waters surrounding the ship...."],
+        );
         assert_eq!(ready.next(&state), send("ship flag white"));
         told(&mut state, &["Time until flag can be changed: 14 minutes"]);
         assert_eq!(ready.next(&state), send("down"));
@@ -727,7 +821,14 @@ mod tests {
             &mut state,
             &["The canvas sail is already lowered as far as it can go!"],
         );
-        let mut ready = MakeReady::new(false);
+        let mut ready = MakeReady::new(None);
+        assert_eq!(ready.next(&state), send("look ocean"));
+        at_a_pier(&mut state);
+        assert_eq!(ready.next(&state), send("watch ocean"));
+        told(
+            &mut state,
+            &["You begin to watch the ocean waters surrounding the ship...."],
+        );
         // The gangplank's state is not known: it is drawn in twice at most.
         assert_eq!(ready.next(&state), send("pull gangplank"));
         assert_eq!(ready.next(&state), send("pull gangplank"));
@@ -753,7 +854,7 @@ mod tests {
                 "<component id='room objs'>You also see a <a exist=\"1\" noun=\"sloop\">shadowy black mistwood sloop</a>.</component>",
             ],
         );
-        let mut ready = MakeReady::new(false);
+        let mut ready = MakeReady::new(None);
         assert_eq!(ready.next(&state), send("go sloop"));
         told(
             &mut state,
@@ -770,7 +871,7 @@ mod tests {
                 "<nav rm='228'/><streamWindow id='room' title='Room' subtitle=\" - Town Square\" location='center' target='drop'/>",
             ],
         );
-        assert!(matches!(MakeReady::new(false).next(&bare), Act::Stop(_)));
+        assert!(matches!(MakeReady::new(None).next(&bare), Act::Stop(_)));
     }
 
     /// The course a player is shown: from the pier's port before boarding,

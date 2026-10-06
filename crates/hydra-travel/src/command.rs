@@ -51,6 +51,7 @@ pub const HELP: &[&str] = &[
     "                         (a click on the minimap shows the way to a room; a click on its goal walks)",
     "route2 clear             take the way off the minimap",
     "sail <port>              make your ship ready and sail it to a port: sail kraken",
+    "sail <room>              sail it to a room of the sea and drop anchor: sail 7143382",
     "sail route <port>        show the course there on the chart as you sail, and send nothing",
     "sail help                the ports, and how far each is",
 ];

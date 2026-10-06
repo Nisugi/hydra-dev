@@ -140,12 +140,30 @@ pub(super) async fn cross(
         };
         unsensed = 0;
         ready(handle, stop).await?;
-        answer(handle, stop, &stroke).await?;
+        let said = answer(handle, stop, &stroke).await?;
+        // A stroke the sea turned back is made again; a wind that carried
+        // the swimmer leaves the counted strokes worthless, and sense takes
+        // over from there.
+        if said.iter().any(|line| line.ends_with(swim::TURNED_BACK)) {
+            strokes.push_front(stroke_again(&stroke));
+        } else if said.iter().any(|line| line.contains(swim::CARRIED)) {
+            strokes.clear();
+        }
     }
     Err(Halt::Because(format!(
         "still in the water, and no nearer {}. The swim is yours.",
         to.named()
     )))
+}
+
+/// The stroke, to send again: strokes are the eight ways, which are
+/// `'static`, so the one sent is found among them.
+fn stroke_again(stroke: &str) -> &'static str {
+    swim::WAYS_OUT
+        .iter()
+        .find(|way| **way == stroke)
+        .copied()
+        .unwrap_or("north")
 }
 
 /// Whether the character is in the open water.
