@@ -33,6 +33,7 @@ impl Layout {
     ///
     /// The folder could not be made or the file written, or an unread file
     /// could not be kept: one kept earlier is still there.
+    #[cfg(test)]
     pub(crate) fn save(
         &self,
         dir: &Path,
@@ -40,10 +41,27 @@ impl Layout {
         character: &str,
     ) -> std::io::Result<()> {
         let path = file(dir, instance, character);
-        keep_unread(&path, |text| {
-            serde_json::from_str::<Layout>(text).is_ok_and(|kept| kept.version == VERSION)
-        })?;
+        keep_unread(&path, Self::reads)?;
         crate::store::save_json(dir, &path, self)
+    }
+
+    /// Kept under the character's name soon, off the window's thread, by
+    /// `later`, as [`Self::save`] keeps it.
+    pub(crate) fn save_later(
+        &self,
+        later: &mut crate::store::Later,
+        dir: &Path,
+        (instance, character): (Option<&str>, &str),
+    ) {
+        if let Ok(text) = serde_json::to_string_pretty(self) {
+            let path = file(dir, instance, character);
+            later.write_keeping_unread(dir.to_owned(), path, text.into_bytes(), Self::reads);
+        }
+    }
+
+    /// Whether `text` reads as a layout this build keeps.
+    fn reads(text: &str) -> bool {
+        serde_json::from_str::<Layout>(text).is_ok_and(|kept| kept.version == VERSION)
     }
 }
 

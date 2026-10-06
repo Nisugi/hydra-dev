@@ -736,9 +736,9 @@ impl App {
         let began = Instant::now();
         let context = ui.ctx().clone();
         self.wear_theme(&context);
-        if let Some(said) = self
-            .highlights
-            .read_again(&self.data, &self.sessions.highlights())
+        if let Some(said) =
+            self.highlights
+                .read_again(&self.data, &self.sessions.highlights(), Some(&context))
         {
             self.hub.tell(said);
         }

@@ -4,29 +4,24 @@
 //! whether its creatures' tags are shown (`.targetid`, [`Shown`]), read
 //! with it.
 //!
-//! The file is the binary's to write; this reads it, once a second at most
-//! and only when its modified time has moved, and keeps the outfit worked
-//! out from it until the file, Hydra's theme or the themes change.
+//! The file is the binary's to write; this reads it off the window's
+//! thread (`crate::disk`), once a second at most and only when its modified
+//! time has moved, and keeps the outfit worked out from it until the file,
+//! Hydra's theme or the themes change.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
 
 use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
-/// How often a character's file is looked at.
-const EVERY: Duration = Duration::from_secs(1);
-
 /// One character's look, as its file last said.
 #[derive(Debug, Default)]
 struct Looked {
-    /// When the file was last looked at; `None`, never, or not since Hydra's
-    /// theme changed.
-    checked: Option<Instant>,
-    /// The file's modified time when last read; `None`, no file.
-    modified: Option<SystemTime>,
+    /// The file's read the outfit was worked out from, by its generation;
+    /// `None`, none yet, or not since Hydra's theme changed.
+    seen: Option<u64>,
     /// The outfit its window wears; `None` when it chose nothing, or what
     /// it chose cannot be worn, so the window wears Hydra's.
     outfit: Option<Outfit>,
@@ -44,7 +39,10 @@ impl Looks {
     /// Forget every outfit worked out, so each is worked out again over the
     /// theme Hydra wears now.
     pub(super) fn wear_again(&mut self) {
-        self.looked.clear();
+        for (file, looked) in &mut self.looked {
+            looked.seen = None;
+            crate::disk::Disk::hydras().look_again(&key(file));
+        }
     }
 
     /// The outfit the character `name` on `instance` wears, its file in
@@ -57,18 +55,16 @@ impl Looks {
         hydras: &str,
     ) -> Option<Outfit> {
         let file = settings_store::settings_path(dir, instance, name)?;
-        let now = Instant::now();
-        let looked = self.looked.entry(file.clone()).or_default();
-        if looked
-            .checked
-            .is_none_or(|checked| now.duration_since(checked) >= EVERY)
+        let (owned, instance, name) = (dir.to_owned(), instance.to_owned(), name.to_owned());
+        let kept = crate::disk::Disk::hydras().kept(&key(&file), &file, None, move |_| {
+            Some(settings_store::load(&owned, &instance, &name).ok())
+        });
+        let looked = self.looked.entry(file).or_default();
+        if let Some((generation, read)) = kept
+            && looked.seen != Some(generation)
         {
-            let first = looked.checked.is_none();
-            looked.checked = Some(now);
-            let modified = std::fs::metadata(&file).and_then(|m| m.modified()).ok();
-            if first || modified != looked.modified {
-                looked.modified = modified;
-                let read = settings_store::load(dir, instance, name).ok();
+            {
+                looked.seen = Some(generation);
                 let chosen: Chosen = read
                     .as_ref()
                     .and_then(|file| file.section(Chosen::SECTION).ok())
@@ -98,6 +94,11 @@ impl Looks {
             .values()
             .filter_map(|looked| looked.outfit.as_ref())
     }
+}
+
+/// What a character's settings file is kept under.
+fn key(file: &Path) -> String {
+    format!("settings:{}", file.display())
 }
 
 #[cfg(test)]

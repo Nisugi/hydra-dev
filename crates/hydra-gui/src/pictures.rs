@@ -1,28 +1,18 @@
 //! Pictures the window draws from the player's files: a bar's images, a
-//! doll's picture and its overlays.
+//! doll's picture and its overlays, a hotbar's icons.
 //!
-//! One cache for all of them, kept by egui per path. A picture the player
-//! changes is read again, and one that failed to load -- not there yet, or
-//! half copied -- is tried again: the cache looks at the file's
-//! modification time, **at most once a second** per picture,
-//! and reads it again only when that changed. A draw costs a stat a second
-//! at most, never a read of an unchanged file.
+//! Read and decoded off the window's thread (`crate::disk`): a picture is
+//! drawn from what was last read of it, and the first time it is asked for
+//! it is not drawn until it has been. A picture the player changes is read
+//! again, and one that failed to load -- not there yet, or half copied --
+//! is tried again: its file's modification time is looked at **at most
+//! once a second**, and the picture read again only when that changed.
 
 use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::Instant;
 
-/// How often a kept picture's file is looked at again.
-const LOOK_AGAIN: Duration = Duration::from_secs(1);
-
-/// What was last read from a file, and when the file was last looked at.
-#[derive(Clone)]
-struct Kept<T> {
-    read: Option<T>,
-    /// The file's modification time when read; `None` when there was no
-    /// file to read.
-    modified: Option<SystemTime>,
-    looked: Instant,
-}
+#[cfg(test)]
+use crate::disk::LOOK_AGAIN;
 
 /// The picture at `path` as a texture, or `None` when it cannot be read.
 pub(crate) fn picture(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
@@ -31,8 +21,9 @@ pub(crate) fn picture(context: &egui::Context, path: &str) -> Option<egui::Textu
 
 /// [`picture`], grey: a hotbar's icon drawn so, or dimmed.
 pub(crate) fn grey_picture(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
-    kept_at(context, "grey-picture", path, Instant::now(), |path| {
-        read_as(context, path, true)
+    let owned = context.clone();
+    kept_at(context, "grey-picture", path, Instant::now(), move |path| {
+        read_as(&owned, path, true)
     })
 }
 
@@ -47,7 +38,10 @@ pub(crate) fn calibration(context: &egui::Context, path: &str) -> crate::calibra
 
 /// [`picture`], at `now`.
 fn picture_at(context: &egui::Context, path: &str, now: Instant) -> Option<egui::TextureHandle> {
-    kept_at(context, "picture", path, now, |path| read(context, path))
+    let owned = context.clone();
+    kept_at(context, "picture", path, now, move |path| {
+        read(&owned, path)
+    })
 }
 
 /// What `read` makes of the file at `path`, kept by egui under `kind` and
@@ -58,7 +52,7 @@ fn kept_at<T: Clone + Send + Sync + 'static>(
     kind: &'static str,
     path: &str,
     now: Instant,
-    read: impl FnOnce(&str) -> Option<T>,
+    read: impl FnOnce(&str) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     kept_watching_at(context, (kind, path), path, now, read)
 }
@@ -71,7 +65,7 @@ pub(crate) fn kept_watching<T: Clone + Send + Sync + 'static>(
     kind: &'static str,
     key: &str,
     watched: &str,
-    read: impl FnOnce(&str) -> Option<T>,
+    read: impl FnOnce(&str) -> Option<T> + Send + 'static,
 ) -> Option<T> {
     kept_watching_at(context, (kind, key), watched, Instant::now(), read)
 }
@@ -81,35 +75,23 @@ fn kept_watching_at<T: Clone + Send + Sync + 'static>(
     (kind, key): (&'static str, &str),
     path: &str,
     now: Instant,
-    read: impl FnOnce(&str) -> Option<T>,
+    read: impl FnOnce(&str) -> Option<T> + Send + 'static,
 ) -> Option<T> {
-    let id = egui::Id::new((kind, key));
-    let kept = context.data(|data| data.get_temp::<Kept<T>>(id));
-    if let Some(kept) = &kept
-        && now.saturating_duration_since(kept.looked) < LOOK_AGAIN
-    {
-        return kept.read.clone();
-    }
-    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
-    let fresh = match kept {
-        Some(kept) if kept.modified == modified => kept.read,
-        _ => modified.and_then(|_| read(path)),
-    };
-    let kept = Kept {
-        read: fresh.clone(),
-        modified,
-        looked: now,
-    };
-    context.data_mut(|data| data.insert_temp(id, kept));
-    fresh
+    crate::disk::Disk::hydras()
+        .kept_at(
+            &format!("{kind}:{key}"),
+            Path::new(path),
+            (now, Some(context)),
+            move |path| read(&path.to_string_lossy()),
+        )
+        .map(|(_, made)| made)
 }
 
 /// Whether the picture at `path` has been read: for a test that a picture
 /// not shown is never decoded.
 #[cfg(test)]
-pub(crate) fn was_read(context: &egui::Context, path: &str) -> bool {
-    let id = egui::Id::new(("picture", path));
-    context.data(|data| data.get_temp::<Kept<egui::TextureHandle>>(id).is_some())
+pub(crate) fn was_read(_context: &egui::Context, path: &str) -> bool {
+    crate::disk::Disk::hydras().made(&format!("picture:{path}"))
 }
 
 /// A PNG, or any picture the `image` crate reads, as a texture.
@@ -153,7 +135,8 @@ fn read_as(context: &egui::Context, path: &str, grey: bool) -> Option<egui::Text
 #[cfg(test)]
 mod tests {
     use super::{LOOK_AGAIN, picture_at};
-    use std::time::{Duration, Instant, SystemTime};
+    use std::time::Duration;
+    use std::time::{Instant, SystemTime};
 
     /// A `width` by 1 PNG at `path`, stamped `modified`.
     fn png(path: &std::path::Path, width: u32, modified: SystemTime) -> Option<()> {

@@ -222,6 +222,8 @@ pub(crate) struct Play {
     /// The history's writes, off the window's thread, and why the last
     /// failed (`history.rs`).
     history_saves: crate::store::Later,
+    /// The layout's writes, off the window's thread.
+    layout_saves: crate::store::Later,
 }
 
 impl Play {
@@ -284,6 +286,7 @@ impl Play {
             find: None,
             shown_rects: Vec::new(),
             history_saves: crate::store::Later::default(),
+            layout_saves: crate::store::Later::default(),
         }
     }
 
@@ -367,12 +370,13 @@ impl Play {
             self.save_now();
         }
         let mut asked = None;
-        self.hotbars.fresh();
+        self.hotbars.fresh(Some(ui.ctx()));
         let session = self.session;
         let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
         let unsaved = self
             .unsaved
-            .as_ref()
+            .clone()
+            .or_else(|| self.layout_saves.failed())
             .map(|why| format!("Layout not saved: {why}"))
             .or_else(|| {
                 (self.history_saves.failed()).map(|why| format!("History not saved: {why}"))
@@ -484,7 +488,7 @@ impl Play {
         (bar, key): (&str, &str),
         world: &hydra_ui::condition::World<'_>,
     ) -> Result<String, String> {
-        self.hotbars.fresh();
+        self.hotbars.fresh(None);
         crate::hotbars::press(&self.hotbars.file, bar, key, world)
     }
 
@@ -540,10 +544,11 @@ impl Play {
         let (Some(dir), Some(layout)) = (&self.layouts, &self.layout) else {
             return;
         };
-        self.unsaved = layout
-            .save(dir, self.instance.as_deref(), &self.name)
-            .err()
-            .map(|why| why.to_string());
+        layout.save_later(
+            &mut self.layout_saves,
+            dir,
+            (self.instance.as_deref(), &self.name),
+        );
     }
 
     /// The command input: Enter sends. Up and down walk what was sent as

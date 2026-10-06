@@ -57,6 +57,8 @@ pub(crate) struct Placements {
     opened: BTreeMap<String, Option<Place>>,
     /// A place changed and is not yet written: when.
     changed: Option<Instant>,
+    /// The writes, off the window's thread.
+    saves: crate::store::Later,
 }
 
 /// The key a character's window is kept by: `play:GS3:nisugi`.
@@ -198,7 +200,8 @@ impl Placements {
         let Some(file) = &self.file else { return };
         let Some(data) = file.parent() else { return };
         if let Ok(text) = serde_json::to_string_pretty(&self.kept) {
-            let _ = crate::store::save_bytes(data, file, text.as_bytes());
+            self.saves
+                .write(data.to_owned(), file.clone(), text.into_bytes());
         }
     }
 

@@ -14,6 +14,7 @@ mod attention;
 pub mod bar;
 mod calibration;
 mod carry;
+mod disk;
 mod doll_art;
 mod doll_import;
 #[cfg(test)]

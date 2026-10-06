@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::{Instant, SystemTime};
 
 use hydra_ui::highlight::{HighlightFile, Matcher};
 use hydra_ui::story::Call;
@@ -80,38 +79,41 @@ impl Highlights {
     }
 }
 
-/// The highlights file as the window last read it.
+/// The highlights file as the window last read it: off its thread
+/// (`crate::disk`), once a second at most.
 #[derive(Debug, Default)]
 pub(crate) struct Watched {
-    /// When the file was last looked at.
-    checked: Option<Instant>,
-    /// Whether it has been read.
-    read: bool,
-    /// Its modified time when last read; `None`, no file.
-    modified: Option<SystemTime>,
+    /// The read last set, by its generation; `None`, none yet, or one is
+    /// wanted at once.
+    seen: Option<u64>,
 }
 
 impl Watched {
     /// Read the highlights file in `dir` into `highlights` when it has come,
-    /// gone or changed, once a second at most. What to tell the player: why
-    /// it did not read, or which highlights cannot be used.
-    pub(crate) fn read_again(&mut self, dir: &Path, highlights: &Highlights) -> Option<String> {
-        let now = Instant::now();
-        if self
-            .checked
-            .is_some_and(|checked| now.duration_since(checked).as_secs() < 1)
-        {
-            return None;
-        }
-        self.checked = Some(now);
+    /// gone or changed, once a second at most; `repaint` drawn again when a
+    /// read is made. What to tell the player: why it did not read, or which
+    /// highlights cannot be used.
+    pub(crate) fn read_again(
+        &mut self,
+        dir: &Path,
+        highlights: &Highlights,
+        repaint: Option<&egui::Context>,
+    ) -> Option<String> {
         let path: PathBuf = dir.join(hydra_ui::highlight::FILE);
-        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
-        if self.read && self.modified == modified {
+        let key = format!("highlights:{}", path.display());
+        let disk = crate::disk::Disk::hydras();
+        if self.seen.is_none() {
+            disk.look_again(&key);
+        }
+        let owned = dir.to_owned();
+        let (generation, read) = disk.kept(&key, &path, repaint, move |_| {
+            Some(HighlightFile::load(&owned))
+        })?;
+        if self.seen == Some(generation) {
             return None;
         }
-        self.read = true;
-        self.modified = modified;
-        match HighlightFile::load(dir) {
+        self.seen = Some(generation);
+        match read {
             Ok(file) => {
                 let problems = Matcher::check(&file);
                 highlights.set(file);

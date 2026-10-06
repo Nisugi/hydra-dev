@@ -1,6 +1,7 @@
 //! A character's hotbars: every character's `hotbars.toml` in the data
 //! folder, with the character's own beside its layout over it
-//! (`hydra_ui::hotbar`). Read again within a second of either changing.
+//! (`hydra_ui::hotbar`). Read off the window's thread (`crate::disk`),
+//! again within a second of either changing.
 //!
 //! **A button moved** on its widget is written to the file its bar came
 //! from, the character's own when it has that bar: each of the bar's
@@ -19,10 +20,9 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant, SystemTime};
 
 use hydra_ui::condition::World;
-use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
+use hydra_ui::hotbar::{Bar, FILE, HotbarFile, SHEETS};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::keys::{Chord, Macro};
@@ -30,8 +30,10 @@ use crate::keys::{Chord, Macro};
 /// The icons folder's name in the data folder.
 pub(crate) const ICONS: &str = "icons";
 
-/// How often the files are looked at for a change.
-const LOOKED: Duration = Duration::from_secs(1);
+/// What the disk keeps a hotbars file, or the icons folder's sheets, under.
+fn key(path: &Path) -> String {
+    format!("hotbars:{}", path.display())
+}
 
 /// The file of the character `name` on `instance`, beside its layout.
 pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> PathBuf {
@@ -52,11 +54,9 @@ pub(crate) struct Hotbars {
     pub(crate) problem: Option<String>,
     /// The icons folder's sheets (`hydra_ui::hotbar::Sheets`).
     pub(crate) sheets: hydra_ui::hotbar::Sheets,
-    /// When each file was last changed, as last read: every character's,
-    /// the character's own, the icons folder's sheets.
-    stamps: [Option<SystemTime>; 3],
-    /// When the files were last looked at.
-    looked: Option<Instant>,
+    /// The disk's reads last taken, by their generations: every
+    /// character's file, the character's own, the icons folder's sheets.
+    seen: Option<[u64; 3]>,
     /// Each button's hotkey, in the bars' order.
     hotkeys: Vec<Hotkey>,
     /// The buttons' keys a keybind holds, which are the keybind's.
@@ -87,16 +87,31 @@ impl Hotbars {
         hotbars
     }
 
-    /// The files read again, when either changed since; looked at once a
-    /// second at most.
-    pub(crate) fn fresh(&mut self) {
-        let now = Instant::now();
-        if self.looked.is_some_and(|looked| now - looked < LOOKED) {
+    /// The files as last read off the window's thread (`crate::disk`),
+    /// taken when any of them changed since; `repaint` drawn again when a
+    /// read is made.
+    pub(crate) fn fresh(&mut self, repaint: Option<&egui::Context>) {
+        let Some((every, own)) = self.paths.clone() else {
             return;
-        }
-        self.looked = Some(now);
-        if self.stamps() != self.stamps {
-            self.read();
+        };
+        let disk = crate::disk::Disk::hydras();
+        let bars = |path: PathBuf| {
+            disk.kept(&key(&path), &path.clone(), repaint, move |_| {
+                Some(HotbarFile::load(&path))
+            })
+        };
+        let (every, own) = (bars(every), bars(own));
+        let icons = self.icons_dir();
+        let sheets = disk.kept(&key(&icons), &icons.join(SHEETS), repaint, move |_| {
+            Some(hydra_ui::hotbar::Sheets::load(&icons))
+        });
+        let (Some(every), Some(own), Some(sheets)) = (every, own, sheets) else {
+            return;
+        };
+        let seen = [every.0, own.0, sheets.0];
+        if self.seen != Some(seen) {
+            self.seen = Some(seen);
+            self.taken(every.1, own.1, sheets.1);
         }
     }
 
@@ -108,27 +123,29 @@ impl Hotbars {
             .map_or_else(|| PathBuf::from(ICONS), |data| data.join(ICONS))
     }
 
-    fn stamps(&self) -> [Option<SystemTime>; 3] {
-        let stamp = |path: &Path| {
-            std::fs::metadata(path)
-                .and_then(|meta| meta.modified())
-                .ok()
-        };
-        let sheets = stamp(&self.icons_dir().join(hydra_ui::hotbar::SHEETS));
-        self.paths
-            .as_ref()
-            .map_or([None, None, None], |(every, own)| {
-                [stamp(every), stamp(own), sheets]
-            })
-    }
-
+    /// The files read now, on this thread: after a change of the player's
+    /// own, which shows at once. The disk's reads are made again too.
     fn read(&mut self) {
-        let Some((every, own)) = &self.paths else {
+        let Some((every, own)) = self.paths.clone() else {
             return;
         };
-        self.stamps = self.stamps();
-        let (every, own) = (HotbarFile::load(every), HotbarFile::load(own));
-        let sheets = hydra_ui::hotbar::Sheets::load(&self.icons_dir());
+        let icons = self.icons_dir();
+        let disk = crate::disk::Disk::hydras();
+        for path in [&every, &own, &icons] {
+            disk.look_again(&key(path));
+        }
+        let (every, own) = (HotbarFile::load(&every), HotbarFile::load(&own));
+        let sheets = hydra_ui::hotbar::Sheets::load(&icons);
+        self.taken(every, own, sheets);
+    }
+
+    /// The bars, and the icons folder's sheets, as read.
+    fn taken(
+        &mut self,
+        every: Result<HotbarFile, String>,
+        own: Result<HotbarFile, String>,
+        sheets: Result<hydra_ui::hotbar::Sheets, String>,
+    ) {
         self.problem = [
             every.as_ref().err(),
             own.as_ref().err(),

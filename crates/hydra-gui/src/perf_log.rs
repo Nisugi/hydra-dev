@@ -66,8 +66,17 @@ impl PerfLog {
                 format!("{time},{}:{},{row}", seat.game, seat.name)
             })
             .collect();
-        if let Err(why) = write(&data.join("perf"), &hydra_net::date_dir(), &rows) {
-            eprintln!("[perf] not written: {why}");
+        let (folder, day) = (data.join("perf"), hydra_net::date_dir());
+        let written = move || {
+            if let Err(why) = write(&folder, &day, &rows) {
+                eprintln!("[perf] not written: {why}");
+            }
+        };
+        // Off the window's thread; under test, at once.
+        if cfg!(test) {
+            written();
+        } else {
+            std::thread::spawn(written);
         }
         Some(EVERY)
     }

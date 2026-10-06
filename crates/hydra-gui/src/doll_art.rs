@@ -89,13 +89,14 @@ pub(crate) fn layers(context: &egui::Context, picture: &str) -> Arc<Layers> {
         return Arc::default();
     };
     let watched = folder.to_string_lossy();
-    crate::pictures::kept_watching(context, "layers", picture, &watched, |_| {
-        let names: Vec<String> = std::fs::read_dir(folder)
+    let (folder, stem) = (folder.to_owned(), stem.to_owned());
+    crate::pictures::kept_watching(context, "layers", picture, &watched, move |_| {
+        let names: Vec<String> = std::fs::read_dir(&folder)
             .ok()?
             .filter_map(Result::ok)
             .filter_map(|entry| entry.file_name().to_str().map(str::to_owned))
             .collect();
-        Some(Arc::new(layers_of(stem, &names, folder)))
+        Some(Arc::new(layers_of(&stem, &names, &folder)))
     })
     .unwrap_or_default()
 }

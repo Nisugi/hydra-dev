@@ -34,7 +34,7 @@ impl App {
             match session.and_then(|session| self.characters.get_mut(&session)) {
                 Some(character) => {
                     let hotbars = character.play.hotbars_mut();
-                    hotbars.fresh();
+                    hotbars.fresh(Some(context));
                     let bars: Vec<(Bar, bool)> = hotbars
                         .file
                         .bars
