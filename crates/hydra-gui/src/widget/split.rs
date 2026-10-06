@@ -187,6 +187,8 @@ fn both(
         Some(Scroll::LineUp) => Some(split.offset - line),
         Some(Scroll::LineDown) => Some(split.offset + line),
         Some(Scroll::Top) => Some(0.0),
+        #[expect(clippy::cast_precision_loss, reason = "a few points a frame")]
+        Some(Scroll::By(points)) => Some(split.offset - points as f32),
         Some(Scroll::Bottom) | None => None,
     };
     if let Some(to) = moved {

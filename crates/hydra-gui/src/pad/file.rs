@@ -123,6 +123,8 @@ pub(crate) struct ControllerFile {
     pub(crate) binds: BTreeMap<String, Bound>,
     /// The keys the legend lists; `None` when the file names none.
     pub(crate) overlay: Option<Vec<String>>,
+    /// How the controller feels; `None` when the file says nothing of it.
+    pub(crate) tuning: Option<super::tuning::Tuning>,
 }
 
 impl ControllerFile {
@@ -160,6 +162,9 @@ impl ControllerFile {
                     Err(why) => problems.push(format!("{written}: {why}")),
                 }
             }
+        }
+        if table.contains_key("controller_tuning") {
+            file.tuning = Some(super::tuning::Tuning::read(&table));
         }
         if let Some(overlay) = table
             .get("controller_overlay")

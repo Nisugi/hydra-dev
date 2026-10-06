@@ -33,6 +33,19 @@ impl Play {
             && !egui::Popup::is_any_open(context)
     }
 
+    /// Whether a menu is open that a controller moves in: the object's
+    /// menu showing, a widget's, a drop-down or a menu of the bar.
+    pub(crate) fn menu_open(&self, context: &egui::Context) -> bool {
+        self.object_menu_shown() || self.menu.is_some() || egui::Popup::is_any_open(context)
+    }
+
+    /// Scroll the window in use as `scroll` asks.
+    pub(crate) fn scroll_in_use(&self, context: &egui::Context, scroll: crate::widget::Scroll) {
+        if let Some(placed) = self.in_use() {
+            crate::widget::ask_scroll(context, draw::widget_id(self.session, placed), scroll);
+        }
+    }
+
     /// Do `action`, one of those on the command input or sending from it,
     /// or on the window in use; the line to send, if it sends one.
     pub(crate) fn act(

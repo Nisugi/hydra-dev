@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use gilrs::{Button, EventType, Gilrs};
+use gilrs::{Axis, Button, EventType, Gilrs};
 
 use super::Press;
 
@@ -65,6 +65,8 @@ pub(super) struct Polled {
     pub(super) said: Vec<String>,
     /// Whether any pad is connected.
     pub(super) connected: bool,
+    /// The first pad's sticks.
+    pub(super) sticks: Option<super::Sticks>,
 }
 
 /// The pads.
@@ -129,11 +131,18 @@ impl Reader {
                 held: held.clone(),
             })
             .collect();
+        let sticks = self.gilrs.gamepads().next().map(|(_, pad)| {
+            (
+                (pad.value(Axis::LeftStickX), pad.value(Axis::LeftStickY)),
+                (pad.value(Axis::RightStickX), pad.value(Axis::RightStickY)),
+            )
+        });
         Polled {
             pressed,
             held,
             said,
-            connected: self.gilrs.gamepads().next().is_some(),
+            connected: sticks.is_some(),
+            sticks,
         }
     }
 }

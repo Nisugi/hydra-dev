@@ -196,3 +196,112 @@ fn a_characters_file_is_beside_its_layout() {
         dir.join("gs3_ashryn.controller.toml")
     );
 }
+
+/// The pad's frame driven on a play window: `presses`, each a button and
+/// what was held, and the sticks; what it made.
+fn drive(
+    pad: &mut Pad,
+    play: &mut crate::play::Play,
+    snapshot: &hydra_session::Snapshot,
+    presses: &[(&'static str, &[&'static str])],
+    sticks: Option<Sticks>,
+) -> drive::Driven {
+    let (file, _) = ControllerFile::hydras();
+    drive_with(&file, pad, play, snapshot, presses, sticks)
+}
+
+/// As [`drive`], by `file`'s binds.
+fn drive_with(
+    file: &ControllerFile,
+    pad: &mut Pad,
+    play: &mut crate::play::Play,
+    snapshot: &hydra_session::Snapshot,
+    presses: &[(&'static str, &[&'static str])],
+    sticks: Option<Sticks>,
+) -> drive::Driven {
+    let binds = Binds::of(file, None);
+    pad.presses = presses
+        .iter()
+        .map(|(button, held)| Press {
+            button,
+            held: held.iter().copied().collect(),
+        })
+        .collect();
+    pad.sticks = sticks;
+    let story = hydra_ui::Story::default();
+    let context = egui::Context::default();
+    let mut driven = None;
+    let _ = context.run_ui(egui::RawInput::default(), |ui| {
+        let window = Window {
+            session: 1,
+            snapshot: Some(snapshot),
+            story: &story,
+        };
+        driven = Some(pad.drive(ui.ctx(), &binds, play, &window));
+    });
+    driven.expect("driven")
+}
+
+/// A press does its bind; the walking stick walks a step each time it is
+/// pushed a new way, and the other stick, not walking, does not.
+#[test]
+fn presses_and_the_walking_stick_send() {
+    let snapshot = crate::fixture::snapshot();
+    let mut play = crate::play::Play::new(1, "Ashryn", None, None);
+    let mut pad = Pad::default();
+    let driven = drive(
+        &mut pad,
+        &mut play,
+        &snapshot,
+        &[("south", &[]), ("south", &["l2"])],
+        None,
+    );
+    assert_eq!(
+        driven.made,
+        vec![Macro::Send("look".into()), Macro::Send("stand".into())]
+    );
+    let north = Some(((0.0, 0.9), (0.0, 0.0)));
+    let driven = drive(&mut pad, &mut play, &snapshot, &[], north);
+    assert_eq!(driven.made, vec![Macro::Send("n".into())]);
+    let driven = drive(&mut pad, &mut play, &snapshot, &[], north);
+    assert!(driven.made.is_empty(), "held");
+    let southwest = Some(((-0.7, -0.7), (0.0, 0.0)));
+    let driven = drive(&mut pad, &mut play, &snapshot, &[], southwest);
+    assert_eq!(driven.made, vec![Macro::Send("sw".into())]);
+}
+
+/// Interact mode: begun on the room's first creature, its links marked; a
+/// macro names it; South asks the game for its menu; East leaves.
+#[test]
+fn interact_mode_focuses_and_acts() {
+    let snapshot = crate::fixture::snapshot();
+    let mut play = crate::play::Play::new(1, "Ashryn", None, None);
+    let mut pad = Pad::default();
+    let driven = drive(&mut pad, &mut play, &snapshot, &[("start", &[])], None);
+    assert!(driven.made.is_empty());
+    let (_, interact) = pad.interact.as_mut().expect("on");
+    let line = interact.line(&snapshot.state);
+    assert!(line.starts_with("Creatures 1/"), "{line}");
+    let exist = interact.exist(&snapshot.state).expect("a creature");
+    let (mut file, _) = ControllerFile::hydras();
+    file.binds.insert(
+        "north".into(),
+        Bound::Does(Macro::Send("target #<target_id>".into())),
+    );
+    let driven = drive_with(
+        &file,
+        &mut pad,
+        &mut play,
+        &snapshot,
+        &[("north", &[])],
+        None,
+    );
+    assert_eq!(driven.made, vec![Macro::Send(format!("target #{exist}"))]);
+    drive(&mut pad, &mut play, &snapshot, &[("south", &[])], None);
+    assert_eq!(
+        play.take_out(),
+        Some(crate::play::Asked::Quietly(format!("_menu #{exist} 1")))
+    );
+    drive(&mut pad, &mut play, &snapshot, &[("east", &[])], None);
+    assert!(pad.interact.is_none(), "left");
+}

@@ -81,6 +81,21 @@ pub(crate) fn preset(name: &str, palette: &Palette) -> Option<Color32> {
     Some(rgb(palette.get(token)))
 }
 
+/// The links in `job` to the thing a controller's interact mode has in
+/// focus on `context`'s window, marked: the job's sections are its runs.
+fn mark_focus(context: &egui::Context, job: &mut LayoutJob, runs: &[StyledRun]) {
+    let Some(focus) = crate::pad::focus_of(context) else {
+        return;
+    };
+    let accent = crate::theme::color(context, Token::Accent);
+    for (section, run) in job.sections.iter_mut().zip(runs) {
+        if matches!(&run.link, Some(RunLink::Object { exist, .. }) if *exist == focus) {
+            section.format.background = accent.gamma_multiply(0.35);
+            section.format.underline = egui::Stroke::new(1.0, accent);
+        }
+    }
+}
+
 /// What a line with links in it was asked this frame.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Acted {
@@ -109,6 +124,7 @@ pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) 
     if let Some(section) = hovered.and_then(|at| job.sections.get_mut(at)) {
         section.format.color = crate::theme::color(ui.ctx(), Token::SelectedLink);
     }
+    mark_focus(ui.ctx(), &mut job, runs);
     let carrying = crate::carry::held(ui);
     let sense = if carrying {
         egui::Sense::click_and_drag()

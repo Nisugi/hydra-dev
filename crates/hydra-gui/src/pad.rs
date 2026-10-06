@@ -19,6 +19,12 @@
 //! last frame, and what is held now. A pad connected or gone is said in the
 //! story of the window with the keyboard.
 //!
+//! **The sticks and menus** (`drive.rs`): one stick walks, eight ways, the
+//! other scrolls the window in use or steps through interact mode
+//! (`interact.rs`); while a menu is open the d-pad, South and East move in
+//! it, choose and close. Which stick walks is `[controller_tuning]`'s
+//! (`tuning.rs`).
+//!
 //! **The legend**, `controller_overlay`, lists the binds the file names
 //! beside the play window's right edge, a chord's drawn strong while its
 //! modifiers are held (`legend.rs`).
@@ -29,12 +35,18 @@ use std::path::{Path, PathBuf};
 pub(crate) use file::{Bound, ControllerFile};
 pub(crate) use names::BindKey;
 
+mod drive;
 mod file;
+mod interact;
 mod legend;
 mod names;
 #[cfg(feature = "gamepad")]
 mod reader;
+mod stick;
+mod tuning;
 
+pub(crate) use drive::{Window, focus_of};
+pub(crate) use file::Menu;
 pub(crate) use legend::legend;
 
 /// Every character's controller file, in the data folder.
@@ -50,8 +62,9 @@ pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str)
 /// over them key by key, and the legend's entries.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Binds {
-    binds: std::collections::BTreeMap<String, Bound>,
+    by_key: std::collections::BTreeMap<String, Bound>,
     overlay: Vec<String>,
+    tuning: tuning::Tuning,
 }
 
 impl Binds {
@@ -61,6 +74,7 @@ impl Binds {
     pub(crate) fn of(every: &ControllerFile, own: Option<&ControllerFile>) -> Self {
         let mut binds = every.binds.clone();
         let mut overlay = every.overlay.clone().unwrap_or_default();
+        let mut tuning = every.tuning.unwrap_or_default();
         if let Some(own) = own {
             binds.extend(
                 own.binds
@@ -70,14 +84,21 @@ impl Binds {
             if let Some(own) = &own.overlay {
                 overlay.clone_from(own);
             }
+            if let Some(own) = own.tuning {
+                tuning = own;
+            }
         }
-        Self { binds, overlay }
+        Self {
+            by_key: binds,
+            overlay,
+            tuning,
+        }
     }
 
     /// The buttons bound to `controller_modifier`.
     #[must_use]
     pub(crate) fn modifiers(&self) -> BTreeSet<&str> {
-        self.binds
+        self.by_key
             .iter()
             .filter(|(_, bound)| **bound == Bound::Modifier)
             .map(|(key, _)| key.as_str())
@@ -98,7 +119,7 @@ impl Binds {
             .filter(|held| modifiers.contains(**held))
             .map(|held| (*held).to_owned());
         let key = BindKey::new(button, mods);
-        self.binds.get(&key.canonical())
+        self.by_key.get(&key.canonical())
     }
 
     /// The modifiers held, of `held`, in the order a key writes them.
@@ -124,7 +145,7 @@ impl Binds {
             .iter()
             .filter_map(|entry| {
                 let key = BindKey::parse(entry)?;
-                let bound = self.binds.get(&key.canonical())?;
+                let bound = self.by_key.get(&key.canonical())?;
                 let what = bound.said();
                 let line = if key.mods.is_empty() {
                     format!("{} - {what}", key.button)
@@ -137,31 +158,6 @@ impl Binds {
     }
 }
 
-/// The macros `pressed` does on the play window `play` with `binds`: a
-/// key's, as a key's would be, one on the command input left while
-/// something else has the keyboard; the legend shown or put away in
-/// `legend`. The wheel's, interact mode's and a menu's are done with the
-/// sticks.
-pub(crate) fn pressed(
-    context: &egui::Context,
-    binds: &Binds,
-    pressed: &[Press],
-    play: &crate::play::Play,
-    legend: &mut bool,
-) -> Vec<crate::keys::Macro> {
-    let typing = play.typing(context);
-    let mut made = Vec::new();
-    for press in pressed {
-        match binds.pressed(press.button, &press.held) {
-            Some(Bound::Does(crate::keys::Macro::Act(action))) if action.on_input() && !typing => {}
-            Some(Bound::Does(does)) => made.push(does.clone()),
-            Some(Bound::Overlay) => *legend = !*legend,
-            _ => {}
-        }
-    }
-    made
-}
-
 /// A button pressed, and what was held as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Press {
@@ -169,8 +165,9 @@ pub(crate) struct Press {
     pub(crate) held: BTreeSet<&'static str>,
 }
 
-/// The controller as the app keeps it: the pad read, the files read, and
-/// whether the legend shows.
+/// The controller as the app keeps it: the pad read, the files read,
+/// whether the legend shows, the sticks' directions held, and interact
+/// mode.
 #[derive(Default)]
 pub(crate) struct Pad {
     #[cfg(feature = "gamepad")]
@@ -185,7 +182,22 @@ pub(crate) struct Pad {
     pub(crate) legend: bool,
     /// What is held now.
     held: BTreeSet<&'static str>,
+    /// The presses read this frame, for the window with the keyboard.
+    presses: Vec<Press>,
+    /// The sticks this frame.
+    sticks: Option<Sticks>,
+    /// The walking stick's direction held.
+    walking: stick::Stepper,
+    /// The other stick's, in interact mode.
+    aiming: stick::Stepper,
+    /// The other stick, scrolling.
+    aim: drive::Aim,
+    /// Interact mode, on the window of this session.
+    interact: Option<(u32, interact::Interact)>,
 }
+
+/// Both sticks: left and right, each (x, y up).
+pub(crate) type Sticks = ((f32, f32), (f32, f32));
 
 impl Pad {
     /// Ready to read a pad, with every character's file read from `data`.
@@ -227,17 +239,25 @@ impl Pad {
         &self.held
     }
 
-    /// The pad read since the last frame: the buttons pressed, and what
-    /// was said of pads connected or gone. Whether one is connected, for
-    /// the next frame to be asked for.
-    pub(crate) fn poll(&mut self) -> (Vec<Press>, Vec<String>, bool) {
+    /// The pad read since the last frame: the buttons pressed and the
+    /// sticks kept for [`Self::drive`], and what was said of pads connected
+    /// or gone. Whether one is connected, for the next frame to be asked
+    /// for.
+    pub(crate) fn poll(&mut self) -> (Vec<String>, bool) {
         #[cfg(feature = "gamepad")]
         if let Some(reader) = &mut self.reader {
             let polled = reader.poll();
             self.held.clone_from(&polled.held);
-            return (polled.pressed, polled.said, polled.connected);
+            self.presses = polled.pressed;
+            self.sticks = polled.sticks;
+            if !polled.said.is_empty() {
+                // A pad come or gone: its sticks are not trusted to scroll
+                // until seen in the middle.
+                self.aim = drive::Aim::default();
+            }
+            return (polled.said, polled.connected);
         }
-        (Vec::new(), Vec::new(), false)
+        (Vec::new(), false)
     }
 }
 

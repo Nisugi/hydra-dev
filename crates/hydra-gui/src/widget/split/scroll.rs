@@ -18,6 +18,9 @@ pub(crate) enum Scroll {
     Top,
     /// To the newest line.
     Bottom,
+    /// Back this many points, or forward for fewer than none: a
+    /// controller's stick, scrolling.
+    By(i32),
 }
 
 /// Where a widget's asked scroll is kept until it is drawn.
@@ -54,6 +57,8 @@ pub(crate) fn keyed(ui: &mut egui::Ui, scroll: Option<Scroll>, add: impl FnOnce(
         Some(Scroll::PageDown) => -page,
         Some(Scroll::LineUp) => line,
         Some(Scroll::LineDown) => -line,
+        #[expect(clippy::cast_precision_loss, reason = "a few points a frame")]
+        Some(Scroll::By(points)) => points as f32,
         Some(Scroll::Top | Scroll::Bottom) | None => 0.0,
     };
     if scroll == Some(Scroll::Top) {

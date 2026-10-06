@@ -453,7 +453,7 @@ impl App {
             .collect();
         // The pad, read: its presses are the play window's with the
         // keyboard, by that character's binds.
-        let (pad_pressed, pad_said, pad_connected) = self.pad.poll();
+        let (pad_said, pad_connected) = self.pad.poll();
         if pad_connected {
             context.request_repaint_after(Duration::from_millis(50));
         }
@@ -475,7 +475,7 @@ impl App {
                 None => self.hub.tell(said),
             }
         }
-        let (pad_held, mut legend) = (self.pad.held().clone(), self.pad.legend);
+        let pad_held = self.pad.held().clone();
         // Each character's own keys, read before the windows borrow the app.
         let files: BTreeMap<u32, PathBuf> = self
             .characters
@@ -525,6 +525,7 @@ impl App {
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
         let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
+        let pad = &mut self.pad;
         for character in self.characters.values_mut().filter(|c| c.open) {
             let seat = Arc::clone(&character.seat);
             let file = files.get(&seat.id);
@@ -556,18 +557,23 @@ impl App {
                 seen = Some(ui.input(|input| input.viewport().clone()));
                 let (mut pressed, focus) = keyed::pressed(ui, keys, play, caught);
                 has |= focus;
-                let pad = pad_binds
+                let snapshot = seat.snapshot();
+                let story = seat.story();
+                // The pad drives the window with the keyboard.
+                let pad_here = pad_binds
                     .as_ref()
                     .filter(|(pad_seat, _)| pad_seat.id == seat.id)
                     .map(|(_, binds)| binds);
-                if let Some(binds) = pad {
-                    pressed.extend(crate::pad::pressed(
-                        ui.ctx(),
-                        binds,
-                        &pad_pressed,
-                        play,
-                        &mut legend,
-                    ));
+                let mut pad_notes = Vec::new();
+                if let Some(binds) = pad_here {
+                    let window = crate::pad::Window {
+                        session: seat.id,
+                        snapshot: snapshot.as_deref(),
+                        story: &story,
+                    };
+                    let driven = pad.drive(ui.ctx(), binds, play, &window);
+                    pressed.extend(driven.made);
+                    pad_notes = driven.said;
                 }
                 for made in pressed {
                     match made {
@@ -576,8 +582,6 @@ impl App {
                         send @ Macro::Send(_) => pressed_sends.push(send),
                     }
                 }
-                let snapshot = seat.snapshot();
-                let story = seat.story();
                 let view = PlayView {
                     name: &seat.name,
                     lifecycle: seat.lifecycle(),
@@ -599,16 +603,22 @@ impl App {
                         .show(ui, |ui| play.show(ui, &view))
                         .inner,
                 );
-                if let Some(binds) = pad
-                    && legend
-                {
-                    crate::pad::legend(ui.ctx(), binds, &pad_held);
+                if let Some(binds) = pad_here {
+                    if pad.legend {
+                        crate::pad::legend(ui.ctx(), binds, &pad_held);
+                    }
+                    let state = snapshot.as_deref().map(|snapshot| &snapshot.state);
+                    pad.interact_line(ui.ctx(), seat.id, state);
                 }
                 drop(story);
                 // Its lines drawn: each shown since the last frame is timed,
                 // and the frame itself (`hydra_ui::perf`).
                 let done = Instant::now();
                 let mut story = seat.story();
+                for note in pad_notes {
+                    let note = hydra_session::Notice::line(hydra_session::NoticeKind::Info, note);
+                    story.push(hydra_ui::Shown::Said(note));
+                }
                 story.painted(began, done);
                 story.perf.paint.push(done - drawing);
                 drop(story);
@@ -645,7 +655,6 @@ impl App {
         for (session, file) in focused {
             self.took_keyboard(session, file);
         }
-        self.pad.legend = legend;
         let now = Instant::now();
         for (seat, made) in sends {
             self.send_macro(&seat, &made, now);

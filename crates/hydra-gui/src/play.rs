@@ -25,6 +25,7 @@ mod history;
 mod holders;
 mod keyed;
 mod links;
+pub(crate) use links::MenuNav;
 mod menu;
 mod options;
 
@@ -440,6 +441,12 @@ impl Play {
     /// Whether its layout holds a Travel widget.
     pub(crate) fn travels(&self) -> bool {
         self.layout.as_ref().is_some_and(Layout::travels)
+    }
+
+    /// What the window asked and has not yet given up: taken.
+    #[cfg(test)]
+    pub(crate) fn take_out(&mut self) -> Option<Asked> {
+        self.out.take()
     }
 
     /// Change the tracked effects, and keep them, when the change changed

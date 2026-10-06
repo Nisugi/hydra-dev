@@ -97,6 +97,41 @@ fn an_objects_menu_is_asked_for_and_chosen_from() {
     assert!(harness.query_by_label("attack").is_none(), "closed");
 }
 
+/// A controller moves through the menu showing: down marks the first
+/// entry that can be sent, up from it the last, and the one marked is
+/// chosen; Close shuts it.
+#[test]
+fn a_controller_moves_through_an_objects_menu() {
+    let mut harness = harness();
+    heard(harness.state_mut(), &[("a grey rat", Some(rat()))]);
+    harness.run();
+    harness.get_by_label("a grey rat").click();
+    harness.run();
+    answered(harness.state_mut(), "1", &["2524,1543", "2524,1707"]);
+    harness.run();
+    assert!(harness.state().play.object_menu_shown());
+    let play = &mut harness.state_mut().play;
+    play.menu_nav(MenuNav::Down);
+    play.menu_nav(MenuNav::Up);
+    play.menu_nav(MenuNav::Down);
+    harness.run();
+    harness.state_mut().play.menu_nav(MenuNav::Choose);
+    harness.run();
+    assert_eq!(
+        harness.state().asked.last(),
+        Some(&Asked::FromGame("attack #456".to_owned()))
+    );
+    assert!(!harness.state().play.object_menu_shown(), "chosen, closed");
+
+    harness.get_by_label("a grey rat").click();
+    harness.run();
+    answered(harness.state_mut(), "2", &["2524,1543"]);
+    harness.run();
+    harness.state_mut().play.menu_nav(MenuNav::Close);
+    harness.run();
+    assert!(harness.query_by_label("attack").is_none(), "closed");
+}
+
 /// A menu shows only the game's answer to the last one asked; Escape closes
 /// one not yet answered, and each asked for is numbered anew.
 #[test]
