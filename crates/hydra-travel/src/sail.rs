@@ -504,7 +504,17 @@ async fn voyage(
 ) -> Result<(), Sailed> {
     let breeze = runner.state.known_spells.knows(BREEZE) == Some(true);
     let mut ready = MakeReady::new(breeze);
+    // The course from the port, shown while the ship is made ready.
+    let mut in_port = Navigator::default();
+    let mut ready_shown: Vec<i64> = Vec::new();
     for _ in 0..MOST_LINES {
+        let at = in_port.fix(ocean, &runner.state);
+        if let Guided::Course(rooms) = guided(ocean, &runner.state, at, goal, false)
+            && rooms != ready_shown
+        {
+            shown(Some(&rooms));
+            ready_shown = rooms;
+        }
         match ready.next(&runner.state) {
             Act::Send(line) => runner.send(&line).await?,
             Act::Wait => {
