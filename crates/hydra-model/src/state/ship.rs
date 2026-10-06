@@ -120,6 +120,16 @@ pub struct Berth {
     pub as_of: u32,
 }
 
+/// The land room the character last stepped aboard from: a pier, when the
+/// ship lay at one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Boarded {
+    /// The room's number.
+    pub from: i64,
+    /// [`Ship::moves`] when it was.
+    pub as_of: u32,
+}
+
 /// What dock handlers have said of launching a ship from storage. Each
 /// count only grows: a change of one is the answer to an asking.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -218,6 +228,12 @@ pub struct Ship {
     pub waters: Option<Waters>,
     /// The pier the ship lies at, until it departs.
     pub berth: Option<Berth>,
+    /// Where the character stepped aboard from: the pier, in port, when
+    /// neither a dock handler nor an arrival named it.
+    pub boarded: Option<Boarded>,
+    /// The land room just left, by its number, until the room arrived in
+    /// is named: a deck, and it is where the character boarded from.
+    left: Option<i64>,
     /// What a dock handler last said of launching the ship.
     pub launch: Launch,
     /// How many moves the game has told of. Wraps.
@@ -342,6 +358,22 @@ impl Ship {
             self.events.pop_front();
         }
         self.events.push_back(event);
+    }
+
+    /// An arrival, from the land room `land` or from none.
+    pub(super) fn left(&mut self, land: Option<i64>) {
+        self.left = land;
+    }
+
+    /// The room arrived in was named: a deck, stepped onto from land, and
+    /// that land is where the character boarded from.
+    pub(super) fn named(&mut self, on_deck: bool) {
+        if on_deck && let Some(from) = self.left.take() {
+            self.boarded = Some(Boarded {
+                from,
+                as_of: self.moves,
+            });
+        }
     }
 
     /// A dock handler naming the pier the ship is at: on putting it there,

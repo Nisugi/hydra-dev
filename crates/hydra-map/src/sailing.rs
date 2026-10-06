@@ -15,8 +15,9 @@
 //! # The ladder
 //!
 //! The last room the game showed for the ship is the start: by its number;
-//! else, in port, by the pier's title; else, off a port, by how the port
-//! looks from the water or by the pier the ship was boarded from. Moves
+//! else, in port, by the pier's title, or by the pier the character stepped
+//! aboard from; else, off a port, by how the port looks from the water or
+//! by the pier the ship was boarded from. Moves
 //! told since are followed from there. A room shown with nothing to say
 //! which it is leaves the position as it was reckoned. The model keeps only
 //! the latest moves; when one since the start is no longer kept, the ship
@@ -173,9 +174,19 @@ impl Navigator {
             as_of,
             stated: false,
         });
+        // The pier stepped aboard from, when it is one: what a navigator
+        // that never saw the pier knows of the port.
+        let boarded = ship.boarded.and_then(|boarded| {
+            Some(Start {
+                place: Place::Pier(Some(ocean.port_of_pier(boarded.from)?.uid)),
+                as_of: boarded.as_of,
+                stated: true,
+            })
+        });
         // The latest wins; at a tie, what the game showed over what was
-        // reckoned, and a pier come in to over the water before it.
-        let latest = [reckoned, seen, berthed]
+        // reckoned, and a pier come in to over the water before it; the
+        // pier stepped aboard from yields to all.
+        let latest = [boarded, reckoned, seen, berthed]
             .into_iter()
             .flatten()
             .max_by_key(|start| start.as_of);
@@ -301,6 +312,31 @@ mod tests {
                 Sailing::Ashore,
             ]
         );
+    }
+
+    /// Aboard a ship already out, no dock handler asked: a navigator that
+    /// begins on deck knows the port by the pier stepped aboard from.
+    #[test]
+    fn the_pier_stepped_aboard_from_is_the_port() {
+        let ocean = ocean().as_ref().expect("the tables read");
+        let lines: Vec<&str> = BOARD
+            .lines()
+            .filter(|line| line.starts_with("<nav rm="))
+            .collect();
+        assert_eq!(lines.len(), 2, "the pier, then the deck");
+        let mut parser = Parser::new();
+        let mut state = GameState::default();
+        for line in lines
+            .iter()
+            .copied()
+            .chain(["<prompt time=\"1\">&gt;</prompt>"])
+        {
+            for frame in parser.parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+        assert!(state.ship.berth.is_none(), "no dock handler said");
+        assert_eq!(Navigator::default().fix(ocean, &state), DOCKED);
     }
 
     /// The same voyage with no room numbers shown: the port names the room

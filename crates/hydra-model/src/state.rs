@@ -351,7 +351,12 @@ impl GameState {
 
     /// `<nav>`: an arrival, unless it names the room already here.
     fn arrive(&mut self, id: Option<&str>) {
+        let land = ship::aboard(&self.room)
+            .is_none()
+            .then(|| self.room.id.as_deref().and_then(|id| id.parse().ok()))
+            .flatten();
         if self.room.arrive(id) {
+            self.ship.left(land);
             // The creature roster is room contents too.
             self.creatures.on_nav();
             // So is a shop's `order` menu: its numbers are that shop's.
@@ -363,6 +368,7 @@ impl GameState {
     /// The room window's subtitle names the room.
     fn name_room(&mut self, window: &str, subtitle: Option<&str>) {
         self.room.name(window, subtitle);
+        self.ship.named(ship::aboard(&self.room).is_some());
     }
 
     /// A room component; a `room objs` body also rebuilds the creature
