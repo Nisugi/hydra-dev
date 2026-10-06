@@ -8,9 +8,9 @@
 //! the first family that knows its word, and a word nobody knows is answered
 //! "I do not know" by the session. It never reaches the game either way.
 //!
-//! The families so far: `help`, `history`, `theme`, `targetid`, `highlight`,
-//! `to` and `all` (`relay`), `lich`, `go2` and `route2` (`travel_command`),
-//! and `stop`.
+//! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
+//! `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
+//! (`travel_command`), and `stop`.
 
 use std::sync::Arc;
 
@@ -21,6 +21,7 @@ use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
 pub(crate) const HELP: &[&str] = &[
     "Hydra's commands start with . and none of them reaches the game.",
     "help             this list",
+    "version          which Hydra this is: its version and the commit it was built from",
     "history help     read back what you saw: history tail, history last 15m, history search <text>",
     "theme help       this window's theme and accent, and importing Wrayth's colours",
     "highlight help   highlights: importing Wrayth's highlights, names and ignores",
@@ -51,6 +52,7 @@ pub(crate) fn install(
     let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
     let families: Vec<Handler> = vec![
         help(handle.clone()),
+        version(handle.clone()),
         crate::history::family(handle.clone(), roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
@@ -81,6 +83,28 @@ fn help(handle: SessionHandle) -> Handler {
         }
         let lines = HELP.iter().map(|&line| line.to_owned()).collect();
         handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());
+        Some(Claimed::Done)
+    })
+}
+
+/// Which Hydra this is: its version, and the commit it was built from when
+/// git could say, `+` after it when the build had changes not committed.
+pub(crate) fn version_said() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match env!("HYDRA_COMMIT") {
+        "" => format!("Hydra {version}"),
+        commit => format!("Hydra {version} ({commit})"),
+    }
+}
+
+/// `.version` and `.ver`: which Hydra this is.
+fn version(handle: SessionHandle) -> Handler {
+    Arc::new(move |line: &str, _| {
+        let line = line.trim();
+        if !(line.eq_ignore_ascii_case("version") || line.eq_ignore_ascii_case("ver")) {
+            return None;
+        }
+        handle.say_unlogged(Notice::line(NoticeKind::Info, version_said()).answering());
         Some(Claimed::Done)
     })
 }
@@ -173,6 +197,10 @@ mod tests {
             handle.send(".hepl", Origin::Player, deadline).await,
             Outcome::Claimed
         );
+        assert_eq!(
+            handle.send(".ver", Origin::Player, deadline).await,
+            Outcome::Claimed
+        );
         let heard: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
             .map(|event| match event {
                 Event::Claimed(line) => format!("typed {line}"),
@@ -186,7 +214,9 @@ mod tests {
                 "typed .help",
                 HELP[0],
                 "typed .hepl",
-                "I do not know .hepl. .help lists Hydra's commands."
+                "I do not know .hepl. .help lists Hydra's commands.",
+                "typed .ver",
+                &version_said(),
             ]
         );
         drop(session);
@@ -313,5 +343,25 @@ mod stop_tests {
             !said.iter().any(|said| said.contains("No Lich runs")),
             "{said:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    /// `.version` names the version, and the commit built from: a short
+    /// hash, `+` after it for changes not committed.
+    #[test]
+    fn the_version_names_the_build() {
+        let said = super::version_said();
+        let rest = said
+            .strip_prefix(&format!("Hydra {}", env!("CARGO_PKG_VERSION")))
+            .expect("the version first");
+        if let Some(commit) = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')')) {
+            let hash = commit.strip_suffix('+').unwrap_or(commit);
+            assert!(hash.len() >= 7, "{said}");
+            assert!(hash.chars().all(|c| c.is_ascii_hexdigit()), "{said}");
+        } else {
+            assert_eq!(rest, "", "{said}");
+        }
     }
 }
