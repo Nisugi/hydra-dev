@@ -51,16 +51,29 @@ pub(crate) struct Hotbars {
     /// The character's own bars alone: which file a bar is written to.
     own: HotbarFile,
     /// Why a file does not read, when one does not.
-    pub(crate) problem: Option<String>,
+    problem: Option<String>,
     /// The icons folder's sheets (`hydra_ui::hotbar::Sheets`).
     pub(crate) sheets: hydra_ui::hotbar::Sheets,
-    /// The disk's reads last taken, by their generations: every
-    /// character's file, the character's own, the icons folder's sheets.
-    seen: Option<[u64; 3]>,
+    /// Each file's text as Hydra has it -- as last read, with the player's
+    /// changes made -- by [`Text`]; none before the first read.
+    texts: [Option<Result<String, String>>; 3],
+    /// The disk's reads last taken, by their generations.
+    seen: [Option<u64>; 3],
     /// Each button's hotkey, in the bars' order.
     hotkeys: Vec<Hotkey>,
     /// The buttons' keys a keybind holds, which are the keybind's.
     taken: BTreeSet<Chord>,
+}
+
+/// Which file's text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Text {
+    /// Every character's hotbars.
+    Every = 0,
+    /// The character's own.
+    Own = 1,
+    /// The icons folder's sheets.
+    Sheets = 2,
 }
 
 /// A button's hotkey: the button, the key as written, and the key or why it
@@ -75,7 +88,8 @@ struct Hotkey {
 
 impl Hotbars {
     /// The character `name` on `instance`'s hotbars, its layouts kept in
-    /// `layouts`, inside the data folder.
+    /// `layouts`, inside the data folder: read off the window's thread, so
+    /// there are none until they have been.
     pub(crate) fn load(layouts: &Path, instance: Option<&str>, name: &str) -> Self {
         let every = layouts.parent().unwrap_or(layouts).join(FILE);
         let own = character_path(layouts, instance, name);
@@ -83,35 +97,45 @@ impl Hotbars {
             paths: Some((every, own)),
             ..Self::default()
         };
-        hotbars.read();
+        // A window opening reads them afresh, not as another left them.
+        hotbars.reload();
         hotbars
     }
 
+    /// Each file's path, by [`Text`].
+    fn path(&self, text: Text) -> Option<PathBuf> {
+        let (every, own) = self.paths.as_ref()?;
+        Some(match text {
+            Text::Every => every.clone(),
+            Text::Own => own.clone(),
+            Text::Sheets => self.icons_dir().join(SHEETS),
+        })
+    }
+
     /// The files as last read off the window's thread (`crate::disk`),
-    /// taken when any of them changed since; `repaint` drawn again when a
+    /// taken when any of them changed since, unless a change of the
+    /// player's own waits to be written to it; `repaint` drawn again when a
     /// read is made.
     pub(crate) fn fresh(&mut self, repaint: Option<&egui::Context>) {
-        let Some((every, own)) = self.paths.clone() else {
-            return;
-        };
         let disk = crate::disk::Disk::hydras();
-        let bars = |path: PathBuf| {
-            disk.kept(&key(&path), &path.clone(), repaint, move |_| {
-                Some(HotbarFile::load(&path))
-            })
-        };
-        let (every, own) = (bars(every), bars(own));
-        let icons = self.icons_dir();
-        let sheets = disk.kept(&key(&icons), &icons.join(SHEETS), repaint, move |_| {
-            Some(hydra_ui::hotbar::Sheets::load(&icons))
-        });
-        let (Some(every), Some(own), Some(sheets)) = (every, own, sheets) else {
-            return;
-        };
-        let seen = [every.0, own.0, sheets.0];
-        if self.seen != Some(seen) {
-            self.seen = Some(seen);
-            self.taken(every.1, own.1, sheets.1);
+        let mut changed = false;
+        for text in [Text::Every, Text::Own, Text::Sheets] {
+            let Some(path) = self.path(text) else {
+                return;
+            };
+            let read = disk.kept(&key(&path), &path, repaint, |path| Some(read_or_empty(path)));
+            let Some((generation, read)) = read else {
+                continue;
+            };
+            let at = text as usize;
+            if self.seen[at] != Some(generation) && !crate::store::pending(&path) {
+                self.seen[at] = Some(generation);
+                self.texts[at] = Some(read);
+                changed = true;
+            }
+        }
+        if changed && self.texts.iter().all(Option::is_some) {
+            self.parse();
         }
     }
 
@@ -123,29 +147,27 @@ impl Hotbars {
             .map_or_else(|| PathBuf::from(ICONS), |data| data.join(ICONS))
     }
 
-    /// The files read now, on this thread: after a change of the player's
-    /// own, which shows at once. The disk's reads are made again too.
-    fn read(&mut self) {
-        let Some((every, own)) = self.paths.clone() else {
-            return;
+    /// The bars and the sheets, as the texts have them.
+    fn parse(&mut self) {
+        let named = |text: Text| {
+            self.path(text)
+                .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+                .unwrap_or_default()
         };
-        let icons = self.icons_dir();
-        let disk = crate::disk::Disk::hydras();
-        for path in [&every, &own, &icons] {
-            disk.look_again(&key(path));
-        }
-        let (every, own) = (HotbarFile::load(&every), HotbarFile::load(&own));
-        let sheets = hydra_ui::hotbar::Sheets::load(&icons);
-        self.taken(every, own, sheets);
-    }
-
-    /// The bars, and the icons folder's sheets, as read.
-    fn taken(
-        &mut self,
-        every: Result<HotbarFile, String>,
-        own: Result<HotbarFile, String>,
-        sheets: Result<hydra_ui::hotbar::Sheets, String>,
-    ) {
+        let text = |at: Text| match &self.texts[at as usize] {
+            Some(Ok(text)) => Ok(text.as_str()),
+            Some(Err(why)) => Err(why.clone()),
+            None => Ok(""),
+        };
+        let bars = |at: Text| {
+            text(at).and_then(|text| {
+                HotbarFile::parse(text).map_err(|why| format!("{}: {why}", named(at)))
+            })
+        };
+        let (every, own) = (bars(Text::Every), bars(Text::Own));
+        let sheets = text(Text::Sheets).and_then(|text| {
+            hydra_ui::hotbar::Sheets::parse(text).map_err(|why| format!("{SHEETS}: {why}"))
+        });
         self.problem = [
             every.as_ref().err(),
             own.as_ref().err(),
@@ -174,6 +196,47 @@ impl Hotbars {
                 })
             })
             .collect();
+    }
+
+    /// Why a file does not read, or a change to one was not written, when
+    /// that is so.
+    pub(crate) fn problem(&self) -> Option<String> {
+        let unwritten = [Text::Every, Text::Own, Text::Sheets]
+            .into_iter()
+            .filter_map(|text| self.path(text))
+            .filter_map(|path| crate::store::failed(&path))
+            .map(|why| format!("not saved: {why}"));
+        self.problem
+            .clone()
+            .into_iter()
+            .chain(unwritten)
+            .reduce(|one, other| format!("{one}; {other}"))
+    }
+
+    /// `edit` made to a file's text at once, and to the file with the next
+    /// batch of saves (`crate::store`).
+    ///
+    /// # Errors
+    ///
+    /// Nothing is kept here, the file does not read, or the edit cannot be
+    /// made to it.
+    fn change(
+        &mut self,
+        text: Text,
+        edit: impl Fn(&str) -> Result<String, String> + Clone + Send + 'static,
+    ) -> Result<(), String> {
+        let path = self.path(text).ok_or("Nothing is saved here.")?;
+        let now = match &self.texts[text as usize] {
+            Some(Ok(now)) => now.clone(),
+            Some(Err(why)) => return Err(why.clone()),
+            None => return Err("the hotbars are not read yet".to_owned()),
+        };
+        let changed = edit(&now)?;
+        self.texts[text as usize] = Some(Ok(changed));
+        self.parse();
+        let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
+        crate::store::edit(&dir, &path, Box::new(move |now: &str| edit(now)));
+        Ok(())
     }
 
     /// Which of the buttons' keys a keybind holds: `held`.
@@ -271,9 +334,9 @@ impl Hotbars {
         self.file.bars.iter().map(|bar| bar.name.clone()).collect()
     }
 
-    /// The bar `name`'s button in slot `from` moved to slot `to`, and
-    /// written to the file the bar came from; why not, as the files'
-    /// problem, until they are read again.
+    /// The bar `name`'s button in slot `from` moved to slot `to`, at once
+    /// and with the next batch of saves to the file the bar came from; why
+    /// not, as the files' problem, until they are read again.
     pub(crate) fn move_button(&mut self, name: &str, from: u16, to: u16) {
         if let Err(why) = self.moved(name, from, to) {
             self.problem = Some(format!("The button was not moved: {why}"));
@@ -281,13 +344,10 @@ impl Hotbars {
     }
 
     fn moved(&mut self, name: &str, from: u16, to: u16) -> Result<(), String> {
-        let Some((every, own)) = &self.paths else {
-            return Err("Nothing is saved here.".to_owned());
-        };
-        let path = if self.own.bar(name).is_some() {
-            own
+        let text = if self.own.bar(name).is_some() {
+            Text::Own
         } else {
-            every
+            Text::Every
         };
         let Some(bar) = self.file.bar(name) else {
             return Err(format!("There is no hotbar {name}."));
@@ -295,17 +355,19 @@ impl Hotbars {
         let mut moved = bar.clone();
         moved.move_button(from, to);
         let slots: Vec<Option<u16>> = moved.buttons.iter().map(|button| button.slot).collect();
-        let old = std::fs::read_to_string(path).map_err(|why| why.to_string())?;
-        let text = slotted(&old, &moved.name, &slots)?;
-        let dir = path.parent().unwrap_or(Path::new("."));
-        crate::store::save_bytes(dir, path, text.as_bytes()).map_err(|why| why.to_string())?;
-        self.read();
-        Ok(())
+        let name = moved.name;
+        self.change(text, move |now| slotted(now, &name, &slots))
     }
 
-    /// The files read again now.
+    /// The files read again now, off the window's thread.
     pub(crate) fn reload(&mut self) {
-        self.read();
+        let disk = crate::disk::Disk::hydras();
+        for text in [Text::Every, Text::Own, Text::Sheets] {
+            if let Some(path) = self.path(text) {
+                disk.look_again(&key(&path));
+            }
+        }
+        self.fresh(None);
     }
 
     /// Whether the character's own file has the bar `name`; else it is
@@ -314,9 +376,10 @@ impl Hotbars {
         self.own.bar(name).is_some()
     }
 
-    /// `bar` saved to the character's own file (`own`) or every
+    /// `bar` kept in the character's own file (`own`) or every
     /// character's, in place of the bar `was` (its name, and whether it was
-    /// the character's own), the rest of each file kept.
+    /// the character's own), the rest of each file kept: at once, and with
+    /// the next batch of saves.
     ///
     /// # Errors
     ///
@@ -328,48 +391,41 @@ impl Hotbars {
         own: bool,
         was: Option<(&str, bool)>,
     ) -> Result<(), String> {
-        let (every_path, own_path) = self.paths.clone().ok_or("Nothing is saved here.")?;
-        let path = |own: bool| if own { &own_path } else { &every_path };
-        let old = read_or_empty(path(own))?;
+        let file = |own: bool| if own { Text::Own } else { Text::Every };
         let replacing = was
             .filter(|(_, was_own)| *was_own == own)
-            .map(|(name, _)| name);
-        let text = with_bar(&old, bar, replacing)?;
-        save(path(own), &text)?;
+            .map(|(name, _)| name.to_owned());
+        let kept = bar.clone();
+        self.change(file(own), move |now| {
+            with_bar(now, &kept, replacing.as_deref())
+        })?;
         // Moved to the other file: taken out of the one it was in.
         if let Some((name, was_own)) = was.filter(|(_, was_own)| *was_own != own) {
-            let old = read_or_empty(path(was_own))?;
-            save(path(was_own), &without_bar(&old, name)?)?;
+            let name = name.to_owned();
+            self.change(file(was_own), move |now| without_bar(now, &name))?;
         }
-        self.read();
         Ok(())
     }
 
     /// The bar `name` taken out of the character's own file (`own`) or
-    /// every character's.
+    /// every character's: at once, and with the next batch of saves.
     ///
     /// # Errors
     ///
     /// Nothing is saved here, or the file does not read.
     pub(crate) fn remove_bar(&mut self, name: &str, own: bool) -> Result<(), String> {
-        let (every_path, own_path) = self.paths.clone().ok_or("Nothing is saved here.")?;
-        let path = if own { own_path } else { every_path };
-        let old = read_or_empty(&path)?;
-        save(&path, &without_bar(&old, name)?)?;
-        self.read();
-        Ok(())
+        let file = if own { Text::Own } else { Text::Every };
+        let name = name.to_owned();
+        self.change(file, move |now| without_bar(now, &name))
     }
-}
 
-impl Hotbars {
     /// The image at `file` copied into the icons folder, and named a sheet
     /// of cells `cell` pixels on edge in its `icons.toml` when `sheet`
-    /// names one: what was done.
+    /// names one, with the next batch of saves: what was done.
     ///
     /// # Errors
     ///
-    /// The file is not a PNG, cannot be copied, or the manifest does not
-    /// read or would not.
+    /// The file is not a PNG, or the manifest does not read or would not.
     pub(crate) fn copy_in(
         &mut self,
         file: &Path,
@@ -381,22 +437,20 @@ impl Hotbars {
             .filter(|name| name.to_ascii_lowercase().ends_with(".png"))
             .ok_or("an icon is a PNG file")?;
         let dir = self.icons_dir();
-        std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
         let into = dir.join(&name);
         if file != into {
-            std::fs::copy(file, &into).map_err(|why| format!("{}: {why}", file.display()))?;
+            crate::store::copy(&dir, &into, file.to_owned());
         }
-        let done = match sheet {
+        Ok(match sheet {
             Some((sheet, cell)) => {
-                let manifest = dir.join(hydra_ui::hotbar::SHEETS);
-                let text = with_sheet(&read_or_empty(&manifest)?, sheet, (&name, cell))?;
-                save(&manifest, &text)?;
+                let (named, path) = (sheet.to_owned(), name.clone());
+                self.change(Text::Sheets, move |now| {
+                    with_sheet(now, &named, (&path, cell))
+                })?;
                 format!("{name} is the sheet {sheet}, in cells of {cell} px.")
             }
             None => format!("{name} is in the icons folder."),
-        };
-        self.read();
-        Ok(done)
+        })
     }
 }
 
@@ -440,10 +494,6 @@ fn read_or_empty(path: &Path) -> Result<String, String> {
     }
 }
 
-fn save(path: &Path, text: &str) -> Result<(), String> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    crate::store::save_bytes(dir, path, text.as_bytes()).map_err(|why| why.to_string())
-}
 
 /// The bars of `document`, as tables.
 fn bars_of(document: &mut DocumentMut) -> Result<&mut toml_edit::ArrayOfTables, String> {

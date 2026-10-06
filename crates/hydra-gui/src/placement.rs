@@ -201,7 +201,7 @@ impl Placements {
         let Some(data) = file.parent() else { return };
         if let Ok(text) = serde_json::to_string_pretty(&self.kept) {
             self.saves
-                .write(data.to_owned(), file.clone(), text.into_bytes());
+                .write(data, file.clone(), text.into_bytes());
         }
     }
 

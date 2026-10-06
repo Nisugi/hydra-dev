@@ -79,7 +79,7 @@ fn a_characters_own_bar_is_over_every_characters_and_moves_in_its_own_file() {
     assert_eq!(hotbars.file.bars[0].buttons.len(), 2);
     // A move is written to every character's file, which holds the bar.
     hotbars.move_button("combat", 0, 2);
-    assert_eq!(hotbars.problem, None);
+    assert_eq!(hotbars.problem(), None);
     let every = std::fs::read_to_string(data.join(FILE)).unwrap();
     assert!(every.contains("# My bars.") && every.contains("slot = 2"));
     assert_eq!(hotbars.file.bars[0].grid().slots, [None, Some(1), Some(0)]);

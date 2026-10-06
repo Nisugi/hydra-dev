@@ -746,6 +746,8 @@ impl App {
         self.seat(&glance.seats);
         if self.sessions.closing() {
             self.placements.save();
+            // What waits to be written, written before Hydra goes.
+            crate::store::flush();
             context.send_viewport_cmd(egui::ViewportCommand::Close);
         } else if context.input(|input| input.viewport().close_requested())
             && !self.close_asked(&glance.seats)

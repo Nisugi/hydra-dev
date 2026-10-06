@@ -55,7 +55,7 @@ impl Layout {
     ) {
         if let Ok(text) = serde_json::to_string_pretty(self) {
             let path = file(dir, instance, character);
-            later.write_keeping_unread(dir.to_owned(), path, text.into_bytes(), Self::reads);
+            later.write_keeping_unread(dir, path, text.into_bytes(), Self::reads);
         }
     }
 

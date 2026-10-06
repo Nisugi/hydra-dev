@@ -40,7 +40,7 @@ impl Play {
             text.push('\n');
             let path = file(dir, self.instance.as_deref(), &self.name);
             self.history_saves
-                .write(dir.clone(), path, text.into_bytes());
+                .write(dir, path, text.into_bytes());
         }
         Some(line)
     }

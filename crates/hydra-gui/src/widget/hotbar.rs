@@ -84,7 +84,7 @@ impl Shown {
         Self {
             bar: bar.cloned(),
             missing: chosen.filter(|_| bar.is_none()).map(str::to_owned),
-            problem: hotbars.problem.clone(),
+            problem: hotbars.problem(),
             hotkeys,
             icons: Icons {
                 dir: hotbars.icons_dir(),
