@@ -124,24 +124,27 @@ impl Calibration {
 /// `vellum-meta` chunk replaced, or put after the header, and nothing else
 /// of the file touched, the pixels byte for byte. What the picture's old
 /// calibration held beyond anchors and dots, or a `.toml` beside it, is
-/// carried over, so a calibration made elsewhere loses nothing. Written as every file Hydra keeps is, to a temp file renamed
-/// into place (`crate::store::save_bytes`).
+/// carried over, so a calibration made elsewhere loses nothing. Written
+/// with the next batch of saves (`crate::store`), off the window's thread,
+/// to a temp file renamed into place.
 ///
-/// # Errors
-///
-/// Why not: the picture cannot be read or written, or is not a PNG.
-pub(crate) fn write(path: &Path, calibration: &Calibration) -> Result<(), String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let old = embedded(&bytes)
-        .or_else(|| std::fs::read_to_string(path.with_extension("toml")).ok())
-        .and_then(|text| text.parse::<toml::Table>().ok())
-        .unwrap_or_default();
-    let text = toml::to_string(&calibration.over_table(old))
-        .map_err(|e| format!("{}: {e}", path.display()))?;
-    let written =
-        with_chunk(&bytes, &text).ok_or_else(|| format!("{} is not a PNG", path.display()))?;
+/// Why not, should the batch fail -- the picture cannot be read or written,
+/// or is not a PNG -- is the batch's to say (`crate::store::failed`).
+pub(crate) fn write(path: &Path, calibration: &Calibration) {
+    let (calibration, at) = (calibration.clone(), path.to_owned());
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
-    crate::store::save_bytes(dir, path, &written).map_err(|e| format!("{}: {e}", path.display()))
+    crate::store::edit_bytes(dir, path, move |bytes| {
+        if bytes.is_empty() {
+            return Err(format!("{} cannot be read", at.display()));
+        }
+        let old = embedded(&bytes)
+            .or_else(|| std::fs::read_to_string(at.with_extension("toml")).ok())
+            .and_then(|text| text.parse::<toml::Table>().ok())
+            .unwrap_or_default();
+        let text = toml::to_string(&calibration.over_table(old))
+            .map_err(|e| format!("{}: {e}", at.display()))?;
+        with_chunk(&bytes, &text).ok_or_else(|| format!("{} is not a PNG", at.display()))
+    });
 }
 
 impl Calibration {
@@ -353,9 +356,9 @@ head = [0.9, 0.9]
         let mut calibration = Calibration::default();
         calibration.anchors.insert("leftArm", (0.25, 0.5));
         calibration.opacity = 0.6;
-        super::write(&path, &calibration).unwrap();
+        super::write(&path, &calibration);
         calibration.anchors.insert("head", (0.5, 0.125));
-        super::write(&path, &calibration).unwrap();
+        super::write(&path, &calibration);
 
         let after = std::fs::read(&path).unwrap();
         assert_eq!(Calibration::of_picture(&path), calibration);

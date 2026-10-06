@@ -191,14 +191,13 @@ impl Calibrator {
             .on_hover_text("Into the picture itself, so it travels with it")
             .clicked()
         {
-            self.said = Some(
-                match calibration::write(Path::new(&self.picture), &self.calibration) {
-                    Ok(()) => "Saved into the picture.".to_owned(),
-                    Err(why) => format!("Not saved: {why}"),
-                },
-            );
+            calibration::write(Path::new(&self.picture), &self.calibration);
+            self.said = Some("Saved into the picture.".to_owned());
         }
-        if let Some(said) = &self.said {
+        // The batch that writes it may yet fail, and say why.
+        if let Some(why) = crate::store::failed(Path::new(&self.picture)) {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("Not saved: {why}"));
+        } else if let Some(said) = &self.said {
             ui.label(said.as_str());
         }
     }

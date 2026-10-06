@@ -109,7 +109,9 @@ impl Watched {
         let (generation, read) = disk.kept(&key, &path, repaint, move |_| {
             Some(HighlightFile::load(&owned))
         })?;
-        if self.seen == Some(generation) {
+        // A change of the editor's waits to be written: the file is not
+        // taken over it.
+        if self.seen == Some(generation) || crate::store::pending(&path) {
             return None;
         }
         self.seen = Some(generation);

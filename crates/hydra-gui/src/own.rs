@@ -267,8 +267,7 @@ impl Own {
         }
         if let Some(data) = &self.data {
             let text = toml::to_string(&file).map_err(|why| why.to_string())?;
-            crate::store::save_bytes(data, &data.join(FILE), text.as_bytes())
-                .map_err(|why| format!("{FILE} was not saved: {why}"))?;
+            crate::store::whole(data, &data.join(FILE), text.into_bytes());
         }
         self.file = file;
         Ok(())

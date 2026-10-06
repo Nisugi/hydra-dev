@@ -33,13 +33,19 @@ pub(crate) type Reads = fn(&str) -> bool;
 /// An edit to a file's text: what it becomes, or why it cannot.
 pub(crate) type Edit = Box<dyn FnOnce(&str) -> Result<String, String> + Send>;
 
+/// An edit to a file's bytes: a picture's.
+type Bytes = Box<dyn FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send>;
+
 /// One change to a file.
 enum Change {
     /// The whole file; the one there first kept aside when it does not
     /// `reads` (`crate::layout::keep_unread`).
-    Whole { bytes: Vec<u8>, reads: Option<Reads> },
+    Whole {
+        bytes: Vec<u8>,
+        reads: Option<Reads>,
+    },
     /// An edit to the file as it stands.
-    Edit(Edit),
+    Edit(Bytes),
     /// The file a copy of another.
     Copy(PathBuf),
 }
@@ -48,6 +54,9 @@ enum Change {
 struct Waiting {
     dir: PathBuf,
     changes: Vec<Change>,
+    /// Made holding the file as the binary's commands change it
+    /// (`hydra_session::store::changing`): the highlights.
+    locked: bool,
 }
 
 #[derive(Default)]
@@ -96,7 +105,30 @@ pub(crate) fn whole_keeping_unread(dir: &Path, path: &Path, bytes: Vec<u8>, read
 
 /// `edit` made to the file at `path` in `dir`, with the batch.
 pub(crate) fn edit(dir: &Path, path: &Path, edit: Edit) {
-    saves().change(dir, path, Change::Edit(edit));
+    saves().change(dir, path, text(edit));
+}
+
+/// [`edit`], made holding the file as the binary's commands that change it
+/// do (`hydra_session::store::changing`), so neither's change is lost.
+pub(crate) fn edit_locked(dir: &Path, path: &Path, edit: Edit) {
+    saves().changed(dir, path, text(edit), true);
+}
+
+/// `edit` made to the bytes of the file at `path` in `dir`, with the batch:
+/// a picture's.
+pub(crate) fn edit_bytes(
+    dir: &Path,
+    path: &Path,
+    edit: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send + 'static,
+) {
+    saves().change(dir, path, Change::Edit(Box::new(edit)));
+}
+
+/// A text edit as an edit of bytes.
+fn text(edit: Edit) -> Change {
+    Change::Edit(Box::new(move |bytes: Vec<u8>| {
+        edit(&String::from_utf8_lossy(&bytes)).map(String::into_bytes)
+    }))
 }
 
 /// The file at `from` copied to `path` in `dir`, with the batch.
@@ -148,22 +180,27 @@ impl Saves {
     }
 
     fn change(&self, dir: &Path, path: &Path, change: Change) {
+        self.changed(dir, path, change, false);
+    }
+
+    fn changed(&self, dir: &Path, path: &Path, change: Change, locked: bool) {
         if self.inline {
-            let result = write(path, dir, vec![change]);
+            let result = held(path, locked, || write(path, dir, vec![change]));
             self.record(path, result);
             return;
         }
         let mut state = lock(&self.state);
         state.since.get_or_insert_with(Instant::now);
-        state
+        let waiting = state
             .waiting
             .entry(path.to_owned())
             .or_insert_with(|| Waiting {
                 dir: dir.to_owned(),
                 changes: Vec::new(),
-            })
-            .changes
-            .push(change);
+                locked: false,
+            });
+        waiting.locked |= locked;
+        waiting.changes.push(change);
         self.wake.notify_all();
     }
 
@@ -227,12 +264,22 @@ impl Saves {
                 batch
             };
             for (path, waiting) in batch {
-                let result = write(&path, &waiting.dir, waiting.changes);
+                let (dir, changes) = (waiting.dir, waiting.changes);
+                let result = held(&path, waiting.locked, || write(&path, &dir, changes));
                 self.record(&path, result);
             }
             lock(&self.state).writing.clear();
             self.wake.notify_all();
         }
+    }
+}
+
+/// `write` made, holding `path` as the binary's commands do when `locked`.
+fn held<T>(path: &Path, locked: bool, write: impl FnOnce() -> T) -> T {
+    if locked {
+        hydra_session::store::changing(path, write)
+    } else {
+        write()
     }
 }
 
@@ -253,10 +300,10 @@ fn write(path: &Path, dir: &Path, changes: Vec<Change>) -> Result<(), String> {
             }
             Change::Edit(edit) => {
                 let now = match text.take() {
-                    Some(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
-                    None => read_or_empty(path)?,
+                    Some(bytes) => bytes,
+                    None => read_bytes(path)?,
                 };
-                text = Some(edit(&now)?.into_bytes());
+                text = Some(edit(now)?);
             }
             Change::Copy(from) => {
                 std::fs::create_dir_all(dir).map_err(|why| why.to_string())?;
@@ -272,10 +319,10 @@ fn write(path: &Path, dir: &Path, changes: Vec<Change>) -> Result<(), String> {
 }
 
 /// The file at `path`, or nothing when there is none yet.
-fn read_or_empty(path: &Path) -> Result<String, String> {
-    match std::fs::read_to_string(path) {
-        Ok(text) => Ok(text),
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(bytes),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(why) => Err(format!("{}: {why}", path.display())),
     }
 }
@@ -352,12 +399,12 @@ mod tests {
         saves.change(
             &dir,
             &path,
-            Change::Edit(Box::new(|text| Ok(format!("{text} two")))),
+            text(Box::new(|text| Ok(format!("{text} two")))),
         );
         saves.change(
             &dir,
             &path,
-            Change::Edit(Box::new(|text| Ok(format!("{text} three")))),
+            text(Box::new(|text| Ok(format!("{text} three")))),
         );
         assert_eq!(read(&path), None, "nothing before the batch ends");
         assert!(lock(&saves.state).waiting.contains_key(&path));
@@ -366,7 +413,10 @@ mod tests {
         }
         let ended = start.elapsed();
         assert!(ended >= Duration::from_millis(300), "{ended:?}");
-        assert!(ended < Duration::from_millis(390), "not pushed back: {ended:?}");
+        assert!(
+            ended < Duration::from_millis(390),
+            "not pushed back: {ended:?}"
+        );
         assert_eq!(read(&path).as_deref(), Some("one two three"));
         // The next change: a batch of its own.
         saves.change(&dir, &path, whole("four"));
@@ -382,10 +432,13 @@ mod tests {
         let path = dir.join("bar.txt");
         std::fs::write(&path, "kept").unwrap();
         let saves = Saves::start(Duration::from_millis(50), false);
-        saves.change(&dir, &path, Change::Edit(Box::new(|_| Err("no".to_owned()))));
+        saves.change(&dir, &path, text(Box::new(|_| Err("no".to_owned()))));
         saves.flush();
         assert_eq!(read(&path).as_deref(), Some("kept"));
-        assert_eq!(lock(&saves.state).failed.get(&path).map(String::as_str), Some("no"));
+        assert_eq!(
+            lock(&saves.state).failed.get(&path).map(String::as_str),
+            Some("no")
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -400,7 +453,7 @@ mod tests {
         saves.change(
             &dir.join("icons"),
             &path,
-            Change::Edit(Box::new(|text| Ok(format!("{text}!")))),
+            text(Box::new(|text| Ok(format!("{text}!")))),
         );
         saves.flush();
         assert_eq!(read(&path).as_deref(), Some("copied!"));

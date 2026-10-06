@@ -213,6 +213,15 @@ impl Library {
         };
         self.unsaved = write(dir, &self.presets).err().map(|why| why.to_string());
     }
+
+    /// Why the library is not saved, when it is not: it would not be read
+    /// or written, or the last batch of saves failed to write it.
+    pub(crate) fn not_saved(&self) -> Option<String> {
+        self.unsaved.clone().or_else(|| {
+            let dir = self.dir.as_ref()?;
+            crate::store::failed(&dir.join(FILE))
+        })
+    }
 }
 
 /// The presets a library file holds, when it reads as this build's.
@@ -229,8 +238,14 @@ fn write(dir: &Path, presets: &[Preset]) -> std::io::Result<()> {
         presets: presets.to_vec(),
     };
     let path = dir.join(FILE);
-    super::kept::keep_unread(&path, |text| read(text).is_some())?;
-    crate::store::save_json(dir, &path, &file)
+    let text = serde_json::to_string_pretty(&file).map_err(std::io::Error::other)?;
+    crate::store::whole_keeping_unread(dir, &path, text.into_bytes(), reads);
+    Ok(())
+}
+
+/// Whether `text` reads as a preset library this build keeps.
+fn reads(text: &str) -> bool {
+    read(text).is_some()
 }
 
 #[cfg(test)]

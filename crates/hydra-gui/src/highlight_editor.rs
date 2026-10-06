@@ -3,8 +3,8 @@
 //! a form on the right; and a line to try it on.
 //!
 //! Nothing is written here: the editor asks the app ([`Asked`]), which
-//! writes through the one writer `.highlight` shares
-//! (`hydra_ui::highlight::change`).
+//! makes it to the highlights at once and to the file with the next batch
+//! of saves.
 
 mod form;
 pub(crate) mod when;
@@ -29,6 +29,23 @@ pub(crate) enum Asked {
     Remove(String),
     /// Switch the highlight or category called this on or off.
     Switch(String, bool),
+}
+
+impl Asked {
+    /// What it asks made to `file`: what to say of it.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be made.
+    pub(crate) fn made(&self, file: &mut HighlightFile) -> Result<String, String> {
+        match self {
+            Self::Save { was, name, rule } => file
+                .put(was.as_deref(), name, (**rule).clone())
+                .map(|()| format!("{name} saved.")),
+            Self::Remove(name) => file.remove(name).map(|name| format!("{name} taken away.")),
+            Self::Switch(name, on) => file.switch(name, *on),
+        }
+    }
 }
 
 /// The highlights editor.

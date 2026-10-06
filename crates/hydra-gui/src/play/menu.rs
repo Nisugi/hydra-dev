@@ -328,7 +328,7 @@ fn presets(
             }
         });
     }
-    if let Some(why) = &library.unsaved {
+    if let Some(why) = library.not_saved() {
         ui.colored_label(
             crate::theme::color(ui.ctx(), crate::theme::T::Wrong),
             format!("Presets not saved: {why}"),
