@@ -83,16 +83,18 @@ last facts known, and replaced as the game tells them again.
 
 ### The ocean (`hydra-map/src/ocean.rs`)
 
-The 1,893 rooms a ship sails, each on a cell of one chart, with the room
+The 2,200 rooms a ship sails, each on a cell of one chart, with the room
 each heading leads to, and the twelve ports with their piers. The Southern
-Ocean is part done: 623 of its rooms are as the game showed them, in
-thirteen of its nineteen seas, named as the captain's map names them.
-Where two of those rooms lie a square apart and each has open water toward
-the other, they are joined, though no ship was seen to cross. Twenty more
-of its rooms, the line down to Sleeping Drake Harbor among them, are as
-they were first put down and have not been seen: their numbers and links
-are on trust. Seventy-three rooms seen there have no sea named yet. One
-room there, 7143832, is odd: the game shows it on the square of 7143382. Sailor's Grief, on Talon Isle, has no dock
+Ocean's 950 rooms are all as the game showed them, in nineteen seas, named
+as the captain's map names them; six seas (rooms 7143651 to 7143950) wait
+for a `look map` in them to be named. Where two rooms lie a square apart
+and each has open water toward the other, they are joined, though no ship
+was seen to cross. No room is odd: every one the first data flagged was
+sailed to and peered from, and three links the game answers with the
+wrong room (7143434 northeast, 7143371 northwest, 7116102 northwest) are
+kept as the author says they should be, pending the game's correction.
+Muirne Cailt's 7137080 is placed north of 7137081 and west of 7137084 on
+the author's word, not a capture. Sailor's Grief, on Talon Isle, has no dock
 handler's room or look from the water known, and every room of its docks is
 taken for a pier. Icemule's shoreline berth is not among its piers.
 
@@ -291,17 +293,21 @@ what the review said, to be confirmed first:
 ## The swims of Sailor's Grief
 
 `.go2` swims between Talon Isle, the wrecks, the Seat of Storms and the
-Contempt (`hydra_travel::swim`, `travel_command/sea/swim.rs`). None of it has
-been seen on the wire yet, so each of these is on trust until a capture:
+Contempt (`hydra_travel::swim`, `travel_command/sea/swim.rs`). Seen on the
+wire: the water is one room to the game as well, `[Spicers' Sea, Waters]`
+(7150401), twenty squares each way, with no exits listed; `swim water` from a
+shore and `jump water` from the Contempt's deck; `sense <place>` answering
+`You intuit that you are somewhere to the <way> of <place>.` and
+`<Place> is just a short swim away.`; and `swim <place>` landing. Not yet
+seen: the answer when a place cannot be sensed, and a whole swim made by
+Hydra rather than by hand.
 
-- The answers to `sense <place>`: `...you are somewhere to the <way> of...`
-  and `...is just a short swim away`.
-- `swim water` from a shore and `jump water` from the Contempt's deck, and
-  `swim <place>` to land.
-- The shore rooms, and that the water's rooms are titled
-  `[Spicers' Sea, Waters]`.
-- Where the three still places lie on the water. The Contempt's anchorages
-  are not used: a swim to or from it senses before every stroke.
+The three still places lie where the swims assume: the Seat of Storms at
+the north-west corner, the wrecks twelve squares east and south of it, Talon
+Isle nineteen east and ten south. The Contempt moves between anchorages
+(two squares east and sixteen south of the Seat, late one evening); a swim
+to or from it senses before every stroke, and nothing yet learns its
+anchorages.
 
 Left for later: a journey that begins with a swim and then takes the ship
 (from the Seat of Storms to the mainland) is not found; walk to Talon Isle's

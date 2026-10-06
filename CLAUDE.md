@@ -45,7 +45,10 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 ## How work happens
 
 - One step at a time; the author runs each step live before the next starts.
+- Run cargo through `cargo-half.cmd` (`cmd //c ".\cargo-half.cmd test -p hydra"` from a
+  POSIX shell): it pins the build to twelve of the twenty-four cores, shared by every
+  session, so a Hydra being played keeps the rest.
 - Before committing: `cargo fmt`, `cargo clippy --workspace --all-targets -- -D warnings`,
-  `cargo test --workspace`.
+  `cargo test --workspace`, all through the wrapper.
 - Never push unless the author asks for that push.
 - Keep this file short. Add only what is settled.
