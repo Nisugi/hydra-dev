@@ -10,7 +10,9 @@
 //!   connection, projected from a snapshot.
 //! - [`object_menu`]: an object's menu, labelled from the game's dictionary.
 //! - [`theme`]: every colour by its meaning, and the palette Hydra draws in.
+//! - [`bounty`]: a bounty in brief, for a bounty window kept small.
 
+pub mod bounty;
 pub mod highlight;
 mod history;
 mod hub;
