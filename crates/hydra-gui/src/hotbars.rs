@@ -261,6 +261,174 @@ impl Hotbars {
         self.read();
         Ok(())
     }
+
+    /// The files read again now.
+    pub(crate) fn reload(&mut self) {
+        self.read();
+    }
+
+    /// Whether the character's own file has the bar `name`; else it is
+    /// every character's.
+    pub(crate) fn is_own(&self, name: &str) -> bool {
+        self.own.bar(name).is_some()
+    }
+
+    /// `bar` saved to the character's own file (`own`) or every
+    /// character's, in place of the bar `was` (its name, and whether it was
+    /// the character's own), the rest of each file kept.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is saved here, a file does not read or would not, or another
+    /// bar has the name.
+    pub(crate) fn save_bar(
+        &mut self,
+        bar: &Bar,
+        own: bool,
+        was: Option<(&str, bool)>,
+    ) -> Result<(), String> {
+        let (every_path, own_path) = self.paths.clone().ok_or("Nothing is saved here.")?;
+        let path = |own: bool| if own { &own_path } else { &every_path };
+        let old = read_or_empty(path(own))?;
+        let replacing = was
+            .filter(|(_, was_own)| *was_own == own)
+            .map(|(name, _)| name);
+        let text = with_bar(&old, bar, replacing)?;
+        save(path(own), &text)?;
+        // Moved to the other file: taken out of the one it was in.
+        if let Some((name, was_own)) = was.filter(|(_, was_own)| *was_own != own) {
+            let old = read_or_empty(path(was_own))?;
+            save(path(was_own), &without_bar(&old, name)?)?;
+        }
+        self.read();
+        Ok(())
+    }
+
+    /// The bar `name` taken out of the character's own file (`own`) or
+    /// every character's.
+    ///
+    /// # Errors
+    ///
+    /// Nothing is saved here, or the file does not read.
+    pub(crate) fn remove_bar(&mut self, name: &str, own: bool) -> Result<(), String> {
+        let (every_path, own_path) = self.paths.clone().ok_or("Nothing is saved here.")?;
+        let path = if own { own_path } else { every_path };
+        let old = read_or_empty(&path)?;
+        save(&path, &without_bar(&old, name)?)?;
+        self.read();
+        Ok(())
+    }
+}
+
+/// The file at `path`, or nothing when there is none yet.
+fn read_or_empty(path: &Path) -> Result<String, String> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(text),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(why) => Err(why.to_string()),
+    }
+}
+
+fn save(path: &Path, text: &str) -> Result<(), String> {
+    let dir = path.parent().unwrap_or(Path::new("."));
+    crate::store::save_bytes(dir, path, text.as_bytes()).map_err(|why| why.to_string())
+}
+
+/// The bars of `document`, as tables.
+fn bars_of(document: &mut DocumentMut) -> Result<&mut toml_edit::ArrayOfTables, String> {
+    document
+        .entry("bars")
+        .or_insert_with(|| Item::ArrayOfTables(toml_edit::ArrayOfTables::new()))
+        .as_array_of_tables_mut()
+        .ok_or_else(|| "the file's bars are not [[bars]] tables".to_owned())
+}
+
+/// `old` with `bar` in place of the bar `replacing`, or of its own name,
+/// or added after the rest; the rest of the file as it was.
+///
+/// # Errors
+///
+/// The file does not read or would not, or another bar has the name.
+pub(crate) fn with_bar(old: &str, bar: &Bar, replacing: Option<&str>) -> Result<String, String> {
+    let mut document: DocumentMut = old.parse().map_err(|why| format!("{why}"))?;
+    let written = toml::to_string(&HotbarFile {
+        bars: vec![bar.clone()],
+    })
+    .map_err(|why| why.to_string())?;
+    let mut fresh: DocumentMut = written.parse().map_err(|why| format!("{why}"))?;
+    let table = bars_of(&mut fresh)?
+        .get(0)
+        .cloned()
+        .ok_or("the bar was not written")?;
+    let bars = bars_of(&mut document)?;
+    let named = |name: &str| {
+        bars.iter()
+            .position(|one| one.get("name").and_then(Item::as_str) == Some(name))
+    };
+    let at = named(replacing.unwrap_or(&bar.name));
+    if let Some(other) = named(&bar.name)
+        && Some(other) != at
+    {
+        return Err(format!("There is a hotbar {} already.", bar.name));
+    }
+    let mut table = table;
+    // Where it was, with what was written above it: the file's own words
+    // before its first bar among them.
+    if let Some(place) = at.and_then(|at| bars.get_mut(at)) {
+        table.decor_mut().clone_from(place.decor());
+        table.set_position(place.position());
+        *place = table;
+    } else {
+        table.set_position(None);
+        bars.push(table);
+    }
+    let text = document.to_string();
+    HotbarFile::parse(&text).map_err(|why| format!("it would not read: {why}"))?;
+    Ok(text)
+}
+
+/// `old` without the bar `name`; the rest of the file as it was.
+///
+/// # Errors
+///
+/// The file does not read.
+pub(crate) fn without_bar(old: &str, name: &str) -> Result<String, String> {
+    let mut document: DocumentMut = old.parse().map_err(|why| format!("{why}"))?;
+    if document.get("bars").is_none() {
+        return Ok(old.to_owned());
+    }
+    let bars = bars_of(&mut document)?;
+    let Some(at) = bars
+        .iter()
+        .position(|one| one.get("name").and_then(Item::as_str) == Some(name))
+    else {
+        return Ok(old.to_owned());
+    };
+    // What was written above it stays, above the bar after it.
+    let above = bars
+        .get(at)
+        .and_then(|gone| gone.decor().prefix())
+        .and_then(|prefix| prefix.as_str())
+        .unwrap_or_default()
+        .to_owned();
+    bars.remove(at);
+    let mut text = match bars.get_mut(at) {
+        Some(next) => {
+            let own = next
+                .decor()
+                .prefix()
+                .and_then(|prefix| prefix.as_str())
+                .unwrap_or_default()
+                .to_owned();
+            next.decor_mut().set_prefix(format!("{above}{own}"));
+            document.to_string()
+        }
+        None => format!("{document}{above}"),
+    };
+    if !text.ends_with('\n') && !text.is_empty() {
+        text.push('\n');
+    }
+    Ok(text)
 }
 
 /// `old` with the bar `name`'s buttons given `slots`, in their order; the

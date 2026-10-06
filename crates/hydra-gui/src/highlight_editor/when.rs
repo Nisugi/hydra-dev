@@ -5,10 +5,41 @@
 //! them (a file may nest deeper, and is kept so, shown here as a group it
 //! does not open). Each test may be turned over by *not*. None at all, and
 //! the highlight has no condition.
+//!
+//! **Live**, as the hotbar editor draws it: beside each test and group a
+//! mark, lit when it holds for the character now; and an effect's name
+//! picked from those the character has had.
 
 use hydra_ui::condition::{
-    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, VitalKind, VitalUnit,
+    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, VitalKind, VitalUnit, World,
 };
+
+/// What the builder shows beside the tests: whether each holds now, and
+/// the effects' names to pick from. None of it, for a highlight.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Live<'a, 'w> {
+    /// The character it is tried on.
+    pub(crate) world: Option<&'a World<'w>>,
+    /// The effects' names the character has had.
+    pub(crate) names: &'a [String],
+}
+
+impl Live<'_, '_> {
+    /// A mark of whether `condition` holds now, when it is tried on one.
+    pub(crate) fn mark(self, ui: &mut egui::Ui, condition: &Condition) {
+        let Some(world) = self.world else {
+            return;
+        };
+        let (colour, said) = if condition.holds(world) {
+            (egui::Color32::from_rgb(90, 200, 90), "Holds now")
+        } else {
+            (egui::Color32::from_rgb(200, 80, 80), "Does not hold now")
+        };
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 5.0, colour);
+        response.on_hover_text(said);
+    }
+}
 
 /// The tests the form offers, by name.
 const KINDS: [&str; 15] = [
@@ -178,7 +209,13 @@ fn group(conditions: Vec<Condition>, every: bool) -> Condition {
 }
 
 /// The condition `when` edited in `ui`; `id` keeps its widgets apart.
-pub(super) fn when_ui(ui: &mut egui::Ui, when: &mut Option<Condition>) {
+pub(crate) fn when_ui(ui: &mut egui::Ui, when: &mut Option<Condition>) {
+    when_live(ui, when, Live::default());
+}
+
+/// [`when_ui`], each test marked as it holds now and an effect's name
+/// picked, by `live`.
+pub(crate) fn when_live(ui: &mut egui::Ui, when: &mut Option<Condition>, live: Live<'_, '_>) {
     let (mut conditions, mut every) = match when.take() {
         None => (Vec::new(), true),
         Some(top) => match group_of(&top) {
@@ -186,7 +223,7 @@ pub(super) fn when_ui(ui: &mut egui::Ui, when: &mut Option<Condition>) {
             None => (vec![top], true),
         },
     };
-    rows(ui, &mut conditions, &mut every, (0, 0));
+    rows(ui, &mut conditions, &mut every, (0, 0), live);
     *when = (!conditions.is_empty()).then(|| group(conditions, every));
 }
 
@@ -198,9 +235,11 @@ fn rows(
     conditions: &mut Vec<Condition>,
     every: &mut bool,
     (depth, salt): (usize, usize),
+    live: Live<'_, '_>,
 ) {
     let id = (depth, salt);
     ui.horizontal(|ui| {
+        live.mark(ui, &group(conditions.clone(), *every));
         egui::ComboBox::from_id_salt(("highlight-group", id))
             .selected_text(if *every { "Every one of" } else { "Any one of" })
             .show_ui(ui, |ui| {
@@ -220,16 +259,19 @@ fn rows(
             if ui.small_button("x").on_hover_text("Take it out").clicked() {
                 gone = Some(at);
             }
+            if group_of(condition).is_none() {
+                live.mark(ui, condition);
+            }
             let inner = group_of(condition).map(|(inner, every)| (inner.clone(), every));
             match inner {
                 Some((mut inner, mut inner_every)) if depth == 0 => {
-                    ui.vertical(|ui| rows(ui, &mut inner, &mut inner_every, (1, at)));
+                    ui.vertical(|ui| rows(ui, &mut inner, &mut inner_every, (1, at), live));
                     *condition = group(inner, inner_every);
                 }
                 Some(_) => {
                     ui.weak("a group, as the file writes it");
                 }
-                None => test_ui(ui, condition, (depth, salt * 100 + at)),
+                None => test_ui(ui, condition, (depth, salt * 100 + at), live.names),
             }
         });
     }
@@ -250,7 +292,7 @@ fn rows(
 }
 
 /// One test: turned over or not, its kind, and its fields.
-fn test_ui(ui: &mut egui::Ui, condition: &mut Condition, id: (usize, usize)) {
+fn test_ui(ui: &mut egui::Ui, condition: &mut Condition, id: (usize, usize), names: &[String]) {
     let mut not = matches!(condition, Condition::Not { .. });
     let mut test = match &*condition {
         Condition::Not { condition } => (**condition).clone(),
@@ -268,7 +310,7 @@ fn test_ui(ui: &mut egui::Ui, condition: &mut Condition, id: (usize, usize)) {
     if kind != kind_of(&test) {
         test = fresh(kind);
     }
-    fields(ui, &mut test, id);
+    fields(ui, &mut test, id, names);
     *condition = if not {
         Condition::Not {
             condition: Box::new(test),
@@ -279,7 +321,7 @@ fn test_ui(ui: &mut egui::Ui, condition: &mut Condition, id: (usize, usize)) {
 }
 
 /// The fields of `test`.
-fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
+fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize), names: &[String]) {
     let salt = |what: &str| egui::Id::new(("highlight-field", id, what.to_owned()));
     match test {
         Condition::EffectActive {
@@ -293,7 +335,7 @@ fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
             name_match,
         } => {
             category_ui(ui, category, salt("category"));
-            named(ui, name, name_match);
+            named(ui, name, name_match, names);
         }
         Condition::EffectTime {
             category,
@@ -303,7 +345,7 @@ fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
             seconds,
         } => {
             category_ui(ui, category, salt("category"));
-            named(ui, name, name_match);
+            named(ui, name, name_match, names);
             cmp_ui(ui, cmp, salt("cmp"));
             ui.add(egui::DragValue::new(seconds).range(0..=86_400).suffix(" s"));
         }
@@ -362,7 +404,7 @@ fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
             );
             ui.checkbox(active, "set");
         }
-        Condition::Room { name, name_match } => named(ui, name, name_match),
+        Condition::Room { name, name_match } => named(ui, name, name_match, &[]),
         Condition::Stance { stance } => pick(ui, stance, &STANCES, salt("stance")),
         Condition::CrtrStatus { id, .. } => {
             ui.weak(format!("a creature's {id}: no character has one"));
@@ -414,12 +456,13 @@ fn phase_ui(ui: &mut egui::Ui, phase: &mut DayPhase, id: egui::Id) {
     );
 }
 
-fn named(ui: &mut egui::Ui, name: &mut String, name_match: &mut NameMatch) {
+fn named(ui: &mut egui::Ui, name: &mut String, name_match: &mut NameMatch, names: &[String]) {
     ui.add(
         egui::TextEdit::singleline(name)
             .hint_text("its name")
             .desired_width(140.0),
     );
+    pick_name(ui, name, names);
     contains(ui, name_match);
 }
 
@@ -483,6 +526,37 @@ fn hand_ui(ui: &mut egui::Ui, hand: &mut HandSlot, id: egui::Id) {
         ],
         id,
     );
+}
+
+/// A menu of the names the character has had, those holding what is typed
+/// in `name` alone; one picked is `name`.
+pub(crate) fn pick_name(ui: &mut egui::Ui, name: &mut String, names: &[String]) {
+    if names.is_empty() {
+        return;
+    }
+    ui.menu_button("seen", |ui| {
+        let typed = name.trim().to_lowercase();
+        let mut shown = 0;
+        egui::ScrollArea::vertical()
+            .max_height(260.0)
+            .show(ui, |ui| {
+                for one in names {
+                    if !typed.is_empty() && !one.to_lowercase().contains(&typed) {
+                        continue;
+                    }
+                    shown += 1;
+                    if ui.button(one).clicked() {
+                        one.clone_into(name);
+                        ui.close();
+                    }
+                }
+                if shown == 0 {
+                    ui.weak("None seen holds that.");
+                }
+            });
+    })
+    .response
+    .on_hover_text("The names the character has had");
 }
 
 /// A drop-down of `choices` into `value`.

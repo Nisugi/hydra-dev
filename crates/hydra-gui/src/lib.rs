@@ -21,6 +21,7 @@ mod fixture;
 mod fonts;
 mod highlight_editor;
 mod highlights;
+mod hotbar_editor;
 mod hotbars;
 mod hub;
 mod keys;

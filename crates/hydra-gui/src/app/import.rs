@@ -2,7 +2,8 @@
 //! window's: `.keys import`, a Wrayth key set into this character's keys or
 //! every character's; and `.doll`, its Injuries widgets turned, or a
 //! folder's doll pictures brought into Hydra's `dolls` folder; and
-//! `.controller`, the settings menu opened at its page. Answered in
+//! `.controller`, the settings menu opened at its page; `.hotbars`, the
+//! hotbar editor opened, or the hotbars files read again. Answered in
 //! the story, as a command is. And `.hotbar`, a hotbar's button pressed,
 //! which the command line claims, typed or put by a script, and the window
 //! presses on its character's hotbars.
@@ -60,6 +61,8 @@ impl App {
             self.doll_command(seat, rest)
         } else if word.eq_ignore_ascii_case("controller") {
             self.controller_command(seat, rest)
+        } else if word.eq_ignore_ascii_case("hotbars") {
+            self.hotbars_command(rest)
         } else {
             return false;
         };

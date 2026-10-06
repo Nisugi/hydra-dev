@@ -226,3 +226,57 @@ hotkey = "x"
     );
     let _ = std::fs::remove_dir_all(&data);
 }
+
+#[test]
+fn a_bar_saved_replaces_its_own_and_keeps_the_rest_of_the_file() {
+    let mut bar = HotbarFile::parse(COMBAT).unwrap().bars.remove(0);
+    bar.rows = Some(2);
+    let text = with_bar(COMBAT, &bar, None).unwrap();
+    assert!(text.contains("# My bars."));
+    let file = HotbarFile::parse(&text).unwrap();
+    assert_eq!((file.bars.len(), file.bars[0].rows), (1, Some(2)));
+    // Renamed: in place of the one it was.
+    bar.name = "fight".to_owned();
+    let file = HotbarFile::parse(&with_bar(COMBAT, &bar, Some("combat")).unwrap()).unwrap();
+    assert_eq!(bar_names(&file), ["fight"]);
+    // A new one goes after; one of a name taken is refused.
+    let travel = Bar {
+        name: "travel".to_owned(),
+        ..Bar::default()
+    };
+    let file = HotbarFile::parse(&with_bar(COMBAT, &travel, None).unwrap()).unwrap();
+    assert_eq!(bar_names(&file), ["combat", "travel"]);
+    let mut clash = travel.clone();
+    clash.name = "combat".to_owned();
+    assert!(with_bar(COMBAT, &clash, Some("travel")).is_err());
+    // Into an empty file.
+    assert_eq!(
+        bar_names(&HotbarFile::parse(&with_bar("", &travel, None).unwrap()).unwrap()),
+        ["travel"]
+    );
+    let gone = without_bar(COMBAT, "combat").unwrap();
+    assert!(gone.contains("# My bars.") && HotbarFile::parse(&gone).unwrap().bars.is_empty());
+}
+
+#[test]
+fn a_bar_made_a_characters_own_leaves_every_characters_file() {
+    let data = folder("scope");
+    let layouts = data.join("layouts");
+    std::fs::write(data.join(FILE), COMBAT).unwrap();
+    let mut hotbars = Hotbars::load(&layouts, Some("GS3"), "Ashryn");
+    let bar = hotbars.file.bars[0].clone();
+    assert!(!hotbars.is_own("combat"));
+    hotbars
+        .save_bar(&bar, true, Some(("combat", false)))
+        .unwrap();
+    assert!(hotbars.is_own("combat"));
+    let every = std::fs::read_to_string(data.join(FILE)).unwrap();
+    assert!(every.contains("# My bars.") && !every.contains("[[bars]]"));
+    hotbars.remove_bar("combat", true).unwrap();
+    assert!(hotbars.file.bars.is_empty());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+fn bar_names(file: &HotbarFile) -> Vec<&str> {
+    file.bars.iter().map(|bar| bar.name.as_str()).collect()
+}

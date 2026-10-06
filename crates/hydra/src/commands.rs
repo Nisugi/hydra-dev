@@ -34,6 +34,7 @@ pub(crate) const HELP: &[&str] = &[
     "go2 help         travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
     "quick <page>         the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
     "hotbar <bar> <button>  press a hotbar's button by its id or nickname, as a click would",
+    "hotbars [reload]     the hotbar editor; reload reads the hotbars files again",
     "timer help       countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
     "inventory help   the whole inventory for the Inventory panel, and an item's detail",
     "stop             stop everything on this character: its Lich's scripts, and commands waiting to be sent",

@@ -51,6 +51,41 @@ pub(crate) enum HubAction {
     Theme,
     /// Open the highlights editor.
     Highlights,
+    /// Open the hotbar editor.
+    Hotbars,
+}
+
+/// The buttons that open Hydra's editors and its settings, right to left:
+/// the one clicked.
+fn editors(ui: &mut egui::Ui) -> Option<HubAction> {
+    let mut asked = None;
+    for (name, hover, action) in [
+        (
+            "Highlights",
+            "Colour, hide or sound on what the game says",
+            HubAction::Highlights,
+        ),
+        (
+            "Hotbars",
+            "Your own bars of buttons, restyled by the character's state",
+            HubAction::Hotbars,
+        ),
+        (
+            "Theme",
+            "Make a theme: its colours and its shape",
+            HubAction::Theme,
+        ),
+        (
+            "Settings",
+            "Hydra's own settings, the keys, and each character's",
+            HubAction::Settings,
+        ),
+    ] {
+        if ui.button(name).on_hover_text(hover).clicked() {
+            asked = Some(action);
+        }
+    }
+    asked
 }
 
 /// What the hub shows this frame.
@@ -152,26 +187,8 @@ impl Hub {
                 ui.toggle_value(&mut self.perf, "Performance").on_hover_text(
                     "How quick each character's window is, stage by stage;                      logged every 10 seconds while on, in the data folder's perf folder",
                 );
-                if ui
-                    .button("Highlights")
-                    .on_hover_text("Colour, hide or sound on what the game says")
-                    .clicked()
-                {
-                    asked = Some(HubAction::Highlights);
-                }
-                if ui
-                    .button("Theme")
-                    .on_hover_text("Make a theme: its colours and its shape")
-                    .clicked()
-                {
-                    asked = Some(HubAction::Theme);
-                }
-                if ui
-                    .button("Settings")
-                    .on_hover_text("Hydra's own settings, the keys, and each character's")
-                    .clicked()
-                {
-                    asked = Some(HubAction::Settings);
+                if let Some(action) = editors(ui) {
+                    asked = Some(action);
                 }
             });
         });
