@@ -292,6 +292,8 @@ impl App {
                 seat.send("goals");
             }
             Ask::Change(change) => seat.change_goals(change),
+            // Kept by the play window, which never passes one on.
+            Ask::Profile(_) => {}
             Ask::Apply => {
                 if let Some(seat) = seats.iter().find(|each| each.id == seat.id) {
                     seat.apply_goals(&self.runtime, self.sessions.wake());

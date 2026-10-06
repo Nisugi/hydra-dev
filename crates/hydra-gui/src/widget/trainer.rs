@@ -7,21 +7,26 @@
 //! Shift or Ctrl held. The points left and converted are above them, as the
 //! website's arithmetic leaves them. Apply posts the goals; Reset puts them
 //! back. Load sends `goals`; Website sends it for the browser instead.
+//! Profiles saves the goals under a name, and loads or deletes one saved.
 
 use egui::RichText;
 use hydra_net::trainer::SkillGoals;
 
 use super::Clicked;
 use crate::theme::{self, T};
-use crate::trainer::{Ask, Change, Status, TrainerView};
+use crate::trainer::{Ask, Change, Profiled, Status, TrainerView};
 
 /// Ranks a step with Shift or Ctrl held.
 const MANY: u32 = 10;
 
-/// The widget, over `view`, the window's own character's trainer: none on
-/// another's.
-pub(super) fn trainer(ui: &mut egui::Ui, view: Option<&TrainerView>) -> Option<Clicked> {
-    let Some(view) = view else {
+/// The widget, over `view`, the window's own character's trainer, and its
+/// goal profiles' names: none on another's.
+pub(super) fn trainer(
+    ui: &mut egui::Ui,
+    view: Option<&TrainerView>,
+    profiles: Option<&[String]>,
+) -> Option<Clicked> {
+    let (Some(view), Some(profiles)) = (view, profiles) else {
         ui.weak("Only the window's own character's trainer shows.");
         return None;
     };
@@ -42,28 +47,86 @@ pub(super) fn trainer(ui: &mut egui::Ui, view: Option<&TrainerView>) -> Option<C
         {
             asked = Some(Ask::Web);
         }
-        match &view.status {
-            Status::Idle if view.goals.is_none() => {
-                ui.weak("Load reads your skills from play.net.");
-            }
-            Status::Idle => {}
-            Status::Loading => {
-                ui.weak("Reading the skill manager…");
-            }
-            Status::Applying => {
-                ui.weak("Applying…");
-            }
-            Status::Said(said) => {
-                ui.label(said);
-            }
-        }
     });
-    if let Some(goals) = &view.goals
-        && let Some(now) = sheet(ui, goals, view.status == Status::Applying)
-    {
-        asked = Some(now);
+    // On a line of its own, wrapped: a long one never holds the window wide.
+    let said = match &view.status {
+        Status::Idle if view.goals.is_none() => Some("Load reads your skills from play.net."),
+        Status::Idle => None,
+        Status::Loading => Some("Reading the skill manager…"),
+        Status::Applying => Some("Applying…"),
+        Status::Said(said) => {
+            ui.add(egui::Label::new(said.as_str()).wrap());
+            None
+        }
+    };
+    if let Some(said) = said {
+        ui.add(egui::Label::new(RichText::new(said).weak()).wrap());
+    }
+    if let Some(goals) = &view.goals {
+        let applying = view.status == Status::Applying;
+        if let Some(now) = saved(ui, goals, profiles, applying) {
+            asked = Some(now);
+        }
+        if let Some(now) = sheet(ui, goals, applying) {
+            asked = Some(now);
+        }
     }
     asked.map(Clicked::Trainer)
+}
+
+/// The profiles: one loaded or deleted from the menu, the goals saved under
+/// the name written. `applying`, nothing is loaded.
+fn saved(
+    ui: &mut egui::Ui,
+    goals: &SkillGoals,
+    profiles: &[String],
+    applying: bool,
+) -> Option<Ask> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(!applying, |ui| {
+            ui.menu_button("Profiles", |ui| {
+                if profiles.is_empty() {
+                    ui.weak("None saved.");
+                }
+                for name in profiles {
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(name)
+                            .on_hover_text("Load these goals: Apply saves them")
+                            .clicked()
+                        {
+                            asked = Some(Profiled::Load(name.clone()));
+                        }
+                        if ui.small_button("🗑").on_hover_text("Delete it").clicked() {
+                            asked = Some(Profiled::Delete(name.clone()));
+                        }
+                    });
+                }
+            });
+        });
+        let id = ui.id().with("profile-name");
+        let mut name: String = ui.data_mut(|data| data.get_temp(id).unwrap_or_default());
+        ui.add(
+            egui::TextEdit::singleline(&mut name)
+                .hint_text("Profile name")
+                .desired_width(120.0),
+        );
+        let named = name.trim().to_owned();
+        if ui
+            .add_enabled(!named.is_empty(), egui::Button::new("Save"))
+            .on_hover_text("Save the goals now under this name")
+            .clicked()
+        {
+            asked = Some(Profiled::Save {
+                name: named,
+                goals: goals.targets(),
+            });
+            name.clear();
+        }
+        ui.data_mut(|data| data.insert_temp(id, name));
+    });
+    asked.map(Ask::Profile)
 }
 
 /// The character, its points, its skills under their headings, and Apply
@@ -174,7 +237,7 @@ mod tests {
     fn clicked_on(view: TrainerView, label: &str, at: usize) -> Option<Clicked> {
         let mut harness = Harness::builder().with_size((500.0, 600.0)).build_ui_state(
             move |ui, clicked: &mut Option<Clicked>| {
-                if let Some(now) = trainer(ui, Some(&view)) {
+                if let Some(now) = trainer(ui, Some(&view), Some(&[])) {
                     *clicked = Some(now);
                 }
             },
@@ -217,7 +280,7 @@ mod tests {
         let harness = Harness::builder()
             .with_size((500.0, 600.0))
             .build_ui(move |ui| {
-                let _ = trainer(ui, Some(&shown));
+                let _ = trainer(ui, Some(&shown), Some(&[]));
             });
         for words in [
             "Nisugi, level 100 Half-Elf Ranger",

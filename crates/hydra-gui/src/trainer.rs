@@ -7,8 +7,17 @@
 //! the same and opens the link in the browser, the website's own trainer.
 //! A link nothing asked for opens in the browser too, as the game means,
 //! and only when it is play.net's.
+//!
+//! **Profiles.** A set of goals saved under a name (`normal`, `ensorcell`)
+//! and loaded again later, each goal stepped to its ranks as the website
+//! would. Kept per character beside its layout, in
+//! `<game>_<name>.goals.json`.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 use hydra_net::trainer::SkillGoals;
+use serde::{Deserialize, Serialize};
 
 /// What the next link is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,7 +95,7 @@ fn play_net(url: &str) -> Option<String> {
 }
 
 /// What the trainer's widget asks.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Ask {
     /// Send `goals`, for the trainer.
     Load,
@@ -96,15 +105,98 @@ pub(crate) enum Ask {
     Change(Change),
     /// Apply them on the website.
     Apply,
+    /// Save, load or delete a profile.
+    Profile(Profiled),
+}
+
+/// What is done with a profile.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Profiled {
+    /// The goals now, saved as `name`.
+    Save {
+        name: String,
+        goals: BTreeMap<u32, i64>,
+    },
+    /// The profile `name` loaded into the trainer.
+    Load(String),
+    /// The profile `name` deleted.
+    Delete(String),
 }
 
 /// A change to the goals asked from the trainer's widget.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Change {
     /// `id` up or down `times` ranks.
     Step { id: u32, up: bool, times: u32 },
     /// Every goal back to the ranks it has.
     Reset,
+    /// Every goal stepped to the profile `name`'s.
+    Aim {
+        name: String,
+        goals: BTreeMap<u32, i64>,
+    },
+}
+
+/// The file's version: one that reads another is not this one's.
+const VERSION: u32 = 1;
+
+/// A character's profiles: each a goal by the id it is set on, by name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct GoalProfiles {
+    version: u32,
+    #[serde(default)]
+    pub(crate) profiles: BTreeMap<String, BTreeMap<u32, i64>>,
+}
+
+impl Default for GoalProfiles {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            profiles: BTreeMap::new(),
+        }
+    }
+}
+
+impl GoalProfiles {
+    /// The profiles' names, in order.
+    pub(crate) fn names(&self) -> Vec<String> {
+        self.profiles.keys().cloned().collect()
+    }
+
+    /// Read from `dir`, as `character` on `instance` keeps them; none when
+    /// there is no file, or one of another version.
+    pub(crate) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Self {
+        std::fs::read_to_string(file(dir, instance, character))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Self>(&text).ok())
+            .filter(|kept| kept.version == VERSION)
+            .unwrap_or_default()
+    }
+
+    /// Write to `dir`. A file already there that [`Self::load`] could not
+    /// read is kept beside it as `.unread`.
+    ///
+    /// # Errors
+    ///
+    /// The file could not be written, or an unread file could not be kept.
+    pub(crate) fn save(
+        &self,
+        dir: &Path,
+        instance: Option<&str>,
+        character: &str,
+    ) -> std::io::Result<()> {
+        let path = file(dir, instance, character);
+        crate::layout::keep_unread(&path, |text| {
+            serde_json::from_str::<Self>(text).is_ok_and(|kept| kept.version == VERSION)
+        })?;
+        crate::store::save_json(dir, &path, self)
+    }
+}
+
+/// The file `character` on `instance` keeps its profiles in.
+fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
+    let layout = crate::layout::character_file(dir, instance, character);
+    layout.with_extension("goals.json")
 }
 
 impl Trainer {
@@ -144,6 +236,31 @@ impl Trainer {
             Err(why) => format!("Not applied: {why}."),
         };
         self.view.status = Status::Said(said);
+    }
+
+    /// A change to the goals: `id` stepped up or down `times` ranks, every
+    /// goal put back, or a profile's aimed at.
+    pub(crate) fn change(&mut self, change: Change) {
+        let Some(goals) = self.view.goals.as_mut() else {
+            return;
+        };
+        match change {
+            Change::Step { id, up, times } => {
+                let _ = goals.step(id, times, up);
+            }
+            Change::Reset => goals.reset(),
+            Change::Aim { name, goals: aimed } => {
+                let said = if goals.aim(&aimed) {
+                    format!("Profile {name} loaded: Apply saves it.")
+                } else {
+                    format!(
+                        "Profile {name} loaded, but not every goal: not points enough, or past \
+                         the most ranks."
+                    )
+                };
+                self.view.status = Status::Said(said);
+            }
+        }
     }
 
     /// `goals` was typed, for `asked`.
@@ -208,5 +325,55 @@ mod tests {
         trainer.ask(Asked::Trainer);
         assert_eq!(trainer.launched("javascript:alert(1)"), Link::Refused);
         assert!(matches!(trainer.view.status, Status::Said(_)));
+    }
+
+    /// Profiles are kept beside the layout and read back; a profile's goals
+    /// aimed at are said, reached or not.
+    #[test]
+    fn profiles_are_kept_and_aimed_at() {
+        let dir = std::env::temp_dir().join(format!("hydra-goals-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut kept = GoalProfiles::default();
+        kept.profiles
+            .insert("normal".to_owned(), BTreeMap::from([(0, 3)]));
+        kept.save(dir.as_path(), Some("GS3"), "Ashryn")
+            .expect("saved");
+        assert!(dir.as_path().join("gs3_ashryn.goals.json").exists());
+        let read = GoalProfiles::load(dir.as_path(), Some("GS3"), "Ashryn");
+        assert_eq!(read, kept);
+        assert_eq!(read.names(), vec!["normal".to_owned()]);
+
+        let mut trainer = Trainer::default();
+        trainer.view.goals = Some(SkillGoals {
+            physical_cost: vec![1; 38],
+            mental_cost: vec![1; 38],
+            most: vec![10; 38],
+            ranks: vec![0; 38],
+            goals: vec![0; 38],
+            circle_ranks: vec![0; 3],
+            circle_goals: vec![0; 3],
+            physical_left: 2,
+            mental_left: 100,
+            ..SkillGoals::default()
+        });
+        trainer.change(Change::Aim {
+            name: "normal".to_owned(),
+            goals: BTreeMap::from([(0, 3)]),
+        });
+        assert_eq!(
+            trainer.view.goals.as_ref().map(|goals| goals.goal(0)),
+            Some(3)
+        );
+        assert_eq!(
+            trainer.view.status,
+            Status::Said("Profile normal loaded: Apply saves it.".to_owned())
+        );
+        trainer.change(Change::Aim {
+            name: "big".to_owned(),
+            goals: BTreeMap::from([(0, 11)]),
+        });
+        assert!(
+            matches!(&trainer.view.status, Status::Said(said) if said.contains("not every goal"))
+        );
     }
 }

@@ -338,31 +338,46 @@ impl SkillGoals {
             || self.lore_goals != self.lore_ranks
     }
 
-    /// Every goal back to the ranks it has, the points with them, a rank at
-    /// a time as the website would.
-    pub fn reset(&mut self) {
+    /// Every id a goal is set on: the base skills not made of parts, the
+    /// circles and the lore branches.
+    fn own_ids() -> impl Iterator<Item = u32> {
         #[expect(
             clippy::cast_possible_truncation,
             reason = "the base skill ids are under 38"
         )]
-        let ids: Vec<u32> = (0..SKILLS as u32)
+        (0..SKILLS as u32)
             .filter(|id| Self::parts_of(*id as usize).is_empty())
             .chain([181, 182, 183])
             .chain(LORES)
+    }
+
+    /// Every goal, by the id it is set on: what a saved set of goals keeps.
+    #[must_use]
+    pub fn targets(&self) -> BTreeMap<u32, i64> {
+        Self::own_ids().map(|id| (id, self.goal(id))).collect()
+    }
+
+    /// Each goal in `targets` stepped to its ranks a rank at a time, as the
+    /// website would, the points with them: every one lowered first, for the
+    /// points it frees, then every one raised. Whether each was reached: one
+    /// not is short of points, or past the most the character may have.
+    pub fn aim(&mut self, targets: &BTreeMap<u32, i64>) -> bool {
+        let targets: Vec<(u32, i64)> = Self::own_ids()
+            .filter_map(|id| targets.get(&id).map(|want| (id, *want)))
             .collect();
-        for id in ids {
-            loop {
-                let (goal, has) = (self.goal(id), self.has(id));
-                let stepped = match goal.cmp(&has) {
-                    std::cmp::Ordering::Greater => self.down(id).is_ok(),
-                    std::cmp::Ordering::Less => self.up(id).is_ok(),
-                    std::cmp::Ordering::Equal => false,
-                };
-                if !stepped {
-                    break;
-                }
-            }
+        for &(id, want) in &targets {
+            while self.goal(id) > want && self.down(id).is_ok() {}
         }
+        for &(id, want) in &targets {
+            while self.goal(id) < want && self.up(id).is_ok() {}
+        }
+        targets.iter().all(|&(id, want)| self.goal(id) == want)
+    }
+
+    /// Every goal back to the ranks it has, the points with them.
+    pub fn reset(&mut self) {
+        let has = Self::own_ids().map(|id| (id, self.has(id))).collect();
+        self.aim(&has);
     }
 
     /// The form fields that carry the goals, by the names the website
@@ -504,5 +519,42 @@ mod tests {
         assert!(!goals.changed());
         assert_eq!((goals.physical_left, goals.mental_left), (1000, 1000));
         assert_eq!(goals.physical_total, 2817);
+    }
+
+    /// A saved set of goals aimed at: lowered first for the points they
+    /// free, then raised, so the points come out as stepping by hand would;
+    /// one out of reach is said.
+    #[test]
+    fn goals_saved_are_aimed_at_again_lowered_first() {
+        let mut goals = goals();
+        goals.step(0, 10, true);
+        goals.step(181, 2, true);
+        let saved = goals.targets();
+        assert_eq!(saved.get(&0), Some(&110));
+        assert_eq!(saved.get(&181), Some(&42));
+        assert!(!saved.contains_key(&18), "Spell Research is its circles'");
+        let by_hand = goals.clone();
+        goals.reset();
+        assert!(goals.aim(&saved));
+        assert_eq!(goals, by_hand, "the points as stepping by hand left them");
+
+        // Every point spent on skill 0, then a set that wants it on skill 1:
+        // only lowering 0 first frees the points 1 needs.
+        let mut tight = self::goals();
+        tight.ranks = vec![50; SKILLS];
+        tight.goals = vec![50; SKILLS];
+        tight.physical_left = 30;
+        tight.mental_left = 20;
+        assert_eq!(tight.step(0, 10, true), 10);
+        assert_eq!((tight.physical_left, tight.mental_left), (0, 0));
+        let mut wanted = tight.targets();
+        wanted.insert(0, 50);
+        wanted.insert(1, 60);
+        assert!(tight.aim(&wanted));
+        assert_eq!((tight.goals[0], tight.goals[1]), (50, 60));
+
+        wanted.insert(2, 70);
+        assert!(!tight.aim(&wanted), "not points enough");
+        assert_eq!(tight.goals[2], 50);
     }
 }

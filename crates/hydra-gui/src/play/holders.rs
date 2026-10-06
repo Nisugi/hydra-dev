@@ -198,6 +198,7 @@ impl Play {
             minimaps: &layout.minimaps,
             faces: &layout.faces,
             tracked: &self.tracked,
+            profiles: &self.profiles,
             session,
             read: &mut self.read,
             sent: None,
@@ -272,6 +273,9 @@ impl Play {
             Some(Clicked::Track(change)) => self.track(change),
             Some(Clicked::Room { id, brief }) => self.out = Some(super::Asked::Room { id, brief }),
             Some(Clicked::Command(line)) => self.out = Some(super::Asked::Command(line)),
+            Some(Clicked::Trainer(crate::trainer::Ask::Profile(profiled))) => {
+                self.out = self.profiled(profiled).map(super::Asked::Trainer);
+            }
             Some(Clicked::Trainer(ask)) => self.out = Some(super::Asked::Trainer(ask)),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}

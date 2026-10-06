@@ -200,18 +200,9 @@ impl Seat {
     }
 
     /// A change to its trainer's goals: `id` stepped up or down `times`
-    /// ranks, or every goal put back.
+    /// ranks, every goal put back, or a profile's aimed at.
     pub(crate) fn change_goals(&self, change: crate::trainer::Change) {
-        let mut trainer = lock(&self.trainer);
-        let Some(goals) = trainer.view.goals.as_mut() else {
-            return;
-        };
-        match change {
-            crate::trainer::Change::Step { id, up, times } => {
-                let _ = goals.step(id, times, up);
-            }
-            crate::trainer::Change::Reset => goals.reset(),
-        }
+        lock(&self.trainer).change(change);
     }
 
     /// Apply its trainer's goals on the website, on `runtime`, waking

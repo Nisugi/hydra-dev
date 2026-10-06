@@ -229,6 +229,9 @@ pub(crate) struct Chosen {
     pub(crate) timers: Option<effects::TimersLook>,
     /// The minimap's zooms and how many maps out it draws.
     pub(crate) minimap: Option<minimap::MinimapLook>,
+    /// The character's goal profiles' names, for its own Skill trainer:
+    /// none for another character's.
+    pub(crate) profiles: Option<Vec<String>>,
 }
 
 /// One line of text, or a bar: what a one-line widget asks for.

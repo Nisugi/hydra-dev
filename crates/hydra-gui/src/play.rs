@@ -150,6 +150,8 @@ pub(crate) struct Play {
     layout: Option<Layout>,
     /// The character's tracked effects, kept beside its layout.
     tracked: crate::tracked::TrackedEffects,
+    /// The character's goal profiles, kept beside its layout.
+    profiles: crate::trainer::GoalProfiles,
     /// The windows let go for a drag or resize under way.
     engaged: Vec<Engaged>,
     /// Arrange is on: a custom window's cells take the pointer
@@ -238,6 +240,9 @@ impl Play {
         let tracked = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::tracked::TrackedEffects::load(dir, instance.as_deref(), name)
         });
+        let profiles = layouts.as_deref().map_or_else(Default::default, |dir| {
+            crate::trainer::GoalProfiles::load(dir, instance.as_deref(), name)
+        });
         Self {
             session,
             name: name.to_owned(),
@@ -245,6 +250,7 @@ impl Play {
             layouts,
             layout,
             tracked,
+            profiles,
             engaged: Vec::new(),
             arranging: false,
             moving: holders::Moving::Not,
@@ -450,6 +456,35 @@ impl Play {
             .save(dir, self.instance.as_deref(), &self.name)
             .err()
             .map(|why| why.to_string());
+    }
+
+    /// A goal profile saved or deleted, and kept; or loaded, which is the
+    /// change to ask of the character's trainer.
+    pub(crate) fn profiled(
+        &mut self,
+        profiled: crate::trainer::Profiled,
+    ) -> Option<crate::trainer::Ask> {
+        use crate::trainer::{Ask, Change, Profiled};
+        match profiled {
+            Profiled::Load(name) => {
+                let goals = self.profiles.profiles.get(&name)?.clone();
+                return Some(Ask::Change(Change::Aim { name, goals }));
+            }
+            Profiled::Save { name, goals } => {
+                self.profiles.profiles.insert(name, goals);
+            }
+            Profiled::Delete(name) => {
+                self.profiles.profiles.remove(&name)?;
+            }
+        }
+        if let Some(dir) = &self.layouts {
+            self.unsaved = self
+                .profiles
+                .save(dir, self.instance.as_deref(), &self.name)
+                .err()
+                .map(|why| why.to_string());
+        }
+        None
     }
 
     /// Keep the layout under the character's name, or say why it could not

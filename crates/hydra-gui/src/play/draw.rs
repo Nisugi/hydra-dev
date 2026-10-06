@@ -40,6 +40,8 @@ pub(super) struct Drawing<'a> {
     pub(super) faces: &'a BTreeMap<u32, hydra_ui::theme::Face>,
     /// The window's character's tracked effects.
     pub(super) tracked: &'a crate::tracked::TrackedEffects,
+    /// The window's character's goal profiles.
+    pub(super) profiles: &'a crate::trainer::GoalProfiles,
     /// Which session: every id in the window is its own.
     pub(super) session: u32,
     /// How far each widget that counts what it says was read, by id.
@@ -84,6 +86,9 @@ impl Drawing<'_> {
                 .then(|| self.tracked.clone()),
             timers: self.timers.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
+            profiles: (*widget == crate::widget::Widget::Trainer
+                && !self.follows.contains_key(&placed))
+            .then(|| self.profiles.names()),
         }
     }
 }

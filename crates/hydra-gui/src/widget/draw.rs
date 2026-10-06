@@ -117,7 +117,7 @@ pub(super) fn draw(
         Widget::Trainer => {
             let mut clicked = None;
             scrolled(ui, &mut |ui| {
-                clicked = super::trainer::trainer(ui, seen.trainer);
+                clicked = super::trainer::trainer(ui, seen.trainer, chosen.profiles.as_deref());
             });
             return clicked;
         }

@@ -83,12 +83,12 @@ impl Trainer {
         } else {
             format!("{BASE}{link}")
         };
-        let response = self
-            .client
-            .get(&url)
-            .send()
-            .await
-            .map_err(|why| format!("the skill manager could not be fetched: {why}"))?;
+        let response = self.client.get(&url).send().await.map_err(|why| {
+            format!(
+                "the skill manager could not be fetched: {}",
+                why.without_url()
+            )
+        })?;
         let at = response.url().to_string();
         let page = response
             .text()
@@ -124,7 +124,7 @@ impl Trainer {
             .form(&form(goals))
             .send()
             .await
-            .map_err(|why| format!("the goals could not be sent: {why}"))?;
+            .map_err(|why| format!("the goals could not be sent: {}", why.without_url()))?;
         let at = response.url().to_string();
         let page = response
             .text()
