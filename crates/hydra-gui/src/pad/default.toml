@@ -1,0 +1,28 @@
+# Hydra's controller binds, used while the data folder has no
+# controller.toml. Copy this there to change them, or put a controller.toml
+# written for VellumFE there: its binds work as they are.
+#
+# Buttons: south, east, north, west, dpad_up, dpad_down, dpad_left,
+# dpad_right, l1, r1, l2, r2, l3, r3, select, start, guide.
+# A value is an action's name, or { macro_text = "..." }: commands sent.
+
+[controller]
+start = "interact_mode"                  # Interact mode, begun or left
+dpad_up = { macro_text = "up\r" }
+dpad_down = { macro_text = "down\r" }
+dpad_right = { macro_text = "out\r" }
+south = { macro_text = "look\r" }
+l2 = "controller_modifier"               # Held: chords another button (l2+south)
+r2 = "controller_wheel"                  # Held: the command wheel
+r3 = "controller_wheel:portals"          # Held: the room's ways out
+select = "controller_overlay"            # The legend, shown or put away
+
+# Chords: l2 held, another button pressed. Only the bind with exactly the
+# modifiers held is done.
+"l2+dpad_up" = "scroll_page_up"
+"l2+dpad_down" = "scroll_page_down"
+"l2+south" = { macro_text = "stand\r" }
+
+# The binds the legend lists.
+[controller_overlay]
+buttons = ["start", "l2", "r2", "l2+south"]

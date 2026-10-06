@@ -93,6 +93,8 @@ struct App {
     mine: HashMap<PathBuf, (KeyFile, Vec<String>)>,
     /// Commands a send macro sends once its wait is over.
     later: Vec<Later>,
+    /// The game controller, and its files (`pad.rs`).
+    pad: crate::pad::Pad,
     /// The bound keys the fork caught this frame, for the play window with
     /// the keyboard.
     caught: Vec<keys::Chord>,
@@ -178,6 +180,7 @@ impl App {
             keys_said: Vec::new(),
             mine: HashMap::new(),
             later: Vec::new(),
+            pad: crate::pad::Pad::new(data),
             caught: Vec::new(),
             caught_for_page: None,
             focused: None,
@@ -209,6 +212,10 @@ impl App {
         };
         app.sessions.highlights().start_desk(data);
         app.read_keys();
+        // What is wrong in the controller file, or why no pad is read.
+        if !app.pad.said.is_empty() {
+            app.hub.tell(app.pad.said.join(" "));
+        }
         if let Some(why) = app.own.problem() {
             app.hub
                 .tell(format!("{} is not used: {why}", crate::own::FILE));
@@ -444,6 +451,31 @@ impl App {
                 (seat.id, other)
             })
             .collect();
+        // The pad, read: its presses are the play window's with the
+        // keyboard, by that character's binds.
+        let (pad_pressed, pad_said, pad_connected) = self.pad.poll();
+        if pad_connected {
+            context.request_repaint_after(Duration::from_millis(50));
+        }
+        let pad_session = self.focused.as_ref().map(|(session, _)| *session);
+        let pad_binds = pad_session
+            .and_then(|session| self.characters.get(&session))
+            .map(|character| character.seat.clone())
+            .map(|seat| {
+                let own =
+                    crate::pad::character_path(&self.layouts, seat.instance.as_deref(), &seat.name);
+                (seat, self.pad.binds(&own))
+            });
+        for said in pad_said {
+            match &pad_binds {
+                Some((seat, _)) => {
+                    let said = hydra_session::Notice::line(hydra_session::NoticeKind::Info, said);
+                    seat.story().push(hydra_ui::Shown::Said(said));
+                }
+                None => self.hub.tell(said),
+            }
+        }
+        let (pad_held, mut legend) = (self.pad.held().clone(), self.pad.legend);
         // Each character's own keys, read before the windows borrow the app.
         let files: BTreeMap<u32, PathBuf> = self
             .characters
@@ -522,8 +554,21 @@ impl App {
                 let drawing = Instant::now();
                 let worn = crate::theme::wearing(ui.ctx(), outfit);
                 seen = Some(ui.input(|input| input.viewport().clone()));
-                let (pressed, focus) = keyed::pressed(ui, keys, play, caught);
+                let (mut pressed, focus) = keyed::pressed(ui, keys, play, caught);
                 has |= focus;
+                let pad = pad_binds
+                    .as_ref()
+                    .filter(|(pad_seat, _)| pad_seat.id == seat.id)
+                    .map(|(_, binds)| binds);
+                if let Some(binds) = pad {
+                    pressed.extend(crate::pad::pressed(
+                        ui.ctx(),
+                        binds,
+                        &pad_pressed,
+                        play,
+                        &mut legend,
+                    ));
+                }
                 for made in pressed {
                     match made {
                         Macro::Fill(text) => play.fill(&text),
@@ -554,6 +599,11 @@ impl App {
                         .show(ui, |ui| play.show(ui, &view))
                         .inner,
                 );
+                if let Some(binds) = pad
+                    && legend
+                {
+                    crate::pad::legend(ui.ctx(), binds, &pad_held);
+                }
                 drop(story);
                 // Its lines drawn: each shown since the last frame is timed,
                 // and the frame itself (`hydra_ui::perf`).
@@ -595,6 +645,7 @@ impl App {
         for (session, file) in focused {
             self.took_keyboard(session, file);
         }
+        self.pad.legend = legend;
         let now = Instant::now();
         for (seat, made) in sends {
             self.send_macro(&seat, &made, now);

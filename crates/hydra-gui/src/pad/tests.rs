@@ -1,0 +1,198 @@
+use std::collections::BTreeSet;
+
+use super::file::Menu;
+use super::*;
+use crate::keys::{Action, Macro};
+
+fn send(text: &str) -> Bound {
+    Bound::Does(Macro::Send(text.to_owned()))
+}
+
+fn held<'a>(buttons: &[&'a str]) -> BTreeSet<&'a str> {
+    buttons.iter().copied().collect()
+}
+
+/// A key's modifiers are put in one order, the button not among them, so
+/// `r1+l2+south` and `l2+r1+south` are one key.
+#[test]
+fn a_key_is_written_one_way() {
+    let key = BindKey::parse("r1+l2+south").expect("a key");
+    assert_eq!(BindKey::parse("l2+r1+south"), Some(key.clone()));
+    assert_eq!(key.canonical(), "r1+l2+south");
+    assert_eq!(
+        BindKey::new("south", ["south".to_owned()]).canonical(),
+        "south"
+    );
+    assert_eq!(BindKey::parse(""), None);
+    assert!(!BindKey::parse("l2+trigger").expect("a key").known());
+}
+
+/// Hydra's own binds read whole: the macros, the modifier, the chords, the
+/// wheel, the legend.
+#[test]
+fn hydras_binds_are_read() {
+    let (file, problems) = ControllerFile::hydras();
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(file.binds.get("south"), Some(&send("look")));
+    assert_eq!(file.binds.get("l2"), Some(&Bound::Modifier));
+    assert_eq!(file.binds.get("l2+south"), Some(&send("stand")));
+    assert_eq!(
+        file.binds.get("l2+dpad_up"),
+        Some(&Bound::Does(Macro::Act(Action::ScrollPageUp)))
+    );
+    assert_eq!(file.binds.get("r2"), Some(&Bound::Wheel(None)));
+    assert_eq!(
+        file.binds.get("r3"),
+        Some(&Bound::Wheel(Some("portals".to_owned())))
+    );
+    assert_eq!(file.overlay.as_ref().map(Vec::len), Some(4));
+}
+
+/// A file written for Vellum works as it is: its action names are
+/// Hydra's, its other tables are left to their own readers, and an action
+/// Hydra does not have is said and left out.
+#[test]
+fn a_vellum_file_is_read_as_it_is() {
+    let (file, problems) = ControllerFile::read(
+        r#"
+[controller]
+dpad_left = { macro_text = ".portal\r" }
+"l2+dpad_down" = "scroll_current_window_down_page"
+"r1+l2+west" = "send_last_command"
+l1 = "controller_shift"
+north = "toggle_sounds"
+east = "menu_cancel"
+
+[controller_overlay]
+buttons = ["l2+r1+west", "nothing+"]
+
+[controller_rumble]
+enabled = true
+
+[[controller_wheel]]
+label = "look"
+command = "look"
+"#,
+    );
+    assert_eq!(file.binds.get("dpad_left"), Some(&send(".portal")));
+    assert_eq!(
+        file.binds.get("l2+dpad_down"),
+        Some(&Bound::Does(Macro::Act(Action::ScrollPageDown)))
+    );
+    assert_eq!(
+        file.binds.get("r1+l2+west"),
+        Some(&Bound::Does(Macro::Act(Action::RepeatLast)))
+    );
+    assert_eq!(file.binds.get("l1"), Some(&Bound::Modifier));
+    assert_eq!(file.binds.get("east"), Some(&Bound::Menu(Menu::Cancel)));
+    assert!(!file.binds.contains_key("north"));
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].starts_with("north: toggle_sounds"));
+    assert_eq!(
+        file.overlay,
+        Some(vec!["r1+l2+west".to_owned(), "nothing".to_owned()])
+    );
+}
+
+/// What is wrong in a bind is said, and the bind left out.
+#[test]
+fn a_wrong_bind_is_said() {
+    let (file, problems) = ControllerFile::read(
+        r#"
+[controller]
+"l2+r1" = "controller_modifier"
+paddle = { macro_text = "look" }
+south = { macro_text = "\r" }
+west = 3
+"#,
+    );
+    assert!(file.binds.is_empty());
+    assert_eq!(problems.len(), 4, "{problems:?}");
+    let (_, unread) = ControllerFile::read("[controller");
+    assert!(unread[0].starts_with("not read"));
+}
+
+/// A press does the bind of exactly the modifiers held: a modifier alone
+/// does nothing, and a button held that is no modifier changes nothing.
+#[test]
+fn a_press_does_the_bind_of_the_modifiers_held() {
+    let (file, _) = ControllerFile::hydras();
+    let binds = Binds::of(&file, None);
+    assert_eq!(binds.pressed("south", &held(&[])), Some(&send("look")));
+    assert_eq!(
+        binds.pressed("south", &held(&["l2", "south"])),
+        Some(&send("stand"))
+    );
+    assert_eq!(
+        binds.pressed("l2", &held(&["l2"])),
+        None,
+        "a modifier alone"
+    );
+    assert_eq!(
+        binds.pressed("south", &held(&["r1", "south"])),
+        Some(&send("look")),
+        "r1 is no modifier"
+    );
+    assert_eq!(binds.pressed("west", &held(&["l2"])), None, "nothing bound");
+}
+
+/// A character's own binds are taken over every character's key by key;
+/// its legend, when it names one, in place of theirs.
+#[test]
+fn a_characters_own_binds_are_over_everyones() {
+    let (every, _) = ControllerFile::hydras();
+    let (own, _) = ControllerFile::read(
+        r#"
+[controller]
+south = { macro_text = "hide" }
+"#,
+    );
+    let binds = Binds::of(&every, Some(&own));
+    assert_eq!(binds.pressed("south", &held(&[])), Some(&send("hide")));
+    assert_eq!(
+        binds.pressed("south", &held(&["l2"])),
+        Some(&send("stand")),
+        "every character's"
+    );
+    assert_eq!(
+        binds.legend(&held(&[])).len(),
+        4,
+        "every character's legend"
+    );
+    let (listed, _) = ControllerFile::read("[controller_overlay]\nbuttons = [\"south\"]\n");
+    let binds = Binds::of(&every, Some(&listed));
+    assert_eq!(
+        binds.legend(&held(&[])),
+        vec![("south - look".to_owned(), true)]
+    );
+}
+
+/// The legend lists its binds, a chord's strong while exactly its
+/// modifiers are held.
+#[test]
+fn the_legend_is_strong_for_the_modifiers_held() {
+    let (file, _) = ControllerFile::hydras();
+    let binds = Binds::of(&file, None);
+    let lines = binds.legend(&held(&["l2"]));
+    assert_eq!(
+        lines,
+        vec![
+            ("start - interact_mode".to_owned(), false),
+            ("l2 - controller_modifier".to_owned(), false),
+            ("r2 - controller_wheel".to_owned(), false),
+            ("[l2] south - stand".to_owned(), true),
+        ]
+    );
+    let lines = binds.legend(&held(&[]));
+    assert!(lines[0].1 && !lines[3].1);
+}
+
+/// A character's file is kept beside its layout.
+#[test]
+fn a_characters_file_is_beside_its_layout() {
+    let dir = std::path::Path::new("layouts");
+    assert_eq!(
+        character_path(dir, Some("GS3"), "Ashryn"),
+        dir.join("gs3_ashryn.controller.toml")
+    );
+}

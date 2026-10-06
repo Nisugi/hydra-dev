@@ -53,9 +53,15 @@ notify-rust = { version = "4.18", default-features = false, features = ["z-with-
 # Each character's feed runs on the binary's runtime, beside its session:
 # the window has the main thread.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+# A game controller's buttons, read each frame. Optional at build time, on
+# by default: on Linux it needs libudev.
+gilrs = { version = "0.11", optional = true }
 
 [features]
-default = ["doll-infinite"]
+default = ["doll-infinite", "gamepad"]
+# A game controller (`pad.rs`). A build without it reads no pad; its
+# controller file is still read.
+gamepad = ["dep:gilrs"]
 # The Injuries widget's Infinite style. A build without it offers the other
 # two styles only.
 doll-infinite = ["dep:gs_field", "dep:gs_field_egui"]
