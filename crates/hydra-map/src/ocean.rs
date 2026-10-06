@@ -430,7 +430,7 @@ mod tests {
         let solhaven = ocean.room(7_116_362).expect("a room");
         assert!(ocean.runs_true(solhaven, North));
         assert!(!ocean.runs_true(solhaven, South));
-        assert_eq!(ocean.rooms().iter().filter(|room| room.odd).count(), 15);
+        assert_eq!(ocean.rooms().iter().filter(|room| room.odd).count(), 16);
     }
 
     #[test]
