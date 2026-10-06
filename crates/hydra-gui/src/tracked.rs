@@ -226,10 +226,12 @@ impl TrackedEffects {
         character: &str,
     ) -> std::io::Result<()> {
         let path = file(dir, instance, character);
-        crate::layout::keep_unread(&path, |text| {
+        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // With the next batch of saves, an unreadable file kept aside first.
+        crate::store::whole_keeping_unread(dir, &path, text.into_bytes(), |text| {
             serde_json::from_str::<Self>(text).is_ok_and(|kept| kept.version == VERSION)
-        })?;
-        crate::store::save_json(dir, &path, self)
+        });
+        Ok(())
     }
 }
 

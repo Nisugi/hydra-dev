@@ -174,7 +174,6 @@ impl Default for Keybinds {
 impl Keybinds {
     /// Read `text`, every character's keybinds file, over Hydra's defaults.
     /// Every binding that is wrong is said, and the rest still bind.
-    #[cfg(test)]
     pub(crate) fn read(text: &str) -> (Self, Vec<String>) {
         let (every, problems) = KeyFile::read(text, Whose::Every);
         (
@@ -187,6 +186,7 @@ impl Keybinds {
     }
 
     /// Read the file at `path`; none there is no bindings and no problem.
+    #[cfg(test)]
     pub(crate) fn load(path: &Path) -> (Self, Vec<String>) {
         let (every, problems) = KeyFile::load(path, Whose::Every);
         (

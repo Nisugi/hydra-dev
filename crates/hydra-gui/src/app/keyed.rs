@@ -100,11 +100,31 @@ pub(super) fn asked(context: &egui::Context, window: &mut Play, action: Action) 
 
 impl App {
     /// Read the keybinds file again, and say what it bound; each
-    /// character's own is read again when next needed.
+    /// character's own is read again when next needed. A file a change of
+    /// the player's waits to be written to is taken as Hydra holds it.
     pub(super) fn read_keys(&mut self) {
-        self.mine.clear();
+        let every = self.keys_file.clone();
+        let pending: Vec<PathBuf> = self
+            .key_texts
+            .keys()
+            .filter(|path| crate::store::pending(path))
+            .cloned()
+            .collect();
+        self.mine.retain(|path, _| pending.contains(path));
+        self.key_texts.retain(|path, _| pending.contains(path));
+        if !self.key_texts.contains_key(&every) {
+            self.key_texts
+                .insert(every.clone(), std::fs::read_to_string(&every).ok());
+        }
+        let text = self.key_texts.get(&every).cloned().flatten();
+        self.take_keys(text.as_deref().unwrap_or_default());
+    }
+
+    /// Every character's keys, as `text` says, in force; what they bound
+    /// said.
+    fn take_keys(&mut self, text: &str) {
         let file = &self.keys_file;
-        let (keys, problems) = crate::keys::Keybinds::load(file);
+        let (keys, problems) = crate::keys::Keybinds::read(text);
         self.keys_said = std::iter::once(match keys.changed() {
             0 => format!(
                 "{} keys bound, all Hydra's: change them here, and the changes are kept in {}.",
@@ -135,14 +155,53 @@ impl App {
         keys::character_path(&self.layouts, hydra_net::instance(game), name)
     }
 
-    /// Read the character's keys file at `file` when it has not been read.
+    /// Read the character's keys file at `file` when it has not been read:
+    /// off the window's thread (`crate::disk`), so until it has been the
+    /// character has none of its own.
     pub(super) fn load_mine(&mut self, file: Option<&Path>) {
-        if let Some(file) = file
-            && !self.mine.contains_key(file)
-        {
-            let read = KeyFile::load(file, Whose::Character);
-            self.mine.insert(file.to_owned(), read);
+        let Some(file) = file.filter(|file| !self.mine.contains_key(*file)) else {
+            return;
+        };
+        let key = format!("keys:{}", file.display());
+        let read = crate::disk::Disk::hydras().kept(&key, file, None, |path| {
+            Some(std::fs::read_to_string(path).ok())
+        });
+        if let Some((_, text)) = read {
+            let mine = KeyFile::read(text.as_deref().unwrap_or_default(), Whose::Character);
+            self.mine.insert(file.to_owned(), mine);
+            self.key_texts.insert(file.to_owned(), text);
         }
+    }
+
+    /// The text Hydra holds of the keys file at `path`, nothing for none;
+    /// a character's asked for when it has not been.
+    ///
+    /// # Errors
+    ///
+    /// It has not been read yet.
+    fn key_text(&mut self, path: &Path) -> Result<String, String> {
+        if path != self.keys_file {
+            self.load_mine(Some(path));
+        }
+        match self.key_texts.get(path) {
+            Some(text) => Ok(text.clone().unwrap_or_default()),
+            None => Err("Nothing was changed: the keys file is still being read.".to_owned()),
+        }
+    }
+
+    /// The keys file at `path` made `text`: in force at once, and `redo`
+    /// made to the file with the next batch of saves.
+    pub(super) fn keys_written(&mut self, path: &Path, text: String, redo: crate::store::Edit) {
+        if path == self.keys_file {
+            self.take_keys(&text);
+        } else {
+            let mine = KeyFile::read(&text, Whose::Character);
+            self.mine.insert(path.to_owned(), mine);
+            self.catch_again = true;
+        }
+        self.key_texts.insert(path.to_owned(), Some(text));
+        let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
+        crate::store::edit(&dir, path, redo);
     }
 
     /// What a play window says of its keys: every character's, then how
@@ -377,21 +436,19 @@ impl App {
         mine: Option<&(PathBuf, String)>,
         change: &KeyChange,
     ) -> Result<String, String> {
-        let done = self.key_change_made(mine, change);
-        self.read_keys();
-        done
+        self.key_change_made(mine, change)
     }
 
     fn key_change_made(
-        &self,
+        &mut self,
         mine: Option<&(PathBuf, String)>,
         change: &KeyChange,
     ) -> Result<String, String> {
-        let every = self.keys_file.as_path();
+        let every = self.keys_file.clone();
         let file = |place_every: bool| match (place_every, mine) {
-            (true, _) => Ok(((every, Whose::Every), "Every character's keys".to_owned())),
+            (true, _) => Ok(((every.clone(), Whose::Every), "Every character's keys".to_owned())),
             (false, Some((mine, name))) => {
-                Ok(((mine.as_path(), Whose::Character), format!("{name}'s keys")))
+                Ok(((mine.clone(), Whose::Character), format!("{name}'s keys")))
             }
             (false, None) => Err("Pick a character to change its own keys.".to_owned()),
         };
@@ -420,11 +477,25 @@ impl App {
                     key: key.clone(),
                     place: place(!*to_every),
                 };
-                keys::write::apply_pair(
-                    (to, to_whose, &bound),
-                    (from, from_whose, &taken),
+                let (to_name, from_name) = (name_of(&to), name_of(&from));
+                let (old_to, old_from) = (self.key_text(&to)?, self.key_text(&from)?);
+                let (new_to, new_from, _) = keys::write::made_pair(
+                    ((&to_name, &old_to), to_whose, &bound),
+                    ((&from_name, &old_from), from_whose, &taken),
                     (&self.keys, &said),
                 )?;
+                let keys = self.keys.clone();
+                for (path, text, name, whose, made) in [
+                    (to, new_to, to_name, to_whose, bound),
+                    (from, new_from, from_name, from_whose, taken),
+                ] {
+                    let (keys, said) = (keys.clone(), said.clone());
+                    let redo = Box::new(move |now: &str| {
+                        keys::write::made(now, (&name, whose), &made, (&keys, &said))
+                            .map(|(text, _)| text)
+                    });
+                    self.keys_written(&path, text, redo);
+                }
                 return Ok(format!(
                     "{said}: {key} is {} now.",
                     if *to_every {
@@ -435,7 +506,33 @@ impl App {
                 ));
             }
         };
-        let (at, said) = file(place_every)?;
-        keys::write::apply(at, change, (&self.keys, &said))
+        let ((path, whose), said) = file(place_every)?;
+        let name = name_of(&path);
+        let old = self.key_text(&path)?;
+        let (text, done) = keys::write::made(&old, (&name, whose), change, (&self.keys, &said))?;
+        let (keys, made) = (self.keys.clone(), change.clone());
+        let redo = Box::new(move |now: &str| {
+            keys::write::made(now, (&name, whose), &made, (&keys, &said)).map(|(text, _)| text)
+        });
+        self.keys_written(&path, text, redo);
+        Ok(done)
     }
+
+    /// The text Hydra holds of the keys file at `path`, for an import.
+    ///
+    /// # Errors
+    ///
+    /// It has not been read yet.
+    pub(super) fn keys_text(&mut self, path: &Path) -> Result<String, String> {
+        self.key_text(path)
+    }
+}
+
+/// A file's name, for what is said of it.
+pub(super) fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+}
+
+impl App {
 }

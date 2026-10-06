@@ -22,7 +22,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) use hydra_session::store::{save_bytes, save_json};
+pub(crate) use hydra_session::store::save_bytes;
+#[cfg(test)]
+pub(crate) use hydra_session::store::save_json;
 
 /// How long a batch gathers changes before they are written.
 pub(crate) const BATCH: Duration = Duration::from_secs(2);

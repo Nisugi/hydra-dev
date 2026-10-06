@@ -205,6 +205,9 @@ pub(crate) struct Pad {
     pub(crate) said: Vec<String>,
     /// Each character's own file, by path, once read.
     own: HashMap<PathBuf, ControllerFile>,
+    /// Each file's text as Hydra has it -- as read, with the player's
+    /// changes made -- by path; `None` for no file.
+    texts: HashMap<PathBuf, Option<String>>,
     /// The legend shows.
     pub(crate) legend: bool,
     /// What is held now.
@@ -256,8 +259,11 @@ impl Pad {
     /// there is none; each character's is read again when next needed.
     pub(crate) fn read(&mut self, data: &Path) {
         let path = data.join(FILE);
+        let text = std::fs::read_to_string(&path).ok();
         let loaded = ControllerFile::load(&path);
         self.every_from_file = loaded.is_some();
+        self.texts.clear();
+        self.texts.insert(path, text);
         let (every, problems) = loaded.unwrap_or_else(ControllerFile::hydras);
         self.every = every;
         self.said.retain(|said| said.starts_with("No controller"));
@@ -267,13 +273,29 @@ impl Pad {
 
     /// The binds in force for the character whose own file is `own`.
     pub(crate) fn binds(&mut self, own: &Path) -> Binds {
-        if !self.own.contains_key(own) {
-            let read = ControllerFile::load(own)
-                .map(|(file, _)| file)
-                .unwrap_or_default();
-            self.own.insert(own.to_owned(), read);
-        }
+        self.read_own(own);
         Binds::of(&self.every, self.own.get(own))
+    }
+
+    /// The character's own file at `own` read, off the window's thread
+    /// (`crate::disk`), the first time it is asked for: until it has been,
+    /// the character has none.
+    fn read_own(&mut self, own: &Path) {
+        if self.texts.contains_key(own) {
+            return;
+        }
+        let key = format!("controller:{}", own.display());
+        let read = crate::disk::Disk::hydras().kept(&key, own, None, |path| {
+            Some(std::fs::read_to_string(path).ok())
+        });
+        if let Some((_, text)) = read {
+            let file = text
+                .as_deref()
+                .map(|text| ControllerFile::read(text).0)
+                .unwrap_or_default();
+            self.own.insert(own.to_owned(), file);
+            self.texts.insert(own.to_owned(), text);
+        }
     }
 
     /// The pad rumbled for the moments since the character of `session`
@@ -372,11 +394,8 @@ impl Pad {
 
     /// The character's own file at `own`, as read.
     pub(crate) fn own_file(&mut self, own: &Path) -> &ControllerFile {
-        self.own.entry(own.to_owned()).or_insert_with(|| {
-            ControllerFile::load(own)
-                .map(|(file, _)| file)
-                .unwrap_or_default()
-        })
+        self.read_own(own);
+        self.own.entry(own.to_owned()).or_default()
     }
 
     /// Make `change` to the controller file of `own`'s character, or every
@@ -395,11 +414,37 @@ impl Pad {
         let every = data.join(FILE);
         let (path, seed) = match own {
             Some(own) => (own.to_owned(), ""),
-            None => (every, file::HYDRAS),
+            None => (every.clone(), file::HYDRAS),
         };
-        let done = write::apply(&path, seed, change);
-        self.read(data);
-        done
+        let old = match self.texts.get(&path) {
+            Some(Some(text)) => text.clone(),
+            Some(None) => seed.to_owned(),
+            None => return Err("Nothing was changed: the file is still being read.".to_owned()),
+        };
+        let (text, done) = write::changed(&old, change)?;
+        let (read, _) = ControllerFile::read(&text);
+        if path == every {
+            self.every = read;
+            self.every_from_file = true;
+        } else {
+            self.own.insert(path.clone(), read);
+        }
+        self.texts.insert(path.clone(), Some(text));
+        // The same change made to the file with the next batch of saves.
+        let change = change.clone();
+        let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
+        crate::store::edit(
+            &dir,
+            &path,
+            Box::new(move |now: &str| {
+                let now = if now.is_empty() { seed } else { now };
+                write::changed(now, &change).map(|(text, _)| text)
+            }),
+        );
+        let name = path
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        Ok(format!("{done}, in {name}."))
     }
 }
 

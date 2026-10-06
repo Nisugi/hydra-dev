@@ -92,6 +92,9 @@ struct App {
     /// Each character's own keys file, read, by its path, with what is
     /// wrong in it.
     mine: HashMap<PathBuf, (KeyFile, Vec<String>)>,
+    /// Each keys file's text as Hydra holds it -- as read, with the
+    /// player's changes made -- by path; `None` for no file.
+    key_texts: HashMap<PathBuf, Option<String>>,
     /// Commands a send macro sends once its wait is over.
     later: Vec<Later>,
     /// The game controller, and its files (`pad.rs`).
@@ -184,6 +187,7 @@ impl App {
             keys: Keybinds::default(),
             keys_said: Vec::new(),
             mine: HashMap::new(),
+            key_texts: HashMap::new(),
             later: Vec::new(),
             pad: crate::pad::Pad::new(data),
             caught: Vec::new(),

@@ -1,13 +1,13 @@
 //! The controller file's writer: one change at a time, the file's own text
 //! kept -- comments, order, the tables the change does not touch -- and
-//! the result read back before it is saved, so a change that would leave
-//! the file unreadable is refused and the file left as it was.
+//! the result read back first, so a change that would leave the file
+//! unreadable is refused and the file left as it was. The controller page
+//! makes a change to the text Hydra holds at once, and the same change to
+//! the file with the next batch of saves (`crate::store`).
 //!
 //! Every character's file, when there is none yet, starts from Hydra's own
 //! binds, so a change to one bind keeps the rest; a character's starts
 //! empty, and holds only what is that character's.
-
-use std::path::Path;
 
 use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
 
@@ -126,26 +126,6 @@ pub(crate) enum Tuned {
     Number(i64),
 }
 
-/// Make `change` to the controller file at `path`, starting from `seed`
-/// when there is no file, and save it. What was done, in words.
-///
-/// # Errors
-///
-/// Why nothing was changed: the file does not read, or would not after,
-/// or could not be saved.
-pub(crate) fn apply(path: &Path, seed: &str, change: &ControllerChange) -> Result<String, String> {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    let old = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => seed.to_owned(),
-        Err(why) => return Err(format!("Nothing was changed: {name}: {why}")),
-    };
-    let (text, done) = changed(&old, change)?;
-    save(path, &text).map_err(|why| format!("{done}, but {name} was not saved: {why}"))?;
-    Ok(format!("{done}, in {name}."))
-}
 
 /// `old` with `change` made, and what was done.
 ///
@@ -357,10 +337,6 @@ fn wheel(document: &mut DocumentMut, name: &str, ring: Option<&[Slice]>) -> Resu
     Ok(format!("The {name} wheel is kept"))
 }
 
-fn save(path: &Path, text: &str) -> std::io::Result<()> {
-    let dir = path.parent().unwrap_or(Path::new("."));
-    crate::store::save_bytes(dir, path, text.as_bytes())
-}
 
 #[cfg(test)]
 mod tests {

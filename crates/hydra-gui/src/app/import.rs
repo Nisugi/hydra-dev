@@ -293,12 +293,26 @@ impl App {
                 },
             });
         }
-        let (made, mut refused) =
-            match write::apply_all((&path, whose), &changes, (&self.keys, "Keys")) {
+        let name = super::keyed::name_of(&path);
+        let old = match self.keys_text(&path) {
+            Ok(old) => old,
+            Err(why) => return vec![why],
+        };
+        let (text, made, mut refused) =
+            match write::made_all(&old, (&name, whose), &changes, (&self.keys, "Keys")) {
                 Ok(done) => done,
                 Err(why) => return vec![why],
             };
-        self.read_keys();
+        // The same keys made to the file with the next batch of saves.
+        let keys = self.keys.clone();
+        self.keys_written(
+            &path,
+            text,
+            Box::new(move |now: &str| {
+                write::made_all(now, (&name, whose), &changes, (&keys, "Keys"))
+                    .map(|(text, _, _)| text)
+            }),
+        );
         let name = file
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());

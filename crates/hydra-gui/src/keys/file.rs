@@ -15,6 +15,7 @@
 //! ```
 
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::path::Path;
 
 use super::{Chord, Macro};
@@ -123,6 +124,7 @@ impl KeyFile {
 
     /// Read the file of `whose` at `path`; none there is no bindings and no
     /// problem. Each problem names the file.
+    #[cfg(test)]
     pub(crate) fn load(path: &Path, whose: Whose) -> (Self, Vec<String>) {
         let name = path
             .file_name()

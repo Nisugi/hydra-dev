@@ -1,10 +1,14 @@
 //! The keys files' writer: every character's keybinds file, and a
 //! character's own. The Keys page's changes are made one at a time to a
 //! file's text, a line at a time, so what a player wrote there by hand -- a comment, the
-//! order -- is kept. The result is read back before it is saved: a file
-//! this cannot change in place, a `[keys]` written as an inline table say,
-//! is refused rather than mangled.
+//! order -- is kept. The result is read back first: a file this cannot
+//! change in place, a `[keys]` written as an inline table say, is refused
+//! rather than mangled.
+//!
+//! The app makes a change to the text it holds at once, and the same
+//! change to the file with the next batch of saves (`crate::store`).
 
+#[cfg(test)]
 use std::path::Path;
 
 #[cfg(test)]
@@ -13,63 +17,53 @@ use super::file::{self, KeyFile, Whose};
 use super::page::{KeyChange, Place};
 use super::{Chord, Keybinds};
 
-/// Make `change` to the keys file at `path`, `whose` it is, and save it; `keys` are the keys in effect, for what lies
-/// beneath the file's own lines. What was done, in words for the player,
+/// Whether the keys file `name`'s text `old` reads, for `said`'s keys.
+///
+/// # Errors
+///
+/// It does not: nothing can be changed.
+fn readable(old: &str, name: &str, said: &str) -> Result<(), String> {
+    toml::from_str::<toml::Table>(old)
+        .map(|_| ())
+        .map_err(|why| format!("{said}: nothing was changed while {name} does not read: {why}"))
+}
+
+/// `change` made to `old`, the text of the keys file `name`, `whose` it
+/// is; `keys` are the keys in effect, for what lies beneath the file's own
+/// lines. The text it becomes, and what was done, in words for the player,
 /// after `said`, whose keys they are.
 ///
 /// # Errors
 ///
 /// Why nothing was changed.
-pub(crate) fn apply(
-    (path, whose): (&Path, Whose),
+pub(crate) fn made(
+    old: &str,
+    (name, whose): (&str, Whose),
     change: &KeyChange,
     (keys, said): (&Keybinds, &str),
-) -> Result<String, String> {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    let old = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(why) => return Err(format!("{said}: nothing was changed: {name}: {why}")),
-    };
-    if let Err(why) = toml::from_str::<toml::Table>(&old) {
-        return Err(format!(
-            "{said}: nothing was changed while {name} does not read: {why}"
-        ));
-    }
+) -> Result<(String, String), String> {
+    readable(old, name, said)?;
     let (text, done) =
-        changed(&old, whose, change, keys).map_err(|why| format!("{said}: {why}"))?;
-    save(path, &text).map_err(|why| format!("{said}: {done}, but {name} was not saved: {why}"))?;
-    Ok(format!("{said}: {done}."))
+        changed(old, whose, change, keys).map_err(|why| format!("{said}: {why}"))?;
+    Ok((text, format!("{said}: {done}.")))
 }
 
-/// Make each of `changes` to the keys file at `path`, `whose` it is, read
-/// once and saved once: an import's many keys. A change that cannot be made
-/// is left out, and said, a line each, after `said`. How many were made.
+/// Each of `changes` made to `old`, the text of the keys file `name`:
+/// an import's many keys. A change that cannot be made is left out, and
+/// said, a line each. The text it becomes, how many were made, and what
+/// was left out.
 ///
 /// # Errors
 ///
-/// The file does not read, or was not saved: nothing was changed.
-pub(crate) fn apply_all(
-    (path, whose): (&Path, Whose),
+/// The file does not read: nothing was changed.
+pub(crate) fn made_all(
+    old: &str,
+    (name, whose): (&str, Whose),
     changes: &[KeyChange],
     (keys, said): (&Keybinds, &str),
-) -> Result<(usize, Vec<String>), String> {
-    let name = path
-        .file_name()
-        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-    let mut text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(why) => return Err(format!("{said}: nothing was changed: {name}: {why}")),
-    };
-    if let Err(why) = toml::from_str::<toml::Table>(&text) {
-        return Err(format!(
-            "{said}: nothing was changed while {name} does not read: {why}"
-        ));
-    }
-    let (mut made, mut refused) = (0, Vec::new());
+) -> Result<(String, usize, Vec<String>), String> {
+    readable(old, name, said)?;
+    let (mut text, mut made, mut refused) = (old.to_owned(), 0, Vec::new());
     for change in changes {
         match changed(&text, whose, change, keys) {
             Ok((next, _)) => {
@@ -79,47 +73,97 @@ pub(crate) fn apply_all(
             Err(why) => refused.push(why),
         }
     }
+    Ok((text, made, refused))
+}
+
+/// A key moved between the two files: `bound` made to `to`'s text, `taken`
+/// to `from`'s, both made before either is kept. The two texts they
+/// become, and what was done.
+///
+/// # Errors
+///
+/// Why nothing was changed.
+pub(crate) fn made_pair(
+    (to, to_whose, bound): ((&str, &str), Whose, &KeyChange),
+    (from, from_whose, taken): ((&str, &str), Whose, &KeyChange),
+    (keys, said): (&Keybinds, &str),
+) -> Result<(String, String, String), String> {
+    let ((to_name, old_to), (from_name, old_from)) = (to, from);
+    readable(old_to, to_name, said)?;
+    readable(old_from, from_name, said)?;
+    let (new_to, done) =
+        changed(old_to, to_whose, bound, keys).map_err(|why| format!("{said}: {why}"))?;
+    let (new_from, _) =
+        changed(old_from, from_whose, taken, keys).map_err(|why| format!("{said}: {why}"))?;
+    Ok((new_to, new_from, done))
+}
+
+/// The file at `path` read, nothing for none, and its name.
+#[cfg(test)]
+fn read(path: &Path, said: &str) -> Result<(String, String), String> {
+    let name = path
+        .file_name()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok((text, name)),
+        Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok((String::new(), name)),
+        Err(why) => Err(format!("{said}: nothing was changed: {name}: {why}")),
+    }
+}
+
+/// [`made`], to the file at `path`, saved at once.
+///
+/// # Errors
+///
+/// Why nothing was changed.
+#[cfg(test)]
+pub(crate) fn apply(
+    (path, whose): (&Path, Whose),
+    change: &KeyChange,
+    (keys, said): (&Keybinds, &str),
+) -> Result<String, String> {
+    let (old, name) = read(path, said)?;
+    let (text, done) = made(&old, (&name, whose), change, (keys, said))?;
+    save(path, &text).map_err(|why| format!("{said}: {done}, but {name} was not saved: {why}"))?;
+    Ok(done)
+}
+
+/// [`made_all`], to the file at `path`, saved at once.
+///
+/// # Errors
+///
+/// The file does not read, or was not saved: nothing was changed.
+#[cfg(test)]
+pub(crate) fn apply_all(
+    (path, whose): (&Path, Whose),
+    changes: &[KeyChange],
+    (keys, said): (&Keybinds, &str),
+) -> Result<(usize, Vec<String>), String> {
+    let (old, name) = read(path, said)?;
+    let (text, made, refused) = made_all(&old, (&name, whose), changes, (keys, said))?;
     save(path, &text).map_err(|why| format!("{said}: nothing was changed: {name}: {why}"))?;
     Ok((made, refused))
 }
 
-/// Move a key between the two files: `bound` made to the file at `to`,
-/// `taken` to the one at `from`, both read and both changes made before
-/// either is saved. Should the second save fail, the first is put back as
-/// it was, so the key is in the file it started in, not in both with an
-/// error naming one of them. Each save is
-/// atomic on its own (`crate::store::save_bytes`); this is the pair.
+/// [`made_pair`], to the files at `to` and `from`, saved at once: should
+/// the second save fail, the first is put back as it was.
 ///
 /// # Errors
 ///
 /// Why nothing was changed, or, when the first file could not be put back
 /// either, that the key is now in both.
+#[cfg(test)]
 pub(crate) fn apply_pair(
     (to, to_whose, bound): (&Path, Whose, &KeyChange),
     (from, from_whose, taken): (&Path, Whose, &KeyChange),
     (keys, said): (&Keybinds, &str),
 ) -> Result<String, String> {
-    let read = |path: &Path| -> Result<String, String> {
-        let name = path
-            .file_name()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        let old = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(why) if why.kind() == std::io::ErrorKind::NotFound => String::new(),
-            Err(why) => return Err(format!("{said}: nothing was changed: {name}: {why}")),
-        };
-        if let Err(why) = toml::from_str::<toml::Table>(&old) {
-            return Err(format!(
-                "{said}: nothing was changed while {name} does not read: {why}"
-            ));
-        }
-        Ok(old)
-    };
-    let (old_to, old_from) = (read(to)?, read(from)?);
-    let (new_to, done) =
-        changed(&old_to, to_whose, bound, keys).map_err(|why| format!("{said}: {why}"))?;
-    let (new_from, _) =
-        changed(&old_from, from_whose, taken, keys).map_err(|why| format!("{said}: {why}"))?;
+    let ((old_to, to_name), (old_from, from_name)) = (read(to, said)?, read(from, said)?);
+    let (new_to, new_from, done) = made_pair(
+        ((&to_name, &old_to), to_whose, bound),
+        ((&from_name, &old_from), from_whose, taken),
+        (keys, said),
+    )?;
     save(to, &new_to).map_err(|why| format!("{said}: nothing was changed: {why}"))?;
     if let Err(why) = save(from, &new_from) {
         return Err(match save(to, &old_to) {
@@ -242,6 +286,7 @@ fn changed(
 }
 
 /// `text` saved to `path`, atomically, its folder made when it is not there.
+#[cfg(test)]
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
     let dir = path.parent().unwrap_or(Path::new("."));
     crate::store::save_bytes(dir, path, text.as_bytes())
