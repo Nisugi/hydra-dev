@@ -26,8 +26,11 @@ pub(crate) use hydra_session::store::save_bytes;
 #[cfg(test)]
 pub(crate) use hydra_session::store::save_json;
 
-/// How long a batch gathers changes before they are written.
-pub(crate) const BATCH: Duration = Duration::from_secs(2);
+/// How long a batch gathers changes before they are written: a minute,
+/// so a disk is written to at most once a minute while Hydra is played.
+/// What a crash or a pulled plug takes is at most that minute's changes;
+/// Hydra closing writes them first.
+pub(crate) const BATCH: Duration = Duration::from_mins(1);
 
 /// Whether a file's text reads as what is about to be written over it.
 pub(crate) type Reads = fn(&str) -> bool;
