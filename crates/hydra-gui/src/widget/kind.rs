@@ -131,6 +131,9 @@ pub(crate) enum Widget {
     /// The quick bar: the game's three bars and the player's own pages, one
     /// at a time (`widget/quick.rs`).
     Quick,
+    /// One of the player's hotbars, its buttons restyled by the
+    /// character's state (`widget/hotbar.rs`).
+    Hotbar,
     /// Every tracked effect not up, in every list (`widget/effects.rs`).
     Missing,
     /// The Timers panel: the effect lists merged, or only the tracked
@@ -211,6 +214,7 @@ impl Widget {
             Widget::Trainer,
             Widget::Compass,
             Widget::Quick,
+            Widget::Hotbar,
             Widget::Room,
             Widget::RoomTitle,
             Widget::RoomDescription,
@@ -342,6 +346,7 @@ impl Widget {
             Widget::Minimap => "Minimap",
             Widget::Travel => "Travel",
             Widget::Quick => "Quick",
+            Widget::Hotbar => "Hotbar",
             Widget::Missing => "Missing",
             Widget::Timers => "Custom timers",
             Widget::GameState => "Game state",
@@ -394,6 +399,7 @@ impl Widget {
             | Widget::Minimap
             | Widget::Travel
             | Widget::Quick
+            | Widget::Hotbar
             | Widget::Room
             | Widget::RoomTitle
             | Widget::RoomDescription
@@ -583,6 +589,7 @@ impl Widget {
             Widget::Minimap => (260.0, 220.0),
             Widget::Travel => (240.0, 160.0),
             Widget::Quick => (480.0, 26.0),
+            Widget::Hotbar => (320.0, 40.0),
             Widget::RoomDescription => (320.0, 80.0),
             Widget::Room => (320.0, 160.0),
             Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => (260.0, 40.0),

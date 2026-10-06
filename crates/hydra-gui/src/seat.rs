@@ -85,6 +85,18 @@ pub struct Seat {
     /// The controller rumbles its highlights called for, by their patterns'
     /// names, until the window takes them.
     rumbles: Mutex<Vec<String>>,
+    /// The `.hotbar` lines its command line claimed, typed or put by a
+    /// script, until the window presses them.
+    hotbar_presses: Mutex<Vec<String>>,
+}
+
+/// Whether `line`, claimed by the command line, is `.hotbar`'s, whatever
+/// the command symbol before it.
+fn is_hotbar_press(line: &str) -> bool {
+    let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
+    line.split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"))
 }
 
 impl Seat {
@@ -114,6 +126,7 @@ impl Seat {
             handle: Some(handle.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hotbar_presses: Mutex::default(),
         });
         runtime.spawn(feed(
             Arc::clone(&seat),
@@ -143,6 +156,7 @@ impl Seat {
             handle: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hotbar_presses: Mutex::default(),
         });
         (seat, lines)
     }
@@ -196,6 +210,12 @@ impl Seat {
     /// The rumbles its highlights called for since last taken.
     pub(crate) fn rumbles(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.rumbles))
+    }
+
+    /// The `.hotbar` lines claimed since last taken, each with its command
+    /// symbol.
+    pub(crate) fn hotbar_presses(&self) -> Vec<String> {
+        std::mem::take(&mut *lock(&self.hotbar_presses))
     }
 
     /// What its skill trainer shows.
@@ -299,6 +319,12 @@ async fn feed(
                     Ok(event) => {
                         if let Event::StateChanged(state) = &event {
                             *lock(&seat.lifecycle) = *state;
+                        }
+                        if let Event::Claimed(line) = &event
+                            && is_hotbar_press(line)
+                        {
+                            lock(&seat.hotbar_presses).push(line.clone());
+                            wake.wake(seat.viewport());
                         }
                         if highlights.generation() != built {
                             let (generation, matcher) = highlights.for_character(&character);

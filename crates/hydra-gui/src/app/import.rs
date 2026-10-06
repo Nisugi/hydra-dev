@@ -3,10 +3,13 @@
 //! every character's; and `.doll`, its Injuries widgets turned, or a
 //! folder's doll pictures brought into Hydra's `dolls` folder; and
 //! `.controller`, the settings menu opened at its page. Answered in
-//! the story, as a command is.
+//! the story, as a command is. And `.hotbar`, a hotbar's button pressed,
+//! which the command line claims, typed or put by a script, and the window
+//! presses on its character's hotbars.
 
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 
 use hydra_session::claimant;
 use hydra_session::{Event, Notice, NoticeKind};
@@ -14,7 +17,18 @@ use hydra_session::{Event, Notice, NoticeKind};
 use super::App;
 use crate::keys::page::{KeyChange, Place};
 use crate::keys::{Whose, wrayth, write};
+use crate::play::Asked;
 use crate::seat::Seat;
+
+/// What `.hotbar` says when it is not given a bar and a button.
+const HOTBAR_HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its                            nickname: it sends what a click would.";
+
+/// Whether `rest`, a line's words after its command symbol, is `.hotbar`.
+fn is_hotbar_word(rest: &str) -> bool {
+    rest.split_whitespace()
+        .next()
+        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"))
+}
 
 /// What `.doll` says when it is not given a word it knows.
 const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (0 faces you, 90 \
@@ -58,6 +72,66 @@ impl App {
         story.hear(&Event::Claimed(line.to_owned()));
         story.push(hydra_ui::Shown::Said(Notice::prose(kind, said).answering()));
         true
+    }
+
+    /// Each `.hotbar` line the characters' command lines claimed, pressed
+    /// on its character's hotbars: what each sends, as a click would; why
+    /// not, said in its story.
+    pub(super) fn hotbar_pressed(&mut self) -> Vec<(Arc<Seat>, Asked)> {
+        let seats: Vec<Arc<Seat>> = self
+            .characters
+            .values()
+            .map(|character| Arc::clone(&character.seat))
+            .collect();
+        let mut asks = Vec::new();
+        for seat in seats {
+            let lines = seat.hotbar_presses();
+            if lines.is_empty() {
+                continue;
+            }
+            let symbol = self.symbol_of(&seat);
+            let Some(character) = self.characters.get_mut(&seat.id) else {
+                continue;
+            };
+            for line in lines {
+                let rest = line
+                    .trim()
+                    .strip_prefix(symbol)
+                    .map(str::trim_start)
+                    .and_then(|rest| rest.get("hotbar".len()..))
+                    .unwrap_or_default();
+                let pressed = {
+                    let story = seat.story();
+                    match (crate::hotbars::named(rest), story.world()) {
+                        (None, _) => Err(HOTBAR_HELP.to_owned()),
+                        (Some(_), None) => {
+                            Err("Not yet: the character is not known yet.".to_owned())
+                        }
+                        (Some(named), Some(world)) => character.play.hotbar_press(named, &world),
+                    }
+                };
+                // A button that presses buttons would press for ever.
+                let pressed = pressed.and_then(|command| {
+                    let own = command
+                        .trim()
+                        .strip_prefix(symbol)
+                        .is_some_and(is_hotbar_word);
+                    if own {
+                        Err("Not sent: a hotbar button never presses another.".to_owned())
+                    } else {
+                        Ok(command)
+                    }
+                });
+                match pressed {
+                    Ok(command) => asks.push((Arc::clone(&seat), Asked::Send(command))),
+                    Err(why) => {
+                        let said = Notice::line(NoticeKind::Warn, why).answering();
+                        seat.story().push(hydra_ui::Shown::Said(said));
+                    }
+                }
+            }
+        }
+        asks
     }
 
     /// `.controller`: the settings menu opened at the Controller page, the

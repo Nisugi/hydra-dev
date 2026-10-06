@@ -14,6 +14,7 @@ mod connect;
 mod connector;
 mod gui;
 mod highlight_command;
+mod hotbar_command;
 mod history;
 mod inventory_command;
 mod lich_command;

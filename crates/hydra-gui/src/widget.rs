@@ -19,6 +19,7 @@ mod doll_text;
 mod draw;
 pub(crate) mod effects;
 pub(crate) mod find;
+pub(crate) mod hotbar;
 #[cfg(feature = "doll-infinite")]
 pub(crate) mod infinite;
 mod inventory;
@@ -195,6 +196,13 @@ pub(crate) enum Clicked {
     Command(String),
     /// What the Skill trainer widget asks of the character's trainer.
     Trainer(crate::trainer::Ask),
+    /// A hotbar's button in slot `from` moved to slot `to`.
+    MoveButton {
+        /// The bar, by name.
+        bar: String,
+        from: u16,
+        to: u16,
+    },
 }
 
 impl From<crate::text::Acted> for Clicked {
@@ -222,6 +230,8 @@ pub(crate) struct Chosen {
     pub(crate) list: Option<listed::Listing>,
     /// The quick bar's own links and the page picked.
     pub(crate) quick: Option<quick::QuickLook>,
+    /// The hotbar a Hotbar widget shows.
+    pub(crate) hotbar: Option<hotbar::Shown>,
     /// The character's tracked effects, for an effect list of its own: none
     /// for another character's.
     pub(crate) tracked: Option<crate::tracked::TrackedEffects>,

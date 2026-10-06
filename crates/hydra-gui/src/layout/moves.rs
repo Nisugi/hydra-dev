@@ -131,6 +131,7 @@ impl Layout {
         self.looks.remove(&id);
         self.rooms.remove(&id);
         self.quicks.remove(&id);
+        self.hotbars.remove(&id);
         self.minimaps.remove(&id);
         self.timers.remove(&id);
         self.faces.remove(&id);

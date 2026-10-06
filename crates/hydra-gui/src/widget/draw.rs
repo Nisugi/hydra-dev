@@ -107,6 +107,12 @@ pub(super) fn draw(
             let look = chosen.quick.clone().unwrap_or_default();
             return super::quick::quick(ui, state, &look, seen.who.is_none());
         }
+        Widget::Hotbar => {
+            let shown = chosen.hotbar.clone().unwrap_or_default();
+            let own = seen.who.is_none();
+            let marks = own.then_some((&seen.story.flags, &seen.story.statuses));
+            return super::hotbar::hotbar(ui, &shown, (state, marks), own, id);
+        }
         Widget::Reserve => {
             let mut clicked = None;
             let own = seen.who.is_none();

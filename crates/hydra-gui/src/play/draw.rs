@@ -32,6 +32,10 @@ pub(super) struct Drawing<'a> {
     pub(super) lists: &'a BTreeMap<u32, crate::widget::Listing>,
     /// Each Quick widget's links and page picked, by id (`Layout::quicks`).
     pub(super) quicks: &'a BTreeMap<u32, crate::widget::quick::QuickLook>,
+    /// Each Hotbar widget's bar, by id (`Layout::hotbars`).
+    pub(super) hotbar_looks: &'a BTreeMap<u32, crate::widget::hotbar::HotbarLook>,
+    /// The window's character's hotbars.
+    pub(super) hotbars: &'a crate::hotbars::Hotbars,
     /// Each Timers panel's lists, by id (`Layout::timers`).
     pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
     /// Each minimap's zooms and maps next door, by id (`Layout::minimaps`).
@@ -81,6 +85,9 @@ impl Drawing<'_> {
             doll: self.dolls.get(&placed).cloned(),
             list: self.lists.get(&placed).copied(),
             quick: self.quicks.get(&placed).cloned(),
+            hotbar: (*widget == crate::widget::Widget::Hotbar).then(|| {
+                crate::widget::hotbar::Shown::of(self.hotbars, self.hotbar_looks.get(&placed))
+            }),
             // The window's own character's: another's are its window's.
             tracked: (widget.is_effects() && !self.follows.contains_key(&placed))
                 .then(|| self.tracked.clone()),

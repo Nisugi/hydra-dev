@@ -358,7 +358,8 @@ impl Story {
 
     /// The world the highlights' conditions read: the character as last
     /// seen, the flags, the time.
-    fn world(&self) -> Option<crate::condition::World<'_>> {
+    #[must_use]
+    pub fn world(&self) -> Option<crate::condition::World<'_>> {
         let seen = self.seen.as_ref()?;
         Some(crate::condition::World {
             state: &seen.state,

@@ -15,8 +15,8 @@
 pub mod bounty;
 pub mod condition;
 pub mod highlight;
-pub mod hotbar;
 mod history;
+pub mod hotbar;
 mod hub;
 mod input;
 mod object_menu;

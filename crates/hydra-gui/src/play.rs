@@ -153,6 +153,8 @@ pub(crate) struct Play {
     tracked: crate::tracked::TrackedEffects,
     /// The character's goal profiles, kept beside its layout.
     profiles: crate::trainer::GoalProfiles,
+    /// The character's hotbars.
+    hotbars: crate::hotbars::Hotbars,
     /// The windows let go for a drag or resize under way.
     engaged: Vec<Engaged>,
     /// Arrange is on: a custom window's cells take the pointer
@@ -244,6 +246,9 @@ impl Play {
         let profiles = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::trainer::GoalProfiles::load(dir, instance.as_deref(), name)
         });
+        let hotbars = layouts.as_deref().map_or_else(Default::default, |dir| {
+            crate::hotbars::Hotbars::load(dir, instance.as_deref(), name)
+        });
         Self {
             session,
             name: name.to_owned(),
@@ -252,6 +257,7 @@ impl Play {
             layout,
             tracked,
             profiles,
+            hotbars,
             engaged: Vec::new(),
             arranging: false,
             moving: holders::Moving::Not,
@@ -361,6 +367,7 @@ impl Play {
             self.save_now();
         }
         let mut asked = None;
+        self.hotbars.fresh();
         let session = self.session;
         let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
         let unsaved = self
@@ -463,6 +470,17 @@ impl Play {
             .save(dir, self.instance.as_deref(), &self.name)
             .err()
             .map(|why| why.to_string());
+    }
+
+    /// What pressing the hotbar `bar`'s button `key` sends in `world`, as
+    /// `.hotbar` asks; or why nothing is.
+    pub(crate) fn hotbar_press(
+        &mut self,
+        (bar, key): (&str, &str),
+        world: &hydra_ui::condition::World<'_>,
+    ) -> Result<String, String> {
+        self.hotbars.fresh();
+        crate::hotbars::press(&self.hotbars.file, bar, key, world)
     }
 
     /// A goal profile saved or deleted, and kept; or loaded, which is the

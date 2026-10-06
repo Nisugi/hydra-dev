@@ -194,6 +194,8 @@ impl Play {
             dolls: &layout.dolls,
             lists: &layout.lists,
             quicks: &layout.quicks,
+            hotbar_looks: &layout.hotbars,
+            hotbars: &self.hotbars,
             timers: &layout.timers,
             minimaps: &layout.minimaps,
             faces: &layout.faces,
@@ -277,6 +279,7 @@ impl Play {
                 self.out = self.profiled(profiled).map(super::Asked::Trainer);
             }
             Some(Clicked::Trainer(ask)) => self.out = Some(super::Asked::Trainer(ask)),
+            Some(Clicked::MoveButton { bar, from, to }) => self.hotbars.move_button(&bar, from, to),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}
         }

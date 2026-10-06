@@ -269,6 +269,10 @@ impl Play {
                         vec![crate::tracked::table(&self.tracked)]
                     }
                     (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
+                    (Widget::Hotbar, None) => crate::widget::hotbar::rows(
+                        layout.hotbars.get(&one.id),
+                        &self.hotbars.names(),
+                    ),
                     (Widget::Minimap, None) => {
                         crate::widget::minimap::look::rows(layout.minimaps.get(&one.id))
                     }
@@ -383,54 +387,72 @@ impl Play {
             self.save();
             return Ok(format!("{}: changed.", widget.name()));
         }
-        match &widget {
-            Widget::Room => keep(&mut layout.rooms, placed, &RoomParts::default(), |parts| {
-                room_set(parts, key, to)
-            })?,
-            Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => {
-                keep(&mut layout.lists, placed, &Listing::default(), |listing| {
-                    list_set(listing, key, to)
-                })?;
-            }
-            Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
-                doll_set(look, key, to)
-            })?,
-            Widget::Timers => keep(
-                &mut layout.timers,
-                placed,
-                &crate::widget::effects::TimersLook::default(),
-                |look| crate::widget::effects::timers_set(look, key, to),
-            )?,
-            Widget::Quick => keep(
-                &mut layout.quicks,
-                placed,
-                &crate::widget::quick::QuickLook::default(),
-                |look| crate::widget::quick::set(look, key, to),
-            )?,
-            Widget::Minimap => keep(
-                &mut layout.minimaps,
-                placed,
-                &crate::widget::minimap::MinimapLook::default(),
-                |look| crate::widget::minimap::look::set(look, key, to),
-            )?,
-            Widget::Story | Widget::Stream(_) => {
-                let kind = lines_kind(&widget);
-                keep(&mut layout.lines, placed, &Lines::default(), |lines| {
-                    lines_set(lines, key, to, kind)
-                })?;
-            }
-            _ => {
-                let default = widget
-                    .bar_look()
-                    .ok_or_else(|| format!("{} has no settings of its own.", widget.name()))?;
-                keep(&mut layout.looks, placed, &default, |look| {
-                    set(look, &default, key, to)
-                })?;
-            }
-        }
+        layout_change(layout, &widget, placed, (key, to))?;
         self.save();
         Ok(format!("{}: changed.", widget.name()))
     }
+}
+
+/// `key` set to `to` on the widget `widget` placed as `placed`, kept in
+/// `layout` by its kind.
+fn layout_change(
+    layout: &mut crate::layout::Layout,
+    widget: &Widget,
+    placed: u32,
+    (key, to): (&str, Option<&str>),
+) -> Result<(), String> {
+    match widget {
+        Widget::Room => keep(&mut layout.rooms, placed, &RoomParts::default(), |parts| {
+            room_set(parts, key, to)
+        })?,
+        Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => {
+            keep(&mut layout.lists, placed, &Listing::default(), |listing| {
+                list_set(listing, key, to)
+            })?;
+        }
+        Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
+            doll_set(look, key, to)
+        })?,
+        Widget::Timers => keep(
+            &mut layout.timers,
+            placed,
+            &crate::widget::effects::TimersLook::default(),
+            |look| crate::widget::effects::timers_set(look, key, to),
+        )?,
+        Widget::Quick => keep(
+            &mut layout.quicks,
+            placed,
+            &crate::widget::quick::QuickLook::default(),
+            |look| crate::widget::quick::set(look, key, to),
+        )?,
+        Widget::Hotbar => keep(
+            &mut layout.hotbars,
+            placed,
+            &crate::widget::hotbar::HotbarLook::default(),
+            |look| crate::widget::hotbar::set(look, key, to),
+        )?,
+        Widget::Minimap => keep(
+            &mut layout.minimaps,
+            placed,
+            &crate::widget::minimap::MinimapLook::default(),
+            |look| crate::widget::minimap::look::set(look, key, to),
+        )?,
+        Widget::Story | Widget::Stream(_) => {
+            let kind = lines_kind(widget);
+            keep(&mut layout.lines, placed, &Lines::default(), |lines| {
+                lines_set(lines, key, to, kind)
+            })?;
+        }
+        _ => {
+            let default = widget
+                .bar_look()
+                .ok_or_else(|| format!("{} has no settings of its own.", widget.name()))?;
+            keep(&mut layout.looks, placed, &default, |look| {
+                set(look, &default, key, to)
+            })?;
+        }
+    }
+    Ok(())
 }
 
 /// Widget `placed`'s entry in `kept` changed by `change`: kept only while it

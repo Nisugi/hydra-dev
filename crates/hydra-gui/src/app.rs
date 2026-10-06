@@ -545,6 +545,7 @@ impl App {
             .collect();
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
+        asks.extend(self.hotbar_pressed());
         let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
         let pad = &mut self.pad;

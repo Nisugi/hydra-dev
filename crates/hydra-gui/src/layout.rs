@@ -94,6 +94,9 @@ pub(crate) struct Layout {
     /// Each Quick widget's own links and page picked, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) quicks: BTreeMap<u32, crate::widget::quick::QuickLook>,
+    /// Each Hotbar widget's bar, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) hotbars: BTreeMap<u32, crate::widget::hotbar::HotbarLook>,
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
@@ -220,6 +223,7 @@ impl Layout {
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
             quicks: BTreeMap::new(),
+            hotbars: BTreeMap::new(),
             timers: BTreeMap::new(),
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
