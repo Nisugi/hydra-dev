@@ -3,12 +3,13 @@
 //!
 //! `.timer <name> <time>` starts it, or starts it again: the time is
 //! seconds, or minutes and seconds (`90`, `90s`, `5m`, `1m30s`). `.timer
-//! <name> off` clears it, and `.timer` alone lists those running. It ends
+//! <name>` alone starts it for its default duration, as the highlight that
+//! makes it a timer gives it. `.timer <name> off` clears it, and `.timer`
+//! alone lists those running. It ends
 //! by the game's clock, as a roundtime does, and is kept in the
 //! character's state, where the Timers widget shows it with the effects.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use hydra_model::GameState;
 use hydra_protocol::Frame;
@@ -20,6 +21,7 @@ use crate::commands::Handler;
 /// What `.timer help` says.
 const HELP: &[&str] = &[
     "timer <name> <time>   a countdown of your own: 90, 90s, 5m or 1m30s; again, it starts over",
+    "timer <name>          for its default duration, as its highlight gives it",
     "timer <name> off      clears it",
     "timer                 the timers running, and what is left of each",
 ];
@@ -35,8 +37,8 @@ pub(crate) enum Asked {
     Start { name: String, seconds: u32 },
     /// Clear `name`.
     Off(String),
-    /// Not a time it can read.
-    Unread(String),
+    /// Start `name` for its default duration.
+    Default(String),
 }
 
 /// `90`, `90s`, `5m` or `1m30s`, in seconds; none for anything else, or
@@ -60,7 +62,8 @@ pub(crate) fn seconds(time: &str) -> Option<u32> {
 }
 
 /// What `rest`, the line after `timer`, asks: the last word is the time,
-/// or `off`, and the words before it the timer's name.
+/// or `off`, and the words before it the timer's name; with neither, the
+/// whole of it is the name.
 pub(crate) fn asked(rest: &str) -> Asked {
     let rest = rest.trim();
     if rest.is_empty() || rest.eq_ignore_ascii_case("list") {
@@ -70,7 +73,7 @@ pub(crate) fn asked(rest: &str) -> Asked {
         return Asked::Help;
     }
     let Some((name, last)) = rest.rsplit_once(char::is_whitespace) else {
-        return Asked::Unread(rest.to_owned());
+        return Asked::Default(rest.to_owned());
     };
     let name = name.trim().to_owned();
     if last.eq_ignore_ascii_case("off") {
@@ -78,19 +81,23 @@ pub(crate) fn asked(rest: &str) -> Asked {
     }
     match seconds(last) {
         Some(seconds) => Asked::Start { name, seconds },
-        None => Asked::Unread(rest.to_owned()),
+        None => Asked::Default(rest.to_owned()),
     }
+}
+
+/// The default duration of the timer `name`, as the highlights in the
+/// data folder that are `character`'s give it.
+fn default_seconds(character: &str, name: &str) -> Option<u32> {
+    let file = hydra_ui::highlight::HighlightFile::load(&crate::account::data_dir()).ok()?;
+    hydra_ui::highlight::Matcher::new(&file, character)
+        .0
+        .timer_seconds(name)
 }
 
 /// The game's second now, as the state reckons it; this machine's clock
 /// before the game has said.
 fn now(state: &GameState) -> u32 {
-    state.game_time_now().unwrap_or_else(|| {
-        let since = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |since| since.as_secs());
-        u32::try_from(since).unwrap_or(u32::MAX)
-    })
+    state.timer_ends_in(0)
 }
 
 /// `seconds` as the list says them: `1:30`, `45s`.
@@ -119,8 +126,8 @@ pub(crate) fn listed(state: &GameState, now: u32) -> Vec<String> {
     }
 }
 
-/// The `.timer` family.
-pub(crate) fn family(handle: SessionHandle) -> Handler {
+/// The `.timer` family, for `character` (`GAME:Name`).
+pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
     Arc::new(move |line: &str, _| {
         let line = line.trim();
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
@@ -129,6 +136,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
         }
         let asked = asked(rest);
         let handle = handle.clone();
+        let character = character.clone();
         tokio::spawn(async move {
             let say = |kind, lines: Vec<String>| {
                 handle.say_unlogged(Notice::prose(kind, lines).answering());
@@ -144,12 +152,21 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
                     NoticeKind::Info,
                     HELP.iter().map(|&line| line.to_owned()).collect(),
                 ),
-                Asked::Unread(rest) => say(
-                    NoticeKind::Warn,
-                    vec![format!(
-                        "{rest:?} is not a timer and its time: .timer <name> <time>, as 90, 5m or 1m30s."
-                    )],
-                ),
+                Asked::Default(name) => match default_seconds(&character, &name) {
+                    Some(seconds) if set(name.clone(), state.timer_ends_in(seconds)) => {
+                        say(
+                            NoticeKind::Info,
+                            vec![format!("Timer {name}: {}.", left(seconds))],
+                        );
+                    }
+                    Some(_) => {}
+                    None => say(
+                        NoticeKind::Warn,
+                        vec![format!(
+                            "Timer {name} has no default duration: .timer {name} <time>, as 90,                              5m or 1m30s; or give a highlight the timer {name} and its duration."
+                        )],
+                    ),
+                },
                 Asked::Off(name) => {
                     let kept = state.custom_timers.get(&name).is_some();
                     if set(name.clone(), 0) && kept {
@@ -162,7 +179,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
                     }
                 }
                 Asked::Start { name, seconds } => {
-                    let ends = now(state).saturating_add(seconds);
+                    let ends = state.timer_ends_in(seconds);
                     if set(name.clone(), ends) {
                         say(
                             NoticeKind::Info,
@@ -215,8 +232,8 @@ mod tests {
             }
         );
         assert_eq!(asked("cata off"), Asked::Off("cata".to_owned()));
-        assert_eq!(asked("cata"), Asked::Unread("cata".to_owned()));
-        assert_eq!(asked("cata soon"), Asked::Unread("cata soon".to_owned()));
+        assert_eq!(asked("cata"), Asked::Default("cata".to_owned()));
+        assert_eq!(asked("dark cata"), Asked::Default("dark cata".to_owned()));
     }
 
     #[test]

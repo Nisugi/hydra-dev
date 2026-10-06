@@ -43,5 +43,5 @@ mod wrayth;
 
 pub use edit::change;
 pub use file::{FILE, HighlightFile, Rule, Say};
-pub use matcher::{Fired, Matcher, Response};
+pub use matcher::{Fired, Matcher, Response, Timing};
 pub use wrayth::{Imported, import_wrayth};

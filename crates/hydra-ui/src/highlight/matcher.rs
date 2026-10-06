@@ -41,6 +41,27 @@ struct Built {
     alert: Option<super::Say>,
     notify: Option<super::Say>,
     cooldown: Duration,
+    timer: Option<Timer>,
+}
+
+/// A built highlight's timer: its name, its default duration, the group
+/// whose number says how long instead and what that number is multiplied
+/// by, and its down message.
+#[derive(Debug)]
+struct Timer {
+    name: String,
+    seconds: u32,
+    caught: Option<(usize, u32)>,
+    down: Option<Regex>,
+}
+
+/// A timer of the player's own a highlight starts or ends.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Timing {
+    /// The timer's name.
+    pub name: String,
+    /// How many seconds it runs; `None` clears it.
+    pub seconds: Option<u32>,
 }
 
 /// What a highlight that found something calls for.
@@ -56,6 +77,8 @@ pub struct Fired {
     pub notify: Option<String>,
     /// How long before it calls again.
     pub cooldown: Duration,
+    /// The timer it starts or clears.
+    pub timer: Option<Timing>,
 }
 
 /// What the highlights made of one line.
@@ -137,6 +160,24 @@ impl Matcher {
         let mut fired = Vec::new();
         let mut whole_lines = Vec::new();
         for built in &self.built {
+            // A timer's down message ends it: its own call, apart from what
+            // the up message calls for.
+            if let Some(timer) = &built.timer
+                && let Some(down) = &timer.down
+                && down.is_match(&text)
+            {
+                fired.push(Fired {
+                    name: format!("{} (down)", built.name),
+                    sound: None,
+                    alert: None,
+                    notify: None,
+                    cooldown: built.cooldown,
+                    timer: Some(Timing {
+                        name: timer.name.clone(),
+                        seconds: None,
+                    }),
+                });
+            }
             let mut found = built
                 .pattern
                 .find_iter(&text)
@@ -160,8 +201,13 @@ impl Matcher {
                 alert: built.alert.as_ref().and_then(|say| say.of(&text)),
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
                 cooldown: built.cooldown,
+                timer: built.timing(&text),
             };
-            if calls.sound.is_some() || calls.alert.is_some() || calls.notify.is_some() {
+            if calls.sound.is_some()
+                || calls.alert.is_some()
+                || calls.notify.is_some()
+                || calls.timer.is_some()
+            {
                 fired.push(calls);
             }
         }
@@ -247,6 +293,7 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         Some(seconds) => return Err(format!("its cooldown {seconds} is not a number of seconds")),
         None => COOLDOWN,
     };
+    let timer = timer(rule, &pattern)?;
     Ok(Built {
         name: name.to_owned(),
         pattern,
@@ -258,7 +305,95 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         alert: rule.alert.clone(),
         notify: rule.notify.clone(),
         cooldown,
+        timer,
     })
+}
+
+/// `rule`'s timer, against its built `pattern`: a name and a default
+/// duration it must have, and the rest it may.
+fn timer(rule: &Rule, pattern: &Regex) -> Result<Option<Timer>, String> {
+    let name = rule
+        .timer
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty());
+    let Some(name) = name else {
+        let timed = rule.seconds.is_some()
+            || rule.caught.is_some()
+            || rule.times.is_some()
+            || rule.down.is_some();
+        return if timed {
+            Err("it has a timer's seconds or down message, and no timer to name".to_owned())
+        } else {
+            Ok(None)
+        };
+    };
+    let seconds = rule
+        .seconds
+        .filter(|seconds| *seconds > 0)
+        .ok_or_else(|| format!("its timer `{name}` has no seconds, its default duration"))?;
+    let caught = rule
+        .caught
+        .as_deref()
+        .map(|written| {
+            written
+                .trim()
+                .strip_prefix('$')
+                .and_then(|group| group.parse::<usize>().ok())
+                .filter(|group| *group > 0 && *group < pattern.captures_len())
+                .map(|group| (group, rule.times.unwrap_or(1)))
+                .ok_or_else(|| format!("its caught `{written}` is no group its pattern has, as $1"))
+        })
+        .transpose()?;
+    let down = rule
+        .down
+        .as_deref()
+        .map(str::trim)
+        .filter(|down| !down.is_empty())
+        .map(|down| {
+            RegexBuilder::new(&regex::escape(down))
+                .case_insensitive(!rule.case_sensitive)
+                .size_limit(SIZE_LIMIT)
+                .build()
+                .map_err(|why| format!("its down message does not read: {why}"))
+        })
+        .transpose()?;
+    Ok(Some(Timer {
+        name: name.to_owned(),
+        seconds,
+        caught,
+        down,
+    }))
+}
+
+impl Built {
+    /// The timer its up message starts on `text`, which it found something
+    /// in: for the number caught, when it caught one, else its default.
+    fn timing(&self, text: &str) -> Option<Timing> {
+        let timer = self.timer.as_ref()?;
+        let caught = timer.caught.and_then(|(group, by)| {
+            let caught = self.pattern.captures(text)?.get(group)?;
+            let number: u32 = caught.as_str().trim().parse().ok()?;
+            number.checked_mul(by).filter(|seconds| *seconds > 0)
+        });
+        Some(Timing {
+            name: timer.name.clone(),
+            seconds: Some(caught.unwrap_or(timer.seconds)),
+        })
+    }
+}
+
+impl Matcher {
+    /// The default duration of the timer `name`, in seconds, as its
+    /// highlight gives it: what `.timer <name>` runs it for.
+    #[must_use]
+    pub fn timer_seconds(&self, name: &str) -> Option<u32> {
+        self.built
+            .iter()
+            .filter_map(|built| built.timer.as_ref())
+            .find(|timer| timer.name.eq_ignore_ascii_case(name))
+            .map(|timer| timer.seconds)
+    }
 }
 
 /// Whether `c` is a word's: a letter, a digit or `_`.

@@ -40,6 +40,17 @@ fn the_form_holds_every_part_of_a_highlight() {
     };
     assert_eq!(Draft::of("lnet", &pattern).rule(), pattern);
     assert_eq!(Draft::default().rule().category, "General");
+    // A timer: up message, default duration, the number caught, down.
+    let stun = Rule {
+        regex: Some(r"stunned(?: for (\d+) rounds)?".to_owned()),
+        timer: Some("stun".to_owned()),
+        seconds: Some(10),
+        caught: Some("$1".to_owned()),
+        times: Some(5),
+        down: Some("You shake off the stun".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(Draft::of("stun", &stun).rule(), stun);
 }
 
 /// Draw `editor` over `file`, doing `then` to the harness after a first

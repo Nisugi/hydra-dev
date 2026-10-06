@@ -11,6 +11,23 @@ use std::collections::BTreeMap;
 
 use hydra_protocol::Frame;
 
+use super::GameState;
+
+impl GameState {
+    /// The second a timer of the player's own started now ends, `seconds`
+    /// on: by the game's clock, or this machine's before the game has said.
+    #[must_use]
+    pub fn timer_ends_in(&self, seconds: u32) -> u32 {
+        let now = self.game_time_now().unwrap_or_else(|| {
+            let since = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs());
+            u32::try_from(since).unwrap_or(u32::MAX)
+        });
+        now.saturating_add(seconds)
+    }
+}
+
 /// The timers, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CustomTimers {

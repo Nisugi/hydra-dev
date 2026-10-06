@@ -79,6 +79,25 @@ pub struct Rule {
     /// unless said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cooldown: Option<f64>,
+    /// A timer of the player's own, by name, that its words -- the timer's
+    /// up message -- start: the Timers widget counts it down. `.timer
+    /// <name>` starts it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timer: Option<String>,
+    /// How long its timer runs unless the up message says: its default
+    /// duration, in seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seconds: Option<u32>,
+    /// `"$1"`: the up message says how long, the number its pattern's first
+    /// group caught (`"$2"` the second's), in place of the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caught: Option<String>,
+    /// What a number caught is multiplied by: 5 for rounds of five seconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub times: Option<u32>,
+    /// The timer's down message: words that end it, as `text` finds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub down: Option<String>,
     /// Whose it is, by name or `GAME:Name`; none, everyone's.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub characters: Vec<String>,
@@ -107,6 +126,11 @@ impl Default for Rule {
             alert: None,
             notify: None,
             cooldown: None,
+            timer: None,
+            seconds: None,
+            caught: None,
+            times: None,
+            down: None,
             characters: Vec::new(),
             origin: None,
             off: false,

@@ -72,6 +72,16 @@ pub(crate) struct Draft {
     notify: (Says, String),
     cooldown: f64,
     characters: String,
+    /// The timer it starts: its name, none when it starts none.
+    timer: String,
+    /// Its default duration, in seconds.
+    seconds: u32,
+    /// `$1`: the up message's number, in place of the default.
+    caught: String,
+    /// What that number is multiplied by.
+    times: u32,
+    /// Its down message.
+    down: String,
     /// Kept as it was: where an import brought it from.
     origin: Option<String>,
     /// Kept as it was: the list switches it.
@@ -114,6 +124,11 @@ impl Draft {
             notify: Says::of(rule.notify.as_ref()),
             cooldown: rule.cooldown.unwrap_or(COOLDOWN),
             characters: rule.characters.join(", "),
+            timer: rule.timer.clone().unwrap_or_default(),
+            seconds: rule.seconds.unwrap_or(0),
+            caught: rule.caught.clone().unwrap_or_default(),
+            times: rule.times.unwrap_or(1),
+            down: rule.down.clone().unwrap_or_default(),
             origin: rule.origin.clone(),
             off: rule.off,
             test: String::new(),
@@ -150,6 +165,11 @@ impl Draft {
                 .filter(|name| !name.is_empty())
                 .map(str::to_owned)
                 .collect(),
+            timer: written(&self.timer),
+            seconds: (self.seconds > 0).then_some(self.seconds),
+            caught: written(&self.caught),
+            times: (self.times != 1).then_some(self.times),
+            down: written(&self.down),
             origin: self.origin.clone(),
             off: self.off,
         }
@@ -176,6 +196,7 @@ impl Draft {
                 self.what(ui, categories);
                 self.look(ui);
                 self.attention(ui);
+                self.timed(ui);
             });
         ui.add_space(6.0);
         ui.horizontal(|ui| {
@@ -308,6 +329,47 @@ impl Draft {
         ui.end_row();
     }
 
+    /// The timer it starts: its name, its default duration, the number its
+    /// up message may say instead, and its down message.
+    fn timed(&mut self, ui: &mut egui::Ui) {
+        ui.label("Timer");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.timer)
+                .hint_text("none; or a name, which these words start"),
+        )
+        .on_hover_text(
+            "A countdown of your own, shown by the Timers widget: .timer <name> starts it too",
+        );
+        ui.end_row();
+        if self.timer.trim().is_empty() {
+            return;
+        }
+        ui.label("Default duration");
+        ui.add(
+            egui::DragValue::new(&mut self.seconds)
+                .range(0..=86_400)
+                .suffix(" s"),
+        );
+        ui.end_row();
+        ui.label("Up message says");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.caught)
+                    .desired_width(48.0)
+                    .hint_text("$1"),
+            )
+            .on_hover_text(
+                "The number a group of the pattern caught, in place of the default: $1 the first",
+            );
+            ui.label("times");
+            ui.add(egui::DragValue::new(&mut self.times).range(1..=3600));
+        });
+        ui.end_row();
+        ui.label("Down message");
+        ui.add(egui::TextEdit::singleline(&mut self.down).hint_text("words that end it"));
+        ui.end_row();
+    }
+
     /// A line to try the highlight on, and what it makes of it.
     fn try_it(&mut self, ui: &mut egui::Ui) {
         ui.strong("Try it");
@@ -350,9 +412,21 @@ impl Draft {
             if let Some(notify) = &fired.notify {
                 said.push(format!("Notification: {notify}"));
             }
+            if let Some(timing) = &fired.timer {
+                said.push(match timing.seconds {
+                    Some(seconds) => format!("Timer {}: {seconds} s", timing.name),
+                    None => format!("Timer {}: ended", timing.name),
+                });
+            }
         }
         for line in said {
             ui.label(line);
         }
     }
+}
+
+/// `words`, trimmed, unless there are none.
+fn written(words: &str) -> Option<String> {
+    let words = words.trim();
+    (!words.is_empty()).then(|| words.to_owned())
 }

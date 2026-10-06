@@ -175,6 +175,9 @@ pub struct Story {
     alerts: VecDeque<(Instant, String)>,
     /// Sounds and notifications not yet taken.
     calls: Vec<Call>,
+    /// Timers of the player's own the highlights started or cleared, not
+    /// yet taken.
+    timers: Vec<crate::highlight::Timing>,
     /// The lines under way of the text not shown: the game's, in Lich's
     /// view, for the highlights' calls; Lich's own, in the game's.
     beside: BTreeMap<String, Vec<Run>>,
@@ -309,6 +312,11 @@ impl Story {
         std::mem::take(&mut self.calls)
     }
 
+    /// The timers the highlights started or cleared since last taken.
+    pub fn timers(&mut self) -> Vec<crate::highlight::Timing> {
+        std::mem::take(&mut self.timers)
+    }
+
     /// What highlights that found something call for, each once in its
     /// cooldown.
     fn attend(&mut self, fired: Vec<crate::highlight::Fired>) {
@@ -327,6 +335,9 @@ impl Story {
                 while self.alerts.len() > MAX_ALERTS {
                     self.alerts.pop_front();
                 }
+            }
+            if let Some(timing) = fired.timer {
+                self.timers.push(timing);
             }
             if fired.sound.is_some() || fired.notify.is_some() {
                 self.calls.push(Call {
@@ -867,6 +878,36 @@ mod tests {
         <streamWindow id=\"thoughts\" title=\"Thoughts\" styleIfClosed=\"thought\"/>\n\
         <streamWindow id=\"logons\" title=\"Arrivals\"/>\n\
         <streamWindow id='voln' title='Voln' ifClosed='thoughts'/>\n";
+
+    /// A highlight's timer is taken once in its cooldown, its seconds from
+    /// the number it caught.
+    #[test]
+    fn a_highlights_timer_is_taken_from_the_story() {
+        use crate::highlight::{HighlightFile, Matcher, Timing};
+        let file = HighlightFile::parse(concat!(
+            "[highlight.stun]\n",
+            r"regex = 'stunned for (\d+) rounds'",
+            "\ntimer = \"stun\"\nseconds = 10\ncaught = \"$1\"\ntimes = 5\n",
+        ))
+        .unwrap();
+        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            "You are stunned for 3 rounds!\nYou are stunned for 3 rounds!\n<prompt time=\"1\">&gt;</prompt>\n",
+        );
+        assert_eq!(
+            story.timers(),
+            [Timing {
+                name: "stun".to_owned(),
+                seconds: Some(15),
+            }],
+            "once in its cooldown"
+        );
+        assert!(story.timers().is_empty(), "taken");
+    }
 
     /// The highlights look at the story's lines and every stream's once:
     /// painted, hidden from both, and a banner and a sound once in each

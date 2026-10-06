@@ -63,7 +63,7 @@ pub(crate) fn install(
         crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
         crate::travel_command::family(handle.clone(), roster_name.clone(), characters),
         crate::quick_command::family(handle.clone()),
-        crate::timer_command::family(handle.clone()),
+        crate::timer_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {

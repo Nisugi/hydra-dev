@@ -12,6 +12,8 @@
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
+use hydra_model::GameState;
+use hydra_protocol::Frame;
 use hydra_session::{Event, SessionHandle, Snapshot, State};
 use hydra_ui::Story;
 
@@ -217,10 +219,27 @@ async fn feed(
                         let mut story = seat.story();
                         story.hear(&event);
                         let calls = story.calls();
+                        let timers = story.timers();
                         drop(story);
                         for call in calls {
                             highlights.call(&seat.name, call);
                         }
+                        // A highlight's timer of the player's own, kept with
+                        // the character as `.timer`'s is.
+                        let snapshot = lock(&seat.snapshot).clone();
+                        let frames = timers
+                            .into_iter()
+                            .map(|timing| Frame::Timer {
+                                value: timing.seconds.map_or(0, |seconds| {
+                                    snapshot.as_ref().map_or_else(
+                                        || GameState::default().timer_ends_in(seconds),
+                                        |snapshot| snapshot.state.timer_ends_in(seconds),
+                                    )
+                                }),
+                                id: timing.name,
+                            })
+                            .collect();
+                        let _ = handle.fold_in(frames);
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
                     Err(RecvError::Closed) => ended = true,

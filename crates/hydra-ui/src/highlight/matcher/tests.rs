@@ -225,6 +225,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
             cooldown: Duration::from_secs(3),
+            timer: None,
         }]
     );
     assert_eq!(
@@ -292,4 +293,114 @@ fn a_highlight_that_cannot_be_built_is_said_and_left_out() {
         [piece("é ü", None, None)],
         "nothing to paint"
     );
+}
+
+/// What `rule` calls for on `line`: the timer, if it starts or ends one.
+fn timed(rule: Rule, line: &str) -> Option<Timing> {
+    matcher(vec![("t", rule)])
+        .respond(&[StyledRun::plain(line)])
+        .fired
+        .into_iter()
+        .find_map(|fired| fired.timer)
+}
+
+/// A timer as a spell has one: its up message starts it for its default
+/// duration, or for the number the up message caught, times what it says;
+/// its down message ends it.
+#[test]
+fn a_timers_up_message_starts_it_and_its_down_message_ends_it() {
+    let cata = Rule {
+        timer: Some("cata".to_owned()),
+        seconds: Some(300),
+        down: Some("The dark cataclysm fades".to_owned()),
+        ..rule("You feel the dark cataclysm")
+    };
+    let started = |seconds| {
+        Some(Timing {
+            name: "cata".to_owned(),
+            seconds: Some(seconds),
+        })
+    };
+    assert_eq!(
+        timed(cata.clone(), "You feel the dark cataclysm take hold."),
+        started(300)
+    );
+    assert_eq!(
+        timed(cata.clone(), "The dark cataclysm fades from you."),
+        Some(Timing {
+            name: "cata".to_owned(),
+            seconds: None,
+        }),
+        "down"
+    );
+    assert_eq!(timed(cata.clone(), "You feel fine."), None);
+    assert_eq!(
+        matcher(vec![("t", cata)]).timer_seconds("CATA"),
+        Some(300),
+        "its default, for .timer cata"
+    );
+
+    let stun = Rule {
+        regex: Some(r"stunned(?: for (\d+) rounds)?".to_owned()),
+        text: None,
+        timer: Some("stun".to_owned()),
+        seconds: Some(10),
+        caught: Some("$1".to_owned()),
+        times: Some(5),
+        ..Rule::default()
+    };
+    assert_eq!(
+        timed(stun.clone(), "You are stunned for 3 rounds!"),
+        Some(Timing {
+            name: "stun".to_owned(),
+            seconds: Some(15),
+        }),
+        "the rounds it says"
+    );
+    assert_eq!(
+        timed(stun, "You are stunned!"),
+        Some(Timing {
+            name: "stun".to_owned(),
+            seconds: Some(10),
+        }),
+        "its default when it says none"
+    );
+}
+
+/// A timer with no default duration, a group the pattern does not have,
+/// or a timer's part with no timer to name is refused, and says why.
+#[test]
+fn a_timer_that_cannot_run_is_refused() {
+    for (rule, why) in [
+        (
+            Rule {
+                timer: Some("cata".to_owned()),
+                ..rule("cataclysm")
+            },
+            "default duration",
+        ),
+        (
+            Rule {
+                regex: Some(r"stunned for (\d+)".to_owned()),
+                text: None,
+                timer: Some("stun".to_owned()),
+                seconds: Some(10),
+                caught: Some("$2".to_owned()),
+                ..Rule::default()
+            },
+            "$2",
+        ),
+        (
+            Rule {
+                down: Some("fades".to_owned()),
+                ..rule("cataclysm")
+            },
+            "no timer",
+        ),
+    ] {
+        let Err(said) = Matcher::check_rule("t", &rule) else {
+            panic!("{rule:?} was taken");
+        };
+        assert!(said.contains(why), "{said}");
+    }
 }
