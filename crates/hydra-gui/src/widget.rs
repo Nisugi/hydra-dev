@@ -21,6 +21,7 @@ pub(crate) mod effects;
 pub(crate) mod find;
 #[cfg(feature = "doll-infinite")]
 pub(crate) mod infinite;
+mod inventory;
 mod kind;
 mod lines;
 mod listed;

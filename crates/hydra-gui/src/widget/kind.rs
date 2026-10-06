@@ -108,6 +108,9 @@ pub(crate) enum Widget {
     Reserve,
     /// The containers the game has shown, and what each holds.
     Containers,
+    /// The whole inventory, as the game's inventory manager gives it:
+    /// every container, open or not, with weights and capacities.
+    Inventory,
     /// When the next pulse comes.
     Pulse,
     /// The world events under way.
@@ -198,6 +201,7 @@ impl Widget {
         every.extend(PANEL_STREAMS.iter().map(|(id, _)| stream(id)));
         every.extend([
             Widget::Containers,
+            Widget::Inventory,
             Widget::Compass,
             Widget::Quick,
             Widget::Room,
@@ -352,6 +356,7 @@ impl Widget {
             Widget::Spellbook => "Spellbook",
             Widget::Reserve => "Reserve slots",
             Widget::Containers => "Containers",
+            Widget::Inventory => "Inventory",
             Widget::Pulse => "Pulse timer",
             Widget::WorldEvents => "World events",
             Widget::Indicator(indicator) => indicator.name(),
@@ -373,6 +378,7 @@ impl Widget {
             Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
             Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
             Widget::Containers
+            | Widget::Inventory
             | Widget::Compass
             | Widget::Minimap
             | Widget::Travel
@@ -570,7 +576,7 @@ impl Widget {
             Widget::Room => (320.0, 160.0),
             Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => (260.0, 40.0),
             Widget::ExperienceTotals | Widget::Resources | Widget::Reserve => (260.0, 60.0),
-            Widget::Spellbook | Widget::Containers => (280.0, 200.0),
+            Widget::Spellbook | Widget::Containers | Widget::Inventory => (280.0, 200.0),
             Widget::WorldEvents => (300.0, 80.0),
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)

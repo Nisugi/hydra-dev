@@ -113,6 +113,16 @@ pub(super) fn draw(
             scrolled(ui, &mut |ui| clicked = lists::reserve(ui, state, own));
             return clicked;
         }
+        // Another character's only shows: its ids are not this window's to
+        // send.
+        Widget::Inventory => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| {
+                clicked = super::inventory::inventory(ui, state, own);
+            });
+            return clicked;
+        }
         Widget::Containers => {
             let mut clicked = None;
             let own = seen.who.is_none();
