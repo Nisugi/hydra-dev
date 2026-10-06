@@ -122,3 +122,41 @@ async fn nothing_is_sent_once_the_session_has_ended() {
         Sending::Lost
     );
 }
+
+/// A script's quick bar, written by the player's Lich as its own (after a
+/// line it marked as the game's), reaches the model and the windows: the
+/// bar, and the switch to it. What Lich passes on from the game is not
+/// folded in again.
+#[tokio::test(start_paused = true)]
+async fn a_scripts_dialog_reaches_the_model() {
+    let (source, _game) = AnsweringSource::new(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let mut events = handle.subscribe();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    let door = handle.lich_door();
+    door.show(b"\x1f<openDialog id='gamebar' location='quickBar'><dialogData id='gamebar'><link id='x' value='x' cmd='x'/></dialogData></openDialog>\n");
+    door.show(b"<openDialog id=\"quick-foreach-1\" location=\"quickBar\" title=\"foreach\"><dialogData id=\"quick-foreach-1\" clear=\"true\"><label id=\"s\" value=\"Running\"/><sep/><link id=\"k\" value=\"stop\" cmd=\";kill foreach\"/></dialogData></openDialog><switchQuickBar id=\"quick-foreach-1\" />\n");
+    tokio::time::sleep(Duration::from_millis(10)).await;
+
+    let state = handle.snapshot().await.expect("a snapshot").state;
+    let bar = state
+        .dialogs
+        .get("quick-foreach-1")
+        .expect("the script's bar");
+    assert_eq!(bar.location(), Some("quickBar"));
+    assert_eq!(bar.parts.len(), 3);
+    assert_eq!(state.dialogs.quick_bar.as_deref(), Some("quick-foreach-1"));
+    assert!(
+        state.dialogs.get("gamebar").is_none(),
+        "the game's, not Lich's"
+    );
+    let switched = std::iter::from_fn(|| events.try_recv().ok()).any(|event| {
+        matches!(&event, Event::Frame(frame)
+            if matches!(**frame, hydra_protocol::Frame::QuickbarSwitch { ref id } if id == "quick-foreach-1"))
+    });
+    assert!(switched, "published for the windows");
+    running.abort();
+}

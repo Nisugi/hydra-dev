@@ -72,6 +72,7 @@ use tokio::sync::{broadcast, mpsc};
 use crate::claimant::{Claimed, DEFAULT_SYMBOL};
 use crate::command::Written;
 use crate::{Event, Notice, Origin, SessionHandle};
+use hydra_protocol::Frame;
 
 use text::LichText;
 pub use text::Mark;
@@ -375,12 +376,22 @@ impl LichDoor {
     /// whose line it was, to the windows.
     pub fn show(&self, chunk: &[u8]) {
         let frames = lock(&self.handle.lich).text.read(chunk);
+        // A script's own dialogs are for the frontend, as the game's are:
+        // its quick bar, its windows. The game's, passed on, are already in.
+        let dialogs: Vec<Frame> = frames
+            .iter()
+            .filter(|(frame, mark)| *mark == Mark::Lich && is_dialog(frame))
+            .map(|(frame, _)| frame.clone())
+            .collect();
         for (frame, mark) in frames {
             let _ = self.handle.events.send(Event::LichShown {
                 frame: Box::new(frame),
                 mark,
             });
         }
+        // A session too busy to take them misses them; a script sends its
+        // bar again as it changes.
+        let _ = self.handle.fold_in(dialogs);
     }
 
     /// Whether the session has ended, so no Lich attaches to it.
@@ -430,6 +441,22 @@ impl LichDoor {
     /// Tell the player something.
     pub fn say(&self, notice: Notice) {
         self.handle.say(notice);
+    }
+}
+
+/// Whether `frame` is one of a dialog's: what a script draws in the
+/// frontend's own windows and quick bar.
+fn is_dialog(frame: &Frame) -> bool {
+    match frame {
+        Frame::DialogOpen { .. }
+        | Frame::DialogPanelOpen { .. }
+        | Frame::ClearDialogData { .. }
+        | Frame::CloseDialog { .. }
+        | Frame::DialogWidgets(_)
+        | Frame::QuickbarSwitch { .. } => true,
+        Frame::Label { dialog, .. } => dialog.is_some(),
+        Frame::ProgressBar(bar) => bar.dialog.is_some(),
+        _ => false,
     }
 }
 

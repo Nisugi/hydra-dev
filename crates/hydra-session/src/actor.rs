@@ -358,6 +358,12 @@ impl<S: ByteSource> SessionActor<S> {
                     return Some(EndReason::Cancelled);
                 }
             }
+            Inbox::Frames(frames) => {
+                for frame in frames {
+                    self.state.apply(&frame);
+                    let _ = self.events.send(Event::Frame(Box::new(frame)));
+                }
+            }
         }
         None
     }

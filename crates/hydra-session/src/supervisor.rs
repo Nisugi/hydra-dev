@@ -520,6 +520,9 @@ fn answer_between(
             let _ = reply.send(Farewell::Unsent);
             return true;
         }
+        // No state to fold them into until the next connection, which the
+        // game fills afresh.
+        Inbox::Frames(_) => {}
     }
     false
 }
