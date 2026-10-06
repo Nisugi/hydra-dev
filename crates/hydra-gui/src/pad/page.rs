@@ -56,6 +56,7 @@ enum Tab {
     Bindings,
     Rumble,
     Tuning,
+    Wheels,
 }
 
 /// What a bind does, as the form picks it.
@@ -181,6 +182,8 @@ pub(crate) struct ControllerPage {
     /// from: the file's changing starts them again.
     drafts: Vec<Pattern>,
     read: Vec<Pattern>,
+    /// The *Wheels* tab.
+    wheels: super::wheel_page::WheelEditor,
 }
 
 impl ControllerPage {
@@ -206,6 +209,7 @@ impl ControllerPage {
                 (Tab::Bindings, "Bindings"),
                 (Tab::Rumble, "Rumble"),
                 (Tab::Tuning, "Tuning"),
+                (Tab::Wheels, "Wheels"),
             ] {
                 ui.selectable_value(&mut self.tab, tab, name);
             }
@@ -219,6 +223,7 @@ impl ControllerPage {
                     Tab::Bindings => self.bindings(ui, view),
                     Tab::Rumble => self.rumble(ui, view),
                     Tab::Tuning => tuning(ui, view),
+                    Tab::Wheels => self.wheels.show(ui, view),
                 };
             });
         asked

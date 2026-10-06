@@ -354,7 +354,7 @@ impl View {
         }
         let mut slices = real.to_vec();
         slices.push(Slice {
-            label: "◂ Back".to_owned(),
+            label: "< Back".to_owned(),
             command: BACK.to_owned(),
             ..Slice::default()
         });

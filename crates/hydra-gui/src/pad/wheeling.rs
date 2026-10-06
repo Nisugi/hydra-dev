@@ -511,7 +511,7 @@ fn ring(
             (visuals.text_color(), 14.0)
         };
         let label = if slice.is_folder() {
-            format!("{} ▸", slice.label)
+            format!("{} >", slice.label)
         } else if slice.is_none_type() && slice.label.is_empty() {
             "·".to_owned()
         } else {

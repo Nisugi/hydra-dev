@@ -54,6 +54,7 @@ mod rumble;
 mod stick;
 mod tuning;
 mod wheel;
+mod wheel_page;
 mod wheeling;
 mod write;
 

@@ -377,3 +377,27 @@ fn the_portals_wheel_fires_hydras_go2() {
         "no ways, no wheel"
     );
 }
+
+/// The wheel as drawn open on Hydra's default ring, a slice committed.
+#[test]
+fn the_wheel_as_drawn() {
+    use egui_kittest::Harness;
+    let (file, _) = ControllerFile::hydras();
+    let binds = Binds::of(&file, None);
+    let view = Pad::view(&binds, wheel::DEFAULT, &[], (&[], None)).expect("a ring");
+    let mut open = wheel::Open::new(wheel::DEFAULT, false);
+    let timing = binds.tuning.timing();
+    let began = std::time::Instant::now();
+    open.aim(&view, &timing, (0.0, 1.0), began);
+    open.aim(
+        &view,
+        &timing,
+        (0.0, 1.0),
+        began + std::time::Duration::from_millis(200),
+    );
+    let mut harness = Harness::builder()
+        .with_size((700.0, 560.0))
+        .build_ui(|ui| wheeling::draw(ui.ctx(), &open, &view, &timing, true));
+    harness.run();
+    crate::fixture::picture(&mut harness, "controller_wheel");
+}

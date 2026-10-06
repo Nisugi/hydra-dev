@@ -13,6 +13,7 @@ use toml_edit::{Array, DocumentMut, InlineTable, Item, Table, Value, value};
 
 use super::ControllerFile;
 use super::rumble::Pattern;
+use super::wheel::{DEFAULT, Slice};
 
 /// What a bind is made to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,6 +48,75 @@ pub(crate) enum ControllerChange {
     },
     /// A tuning field made a word or a number.
     Tune { key: String, to: Tuned },
+    /// The wheel `name` made these slices, or taken out.
+    Wheel {
+        name: String,
+        ring: Option<Vec<Slice>>,
+    },
+    /// The wheel `name` aimed with a stick of its own, and its first slice
+    /// set at an angle; none, the usual.
+    WheelMeta {
+        name: String,
+        stick: Option<String>,
+        start: Option<f32>,
+    },
+    /// The wheel `name` opened by `button`, every other button that opened
+    /// it let go; by none, none.
+    WheelButton {
+        name: String,
+        button: Option<String>,
+    },
+}
+
+/// The action a button opens the wheel `name` with.
+pub(crate) fn wheel_action(name: &str) -> String {
+    if name == DEFAULT {
+        "controller_wheel".to_owned()
+    } else {
+        format!("controller_wheel:{name}")
+    }
+}
+
+/// `slice` as the file writes it, its folder's slices within it.
+fn slice_table(slice: &Slice) -> InlineTable {
+    let mut table = InlineTable::new();
+    table.insert("label", Value::from(slice.label.as_str()));
+    if !slice.command.is_empty() {
+        table.insert("command", Value::from(slice.command.as_str()));
+    }
+    if let Some(color) = &slice.color {
+        table.insert("color", Value::from(color.as_str()));
+    }
+    if let Some(span) = slice.span {
+        table.insert("span", Value::from(f64::from(span)));
+    }
+    if let Some(inner) = slice.inner {
+        table.insert("inner", Value::from(i64::from(inner)));
+    }
+    if slice.back {
+        table.insert("back", Value::from(true));
+    }
+    if let Some(fire) = &slice.fire_type {
+        table.insert("fire_type", Value::from(fire.as_str()));
+    }
+    if !slice.slices.is_empty() {
+        let mut inner = Array::new();
+        for child in &slice.slices {
+            inner.push(Value::InlineTable(slice_table(child)));
+        }
+        table.insert("slices", Value::Array(inner));
+    }
+    table
+}
+
+/// A ring as the file writes it: an array of tables, a folder's slices
+/// within its own.
+fn ring_tables(ring: &[Slice]) -> toml_edit::ArrayOfTables {
+    let mut tables = toml_edit::ArrayOfTables::new();
+    for slice in ring {
+        tables.push(slice_table(slice).into_table());
+    }
+    tables
 }
 
 /// A tuning field's value.
@@ -157,6 +227,43 @@ fn make(document: &mut DocumentMut, change: &ControllerChange) -> Result<String,
             Ok(format!("{moment} rumbles {pattern}"))
         }
         ControllerChange::Pattern { at, to } => pattern(document, *at, to.as_ref()),
+        ControllerChange::Wheel { name, ring } => wheel(document, name, ring.as_deref()),
+        ControllerChange::WheelMeta { name, stick, start } => {
+            let metas = table(document, "controller_wheels_meta")?;
+            let meta = metas
+                .entry(name)
+                .or_insert_with(|| Item::Table(Table::new()))
+                .as_table_mut()
+                .ok_or("a wheel's settings are not a table this can change")?;
+            match stick {
+                Some(stick) => meta.insert("stick", value(stick.as_str())),
+                None => meta.remove("stick"),
+            };
+            match start {
+                Some(start) => meta.insert("start", value(f64::from(*start))),
+                None => meta.remove("start"),
+            };
+            Ok(format!("The {name} wheel's settings are kept"))
+        }
+        ControllerChange::WheelButton { name, button } => {
+            let action = wheel_action(name);
+            let binds = table(document, "controller")?;
+            let opening: Vec<String> = binds
+                .iter()
+                .filter(|(_, bound)| bound.as_str() == Some(action.as_str()))
+                .map(|(key, _)| key.to_owned())
+                .collect();
+            for key in opening {
+                binds.remove(&key);
+            }
+            match button {
+                Some(button) => {
+                    binds.insert(button, value(action.as_str()));
+                    Ok(format!("{button} opens the {name} wheel"))
+                }
+                None => Ok(format!("No button opens the {name} wheel")),
+            }
+        }
         ControllerChange::Tune { key, to } => {
             let tuning = table(document, "controller_tuning")?;
             match to {
@@ -214,6 +321,40 @@ fn pattern(
         }
         _ => Err("that pattern is no longer in the file".to_owned()),
     }
+}
+
+/// The wheel `name` made `ring`, or taken out with its settings.
+fn wheel(document: &mut DocumentMut, name: &str, ring: Option<&[Slice]>) -> Result<String, String> {
+    if name == DEFAULT {
+        // The default wheel is [[controller_wheel]]; a
+        // [controller_wheels.default] is let go, so one ring is the default.
+        if let Some(named) = document
+            .get_mut("controller_wheels")
+            .and_then(Item::as_table_mut)
+        {
+            named.remove(DEFAULT);
+        }
+        let Some(ring) = ring else {
+            document.remove("controller_wheel");
+            return Ok("The default wheel is taken out".to_owned());
+        };
+        document.insert("controller_wheel", Item::ArrayOfTables(ring_tables(ring)));
+        return Ok("The default wheel is kept".to_owned());
+    }
+    let named = table(document, "controller_wheels")?;
+    named.set_implicit(true);
+    let Some(ring) = ring else {
+        named.remove(name);
+        if let Some(metas) = document
+            .get_mut("controller_wheels_meta")
+            .and_then(Item::as_table_mut)
+        {
+            metas.remove(name);
+        }
+        return Ok(format!("The {name} wheel is taken out"));
+    };
+    named.insert(name, Item::ArrayOfTables(ring_tables(ring)));
+    Ok(format!("The {name} wheel is kept"))
 }
 
 fn save(path: &Path, text: &str) -> std::io::Result<()> {
@@ -347,5 +488,78 @@ command = "look"
     #[test]
     fn a_file_that_does_not_read_is_left() {
         assert!(changed("[controller", &ControllerChange::RumbleOn(true)).is_err());
+    }
+
+    /// A wheel written, a folder's slices within, read back as it was; its
+    /// button and settings; and taken out.
+    #[test]
+    fn a_wheel_is_written_and_read_back() {
+        let ring = vec![
+            Slice {
+                label: "hit".into(),
+                command: "attack".into(),
+                span: Some(90.0),
+                fire_type: Some("edge".into()),
+                ..Slice::default()
+            },
+            Slice {
+                label: "stance".into(),
+                color: Some("#2e8b57".into()),
+                slices: vec![Slice {
+                    label: "defensive".into(),
+                    command: "stance defensive".into(),
+                    inner: Some(70),
+                    ..Slice::default()
+                }],
+                ..Slice::default()
+            },
+        ];
+        let mut text = FILE.to_owned();
+        for made in [
+            ControllerChange::Wheel {
+                name: "combat".into(),
+                ring: Some(ring.clone()),
+            },
+            ControllerChange::Wheel {
+                name: DEFAULT.into(),
+                ring: Some(ring.clone()),
+            },
+            ControllerChange::WheelMeta {
+                name: "combat".into(),
+                stick: Some("right".into()),
+                start: Some(45.0),
+            },
+            ControllerChange::WheelButton {
+                name: "combat".into(),
+                button: Some("l1".into()),
+            },
+            ControllerChange::WheelButton {
+                name: "combat".into(),
+                button: Some("r1".into()),
+            },
+        ] {
+            text = change(&text, &made);
+        }
+        assert!(text.contains("# My controller."));
+        let (file, problems) = ControllerFile::read(&text);
+        assert!(problems.is_empty(), "{problems:?}\n{text}");
+        assert_eq!(file.wheels.level("combat", &[]), Some(ring.as_slice()));
+        assert_eq!(file.wheels.level(DEFAULT, &[]), Some(ring.as_slice()));
+        assert_eq!(file.wheels.meta["combat"].start, Some(45.0));
+        assert!(!file.binds.contains_key("l1"), "the old button let go");
+        assert_eq!(
+            file.binds.get("r1"),
+            Some(&super::super::Bound::Wheel(Some("combat".into())))
+        );
+        let text = change(
+            &text,
+            &ControllerChange::Wheel {
+                name: "combat".into(),
+                ring: None,
+            },
+        );
+        let (file, _) = ControllerFile::read(&text);
+        assert!(file.wheels.level("combat", &[]).is_none());
+        assert!(!file.wheels.meta.contains_key("combat"));
     }
 }
