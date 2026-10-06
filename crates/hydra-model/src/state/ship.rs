@@ -228,6 +228,9 @@ pub struct Ship {
     pub waters: Option<Waters>,
     /// The pier the ship lies at, until it departs.
     pub berth: Option<Berth>,
+    /// Whether the ocean is watched: its views arrive on their own stream
+    /// at every move. From `WATCH OCEAN`'s answer, or a view so arriving.
+    pub watched_ocean: bool,
     /// Where the character stepped aboard from: the pier, in port, when
     /// neither a dock handler nor an arrival named it.
     pub boarded: Option<Boarded>,
@@ -441,6 +444,14 @@ impl Ship {
         } else if text.ends_with("starts to rock as it drifts out into the open sea...") {
             self.berth = None;
             self.note(ShipEvent::Departed);
+        } else if text.starts_with("You begin to watch the ocean waters")
+            || text == "You are already watching the ocean."
+        {
+            self.watched_ocean = true;
+        } else if text == "You're already out on the ocean!" {
+            // Refused a departure: at sea, whatever else is known.
+            self.berth = None;
+            self.waters.get_or_insert_with(Waters::default).at_sea = true;
         } else if let Some(found) = p.arrived.captures(text) {
             self.gear.made_fast();
             self.berth = Some(Berth {
@@ -472,6 +483,18 @@ impl Ship {
             (None, None) => return,
         };
         self.moves = self.moves.wrapping_add(1);
+        // The move says how the sail stands: furled and drifting, fully
+        // open and at full speed, or between. One sail is known this way:
+        // the main deck's, the only one on a sloop.
+        let sail = match pace {
+            Pace::Drifting => gear::Sail::Raised,
+            Pace::Sailing => gear::Sail::Half,
+            Pace::FullSpeed => gear::Sail::Lowered,
+        };
+        self.gear.sails.insert("Main Deck".to_owned(), sail);
+        // And a ship that moves is at sea, whatever was known before.
+        self.berth = None;
+        self.waters.get_or_insert_with(Waters::default).at_sea = true;
         let leg = Leg {
             ordinal: self.moves,
             heading: heading.to_owned(),
@@ -563,6 +586,18 @@ impl Ship {
                 peer.seen.push(opening.waters);
             }
         } else {
+            // A pier looked at from the deck: the ship lies at it. Kept as the
+            // berth, which a watched ocean view in port does not replace.
+            if !opening.waters.at_sea && !opening.waters.watched {
+                self.berth = Some(Berth {
+                    port: None,
+                    pier: opening.waters.title.clone(),
+                    as_of: self.moves,
+                });
+            }
+            if opening.waters.watched {
+                self.watched_ocean = true;
+            }
             self.waters = Some(opening.waters);
         }
     }

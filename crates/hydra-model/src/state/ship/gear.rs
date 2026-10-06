@@ -73,6 +73,11 @@ pub struct Gear {
     pub crew: Vec<String>,
     /// The sky over the ship, as `CONSIDER` last described it.
     pub sky: Option<String>,
+    /// Wind called into the sail (Breeze): `true` from the gust that fills
+    /// it, `false` when the game says an additional gust -- one called while
+    /// the sail was already filled -- disperses. Both are said only by the
+    /// sail, and neither says when the wind itself ends.
+    pub wind: Option<bool>,
 }
 
 struct Patterns {
@@ -137,6 +142,11 @@ impl Gear {
         let p = patterns();
         self.read_anchor(text);
         self.read_gangplank(text);
+        if text.ends_with("ripples and billows with the sudden gust of wind.") {
+            self.wind = Some(true);
+        } else if text == "The additional gust of wind filling the canvas sail disperses." {
+            self.wind = Some(false);
+        }
         // The sails come loose and furl, every one.
         if text.starts_with("The sound of ropes coming free of the rigging") {
             for sail in self.sails.values_mut() {
@@ -207,7 +217,9 @@ impl Gear {
     }
 
     fn read_anchor(&mut self, text: &str) {
-        let up = if text.contains("as the anchor settles against the hull") {
+        let up = if text.contains("as the anchor settles against the hull")
+            || text == "The anchor is already up!"
+        {
             true
         } else if text.contains("chain is unfurled and the anchor is deployed")
             || text.starts_with("The anchor is already released")
@@ -231,6 +243,7 @@ impl Gear {
             true
         } else if text.contains("gangplank in both hands and pull it back up on the deck")
             || text.contains("gangplank a good shove, sending it back up on the deck")
+            || text == "There doesn't seem to be a gangplank deployed!"
         {
             false
         } else {
