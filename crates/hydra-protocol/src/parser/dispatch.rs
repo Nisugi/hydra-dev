@@ -205,8 +205,9 @@ impl Parser {
                 // both it and `clear='t'` mean the same thing: clear the
                 // dialog. A paired one additionally becomes the enclosing
                 // dialog for the `<progressBar>`s inside it.
-                let clears =
-                    text::attribute(tag, "clear").as_deref() == Some("t") || tag.ends_with("/>");
+                // A Lich script built with REXML writes `clear="true"`.
+                let clears = matches!(text::attribute(tag, "clear").as_deref(), Some("t" | "true"))
+                    || tag.ends_with("/>");
                 if clears {
                     frames.push(Frame::ClearDialogData { id: id.clone() });
                 }

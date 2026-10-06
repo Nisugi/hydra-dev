@@ -74,6 +74,9 @@ pub struct Dialog {
     pub title: Option<String>,
     /// Open: the game opened or filled it and has not closed it.
     pub open: bool,
+    /// Every attribute of its last `<openDialog>`, in wire order: where it
+    /// goes (`location=`), its kind, its size.
+    pub attrs: Vec<(String, String)>,
     /// Its parts, by their `id=`, in the order each first came.
     pub parts: Vec<(String, Part)>,
     /// When it last changed, in dialogs changed: which one goes first.
@@ -92,6 +95,17 @@ pub struct Dialogs {
     pub quick_bar: Option<String>,
 }
 
+impl Dialog {
+    /// Where the game put it, `location=`: `quickBar` for a quick bar.
+    #[must_use]
+    pub fn location(&self) -> Option<&str> {
+        self.attrs
+            .iter()
+            .find(|(name, _)| name == "location")
+            .map(|(_, value)| value.as_str())
+    }
+}
+
 impl Dialogs {
     /// The dialog `id`, if the game has sent it.
     #[must_use]
@@ -107,11 +121,20 @@ impl Dialogs {
     /// Fold `frame` in, when it is one of a dialog kept here.
     pub fn read(&mut self, frame: &Frame) {
         match frame {
-            Frame::DialogOpen { id, title, .. } | Frame::DialogPanelOpen { id, title, .. } => {
+            Frame::DialogOpen { id, title, attrs }
+            | Frame::DialogPanelOpen { id, title, attrs } => {
                 if let Some(dialog) = self.touch(id) {
                     dialog.open = true;
                     if title.is_some() {
                         dialog.title.clone_from(title);
+                    }
+                    // `<dialogData>` opens one too, with attributes of its
+                    // own: each kept by its name, the rest left as they were.
+                    for (name, value) in attrs {
+                        match dialog.attrs.iter_mut().find(|(each, _)| each == name) {
+                            Some((_, was)) => was.clone_from(value),
+                            None => dialog.attrs.push((name.clone(), value.clone())),
+                        }
                     }
                 }
             }
@@ -183,7 +206,13 @@ impl Dialogs {
             return;
         };
         dialog.open = true;
-        if let Some((_, was)) = dialog.parts.iter_mut().find(|(each, _)| each == id) {
+        // A part with no id is one of its own, a script's separator: after
+        // the rest, never in another's place.
+        if let Some((_, was)) = dialog
+            .parts
+            .iter_mut()
+            .find(|(each, _)| !id.is_empty() && each == id)
+        {
             *was = part;
         } else if dialog.parts.len() < MAX_PARTS {
             dialog.parts.push((id.to_owned(), part));

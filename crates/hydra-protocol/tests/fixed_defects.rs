@@ -555,3 +555,20 @@ fn end_setup_is_its_own_frame_as_the_login_burst_sends_it() {
         "endSetup is ALSO emitted as a WindowHints bag"
     );
 }
+
+#[test]
+fn a_scripts_clear_true_clears_its_dialog() {
+    // The game writes `clear='t'`; a Lich script building its dialog with
+    // REXML writes `clear="true"` (foreach.lic's quick bar, every update),
+    // and means the same.
+    let mut parser = Parser::new();
+    let frames = parser.parse_line(
+        "<dialogData id=\"quick-foreach-1\" clear=\"true\"><label id=\"a\" value=\"Running\"/></dialogData>",
+    );
+    assert!(
+        frames
+            .iter()
+            .any(|f| matches!(f, Frame::ClearDialogData { id } if id == "quick-foreach-1")),
+        "{frames:#?}"
+    );
+}

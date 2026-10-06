@@ -186,3 +186,49 @@ fn a_quick_bar_is_kept_and_the_switch_remembered() {
     assert_eq!(links, [("policy", "policy"), ("news", "url:/gs4/news.asp")]);
     assert_eq!(state.dialogs.quick_bar.as_deref(), Some("quick-simu"));
 }
+
+/// A script's quick bar, as foreach.lic opens it: its place, every part
+/// in order -- labels, separators, links -- and closed when it is done.
+#[test]
+fn a_scripts_quick_bar_is_kept_with_its_place() {
+    let bar = "<openDialog id=\"quick-foreach-1\" location=\"quickBar\" title=\"foreach\"><dialogData id=\"quick-foreach-1\" clear=\"true\"><label id=\"foreachLabel-1\" value=\"Foreach: \"/><label id=\"foreachStatusLabel-1\" value=\"Running\"/><sep/><link id=\"foreachKill-1\" value=\"stop\" cmd=\";kill foreach\"/><sep/><link id=\"foreachPauseResume-1\" value=\"pause\" cmd=\";pause foreach\"/><sep/><sep id=\"foreachItemData-1\" value=\"[1/3] (33%) #123 &quot;a gold ring&quot; (jewelry)\"/></dialogData></openDialog><switchQuickBar id=\"quick-foreach-1\" />\n";
+    let state = read(bar);
+    let dialog = state.dialogs.get("quick-foreach-1").expect("the bar");
+    assert!(dialog.open);
+    assert_eq!(dialog.location(), Some("quickBar"));
+    assert_eq!(dialog.title.as_deref(), Some("foreach"));
+    assert_eq!(state.dialogs.quick_bar.as_deref(), Some("quick-foreach-1"));
+    let kinds: Vec<String> = dialog
+        .parts
+        .iter()
+        .map(|(id, part)| match part {
+            Part::Label(text) => format!("label {text}"),
+            Part::Widget { kind, .. } => format!("{kind} {id}"),
+            Part::Bar { .. } => "bar".to_owned(),
+        })
+        .collect();
+    assert!(kinds.contains(&"label Running".to_owned()), "{kinds:?}");
+    assert!(
+        kinds.contains(&"link foreachKill-1".to_owned()),
+        "{kinds:?}"
+    );
+    assert!(
+        kinds.contains(&"sep foreachItemData-1".to_owned()),
+        "{kinds:?}"
+    );
+    let seps = dialog
+        .parts
+        .iter()
+        .filter(|(_, part)| matches!(part, Part::Widget { kind, .. } if kind == "sep"))
+        .count();
+    assert_eq!(
+        seps, 4,
+        "every separator, the three without an id among them"
+    );
+    // Sent again, cleared first: the same parts, not twice as many.
+    let again = read(&format!("{bar}{bar}"));
+    let twice = again.dialogs.get("quick-foreach-1").expect("the bar");
+    assert_eq!(twice.parts.len(), dialog.parts.len());
+    let state = read(&format!("{bar}<closeDialog id=\"quick-foreach-1\" />\n"));
+    assert!(!state.dialogs.get("quick-foreach-1").expect("kept").open);
+}
