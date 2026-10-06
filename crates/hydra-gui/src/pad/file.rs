@@ -26,7 +26,7 @@ use super::names::BindKey;
 use crate::keys::{Action, Macro};
 
 /// Hydra's own binds, used while the data folder has no controller file.
-const HYDRAS: &str = include_str!("default.toml");
+pub(crate) const HYDRAS: &str = include_str!("default.toml");
 
 /// A menu's key, pressed with the pad while a menu is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

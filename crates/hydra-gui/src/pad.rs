@@ -47,6 +47,7 @@ mod file;
 mod interact;
 mod legend;
 mod names;
+mod page;
 #[cfg(feature = "gamepad")]
 mod reader;
 mod rumble;
@@ -54,11 +55,14 @@ mod stick;
 mod tuning;
 mod wheel;
 mod wheeling;
+mod write;
 
 pub(crate) use drive::{Window, focus_of};
 pub(crate) use file::Menu;
 pub(crate) use legend::legend;
+pub(crate) use page::{ControllerPage, ControllerView, PAGE, PageAsked};
 pub(crate) use wheel::Slice;
+pub(crate) use write::ControllerChange;
 
 /// Every character's controller file, in the data folder.
 pub(crate) const FILE: &str = "controller.toml";
@@ -203,6 +207,11 @@ pub(crate) struct Pad {
     pub(crate) legend: bool,
     /// What is held now.
     held: BTreeSet<&'static str>,
+    /// A pad is connected.
+    connected: bool,
+    /// Every character's file was read from the data folder, not Hydra's
+    /// own.
+    every_from_file: bool,
     /// The presses read this frame, for the window with the keyboard.
     presses: Vec<Press>,
     /// The sticks this frame.
@@ -245,7 +254,9 @@ impl Pad {
     /// there is none; each character's is read again when next needed.
     pub(crate) fn read(&mut self, data: &Path) {
         let path = data.join(FILE);
-        let (every, problems) = ControllerFile::load(&path).unwrap_or_else(ControllerFile::hydras);
+        let loaded = ControllerFile::load(&path);
+        self.every_from_file = loaded.is_some();
+        let (every, problems) = loaded.unwrap_or_else(ControllerFile::hydras);
         self.every = every;
         self.said.retain(|said| said.starts_with("No controller"));
         self.said.extend(problems);
@@ -295,7 +306,7 @@ impl Pad {
 
     /// `pulses` played on every pad that can rumble.
     #[cfg_attr(not(feature = "gamepad"), expect(clippy::unused_self))]
-    fn play(&mut self, pulses: rumble::Buzz, now: std::time::Instant) {
+    pub(crate) fn play(&mut self, pulses: rumble::Buzz, now: std::time::Instant) {
         #[cfg(feature = "gamepad")]
         if let Some(reader) = &mut self.reader {
             reader.play(pulses, now);
@@ -327,9 +338,61 @@ impl Pad {
                 // until seen in the middle.
                 self.aim = drive::Aim::default();
             }
+            self.connected = polled.connected;
             return (polled.said, polled.connected);
         }
         (Vec::new(), false)
+    }
+
+    /// Whether a pad is connected.
+    pub(crate) fn connected(&self) -> bool {
+        self.connected
+    }
+
+    /// The first button pressed this frame, taken from the play window:
+    /// for the settings page waiting for one.
+    pub(crate) fn take_press(&mut self) -> Option<&'static str> {
+        let first = self.presses.first().map(|press| press.button);
+        self.presses.clear();
+        first
+    }
+
+    /// Every character's file as read, and whether it was read from a file
+    /// rather than being Hydra's own.
+    pub(crate) fn every_file(&self) -> (&ControllerFile, bool) {
+        (&self.every, self.every_from_file)
+    }
+
+    /// The character's own file at `own`, as read.
+    pub(crate) fn own_file(&mut self, own: &Path) -> &ControllerFile {
+        self.own.entry(own.to_owned()).or_insert_with(|| {
+            ControllerFile::load(own)
+                .map(|(file, _)| file)
+                .unwrap_or_default()
+        })
+    }
+
+    /// Make `change` to the controller file of `own`'s character, or every
+    /// character's for none, in `data`; the files read again. What was
+    /// done, in words.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was changed.
+    pub(crate) fn change(
+        &mut self,
+        data: &Path,
+        own: Option<&Path>,
+        change: &ControllerChange,
+    ) -> Result<String, String> {
+        let every = data.join(FILE);
+        let (path, seed) = match own {
+            Some(own) => (own.to_owned(), ""),
+            None => (every, file::HYDRAS),
+        };
+        let done = write::apply(&path, seed, change);
+        self.read(data);
+        done
     }
 }
 

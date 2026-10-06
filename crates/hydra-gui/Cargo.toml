@@ -56,6 +56,9 @@ tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 # A game controller's buttons, read each frame. Optional at build time, on
 # by default: on Linux it needs libudev.
 gilrs = { version = "0.11", optional = true }
+# The controller file written by its settings page, a change at a time, its
+# comments and its other tables kept.
+toml_edit = "0.25"
 
 [features]
 default = ["doll-infinite", "gamepad"]

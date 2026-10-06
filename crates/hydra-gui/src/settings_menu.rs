@@ -26,6 +26,9 @@ pub(crate) fn viewport() -> egui::ViewportId {
 /// The *Keys* page's id.
 pub(crate) const KEYS: &str = "keys";
 
+/// The *Controller* page's id.
+pub(crate) const CONTROLLER: &str = crate::pad::PAGE;
+
 /// What the settings menu asks for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum MenuAsked {
@@ -45,6 +48,12 @@ pub(crate) enum MenuAsked {
         character: Option<String>,
         /// The change.
         change: KeyChange,
+    },
+    /// Of the *Controller* page: every character's file (`None`), or a
+    /// character's own, as the roster names it.
+    Controller {
+        character: Option<String>,
+        asked: crate::pad::PageAsked,
     },
     /// A change on a widget's page, made by the character's play window.
     Widget {
@@ -70,6 +79,8 @@ pub(crate) struct MenuView<'a> {
     pub(crate) own: &'a [Page],
     /// The keybinds, for the *Keys* page.
     pub(crate) keys: KeysView<'a>,
+    /// The controller file, for the *Controller* page.
+    pub(crate) controller: crate::pad::ControllerView<'a>,
     /// The widgets' own pages, when the character shown has a play window.
     pub(crate) widgets: &'a [Page],
     /// The fonts a font's row offers.
@@ -99,6 +110,8 @@ pub(crate) struct SettingsMenu {
     rows: crate::menu::Menu,
     /// The *Keys* page.
     keys: KeysPage,
+    /// The *Controller* page.
+    controller: crate::pad::ControllerPage,
 }
 
 impl SettingsMenu {
@@ -127,6 +140,11 @@ impl SettingsMenu {
     /// every key the fork catches.
     pub(crate) fn waiting_for_key(&self) -> bool {
         self.open && self.page.as_deref() == Some(KEYS) && self.keys.waiting()
+    }
+
+    /// Whether the *Controller* page waits for a button pressed on the pad.
+    pub(crate) fn waiting_for_button(&self) -> bool {
+        self.open && self.page.as_deref() == Some(CONTROLLER) && self.controller.waiting()
     }
 
     /// The macro set the *Keys* page shows.
@@ -163,6 +181,7 @@ impl SettingsMenu {
             .map(|page| (page.id.as_str(), page.title.as_str()))
             .collect();
         titles.push((KEYS, "Keys"));
+        titles.push((CONTROLLER, "Controller"));
         titles.extend(
             view.widgets
                 .iter()
@@ -170,10 +189,9 @@ impl SettingsMenu {
         );
         // Its own pages come first, so the menu waits for them, unless it
         // was opened at its keys or a widget's page.
-        let elsewhere = self
-            .page
-            .as_deref()
-            .is_some_and(|page| page == KEYS || page.starts_with(crate::play::WIDGET_PAGE));
+        let elsewhere = self.page.as_deref().is_some_and(|page| {
+            page == KEYS || page == CONTROLLER || page.starts_with(crate::play::WIDGET_PAGE)
+        });
         if theirs.is_empty() && !elsewhere {
             ui.weak("Reading the settings...");
             return asked;
@@ -187,6 +205,15 @@ impl SettingsMenu {
                         asked = Some(MenuAsked::Key {
                             character: Some(character.clone()),
                             change,
+                        });
+                    }
+                    return;
+                }
+                if self.page.as_deref() == Some(CONTROLLER) {
+                    if let Some(now) = self.controller.show(ui, &view.controller) {
+                        asked = Some(MenuAsked::Controller {
+                            character: Some(character.clone()),
+                            asked: now,
                         });
                     }
                     return;
@@ -294,6 +321,7 @@ impl SettingsMenu {
             .map(|page| (page.id.as_str(), page.title.as_str()))
             .collect();
         titles.push((KEYS, "Keys"));
+        titles.push((CONTROLLER, "Controller"));
         let mut asked = None;
         ui.horizontal_top(|ui| {
             self.contents(ui, &titles);
@@ -307,6 +335,15 @@ impl SettingsMenu {
                             character: None,
                             change,
                         });
+                    return;
+                }
+                if self.page.as_deref() == Some(CONTROLLER) {
+                    asked = self.controller.show(ui, &view.controller).map(|now| {
+                        MenuAsked::Controller {
+                            character: None,
+                            asked: now,
+                        }
+                    });
                     return;
                 }
                 let page = view

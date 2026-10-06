@@ -100,6 +100,8 @@ struct App {
     caught: Vec<keys::Chord>,
     /// A key the fork caught while the Keys page waits for one, written.
     caught_for_page: Option<String>,
+    /// A button pressed on the pad while the Controller page waits for one.
+    pad_for_page: Option<&'static str>,
     /// The play window that last had the keyboard, and its character's
     /// keys file: whose keys the fork catches.
     focused: Option<(u32, PathBuf)>,
@@ -183,6 +185,7 @@ impl App {
             pad: crate::pad::Pad::new(data),
             caught: Vec::new(),
             caught_for_page: None,
+            pad_for_page: None,
             focused: None,
             keyboard_now: None,
             catch_again: true,
@@ -454,6 +457,12 @@ impl App {
         // The pad, read: its presses are the play window's with the
         // keyboard, by that character's binds.
         let (pad_said, pad_connected) = self.pad.poll();
+        // The Controller page waiting for a button has the first pressed.
+        if self.settings.waiting_for_button()
+            && let Some(button) = self.pad.take_press()
+        {
+            self.pad_for_page = Some(button);
+        }
         if pad_connected {
             context.request_repaint_after(Duration::from_millis(50));
         }

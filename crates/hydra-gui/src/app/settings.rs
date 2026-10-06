@@ -25,6 +25,7 @@ impl App {
             .own
             .page(&self.themes.names(), self.theme_problem.as_deref())];
         let whose = self.menu_whose();
+        let (controller_file, every_controller, from) = self.controller_files(whose.as_ref());
         let file = whose
             .as_ref()
             .map(|(game, name)| self.mine_path_of(game, name));
@@ -48,6 +49,8 @@ impl App {
             .and_then(|session| self.characters.get(&session))
             .map(|character| character.play.widget_pages(&pictures))
             .unwrap_or_default();
+        let beneath = whose.is_some().then_some(&every_controller);
+        let captured = self.pad_for_page.take();
         let view = MenuView {
             roster: &glance.roster,
             pages: glance
@@ -63,6 +66,13 @@ impl App {
                 caught: self.caught_for_page.as_deref(),
                 character: whose.is_some(),
                 chosen,
+            },
+            controller: crate::pad::ControllerView {
+                file: &controller_file,
+                beneath,
+                from: &from,
+                connected: self.pad.connected(),
+                captured,
             },
             widgets: &widgets,
             fonts,
@@ -105,6 +115,25 @@ impl App {
                     .map(|(game, name)| (self.mine_path_of(game, name), name.to_owned()));
                 self.key_change_for(mine.as_ref(), &change)
             }
+            MenuAsked::Controller { character, asked } => match asked {
+                crate::pad::PageAsked::Test(buzz) => {
+                    self.pad.play(buzz, std::time::Instant::now());
+                    return;
+                }
+                crate::pad::PageAsked::Change(change) => {
+                    let own = character
+                        .as_deref()
+                        .and_then(|character| character.split_once(':'))
+                        .map(|(game, name)| {
+                            crate::pad::character_path(
+                                &self.layouts,
+                                hydra_net::instance(game),
+                                name,
+                            )
+                        });
+                    self.pad.change(&self.data, own.as_deref(), &change)
+                }
+            },
             MenuAsked::Widget { page, key, to } => self
                 .shown_play()
                 .and_then(|session| self.characters.get_mut(&session))
@@ -114,6 +143,33 @@ impl App {
                 ),
         };
         self.settings.tell(said.unwrap_or_else(|why| why));
+    }
+
+    /// The controller file the *Controller* page shows for `whose`
+    /// character, or every character's for none; every character's, beneath
+    /// a character's; and where the file is.
+    fn controller_files(
+        &mut self,
+        whose: Option<&(String, String)>,
+    ) -> (
+        crate::pad::ControllerFile,
+        crate::pad::ControllerFile,
+        String,
+    ) {
+        let (every, from_file) = self.pad.every_file();
+        let every = every.clone();
+        let file = self.data.join(crate::pad::FILE);
+        let Some((game, name)) = whose else {
+            let from = if from_file {
+                format!("Every character's: {}", file.display())
+            } else {
+                format!("Hydra's own, until a change writes {}", file.display())
+            };
+            return (every.clone(), every, from);
+        };
+        let own = crate::pad::character_path(&self.layouts, hydra_net::instance(game), name);
+        let from = format!("This character's own, over everyone's: {}", own.display());
+        (self.pad.own_file(&own).clone(), every, from)
     }
 
     /// The game and name of the character the menu shows; `None` while it
