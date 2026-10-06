@@ -23,6 +23,10 @@ use serde::{Deserialize, Serialize};
 
 use super::Clicked;
 
+mod face;
+
+pub(crate) use face::Icons;
+
 /// A button's size when its bar does not say, in points.
 const WIDTH: u16 = 72;
 const HEIGHT: u16 = 28;
@@ -56,6 +60,8 @@ pub(crate) struct Shown {
     /// Each of its buttons' hotkeys, by id: the key, or why it presses
     /// nothing.
     pub(crate) hotkeys: std::collections::BTreeMap<String, Result<String, String>>,
+    /// The icons folder and its sheets, and the bar's icons' edge.
+    pub(crate) icons: Icons,
 }
 
 impl Shown {
@@ -80,6 +86,11 @@ impl Shown {
             missing: chosen.filter(|_| bar.is_none()).map(str::to_owned),
             problem: hotbars.problem.clone(),
             hotkeys,
+            icons: Icons {
+                dir: hotbars.icons_dir(),
+                sheets: hotbars.sheets.clone(),
+                size: bar.and_then(|bar| bar.icon_size),
+            },
         }
     }
 }
@@ -156,7 +167,7 @@ pub(crate) fn hotbar(
         .id_salt(id.with("hotbar"))
         .auto_shrink([true, true])
         .show(ui, |ui| {
-            clicked = grid(ui, (bar, &shown.hotkeys), &world, own, id);
+            clicked = grid(ui, (bar, shown), &world, own, id);
         });
     clicked
 }
@@ -164,14 +175,12 @@ pub(crate) fn hotbar(
 /// The bar's grid, each slot its button or empty.
 fn grid(
     ui: &mut egui::Ui,
-    (bar, hotkeys): (
-        &Bar,
-        &std::collections::BTreeMap<String, Result<String, String>>,
-    ),
+    (bar, shown): (&Bar, &Shown),
     world: &World<'_>,
     own: bool,
     id: Id,
 ) -> Option<Clicked> {
+    let (hotkeys, icons) = (&shown.hotkeys, &shown.icons);
     let grid = bar.grid();
     let size = Vec2::new(
         f32::from(bar.button_width.unwrap_or(WIDTH).max(8)),
@@ -220,7 +229,7 @@ fn grid(
         let lifted = from.is_some() && from == here;
         face(
             ui,
-            rect,
+            (rect, icons),
             &look,
             (
                 response.hovered() || lifted,
@@ -264,7 +273,7 @@ fn grid(
             egui::Order::Tooltip,
             id.with("hotbar-ghost"),
         ));
-        paint(&above, ui, ghost, &look, (true, false), 0.7);
+        paint(&above, ui, (ghost, icons), &look, (true, false), 0.7);
     }
     clicked
 }
@@ -316,14 +325,14 @@ fn empty(ui: &egui::Ui, rect: Rect, target: bool) {
 }
 
 /// A button's face in `rect`, hovered or marked as where one would land.
-fn face(ui: &egui::Ui, rect: Rect, look: &Look, marks: (bool, bool)) {
-    paint(ui.painter(), ui, rect, look, marks, 1.0);
+fn face(ui: &egui::Ui, at: (Rect, &Icons), look: &Look, marks: (bool, bool)) {
+    paint(ui.painter(), ui, at, look, marks, 1.0);
 }
 
 fn paint(
     painter: &egui::Painter,
     ui: &egui::Ui,
-    rect: Rect,
+    (rect, icons): (Rect, &Icons),
     look: &Look,
     (hovered, target): (bool, bool),
     opacity: f32,
@@ -358,9 +367,16 @@ fn paint(
         egui::StrokeKind::Inside,
     );
     let inner = rect.shrink(3.0);
-    let galley = fitted(painter, ui, &look.label, inner, text);
-    let at = inner.center() - galley.size() / 2.0;
-    painter.galley(Pos2::new(at.x.max(inner.left()), at.y), galley, text);
+    let room = match face::icon(painter, inner, look, icons, opacity) {
+        face::Label::Whole => Some(inner),
+        face::Label::In(beside) => Some(beside),
+        face::Label::Not => None,
+    };
+    if let Some(inner) = room.filter(|room| room.width() > 4.0) {
+        let galley = fitted(painter, ui, &look.label, inner, text);
+        let at = inner.center() - galley.size() / 2.0;
+        painter.galley(Pos2::new(at.x.max(inner.left()), at.y), galley, text);
+    }
     if let Some(seconds) = look.countdown {
         let size = (rect.height() * 0.45).clamp(SMALLEST, 14.0);
         painter.text(
@@ -383,15 +399,24 @@ fn fitted(
     colour: Color32,
 ) -> std::sync::Arc<egui::Galley> {
     let mut size = egui::TextStyle::Button.resolve(ui.style()).size;
+    let width = inside.width().max(1.0);
     loop {
-        let galley = painter.layout(
-            label.to_owned(),
-            FontId::proportional(size),
-            colour,
-            inside.width().max(1.0),
-        );
-        let fits =
-            galley.size().x <= inside.width() + 0.5 && galley.size().y <= inside.height() + 0.5;
+        let font = FontId::proportional(size);
+        // Wrapped between words only: a word wider than the face is made
+        // smaller, never cut.
+        let widest = label
+            .split_whitespace()
+            .map(|word| {
+                painter
+                    .layout_no_wrap(word.to_owned(), font.clone(), colour)
+                    .size()
+                    .x
+            })
+            .fold(0.0_f32, f32::max);
+        let galley = painter.layout(label.to_owned(), font, colour, width);
+        let fits = widest <= width + 0.5
+            && galley.size().x <= width + 0.5
+            && galley.size().y <= inside.height() + 0.5;
         if fits || size <= SMALLEST {
             return galley;
         }

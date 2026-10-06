@@ -138,3 +138,97 @@ fn its_page_chooses_the_bar() {
     assert_eq!(look, HotbarLook::default());
     assert!(set(&mut look, "size", Some("3")).is_err());
 }
+
+/// Icons: a sheet's cells, one with a border of one colour and one of two;
+/// an image kept to its shape beside its label; and a cell grey while its
+/// button is dimmed.
+#[test]
+fn a_bar_of_icons_as_drawn() {
+    use hydra_ui::hotbar::{Art, GradientDir, Icon, IconMode, Sheet, Sheets};
+    let dir = std::env::temp_dir().join(format!("hydra-hotbar-icons-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Four cells of 16 pixels: red, green, blue, yellow.
+    let colours = [[220, 40, 40], [40, 200, 60], [50, 90, 230], [230, 210, 40]];
+    let runes = image::RgbaImage::from_fn(32, 32, |x, y| {
+        let [red, green, blue] = colours[usize::try_from(y / 16 * 2 + x / 16).unwrap()];
+        image::Rgba([red, green, blue, 255])
+    });
+    runes.save(dir.join("runes.png")).unwrap();
+    // Twice as wide as it is high.
+    image::RgbaImage::from_pixel(24, 12, image::Rgba([240, 150, 40, 255]))
+        .save(dir.join("sword.png"))
+        .unwrap();
+    let cell = |cell| Art::Cell {
+        sheet: "runes".to_owned(),
+        cell,
+    };
+    let button = |id: &str, mode, icon: Icon| hydra_ui::hotbar::Button {
+        id: id.to_owned(),
+        label: id.to_owned(),
+        command: id.to_owned(),
+        icon: Some(icon),
+        icon_mode: mode,
+        ..hydra_ui::hotbar::Button::default()
+    };
+    let mut solid = Icon::of(cell(2));
+    solid.border = Some("#ffffff".to_owned());
+    let mut two = Icon::of(cell(3));
+    two.border = Some("#ff0000".to_owned());
+    two.border_end = Some("#0000ff".to_owned());
+    two.border_dir = GradientDir::Radial;
+    two.border_width = Some(4);
+    let mut dimmed = button("Busy", IconMode::Icon, Icon::of(cell(1)));
+    dimmed.states.push(hydra_ui::hotbar::ButtonState {
+        when: hydra_ui::condition::Condition::RtActive,
+        style: hydra_ui::hotbar::Style {
+            dim: true,
+            ..hydra_ui::hotbar::Style::default()
+        },
+        countdown: None,
+        command: None,
+    });
+    let bar = Bar {
+        name: "icons".to_owned(),
+        button_width: Some(64),
+        button_height: Some(44),
+        buttons: vec![
+            button("Green", IconMode::Icon, solid),
+            button("Blue", IconMode::Icon, two),
+            button(
+                "Sword",
+                IconMode::IconAndLabel,
+                Icon::of(Art::Image("sword.png".to_owned())),
+            ),
+            dimmed,
+        ],
+        ..Bar::default()
+    };
+    let mut sheets = Sheets::default();
+    sheets.sheets.insert(
+        "runes".to_owned(),
+        Sheet {
+            path: "runes.png".to_owned(),
+            cell: Some(16),
+        },
+    );
+    let shown = Shown {
+        bar: Some(bar),
+        icons: Icons {
+            dir: dir.clone(),
+            sheets,
+            size: None,
+        },
+        ..Shown::default()
+    };
+    let (state, flags) = (state(), Flags::default());
+    let mut harness = Harness::builder().with_size((300.0, 60.0)).build_ui(|ui| {
+        let marks = Some((&flags, &flags));
+        let _ = hotbar(ui, &shown, (Some(&state), marks), true, Id::new("icons"));
+    });
+    // The pictures load on the first frame and are drawn on the next.
+    harness.run();
+    harness.run();
+    crate::fixture::picture(&mut harness, "hotbar_icons");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&dir);
+}

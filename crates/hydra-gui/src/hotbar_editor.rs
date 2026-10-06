@@ -9,7 +9,10 @@
 //! each file kept.
 
 mod button;
+mod icon;
 mod said;
+
+pub(crate) use icon::{Adding, Folder};
 
 use std::collections::BTreeSet;
 
@@ -30,6 +33,8 @@ pub(crate) enum Asked {
     /// Take the bar called this out of the character's own file or every
     /// character's.
     Remove { name: String, own: bool },
+    /// Copy a file into the icons folder: a sheet, named so, or an image.
+    CopyIn(Adding),
 }
 
 /// What the editor is drawn over: the character's bars, each with whether
@@ -39,6 +44,8 @@ pub(crate) struct View<'a, 'w> {
     /// The character, by name; none while no character is in Hydra.
     pub(crate) character: Option<&'a str>,
     pub(crate) world: Option<&'a World<'w>>,
+    /// The icons folder: its sheets and images.
+    pub(crate) folder: Folder,
 }
 
 /// The hotbar editor.
@@ -62,6 +69,8 @@ pub(crate) struct Editor {
     names: BTreeSet<String>,
     /// What the editor has to say: why a save did nothing, or that it did.
     notice: Option<String>,
+    /// A sheet or an image to copy into the icons folder.
+    adding: Adding,
 }
 
 impl Editor {
@@ -197,7 +206,7 @@ impl Editor {
         );
         ui.separator();
         self.button
-            .show(ui, &mut self.draft, view.world, &self.names);
+            .show(ui, &mut self.draft, view.world, (&self.names, &view.folder));
         ui.separator();
         ui.horizontal(|ui| {
             let changed = self.changed();
@@ -226,7 +235,17 @@ impl Editor {
         if let Some(notice) = &self.notice {
             ui.label(notice);
         }
+        ui.separator();
+        if let Some(adding) = icon::folder_ui(ui, &view.folder, &mut self.adding) {
+            asked.push(Asked::CopyIn(adding));
+        }
         asked
+    }
+
+    /// The file asked to be copied into the icons folder was: the form is
+    /// ready for another.
+    pub(crate) fn copied(&mut self) {
+        self.adding = Adding::default();
     }
 
     /// The bar's name, where it is kept, its grid and its buttons' size.
@@ -293,6 +312,24 @@ impl Editor {
                     size(ui, &mut self.draft.button_width, 72, " wide");
                     size(ui, &mut self.draft.button_height, 28, " high");
                     ui.weak("points, whatever a button shows");
+                });
+                ui.end_row();
+                ui.label("Icons");
+                ui.horizontal(|ui| {
+                    let mut set = self.draft.icon_size.is_some();
+                    ui.checkbox(&mut set, "at most");
+                    if set {
+                        let mut edge = self.draft.icon_size.unwrap_or(24);
+                        ui.add(
+                            egui::DragValue::new(&mut edge)
+                                .range(8..=400)
+                                .suffix(" points"),
+                        );
+                        self.draft.icon_size = Some(edge);
+                    } else {
+                        self.draft.icon_size = None;
+                        ui.weak("as big as a button allows, scaled to fit");
+                    }
                 });
                 ui.end_row();
             });

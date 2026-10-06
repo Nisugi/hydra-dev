@@ -14,9 +14,18 @@
 use std::collections::BTreeSet;
 
 use hydra_ui::condition::{Condition, EffectCategory, NameMatch, World};
-use hydra_ui::hotbar::{Bar, Button, ButtonState, Countdown, Style};
+use hydra_ui::hotbar::{Bar, Button, ButtonState, Countdown, IconMode, Style};
 
+use super::icon::{Folder, icon_ui};
 use super::said;
+
+/// What the form picks from: the effects' names the character has had, and
+/// the icons folder.
+#[derive(Clone, Copy)]
+struct Seen<'a> {
+    names: &'a [String],
+    folder: &'a Folder,
+}
 use crate::highlight_editor::when::{Live, pick_name, when_live};
 
 /// The card *Otherwise* is, among the states.
@@ -65,7 +74,7 @@ impl Form {
         ui: &mut egui::Ui,
         bar: &mut Bar,
         world: Option<&World<'_>>,
-        names: &BTreeSet<String>,
+        (names, folder): (&BTreeSet<String>, &Folder),
     ) {
         self.chooser(ui, bar);
         let Some(at) = self.chosen.filter(|at| *at < bar.buttons.len()) else {
@@ -92,10 +101,14 @@ impl Form {
         let Some(button) = self.chosen.and_then(|at| bar.buttons.get_mut(at)) else {
             return;
         };
-        self.fields(ui, button);
+        self.fields(ui, button, folder);
         ui.add_space(6.0);
         let names: Vec<String> = names.iter().cloned().collect();
-        self.states(ui, button, world, &names);
+        let seen = Seen {
+            names: &names,
+            folder,
+        };
+        self.states(ui, button, world, seen);
     }
 
     /// The bar's buttons, one chosen by a click; one added.
@@ -131,7 +144,7 @@ impl Form {
     }
 
     /// What the button shows and sends, its key and its slot.
-    fn fields(&mut self, ui: &mut egui::Ui, button: &mut Button) {
+    fn fields(&mut self, ui: &mut egui::Ui, button: &mut Button, folder: &Folder) {
         egui::Grid::new("hotbar-button-fields")
             .num_columns(2)
             .spacing([12.0, 6.0])
@@ -165,6 +178,19 @@ impl Form {
                 ui.label("Key");
                 self.hotkey(ui, button);
                 ui.end_row();
+                ui.label("Face");
+                ui.horizontal(|ui| {
+                    ui.radio_value(&mut button.icon_mode, IconMode::Text, "its label");
+                    ui.radio_value(&mut button.icon_mode, IconMode::Icon, "its icon")
+                        .on_hover_text("Its label is said on hover");
+                    ui.radio_value(&mut button.icon_mode, IconMode::IconAndLabel, "both");
+                });
+                ui.end_row();
+                if button.icon_mode != IconMode::Text {
+                    ui.label("Icon");
+                    ui.vertical(|ui| icon_ui(ui, &mut button.icon, folder, "button"));
+                    ui.end_row();
+                }
                 ui.label("Slot");
                 ui.horizontal(|ui| {
                     let mut placed = button.slot.is_some();
@@ -218,8 +244,9 @@ impl Form {
         ui: &mut egui::Ui,
         button: &mut Button,
         world: Option<&World<'_>>,
-        names: &[String],
+        seen: Seen<'_>,
     ) {
+        let names = seen.names;
         ui.horizontal(|ui| {
             ui.strong("States");
             ui.weak("the first that holds styles it");
@@ -295,7 +322,7 @@ impl Form {
                             ui,
                             (&mut state.style, &mut state.countdown),
                             Some(&mut state.command),
-                            names,
+                            seen,
                         );
                     });
                 }
@@ -309,7 +336,7 @@ impl Form {
             button.states.remove(at);
             self.open = None;
         }
-        self.otherwise(ui, button, winning.is_none() && world.is_some(), names);
+        self.otherwise(ui, button, winning.is_none() && world.is_some(), seen);
     }
 
     /// The states the command suggests, and the Add menu's.
@@ -353,7 +380,7 @@ impl Form {
 
     /// *Otherwise*: the look when no state holds, and the countdown when
     /// the one that does has none.
-    fn otherwise(&mut self, ui: &mut egui::Ui, button: &mut Button, now: bool, names: &[String]) {
+    fn otherwise(&mut self, ui: &mut egui::Ui, button: &mut Button, now: bool, seen: Seen<'_>) {
         egui::Frame::group(ui.style()).show(ui, |ui| {
             let base = button.default_style.clone().unwrap_or_default();
             ui.horizontal(|ui| {
@@ -376,7 +403,7 @@ impl Form {
             if opened {
                 ui.push_id("hotbar-otherwise", |ui| {
                     let mut style = base;
-                    look_ui(ui, (&mut style, &mut button.countdown), None, names);
+                    look_ui(ui, (&mut style, &mut button.countdown), None, seen);
                     button.default_style = (style != Style::default()).then_some(style);
                 });
             }
@@ -430,7 +457,7 @@ fn look_ui(
     ui: &mut egui::Ui,
     (style, countdown): (&mut Style, &mut Option<Countdown>),
     command: Option<&mut Option<String>>,
-    names: &[String],
+    seen: Seen<'_>,
 ) {
     egui::Grid::new("hotbar-look")
         .num_columns(2)
@@ -449,7 +476,12 @@ fn look_ui(
             ui.checkbox(&mut style.dim, "");
             ui.end_row();
             ui.label("Counts down");
-            countdown_ui(ui, countdown, names);
+            countdown_ui(ui, countdown, seen.names);
+            ui.end_row();
+            ui.label("Icon instead");
+            ui.vertical(|ui| icon_ui(ui, &mut style.icon, seen.folder, "look"))
+                .response
+                .on_hover_text("Shown when the button's face has an icon");
             ui.end_row();
             if let Some(command) = command {
                 ui.label("Sends instead");
@@ -460,7 +492,7 @@ fn look_ui(
 }
 
 /// A colour that may be none.
-fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
+pub(super) fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
     ui.horizontal(|ui| {
         let mut on = colour.is_some();
         ui.checkbox(&mut on, "");

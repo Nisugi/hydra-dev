@@ -95,10 +95,138 @@ fn a_bar_written_for_vellum_reads_and_is_written_back_whole() {
             name_match: NameMatch::Contains,
         })
     );
-    // What Hydra does not read yet is kept, and written back.
-    assert!(bar.rest.contains_key("icon_size"));
-    assert!(hide.rest.contains_key("icon") && hide.rest.contains_key("icon_mode"));
+    // Its icon, a sheet's cell, and its face.
+    assert_eq!(bar.icon_size, Some(32));
+    assert_eq!(
+        hide.icon.as_ref().map(|icon| &icon.art),
+        Some(&Art::Cell {
+            sheet: "rogue".to_owned(),
+            cell: 5,
+        })
+    );
+    assert_eq!(hide.icon_mode, IconMode::Icon);
+    assert!(bar.rest.is_empty() && hide.rest.is_empty());
     assert_eq!(HotbarFile::parse(&file.to_toml()).unwrap(), file);
+}
+
+/// An icon, as each of the ways a file writes one.
+fn icon(text: &str) -> Result<Icon, String> {
+    #[derive(serde::Deserialize)]
+    struct Holder {
+        icon: Icon,
+    }
+    toml::from_str::<Holder>(text)
+        .map(|holder| holder.icon)
+        .map_err(|why| why.to_string())
+}
+
+#[test]
+fn an_icon_reads_as_each_way_a_file_writes_one() {
+    let rogue = Art::Cell {
+        sheet: "rogue".to_owned(),
+        cell: 5,
+    };
+    assert_eq!(
+        icon("icon = { sheet = \"rogue\", cell = 5 }").unwrap().art,
+        rogue
+    );
+    assert_eq!(
+        icon("icon = { icon = { sheet_cell = { sheet = \"rogue\", cell = 5 } } }")
+            .unwrap()
+            .art,
+        rogue
+    );
+    let sword = Art::Image("sword.png".to_owned());
+    assert_eq!(
+        icon("icon = { icon = { image = { path = \"sword.png\" } } }")
+            .unwrap()
+            .art,
+        sword
+    );
+    let short = icon("icon = { image = \"sword.png\", grayscale = true }").unwrap();
+    assert_eq!((short.art.clone(), short.grayscale), (sword, true));
+    let bordered = icon(
+        "icon = { sheet = \"rogue\", cell = 5, border = \"#00ff00\", border_end = \"#004400\",          border_dir = \"radial\", border_width = 3 }",
+    )
+    .unwrap();
+    assert_eq!(
+        (bordered.border_dir, bordered.border_width),
+        (GradientDir::Radial, Some(3))
+    );
+    assert!(icon("icon = { grayscale = true }").is_err());
+    assert!(icon("icon = { sheet = \"rogue\", cell = 0 }").is_err());
+    // Written back, a cell flat and an image as Vellum nests one.
+    let written = |icon: &Icon| {
+        #[derive(serde::Serialize)]
+        struct Holder<'a> {
+            icon: &'a Icon,
+        }
+        toml::to_string(&Holder { icon }).unwrap()
+    };
+    assert!(written(&bordered).contains("sheet = \"rogue\""));
+    assert!(written(&short).contains("path = \"sword.png\""));
+    for one in [bordered, short] {
+        assert_eq!(icon(&written(&one)).unwrap(), one);
+    }
+}
+
+#[test]
+fn a_sheets_cell_is_counted_along_its_rows() {
+    // Four cells across, two down.
+    let sheet = (256, 128);
+    assert_eq!(cell_in(1, 64, sheet), Some([0.0, 0.0, 0.25, 0.5]));
+    assert_eq!(cell_in(6, 64, sheet), Some([0.25, 0.5, 0.5, 1.0]));
+    assert_eq!(cell_in(9, 64, sheet), None);
+    assert_eq!(cell_in(0, 64, sheet), None);
+    let sheets = Sheets::parse(
+        "[sheets.rogue]
+path = \"rogue.png\"
+",
+    )
+    .unwrap();
+    let dir = std::path::Path::new("icons");
+    let rogue = Art::Cell {
+        sheet: "rogue".to_owned(),
+        cell: 3,
+    };
+    assert_eq!(
+        source(&rogue, dir, &sheets),
+        Some((dir.join("rogue.png"), Some((3, CELL))))
+    );
+    assert_eq!(
+        source(&Art::Image("sword.png".to_owned()), dir, &sheets),
+        Some((dir.join("sword.png"), None))
+    );
+    let missing = Art::Cell {
+        sheet: "mage".to_owned(),
+        cell: 1,
+    };
+    assert_eq!(source(&missing, dir, &sheets), None);
+}
+
+#[test]
+fn a_states_icon_shows_instead_of_the_buttons() {
+    let mut hide = button("hide");
+    hide.icon = Some(Icon::of(Art::Image("hide.png".to_owned())));
+    hide.icon_mode = IconMode::IconAndLabel;
+    hide.states.push(ButtonState {
+        when: Condition::Indicator {
+            id: "hidden".to_owned(),
+            active: true,
+        },
+        style: Style {
+            icon: Some(Icon::of(Art::Image("hidden.png".to_owned()))),
+            ..Style::default()
+        },
+        countdown: None,
+        command: None,
+    });
+    let mut state = state();
+    let shown = |state: &GameState| look(&hide, state).icon.map(|icon| icon.art);
+    assert_eq!(shown(&state), Some(Art::Image("hide.png".to_owned())));
+    state.status.set("hidden", true);
+    assert_eq!(shown(&state), Some(Art::Image("hidden.png".to_owned())));
+    assert_eq!(look(&hide, &state).face, IconMode::IconAndLabel);
 }
 
 #[test]

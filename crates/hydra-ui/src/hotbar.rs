@@ -39,8 +39,11 @@
 //! or its nickname, never by its slot, so moving it breaks nothing that
 //! presses it.
 //!
-//! What Hydra does not read yet -- a button's icon and how its face is
-//! drawn -- is kept as the file has it.
+//! **A button's icon** (`icon.rs`) is a sheet's cell or an image of its
+//! own, scaled to the button; `icon_mode` says whether its face is its
+//! label, its icon, or both. A state's look may show another icon, and a
+//! dimmed button's is drawn grey. What else a file says that Hydra does
+//! not read is kept as it has it.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,6 +51,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::condition::{Condition, EffectCategory, NameMatch, World};
+
+mod icon;
+
+pub use icon::{Art, CELL, GradientDir, Icon, IconMode, SHEETS, Sheet, Sheets, cell_in, source};
 
 /// The file's name in the data folder.
 pub const FILE: &str = "hotbars.toml";
@@ -76,6 +83,10 @@ pub struct Bar {
     pub button_width: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub button_height: Option<u16>,
+    /// An icon's edge, in points; as big as its button allows unless it
+    /// says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon_size: Option<u32>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<Button>,
     /// What else the file says of the bar, kept as it is.
@@ -109,6 +120,11 @@ pub struct Button {
     pub states: Vec<ButtonState>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_style: Option<Style>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
+    /// Its face: its label, its icon, or both.
+    #[serde(default, skip_serializing_if = "IconMode::is_text")]
+    pub icon_mode: IconMode,
     /// What else the file says of the button, kept as it is.
     #[serde(flatten)]
     pub rest: BTreeMap<String, toml::Value>,
@@ -155,6 +171,9 @@ pub struct Style {
     pub bg: Option<String>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub dim: bool,
+    /// Another icon, shown instead of the button's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<Icon>,
     /// What else the file says of the look, kept as it is.
     #[serde(flatten)]
     pub rest: BTreeMap<String, toml::Value>,
@@ -181,6 +200,9 @@ pub struct Look {
     pub command: String,
     /// The state that styles it, by its place; none for none.
     pub state: Option<usize>,
+    /// The icon it shows, when its face has one.
+    pub icon: Option<Icon>,
+    pub face: IconMode,
 }
 
 /// A bar's grid: its shape, and the button in each slot.
@@ -357,6 +379,11 @@ impl Button {
                 .and_then(|state| state.command.clone())
                 .unwrap_or_else(|| self.command.clone()),
             state,
+            icon: style
+                .and_then(|style| style.icon.clone())
+                .or_else(|| base.and_then(|base| base.icon.clone()))
+                .or_else(|| self.icon.clone()),
+            face: self.icon_mode,
         }
     }
 }

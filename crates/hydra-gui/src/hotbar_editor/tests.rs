@@ -76,6 +76,7 @@ fn shown(editor: &mut Editor, then: &[&str]) -> Vec<Asked> {
                 bars: vec![(combat(), false)],
                 character: Some("Ashryn"),
                 world: Some(&world),
+                folder: Folder::default(),
             };
             asked.borrow_mut().extend(editor.show(ui, &view));
         });
@@ -173,6 +174,7 @@ fn the_editor_as_drawn() {
                 bars: vec![(combat(), false)],
                 character: Some("Ashryn"),
                 world: Some(&world),
+                folder: Folder::default(),
             };
             let _ = editor.show(ui, &view);
         });

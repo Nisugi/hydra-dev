@@ -29,6 +29,13 @@ pub(crate) fn picture(context: &egui::Context, path: &str) -> Option<egui::Textu
     picture_at(context, path, Instant::now())
 }
 
+/// [`picture`], grey: a hotbar's icon drawn so, or dimmed.
+pub(crate) fn grey_picture(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    kept_at(context, "grey-picture", path, Instant::now(), |path| {
+        read_as(context, path, true)
+    })
+}
+
 /// The doll calibration of the picture at `path` (`calibration.rs`), kept
 /// as a picture is.
 pub(crate) fn calibration(context: &egui::Context, path: &str) -> crate::calibration::Calibration {
@@ -107,6 +114,11 @@ pub(crate) fn was_read(context: &egui::Context, path: &str) -> bool {
 
 /// A PNG, or any picture the `image` crate reads, as a texture.
 fn read(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    read_as(context, path, false)
+}
+
+/// The picture at `path` as a texture, `grey` or in its colours.
+fn read_as(context: &egui::Context, path: &str, grey: bool) -> Option<egui::TextureHandle> {
     let bytes = std::fs::read(Path::new(path)).ok()?;
     let mut image = image::load_from_memory(&bytes).ok()?;
     // **No larger than a texture can be**: egui asserts it and the GPU refuses it, either way on the
@@ -115,13 +127,27 @@ fn read(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
     if image.width() > most || image.height() > most {
         image = image.resize(most, most, image::imageops::FilterType::Triangle);
     }
-    let image = image.to_rgba8();
+    let mut image = image.to_rgba8();
+    if grey {
+        for pixel in image.pixels_mut() {
+            let [red, green, blue, alpha] = pixel.0;
+            let luma =
+                (u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114) / 1000;
+            let luma = u8::try_from(luma).unwrap_or(u8::MAX);
+            pixel.0 = [luma, luma, luma, alpha];
+        }
+    }
     let size = [
         usize::try_from(image.width()).ok()?,
         usize::try_from(image.height()).ok()?,
     ];
     let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    Some(context.load_texture(path, pixels, egui::TextureOptions::LINEAR))
+    let name = if grey {
+        format!("{path}#grey")
+    } else {
+        path.to_owned()
+    };
+    Some(context.load_texture(name, pixels, egui::TextureOptions::LINEAR))
 }
 
 #[cfg(test)]

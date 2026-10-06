@@ -280,3 +280,35 @@ fn a_bar_made_a_characters_own_leaves_every_characters_file() {
 fn bar_names(file: &HotbarFile) -> Vec<&str> {
     file.bars.iter().map(|bar| bar.name.as_str()).collect()
 }
+
+#[test]
+fn a_sheet_is_named_in_the_manifest_and_the_rest_kept() {
+    let old = "# My icons.\n[sheets.rogue]\npath = \"rogue.png\"\n";
+    let text = with_sheet(old, "mage", ("mage.png", 32)).unwrap();
+    assert!(text.contains("# My icons."));
+    let sheets = hydra_ui::hotbar::Sheets::parse(&text).unwrap();
+    assert_eq!(sheets.sheets.len(), 2);
+    assert_eq!(sheets.sheets["mage"].cell(), 32);
+    // Named again: in place of the one it was.
+    let text = with_sheet(&text, "rogue", ("rogue2.png", 48)).unwrap();
+    let sheets = hydra_ui::hotbar::Sheets::parse(&text).unwrap();
+    assert_eq!(sheets.sheets["rogue"].path, "rogue2.png");
+    assert!(with_sheet("", "rogue", ("rogue.png", 64)).is_ok());
+}
+
+#[test]
+fn an_image_is_copied_into_the_icons_folder_and_a_sheet_named() {
+    let data = folder("icons");
+    let source = data.join("elsewhere");
+    std::fs::create_dir_all(&source).unwrap();
+    let file = source.join("rogue.png");
+    image::RgbaImage::new(64, 32).save(&file).unwrap();
+    let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
+    assert!(hotbars.copy_in(&source.join("notes.txt"), None).is_err());
+    let done = hotbars.copy_in(&file, Some(("rogue", 32))).unwrap();
+    assert!(done.contains("rogue"), "{done}");
+    assert!(data.join(ICONS).join("rogue.png").is_file());
+    assert_eq!(hotbars.sheets.sheets["rogue"].cell(), 32);
+    assert_eq!(hotbars.icons_dir(), data.join(ICONS));
+    let _ = std::fs::remove_dir_all(&data);
+}

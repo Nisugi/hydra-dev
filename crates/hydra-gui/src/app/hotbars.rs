@@ -8,7 +8,7 @@ use std::sync::Arc;
 use hydra_ui::hotbar::Bar;
 
 use super::{App, TITLE};
-use crate::hotbar_editor::{Asked, View};
+use crate::hotbar_editor::{Asked, Folder, View};
 
 /// The editor's key among the windows' places.
 const HOTBARS: &str = "hotbars";
@@ -30,26 +30,29 @@ impl App {
             return;
         }
         let session = self.hotbar_session();
-        let (bars, seat) = match session.and_then(|session| self.characters.get_mut(&session)) {
-            Some(character) => {
-                let hotbars = character.play.hotbars_mut();
-                hotbars.fresh();
-                let bars: Vec<(Bar, bool)> = hotbars
-                    .file
-                    .bars
-                    .iter()
-                    .map(|bar| (bar.clone(), hotbars.is_own(&bar.name)))
-                    .collect();
-                (bars, Some(Arc::clone(&character.seat)))
-            }
-            None => (Vec::new(), None),
-        };
+        let (bars, seat, folder) =
+            match session.and_then(|session| self.characters.get_mut(&session)) {
+                Some(character) => {
+                    let hotbars = character.play.hotbars_mut();
+                    hotbars.fresh();
+                    let bars: Vec<(Bar, bool)> = hotbars
+                        .file
+                        .bars
+                        .iter()
+                        .map(|bar| (bar.clone(), hotbars.is_own(&bar.name)))
+                        .collect();
+                    let folder = Folder::read(hotbars.icons_dir(), hotbars.sheets.clone());
+                    (bars, Some(Arc::clone(&character.seat)), folder)
+                }
+                None => (Vec::new(), None, Folder::default()),
+            };
         let story = seat.as_ref().map(|seat| seat.story());
         let world = story.as_ref().and_then(|story| story.world());
         let view = View {
             bars,
             character: seat.as_ref().map(|seat| seat.name.as_str()),
             world: world.as_ref(),
+            folder,
         };
         let editor = &mut self.hotbar_editor;
         let mut asked = Vec::new();
@@ -87,6 +90,17 @@ impl App {
                         self.hotbar_editor.said(format!("{} saved.", bar.name));
                     }
                     Err(why) => self.hotbar_editor.said(format!("Not saved: {why}")),
+                }
+            }
+            Asked::CopyIn(adding) => {
+                let sheet = adding.sheet.trim();
+                let sheet = (!sheet.is_empty()).then_some((sheet, adding.cell));
+                match hotbars.copy_in(std::path::Path::new(adding.file.trim()), sheet) {
+                    Ok(done) => {
+                        self.hotbar_editor.copied();
+                        self.hotbar_editor.said(done);
+                    }
+                    Err(why) => self.hotbar_editor.said(format!("Not copied in: {why}")),
                 }
             }
             Asked::Remove { name, own } => match hotbars.remove_bar(&name, own) {

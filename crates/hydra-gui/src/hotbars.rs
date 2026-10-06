@@ -27,6 +27,9 @@ use toml_edit::{DocumentMut, Item, Value};
 
 use crate::keys::{Chord, Macro};
 
+/// The icons folder's name in the data folder.
+pub(crate) const ICONS: &str = "icons";
+
 /// How often the files are looked at for a change.
 const LOOKED: Duration = Duration::from_secs(1);
 
@@ -47,8 +50,11 @@ pub(crate) struct Hotbars {
     own: HotbarFile,
     /// Why a file does not read, when one does not.
     pub(crate) problem: Option<String>,
-    /// When each file was last changed, as last read.
-    stamps: [Option<SystemTime>; 2],
+    /// The icons folder's sheets (`hydra_ui::hotbar::Sheets`).
+    pub(crate) sheets: hydra_ui::hotbar::Sheets,
+    /// When each file was last changed, as last read: every character's,
+    /// the character's own, the icons folder's sheets.
+    stamps: [Option<SystemTime>; 3],
     /// When the files were last looked at.
     looked: Option<Instant>,
     /// Each button's hotkey, in the bars' order.
@@ -94,15 +100,26 @@ impl Hotbars {
         }
     }
 
-    fn stamps(&self) -> [Option<SystemTime>; 2] {
+    /// The icons folder: `icons` in the data folder.
+    pub(crate) fn icons_dir(&self) -> PathBuf {
+        self.paths
+            .as_ref()
+            .and_then(|(every, _)| every.parent())
+            .map_or_else(|| PathBuf::from(ICONS), |data| data.join(ICONS))
+    }
+
+    fn stamps(&self) -> [Option<SystemTime>; 3] {
         let stamp = |path: &Path| {
             std::fs::metadata(path)
                 .and_then(|meta| meta.modified())
                 .ok()
         };
+        let sheets = stamp(&self.icons_dir().join(hydra_ui::hotbar::SHEETS));
         self.paths
             .as_ref()
-            .map_or([None, None], |(every, own)| [stamp(every), stamp(own)])
+            .map_or([None, None, None], |(every, own)| {
+                [stamp(every), stamp(own), sheets]
+            })
     }
 
     fn read(&mut self) {
@@ -111,10 +128,17 @@ impl Hotbars {
         };
         self.stamps = self.stamps();
         let (every, own) = (HotbarFile::load(every), HotbarFile::load(own));
-        self.problem = [&every, &own]
-            .into_iter()
-            .filter_map(|read| read.as_ref().err().cloned())
-            .reduce(|one, other| format!("{one}; {other}"));
+        let sheets = hydra_ui::hotbar::Sheets::load(&self.icons_dir());
+        self.problem = [
+            every.as_ref().err(),
+            own.as_ref().err(),
+            sheets.as_ref().err(),
+        ]
+        .into_iter()
+        .flatten()
+        .cloned()
+        .reduce(|one, other| format!("{one}; {other}"));
+        self.sheets = sheets.unwrap_or_default();
         self.own = own.unwrap_or_default();
         self.file = every.unwrap_or_default().merged(self.own.clone());
         self.hotkeys = self
@@ -318,6 +342,76 @@ impl Hotbars {
         self.read();
         Ok(())
     }
+}
+
+impl Hotbars {
+    /// The image at `file` copied into the icons folder, and named a sheet
+    /// of cells `cell` pixels on edge in its `icons.toml` when `sheet`
+    /// names one: what was done.
+    ///
+    /// # Errors
+    ///
+    /// The file is not a PNG, cannot be copied, or the manifest does not
+    /// read or would not.
+    pub(crate) fn copy_in(
+        &mut self,
+        file: &Path,
+        sheet: Option<(&str, u32)>,
+    ) -> Result<String, String> {
+        let name = file
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .filter(|name| name.to_ascii_lowercase().ends_with(".png"))
+            .ok_or("an icon is a PNG file")?;
+        let dir = self.icons_dir();
+        std::fs::create_dir_all(&dir).map_err(|why| why.to_string())?;
+        let into = dir.join(&name);
+        if file != into {
+            std::fs::copy(file, &into).map_err(|why| format!("{}: {why}", file.display()))?;
+        }
+        let done = match sheet {
+            Some((sheet, cell)) => {
+                let manifest = dir.join(hydra_ui::hotbar::SHEETS);
+                let text = with_sheet(&read_or_empty(&manifest)?, sheet, (&name, cell))?;
+                save(&manifest, &text)?;
+                format!("{name} is the sheet {sheet}, in cells of {cell} px.")
+            }
+            None => format!("{name} is in the icons folder."),
+        };
+        self.read();
+        Ok(done)
+    }
+}
+
+/// The icons manifest `old` with the sheet `name` its picture `path` in
+/// cells of `cell` pixels, in place of one of that name; the rest as it
+/// was.
+///
+/// # Errors
+///
+/// The manifest does not read, or would not.
+pub(crate) fn with_sheet(
+    old: &str,
+    name: &str,
+    (path, cell): (&str, u32),
+) -> Result<String, String> {
+    let mut document: DocumentMut = old.parse().map_err(|why| format!("{why}"))?;
+    let sheets = document
+        .entry("sheets")
+        .or_insert_with(|| {
+            let mut table = toml_edit::Table::new();
+            table.set_implicit(true);
+            Item::Table(table)
+        })
+        .as_table_mut()
+        .ok_or("the manifest's sheets are not a [sheets] table")?;
+    let mut sheet = toml_edit::Table::new();
+    sheet["path"] = toml_edit::value(path);
+    sheet["cell"] = toml_edit::value(i64::from(cell));
+    sheets[name] = Item::Table(sheet);
+    let text = document.to_string();
+    hydra_ui::hotbar::Sheets::parse(&text).map_err(|why| format!("it would not read: {why}"))?;
+    Ok(text)
 }
 
 /// The file at `path`, or nothing when there is none yet.

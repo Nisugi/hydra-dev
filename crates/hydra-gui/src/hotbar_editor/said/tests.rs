@@ -68,10 +68,7 @@ fn a_state_is_said_with_its_look() {
         "While in roundtime: dimmed, reads \u{201c}Wait\u{201d}, counts down roundtime, sends \
          \u{201c}stance defensive\u{201d}."
     );
-    assert_eq!(
-        look(&Style::default(), None, None),
-        "plain"
-    );
+    assert_eq!(look(&Style::default(), None, None), "plain");
 }
 
 #[test]
