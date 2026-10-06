@@ -38,6 +38,7 @@ fn entry(tag: &str, text: &str) -> Entry {
         at: "19:07:05.000".to_owned(),
         stream: tag.to_owned(),
         text: text.to_owned(),
+        links: Vec::new(),
     }
 }
 
@@ -267,5 +268,53 @@ fn lines_the_log_dropped_are_said() {
         harness
             .query_by_label_contains("12 lines this session")
             .is_some()
+    );
+}
+
+/// A logged line's links are drawn as the story's are, and one clicked is
+/// kept for the character's play window to do.
+#[test]
+fn a_link_in_a_logged_line_is_clicked_for_the_play_window() {
+    use hydra_session::player_log::{Does, LogLink};
+    let mut logs = Logs::new("Nisugi");
+    let inbox = logs.inbox();
+    let _ = logs.take_asks();
+    crate::logs::lock(&inbox).push(Reply::Days(Ok((
+        vec![("2026-09-20".to_owned(), Some(1024))],
+        hydra_session::player_log::archive::Usage::default(),
+    ))));
+    logs.take_replies();
+    let _ = logs.take_asks();
+    let mut archon = entry("main", "You see an ice archon.");
+    archon.links.push(LogLink {
+        from: 8,
+        to: 21,
+        does: Does::Object {
+            exist: "77".to_owned(),
+            noun: "archon".to_owned(),
+            coord: None,
+        },
+    });
+    let mut east = entry("main", "east");
+    east.links.push(LogLink {
+        from: 0,
+        to: 4,
+        does: Does::Command {
+            command: "east".to_owned(),
+        },
+    });
+    crate::logs::lock(&inbox).push(Reply::Day("2026-09-20".to_owned(), Ok(vec![archon, east])));
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 640.0))
+        .build_ui_state(|ui, logs: &mut Logs| logs.show(ui), logs);
+    harness.run();
+    assert!(harness.query_by_label("You see an ice archon.").is_some());
+    harness.get_by_label("east").click();
+    harness.run();
+    assert_eq!(
+        harness.state_mut().take_clicks(),
+        [hydra_ui::RunLink::Command {
+            command: "east".to_owned()
+        }]
     );
 }

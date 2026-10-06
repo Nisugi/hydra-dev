@@ -24,6 +24,7 @@ fn line(stream: &str, text: &str) -> LogLine {
         at: "06:47:12.481".to_owned(),
         stream: stream.to_owned(),
         text: text.to_owned(),
+        links: Vec::new(),
     }
 }
 

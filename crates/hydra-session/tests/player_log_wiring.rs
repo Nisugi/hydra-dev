@@ -172,3 +172,55 @@ async fn a_launch_key_is_never_written() {
     assert!(!text.contains("SECRETKEY"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// What a session's lines were logged with: text and links.
+async fn linked(wire: &str) -> Vec<hydra_session::player_log::LogLine> {
+    let (log, mut sink) = PlayerLog::new();
+    let session = Session::new(ReplaySource::from_bytes(wire.as_bytes()))
+        .with_player_log(log, &Capture::default());
+    let _ = Box::pin(session.run()).await;
+    std::iter::from_fn(|| sink.try_recv()).collect()
+}
+
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_lines_links_are_logged_where_they_sit_and_a_one_time_one_is_not() {
+    use hydra_session::player_log::{Does, LogLink};
+    let lines = linked(concat!(
+        "You see <a exist=\"1\" noun=\"rock\">a <pushBold/>rock<popBold/></a> and <d>east</d>.\n",
+        "Ways:\n<d cmd='go door'>door</d>\n",
+        "Your goals: <a href='/gs4/play/cm/loader.asp?hmac=x'>here</a>.\n",
+    ))
+    .await;
+    let rock = &lines[0];
+    assert_eq!(rock.text, "You see a rock and east.");
+    assert_eq!(
+        rock.links,
+        [
+            LogLink {
+                from: 8,
+                to: 14,
+                does: Does::Object {
+                    exist: "1".to_owned(),
+                    noun: "rock".to_owned(),
+                    coord: None,
+                },
+            },
+            LogLink {
+                from: 19,
+                to: 23,
+                does: Does::Command {
+                    command: "east".to_owned(),
+                },
+            },
+        ]
+    );
+    // A line of its own after a newline keeps its own link.
+    let door = lines.iter().find(|line| line.text == "door").unwrap();
+    assert_eq!((door.links[0].from, door.links[0].to), (0, 4));
+    // The skill manager's one-time link is left out; its text is kept.
+    let goals = lines
+        .iter()
+        .find(|line| line.text.starts_with("Your goals"))
+        .unwrap();
+    assert!(goals.links.is_empty());
+}

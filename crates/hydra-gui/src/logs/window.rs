@@ -62,6 +62,9 @@ pub(crate) struct Logs {
     /// Asks made before the window was first drawn: its days.
     pub(super) asked: Vec<Ask>,
     pub(super) inbox: Inbox,
+    /// The links clicked in its lines, for the character's play window to
+    /// act on.
+    pub(super) clicked: Vec<hydra_ui::RunLink>,
 }
 
 impl Logs {
@@ -91,6 +94,7 @@ impl Logs {
             waiting: 0,
             asked: vec![Ask::Days],
             inbox: Inbox::default(),
+            clicked: Vec::new(),
         }
     }
 
@@ -100,6 +104,10 @@ impl Logs {
     }
 
     /// What it wants read, taken: each is counted as waiting.
+    pub(crate) fn take_clicks(&mut self) -> Vec<hydra_ui::RunLink> {
+        std::mem::take(&mut self.clicked)
+    }
+
     pub(crate) fn take_asks(&mut self) -> Vec<Ask> {
         let asked = std::mem::take(&mut self.asked);
         self.waiting += asked.len();

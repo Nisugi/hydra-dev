@@ -23,16 +23,20 @@
 //!   by default; both run when a character starts.
 //! - [`reader`]: the days, the tail, a time window, and search, plain or
 //!   archived.
+//! - [`links`]: a line's links, kept after its text, so the log window
+//!   draws them.
 
 pub mod archive;
 pub mod channel;
 pub mod feed;
+pub mod links;
 pub mod reader;
 pub mod retention;
 pub mod writer;
 
 pub use channel::{Arrival, CAPACITY, LogLine, LogSink, PlayerLog};
 pub use feed::{Capture, Feed};
+pub use links::{Does, LogLink};
 
 /// Streams that carry state rather than history: off by default, and written
 /// only when they change: the streams the game clears and rewrites whole,

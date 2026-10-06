@@ -680,6 +680,7 @@ mod tests {
             at: "06:00:00.000".to_owned(),
             stream: "main".to_owned(),
             text: "x".to_owned(),
+            links: Vec::new(),
         };
         let found = Found {
             entries: vec![entry; SHOWN + 3],

@@ -32,6 +32,7 @@ impl App {
             }
             stays
         });
+        let mut clicked = Vec::new();
         for seat in seats {
             let Some(logs) = self.logs.get_mut(&seat.id).filter(|logs| logs.open) else {
                 continue;
@@ -50,6 +51,11 @@ impl App {
             if closed {
                 logs.open = false;
             }
+            clicked.extend(
+                logs.take_clicks()
+                    .into_iter()
+                    .map(|link| (Arc::clone(seat), link)),
+            );
             // Taken after every pass has drawn: what any pass asked is kept
             // on the window until here.
             for ask in logs.take_asks() {
@@ -69,5 +75,25 @@ impl App {
                 });
             }
         }
+        for (seat, link) in clicked {
+            self.log_clicked(context, &seat, link);
+        }
+    }
+
+    /// A link clicked in `seat`'s log, done by its play window as a click
+    /// in its story is: a command sent, a page opened, an object's menu
+    /// asked for and shown there, in the middle of the window, opened if it
+    /// was closed.
+    fn log_clicked(&mut self, context: &egui::Context, seat: &Seat, link: hydra_ui::RunLink) {
+        let Some(character) = self.characters.get_mut(&seat.id) else {
+            return;
+        };
+        character.open = true;
+        let at = context.input_for(seat.viewport(), |input| input.content_rect().center());
+        let snapshot = seat.snapshot();
+        let story = seat.story();
+        character
+            .play
+            .log_clicked(context, (link, at), (snapshot.as_deref(), &story));
     }
 }

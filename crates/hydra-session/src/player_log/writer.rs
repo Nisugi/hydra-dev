@@ -152,12 +152,14 @@ impl PlayerWriter {
             // a log line, and a session survives a failed log.
             return Err(io::Error::other("player log: no open file after roll"));
         };
+        let text = self.redactions.apply(&line.text);
+        let links: &[super::LogLink] = if text == line.text { &line.links } else { &[] };
         writeln!(
             file,
             "[{}][{}] {}",
             line.at,
             line.stream,
-            self.redactions.apply(&line.text)
+            super::links::written(&text, links)
         )?;
         self.buffered += 1;
         Ok(())
@@ -289,8 +291,17 @@ impl PlayerWriter {
 /// `line` with the secrets its log was given stripped: a launch key that
 /// arrived after the writer started.
 fn scrubbed(sink: &LogSink, line: LogLine) -> LogLine {
+    let text = sink.redacted(&line.text);
+    // A secret taken out moves what follows it: its links are let go
+    // rather than kept in the wrong places.
+    let links = if text == line.text {
+        line.links
+    } else {
+        Vec::new()
+    };
     LogLine {
-        text: sink.redacted(&line.text),
+        text,
+        links,
         ..line
     }
 }
@@ -402,7 +413,12 @@ pub fn root() -> PathBuf {
 /// reader ([`super::reader`]) has one place to look for what it must parse.
 #[must_use]
 pub fn format_line(line: &LogLine) -> String {
-    format!("[{}][{}] {}", line.at, line.stream, line.text)
+    format!(
+        "[{}][{}] {}",
+        line.at,
+        line.stream,
+        super::links::written(&line.text, &line.links)
+    )
 }
 
 /// Read a written line back into its three parts.
@@ -413,7 +429,9 @@ pub fn format_line(line: &LogLine) -> String {
 /// not a thing anyone wants to write. The place to add the second is here, and
 /// the test that both parse is what makes the promise real.
 ///
-/// Returns `(time, stream, text)`, or `None` for a line that is not ours.
+/// Returns `(time, stream, text)`, or `None` for a line that is not ours;
+/// the text with its links after it, when it has any
+/// ([`super::links::read`]).
 #[must_use]
 pub fn parse_line(line: &str) -> Option<(&str, &str, &str)> {
     let rest = line.strip_prefix('[')?;

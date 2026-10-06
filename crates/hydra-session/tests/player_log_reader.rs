@@ -301,6 +301,7 @@ async fn a_flush_puts_what_was_recorded_on_disk_before_the_read() {
         at: "06:47:12.481".to_owned(),
         stream: "main".to_owned(),
         text: "the very last thing".to_owned(),
+        links: Vec::new(),
     });
     assert!(log.flush().await, "the writer answers a flush");
 

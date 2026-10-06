@@ -32,6 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use hydra_protocol::frame::Frame;
 
+use super::links::{self, Does, LogLink};
 use super::{COMMANDS, LogLine, MAIN, PlayerLog, READOUTS};
 
 /// The class given to every main-window line of a chunk that produced combat
@@ -133,6 +134,7 @@ struct Held {
     at: String,
     feed: String,
     text: String,
+    links: Vec<LogLink>,
 }
 
 /// One connection's feed: owned by the actor, which hands it each frame,
@@ -141,8 +143,8 @@ struct Held {
 pub struct Feed {
     log: PlayerLog,
     capture: Capture,
-    /// Each stream's line under way, as text.
-    unfinished: BTreeMap<String, String>,
+    /// Each stream's line under way, as text, and its links.
+    unfinished: BTreeMap<String, (String, Vec<LogLink>)>,
     held: Vec<Held>,
     /// What each readout last wrote, so an unchanged rewrite is not written.
     written: BTreeMap<String, Vec<String>>,
@@ -166,12 +168,19 @@ impl Feed {
     pub fn frame(&mut self, frame: &Frame) {
         match frame {
             Frame::Text(text) => {
-                let line = self.unfinished.entry(text.stream.clone()).or_default();
+                let (line, links) = self.unfinished.entry(text.stream.clone()).or_default();
+                let from = line.len();
                 line.push_str(&text.content);
+                if let Some(does) = text.link.as_ref().and_then(Does::of) {
+                    links::add(links, (from, line.len()), does);
+                }
                 if text.ends_line {
-                    let whole = std::mem::take(line);
+                    let (whole, links) = (std::mem::take(line), std::mem::take(links));
+                    let mut at = 0;
                     for piece in whole.split('\n') {
-                        self.line(&text.stream, piece);
+                        let piece_links = links::within(&links, (at, at + piece.len()));
+                        self.linked(&text.stream, piece, piece_links);
+                        at += piece.len() + 1;
                     }
                 }
             }
@@ -184,8 +193,13 @@ impl Feed {
 
     /// One completed line of game text, from the stream the wire named.
     pub fn line(&mut self, stream: &str, text: &str) {
+        self.linked(stream, text, Vec::new());
+    }
+
+    /// [`Self::line`], with its links.
+    fn linked(&mut self, stream: &str, text: &str, links: Vec<LogLink>) {
         if !text.trim().is_empty() {
-            self.hold(tag(stream), text);
+            self.hold(tag(stream), text, links);
         }
     }
 
@@ -193,15 +207,16 @@ impl Feed {
     pub fn command(&mut self, line: &str) {
         let text = line.trim_end_matches(['\r', '\n']);
         if !text.is_empty() {
-            self.hold(COMMANDS, text);
+            self.hold(COMMANDS, text, Vec::new());
         }
     }
 
-    fn hold(&mut self, feed: &str, text: &str) {
+    fn hold(&mut self, feed: &str, text: &str, links: Vec<LogLink>) {
         self.held.push(Held {
             at: hydra_net::line_time(),
             feed: feed.to_owned(),
             text: text.to_owned(),
+            links,
         });
         if self.held.len() >= MAX_HELD {
             self.close(false);
@@ -230,6 +245,7 @@ impl Feed {
                 at: line.at,
                 stream,
                 text: line.text,
+                links: line.links,
             });
         }
     }

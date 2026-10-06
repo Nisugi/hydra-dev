@@ -27,9 +27,9 @@ pub const CAPACITY: usize = 4096;
 
 /// One line on its way to disk.
 ///
-/// Deliberately flat: a timestamp, where it came from, and what it said. No
-/// styling, no runs, no frame: the log keeps the text a person read, not how
-/// it was drawn.
+/// Deliberately flat: a timestamp, where it came from, what it said, and
+/// its links. No styling, no runs, no frame: the log keeps the text a person
+/// read and what it could click, not how it was drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LogLine {
     /// Wall clock at the moment the line was handed over, `HH:MM:SS.mmm`.
@@ -54,6 +54,8 @@ pub struct LogLine {
     pub stream: String,
     /// What the line said, assembled and entity-decoded, with no markup.
     pub text: String,
+    /// Its links, by where they sit in `text` ([`super::links`]).
+    pub links: Vec<super::LogLink>,
 }
 
 /// How many reads may be waiting on the writer's flush at once. A reader
@@ -201,6 +203,7 @@ impl PlayerLog {
             at: hydra_net::line_time(),
             stream: super::NOTICES.to_owned(),
             text: text.to_owned(),
+            links: Vec::new(),
         });
     }
 

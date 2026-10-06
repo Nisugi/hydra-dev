@@ -85,6 +85,8 @@ pub struct Entry {
     pub stream: String,
     /// What it said.
     pub text: String,
+    /// Its links, by where they sit in `text`.
+    pub links: Vec<super::LogLink>,
 }
 
 impl Entry {
@@ -301,11 +303,15 @@ fn entries(day: &str, bytes: &[u8]) -> Vec<Entry> {
     whole
         .lines()
         .filter_map(writer::parse_line)
-        .map(|(at, stream, text)| Entry {
-            day: day.to_owned(),
-            at: at.to_owned(),
-            stream: stream.to_owned(),
-            text: text.trim_end_matches('\r').to_owned(),
+        .map(|(at, stream, text)| {
+            let (text, links) = super::links::read(text.trim_end_matches('\r'));
+            Entry {
+                day: day.to_owned(),
+                at: at.to_owned(),
+                stream: stream.to_owned(),
+                text: text.to_owned(),
+                links,
+            }
         })
         .collect()
 }

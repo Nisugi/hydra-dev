@@ -68,7 +68,7 @@ impl Logs {
         let lines = self
             .day_rows
             .of(&self.lines, self.generation, &self.ticked, self.dedup);
-        lines_area(ui, &lines, false, true);
+        self.clicked.extend(lines_area(ui, &lines, false, true));
         self.footer(ui);
     }
 
@@ -118,7 +118,7 @@ impl Logs {
                 ""
             };
             ui.label(format!("{} found{more}, newest first", lines.len()));
-            lines_area(ui, &lines, true, false);
+            self.clicked.extend(lines_area(ui, &lines, true, false));
         }
         self.footer(ui);
     }
@@ -205,8 +205,15 @@ impl Logs {
 }
 
 /// The lines, as many as fit drawn: `time [class] text`, the day first when
-/// they span days; the newest kept in view when `follow`.
-fn lines_area(ui: &mut egui::Ui, lines: &[Shown<'_>], with_day: bool, follow: bool) {
+/// they span days; the newest kept in view when `follow`. Their links are
+/// drawn as the story draws them: the one clicked, if one was.
+fn lines_area(
+    ui: &mut egui::Ui,
+    lines: &[Shown<'_>],
+    with_day: bool,
+    follow: bool,
+) -> Option<hydra_ui::RunLink> {
+    let mut clicked = None;
     let height = ui.text_style_height(&egui::TextStyle::Monospace) + ui.spacing().item_spacing.y;
     egui::ScrollArea::both()
         .auto_shrink(false)
@@ -228,13 +235,67 @@ fn lines_area(ui: &mut egui::Ui, lines: &[Shown<'_>], with_day: bool, follow: bo
                             .background_color(ui.visuals().faint_bg_color),
                     )
                     .on_hover_text(&entry.stream);
-                    let text = if *count > 1 {
-                        format!("{}  ×{count}", entry.text)
+                    if entry.links.is_empty() {
+                        let text = if *count > 1 {
+                            format!("{}  ×{count}", entry.text)
+                        } else {
+                            entry.text.clone()
+                        };
+                        ui.add(egui::Label::new(egui::RichText::new(text).monospace()).extend());
                     } else {
-                        entry.text.clone()
-                    };
-                    ui.add(egui::Label::new(egui::RichText::new(text).monospace()).extend());
+                        let mut runs = runs(entry);
+                        if *count > 1 {
+                            runs.push(mono(&format!("  ×{count}"), None));
+                        }
+                        let job =
+                            crate::text::job(&runs, ui.style(), &crate::theme::palette(ui.ctx()));
+                        if let Some(crate::text::Acted::Clicked(link, _)) =
+                            crate::text::linked(ui, job, &runs)
+                        {
+                            clicked = Some(link);
+                        }
+                    }
                 });
             }
         });
+    clicked
+}
+
+/// A logged line as runs, each link its own run.
+fn runs(entry: &hydra_session::player_log::reader::Entry) -> Vec<hydra_ui::StyledRun> {
+    use hydra_session::player_log::Does;
+    let text = &entry.text;
+    let mut runs = Vec::new();
+    let mut at = 0;
+    for link in &entry.links {
+        if link.from > at {
+            runs.push(mono(&text[at..link.from], None));
+        }
+        let does = match &link.does {
+            Does::Object { exist, noun, coord } => hydra_ui::RunLink::Object {
+                exist: exist.clone(),
+                noun: noun.clone(),
+                coord: coord.clone(),
+            },
+            Does::Command { command } => hydra_ui::RunLink::Command {
+                command: command.clone(),
+            },
+            Does::Url { href } => hydra_ui::RunLink::Url { href: href.clone() },
+        };
+        runs.push(mono(&text[link.from..link.to], Some(does)));
+        at = link.to;
+    }
+    if at < text.len() {
+        runs.push(mono(&text[at..], None));
+    }
+    runs
+}
+
+/// `text` in the log's fixed-width face, a link when `link`.
+fn mono(text: &str, link: Option<hydra_ui::RunLink>) -> hydra_ui::StyledRun {
+    hydra_ui::StyledRun {
+        monospace: true,
+        link,
+        ..hydra_ui::StyledRun::plain(text)
+    }
 }

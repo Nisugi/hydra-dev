@@ -70,6 +70,16 @@ pub(crate) enum MenuNav {
 impl Play {
     /// Act on `link`, clicked at `at`, the character as `snapshot` has it,
     /// its story `story`.
+    /// A link clicked in the character's log, done as one in its story.
+    pub(crate) fn log_clicked(
+        &mut self,
+        context: &egui::Context,
+        clicked: (RunLink, Pos2),
+        seen: (Option<&hydra_session::Snapshot>, &Story),
+    ) {
+        self.clicked(context, clicked, seen);
+    }
+
     pub(super) fn clicked(
         &mut self,
         context: &egui::Context,
