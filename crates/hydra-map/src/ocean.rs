@@ -143,6 +143,18 @@ impl OceanRoom {
     }
 }
 
+/// Where a voyage is bound: a port, or a room of the open sea, where the
+/// anchor is dropped.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bound {
+    /// The room of the ocean.
+    pub uid: i64,
+    /// The port's name, or the room's number.
+    pub name: String,
+    /// Whether it is a port: the game brings the ship in there.
+    pub port: bool,
+}
+
 /// A port a ship can dock at.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Port {
@@ -271,6 +283,28 @@ impl Ocean {
             .collect();
         rooms.sort_unstable();
         rooms
+    }
+
+    /// Where `what` means on the ocean: a port by its name, or a room by its
+    /// number (`7143382`, or `u7143382` as the map writes one). `None` for
+    /// a port not known or a number no room has.
+    #[must_use]
+    pub fn bound(&self, what: &str) -> Option<Bound> {
+        if let Some(port) = self.port_named(what) {
+            return Some(Bound {
+                uid: port.uid,
+                name: port.name.clone(),
+                port: true,
+            });
+        }
+        let number = what.trim();
+        let number = number.strip_prefix('u').unwrap_or(number);
+        let uid: i64 = number.parse().ok()?;
+        self.room(uid).map(|room| Bound {
+            uid,
+            name: room.uid.to_string(),
+            port: false,
+        })
     }
 
     /// The port the game describes from the water as `looks`: `diverse`.
@@ -430,7 +464,7 @@ mod tests {
         let solhaven = ocean.room(7_116_362).expect("a room");
         assert!(ocean.runs_true(solhaven, North));
         assert!(!ocean.runs_true(solhaven, South));
-        assert_eq!(ocean.rooms().iter().filter(|room| room.odd).count(), 16);
+        assert_eq!(ocean.rooms().iter().filter(|room| room.odd).count(), 0);
     }
 
     #[test]

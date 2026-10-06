@@ -25,7 +25,7 @@ pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
 pub use course::{Course, Leg};
 pub use follow::{Follower, room_of};
-pub use ocean::{Heading, Ocean, OceanRoom, Port, ocean};
+pub use ocean::{Bound, Heading, Ocean, OceanRoom, Port, ocean};
 pub use room::described;
 pub use sailing::{Navigator, Sailing};
 pub use scene::{

@@ -5,11 +5,11 @@
 //!
 //! The wheel stays where it is turned, and the ship moves a room that way
 //! again and again until the wheel is turned or the water ends, where it
-//! stops. So a course is sailed as a few straight runs, the wheel touched
-//! only where it bends, and a good course is not only short: it bends
-//! seldom. The search is therefore over a room *and the heading held in
-//! it*, and changing heading has a price of its own ([`TURN`]) beside the
-//! price of a room.
+//! stops. So a course is sailed as straight runs, the wheel touched only
+//! where it bends. The shortest course wins; among courses as short, the
+//! one that bends least. The search is therefore over a room *and the
+//! heading held in it*, and changing heading has a small price of its own
+//! ([`TURN`]) beside the price of a room.
 //!
 //! Only a heading that runs true is sailed ([`Ocean::runs_true`]), and an
 //! odd room is never sailed into unless the course ends there.
@@ -20,9 +20,11 @@ use std::collections::BinaryHeap;
 use crate::ocean::{Heading, Ocean};
 
 /// What a room costs to cross, and what a turn of the wheel costs beside
-/// it: a course a room longer is taken to save a turn, and no longer.
+/// it. A room is some twenty seconds; a turn, with its roundtime and the
+/// walk to the wheel, half of that or less. So the fewest rooms wins, and
+/// among courses of as many rooms the one with fewest turns.
 const ROOM: u32 = 2;
-const TURN: u32 = 3;
+const TURN: u32 = 1;
 
 /// One straight run: a heading, and the rooms it is held for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
