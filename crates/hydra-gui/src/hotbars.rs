@@ -7,16 +7,25 @@
 //! buttons given the slot it now has, the file's own text kept --
 //! comments, order, what Hydra does not read.
 //!
+//! **A button's hotkey** presses it in its character's window, as a click
+//! would: Vellum's way of writing one (`alt+h`, `f5`) or the keybinds
+//! file's (`Alt+KeyH`). A key a keybind holds is the keybind's, and the
+//! button says so; of two buttons on one key, the first in the bars' order
+//! has it.
+//!
 //! **`.hotbar <bar> <button>`** presses a button by its id or nickname,
 //! whatever slot it is in: what it sends is what a click would, the
 //! command its state now chooses.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
 use toml_edit::{DocumentMut, Item, Value};
+
+use crate::keys::{Chord, Macro};
 
 /// How often the files are looked at for a change.
 const LOOKED: Duration = Duration::from_secs(1);
@@ -42,6 +51,20 @@ pub(crate) struct Hotbars {
     stamps: [Option<SystemTime>; 2],
     /// When the files were last looked at.
     looked: Option<Instant>,
+    /// Each button's hotkey, in the bars' order.
+    hotkeys: Vec<Hotkey>,
+    /// The buttons' keys a keybind holds, which are the keybind's.
+    taken: BTreeSet<Chord>,
+}
+
+/// A button's hotkey: the button, the key as written, and the key or why it
+/// is none.
+#[derive(Clone, Debug)]
+struct Hotkey {
+    bar: String,
+    id: String,
+    written: String,
+    chord: Result<Chord, String>,
 }
 
 impl Hotbars {
@@ -94,6 +117,112 @@ impl Hotbars {
             .reduce(|one, other| format!("{one}; {other}"));
         self.own = own.unwrap_or_default();
         self.file = every.unwrap_or_default().merged(self.own.clone());
+        self.hotkeys = self
+            .file
+            .bars
+            .iter()
+            .flat_map(|bar| {
+                bar.buttons.iter().filter_map(|button| {
+                    let written = button.hotkey.as_deref()?.trim();
+                    (!written.is_empty()).then(|| Hotkey {
+                        bar: bar.name.clone(),
+                        id: button.id.clone(),
+                        written: written.to_owned(),
+                        chord: hotkey(written),
+                    })
+                })
+            })
+            .collect();
+    }
+
+    /// Which of the buttons' keys a keybind holds: `held`.
+    pub(crate) fn keybinds_hold(&mut self, held: impl Fn(&Chord) -> bool) {
+        self.taken = self
+            .hotkeys
+            .iter()
+            .filter_map(|hotkey| hotkey.chord.as_ref().ok())
+            .filter(|chord| held(chord))
+            .cloned()
+            .collect();
+    }
+
+    /// The button `chord` presses, by its bar and id: the first with that
+    /// key, when no keybind holds it.
+    pub(crate) fn pressed_by(&self, chord: &Chord) -> Option<(&str, &str)> {
+        if self.taken.contains(chord) {
+            return None;
+        }
+        self.hotkeys
+            .iter()
+            .find(|hotkey| hotkey.chord.as_ref() == Ok(chord))
+            .map(|hotkey| (hotkey.bar.as_str(), hotkey.id.as_str()))
+    }
+
+    /// The bar `bar`'s button `id`'s hotkey, as the keybinds file writes a
+    /// key; or why it presses nothing. None when it has none.
+    pub(crate) fn hotkey_of(&self, bar: &str, id: &str) -> Option<Result<String, String>> {
+        let hotkey = self
+            .hotkeys
+            .iter()
+            .find(|hotkey| hotkey.bar == bar && hotkey.id == id)?;
+        let written = &hotkey.written;
+        Some(match &hotkey.chord {
+            Err(why) => Err(format!("its key {written} presses nothing: {why}")),
+            Ok(chord) if self.taken.contains(chord) => Err(format!(
+                "its key {} presses nothing: a keybind holds it, and wins",
+                chord.written()
+            )),
+            Ok(chord) => match self.pressed_by(chord) {
+                Some((first_bar, first)) if (first_bar, first) != (bar, id) => Err(format!(
+                    "its key {} presses nothing: {first_bar}'s {first} has it first",
+                    chord.written()
+                )),
+                _ => Ok(chord.written()),
+            },
+        })
+    }
+
+    /// Take from `input` every key press a button's hotkey has, when
+    /// `bound` (a keybind) does not hold it: the buttons pressed, in order.
+    pub(crate) fn take(
+        &self,
+        input: &mut egui::InputState,
+        bound: impl Fn(&Chord) -> bool,
+    ) -> Vec<Macro> {
+        if self.hotkeys.is_empty() {
+            return Vec::new();
+        }
+        let mut pressed = Vec::new();
+        input.events.retain(|event| {
+            let egui::Event::Key {
+                key,
+                physical_key,
+                pressed: true,
+                repeat,
+                modifiers,
+            } = event
+            else {
+                return true;
+            };
+            let Some(name) = crate::keys::winit_name(physical_key.unwrap_or(*key)) else {
+                return true;
+            };
+            let chord = Chord::of(&name, *modifiers);
+            if bound(&chord) {
+                return true;
+            }
+            let Some((bar, button)) = self.pressed_by(&chord) else {
+                return true;
+            };
+            if !*repeat {
+                pressed.push(Macro::Hotbar {
+                    bar: bar.to_owned(),
+                    button: button.to_owned(),
+                });
+            }
+            false
+        });
+        pressed
     }
 
     /// The bars' names, in order.
@@ -180,6 +309,54 @@ pub(crate) fn slotted(old: &str, name: &str, slots: &[Option<u16>]) -> Result<St
     let text = document.to_string();
     HotbarFile::parse(&text).map_err(|why| format!("it would not read: {why}"))?;
     Ok(text)
+}
+
+/// A hotkey as a hotbar file writes it -- `alt+h`, `f5`, `ctrl+up`, or as
+/// the keybinds file does, `Alt+KeyH` -- as a key with its modifiers.
+///
+/// # Errors
+///
+/// A key Hydra does not know, or one that types rather than commands.
+pub(crate) fn hotkey(written: &str) -> Result<Chord, String> {
+    let mut parts: Vec<String> = written
+        .split('+')
+        .map(|part| part.trim().to_owned())
+        .collect();
+    if let Some(key) = parts.last_mut() {
+        let lower = key.to_ascii_lowercase();
+        let named = match lower.as_str() {
+            one if one.len() == 1 && one.chars().all(|c| c.is_ascii_alphabetic()) => {
+                Some(format!("Key{}", one.to_ascii_uppercase()))
+            }
+            one if one.len() == 1 && one.chars().all(|c| c.is_ascii_digit()) => {
+                Some(format!("Digit{one}"))
+            }
+            "up" | "down" | "left" | "right" => Some(format!("Arrow{}", capital(&lower))),
+            "pageup" | "page_up" | "pgup" => Some("PageUp".to_owned()),
+            "pagedown" | "page_down" | "pgdn" => Some("PageDown".to_owned()),
+            "esc" => Some("Escape".to_owned()),
+            "return" => Some("Enter".to_owned()),
+            "del" => Some("Delete".to_owned()),
+            "ins" => Some("Insert".to_owned()),
+            _ => None,
+        };
+        if let Some(named) = named {
+            *key = named;
+        }
+    }
+    let chord = Chord::parse(&parts.join("+"))?;
+    match chord.refused() {
+        Some(why) => Err(why),
+        None => Ok(chord),
+    }
+}
+
+/// `word` with its first letter a capital.
+fn capital(word: &str) -> String {
+    let mut chars = word.chars();
+    chars.next().map_or_else(String::new, |first| {
+        first.to_ascii_uppercase().to_string() + chars.as_str()
+    })
 }
 
 /// What pressing the bar `bar`'s button `key` (an id or a nickname) sends

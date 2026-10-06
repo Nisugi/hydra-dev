@@ -4,6 +4,7 @@
 //! ```toml
 //! [controller]
 //! south = { macro_text = "look\r" }          # commands, sent
+//! east = { hotbar = "combat", button = "hide" }  # a hotbar's button
 //! l2 = "controller_modifier"                 # held for chords
 //! "l2+dpad_up" = "scroll_current_window_up_page"
 //! select = "controller_overlay"
@@ -16,7 +17,9 @@
 //! `\r` inside it parts two commands. An action is one of Hydra's, by its
 //! keybinds name (`scroll_page_up`), or by the name a controller file
 //! written for Vellum gives it (`scroll_current_window_up_page`), so such
-//! a file works as it is. The file's other tables are the wheel's, rumble's
+//! a file works as it is. A hotbar's button is pressed as a click on it
+//! would be, by its bar and its id or nickname; a wheel's slice presses
+//! one with the command `.hotbar <bar> <button>`. The file's other tables are the wheel's, rumble's
 //! and tuning's, read where those are.
 
 use std::collections::BTreeMap;
@@ -65,6 +68,7 @@ impl Bound {
                 text.replace(['\r', '\n'], " ").trim().to_owned()
             }
             Self::Does(Macro::Act(action)) => action.name().to_owned(),
+            Self::Does(Macro::Hotbar { bar, button }) => format!("hotbar {bar} {button}"),
             Self::Modifier => "controller_modifier".to_owned(),
             Self::Overlay => "controller_overlay".to_owned(),
             Self::InteractMode => "interact_mode".to_owned(),
@@ -199,6 +203,21 @@ impl ControllerFile {
     }
 }
 
+/// A bind to a hotbar's button: `{ hotbar = "combat", button = "hide" }`,
+/// the button by its id or nickname.
+fn hotbar(table: &toml::Table) -> Result<Macro, String> {
+    let word = |key: &str| {
+        table
+            .get(key)
+            .and_then(toml::Value::as_str)
+            .map(str::to_owned)
+    };
+    match (word("hotbar"), word("button")) {
+        (Some(bar), Some(button)) => Ok(Macro::Hotbar { bar, button }),
+        _ => Err("a hotbar bind names its hotbar and its button".to_owned()),
+    }
+}
+
 /// The bind written `written = value`: its key in order, and what it does.
 fn bind(written: &str, value: &toml::Value) -> Result<(String, Bound), String> {
     let key = BindKey::parse(written).ok_or("no button")?;
@@ -207,6 +226,11 @@ fn bind(written: &str, value: &toml::Value) -> Result<(String, Bound), String> {
     }
     let bound = match value {
         toml::Value::String(name) => named(name)?,
+        toml::Value::Table(table) if table.contains_key("hotbar") => {
+            let made = hotbar(table)?;
+            made.check()?;
+            Bound::Does(made)
+        }
         toml::Value::Table(table) => {
             let text = table
                 .get("macro_text")

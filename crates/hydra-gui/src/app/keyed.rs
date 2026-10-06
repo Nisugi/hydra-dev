@@ -53,12 +53,17 @@ pub(super) fn numpad_mode(waiting: bool, clear: Option<bool>, always: bool) -> N
 pub(super) fn pressed(
     ui: &egui::Ui,
     keys: keys::Keys<'_>,
-    play: &Play,
+    play: &mut Play,
     caught: &mut Vec<keys::Chord>,
 ) -> (Vec<Macro>, bool) {
     let typing = play.typing(ui.ctx());
     let aside = |made: &Macro| matches!(made, Macro::Act(action) if action.on_input() && !typing);
     let mut pressed = ui.ctx().input_mut(|input| keys.take(input, aside));
+    // A hotbar button's own key, when no keybind holds it.
+    let bound = |chord: &keys::Chord| keys.does(chord).is_some();
+    let hotbars = play.hotbars_mut();
+    hotbars.keybinds_hold(bound);
+    pressed.extend(ui.ctx().input_mut(|input| hotbars.take(input, bound)));
     let focused = ui.input(|input| input.focused);
     if focused {
         pressed.extend(

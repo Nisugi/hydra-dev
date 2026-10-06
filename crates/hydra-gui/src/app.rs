@@ -605,6 +605,18 @@ impl App {
                         Macro::Fill(text) => play.fill(&text),
                         Macro::Act(action) => asked.extend(keyed::asked(ui.ctx(), play, action)),
                         send @ Macro::Send(_) => pressed_sends.push(send),
+                        // Sent as a click on it would be: what its state
+                        // chooses now.
+                        Macro::Hotbar { bar, button } => {
+                            let pressed = story
+                                .world()
+                                .map(|world| play.hotbar_press((&bar, &button), &world));
+                            match pressed {
+                                Some(Ok(command)) => asked.push(Asked::Send(command)),
+                                Some(Err(why)) => pad_notes.push(why),
+                                None => {}
+                            }
+                        }
                     }
                 }
                 let view = PlayView {

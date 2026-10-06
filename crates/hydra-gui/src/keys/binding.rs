@@ -25,6 +25,9 @@ pub enum Macro {
     Fill(String),
     /// Perform one of Hydra's actions.
     Act(Action),
+    /// Press a hotbar's button, by the bar's name and the button's id or
+    /// nickname: a button's own hotkey, or a controller's bind.
+    Hotbar { bar: String, button: String },
 }
 
 /// One of Hydra's actions a key performs. None is named before it does
@@ -347,7 +350,10 @@ impl Macro {
         match self {
             Self::Send(_) => self.steps().map(|_| ()),
             Self::Fill(text) => hydra_ui::validate_line(text).map_err(|why| why.to_string()),
-            Self::Act(_) => Ok(()),
+            Self::Hotbar { bar, button } if bar.trim().is_empty() || button.trim().is_empty() => {
+                Err("a hotbar's button is named by its bar and its id".to_owned())
+            }
+            Self::Act(_) | Self::Hotbar { .. } => Ok(()),
         }
     }
 
@@ -358,6 +364,7 @@ impl Macro {
             Self::Send(text) => format!("sends `{}`", shown(text)),
             Self::Fill(text) => format!("fills the input with `{text}`"),
             Self::Act(action) => format!("does {}", action.label()),
+            Self::Hotbar { bar, button } => format!("presses {bar}'s {button}"),
         }
     }
 
@@ -369,6 +376,13 @@ impl Macro {
             Self::Send(text) => quoted(text),
             Self::Fill(text) => format!("{{ fill = {} }}", quoted(text)),
             Self::Act(action) => format!("{{ action = {} }}", quoted(action.name())),
+            Self::Hotbar { bar, button } => {
+                format!(
+                    "{{ hotbar = {}, button = {} }}",
+                    quoted(bar),
+                    quoted(button)
+                )
+            }
         }
     }
 

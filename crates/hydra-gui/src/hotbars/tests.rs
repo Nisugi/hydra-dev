@@ -3,6 +3,7 @@ use hydra_protocol::Frame;
 use hydra_ui::condition::Flags;
 
 use super::*;
+use crate::keys::Chord;
 
 const COMBAT: &str = r#"# My bars.
 [[bars]]
@@ -147,4 +148,81 @@ fn a_press_names_a_bar_then_a_button() {
     );
     assert_eq!(named("combat"), None);
     assert_eq!(named(""), None);
+}
+
+#[test]
+fn a_hotkey_is_read_as_vellum_or_the_keybinds_file_writes_it() {
+    let written = |text: &str| hotkey(text).map(|chord| chord.written());
+    assert_eq!(written("alt+h").as_deref(), Ok("Alt+KeyH"));
+    assert_eq!(written("F5").as_deref(), Ok("F5"));
+    assert_eq!(written("ctrl+up").as_deref(), Ok("Ctrl+ArrowUp"));
+    assert_eq!(written("ctrl+shift+1").as_deref(), Ok("Ctrl+Shift+Digit1"));
+    assert_eq!(written("Alt+KeyH").as_deref(), Ok("Alt+KeyH"));
+    // A key that types, alone, or one Hydra does not know.
+    assert!(hotkey("h").is_err());
+    assert!(hotkey("shift+h").is_err());
+    assert!(hotkey("hyper+h").is_err());
+}
+
+/// Of two buttons on one key, the first has it; a key a keybind holds is
+/// the keybind's; each button says why its key does nothing.
+#[test]
+fn a_hotkey_presses_its_button_unless_another_holds_it() {
+    let text = r#"
+[[bars]]
+name = "combat"
+[[bars.buttons]]
+id = "attack"
+label = "Attack"
+command = "attack"
+hotkey = "f5"
+[[bars.buttons]]
+id = "hide"
+label = "Hide"
+command = "hide"
+hotkey = "alt+h"
+[[bars]]
+name = "magic"
+[[bars.buttons]]
+id = "cast"
+label = "Cast"
+command = "cast"
+hotkey = "F5"
+[[bars.buttons]]
+id = "typing"
+label = "Typing"
+command = "x"
+hotkey = "x"
+"#;
+    let data = folder("keys");
+    std::fs::write(data.join(FILE), text).unwrap();
+    let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
+    let f5 = Chord::parse("F5").unwrap();
+    let alt_h = Chord::parse("Alt+KeyH").unwrap();
+    assert_eq!(hotbars.pressed_by(&f5), Some(("combat", "attack")));
+    assert_eq!(hotbars.pressed_by(&alt_h), Some(("combat", "hide")));
+    assert_eq!(
+        hotbars.hotkey_of("combat", "attack"),
+        Some(Ok("F5".to_owned()))
+    );
+    assert!(
+        hotbars
+            .hotkey_of("magic", "cast")
+            .is_some_and(|said| said.is_err_and(|why| why.contains("combat's attack")))
+    );
+    assert!(
+        hotbars
+            .hotkey_of("magic", "typing")
+            .is_some_and(|said| said.is_err())
+    );
+    assert_eq!(hotbars.hotkey_of("combat", "nothing"), None);
+    // A keybind holds Alt+H: the keybind's.
+    hotbars.keybinds_hold(|chord| *chord == alt_h);
+    assert_eq!(hotbars.pressed_by(&alt_h), None);
+    assert!(
+        hotbars
+            .hotkey_of("combat", "hide")
+            .is_some_and(|said| said.is_err_and(|why| why.contains("keybind")))
+    );
+    let _ = std::fs::remove_dir_all(&data);
 }

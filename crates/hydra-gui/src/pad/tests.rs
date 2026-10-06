@@ -401,3 +401,25 @@ fn the_wheel_as_drawn() {
     harness.run();
     crate::fixture::picture(&mut harness, "controller_wheel");
 }
+
+/// A button bound to a hotbar's button presses it; one naming no button
+/// is said.
+#[test]
+fn a_bind_presses_a_hotbars_button() {
+    let (file, problems) = ControllerFile::read(
+        r#"
+[controller]
+south = { hotbar = "combat", button = "sneak" }
+north = { hotbar = "combat" }
+"#,
+    );
+    assert_eq!(
+        file.binds.get("south"),
+        Some(&Bound::Does(Macro::Hotbar {
+            bar: "combat".to_owned(),
+            button: "sneak".to_owned(),
+        }))
+    );
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(file.binds["south"].said(), "hotbar combat sneak");
+}

@@ -472,6 +472,11 @@ impl Play {
             .map(|why| why.to_string());
     }
 
+    /// The character's hotbars.
+    pub(crate) fn hotbars_mut(&mut self) -> &mut crate::hotbars::Hotbars {
+        &mut self.hotbars
+    }
+
     /// What pressing the hotbar `bar`'s button `key` sends in `world`, as
     /// `.hotbar` asks; or why nothing is.
     pub(crate) fn hotbar_press(

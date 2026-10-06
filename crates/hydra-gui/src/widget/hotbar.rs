@@ -53,6 +53,9 @@ pub(crate) struct Shown {
     pub(crate) missing: Option<String>,
     /// Why the hotbars files do not read, when they do not.
     pub(crate) problem: Option<String>,
+    /// Each of its buttons' hotkeys, by id: the key, or why it presses
+    /// nothing.
+    pub(crate) hotkeys: std::collections::BTreeMap<String, Result<String, String>>,
 }
 
 impl Shown {
@@ -63,10 +66,20 @@ impl Shown {
             Some(name) => hotbars.file.bar(name),
             None => hotbars.file.bars.first(),
         };
+        let hotkeys = bar
+            .into_iter()
+            .flat_map(|bar| {
+                bar.buttons.iter().filter_map(|button| {
+                    let hotkey = hotbars.hotkey_of(&bar.name, &button.id)?;
+                    Some((button.id.clone(), hotkey))
+                })
+            })
+            .collect();
         Self {
             bar: bar.cloned(),
             missing: chosen.filter(|_| bar.is_none()).map(str::to_owned),
             problem: hotbars.problem.clone(),
+            hotkeys,
         }
     }
 }
@@ -142,12 +155,23 @@ pub(crate) fn hotbar(
     egui::ScrollArea::both()
         .id_salt(id.with("hotbar"))
         .auto_shrink([true, true])
-        .show(ui, |ui| clicked = grid(ui, bar, &world, own, id));
+        .show(ui, |ui| {
+            clicked = grid(ui, (bar, &shown.hotkeys), &world, own, id);
+        });
     clicked
 }
 
 /// The bar's grid, each slot its button or empty.
-fn grid(ui: &mut egui::Ui, bar: &Bar, world: &World<'_>, own: bool, id: Id) -> Option<Clicked> {
+fn grid(
+    ui: &mut egui::Ui,
+    (bar, hotkeys): (
+        &Bar,
+        &std::collections::BTreeMap<String, Result<String, String>>,
+    ),
+    world: &World<'_>,
+    own: bool,
+    id: Id,
+) -> Option<Clicked> {
     let grid = bar.grid();
     let size = Vec2::new(
         f32::from(bar.button_width.unwrap_or(WIDTH).max(8)),
@@ -225,7 +249,7 @@ fn grid(ui: &mut egui::Ui, bar: &Bar, world: &World<'_>, own: bool, id: Id) -> O
         } else if response.clicked() && own && !moving {
             clicked = Some(Clicked::Send(look.command.clone()));
         }
-        response.on_hover_text(hover(button, &look, own));
+        response.on_hover_text(hover(button, &look, (hotkeys.get(&button.id), own)));
     }
     // Let go off every button: the drag is over.
     if from.is_some() && !ui.input(|input| input.pointer.any_down()) {
@@ -247,13 +271,30 @@ fn grid(ui: &mut egui::Ui, bar: &Bar, world: &World<'_>, own: bool, id: Id) -> O
 
 /// What a button says on hover: its tooltip or label, its key, and how
 /// it moves when it is the window's own.
-fn hover(button: &hydra_ui::hotbar::Button, look: &Look, own: bool) -> String {
+fn hover(
+    button: &hydra_ui::hotbar::Button,
+    look: &Look,
+    (hotkey, own): (Option<&Result<String, String>>, bool),
+) -> String {
     let mut hover = button.tooltip.clone().unwrap_or_else(|| look.label.clone());
-    if let Some(hotkey) = &button.hotkey {
-        let _ = write!(hover, " ({hotkey})");
+    match hotkey {
+        Some(Ok(key)) => {
+            let _ = write!(hover, " ({key})");
+        }
+        Some(Err(why)) => {
+            let _ = write!(
+                hover,
+                "
+Note: {why}."
+            );
+        }
+        None => {}
     }
     if own {
-        hover.push_str("\nCtrl and drag to move it.");
+        hover.push_str(
+            "
+Ctrl and drag to move it.",
+        );
     }
     hover
 }

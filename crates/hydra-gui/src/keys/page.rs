@@ -143,7 +143,7 @@ impl Kind {
 
     fn of(made: &Macro) -> Self {
         match made {
-            Macro::Send(_) => Self::Send,
+            Macro::Send(_) | Macro::Hotbar { .. } => Self::Send,
             Macro::Fill(_) => Self::Fill,
             Macro::Act(_) => Self::Act,
         }
