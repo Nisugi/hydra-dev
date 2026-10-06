@@ -1,16 +1,25 @@
-//! The quick bar: one widget for the game's three quick bars and the
-//! player's own pages.
+//! The quick bar: one widget for the game's quick bars, a script's, and
+//! the player's own pages.
 //!
 //! The game sends its bars as dialogs of links -- `quick` (the main one),
 //! `quick-combat` and `quick-simu` -- and says which to show with
-//! `<switchQuickBar id=>` (the model keeps it as `Dialogs::quick_bar`). The
-//! button at the bar's left opens a menu of every page: the game's, then the
-//! player's own, each a list of links made on the widget's settings page.
+//! `<switchQuickBar id=>` (the model keeps it as `Dialogs::quick_bar`). A
+//! Lich script opens a bar of its own the same way, a dialog at
+//! `location='quickBar'` -- foreach.lic's, `quick-foreach-1`, says how far
+//! it has come -- shown while it is open and gone when the script closes
+//! it. The button at the bar's left opens a menu of every page: the
+//! game's, a script's, then the player's own, each a list of links made on
+//! the widget's settings page.
 //!
-//! **Which page shows.** The game's switch, until the player picks one; the
-//! pick holds until the game switches again, then the game's shows. A link
-//! sends its command as if typed; a game link whose command is `url:` opens
-//! that page of play.net in the browser instead.
+//! **Which page shows.** The game's switch, until the player picks one of
+//! their own; the pick holds until the game switches again, then the
+//! game's shows. Picking the game's bar or a script's asks the game to
+//! switch, `_qlink change <id>`, as Wrayth does: the game sends that bar
+//! afresh, and a script listening for it answers for its own. A bar draws
+//! its labels, separators and links. A link sends its command as if typed
+//! -- a script's as the player's own, a game's once checked; a game link
+//! whose command is `url:` opens that page of play.net in the browser
+//! instead.
 
 use hydra_model::GameState;
 use hydra_model::state::dialogs::Part;
@@ -56,10 +65,13 @@ pub(crate) const PICK: &str = "picked";
 /// The settings page's key for the player's links.
 pub(crate) const LINKS: &str = "links";
 
-/// One page the menu offers: its key and what the player calls it.
+/// One page the menu offers: its key, what the player calls it, and
+/// whether it is the player's own rather than a bar the game or a script
+/// sent.
 struct Page {
     key: String,
     name: String,
+    own: bool,
 }
 
 impl QuickLook {
@@ -75,8 +87,8 @@ impl QuickLook {
     }
 }
 
-/// Every page there is to show: the game's bars it has sent, then the
-/// player's.
+/// Every page there is to show: the game's bars it has sent, a script's
+/// that are open, then the player's.
 fn pages(state: Option<&GameState>, look: &QuickLook) -> Vec<Page> {
     let mut pages: Vec<Page> = GAME_PAGES
         .iter()
@@ -90,12 +102,32 @@ fn pages(state: Option<&GameState>, look: &QuickLook) -> Vec<Page> {
             Some(Page {
                 key: (*id).to_owned(),
                 name,
+                own: false,
             })
         })
         .collect();
+    let others = state.into_iter().flat_map(|state| state.dialogs.iter());
+    pages.extend(
+        others
+            .filter(|(id, dialog)| {
+                dialog.open
+                    && dialog.location() == Some("quickBar")
+                    && !GAME_PAGES.iter().any(|(game, _)| game == id)
+            })
+            .map(|(id, dialog)| Page {
+                key: id.to_owned(),
+                name: dialog
+                    .title
+                    .as_deref()
+                    .filter(|title| !title.is_empty())
+                    .map_or_else(|| id.to_owned(), capitalised),
+                own: false,
+            }),
+    );
     pages.extend(look.own_pages().into_iter().map(|page| Page {
         key: page.clone(),
         name: page,
+        own: true,
     }));
     pages
 }
@@ -140,12 +172,17 @@ pub(super) fn quick(
         ui.menu_button("☰", |ui| {
             for each in &pages {
                 if ui.selectable_label(each.key == page, &each.name).clicked() {
-                    let during = state
-                        .and_then(|state| state.dialogs.quick_bar.clone())
-                        .unwrap_or_default();
-                    clicked = Some(Clicked::Set {
-                        key: PICK.to_owned(),
-                        to: format!("{}\n{during}", each.key),
+                    clicked = Some(if each.own {
+                        let during = state
+                            .and_then(|state| state.dialogs.quick_bar.clone())
+                            .unwrap_or_default();
+                        Clicked::Set {
+                            key: PICK.to_owned(),
+                            to: format!("{}\n{during}", each.key),
+                        }
+                    } else {
+                        // The game's switch, or a script's answer to it.
+                        Clicked::Quietly(format!("_qlink change {}", each.key))
                     });
                     ui.close();
                 }
@@ -157,8 +194,10 @@ pub(super) fn quick(
         .response
         .on_hover_text(format!("{called}: pick a page"));
         ui.add_enabled_ui(own, |ui| {
-            let sent = if GAME_PAGES.iter().any(|(id, _)| *id == page) {
-                game_links(ui, state, &page)
+            let sent = if pages.iter().any(|each| each.key == page && !each.own)
+                || GAME_PAGES.iter().any(|(id, _)| *id == page)
+            {
+                bar_parts(ui, state, &page)
             } else {
                 own_links(ui, look, &page)
             };
@@ -170,29 +209,50 @@ pub(super) fn quick(
     clicked
 }
 
-/// The game bar `id`'s links; a `url:` one opens in the browser.
-fn game_links(ui: &mut egui::Ui, state: Option<&GameState>, id: &str) -> Option<Clicked> {
+/// The bar `id`'s parts, the game's or a script's: its labels, its
+/// separators, a separator's words, and its links; a game link to `url:`
+/// opens in the browser.
+fn bar_parts(ui: &mut egui::Ui, state: Option<&GameState>, id: &str) -> Option<Clicked> {
     let Some(dialog) = state.and_then(|state| state.dialogs.get(id)) else {
         ui.weak("Not sent yet");
         return None;
     };
     let mut clicked = None;
     for (_, part) in &dialog.parts {
-        let Part::Widget { kind, attrs } = part else {
-            continue;
+        let (kind, attrs) = match part {
+            Part::Label(words) => {
+                ui.label(words.trim());
+                continue;
+            }
+            Part::Widget { kind, attrs } => (kind, attrs),
+            Part::Bar { .. } => continue,
         };
-        if kind != "link" {
-            continue;
-        }
         let get = |name: &str| {
             attrs
                 .iter()
                 .find(|(key, _)| key == name)
                 .map(|(_, value)| value.as_str())
         };
+        if kind == "sep" {
+            match get("value").filter(|words| !words.is_empty()) {
+                Some(words) => ui.weak(words),
+                None => ui.separator(),
+            };
+            continue;
+        }
+        if kind != "link" {
+            continue;
+        }
         let (Some(words), Some(command)) = (get("value"), get("cmd")) else {
             continue;
         };
+        // A script's link is the player's own, a Lich command among them.
+        if dialog.scripted {
+            if ui.link(words).on_hover_text(command).clicked() {
+                clicked = Some(Clicked::Send(command.to_owned()));
+            }
+            continue;
+        }
         if let Some(path) = command.strip_prefix("url:") {
             let url = if path.starts_with("http") {
                 path.to_owned()
@@ -339,5 +399,113 @@ mod tests {
             look.links,
             [["Hunt".to_owned(), "hide".to_owned(), String::new()]]
         );
+    }
+
+    /// foreach.lic's bar, as its script opens it.
+    const FOREACH: &str = concat!(
+        "<openDialog id=\"quick-foreach-1\" location=\"quickBar\" title=\"foreach\">",
+        "<dialogData id=\"quick-foreach-1\" clear=\"true\">",
+        "<label id=\"foreachLabel-1\" value=\"Foreach: \"/><label id=\"foreachStatusLabel-1\" value=\"Running\"/>",
+        "<sep/><link id=\"foreachKill-1\" value=\"stop\" cmd=\";kill foreach\"/><sep/>",
+        "<sep id=\"foreachItemData-1\" value=\"[1/3] (33%)\"/>",
+        "</dialogData></openDialog><switchQuickBar id=\"quick-foreach-1\" />\n",
+    );
+
+    /// The state with `BARS` from the game, then foreach's bar from a
+    /// script, as the session folds a script's in.
+    fn with_foreach() -> GameState {
+        let mut state = state_with(BARS);
+        for frame in hydra_protocol::Parser::new().push_bytes(FOREACH.as_bytes()) {
+            state.apply(&frame);
+            state.dialogs.scripted(&frame);
+        }
+        state
+    }
+
+    /// A script's bar is a page while it is open, after the game's, named
+    /// by its title; closed, it is gone.
+    #[test]
+    fn a_scripts_bar_is_a_page_while_it_is_open() {
+        let mut state = with_foreach();
+        let names = |state: &GameState| -> Vec<String> {
+            pages(Some(state), &QuickLook::default())
+                .into_iter()
+                .map(|page| page.name)
+                .collect()
+        };
+        assert_eq!(names(&state), ["Main", "Information", "Foreach"]);
+        assert_eq!(
+            showing(Some(&state), &QuickLook::default()),
+            "quick-foreach-1"
+        );
+        for frame in
+            hydra_protocol::Parser::new().push_bytes(b"<closeDialog id=\"quick-foreach-1\" />\n")
+        {
+            state.apply(&frame);
+        }
+        assert_eq!(names(&state), ["Main", "Information"]);
+    }
+
+    /// What a click on the bar asks, in a harness drawing it from `state`.
+    fn clicked_on(state: GameState, look: QuickLook, press: &[&str]) -> Option<Clicked> {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+        let mut harness = Harness::builder().with_size((500.0, 300.0)).build_ui_state(
+            move |ui, clicked: &mut Option<Clicked>| {
+                if let Some(now) = quick(ui, Some(&state), &look, true) {
+                    *clicked = Some(now);
+                }
+            },
+            None,
+        );
+        harness.run();
+        for label in press {
+            harness.get_by_label(label).click();
+            harness.run();
+        }
+        harness.state().clone()
+    }
+
+    /// A script's bar draws its labels, its separators and its links; a
+    /// link sends its command as typed, a Lich command among them.
+    #[test]
+    fn a_scripts_bar_is_drawn_and_its_links_are_the_players() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+        let state = with_foreach();
+        let shown = state.clone();
+        let harness = Harness::builder()
+            .with_size((500.0, 100.0))
+            .build_ui(move |ui| {
+                let _ = quick(ui, Some(&shown), &QuickLook::default(), true);
+            });
+        for words in ["Foreach:", "Running", "stop", "[1/3] (33%)"] {
+            assert!(harness.query_by_label_contains(words).is_some(), "{words}");
+        }
+        assert_eq!(
+            clicked_on(state, QuickLook::default(), &["stop"]),
+            Some(Clicked::Send(";kill foreach".to_owned()))
+        );
+    }
+
+    /// Picking the game's bar or a script's from the menu asks the game to
+    /// switch to it, as Wrayth does, and a script listening for it hears;
+    /// the player's own page is picked here.
+    #[test]
+    fn picking_a_bar_asks_the_game_to_switch() {
+        let mut look = QuickLook::default();
+        set(&mut look, LINKS, Some(r#"[["Hunt","hide","hide"]]"#)).unwrap();
+        assert_eq!(
+            clicked_on(with_foreach(), look.clone(), &["☰", "Information"]),
+            Some(Clicked::Quietly("_qlink change quick-simu".to_owned()))
+        );
+        assert_eq!(
+            clicked_on(with_foreach(), look.clone(), &["☰", "Foreach"]),
+            Some(Clicked::Quietly("_qlink change quick-foreach-1".to_owned()))
+        );
+        assert!(matches!(
+            clicked_on(with_foreach(), look, &["☰", "Hunt"]),
+            Some(Clicked::Set { key, .. }) if key == PICK
+        ));
     }
 }

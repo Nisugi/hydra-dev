@@ -170,7 +170,8 @@ impl SessionHandle {
     /// Fold `frames` into the character's state as if the game had sent
     /// them, and publish them to its windows: what a Lich script shows a
     /// frontend (its dialogs, its quick bar), or Hydra's own switch of the
-    /// bar. `false` when the session has ended, or is too busy to take them.
+    /// bar. A dialog they open is marked as a script's, not the game's.
+    /// `false` when the session has ended, or is too busy to take them.
     #[must_use]
     pub fn fold_in(&self, frames: Vec<hydra_protocol::Frame>) -> bool {
         frames.is_empty() || self.commands.try_send(Inbox::Frames(frames)).is_ok()

@@ -361,6 +361,8 @@ impl<S: ByteSource> SessionActor<S> {
             Inbox::Frames(frames) => {
                 for frame in frames {
                     self.state.apply(&frame);
+                    // Not the game's: a dialog these open is a script's.
+                    self.state.dialogs.scripted(&frame);
                     let _ = self.events.send(Event::Frame(Box::new(frame)));
                 }
             }

@@ -77,6 +77,9 @@ pub struct Dialog {
     /// Every attribute of its last `<openDialog>`, in wire order: where it
     /// goes (`location=`), its kind, its size.
     pub attrs: Vec<(String, String)>,
+    /// Opened by a script of the player's Lich, not by the game
+    /// ([`Dialogs::scripted`]): its links are the player's own, as typed.
+    pub scripted: bool,
     /// Its parts, by their `id=`, in the order each first came.
     pub parts: Vec<(String, Part)>,
     /// When it last changed, in dialogs changed: which one goes first.
@@ -118,6 +121,16 @@ impl Dialogs {
         self.by_id.iter().map(|(id, dialog)| (id.as_str(), dialog))
     }
 
+    /// `frame`, folded in already, came from a script of the player's Lich
+    /// and not the game: a dialog it opens is the script's.
+    pub fn scripted(&mut self, frame: &Frame) {
+        if let Frame::DialogOpen { id, .. } | Frame::DialogPanelOpen { id, .. } = frame
+            && let Some(dialog) = self.by_id.get_mut(id)
+        {
+            dialog.scripted = true;
+        }
+    }
+
     /// Fold `frame` in, when it is one of a dialog kept here.
     pub fn read(&mut self, frame: &Frame) {
         match frame {
@@ -125,6 +138,7 @@ impl Dialogs {
             | Frame::DialogPanelOpen { id, title, attrs } => {
                 if let Some(dialog) = self.touch(id) {
                     dialog.open = true;
+                    dialog.scripted = false;
                     if title.is_some() {
                         dialog.title.clone_from(title);
                     }

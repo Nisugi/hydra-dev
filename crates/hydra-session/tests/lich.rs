@@ -148,6 +148,7 @@ async fn a_scripts_dialog_reaches_the_model() {
         .expect("the script's bar");
     assert_eq!(bar.location(), Some("quickBar"));
     assert_eq!(bar.parts.len(), 3);
+    assert!(bar.scripted, "a script's, its links the player's own");
     assert_eq!(state.dialogs.quick_bar.as_deref(), Some("quick-foreach-1"));
     assert!(
         state.dialogs.get("gamebar").is_none(),
