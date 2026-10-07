@@ -68,7 +68,7 @@ pub(super) const THRESHOLDS: &str = "thresholds";
 
 /// The thresholds a table `written` says, each row a percent and a colour,
 /// lowest first; a row with both empty left out.
-fn thresholds(written: &str) -> Result<Vec<Threshold>, String> {
+pub(crate) fn thresholds(written: &str) -> Result<Vec<Threshold>, String> {
     let rows: Vec<Vec<String>> =
         serde_json::from_str(written).map_err(|_| "not rows of cells".to_owned())?;
     let mut thresholds = rows

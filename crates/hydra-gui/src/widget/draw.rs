@@ -276,18 +276,24 @@ pub(super) fn draw(
         // The hostile creatures and the players, each stacked with what the
         // game says of it (`roster.rs`).
         Widget::Creatures => {
-            let (look, own) = (chosen.roster.unwrap_or_default(), seen.who.is_none());
+            let (look, own) = (
+                chosen.roster.clone().unwrap_or_default(),
+                seen.who.is_none(),
+            );
             let mut clicked = None;
             scrolled(ui, &mut |ui| {
-                clicked = super::roster::draw_targets(ui, seen.snapshot, seen.tags, look, own);
+                clicked = super::roster::draw_targets(ui, seen.snapshot, seen.tags, &look, own);
             });
             return clicked;
         }
         Widget::Players => {
-            let (look, own) = (chosen.roster.unwrap_or_default(), seen.who.is_none());
+            let (look, own) = (
+                chosen.roster.clone().unwrap_or_default(),
+                seen.who.is_none(),
+            );
             let mut clicked = None;
             scrolled(ui, &mut |ui| {
-                clicked = super::roster::draw_players(ui, state, look, own);
+                clicked = super::roster::draw_players(ui, state, &look, own);
             });
             return clicked;
         }

@@ -40,7 +40,7 @@ use hydra_ui::{History, Story};
 use crate::layout::{Drawers, GRID, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
-pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures};
+pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures, thresholds};
 
 pub(crate) use hydra_ui::game_line;
 

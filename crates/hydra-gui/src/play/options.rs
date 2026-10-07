@@ -19,6 +19,7 @@ use super::Play;
 use crate::bar::{Fills, Place};
 use crate::widget::doll::DollLook;
 use crate::widget::{Lines, Listing, RoomParts, Stamps, Widget};
+pub(crate) use bar::thresholds;
 use bar::{bar_rows, set};
 use doll::{doll_rows, doll_set};
 use hydra_ui::story::Hours;

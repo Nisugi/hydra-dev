@@ -100,7 +100,7 @@ impl Drawing<'_> {
                     .flatten(),
             }),
             list: self.lists.get(&placed).copied(),
-            roster: self.rosters.get(&placed).copied(),
+            roster: self.rosters.get(&placed).cloned(),
             quick: self.quicks.get(&placed).cloned(),
             hotbar: (*widget == crate::widget::Widget::Hotbar).then(|| {
                 crate::widget::hotbar::Shown::of(self.hotbars, self.hotbar_looks.get(&placed))
