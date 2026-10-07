@@ -2,8 +2,6 @@
 //! highlights every story looks through, and to the file with the next
 //! batch of saves, held as `.highlight` holds it.
 
-use hydra_ui::highlight::HighlightFile;
-
 use super::{App, TITLE};
 use crate::highlight_editor::Asked;
 
@@ -39,28 +37,23 @@ impl App {
     /// the next batch of saves (`crate::store`), holding it as `.highlight`
     /// does.
     fn highlight_asked(&mut self, asked: Asked) {
-        let highlights = self.sessions.highlights();
-        let mut file = (*highlights.file()).clone();
-        let done = asked.made(&mut file);
+        let (kept, removed) = match &asked {
+            Asked::Save { name, .. } => (Some(name.clone()), None),
+            Asked::Remove(name) => (None, Some(name.clone())),
+            Asked::Switch(..) => (None, None),
+        };
+        let done = self
+            .sessions
+            .highlights()
+            .change(&self.data, move |file| asked.made(file));
         match done {
             Ok(said) => {
-                if let Asked::Save { name, .. } = &asked {
+                if let Some(name) = &kept {
                     self.highlighter.kept(name);
                 }
-                if let Asked::Remove(name) = &asked {
+                if let Some(name) = &removed {
                     self.highlighter.removed(name);
                 }
-                highlights.set(file);
-                let path = self.data.join(hydra_ui::highlight::FILE);
-                crate::store::edit_locked(
-                    &self.data,
-                    &path,
-                    Box::new(move |text: &str| {
-                        let mut file = HighlightFile::parse(text)?;
-                        asked.made(&mut file)?;
-                        Ok(file.to_toml())
-                    }),
-                );
                 self.highlighter.said(said);
             }
             Err(why) => self.highlighter.said(why),

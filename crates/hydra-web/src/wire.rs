@@ -103,6 +103,35 @@ pub enum In {
         #[serde(default)]
         body: Option<String>,
     },
+    /// The page's highlights editor opened or closed: while it is open the
+    /// highlights are sent, and again whenever they change.
+    Highlights {
+        /// Opened.
+        open: bool,
+    },
+    /// Keep a highlight as the page's form says, in place of the one called
+    /// `was` when it was one.
+    HighlightSave {
+        /// The name it had; none, a new one.
+        #[serde(default)]
+        was: Option<String>,
+        /// Its name.
+        name: String,
+        /// What the page edits of it.
+        form: crate::highlights::Form,
+    },
+    /// Switch the highlight or category called `name` on or off.
+    HighlightSwitch {
+        /// The highlight's or the category's name.
+        name: String,
+        /// On.
+        on: bool,
+    },
+    /// Take the highlight called `name` away.
+    HighlightRemove {
+        /// Its name.
+        name: String,
+    },
 }
 
 /// What the page is told.
@@ -199,6 +228,24 @@ pub enum Out {
         status: u16,
         /// The workspace kept, when there is one to say.
         body: Option<String>,
+    },
+    /// Every highlight, for the page's editor.
+    Highlights {
+        /// The categories, by name.
+        categories: Vec<crate::highlights::CategoryOut>,
+        /// The highlights, by name.
+        rules: Vec<crate::highlights::RuleOut>,
+        /// The sounds a highlight can play, by file name.
+        sounds: Vec<String>,
+    },
+    /// What a change the page asked of the highlights did.
+    Highlighted {
+        /// It was made.
+        done: bool,
+        /// What was done, or why not.
+        text: String,
+        /// The highlight kept, by its name, when one was saved.
+        kept: Option<String>,
     },
 }
 

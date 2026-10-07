@@ -13,6 +13,8 @@
 //! when it differs from the last of its kind. The streams the page shows
 //! (`thoughts`, `familiar`) are followed as the story is, once it names them.
 //! Its workspace is kept with the character's ([`crate::workspace`]).
+//! Its highlights editor changes the highlights as the window's does
+//! ([`crate::highlights`]).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -142,8 +144,17 @@ struct Page {
     /// window's.
     worn: Option<(String, hydra_ui::theme::Palette)>,
     menus_asked: u32,
+    /// The page's highlights editor, while it is open.
+    highlights: Option<Editing>,
     /// What to send it next.
     out: Vec<Out>,
+}
+
+/// The page's highlights editor, open.
+#[derive(Default)]
+struct Editing {
+    /// The highlights' generation last sent it; none, none sent yet.
+    sent: Option<u64>,
 }
 
 /// Answer the page on `socket` until it goes, or the web page is no longer
@@ -180,6 +191,7 @@ pub async fn run<S>(
         theme: None,
         worn: None,
         menus_asked: FIRST_MENU,
+        highlights: None,
         out: vec![Out::Welcome, Out::Themes { names: themes }],
     };
     let mut tick = tokio::time::interval(TICK);
@@ -220,6 +232,26 @@ fn message(out: &Out) -> Message {
 }
 
 impl Page {
+    /// Queue the highlights, while the page's editor is open, when they
+    /// changed since it was last given them.
+    fn look_highlights(&mut self) {
+        let Some(editing) = &mut self.highlights else {
+            return;
+        };
+        let highlights = self.server.sessions.highlights();
+        let generation = highlights.generation();
+        if editing.sent == Some(generation) {
+            return;
+        }
+        editing.sent = Some(generation);
+        let (categories, rules) = crate::highlights::listed(&highlights.file());
+        self.out.push(Out::Highlights {
+            categories,
+            rules,
+            sounds: crate::highlights::sounds(&self.server.data),
+        });
+    }
+
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
         let palette = match &self.worn {
@@ -234,6 +266,7 @@ impl Page {
                 self.out.push(Out::Theme { colors });
             }
         }
+        self.look_highlights();
         let now = Instant::now();
         if self.shown.is_none() && now >= *hub_due {
             *hub_due = now + HUB_TICK;
@@ -376,6 +409,19 @@ impl Page {
             In::Wheel { wheel, path } => self.wheel(&wheel, &path),
             In::Theme { name } => self.wear(name),
             In::Hotbar { bar, button } => self.press(&bar, &button),
+            In::Highlights { open } => self.highlights = open.then(Editing::default),
+            In::HighlightSave { was, name, form } => {
+                let kept = name.trim().to_owned();
+                self.highlight(Some(kept), move |file| {
+                    crate::highlights::save(file, (was.as_deref(), &name), &form)
+                });
+            }
+            In::HighlightSwitch { name, on } => {
+                self.highlight(None, move |file| file.switch(&name, on));
+            }
+            In::HighlightRemove { name } => self.highlight(None, move |file| {
+                file.remove(&name).map(|name| format!("{name} taken away."))
+            }),
             In::Workspace { ask, method, body } => {
                 let (status, body) = match &self.shown {
                     Some(shown) => {
@@ -478,6 +524,31 @@ impl Page {
             Ok(command) => shown.seat.send(&command),
             Err(why) => self.out.push(Out::Said { text: why }),
         }
+    }
+
+    /// `change` made to the highlights, as the window's editor makes it;
+    /// what it did said, with the highlight `kept` when one was saved.
+    fn highlight<F>(&mut self, kept: Option<String>, change: F)
+    where
+        F: Fn(&mut hydra_ui::highlight::HighlightFile) -> Result<String, String> + Send + 'static,
+    {
+        let done = self
+            .server
+            .sessions
+            .highlights()
+            .change(&self.server.data, change);
+        self.out.push(match done {
+            Ok(text) => Out::Highlighted {
+                done: true,
+                text,
+                kept,
+            },
+            Err(text) => Out::Highlighted {
+                done: false,
+                text,
+                kept: None,
+            },
+        });
     }
 
     /// Wear the theme `name` on this page, or the window's (`None`); a

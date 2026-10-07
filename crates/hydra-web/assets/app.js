@@ -28,6 +28,7 @@ import {
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
 import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
+import { HighlightEditor } from "./highlights.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -148,6 +149,7 @@ function heard(message) {
       retry = 0;
       banner("");
       send({ t: "theme", name: chosenTheme() });
+      highlighter.reopened();
       if (wanted !== null) send({ t: "attach", id: wanted });
       else showHub();
       break;
@@ -216,6 +218,12 @@ function heard(message) {
       break;
     case "said":
       say(message.text);
+      break;
+    case "highlights":
+      highlighter.set(message);
+      break;
+    case "highlighted":
+      highlighter.done(message);
       break;
     case "workspace":
       asked.get(message.ask)?.resolve(message);
@@ -559,6 +567,8 @@ const settings = new Settings(SHAPES, {
   wear: (name) => send({ t: "theme", name }),
   arrange: (sections) => phone.arrange(sections),
 });
+const highlighter = new HighlightEditor(send);
+$("set-highlights").addEventListener("click", () => highlighter.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();

@@ -43,8 +43,36 @@ impl Highlights {
         self.0.generation.fetch_add(1, Ordering::Release);
     }
 
+    /// `change` made at once to the highlights every story looks through,
+    /// and to the file in the data folder `dir` with the next batch of saves
+    /// (`crate::store`), holding it as `.highlight` does. What it said.
+    ///
+    /// # Errors
+    ///
+    /// Why `change` refused; nothing is changed.
+    pub fn change<F>(&self, dir: &Path, change: F) -> Result<String, String>
+    where
+        F: Fn(&mut HighlightFile) -> Result<String, String> + Send + 'static,
+    {
+        let mut file = (*self.file()).clone();
+        let said = change(&mut file)?;
+        self.set(file);
+        let path = dir.join(hydra_ui::highlight::FILE);
+        crate::store::edit_locked(
+            dir,
+            &path,
+            Box::new(move |text: &str| {
+                let mut file = HighlightFile::parse(text)?;
+                change(&mut file)?;
+                Ok(file.to_toml())
+            }),
+        );
+        Ok(said)
+    }
+
     /// How many times they have been set.
-    pub(crate) fn generation(&self) -> u64 {
+    #[must_use]
+    pub fn generation(&self) -> u64 {
         self.0.generation.load(Ordering::Acquire)
     }
 
@@ -57,7 +85,8 @@ impl Highlights {
     }
 
     /// The highlights file as last set.
-    pub(crate) fn file(&self) -> Arc<HighlightFile> {
+    #[must_use]
+    pub fn file(&self) -> Arc<HighlightFile> {
         Arc::clone(&self.0.file.lock().unwrap_or_else(PoisonError::into_inner))
     }
 

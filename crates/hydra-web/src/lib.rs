@@ -13,6 +13,7 @@
 
 pub mod client;
 pub mod follow;
+pub mod highlights;
 pub mod http;
 pub mod pairing;
 pub mod wire;

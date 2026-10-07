@@ -571,3 +571,80 @@ body.shape-medium .veil {
 }
 .hotbar-problem { color: var(--t-wrong); font-size: 12px; }
 .workspace .hotbar-button { min-height: 32px; font-size: 0.75rem; }
+
+/* The highlights editor, over the settings. */
+.highlights { z-index: 16; }
+.highlights .drawer-head { gap: 8px; }
+.highlights #hl-title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-input,
+.highlights select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  margin: 4px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-inset);
+  color: var(--t-text);
+  font: inherit;
+}
+.hl-input:disabled { opacity: 0.5; }
+.set-row .hl-input { flex: 1; margin: 0; }
+.highlights .hl-new { width: auto; min-width: 72px; margin: 0; text-align: center; }
+.hl-field { display: block; margin: 8px 0; color: var(--t-muted); font-size: 13px; }
+.hl-field .hl-input,
+.hl-field select { color: var(--t-text); font-size: 15px; }
+.hl-check { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.hl-check input,
+.hl-category input,
+.hl-row input { width: 20px; height: 20px; accent-color: var(--t-accent); }
+.highlights input[type="color"] {
+  width: 56px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-inset);
+}
+.hl-category {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-bottom: 1px solid var(--t-line);
+}
+.hl-category-name,
+.hl-name {
+  flex: 1;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t-text);
+  font: inherit;
+  text-align: left;
+}
+.hl-category-name { font-weight: 600; }
+.hl-rules { padding-left: 18px; }
+.hl-rules.off { opacity: 0.55; }
+.hl-row { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+.hl-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hl-swatch {
+  min-width: 2.2em;
+  padding: 1px 4px;
+  border: 1px solid var(--t-line);
+  border-radius: 4px;
+  text-align: center;
+}
+.hl-sample {
+  margin: 8px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--t-canvas);
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+}
+.hl-problem { color: var(--t-wrong); }
+.highlights .hl-save { border-color: var(--t-accent); text-align: center; }
+.highlights .set-row .entry { flex: 1; text-align: center; }
+.highlights #hl-said { white-space: pre-wrap; }

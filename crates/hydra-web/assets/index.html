@@ -209,6 +209,62 @@
     <h2>Status drawer</h2>
     <p class="muted small">Which sections it shows, and in what order.</p>
     <div id="set-drawer"></div>
+    <h2>Highlights</h2>
+    <p class="muted small">Every character's, kept by Hydra: a change here is the window's too.</p>
+    <button id="set-highlights" class="entry" type="button">Edit highlights…</button>
+  </div>
+</div>
+
+<div id="highlights" class="settings highlights" role="dialog" aria-modal="true" aria-label="Highlights" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <button id="hl-back" class="ghost" type="button" aria-label="Back to the list" hidden>◀</button>
+      <strong id="hl-title">Highlights</strong>
+      <button id="hl-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <p id="hl-said" class="said" role="status" hidden></p>
+    <div id="hl-list">
+      <div class="set-row">
+        <button id="hl-new" class="entry hl-new" type="button">New</button>
+        <input id="hl-filter" class="hl-input" type="search" placeholder="Find" aria-label="Find a highlight">
+      </div>
+      <p id="hl-count" class="muted small"></p>
+      <div id="hl-groups"></div>
+    </div>
+    <form id="hl-form" class="hl-form" autocomplete="off" hidden>
+      <label class="hl-field">Name <input id="hl-name" class="hl-input" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Category <input id="hl-category" class="hl-input" list="hl-categories" placeholder="General"></label>
+      <datalist id="hl-categories"></datalist>
+      <h2>What it finds</h2>
+      <label class="hl-field">Words <input id="hl-find" class="hl-input" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+      <label class="hl-check"><input id="hl-pattern" type="checkbox"> A pattern (regular expression)</label>
+      <label class="hl-check"><input id="hl-case" type="checkbox"> Capitals count</label>
+      <label class="hl-check"><input id="hl-word" type="checkbox"> Whole words only</label>
+      <h2>How it looks</h2>
+      <div class="set-row"><label class="hl-check"><input id="hl-color-on" type="checkbox"> Colour</label><input id="hl-color" type="color" aria-label="Colour"></div>
+      <div class="set-row"><label class="hl-check"><input id="hl-ground-on" type="checkbox"> Background</label><input id="hl-ground" type="color" aria-label="Background"></div>
+      <label class="hl-check"><input id="hl-line" type="checkbox"> The whole line</label>
+      <p id="hl-sample" class="hl-sample"></p>
+      <h2>The line</h2>
+      <label class="hl-check"><input id="hl-squelch" type="checkbox"> Hidden</label>
+      <label class="hl-field">Written instead <input id="hl-substitute" class="hl-input" placeholder="$1 is a pattern's first group" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Sent to the stream <input id="hl-redirect" class="hl-input" placeholder="thoughts, familiar, …" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-check"><input id="hl-copy" type="checkbox"> Kept in the story as well</label>
+      <h2>On the computer</h2>
+      <label class="hl-field">Sound <select id="hl-sound"></select></label>
+      <label class="hl-check"><input id="hl-alert-on" type="checkbox"> A banner in the window</label>
+      <input id="hl-alert" class="hl-input" placeholder="Its words; none, the line" aria-label="The banner's words">
+      <label class="hl-check"><input id="hl-notify-on" type="checkbox"> A notification</label>
+      <input id="hl-notify" class="hl-input" placeholder="Its words; none, the line" aria-label="The notification's words">
+      <h2>Switch</h2>
+      <label class="hl-check"><input id="hl-on" type="checkbox"> On</label>
+      <p id="hl-more" class="muted small" hidden></p>
+      <p id="hl-problem" class="hl-problem" hidden></p>
+      <div class="set-row">
+        <button class="entry hl-save" type="submit">Save</button>
+        <button id="hl-remove" class="entry" type="button">Remove</button>
+      </div>
+    </form>
   </div>
 </div>
 

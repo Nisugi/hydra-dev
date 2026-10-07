@@ -1,0 +1,334 @@
+// The highlights editor: every highlight, by category, each switched on or
+// off where it is listed; the one chosen, or a new one, in a form. Hydra
+// makes each change as the window's editor does, to every character at
+// once and to its highlights file. What the form does not show of a
+// highlight (a send, a condition, a timer) Hydra keeps as it was.
+
+const $ = (id) => document.getElementById(id);
+
+/** What a new highlight's form starts as. */
+const NEW = {
+  category: "",
+  find: "",
+  pattern: false,
+  case_sensitive: false,
+  whole_word: false,
+  color: "",
+  background: "",
+  line: false,
+  squelch: false,
+  substitute: "",
+  redirect: "",
+  copy: false,
+  sound: "",
+  alert: null,
+  notify: null,
+  off: false,
+};
+
+/** `#rrggbb` as a colour input takes it, or none. */
+function hex(color) {
+  return /^#[0-9a-f]{6}$/i.test(color || "") ? color.toLowerCase() : null;
+}
+
+/**
+ * The editor. `send(message)` sends Hydra a message; it answers with
+ * `highlights` (to [`set`]) and `highlighted` (to [`done`]).
+ */
+export class HighlightEditor {
+  constructor(send) {
+    this.send = send;
+    this.categories = [];
+    this.rules = [];
+    this.sounds = [];
+    this.expanded = new Set();
+    // The highlight in the form: its name, `null` for a new one; none
+    // while the list shows.
+    this.chosen = undefined;
+    $("hl-close").addEventListener("click", () => this.close());
+    $("hl-back").addEventListener("click", () => this.#showList());
+    $("hl-new").addEventListener("click", () => this.#showForm(null));
+    $("hl-filter").addEventListener("input", () => this.#drawList());
+    $("hl-form").addEventListener("submit", (event) => {
+      event.preventDefault();
+      this.#save();
+    });
+    $("hl-remove").addEventListener("click", () => {
+      if (typeof this.chosen !== "string") return;
+      if (confirm(`Take the highlight ${this.chosen} away?`)) {
+        this.send({ t: "highlight_remove", name: this.chosen });
+      }
+    });
+    for (const [box, input] of [
+      ["hl-color-on", "hl-color"],
+      ["hl-ground-on", "hl-ground"],
+    ]) {
+      $(input).addEventListener("input", () => {
+        delete $(input).dataset.kept;
+        $(box).checked = true;
+        this.#sample();
+      });
+      $(box).addEventListener("change", () => this.#sample());
+    }
+    for (const [box, input] of [
+      ["hl-alert-on", "hl-alert"],
+      ["hl-notify-on", "hl-notify"],
+    ]) {
+      $(box).addEventListener("change", () => {
+        $(input).disabled = !$(box).checked;
+      });
+    }
+    for (const id of ["hl-find", "hl-pattern", "hl-line"]) {
+      $(id).addEventListener("input", () => this.#sample());
+    }
+  }
+
+  get isOpen() {
+    return !$("highlights").hidden;
+  }
+
+  open() {
+    $("highlights").hidden = false;
+    this.#showList();
+    this.send({ t: "highlights", open: true });
+  }
+
+  close() {
+    $("highlights").hidden = true;
+    this.send({ t: "highlights", open: false });
+  }
+
+  /** The page joined Hydra again: an open editor asks for them again. */
+  reopened() {
+    if (this.isOpen) this.send({ t: "highlights", open: true });
+  }
+
+  /** Every highlight, as Hydra has them now. */
+  set(message) {
+    this.categories = message.categories;
+    this.rules = message.rules;
+    this.sounds = message.sounds;
+    if (this.chosen === undefined) this.#drawList();
+    else this.#drawChoices();
+  }
+
+  /** What a change asked did: the list again once a form's change is made. */
+  done(message) {
+    this.#say(message.text);
+    if (message.done && this.chosen !== undefined) this.#showList();
+  }
+
+  #say(text) {
+    $("hl-said").textContent = text || "";
+    $("hl-said").hidden = !text;
+  }
+
+  #showList() {
+    this.chosen = undefined;
+    $("hl-form").hidden = true;
+    $("hl-back").hidden = true;
+    $("hl-list").hidden = false;
+    $("hl-title").textContent = "Highlights";
+    this.#drawList();
+  }
+
+  #drawList() {
+    const filter = $("hl-filter").value.trim().toLowerCase();
+    const shows = (rule) =>
+      !filter ||
+      [rule.name, rule.form.category, rule.form.find].some((said) =>
+        (said || "").toLowerCase().includes(filter),
+      );
+    $("hl-count").textContent = `${this.rules.length} highlight(s)`;
+    const groups = $("hl-groups");
+    groups.replaceChildren();
+    for (const category of this.categories) {
+      const rules = this.rules.filter(
+        (rule) => (rule.form.category || "General") === category.name && shows(rule),
+      );
+      if (filter && rules.length === 0) continue;
+      const open = filter !== "" || this.expanded.has(category.name);
+      const head = document.createElement("div");
+      head.className = "hl-category";
+      const on = document.createElement("input");
+      on.type = "checkbox";
+      on.checked = category.on;
+      on.setAttribute("aria-label", `${category.name} on`);
+      on.addEventListener("change", () =>
+        this.send({ t: "highlight_switch", name: category.name, on: on.checked }),
+      );
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "hl-category-name";
+      name.setAttribute("aria-expanded", String(open));
+      name.textContent = `${open ? "▾" : "▸"} ${category.name} (${rules.length})`;
+      name.addEventListener("click", () => {
+        if (this.expanded.has(category.name)) this.expanded.delete(category.name);
+        else this.expanded.add(category.name);
+        this.#drawList();
+      });
+      head.append(on, name);
+      groups.append(head);
+      if (!open) continue;
+      const list = document.createElement("div");
+      list.className = "hl-rules";
+      if (!category.on) list.classList.add("off");
+      for (const rule of rules) list.append(this.#row(rule));
+      groups.append(list);
+    }
+  }
+
+  /** One highlight in the list: its switch, a swatch, and its name. */
+  #row(rule) {
+    const row = document.createElement("div");
+    row.className = "hl-row";
+    const on = document.createElement("input");
+    on.type = "checkbox";
+    on.checked = !rule.form.off;
+    on.setAttribute("aria-label", `${rule.name} on`);
+    on.addEventListener("change", () =>
+      this.send({ t: "highlight_switch", name: rule.name, on: on.checked }),
+    );
+    const swatch = document.createElement("span");
+    swatch.className = "hl-swatch";
+    swatch.textContent = "Aa";
+    if (rule.form.color) swatch.style.color = rule.form.color;
+    if (rule.form.background) swatch.style.background = rule.form.background;
+    const name = document.createElement("button");
+    name.type = "button";
+    name.className = "hl-name";
+    name.textContent = rule.problem ? `⚠ ${rule.name}` : rule.name;
+    if (rule.problem) name.title = rule.problem;
+    name.addEventListener("click", () => this.#showForm(rule.name));
+    row.append(on, swatch, name);
+    return row;
+  }
+
+  /** The form, for the highlight called `name`, or a new one (`null`). */
+  #showForm(name) {
+    const rule = name === null ? null : this.rules.find((rule) => rule.name === name);
+    if (name !== null && !rule) return;
+    this.chosen = name;
+    this.#say("");
+    $("hl-list").hidden = true;
+    $("hl-form").hidden = false;
+    $("hl-back").hidden = false;
+    $("hl-title").textContent = name === null ? "New highlight" : name;
+    const form = rule ? rule.form : NEW;
+    $("hl-name").value = name ?? "";
+    $("hl-category").value = name === null ? "" : form.category;
+    $("hl-find").value = form.find;
+    $("hl-pattern").checked = form.pattern;
+    $("hl-case").checked = form.case_sensitive;
+    $("hl-word").checked = form.whole_word;
+    for (const [color, box, input, first] of [
+      [form.color, "hl-color-on", "hl-color", "#ffcc00"],
+      [form.background, "hl-ground-on", "hl-ground", "#3a2a00"],
+    ]) {
+      // A colour written so the picker cannot show it is kept as written
+      // until another is picked.
+      $(box).checked = Boolean(color);
+      $(input).value = hex(color) ?? first;
+      if (color && hex(color) === null) $(input).dataset.kept = color;
+      else delete $(input).dataset.kept;
+    }
+    $("hl-line").checked = form.line;
+    $("hl-squelch").checked = form.squelch;
+    $("hl-substitute").value = form.substitute;
+    $("hl-redirect").value = form.redirect;
+    $("hl-copy").checked = form.copy;
+    for (const [key, box, input] of [
+      ["alert", "hl-alert-on", "hl-alert"],
+      ["notify", "hl-notify-on", "hl-notify"],
+    ]) {
+      $(box).checked = form[key] !== null;
+      $(input).value = form[key] ?? "";
+      $(input).disabled = form[key] === null;
+    }
+    $("hl-on").checked = !form.off;
+    $("hl-remove").hidden = name === null;
+    const more = rule?.more ?? [];
+    $("hl-more").textContent = `It also has: ${more.join(", ")}. Change those in the window; saving here keeps them.`;
+    $("hl-more").hidden = more.length === 0;
+    $("hl-problem").textContent = rule?.problem ? `Not used: ${rule.problem}` : "";
+    $("hl-problem").hidden = !rule?.problem;
+    this.#drawChoices(form.sound);
+    this.#sample();
+    $("highlights").scrollTop = 0;
+  }
+
+  /** The categories and sounds to choose from, the choice kept. */
+  #drawChoices(sound = $("hl-sound").value) {
+    const categories = $("hl-categories");
+    categories.replaceChildren();
+    for (const category of this.categories) {
+      const option = document.createElement("option");
+      option.value = category.name;
+      categories.append(option);
+    }
+    const select = $("hl-sound");
+    select.replaceChildren();
+    const option = (value, label) => {
+      const el = document.createElement("option");
+      el.value = value;
+      el.textContent = label;
+      select.append(el);
+    };
+    option("", "None");
+    for (const name of this.sounds) option(name, name);
+    // A sound the folder does not have is still the highlight's.
+    if (sound && !this.sounds.includes(sound)) option(sound, `${sound} (not in the sounds folder)`);
+    select.value = sound || "";
+  }
+
+  /** The sample line, painted as the form paints. */
+  #sample() {
+    const el = $("hl-sample");
+    const words = !$("hl-pattern").checked && $("hl-find").value ? $("hl-find").value : "what it finds";
+    el.replaceChildren();
+    const found = document.createElement("span");
+    found.textContent = words;
+    const color = $("hl-color-on").checked ? $("hl-color").value : "";
+    const ground = $("hl-ground-on").checked ? $("hl-ground").value : "";
+    const target = $("hl-line").checked ? el : found;
+    el.style.color = "";
+    el.style.background = "";
+    target.style.color = color;
+    target.style.background = ground;
+    el.append("A line with ", found, " in it.");
+  }
+
+  #save() {
+    const name = $("hl-name").value.trim();
+    if (!name) {
+      this.#say("Give the highlight a name.");
+      return;
+    }
+    const given = (box, input) => ($(box).checked ? $(input).value.trim() : null);
+    const color = (box, input) => ($(box).checked ? ($(input).dataset.kept ?? $(input).value) : "");
+    const form = {
+      category: $("hl-category").value.trim(),
+      find: $("hl-find").value,
+      pattern: $("hl-pattern").checked,
+      case_sensitive: $("hl-case").checked,
+      whole_word: $("hl-word").checked,
+      color: color("hl-color-on", "hl-color"),
+      background: color("hl-ground-on", "hl-ground"),
+      line: $("hl-line").checked,
+      squelch: $("hl-squelch").checked,
+      substitute: $("hl-substitute").value,
+      redirect: $("hl-redirect").value.trim(),
+      copy: $("hl-copy").checked,
+      sound: $("hl-sound").value,
+      alert: given("hl-alert-on", "hl-alert"),
+      notify: given("hl-notify-on", "hl-notify"),
+      off: !$("hl-on").checked,
+    };
+    this.send({
+      t: "highlight_save",
+      was: typeof this.chosen === "string" ? this.chosen : null,
+      name,
+      form,
+    });
+  }
+}

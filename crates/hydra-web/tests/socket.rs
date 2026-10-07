@@ -268,3 +268,38 @@ async fn a_hotbar_button_pressed_sends_its_command() {
     .expect("the command sent");
     assert_eq!(game.lines(), ["hide"]);
 }
+
+/// The page's highlights editor is given the highlights; one it saves is
+/// made at once to the highlights every story looks through, and the
+/// editor is given them again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_highlight_saved_from_the_page_is_made_at_once() {
+    let (sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "highlights", "open": true})).await;
+    let listed = next(&mut socket, "highlights").await;
+    assert_eq!(listed["rules"], json!([]));
+    let form = json!({"find": "kobold", "color": "#ff0000"});
+    say(
+        &mut socket,
+        json!({"t": "highlight_save", "name": "Kobold", "form": form}),
+    )
+    .await;
+    let done = next(&mut socket, "highlighted").await;
+    assert_eq!(done["done"], true, "{done}");
+    assert_eq!(done["kept"], "Kobold");
+    let listed = next(&mut socket, "highlights").await;
+    assert_eq!(listed["rules"][0]["name"], "Kobold");
+    assert_eq!(listed["rules"][0]["form"]["color"], "#ff0000");
+    let file = sessions.highlights().file();
+    assert_eq!(file.rules["Kobold"].text.as_deref(), Some("kobold"));
+    say(
+        &mut socket,
+        json!({"t": "highlight_save", "name": "Bad", "form": {"find": "(", "pattern": true}}),
+    )
+    .await;
+    let refused = next(&mut socket, "highlighted").await;
+    assert_eq!(refused["done"], false);
+}

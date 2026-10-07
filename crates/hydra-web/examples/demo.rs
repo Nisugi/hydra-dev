@@ -6,9 +6,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hydra_gui::{Highlights, Seat, Sessions, Wake};
+use hydra_gui::{Seat, Sessions, Wake};
 use hydra_net::AnsweringSource;
 use hydra_session::Session;
+use hydra_ui::highlight::HighlightFile;
 use tokio::net::TcpListener;
 
 const PAIRING: &str = "0000000000000000000000000000000000000000000000000000000000000000";
@@ -27,6 +28,28 @@ const SCENE: &[&[u8]] = &[
     b"<prompt time=\"1700000000\">&gt;</prompt>\n",
 ];
 
+/// The demo's highlights.
+const DEMO_HIGHLIGHTS: &str = r##"
+[highlight.Kobold]
+category = "Creatures"
+text = "kobold"
+color = "#e8a33c"
+whole_word = true
+
+[highlight.Briar]
+category = "Friends"
+text = "Briar"
+color = "#8ca8ff"
+alert = true
+
+[highlight.stunned]
+regex = "^You are stunned"
+line = true
+background = "#5a1e1e"
+send = "stand"
+approved = "stand"
+"##;
+
 #[tokio::main]
 async fn main() {
     let seconds: Option<u64> = std::env::args().nth(1).and_then(|s| s.parse().ok());
@@ -43,7 +66,7 @@ async fn main() {
         &handle,
         handle.subscribe(),
         &tokio::runtime::Handle::current(),
-        (Wake::default(), Highlights::default()),
+        (Wake::default(), sessions.highlights()),
     );
     sessions.attach(seat);
     tokio::spawn(session.run());
@@ -92,6 +115,11 @@ async fn main() {
              [[controller_wheels.touch.slices]]\nlabel = \"Offensive\"\ncommand = \"stance offensive\"\n\
              [[controller_wheels.touch.slices]]\nlabel = \"Defensive\"\ncommand = \"stance defensive\"\n",
         )
+    });
+    // Three highlights: one with a send, which the page leaves as it is.
+    let _ = sessions.highlights().change(&data, |file| {
+        *file = HighlightFile::parse(DEMO_HIGHLIGHTS)?;
+        Ok(String::new())
     });
     let server = hydra_web::Server {
         sessions: sessions.clone(),
