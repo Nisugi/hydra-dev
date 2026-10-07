@@ -3,7 +3,8 @@
 //! widget, and the Timers panel that merges them.
 //!
 //! A tracked row wears its colour and label, and its name runs its command
-//! when clicked. A tracked effect with missing on that is not up is listed in
+//! when clicked. A row that is a spell wears its circle's colour
+//! (`super::circles`) when it has no colour of its own. A tracked effect with missing on that is not up is listed in
 //! an amber Missing box at the top. Right-click a row to track it, untrack
 //! it, or change what it carries; *Track all listed* tracks every row.
 
@@ -15,6 +16,7 @@ use hydra_model::{Effect, GameState};
 use serde::{Deserialize, Serialize};
 
 use super::Clicked;
+use super::circles::{self, Circles};
 use super::status::{Category, clock};
 use crate::bar::{Amount, Bar, Says};
 use crate::theme::{self, T};
@@ -100,7 +102,7 @@ pub(super) fn list(
     ui: &mut egui::Ui,
     category: Category,
     state: Option<&GameState>,
-    tracked: Option<&TrackedEffects>,
+    (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
 ) -> Option<Clicked> {
     let Some(state) = state else {
         ui.weak(format!("{} unknown", category.name()));
@@ -113,7 +115,7 @@ pub(super) fn list(
     let rows = up(state, category);
     let names: Vec<String> = rows.iter().map(|row| row.effect.text.clone()).collect();
     for row in &rows {
-        if let Some(asked) = bar(ui, row, state, tracked, &names, None) {
+        if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, None) {
             clicked = Some(asked);
         }
     }
@@ -192,7 +194,7 @@ impl TimersLook {
 pub(super) fn timers(
     ui: &mut egui::Ui,
     state: Option<&GameState>,
-    tracked: Option<&TrackedEffects>,
+    (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
     look: &TimersLook,
 ) -> Option<Clicked> {
     let Some(state) = state else {
@@ -228,7 +230,8 @@ pub(super) fn timers(
                 || tracked.is_some_and(|tracked| tracked.find(category, &row.effect.text).is_some())
         }) {
             any = true;
-            if let Some(asked) = bar(ui, row, state, tracked, &names, Some(glyph(category))) {
+            let mark = Some(glyph(category));
+            if let Some(asked) = bar(ui, row, state, (tracked, circles), &names, mark) {
                 clicked = Some(asked);
             }
         }
@@ -276,12 +279,13 @@ fn glyph(category: Category) -> (&'static str, T) {
 }
 
 /// One effect that is up, as a bar: its label or name and time left, in its
-/// colour or its list's; a click runs its command, a right-click its menu.
+/// colour, its spell's circle's, or its list's; a click runs its command, a
+/// right-click its menu.
 fn bar(
     ui: &mut egui::Ui,
     row: &Up<'_>,
     state: &GameState,
-    tracked: Option<&TrackedEffects>,
+    (tracked, circles): (Option<&TrackedEffects>, Option<&Circles>),
     names: &[String],
     mark: Option<(&str, T)>,
 ) -> Option<Clicked> {
@@ -293,10 +297,13 @@ fn bar(
         Some(seconds) => format!("{name} {}", clock(seconds)),
         None => name.to_owned(),
     };
-    let fill = entry.and_then(|entry| entry.color).map_or_else(
-        || theme::color(ui.ctx(), row.category.token()),
-        |[r, g, b]| Color32::from_rgb(r, g, b),
-    );
+    let fill = entry
+        .and_then(|entry| entry.color)
+        .or_else(|| circles.and_then(|circles| circles::color(circles, &row.effect.text)))
+        .map_or_else(
+            || theme::color(ui.ctx(), row.category.token()),
+            |[r, g, b]| Color32::from_rgb(r, g, b),
+        );
     let amount = Amount {
         percent: row.effect.percent,
         current: None,
@@ -709,7 +716,7 @@ mod tests {
             let harness = Harness::builder()
                 .with_size((300.0, 200.0))
                 .build_ui(move |ui| {
-                    let _ = timers(ui, Some(&state), None, &look);
+                    let _ = timers(ui, Some(&state), (None, None), &look);
                 });
             harness.query_by_label_contains("mine").is_some()
         };
@@ -741,7 +748,7 @@ mod tests {
         ));
         let mut sent = None;
         let mut harness = Harness::builder().with_size((300.0, 200.0)).build_ui(|ui| {
-            if let Some(clicked) = list(ui, Category::Buffs, Some(&state), Some(&tracked)) {
+            if let Some(clicked) = list(ui, Category::Buffs, Some(&state), (Some(&tracked), None)) {
                 sent = Some(clicked);
             }
         });
@@ -797,7 +804,7 @@ mod tests {
             Harness::builder()
                 .with_size((300.0, 200.0))
                 .build_ui(move |ui| {
-                    let _ = timers(ui, Some(&state), Some(&tracked), &look);
+                    let _ = timers(ui, Some(&state), (Some(&tracked), None), &look);
                 })
         };
         let all = drawn(TimersLook::default());

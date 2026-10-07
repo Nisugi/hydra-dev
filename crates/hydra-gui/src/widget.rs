@@ -13,6 +13,7 @@
 
 pub(crate) mod aim;
 mod character;
+pub(crate) mod circles;
 mod described;
 mod dialog;
 pub(crate) mod doll;
@@ -246,6 +247,8 @@ pub(crate) struct Chosen {
     /// The character's tracked effects, for an effect list of its own: none
     /// for another character's.
     pub(crate) tracked: Option<crate::tracked::TrackedEffects>,
+    /// The spell circles' colours, for an effect list.
+    pub(crate) circles: Option<circles::Circles>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
     /// The minimap's zooms and how many maps out it draws.

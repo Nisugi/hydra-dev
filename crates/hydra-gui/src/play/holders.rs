@@ -193,6 +193,7 @@ impl Play {
             rooms: &layout.rooms,
             lines: &layout.lines,
             dolls: &layout.dolls,
+            circles: layout.circles.as_ref(),
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
             labels: &layout.labels,

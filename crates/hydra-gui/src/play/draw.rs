@@ -28,6 +28,8 @@ pub(super) struct Drawing<'a> {
     /// How each story or stream widget draws its lines, by id
     /// (`Layout::lines`).
     pub(super) lines: &'a BTreeMap<u32, crate::widget::Lines>,
+    /// The spell circles' colours, when chosen (`Layout::circles`).
+    pub(super) circles: Option<&'a crate::widget::circles::Circles>,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Aim widget's look, by id (`Layout::aims`).
@@ -112,6 +114,11 @@ impl Drawing<'_> {
             // The window's own character's: another's are its window's.
             tracked: (widget.is_effects() && !self.follows.contains_key(&placed))
                 .then(|| self.tracked.clone()),
+            circles: widget.is_effects().then(|| {
+                self.circles
+                    .cloned()
+                    .unwrap_or_else(crate::widget::circles::palette)
+            }),
             timers: self.timers.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
             profiles: (*widget == crate::widget::Widget::Trainer

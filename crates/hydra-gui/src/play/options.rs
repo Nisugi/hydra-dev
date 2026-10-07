@@ -269,10 +269,14 @@ impl Play {
                         let mut rows =
                             crate::widget::effects::timers_rows(layout.timers.get(&one.id));
                         rows.push(crate::tracked::table(&self.tracked));
+                        rows.push(crate::widget::circles::row(layout.circles.as_ref()));
                         rows
                     }
                     (Widget::Effects(_) | Widget::Missing, None) => {
-                        vec![crate::tracked::table(&self.tracked)]
+                        vec![
+                            crate::tracked::table(&self.tracked),
+                            crate::widget::circles::row(layout.circles.as_ref()),
+                        ]
                     }
                     (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
                     (Widget::Hotbar, None) => crate::widget::hotbar::rows(
@@ -375,6 +379,15 @@ impl Play {
             .layout
             .as_mut()
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        // The character's too: the circles' colours every effect list wears.
+        if key == crate::widget::circles::TABLE {
+            layout.circles = match to {
+                Some(written) => Some(crate::widget::circles::read(written)?),
+                None => None,
+            };
+            self.save();
+            return Ok("Spell circle colours: changed.".to_owned());
+        }
         let widget = layout
             .placed()
             .into_iter()
