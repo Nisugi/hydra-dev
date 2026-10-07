@@ -376,6 +376,89 @@ export function renderConditions(el, view) {
   }
 }
 
+const SVG = "http://www.w3.org/2000/svg";
+
+function svgEl(tag, attributes) {
+  const el = document.createElementNS(SVG, tag);
+  for (const [name, value] of Object.entries(attributes)) el.setAttribute(name, String(value));
+  return el;
+}
+
+/**
+ * The injury doll, as the window's: the body drawn plainly from `doll`
+ * (each part's shape, in fractions of its box), a dot on each part that
+ * shows a wound or a scar, in its level's colour with its rank; then each
+ * such part on a line, as the window's Text style says it.
+ */
+export function renderInjuries(el, view, doll) {
+  el.replaceChildren();
+  if (!view || !doll) {
+    empty(el, "Injuries unknown");
+    return;
+  }
+  const height = 100;
+  const width = doll.aspect * height;
+  const at = ([x, y]) => [x * width, y * height];
+  const svg = svgEl("svg", {
+    viewBox: `0 0 ${width} ${height}`,
+    class: "doll",
+    role: "img",
+    "aria-label": "Injuries",
+  });
+  const body = "var(--t-body, #6b7480)";
+  for (const part of doll.parts) {
+    const shape = part.shape;
+    let drawn;
+    if (shape.kind === "circle") {
+      const [cx, cy] = at(shape.c);
+      drawn = svgEl("circle", { cx, cy, r: shape.r * height, fill: body });
+    } else if (shape.kind === "block") {
+      const [x0, y0] = at(shape.min);
+      const [x1, y1] = at(shape.max);
+      drawn = svgEl("rect", { x: x0, y: y0, width: x1 - x0, height: y1 - y0, rx: 2, fill: body });
+    } else if (shape.kind === "line") {
+      const [x1, y1] = at(shape.a);
+      const [x2, y2] = at(shape.b);
+      drawn = svgEl("line", { x1, y1, x2, y2, stroke: body, "stroke-width": shape.w * height });
+    } else {
+      const [x, y] = at(shape.c);
+      drawn = svgEl("text", { x, y, fill: body, class: "doll-letter" });
+      drawn.textContent = shape.letter;
+    }
+    svg.append(drawn);
+  }
+  const hurt = new Map((view.injuries || []).map((injury) => [injury.id, injury]));
+  for (const part of doll.parts) {
+    const injury = hurt.get(part.id);
+    if (!injury) continue;
+    const [cx, cy] = at(part.anchor);
+    const dot = svgEl("g", { class: "doll-dot" });
+    const title = svgEl("title", {});
+    title.textContent = `${part.name}: ${injury.said}`;
+    dot.append(
+      title,
+      svgEl("circle", { cx, cy, r: 4.2, fill: `var(--t-${injury.token})` }),
+    );
+    const rank = svgEl("text", { x: cx, y: cy, class: "doll-rank" });
+    rank.textContent = String(injury.rank);
+    dot.append(rank);
+    svg.append(dot);
+  }
+  el.append(svg);
+  const list = document.createElement("div");
+  list.className = "doll-list";
+  if (hurt.size === 0) {
+    list.textContent = "No injuries";
+  }
+  for (const injury of hurt.values()) {
+    const line = document.createElement("div");
+    line.style.color = `var(--t-${injury.token})`;
+    line.textContent = `${injury.name.charAt(0).toUpperCase()}${injury.name.slice(1)}: ${injury.said}`;
+    list.append(line);
+  }
+  el.append(list);
+}
+
 /**
  * The character's hotbars: each bar's buttons in its grid, `columns` to a
  * row, each as it looks now; a tap presses it (`press(bar, id)`).

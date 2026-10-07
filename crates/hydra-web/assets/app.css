@@ -25,6 +25,13 @@
   --t-spirit: #8e6cc9;
   --t-creature: #e8a33c;
   --t-room_name: #f0d090;
+  --t-wound1: #aa5500;
+  --t-wound2: #ff8800;
+  --t-wound3: #ff0000;
+  --t-scar1: #999999;
+  --t-scar2: #777777;
+  --t-scar3: #555555;
+  --t-body: #4a4a50;
   --story-size: 15px;
   --gap: 8px;
   color-scheme: dark;
@@ -745,3 +752,22 @@ body.shape-medium .veil {
   background: var(--t-raised);
 }
 .task-description { margin: 6px 0 0; white-space: pre-wrap; }
+
+/* The injury doll: the body drawn plainly, a dot on each hurt part. */
+.injuries-body { display: flex; gap: 12px; align-items: flex-start; }
+.injuries-body .doll { flex: none; width: 96px; height: 128px; }
+.workspace .injuries-body { height: 100%; overflow: auto; }
+.workspace .injuries-body .doll { width: 54px; height: 72px; }
+.workspace .doll-list { font-size: 12px; }
+.doll-letter { font: 600 9px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; }
+.doll-dot circle { stroke: #000; stroke-width: 0.6; }
+.doll-rank {
+  font: 700 5.5px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: #fff;
+  stroke: #000;
+  stroke-width: 0.8px;
+  paint-order: stroke;
+}
+.doll-list { font-size: 13px; line-height: 1.5; }

@@ -557,6 +557,7 @@ impl Page {
             name: seat.name.clone(),
             game: seat.game.clone(),
         });
+        self.out.push(Out::Doll(Box::new(crate::injuries::doll())));
         self.out.push(Out::Wheel {
             wheel: hydra_gui::touch_wheel(&self.server.data, seat.instance.as_deref(), &seat.name),
         });

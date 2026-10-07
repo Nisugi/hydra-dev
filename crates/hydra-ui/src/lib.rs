@@ -15,6 +15,7 @@
 pub mod bounty;
 pub mod condition;
 pub mod highlight;
+pub mod injuries;
 pub mod inventory;
 mod history;
 pub mod hotbar;

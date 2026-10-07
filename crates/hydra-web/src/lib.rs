@@ -15,6 +15,7 @@ pub mod client;
 pub mod follow;
 pub mod highlights;
 pub mod http;
+pub mod injuries;
 pub mod inventory;
 pub mod pairing;
 pub mod tasks;

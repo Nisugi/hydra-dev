@@ -262,6 +262,8 @@ pub enum Out {
         /// The sounds a highlight can play, by file name.
         sounds: Vec<String>,
     },
+    /// The injury doll's body, once a character is shown.
+    Doll(Box<crate::injuries::DollOut>),
     /// The shown character's inventory, while the page's is open.
     Inventory(Box<crate::inventory::InventoryOut>),
     /// The shown character's bounty and objectives, while the page's tasks
@@ -352,6 +354,8 @@ pub struct View {
     /// The conditions on now, by the game's names for them: `stunned`,
     /// `hidden`, `kneeling`.
     pub conditions: Vec<String>,
+    /// Each part that shows a wound or a scar, in the doll's order.
+    pub injuries: Vec<crate::injuries::InjuryOut>,
 }
 
 /// One of the game's effect lists.
@@ -632,6 +636,7 @@ pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
             .filter(|(_, on)| *on)
             .map(|(id, _)| id.to_owned())
             .collect(),
+        injuries: crate::injuries::injuries(state),
     }
 }
 

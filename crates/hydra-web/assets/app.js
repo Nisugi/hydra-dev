@@ -22,6 +22,7 @@ import {
   renderEffects,
   renderHands,
   renderHotbars,
+  renderInjuries,
   renderRoom,
   renderVitals,
 } from "./modules.js";
@@ -223,6 +224,9 @@ function heard(message) {
     case "said":
       say(message.text);
       break;
+    case "doll":
+      if (play) play.doll = message;
+      break;
     case "inventory":
       inventory.set(message);
       break;
@@ -418,6 +422,7 @@ register("cooldowns", ["view"], (body) =>
   renderEffects(body, play.view, ["Cooldowns"], "No cooldowns"),
 );
 register("conditions", ["view"], (body) => renderConditions(body, play.view));
+register("injuries", ["view"], (body) => renderInjuries(body, play.view, play.doll));
 register("hotbars", ["hotbars"], (body) => renderHotbars(body, play.hotbars, press));
 
 // ---- One character. ----
