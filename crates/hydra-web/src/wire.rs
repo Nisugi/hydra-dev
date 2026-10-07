@@ -149,6 +149,13 @@ pub enum In {
     },
     /// Ask the game for the whole inventory again.
     InventoryRefresh,
+    /// The page's tasks opened or closed: while they are open, the shown
+    /// character's bounty and objectives are sent, and again whenever they
+    /// change.
+    Tasks {
+        /// Opened.
+        open: bool,
+    },
 }
 
 /// What the page is told.
@@ -257,6 +264,9 @@ pub enum Out {
     },
     /// The shown character's inventory, while the page's is open.
     Inventory(Box<crate::inventory::InventoryOut>),
+    /// The shown character's bounty and objectives, while the page's tasks
+    /// are open.
+    Tasks(Box<crate::tasks::TasksOut>),
     /// What a change the page asked of the highlights did.
     Highlighted {
         /// It was made.

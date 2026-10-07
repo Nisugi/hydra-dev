@@ -73,6 +73,7 @@
       <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
     </header>
     <button id="drawer-inventory" class="drawer-link" type="button">Inventory ›</button>
+    <button id="drawer-tasks" class="drawer-link" type="button">Tasks ›</button>
     <section data-part="room"><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
     <section data-part="hands"><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
     <section data-part="conditions"><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
@@ -92,6 +93,7 @@
       <span class="application-name">Hydra</span>
       <button id="desktop-view" class="menu-button" type="button">Settings</button>
       <button id="desktop-inventory" class="menu-button" type="button">Inventory</button>
+      <button id="desktop-tasks" class="menu-button" type="button">Tasks</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
@@ -193,6 +195,21 @@
 <div id="wheel-layer" class="wheel-layer" hidden></div>
 
 <button id="hl-from" class="hl-from" type="button" hidden>✦ Highlight</button>
+
+<div id="tasks" class="settings inventory tasks" role="dialog" aria-modal="true" aria-label="Tasks" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Tasks</strong>
+      <button id="tasks-ask" class="inv-refresh" type="button" title="Ask the game for the bounty: sends bounty">Bounty</button>
+      <button id="tasks-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <h2>Bounty</h2>
+    <div id="tasks-brief" class="task-brief" hidden></div>
+    <div id="tasks-bounty" class="task-bounty"></div>
+    <h2>Objectives</h2>
+    <div id="tasks-objectives"></div>
+  </div>
+</div>
 
 <div id="inventory" class="settings inventory" role="dialog" aria-modal="true" aria-label="Inventory" hidden>
   <div class="settings-body">

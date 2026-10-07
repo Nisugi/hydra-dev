@@ -17,6 +17,7 @@ pub mod highlights;
 pub mod http;
 pub mod inventory;
 pub mod pairing;
+pub mod tasks;
 pub mod wire;
 pub mod workspace;
 

@@ -41,8 +41,9 @@ const HUB_TICK: Duration = Duration::from_millis(500);
 const HELLO_FOR: Duration = Duration::from_secs(10);
 /// How long an object's menu is waited for.
 const MENU_FOR: Duration = Duration::from_secs(10);
-/// How often an open inventory is looked at for a change.
-const INVENTORY_EVERY: Duration = Duration::from_millis(300);
+/// How often a panel open on the page, the inventory or the tasks, is
+/// looked at for a change.
+const PANEL_EVERY: Duration = Duration::from_millis(300);
 /// How often a page's hotbars files are looked at for a change.
 const HOTBARS_EVERY: Duration = Duration::from_secs(1);
 /// The first number a page's object menus are asked by: well clear of a
@@ -77,6 +78,39 @@ struct Shown {
     hotbars: Hotbars,
     /// Its inventory, while the page's is open.
     inventory: Option<Inventory>,
+    /// Its tasks, while the page's are open.
+    tasks: Option<Watched>,
+}
+
+/// A panel open on the page: looked at every [`PANEL_EVERY`] at most, and
+/// sent only when it is other than as last sent.
+#[derive(Default)]
+struct Watched {
+    /// When it was last looked at; none, it is looked at next.
+    looked: Option<Instant>,
+    /// What was last sent, as sent.
+    sent: Option<String>,
+}
+
+impl Watched {
+    /// Whether it is time to look again; if so, looked at now.
+    fn due(&mut self) -> bool {
+        if self.looked.is_some_and(|at| at.elapsed() < PANEL_EVERY) {
+            return false;
+        }
+        self.looked = Some(Instant::now());
+        true
+    }
+
+    /// Whether `out` is other than as last sent; if so, it is the last.
+    fn changed(&mut self, out: &impl serde::Serialize) -> bool {
+        let said = serde_json::to_string(out).unwrap_or_default();
+        if self.sent.as_ref() == Some(&said) {
+            return false;
+        }
+        self.sent = Some(said);
+        true
+    }
 }
 
 /// A character's inventory, open on the page.
@@ -84,28 +118,35 @@ struct Shown {
 struct Inventory {
     /// The item inspected.
     item: Option<String>,
-    /// When it was last looked at.
-    looked: Option<Instant>,
-    /// What was last sent, as sent.
-    sent: Option<String>,
+    watched: Watched,
 }
 
 impl Inventory {
-    /// The inventory to send the page, as `state` has it, when it is other
-    /// than as last sent: looked at every [`INVENTORY_EVERY`] at most.
+    /// The inventory to send the page, as `state` has it, when it changed.
     fn changed(&mut self, state: &hydra_model::GameState) -> Option<Out> {
-        if self.looked.is_some_and(|at| at.elapsed() < INVENTORY_EVERY) {
+        if !self.watched.due() {
             return None;
         }
-        self.looked = Some(Instant::now());
         let out = crate::inventory::inventory(state, true, self.item.as_deref());
-        let said = serde_json::to_string(&out).unwrap_or_default();
-        if self.sent.as_ref() == Some(&said) {
-            return None;
-        }
-        self.sent = Some(said);
-        Some(Out::Inventory(Box::new(out)))
+        self.watched
+            .changed(&out)
+            .then(|| Out::Inventory(Box::new(out)))
     }
+}
+
+/// The tasks to send the page, as `story` and `state` have them, when
+/// they are open on it and changed.
+fn tasks_changed(
+    tasks: Option<&mut Watched>,
+    story: &hydra_ui::Story,
+    state: Option<&hydra_model::GameState>,
+) -> Option<Out> {
+    let watched = tasks?;
+    if !watched.due() {
+        return None;
+    }
+    let out = crate::tasks::tasks(story, state);
+    watched.changed(&out).then(|| Out::Tasks(Box::new(out)))
 }
 
 /// A character's hotbars as the page has them: read again when a file of
@@ -341,6 +382,9 @@ impl Page {
             if let Some(out) = shown.hotbars.changed_bars(&story) {
                 self.out.push(out);
             }
+            let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
+            self.out
+                .extend(tasks_changed(shown.tasks.as_mut(), &story, state));
             let streams: Vec<Out> = shown
                 .streams
                 .iter_mut()
@@ -456,6 +500,11 @@ impl Page {
                     shown.inventory = open.then(Inventory::default);
                 }
             }
+            In::Tasks { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.tasks = open.then(Watched::default);
+                }
+            }
             In::InventoryAct { id, act } => self.inventory_act(&id, &act),
             In::InventoryRefresh => {
                 if let Some(shown) = &self.shown {
@@ -519,6 +568,7 @@ impl Page {
             streams: BTreeMap::new(),
             hotbars: Hotbars::default(),
             inventory: None,
+            tasks: None,
         });
     }
 
@@ -601,7 +651,7 @@ impl Page {
             && let Some(inventory) = &mut shown.inventory
         {
             inventory.item = Some(id.to_owned());
-            inventory.looked = None;
+            inventory.watched.looked = None;
         }
         let line = match act.sent(id) {
             hydra_ui::inventory::Sent::Game(line) | hydra_ui::inventory::Sent::Quietly(line) => {

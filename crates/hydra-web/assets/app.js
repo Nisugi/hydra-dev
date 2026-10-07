@@ -30,6 +30,7 @@ import { TouchWheel } from "./wheel.js";
 import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
+import { TasksPanel } from "./tasks.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -178,6 +179,7 @@ function heard(message) {
       break;
     case "detached":
       if (inventory.isOpen) inventory.close();
+      if (tasks.isOpen) tasks.close();
       say(message.why);
       wanted = null;
       store(SHOWN_KEY, null);
@@ -223,6 +225,9 @@ function heard(message) {
       break;
     case "inventory":
       inventory.set(message);
+      break;
+    case "tasks":
+      tasks.set(message);
       break;
     case "highlights":
       highlighter.set(message);
@@ -451,6 +456,7 @@ function attached(message) {
   $("desktop-name").textContent = `${message.name} · ${message.game}`;
   workspace.setCharacter(`${message.game}:${message.name}`);
   inventory.reopened();
+  tasks.reopened();
   showShape();
 }
 
@@ -561,6 +567,7 @@ walkTyped($("command-input"));
 
 function backToHub() {
   if (inventory.isOpen) inventory.close();
+  if (tasks.isOpen) tasks.close();
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
@@ -580,6 +587,9 @@ offerSelection($("hl-from"), highlighter);
 const inventory = new InventoryPanel(send, tapped);
 $("drawer-inventory").addEventListener("click", () => inventory.open());
 $("desktop-inventory").addEventListener("click", () => inventory.open());
+const tasks = new TasksPanel(send, tapped);
+$("drawer-tasks").addEventListener("click", () => tasks.open());
+$("desktop-tasks").addEventListener("click", () => tasks.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();

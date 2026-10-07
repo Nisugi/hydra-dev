@@ -25,6 +25,8 @@ const SCENE: &[&[u8]] = &[
     b"<pushStream id='thoughts'/>[General]-GSIV:Aster: \"Anyone near the square?\"\n<popStream/>\n",
     b"<pushStream id='thoughts'/>You hear the faint thoughts of Briar echo in your mind: \"On my way.\"\n<popStream/>\n",
     b"A kobold snarls at you!\n",
+    b"<pushStream id='bounty'/>You have been tasked to suppress kobold activity in the Lower Trollfang near Wehnimer's Landing.  You need to kill 12 more of them to complete your task.\n<popStream/>\n",
+    b"<objectives action='full-refresh'><objective id='24330' type='QUEST' state='available' name=\"Shadow's Descent\" location='The Rift' description='Something stirs below the Rift.'/></objectives>\n",
     concat!(
         r"<inventoryManager id='hy1' room='7'>",
         r#"<i id='706' loc='worn,player' name="a nacreous,plumille,cloak" weight='4' in_max='200'/>"#,

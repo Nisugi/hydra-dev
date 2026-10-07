@@ -727,3 +727,21 @@ body.shape-medium .veil {
 .inventory .entry { margin: 4px 0 8px; }
 .inv-section { margin-top: 10px; letter-spacing: 0.06em; }
 .inv-detail { margin: 2px 0 8px; white-space: pre-wrap; }
+
+/* The tasks: the bounty and the objectives. */
+.task-brief {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--t-accent);
+  background: var(--t-inset);
+  border-radius: 4px;
+}
+.task-bounty { white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-card {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-raised);
+}
+.task-description { margin: 6px 0 0; white-space: pre-wrap; }
