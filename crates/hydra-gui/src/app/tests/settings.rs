@@ -171,7 +171,9 @@ fn the_title_bar_page_is_rows_of_pickers() {
     let mut harness = harness(app);
     harness.run();
     harness.run();
-    crate::fixture::picture(&mut harness, "titlebar_page");
-    assert!(harness.query_by_label("Centre").is_some());
+    // Each side's heading, and its row of pickers under it.
+    for side in ["Left", "Centre", "Right"] {
+        assert!(harness.query_by_label(side).is_some(), "{side}");
+    }
     let _ = std::fs::remove_dir_all(&data);
 }

@@ -165,8 +165,26 @@ fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
             asked = Some(Ask::Change(Change::Reset));
         }
     });
+    // How many ranks a press of − or + moves: 1, 10 or 100, chosen on the
+    // bar and kept while the window lives; Shift or Ctrl held multiplies
+    // that again.
+    let step_id = egui::Id::new(("trainer-step", ui.id()));
+    let mut step: u32 = ui.ctx().data(|data| data.get_temp(step_id)).unwrap_or(1);
+    ui.horizontal(|ui| {
+        ui.weak("Step");
+        for size in [1_u32, 10, 100] {
+            if ui
+                .selectable_label(step == size, size.to_string())
+                .on_hover_text(format!("− and + move {size} rank(s) at a time"))
+                .clicked()
+            {
+                step = size;
+            }
+        }
+    });
+    ui.ctx().data_mut(|data| data.insert_temp(step_id, step));
     let many = ui.input(|input| input.modifiers.shift || input.modifiers.ctrl);
-    let times = if many { MANY } else { 1 };
+    let times = if many { step * MANY } else { step };
     let mut section = None;
     let changed_color = theme::color(ui.ctx(), T::Accent);
     egui::Grid::new("trainer-rows")
