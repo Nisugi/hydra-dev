@@ -111,6 +111,9 @@ pub struct Desk {
     /// The player's Lich's symbol, kept as [`Self::symbol`] is.
     lich: Arc<AtomicU32>,
     runner: Runner,
+    /// The words the runner knows, each a command's first word, for a
+    /// front end to complete what is typed after the symbol.
+    words: Arc<Vec<String>>,
 }
 
 impl std::fmt::Debug for Desk {
@@ -131,7 +134,23 @@ impl Desk {
             symbol: Arc::new(AtomicU32::new(u32::from(symbol.unwrap_or(DEFAULT_SYMBOL)))),
             lich: Arc::new(AtomicU32::new(u32::from(DEFAULT_LICH_SYMBOL))),
             runner,
+            words: Arc::new(Vec::new()),
         }
+    }
+
+    /// This desk, knowing `words` as the commands' first words, which a
+    /// front end completes.
+    #[must_use]
+    pub fn with_words(mut self, words: Vec<String>) -> Desk {
+        self.words = Arc::new(words);
+        self
+    }
+
+    /// The commands' first words, for completing what is typed after the
+    /// symbol; empty until the binary gives them.
+    #[must_use]
+    pub fn words(&self) -> &[String] {
+        &self.words
     }
 
     /// The symbol that marks a line as the player's Lich's.

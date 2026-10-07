@@ -48,6 +48,8 @@ impl Scene {
             travel: None,
             trainer: None,
             tags: None,
+            symbol: Some('.'),
+            commands: &[],
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);

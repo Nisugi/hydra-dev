@@ -640,6 +640,7 @@ impl App {
                         }
                     }
                 }
+                let commands = seat.command_words();
                 let view = PlayView {
                     name: &seat.name,
                     lifecycle: seat.lifecycle(),
@@ -654,6 +655,8 @@ impl App {
                     travel: travels.get(&seat.id),
                     trainer: trainers.get(&seat.id),
                     tags: tags.get(&seat.id).copied(),
+                    symbol: seat.symbol(),
+                    commands: &commands,
                 };
                 asked.extend(
                     egui::CentralPanel::default()

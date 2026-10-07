@@ -18,6 +18,7 @@
 
 mod arrange;
 mod calibrator;
+mod complete;
 mod draw;
 mod drawers;
 mod find;
@@ -115,6 +116,10 @@ pub(crate) struct PlayView<'a> {
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
     /// How its creatures' tags look, while `.targetid` shows them.
     pub(crate) tags: Option<hydra_model::targetid::Style>,
+    /// Its command symbol, once its session has one.
+    pub(crate) symbol: Option<char>,
+    /// Its commands' first words, which Tab completes after the symbol.
+    pub(crate) commands: &'a [String],
 }
 
 /// A play window's own state, which outlives a frame.
@@ -189,6 +194,9 @@ pub(crate) struct Play {
     /// Up or down filled the input, or a key did: its cursor goes to the
     /// end.
     walked: bool,
+    /// What finishes the input on Tab, and the ghost after it
+    /// (`complete.rs`).
+    completing: complete::Completing,
     /// The window in use, by its placed id: the widget last clicked in,
     /// which the scrolling and tab keys act on (`keyed.rs`).
     in_use: Option<u32>,
@@ -268,6 +276,7 @@ impl Play {
             input: String::new(),
             history,
             walked: false,
+            completing: complete::Completing::default(),
             in_use: None,
             unread_tabs: Vec::new(),
             targets: (Vec::new(), None),
@@ -421,6 +430,10 @@ impl Play {
         }
         let mut asked = None;
         self.hotbars.fresh(Some(ui.ctx()));
+        self.completing.symbol = view.symbol;
+        if self.completing.words != view.commands {
+            self.completing.words = view.commands.to_vec();
+        }
         let session = self.session;
         let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
         let unsaved = self
@@ -629,14 +642,14 @@ impl Play {
     /// keys bind them (`keyed.rs`).
     fn input(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let id = self.input_id();
-        let response = ui.add(
-            egui::TextEdit::singleline(&mut self.input)
-                .id(id)
-                // Tab is the keys', never egui's to move the keyboard on.
-                .lock_focus(true)
-                .hint_text("Type a command")
-                .desired_width(f32::INFINITY),
-        );
+        let output = egui::TextEdit::singleline(&mut self.input)
+            .id(id)
+            // Tab is the keys', never egui's to move the keyboard on.
+            .lock_focus(true)
+            .hint_text("Type a command")
+            .desired_width(f32::INFINITY)
+            .show(ui);
+        let response = output.response.response.clone();
         if std::mem::take(&mut self.walked) {
             let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
             let end = egui::text::CCursor::new(self.input.chars().count());
@@ -645,6 +658,7 @@ impl Play {
                 .set_char_range(Some(egui::text::CCursorRange::one(end)));
             state.store(ui.ctx(), id);
         }
+        self.ghost(ui, &output);
         let entered =
             response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if !entered {
@@ -652,6 +666,34 @@ impl Play {
         }
         response.request_focus();
         self.enter()
+    }
+
+    /// The ghost after what is typed (`complete.rs`), in the weak colour,
+    /// while the cursor stands at the end with nothing selected.
+    fn ghost(&self, ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
+        let Some(range) = output.cursor_range else {
+            return;
+        };
+        let end = self.input.chars().count();
+        if range.primary.index.0 != end || range.secondary.index.0 != end {
+            return;
+        }
+        let Some(rest) = complete::ghost(&self.input, &self.history) else {
+            return;
+        };
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let galley = ui
+            .painter()
+            .layout_no_wrap(rest, font, ui.visuals().weak_text_color());
+        let at = egui::pos2(
+            output.galley_pos.x + output.galley.rect.width(),
+            output.galley_pos.y,
+        );
+        ui.painter().with_clip_rect(output.text_clip_rect).galley(
+            at,
+            galley,
+            ui.visuals().weak_text_color(),
+        );
     }
 }
 

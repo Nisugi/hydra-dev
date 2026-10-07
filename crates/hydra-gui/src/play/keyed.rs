@@ -109,6 +109,14 @@ impl Play {
                 // Tab keeps the keyboard on the input: with nothing holding
                 // it, egui gives it to the next widget.
                 context.memory_mut(|memory| memory.request_focus(self.input_id()));
+                // Tab finishes what is typed first (`complete.rs`); with
+                // nothing to finish, it targets.
+                if action == Action::TargetNext
+                    && self.completing.tab(&mut self.input, &self.history)
+                {
+                    self.walked = true;
+                    return None;
+                }
                 let (ids, current) = &self.targets;
                 target(ids, *current, action == Action::TargetNext)
             }

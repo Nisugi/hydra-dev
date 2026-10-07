@@ -174,6 +174,16 @@ impl Seat {
         self.handle.as_ref()?.symbol()
     }
 
+    /// Its commands' first words, for completing what is typed after its
+    /// symbol; empty with no session, or before its command line.
+    #[must_use]
+    pub fn command_words(&self) -> Vec<String> {
+        self.handle
+            .as_ref()
+            .map(hydra_session::SessionHandle::command_words)
+            .unwrap_or_default()
+    }
+
     /// The symbol its session takes as Lich's, once it has a session.
     #[must_use]
     pub fn lich_symbol(&self) -> Option<char> {
