@@ -296,7 +296,7 @@ impl KeysPage {
         };
         let mut chosen = None;
         ui.horizontal(|ui| {
-            let label = ui.label("Keys of");
+            let label = ui.label("Edit set");
             egui::ComboBox::from_id_salt("settings-keys-set")
                 .selected_text(called(self.set))
                 .show_ui(ui, |ui| {
@@ -307,7 +307,7 @@ impl KeysPage {
                 .response
                 .labelled_by(label.id);
             if view.character {
-                let label = ui.label("In use over set 0");
+                let label = ui.label("Active set (over set 0)");
                 let mut using = view.chosen;
                 egui::ComboBox::from_id_salt("settings-keys-chosen")
                     .selected_text(if using == 0 {
