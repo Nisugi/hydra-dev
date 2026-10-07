@@ -1,18 +1,24 @@
-//! A page following a character's story: which of its lines the page has,
-//! and what to send it next.
+//! A page following a character's story, and its streams: which of their
+//! lines the page has, and what to send it next.
 //!
 //! The story numbers its lines from its first ever, dropping the oldest
 //! past its limit ([`Story::dropped`]). Its last line can change after it
 //! was sent: a prompt becomes the line typed on it, and the live prompt
 //! loses its `R` when roundtime ends. So the last line sent is kept, and
 //! sent again when it is no longer what the story holds there.
+//!
+//! A stream's lines never change once kept: each is numbered by the lines
+//! the stream has heard, ever ([`Kept::heard`]).
 
+use hydra_ui::story::Kept;
 use hydra_ui::{Shown, Story};
 
 use crate::wire::{self, Line};
 
 /// The most lines a page is given when it first shows a character.
 pub const FIRST: u64 = 300;
+/// The most lines a page is given when it first shows a stream.
+pub const FIRST_OF_STREAM: u64 = 100;
 
 /// What a page has of one story.
 #[derive(Debug, Default)]
@@ -60,6 +66,38 @@ impl Follow {
             .collect();
         self.next = total;
         self.last = story.lines.back().map(|(_, shown)| shown.clone());
+        Some((from, lines))
+    }
+}
+
+/// What a page has of one stream.
+#[derive(Debug, Default)]
+pub struct StreamFollow {
+    /// The number of the next line to send; `None` before the first.
+    next: Option<u64>,
+}
+
+impl StreamFollow {
+    /// What to send the page now, if anything: the number of the first line
+    /// and the lines from it on; the first time, the last
+    /// [`FIRST_OF_STREAM`] the stream keeps.
+    pub fn take(&mut self, kept: &Kept) -> Option<(u64, Vec<Line>)> {
+        let total = kept.heard;
+        let first = total.saturating_sub(kept.lines.len() as u64);
+        let from = self
+            .next
+            .unwrap_or_else(|| total.saturating_sub(FIRST_OF_STREAM))
+            .max(first);
+        self.next = Some(total);
+        if from >= total {
+            return None;
+        }
+        let lines = kept
+            .lines
+            .iter()
+            .skip(index(from - first))
+            .map(|(_, runs)| wire::line(&Shown::Game(runs.clone())))
+            .collect();
         Some((from, lines))
     }
 }
@@ -134,5 +172,25 @@ mod tests {
         let mut behind = Follow::default();
         let (from, _) = behind.take(&story).expect("what is kept");
         assert_eq!(from, story.dropped, "the dropped are skipped");
+    }
+
+    /// A stream is given from the end of what it keeps, then what comes.
+    #[test]
+    fn a_stream_is_followed_from_its_end() {
+        let mut streams = hydra_ui::story::Streams::default();
+        streams.hear(
+            "thoughts",
+            (0..150).map(|at| vec![StyledRun::plain(&at.to_string())]),
+        );
+        let mut follow = StreamFollow::default();
+        let kept = streams.get("thoughts").expect("heard");
+        let (from, lines) = follow.take(kept).expect("the end");
+        assert_eq!((from, lines.len()), (50, 100));
+        assert_eq!(follow.take(kept), None);
+        streams.hear("thoughts", [vec![StyledRun::plain("new")]]);
+        let (from, lines) = follow
+            .take(streams.get("thoughts").expect("heard"))
+            .expect("the new");
+        assert_eq!((from, texts(&lines)), (150, vec!["new".to_owned()]));
     }
 }

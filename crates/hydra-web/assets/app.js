@@ -4,11 +4,32 @@
 // it decides nothing about the game. Game text is always set as text, never
 // as markup. The pairing comes once in the address (#pairing=...), is kept
 // in this browser, and is said first on every connection.
+//
+// A character is shown in one of two shapes, by the screen's width: the
+// workspace, its modules in five zones the player arranges (900 pixels and
+// wider), or the phone's page. Both draw from the same state, kept here as
+// Hydra's messages come.
+
+import { DesktopWorkspace } from "./workspace.js";
+import { createDesktopWorkspaceStore } from "./workspace-persistence.js";
+import {
+  LineLog,
+  Lines,
+  renderCompass,
+  renderConditions,
+  renderEffects,
+  renderHands,
+  renderRoom,
+  renderVitals,
+  runEl,
+  runsEl,
+} from "./modules.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
-const MAX_LINES = 1000;
 const SAID_FOR_MS = 8000;
+/** The streams the page shows, whose lines Hydra is asked for. */
+const STREAMS = ["thoughts", "familiar"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -30,28 +51,46 @@ function store(key, value) {
 }
 
 // The pairing: from the address the first time, then from this browser.
+// The address may also name the character to show (`show=4`).
 let pairing = stored(PAIRING_KEY);
 {
   const match = location.hash.match(/pairing=([0-9a-f]+)/i);
+  const show = location.hash.match(/show=(\d+)/);
+  if (show) store(SHOWN_KEY, show[1]);
   if (match) {
     pairing = match[1];
     store(PAIRING_KEY, pairing);
-    history.replaceState(null, "", location.pathname);
   }
+  if (match || show) history.replaceState(null, "", location.pathname);
 }
 
 let socket = null;
 let retry = 0;
 let refused = false;
-// The character shown, by its session's number; null on the hub.
-let shown = null;
 const wantedAtStart = stored(SHOWN_KEY);
+// The character wanted shown, by its session's number; null for the hub.
 let wanted = wantedAtStart === null ? null : Number(wantedAtStart);
+
+/** The character shown, as Hydra has told it; null on the hub. */
+let play = null;
+
+function newPlay(message) {
+  return {
+    id: message.id,
+    name: message.name,
+    game: message.game,
+    lines: new Lines(),
+    streams: new Map(STREAMS.map((id) => [id, new Lines(500)])),
+    view: null,
+  };
+}
 
 function send(message) {
   if (socket && socket.readyState === WebSocket.OPEN) {
     socket.send(JSON.stringify(message));
+    return true;
   }
+  return false;
 }
 
 function banner(text) {
@@ -80,6 +119,8 @@ function connect() {
   };
   socket.onclose = () => {
     socket = null;
+    for (const [, pending] of asked) pending.reject(new Error("Hydra is not answering"));
+    asked.clear();
     if (refused) return;
     const wait = Math.min(10000, 1000 * 2 ** retry);
     retry += 1;
@@ -123,16 +164,33 @@ function heard(message) {
       send({ t: "hub" });
       break;
     case "lines":
-      addLines(message.from, message.lines);
+      if (play) {
+        play.lines.take(message.from, message.lines);
+        storyLog().update(play.lines);
+      }
+      break;
+    case "stream":
+      if (play?.streams.has(message.id)) {
+        const lines = play.streams.get(message.id);
+        lines.take(message.from, message.lines);
+        streamLogs.get(message.id)?.update(lines);
+      }
       break;
     case "view":
-      drawView(message);
+      if (play) {
+        play.view = message;
+        drawView();
+      }
       break;
     case "menu":
       openMenu(message.noun, message.groups);
       break;
     case "said":
       say(message.text);
+      break;
+    case "workspace":
+      asked.get(message.ask)?.resolve(message);
+      asked.delete(message.ask);
       break;
   }
 }
@@ -144,37 +202,13 @@ function say(text) {
     $(id).textContent = text;
     $(id).hidden = !text;
   }
+  $("desktop-said").textContent = text;
   clearTimeout(saidTimer);
   saidTimer = setTimeout(() => {
     $("hub-said").hidden = true;
     $("play-said").hidden = true;
+    $("desktop-said").textContent = "";
   }, SAID_FOR_MS);
-}
-
-// ---- Runs: styled text, links tapped. ----
-
-function runEl(run) {
-  const el = document.createElement("span");
-  el.textContent = run.text;
-  if (run.color) el.style.color = run.color;
-  else if (run.token) el.style.color = `var(--t-${run.token})`;
-  if (run.background) el.style.background = run.background;
-  if (run.bold) el.style.fontWeight = "600";
-  if (run.mono) el.className = "mono";
-  if (run.link) {
-    el.classList.add("link");
-    el.addEventListener("click", (event) => {
-      event.stopPropagation();
-      tapped(run.link);
-    });
-  }
-  return el;
-}
-
-function runsEl(runs, tag = "span") {
-  const el = document.createElement(tag);
-  for (const run of runs) el.append(runEl(run));
-  return el;
 }
 
 function tapped(link) {
@@ -185,11 +219,25 @@ function tapped(link) {
   send({ t: "link", link });
 }
 
+function go(direction) {
+  send({ t: "send", line: direction });
+}
+
+function button(text, onClick) {
+  const el = document.createElement("button");
+  el.type = "button";
+  el.textContent = text;
+  el.addEventListener("click", onClick);
+  return el;
+}
+
 // ---- The hub. ----
 
 function showHub() {
-  shown = null;
+  play = null;
   $("play").hidden = true;
+  $("desktop").hidden = true;
+  document.body.classList.remove("wide-play");
   $("hub").hidden = false;
   closeMenu();
 }
@@ -245,9 +293,9 @@ function drawHub(hub) {
         button("Remove", () => send({ t: "remove", id: card.id })),
       );
     } else {
-      const play = button("Play", () => send({ t: "attach", id: card.id }));
-      play.classList.add("play");
-      actions.append(play);
+      const playButton = button("Play", () => send({ t: "attach", id: card.id }));
+      playButton.classList.add("play");
+      actions.append(playButton);
     }
     el.append(top, gaugesEl(card.vitals), room, actions);
     cards.append(el);
@@ -262,73 +310,137 @@ function drawHub(hub) {
   if (hub.said) say(hub.said);
 }
 
-function button(text, onClick) {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.textContent = text;
-  el.addEventListener("click", onClick);
-  return el;
+// ---- The workspace's saving, over the socket. ----
+
+/** Requests asked of Hydra and not yet answered, by number. */
+const asked = new Map();
+let asks = 0;
+
+/** A `fetch` for the workspace's store: its requests asked over the socket. */
+function socketFetch(_endpoint, { method, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const ask = ++asks;
+    if (!send({ t: "workspace", ask, method, body: body ?? null })) {
+      reject(new Error("Hydra is not answering"));
+      return;
+    }
+    asked.set(ask, {
+      resolve: (answer) =>
+        resolve({
+          status: answer.status,
+          ok: answer.status >= 200 && answer.status < 300,
+          text: async () => answer.body ?? "",
+        }),
+      reject,
+    });
+  });
 }
+
+let localStore = null;
+try {
+  localStore = window.localStorage;
+} catch {
+  // A private window: the workspace is kept with Hydra alone.
+}
+
+const workspace = new DesktopWorkspace($("desktop"), {
+  storage: createDesktopWorkspaceStore({
+    localStorage: localStore,
+    fetchImpl: socketFetch,
+    token: () => "paired",
+  }),
+  // A stream whose module shows is left out of the story, as the game's
+  // own window for it would be open.
+  onLayoutChange(snapshot) {
+    const shown = new Set(
+      Object.values(snapshot.zones).flatMap((zone) => zone.modules.map((entry) => entry.id)),
+    );
+    for (const id of STREAMS) {
+      $("workspace").classList.toggle(`shows-${id}`, shown.has(id));
+    }
+  },
+});
+
+const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
+  $("story-bottom").hidden = bottom;
+});
+const phoneStory = new LineLog($("story"), tapped, (bottom) => {
+  $("bottom").hidden = bottom;
+});
+const streamLogs = new Map(
+  STREAMS.map((id) => [id, new LineLog($(`${id}-output`), tapped)]),
+);
+
+function storyLog() {
+  return wide() ? desktopStory : phoneStory;
+}
+
+function register(id, slices, render) {
+  workspace.register({ id, slices, render: (_state, context) => render(context.body) });
+}
+
+register("story", ["reset"], () => desktopStory.fill(play.lines));
+for (const id of STREAMS) {
+  register(id, ["reset"], () => streamLogs.get(id).fill(play.streams.get(id)));
+}
+register("room", ["view"], (body) => renderRoom(body, play.view?.room, { tapped, go }));
+register("compass", ["view"], (body) => renderCompass(body, play.view?.room?.exits, go));
+register("hands", ["view"], (body) => renderHands(body, play.view, tapped));
+register("vitals", ["view"], (body) => renderVitals(body, play.view));
+register("active-spells", ["view"], (body) =>
+  renderEffects(body, play.view, ["Active Spells", "Buffs", "Debuffs"], "No active spells"),
+);
+register("cooldowns", ["view"], (body) =>
+  renderEffects(body, play.view, ["Cooldowns"], "No cooldowns"),
+);
+register("conditions", ["view"], (body) => renderConditions(body, play.view));
 
 // ---- One character. ----
 
-// The story's lines on the page, oldest first, and the first one's number.
-let lines = [];
-let first = null;
+const wideScreen = window.matchMedia("(min-width: 900px)");
+
+function wide() {
+  return wideScreen.matches;
+}
 
 function attached(message) {
-  shown = message.id;
+  play = newPlay(message);
   wanted = message.id;
   store(SHOWN_KEY, String(message.id));
+  send({ t: "streams", ids: STREAMS });
   $("name").textContent = message.name;
-  $("story").replaceChildren();
-  lines = [];
-  first = null;
+  $("desktop-name").textContent = `${message.name} · ${message.game}`;
+  workspace.setCharacter(`${message.game}:${message.name}`);
+  showShape();
+}
+
+/** Show the character in the shape the screen is wide enough for. */
+function showShape() {
+  if (!play) return;
   $("hub").hidden = true;
-  $("play").hidden = false;
+  const desktop = wide();
+  $("desktop").hidden = !desktop;
+  $("play").hidden = desktop;
+  document.body.classList.toggle("wide-play", desktop);
+  if (desktop) {
+    workspace.render(play, null);
+  } else {
+    phoneStory.fill(play.lines);
+  }
+  drawView();
 }
 
-function atBottom(el) {
-  return el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-}
+wideScreen.addEventListener("change", showShape);
 
-function lineEl(line) {
-  const el = runsEl(line.runs, "div");
-  el.className = `line ${line.kind}`;
-  return el;
-}
-
-function addLines(from, incoming) {
-  const story = $("story");
-  const follow = atBottom(story);
-  if (first === null || from < first) {
-    story.replaceChildren();
-    lines = [];
-    first = from;
+function drawView() {
+  const view = play?.view;
+  if (!view) return;
+  if (wide()) {
+    $("desktop-state").textContent = view.state;
+    $("desktop-state").dataset.state = view.state === "Connected" ? "connected" : "";
+    workspace.render(play, ["view"]);
+    return;
   }
-  const have = first + lines.length;
-  if (from > have) {
-    const gap = lineEl({ kind: "gap", runs: [{ text: "— lines were lost here —", token: "warning" }] });
-    story.append(gap);
-  }
-  // Lines from `from` on are replaced: the last one sent may have changed.
-  const keep = Math.max(0, Math.min(lines.length, from - first));
-  for (const el of lines.splice(keep)) el.remove();
-  if (from > have) first = from - lines.length;
-  for (const line of incoming) {
-    const el = lineEl(line);
-    story.append(el);
-    lines.push(el);
-  }
-  while (lines.length > MAX_LINES) {
-    lines.shift().remove();
-    first += 1;
-  }
-  if (follow) story.scrollTop = story.scrollHeight;
-  $("bottom").hidden = atBottom(story);
-}
-
-function drawView(view) {
   $("state").textContent = view.state;
   $("state").style.color = `var(--t-${view.state_token})`;
   $("vitals").replaceWith(Object.assign(gaugesEl(view.vitals), { id: "vitals" }));
@@ -352,14 +464,14 @@ function drawView(view) {
     const hand = document.createElement("span");
     hand.className = "hand";
     hand.append(`${label}: `);
-    if (held) hand.append(runsEl(held));
+    if (held) hand.append(runsEl(held, tapped));
     else hand.append("?");
     hands.append(hand);
   }
-  drawRoom(view.room);
+  drawPhoneRoom(view.room);
 }
 
-function drawRoom(room) {
+function drawPhoneRoom(room) {
   const el = $("room");
   el.replaceChildren();
   if (room.title) {
@@ -368,7 +480,7 @@ function drawRoom(room) {
     title.textContent = room.title;
     el.append(title);
   }
-  if (room.description.length) el.append(runsEl(room.description, "p"));
+  if (room.description.length) el.append(runsEl(room.description, tapped, "p"));
   for (const [label, items] of [
     ["Creatures", room.creatures],
     ["You also see", room.objects],
@@ -379,16 +491,14 @@ function drawRoom(room) {
     p.append(`${label}: `);
     items.forEach((item, at) => {
       if (at) p.append(", ");
-      p.append(runEl(item));
+      p.append(runEl(item, tapped));
     });
     el.append(p);
   }
   if (room.exits) {
     const exits = document.createElement("div");
     exits.className = "exits";
-    for (const exit of room.exits) {
-      exits.append(button(exit, () => send({ t: "send", line: exit })));
-    }
+    for (const exit of room.exits) exits.append(button(exit, () => go(exit)));
     if (!room.exits.length) exits.append("No obvious exits.");
     el.append(exits);
   }
@@ -434,9 +544,8 @@ function closeMenu() {
 const typed = [];
 let typedAt = 0;
 
-$("input").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const input = $("line");
+/** Send what `input` holds, kept for Up and Down. */
+function sendTyped(input, log) {
   const line = input.value;
   if (!line.trim()) return;
   send({ t: "send", line });
@@ -444,23 +553,39 @@ $("input").addEventListener("submit", (event) => {
   if (typed.length > 100) typed.shift();
   typedAt = typed.length;
   input.value = "";
-  const story = $("story");
-  story.scrollTop = story.scrollHeight;
-});
+  log.toBottom();
+}
 
-$("line").addEventListener("keydown", (event) => {
-  if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+/** Up and Down in `input` walk what was typed. */
+function walkTyped(input) {
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    typedAt = Math.max(0, Math.min(typed.length, typedAt + (event.key === "ArrowUp" ? -1 : 1)));
+    input.value = typed[typedAt] ?? "";
+  });
+}
+
+$("input").addEventListener("submit", (event) => {
   event.preventDefault();
-  typedAt = Math.max(0, Math.min(typed.length, typedAt + (event.key === "ArrowUp" ? -1 : 1)));
-  $("line").value = typed[typedAt] ?? "";
+  sendTyped($("line"), phoneStory);
 });
+$("command-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  sendTyped($("command-input"), desktopStory);
+});
+walkTyped($("line"));
+walkTyped($("command-input"));
 
-$("back").addEventListener("click", () => {
+function backToHub() {
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
   send({ t: "hub" });
-});
+}
+
+$("back").addEventListener("click", backToHub);
+$("desktop-back").addEventListener("click", backToHub);
 
 $("room-toggle").addEventListener("click", () => {
   const room = $("room");
@@ -468,18 +593,14 @@ $("room-toggle").addEventListener("click", () => {
   $("room-toggle").setAttribute("aria-expanded", String(!room.hidden));
 });
 
-$("story").addEventListener("scroll", () => {
-  $("bottom").hidden = atBottom($("story"));
-});
-
-$("bottom").addEventListener("click", () => {
-  const story = $("story");
-  story.scrollTop = story.scrollHeight;
-});
+$("bottom").addEventListener("click", () => phoneStory.toBottom());
+$("story-bottom").addEventListener("click", () => desktopStory.toBottom());
 
 $("sheet").addEventListener("click", (event) => {
   if (event.target === $("sheet")) closeMenu();
 });
 $("sheet-close").addEventListener("click", closeMenu);
+
+window.addEventListener("pagehide", () => workspace.flush());
 
 connect();

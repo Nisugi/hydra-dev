@@ -15,6 +15,10 @@
   --t-warning: #e0b84c;
   --t-wrong: #e06c6c;
   --t-hydra: #a4aeb7;
+  --t-line_strong: #765f39;
+  --t-unhurt: #79d08f;
+  --t-player: #8ca8ff;
+  --t-object: #b7bdc3;
   --t-health: #c0392b;
   --t-mana: #3b7dd8;
   --t-stamina: #d4a017;
@@ -46,7 +50,7 @@ button, input {
   color: inherit;
 }
 
-button {
+:where(#hub, #play, .sheet) button {
   background: var(--t-raised);
   border: 1px solid var(--t-line);
   border-radius: 6px;
@@ -54,9 +58,9 @@ button {
   min-height: 36px;
   cursor: pointer;
 }
-button:active { background: var(--t-inset); }
-button.ghost { background: transparent; border-color: transparent; }
-button.wide { width: 100%; }
+:where(#hub, #play, .sheet) button:active { background: var(--t-inset); }
+:where(#hub, #play, .sheet) button.ghost { background: transparent; border-color: transparent; }
+:where(#hub, #play, .sheet) button.wide { width: 100%; }
 
 .muted { color: var(--t-muted); }
 .small { font-size: 12px; }
@@ -106,7 +110,7 @@ button.wide { width: 100%; }
 .offered { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Gauges, on the hub's cards and the play page. */
-.vitals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 .gauge {
   position: relative;
   height: 18px;
@@ -244,12 +248,14 @@ a.link, span.link {
 .sheet summary { padding: 8px 4px; color: var(--t-muted); cursor: pointer; }
 .sheet hr { border: none; border-top: 1px solid var(--t-line); margin: 8px 0; }
 
-/* A wider screen: the room beside the story. */
-@media (min-width: 900px) {
-  #play { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto auto auto 1fr auto auto; }
-  #play > .bar, #play #vitals, #play .hands, #play-said, #play .input { grid-column: 1 / -1; }
-  #play #story-wrap { grid-column: 1; grid-row: 4; }
-  #play .room { grid-column: 2; grid-row: 4; max-height: none; margin: 8px; }
-  #play .room[hidden] { display: block; }
-  #room-toggle { display: none; }
+/* A stream whose module shows is left out of the story. */
+.workspace.shows-thoughts .story-pane [data-stream="thoughts"],
+.workspace.shows-familiar .story-pane [data-stream="familiar"] {
+  display: none;
 }
+
+/* The workspace's own links and room entities in the theme's colours. */
+.workspace .link { color: inherit; }
+.workspace .room-player { color: var(--t-player); }
+.workspace .room-object { color: var(--t-object); }
+.workspace .room-creature { color: var(--t-creature); }

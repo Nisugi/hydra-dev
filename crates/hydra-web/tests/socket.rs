@@ -51,15 +51,17 @@ async fn served() -> (Sessions, hydra_net::TranscriptHandle, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let port = listener.local_addr().expect("bound").port();
     sessions.want_web(Some(port));
-    let serving = sessions.clone();
+    let server = hydra_web::Server {
+        sessions: sessions.clone(),
+        pairing: PAIRING.into(),
+        data: std::env::temp_dir()
+            .join(format!("hydra-web-socket-{port}"))
+            .as_path()
+            .into(),
+    };
+    let wanted = sessions.web_wanted();
     tokio::spawn(async move {
-        hydra_web::accept(
-            listener,
-            &serving,
-            PAIRING.into(),
-            (serving.web_wanted(), port),
-        )
-        .await;
+        hydra_web::accept(listener, &server, (wanted, port)).await;
     });
     (sessions, game, port)
 }

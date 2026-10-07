@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { Lines, clockOf } from "./modules.js";
+
+const line = (text) => ({ kind: "game", runs: [{ text }] });
+const texts = (lines) => lines.lines.map((l) => l.runs.map((r) => r.text).join(""));
+
+test("new lines are added after those kept", () => {
+  const lines = new Lines();
+  lines.take(10, [line("a"), line("b")]);
+  lines.take(12, [line("c")]);
+  assert.deepEqual(texts(lines), ["a", "b", "c"]);
+  assert.equal(lines.first, 10);
+});
+
+test("the last line sent again replaces it", () => {
+  const lines = new Lines();
+  lines.take(0, [line("[Town Square]"), line(">")]);
+  const first = lines.lines[0];
+  lines.take(1, [line(">look"), line("[Town Square]")]);
+  assert.deepEqual(texts(lines), ["[Town Square]", ">look", "[Town Square]"]);
+  assert.equal(lines.lines[0], first, "a line kept is the same line");
+});
+
+test("lines lost between are marked, and numbering goes on", () => {
+  const lines = new Lines();
+  lines.take(0, [line("a")]);
+  assert.equal(lines.take(5, [line("f")]), true);
+  assert.deepEqual(texts(lines), ["a", "— lines were lost here —", "f"]);
+  lines.take(6, [line("g")]);
+  assert.deepEqual(texts(lines).slice(-2), ["f", "g"]);
+  lines.take(6, [line("G")]);
+  assert.deepEqual(texts(lines), ["a", "— lines were lost here —", "f", "G"]);
+});
+
+test("a story begun again is kept from its new start", () => {
+  const lines = new Lines();
+  lines.take(50, [line("x")]);
+  lines.take(3, [line("y")]);
+  assert.deepEqual(texts(lines), ["y"]);
+  assert.equal(lines.first, 3);
+});
+
+test("at most the limit is kept, the oldest dropped", () => {
+  const lines = new Lines(3);
+  lines.take(0, [line("a"), line("b"), line("c"), line("d")]);
+  assert.deepEqual(texts(lines), ["b", "c", "d"]);
+  assert.equal(lines.first, 1);
+  lines.take(4, [line("e")]);
+  assert.deepEqual(texts(lines), ["c", "d", "e"]);
+});
+
+test("a clock reads as one does", () => {
+  assert.equal(clockOf(5), "0:05");
+  assert.equal(clockOf(245), "4:05");
+  assert.equal(clockOf(3750), "1:02:30");
+});

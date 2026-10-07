@@ -10,13 +10,16 @@
 //!
 //! What changed is looked for every [`TICK`] while the page shows a
 //! character, and every [`HUB_TICK`] on the hub: each message is sent only
-//! when it differs from the last of its kind.
+//! when it differs from the last of its kind. The streams the page shows
+//! (`thoughts`, `familiar`) are followed as the story is, once it names them.
+//! Its workspace is kept with the character's ([`crate::workspace`]).
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use hydra_gui::{Seat, Sessions};
+use hydra_gui::Seat;
 use hydra_session::Generation;
 use hydra_ui::{HubRequest, RunLink, game_line, link_command, object_menu};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -24,9 +27,9 @@ use tokio::sync::watch;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
 
-use crate::follow::Follow;
-use crate::pairing;
+use crate::follow::{Follow, StreamFollow};
 use crate::wire::{self, HubOut, In, Out};
+use crate::{Server, pairing};
 
 /// How often a page showing a character is told what changed.
 const TICK: Duration = Duration::from_millis(100);
@@ -62,11 +65,13 @@ struct Shown {
     /// The last view sent, as sent.
     view: Option<String>,
     asking: Option<Asking>,
+    /// The streams the page shows, by id.
+    streams: BTreeMap<String, StreamFollow>,
 }
 
 /// One paired page.
 struct Page {
-    sessions: Sessions,
+    server: Server,
     shown: Option<Shown>,
     /// The last hub and theme sent, as sent.
     hub: Option<String>,
@@ -77,11 +82,10 @@ struct Page {
 }
 
 /// Answer the page on `socket` until it goes, or the web page is no longer
-/// wanted on `port` (`wanted`): only once it has said `pairing`.
+/// wanted on `port` (`wanted`): only once it has said the pairing.
 pub async fn run<S>(
     socket: WebSocketStream<S>,
-    sessions: Sessions,
-    pairing: Arc<str>,
+    server: Server,
     (mut wanted, port): (watch::Receiver<Option<u16>>, u16),
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -90,7 +94,7 @@ pub async fn run<S>(
     let hello = tokio::time::timeout(HELLO_FOR, stream.next()).await;
     let paired = match hello {
         Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str::<In>(&text) {
-            Ok(In::Hello { pairing: said }) => pairing::matches(&said, &pairing),
+            Ok(In::Hello { pairing: said }) => pairing::matches(&said, &server.pairing),
             _ => false,
         },
         _ => false,
@@ -104,7 +108,7 @@ pub async fn run<S>(
         return;
     }
     let mut page = Page {
-        sessions,
+        server,
         shown: None,
         hub: None,
         theme: None,
@@ -151,7 +155,7 @@ fn message(out: &Out) -> Message {
 impl Page {
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
-        if let Some(palette) = self.sessions.palette() {
+        if let Some(palette) = self.server.sessions.palette() {
             let colors = palette.by_name();
             let said = serde_json::to_string(&colors).unwrap_or_default();
             if self.theme.as_ref() != Some(&said) {
@@ -173,6 +177,7 @@ impl Page {
             return;
         };
         let seated = self
+            .server
             .sessions
             .glance(now)
             .seats
@@ -187,8 +192,20 @@ impl Page {
             return;
         }
         let snapshot = shown.seat.snapshot();
-        let (lines, answer) = {
+        let (lines, answer, streams) = {
             let story = shown.seat.story();
+            let streams: Vec<Out> = shown
+                .streams
+                .iter_mut()
+                .filter_map(|(id, follow)| {
+                    let (from, lines) = follow.take(story.streams.get(id)?)?;
+                    Some(Out::Stream {
+                        id: id.clone(),
+                        from,
+                        lines,
+                    })
+                })
+                .collect();
             let answer = shown.asking.as_ref().and_then(|asking| {
                 let number = asking.number.to_string();
                 story
@@ -197,11 +214,12 @@ impl Page {
                     .filter(|(count, menu)| Some(*count) > asking.after && menu.id == number)
                     .map(|(_, menu)| menu.clone())
             });
-            (shown.follow.take(&story), answer)
+            (shown.follow.take(&story), answer, streams)
         };
         if let Some((from, lines)) = lines {
             self.out.push(Out::Lines { from, lines });
         }
+        self.out.extend(streams);
         if let Some(snapshot) = &snapshot {
             let view = wire::view(snapshot, shown.seat.lifecycle());
             let said = serde_json::to_string(&view).unwrap_or_default();
@@ -231,7 +249,7 @@ impl Page {
 
     /// The hub as it is now.
     fn hub_now(&self) -> HubOut {
-        let glance = self.sessions.glance(Instant::now());
+        let glance = self.server.sessions.glance(Instant::now());
         HubOut {
             cards: glance
                 .seats
@@ -268,12 +286,38 @@ impl Page {
             In::Launch { name } => self.request(HubRequest::Add(name)).await,
             In::Reconnect { id } => self.request(HubRequest::Reconnect(id)).await,
             In::Remove { id } => self.request(HubRequest::Remove(id)).await,
+            In::Streams { ids } => {
+                if let Some(shown) = &mut self.shown {
+                    let mut was = std::mem::take(&mut shown.streams);
+                    shown.streams = ids
+                        .into_iter()
+                        .map(|id| {
+                            let follow = was.remove(&id).unwrap_or_default();
+                            (id, follow)
+                        })
+                        .collect();
+                }
+            }
+            In::Workspace { ask, method, body } => {
+                let (status, body) = match &self.shown {
+                    Some(shown) => {
+                        let path = crate::workspace::path(
+                            &self.server.data,
+                            &shown.seat.game,
+                            &shown.seat.name,
+                        );
+                        crate::workspace::answer(&path, &method, body.as_deref()).await
+                    }
+                    None => (409, None),
+                };
+                self.out.push(Out::Workspace { ask, status, body });
+            }
         }
     }
 
     /// Show the character seated as `id`, from the end of its story.
     fn attach(&mut self, id: u32) {
-        let glance = self.sessions.glance(Instant::now());
+        let glance = self.server.sessions.glance(Instant::now());
         let Some(seat) = glance.seats.into_iter().find(|seat| seat.id == id) else {
             self.out.push(Out::Detached {
                 why: "That character is no longer on the table.".to_owned(),
@@ -291,6 +335,7 @@ impl Page {
             follow,
             view: None,
             asking: None,
+            streams: BTreeMap::new(),
         });
     }
 
@@ -348,7 +393,7 @@ impl Page {
 
     /// Ask the binary for `request`, as the hub does, and say its answer.
     async fn request(&mut self, request: HubRequest) {
-        let Some(control) = self.sessions.answerer() else {
+        let Some(control) = self.server.sessions.answerer() else {
             self.out.push(Out::Said {
                 text: "Hydra is not ready for that yet.".to_owned(),
             });

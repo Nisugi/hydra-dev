@@ -16,14 +16,26 @@ pub mod follow;
 pub mod http;
 pub mod pairing;
 pub mod wire;
+pub mod workspace;
 
 use std::net::{IpAddr, Ipv4Addr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hydra_gui::{Sessions, WebAt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+
+/// What every connection to the page's server shares.
+#[derive(Clone, Debug)]
+pub struct Server {
+    /// The board the window shares.
+    pub sessions: Sessions,
+    /// The pairing a page must say.
+    pub pairing: Arc<str>,
+    /// The data folder, where each character's workspace is kept.
+    pub data: Arc<Path>,
+}
 
 /// Serve the page while it is wanted, on the port it is wanted on, to the
 /// home network; the pairing kept in `data`. Where it is, or why it is
@@ -40,8 +52,13 @@ pub async fn serve(sessions: Sessions, data: PathBuf) {
                     sessions.web_at(Some(WebAt::Listening(format!(
                         "http://{ip}:{port}/#pairing={pairing}"
                     ))));
+                    let server = Server {
+                        sessions: sessions.clone(),
+                        pairing: pairing.into(),
+                        data: data.as_path().into(),
+                    };
                     tokio::select! {
-                        () = accept(listener, &sessions, pairing.into(), (wanted.clone(), port)) => {}
+                        () = accept(listener, &server, (wanted.clone(), port)) => {}
                         changed = wanted.changed() => {
                             if changed.is_err() {
                                 return;
@@ -72,16 +89,14 @@ async fn listen(port: u16, data: &std::path::Path) -> Result<(TcpListener, Strin
 /// Answer each connection to `listener`, until it fails.
 pub async fn accept(
     listener: TcpListener,
-    sessions: &Sessions,
-    pairing: Arc<str>,
+    server: &Server,
     wanted: (watch::Receiver<Option<u16>>, u16),
 ) {
     while let Ok((stream, _)) = listener.accept().await {
         let _ = stream.set_nodelay(true);
         tokio::spawn(http::answer(
             stream,
-            sessions.clone(),
-            Arc::clone(&pairing),
+            server.clone(),
             (wanted.0.clone(), wanted.1),
         ));
     }

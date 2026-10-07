@@ -12,6 +12,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/app.css">
 </head>
 <body>
@@ -54,6 +55,99 @@
     <button type="submit">Send</button>
   </form>
 </section>
+
+<!-- A wide screen's play page: the workspace's five zones of modules. Where
+     each module sits is the workspace's; this is only where it starts. -->
+<div id="desktop" class="desktop-shell" hidden>
+  <header class="application-header">
+    <nav class="menu-bar" aria-label="Menu">
+      <button id="desktop-back" class="menu-button" type="button">◀ Hub</button>
+      <span class="application-name">Hydra</span>
+      <div class="workspace-menu-control">
+        <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
+        <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
+      </div>
+    </nav>
+    <div class="title-bar">
+      <h1 id="desktop-name">Hydra</h1>
+      <div class="header-status">
+        <output id="workspace-status" class="workspace-status" role="status" aria-live="polite">Default workspace</output>
+        <output id="desktop-said" class="workspace-status" aria-live="polite"></output>
+        <output id="desktop-state" class="connection-status" aria-live="polite"></output>
+      </div>
+    </div>
+  </header>
+
+  <main id="workspace" class="workspace" aria-label="Character workspace">
+    <section class="workspace-zone zone-top" data-zone="top" aria-label="Top workspace zone">
+      <section class="pane" data-module="thoughts" aria-labelledby="thoughts-heading">
+        <header class="pane-header"><h2 id="thoughts-heading">Thoughts</h2></header>
+        <div id="thoughts-output" class="pane-output text-output" data-module-body role="log"></div>
+      </section>
+      <section class="pane" data-module="familiar" aria-labelledby="familiar-heading">
+        <header class="pane-header"><h2 id="familiar-heading">Familiar</h2></header>
+        <div id="familiar-output" class="pane-output text-output" data-module-body role="log"></div>
+      </section>
+    </section>
+
+    <div class="workspace-middle">
+      <section class="workspace-zone zone-left" data-zone="left" aria-label="Left workspace zone">
+        <section class="pane" data-module="active-spells" aria-labelledby="spells-heading">
+          <header class="pane-header"><h2 id="spells-heading">Active Spells</h2></header>
+          <div id="spells-output" class="pane-output effect-list" data-module-body></div>
+        </section>
+        <section class="pane" data-module="cooldowns" aria-labelledby="cooldowns-heading">
+          <header class="pane-header"><h2 id="cooldowns-heading">Cooldowns</h2></header>
+          <div id="cooldowns-output" class="pane-output effect-list" data-module-body></div>
+        </section>
+      </section>
+
+      <section class="workspace-zone zone-center" data-zone="center" aria-label="Centre workspace zone">
+        <section class="pane room-pane" data-module="room" aria-labelledby="room-heading">
+          <header class="pane-header"><h2 id="room-heading">Room</h2></header>
+          <div id="room-output" class="room-content" data-module-body></div>
+        </section>
+        <section class="pane story-pane" data-module="story" aria-labelledby="story-heading">
+          <header class="pane-header">
+            <h2 id="story-heading">Story</h2>
+            <div class="pane-header-tools">
+              <button id="story-bottom" class="pane-header-action" type="button" hidden>Newest</button>
+            </div>
+          </header>
+          <div id="story-output" class="pane-output text-output" data-module-body role="log"></div>
+          <section class="story-command" aria-label="Command input">
+            <form id="command-form" autocomplete="off">
+              <label class="visually-hidden" for="command-input">Command</label>
+              <input id="command-input" type="text" spellcheck="false" autocomplete="off" placeholder="Enter command">
+              <button type="submit">Send</button>
+            </form>
+          </section>
+        </section>
+      </section>
+
+      <section class="workspace-zone zone-right" data-zone="right" aria-label="Right workspace zone">
+        <section class="pane compass-pane" data-module="compass" aria-labelledby="compass-heading">
+          <header class="pane-header"><h2 id="compass-heading">Compass</h2></header>
+          <div id="compass-output" class="compass-grid" data-module-body role="group" aria-label="Ways out"></div>
+        </section>
+      </section>
+    </div>
+
+    <section class="workspace-zone zone-bottom" data-zone="bottom" aria-label="Bottom workspace zone">
+      <section class="hands-strip" data-module="hands" aria-label="Hands and prepared spell">
+        <div id="hands-output" class="hands-body" data-module-body></div>
+      </section>
+      <section class="footer-module conditions-module" data-module="conditions" aria-labelledby="conditions-heading">
+        <h2 id="conditions-heading">Conditions</h2>
+        <div id="conditions-output" class="condition-strip" data-module-body></div>
+      </section>
+      <section class="footer-module vitals-module" data-module="vitals" aria-labelledby="vitals-heading">
+        <h2 id="vitals-heading">Vitals</h2>
+        <div id="vitals-output" class="vital-grid" data-module-body></div>
+      </section>
+    </section>
+  </main>
+</div>
 
 <div id="sheet" class="sheet" hidden>
   <div class="sheet-body" role="dialog" aria-modal="true">

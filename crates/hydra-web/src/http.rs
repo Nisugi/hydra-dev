@@ -5,10 +5,9 @@
 //! are built into Hydra. Nothing here needs the pairing: the files hold no
 //! secret, and the socket asks for it first ([`crate::client`]).
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use hydra_gui::Sessions;
+use crate::Server;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::watch;
@@ -37,6 +36,31 @@ const FILES: &[(&str, &str, &str)] = &[
         "/app.css",
         "text/css; charset=utf-8",
         include_str!("../assets/app.css"),
+    ),
+    (
+        "/workspace.css",
+        "text/css; charset=utf-8",
+        include_str!("../assets/workspace.css"),
+    ),
+    (
+        "/modules.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/modules.js"),
+    ),
+    (
+        "/layout.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/layout.js"),
+    ),
+    (
+        "/workspace.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/workspace.js"),
+    ),
+    (
+        "/workspace-persistence.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/workspace-persistence.js"),
     ),
     (
         "/manifest.webmanifest",
@@ -92,8 +116,7 @@ pub fn request(head: &str) -> Option<Request> {
 /// Answer the connection `stream`: a file, or the page's socket.
 pub async fn answer(
     mut stream: TcpStream,
-    sessions: Sessions,
-    pairing: Arc<str>,
+    server: Server,
     wanted: (watch::Receiver<Option<u16>>, u16),
 ) {
     let Ok(Some(head)) = tokio::time::timeout(HEAD_FOR, read_head(&mut stream)).await else {
@@ -131,7 +154,7 @@ pub async fn answer(
             return;
         }
         let socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
-        crate::client::run(socket, sessions, pairing, wanted).await;
+        crate::client::run(socket, server, wanted).await;
         return;
     }
     let path = if request.path == "/index.html" {

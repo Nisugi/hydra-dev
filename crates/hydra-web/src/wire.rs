@@ -64,6 +64,22 @@ pub enum In {
         /// Its session's number.
         id: u32,
     },
+    /// The streams the page shows, by id: their lines are sent from now.
+    Streams {
+        /// The streams' ids: `thoughts`, `familiar`.
+        ids: Vec<String>,
+    },
+    /// Read or keep the shown character's workspace, as an HTTP request
+    /// would: `GET`, or `PUT` with the workspace kept in `body`.
+    Workspace {
+        /// The page's number for the request, which the answer carries.
+        ask: u32,
+        /// `GET` or `PUT`.
+        method: String,
+        /// What a `PUT` keeps.
+        #[serde(default)]
+        body: Option<String>,
+    },
 }
 
 /// What the page is told.
@@ -120,6 +136,26 @@ pub enum Out {
     Said {
         /// The answer.
         text: String,
+    },
+    /// A stream's lines from line `from` on, as [`Out::Lines`] are.
+    Stream {
+        /// The stream.
+        id: String,
+        /// The first line's number in the stream.
+        from: u64,
+        /// The lines.
+        lines: Vec<Line>,
+    },
+    /// The answer to a workspace request, as an HTTP answer would be.
+    Workspace {
+        /// The request's number.
+        ask: u32,
+        /// `200`, `404` for none kept, `412` for a newer one kept (in
+        /// `body`), `400` or `413` for one refused, `500` for one that could
+        /// not be read or written.
+        status: u16,
+        /// The workspace kept, when there is one to say.
+        body: Option<String>,
     },
 }
 
@@ -188,9 +224,40 @@ pub struct View {
     pub left: Option<Vec<Run>>,
     /// What the right hand holds.
     pub right: Option<Vec<Run>>,
+    /// The spell prepared.
+    pub prepared: Option<String>,
     /// The room.
     pub room: RoomOut,
+    /// The effects the game lists, by list.
+    pub effects: Vec<EffectList>,
+    /// The conditions on now, by the game's names for them: `stunned`,
+    /// `hidden`, `kneeling`.
+    pub conditions: Vec<String>,
 }
+
+/// One of the game's effect lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EffectList {
+    /// The list, as the game names it: `Active Spells`, `Buffs`,
+    /// `Debuffs`, `Cooldowns`.
+    pub list: &'static str,
+    /// Its effects, the soonest to end first.
+    pub effects: Vec<EffectOut>,
+}
+
+/// One effect.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct EffectOut {
+    /// As the game shows it.
+    pub text: String,
+    /// Seconds left; `None` for one with no end, or not yet timed.
+    pub left: Option<u32>,
+    /// How full its bar is, out of 100.
+    pub percent: u32,
+}
+
+/// The game's effect lists, in the order a page shows them.
+pub const EFFECT_LISTS: [&str; 4] = ["Active Spells", "Buffs", "Debuffs", "Cooldowns"];
 
 /// The room, as far as it has been seen; everything in it a link.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -371,8 +438,41 @@ pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
         casttime: projected.casttime,
         left: hand(&state.left_hand),
         right: hand(&state.right_hand),
+        prepared: state.prepared.clone(),
         room: room(state),
+        effects: effects(state),
+        conditions: state
+            .status
+            .iter()
+            .filter(|(_, on)| *on)
+            .map(|(id, _)| id.to_owned())
+            .collect(),
     }
+}
+
+/// `state`'s effect lists, each effect's time left by the game's clock.
+fn effects(state: &GameState) -> Vec<EffectList> {
+    let now = state.game_time_now();
+    EFFECT_LISTS
+        .into_iter()
+        .map(|list| {
+            let mut effects: Vec<EffectOut> = state
+                .effects
+                .in_category(list)
+                .map(|(_, effect)| EffectOut {
+                    text: effect.text.clone(),
+                    left: effect
+                        .ends_at
+                        .zip(now)
+                        .map(|(ends, now)| ends.saturating_sub(now)),
+                    percent: effect.percent,
+                })
+                .filter(|effect| effect.left != Some(0))
+                .collect();
+            effects.sort_by_key(|effect| (effect.left.is_none(), effect.left));
+            EffectList { list, effects }
+        })
+        .collect()
 }
 
 /// What `hand` holds, a link to it when the game gave its id.
