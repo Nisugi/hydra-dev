@@ -9,11 +9,9 @@
 //! nothing: a macro's kind, not its last character, says whether it is
 //! sent.
 
-use std::time::Duration;
-
-/// The longest a wait in a macro may be, so a slip of the finger (`s600`)
-/// does not hold a character's commands for ten minutes.
-pub(crate) const LONGEST_WAIT: Duration = Duration::from_mins(1);
+/// One step of a send macro: a command, or a wait before the rest; read as
+/// an alias's are (`hydra_session::steps`).
+pub(crate) use hydra_session::steps::Step;
 
 /// What a key does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -303,15 +301,6 @@ impl Action {
     }
 }
 
-/// One step of a send macro.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Step {
-    /// A command sent.
-    Line(String),
-    /// A wait before the rest.
-    Wait(Duration),
-}
-
 impl Macro {
     /// A send macro's commands and waits, in order; any other kind, none.
     ///
@@ -323,20 +312,11 @@ impl Macro {
         let Self::Send(text) = self else {
             return Ok(Vec::new());
         };
-        let mut steps = Vec::new();
-        for piece in text.split(['\r', '\n']).map(str::trim) {
-            if piece.is_empty() {
-                continue;
+        let steps = hydra_session::steps::steps(text)?;
+        for step in &steps {
+            if let Step::Line(line) = step {
+                hydra_ui::validate_line(line).map_err(|why| format!("`{line}`: {why}"))?;
             }
-            if let Some(wait) = wait(piece) {
-                steps.push(Step::Wait(wait?));
-                continue;
-            }
-            hydra_ui::validate_line(piece).map_err(|why| format!("`{piece}`: {why}"))?;
-            steps.push(Step::Line(piece.to_owned()));
-        }
-        if !steps.iter().any(|step| matches!(step, Step::Line(_))) {
-            return Err("it sends no command".to_owned());
         }
         Ok(steps)
     }
@@ -430,20 +410,6 @@ pub(crate) fn shown(text: &str) -> String {
 /// characters made the one.
 pub(crate) fn typed(text: &str) -> String {
     text.replace("\\r", "\r")
-}
-
-/// The wait `piece` is, when it is one: `s` and a number of seconds.
-fn wait(piece: &str) -> Option<Result<Duration, String>> {
-    let seconds: f32 = piece.strip_prefix(['s', 'S'])?.parse().ok()?;
-    let wait = Duration::try_from_secs_f32(seconds)
-        .ok()
-        .filter(|wait| *wait <= LONGEST_WAIT && !wait.is_zero());
-    Some(wait.ok_or_else(|| {
-        format!(
-            "`{piece}` waits from a moment to {} seconds",
-            LONGEST_WAIT.as_secs()
-        )
-    }))
 }
 
 #[cfg(test)]

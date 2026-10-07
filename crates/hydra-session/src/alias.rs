@@ -1,0 +1,475 @@
+//! Aliases: a short trigger typed in place of one or more commands.
+//!
+//! `aliases.json` in the data folder keeps them: everyone's, then each
+//! character's own, each a trigger and its target:
+//!
+//! ```json
+//! { "global": { "ls": "look" },
+//!   "characters": { "Prime_Ashryn": { "zap": "prep 901\\rcast \\?" } } }
+//! ```
+//!
+//! **A line expands** when it starts with a trigger, capitals aside, and
+//! the trigger is followed by a space or the end of the line; what follows
+//! it, its leading spaces dropped, is *the rest*. The character's own are
+//! tried before everyone's, and of those that fit, the longest trigger is
+//! the one meant: `go n` over `go`.
+//!
+//! **The target** is commands and waits, as a key macro's
+//! ([`crate::steps`]): `\r` between two commands, written as the two
+//! characters, and a piece `s1.5` a wait of a second and a half. `\?` is the
+//! rest:
+//!
+//! - no rest: each `\?` is dropped;
+//! - a target with a `\?`: each is the rest; a command `;e… "\?"`, run by
+//!   the player's Lich, takes it as a quoted string;
+//! - a target of one command and no `\?`: the rest goes after it, `ls in
+//!   bag` as `look in bag`;
+//! - a target of several and no `\?`: the rest has nowhere to go, and is
+//!   said to be dropped ([`Expanded::dropped`]).
+//!
+//! What an alias makes is sent as typed, and is never expanded again, so no
+//! alias can loop.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::steps::{self, Step};
+
+/// The file's name in the data folder.
+pub const FILE: &str = "aliases.json";
+
+/// The rest of the line, as a target writes it.
+const REST: &str = "\\?";
+
+/// Two commands' break, as a target writes it.
+const BREAK: &str = "\\r";
+
+/// Whose an alias is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose<'a> {
+    /// Everyone's.
+    Everyone,
+    /// One character's, by its key ([`character`]).
+    Own(&'a str),
+}
+
+/// A character's key in the file: `<instance>_<name>`, as its other files
+/// are named.
+#[must_use]
+pub fn character(instance: &str, name: &str) -> String {
+    format!("{instance}_{name}")
+}
+
+/// Every alias, everyone's and each character's.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AliasFile {
+    /// Everyone's: trigger, target.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub global: BTreeMap<String, String>,
+    /// Each character's own, by its key.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub characters: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+/// What a line expands to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Expanded {
+    /// The trigger, as kept.
+    pub trigger: String,
+    /// Its commands and waits, in order.
+    pub steps: Vec<Step>,
+    /// The rest of the line, when the target had nowhere to put it.
+    pub dropped: Option<String>,
+}
+
+impl AliasFile {
+    /// The file in the data folder `dir`; none there, no aliases.
+    ///
+    /// # Errors
+    ///
+    /// It is there and does not read.
+    pub fn load(dir: &Path) -> Result<Self, String> {
+        match std::fs::read_to_string(dir.join(FILE)) {
+            Ok(text) => serde_json::from_str(&text).map_err(|why| format!("{FILE}: {why}")),
+            Err(why) if why.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(why) => Err(format!("{FILE} cannot be read: {why}")),
+        }
+    }
+
+    /// The aliases `whose` names.
+    #[must_use]
+    pub fn of(&self, whose: Whose<'_>) -> Option<&BTreeMap<String, String>> {
+        match whose {
+            Whose::Everyone => Some(&self.global),
+            Whose::Own(key) => self.characters.get(key),
+        }
+    }
+
+    fn of_mut(&mut self, whose: Whose<'_>) -> &mut BTreeMap<String, String> {
+        match whose {
+            Whose::Everyone => &mut self.global,
+            Whose::Own(key) => self.characters.entry(key.to_owned()).or_default(),
+        }
+    }
+
+    /// Keep `trigger` as `target` for `whose`, in place of one of the same
+    /// trigger, capitals aside, which keeps its own spelling. The target it
+    /// had, when it had one.
+    ///
+    /// # Errors
+    ///
+    /// No trigger, a trigger with `=` in it, or a target that cannot be
+    /// sent.
+    pub fn put(
+        &mut self,
+        whose: Whose<'_>,
+        trigger: &str,
+        target: &str,
+    ) -> Result<Option<String>, String> {
+        let trigger = trigger.trim();
+        let target = target.trim();
+        if trigger.is_empty() {
+            return Err("an alias needs a trigger".to_owned());
+        }
+        if trigger.contains('=') {
+            return Err("a trigger cannot hold `=`".to_owned());
+        }
+        steps::steps(&target.replace(BREAK, "\r")).map_err(|why| format!("its target: {why}"))?;
+        let aliases = self.of_mut(whose);
+        let kept = named(aliases, trigger).unwrap_or(trigger).to_owned();
+        Ok(aliases.insert(kept, target.to_owned()))
+    }
+
+    /// Take `trigger` away from `whose`, capitals aside: its spelling and
+    /// target, when there was one.
+    pub fn remove(&mut self, whose: Whose<'_>, trigger: &str) -> Option<(String, String)> {
+        let aliases = self.of_mut(whose);
+        let kept = named(aliases, trigger.trim())?.to_owned();
+        let target = aliases.remove(&kept)?;
+        if let Whose::Own(key) = whose
+            && self.characters.get(key).is_some_and(BTreeMap::is_empty)
+        {
+            self.characters.remove(key);
+        }
+        Some((kept, target))
+    }
+
+    /// What `line`, typed on the character keyed `character`, expands to;
+    /// `None` when no alias fits it.
+    ///
+    /// # Errors
+    ///
+    /// The alias that fits cannot be sent: a wait too long, or nothing left
+    /// to send.
+    #[must_use]
+    pub fn expand(&self, character: Option<&str>, line: &str) -> Option<Result<Expanded, String>> {
+        let own = character.and_then(|key| self.characters.get(key));
+        let (trigger, target, rest) = own
+            .and_then(|aliases| fitting(aliases, line))
+            .or_else(|| fitting(&self.global, line))?;
+        Some(
+            expanded(target, rest)
+                .map(|(steps, dropped)| Expanded {
+                    trigger: trigger.to_owned(),
+                    steps,
+                    dropped,
+                })
+                .map_err(|why| format!("The alias {trigger}: {why}")),
+        )
+    }
+}
+
+/// The trigger of `aliases` that is `trigger`, capitals aside.
+fn named<'a>(aliases: &'a BTreeMap<String, String>, trigger: &str) -> Option<&'a str> {
+    aliases
+        .keys()
+        .find(|have| have.eq_ignore_ascii_case(trigger))
+        .map(String::as_str)
+}
+
+/// The longest trigger of `aliases` that `line` starts with, followed by a
+/// space or the end: it, its target, and the rest of the line.
+fn fitting<'a>(
+    aliases: &'a BTreeMap<String, String>,
+    line: &'a str,
+) -> Option<(&'a str, &'a str, &'a str)> {
+    aliases
+        .iter()
+        .filter_map(|(trigger, target)| {
+            let head = line.get(..trigger.len())?;
+            let after = &line[trigger.len()..];
+            (head.eq_ignore_ascii_case(trigger)
+                && after.chars().next().is_none_or(char::is_whitespace))
+            .then(|| (trigger.as_str(), target.as_str(), after.trim_start()))
+        })
+        .max_by_key(|(trigger, ..)| trigger.len())
+}
+
+/// `target`'s steps with `rest` put where it says; and the rest, when it
+/// had nowhere to go.
+fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), String> {
+    let mut pieces: Vec<String> = target
+        .replace(BREAK, "\r")
+        .split(['\r', '\n'])
+        .map(str::to_owned)
+        .collect();
+    let mut dropped = None;
+    if rest.is_empty() {
+        for piece in &mut pieces {
+            *piece = piece.replace(REST, "");
+        }
+    } else if pieces.iter().any(|piece| piece.contains(REST)) {
+        for piece in &mut pieces {
+            *piece = if piece.trim_start().starts_with(";e") && piece.contains("\"\\?\"") {
+                piece.replace("\"\\?\"", &quoted(rest))
+            } else {
+                piece.replace(REST, rest)
+            };
+        }
+    } else {
+        let commands: Vec<usize> = pieces
+            .iter()
+            .enumerate()
+            .filter(|(_, piece)| !piece.trim().is_empty() && steps::wait(piece.trim()).is_none())
+            .map(|(at, _)| at)
+            .collect();
+        match commands.as_slice() {
+            [only] => {
+                let piece = &mut pieces[*only];
+                *piece = format!("{} {rest}", piece.trim_end());
+            }
+            _ => dropped = Some(rest.to_owned()),
+        }
+    }
+    let steps = steps::steps(&pieces.join("\r"))?;
+    Ok((steps, dropped))
+}
+
+/// `text` as a quoted string Lich's Ruby reads back as `text`.
+fn quoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() + 2);
+    out.push('"');
+    let mut letters = text.chars().peekable();
+    while let Some(letter) = letters.next() {
+        match letter {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '#' if matches!(letters.peek(), Some('{' | '$' | '@')) => out.push_str("\\#"),
+            letter => out.push(letter),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// Change the file in the data folder `dir` by `change`, and write it,
+/// with its lock held, so two changes at once both land. What `change` said.
+///
+/// # Errors
+///
+/// The file does not read, `change` refused, or it was not written; the
+/// file is as it was. A file that does not read is never written over.
+pub fn change<T>(
+    dir: &Path,
+    change: impl FnOnce(&mut AliasFile) -> Result<T, String>,
+) -> Result<T, String> {
+    let path = dir.join(FILE);
+    crate::store::changing(&path, || {
+        let mut file = AliasFile::load(dir)?;
+        let said = change(&mut file)?;
+        crate::store::save_json(dir, &path, &file)
+            .map_err(|why| format!("{FILE} was not written: {why}"))?;
+        Ok(said)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    const ME: &str = "Prime_Ashryn";
+
+    fn file(global: &[(&str, &str)], own: &[(&str, &str)]) -> AliasFile {
+        let mut file = AliasFile::default();
+        for (trigger, target) in global {
+            file.put(Whose::Everyone, trigger, target).unwrap();
+        }
+        for (trigger, target) in own {
+            file.put(Whose::Own(ME), trigger, target).unwrap();
+        }
+        file
+    }
+
+    /// The commands and waits `line` expands to, and what was dropped.
+    fn sent(file: &AliasFile, line: &str) -> Option<(Vec<String>, Option<String>)> {
+        let expanded = file.expand(Some(ME), line)?.unwrap();
+        let steps = expanded
+            .steps
+            .iter()
+            .map(|step| match step {
+                Step::Line(line) => line.clone(),
+                Step::Wait(wait) => format!("wait {}ms", wait.as_millis()),
+            })
+            .collect();
+        Some((steps, expanded.dropped))
+    }
+
+    fn lines(file: &AliasFile, line: &str) -> Vec<String> {
+        sent(file, line).map(|(steps, _)| steps).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_trigger_fits_as_a_word_capitals_aside() {
+        let aliases = file(&[("ls", "look")], &[]);
+        assert_eq!(lines(&aliases, "ls"), ["look"]);
+        assert_eq!(lines(&aliases, "LS in bag"), ["look in bag"]);
+        assert_eq!(sent(&aliases, "lsx"), None, "not a word of its own");
+        assert_eq!(sent(&aliases, "look"), None);
+        assert_eq!(sent(&aliases, " ls"), None, "it starts the line");
+    }
+
+    #[test]
+    fn the_longest_fits_and_a_characters_own_before_everyones() {
+        let aliases = file(
+            &[("go", "go2 \\?"), ("go n", "north"), ("ls", "look")],
+            &[("ls", "look in my backpack")],
+        );
+        assert_eq!(lines(&aliases, "go n"), ["north"]);
+        assert_eq!(lines(&aliases, "go bank"), ["go2 bank"]);
+        assert_eq!(lines(&aliases, "ls"), ["look in my backpack"]);
+        let elsewhere = aliases.expand(Some("Prime_Other"), "ls").unwrap().unwrap();
+        assert_eq!(elsewhere.steps, [Step::Line("look".to_owned())]);
+        assert_eq!(aliases.expand(None, "ls").unwrap().unwrap().steps.len(), 1);
+    }
+
+    #[test]
+    fn several_commands_and_waits() {
+        let aliases = file(
+            &[(
+                "hit",
+                "stance offensive\\rs1.5\\rattack\\r\\rstance defensive",
+            )],
+            &[],
+        );
+        assert_eq!(
+            lines(&aliases, "hit"),
+            [
+                "stance offensive",
+                "wait 1500ms",
+                "attack",
+                "stance defensive"
+            ]
+        );
+        assert_eq!(
+            file(&[], &[]).put(Whose::Everyone, "slow", "look\\rs90"),
+            Err("its target: `s90` waits from a moment to 60 seconds".to_owned()),
+            "refused as kept"
+        );
+        let mut hand = AliasFile::default();
+        hand.global
+            .insert("slow".to_owned(), "look\\rs90".to_owned());
+        assert!(
+            hand.expand(None, "slow").unwrap().is_err(),
+            "and as written by hand"
+        );
+        assert_eq!(
+            file(&[("w", "s2\\rlook")], &[])
+                .expand(None, "w")
+                .unwrap()
+                .unwrap()
+                .steps[0],
+            Step::Wait(Duration::from_secs(2))
+        );
+    }
+
+    #[test]
+    fn the_rest_goes_where_the_target_says() {
+        let aliases = file(
+            &[
+                ("zap", "prep 901\\rcast \\?"),
+                ("ls", "look"),
+                ("both", "look\\rinv"),
+                ("eq", ";eq cast(901, \"\\?\")"),
+            ],
+            &[],
+        );
+        assert_eq!(lines(&aliases, "zap kobold"), ["prep 901", "cast kobold"]);
+        assert_eq!(
+            lines(&aliases, "zap"),
+            ["prep 901", "cast"],
+            "no rest, no \\?"
+        );
+        assert_eq!(lines(&aliases, "ls  in bag"), ["look in bag"]);
+        assert_eq!(
+            sent(&aliases, "both now"),
+            Some((
+                vec!["look".to_owned(), "inv".to_owned()],
+                Some("now".to_owned())
+            )),
+            "nowhere to put it: said to be dropped"
+        );
+        assert_eq!(lines(&aliases, "both"), ["look", "inv"]);
+        assert_eq!(
+            lines(&aliases, "eq a \"big\" #{rat}"),
+            [r#";eq cast(901, "a \"big\" \#{rat}")"#]
+        );
+        // One command and a wait: the rest goes after the command.
+        let waits = file(&[("later", "s1\\rlook")], &[]);
+        assert_eq!(lines(&waits, "later at me"), ["wait 1000ms", "look at me"]);
+    }
+
+    #[test]
+    fn put_and_remove_keep_one_trigger_capitals_aside() {
+        let mut aliases = AliasFile::default();
+        assert_eq!(aliases.put(Whose::Own(ME), "Zap", "cast"), Ok(None));
+        assert_eq!(
+            aliases.put(Whose::Own(ME), "zap", "cast at \\?"),
+            Ok(Some("cast".to_owned()))
+        );
+        assert_eq!(
+            aliases
+                .of(Whose::Own(ME))
+                .map(|own| own.keys().collect::<Vec<_>>()),
+            Some(vec![&"Zap".to_owned()]),
+            "its own spelling kept"
+        );
+        assert!(aliases.put(Whose::Everyone, " ", "look").is_err());
+        assert!(aliases.put(Whose::Everyone, "a=b", "look").is_err());
+        assert!(
+            aliases.put(Whose::Everyone, "x", "s1").is_err(),
+            "sends nothing"
+        );
+        assert_eq!(
+            aliases.remove(Whose::Own(ME), "ZAP"),
+            Some(("Zap".to_owned(), "cast at \\?".to_owned()))
+        );
+        assert!(aliases.characters.is_empty(), "an empty list is not kept");
+        assert_eq!(aliases.remove(Whose::Everyone, "zap"), None);
+    }
+
+    #[test]
+    fn a_change_is_written_and_a_broken_file_never_written_over() {
+        let dir = std::env::temp_dir().join(format!("hydra-alias-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(AliasFile::load(&dir), Ok(AliasFile::default()), "none yet");
+        change(&dir, |file| file.put(Whose::Everyone, "ls", "look")).unwrap();
+        change(&dir, |file| file.put(Whose::Own(ME), "zap", "cast \\?")).unwrap();
+        let kept = AliasFile::load(&dir).unwrap();
+        assert_eq!(kept.global["ls"], "look");
+        assert_eq!(kept.characters[ME]["zap"], "cast \\?");
+        std::fs::write(dir.join(FILE), "{ nonsense").unwrap();
+        assert!(change(&dir, |file| file.put(Whose::Everyone, "x", "look")).is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join(FILE)).unwrap(),
+            "{ nonsense"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

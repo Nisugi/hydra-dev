@@ -2,6 +2,7 @@
 //! state, a command queue, events for frontends, and reconnect with backoff.
 
 pub mod actor;
+pub mod alias;
 pub mod character_store;
 pub mod claimant;
 pub mod command;
@@ -14,6 +15,7 @@ pub mod player_log;
 mod queue;
 mod saves;
 pub mod settings_store;
+pub mod steps;
 pub mod store;
 pub mod supervisor;
 
