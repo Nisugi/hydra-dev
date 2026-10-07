@@ -17,6 +17,7 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderSpells,
   renderRoom,
   runsEl,
 } from "./modules.js";
@@ -261,6 +262,7 @@ export class Phone {
     );
     renderEffects($("drawer-cooldowns"), view, ["Cooldowns"], "No cooldowns");
     renderInjuries($("drawer-injuries"), view, this.play?.doll);
+    renderSpells($("drawer-known-spells"), view, tapped);
   }
 
   #drawer() {

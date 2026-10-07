@@ -17,6 +17,7 @@ export const SECTIONS = [
   ["spells", "Active spells"],
   ["cooldowns", "Cooldowns"],
   ["injuries", "Injuries"],
+  ["known-spells", "Known spells"],
 ];
 
 const $ = (id) => document.getElementById(id);

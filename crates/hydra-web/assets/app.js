@@ -23,6 +23,7 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderSpells,
   renderRoom,
   renderVitals,
 } from "./modules.js";
@@ -422,6 +423,7 @@ register("cooldowns", ["view"], (body) =>
   renderEffects(body, play.view, ["Cooldowns"], "No cooldowns"),
 );
 register("conditions", ["view"], (body) => renderConditions(body, play.view));
+register("known-spells", ["view"], (body) => renderSpells(body, play.view, tapped));
 register("injuries", ["view"], (body) => renderInjuries(body, play.view, play.doll));
 register("hotbars", ["hotbars"], (body) => renderHotbars(body, play.hotbars, press));
 

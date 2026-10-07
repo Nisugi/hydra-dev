@@ -95,6 +95,12 @@ async fn main() {
     game.say(include_bytes!(
         "../../hydra-protocol/tests/fixtures/effect_dialogs.xml"
     ));
+    // The spell list's window, declared as the game declares it: its lines
+    // go nowhere while it is closed.
+    game.say(b"<streamWindow id='Spells' title='Spells' ifClosed='' resident='false'/>\n");
+    game.say(include_bytes!(
+        "../../hydra-protocol/tests/fixtures/spells_known.xml"
+    ));
     game.say(b"<prompt time=\"1700000003\">&gt;</prompt>\n");
 
     let bound = match TcpListener::bind("127.0.0.1:0").await {

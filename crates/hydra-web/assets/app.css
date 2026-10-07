@@ -771,3 +771,14 @@ body.shape-medium .veil {
   paint-order: stroke;
 }
 .doll-list { font-size: 13px; line-height: 1.5; }
+
+/* The spells the game lists, under their circles. */
+.spell-circle {
+  margin: 8px 0 2px;
+  color: var(--t-muted);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.spell-circle:first-child { margin-top: 0; }
+.spell-row { display: flex; gap: 8px; min-height: 28px; align-items: baseline; }
+.spell-number { min-width: 2.6em; color: var(--t-muted); text-align: right; font-variant-numeric: tabular-nums; }

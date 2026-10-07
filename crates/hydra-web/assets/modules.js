@@ -376,6 +376,42 @@ export function renderConditions(el, view) {
   }
 }
 
+/**
+ * The spells the game lists for the character, under their circles as
+ * the game's Spells window lists them: each number, and its name the
+ * game's link to it.
+ */
+export function renderSpells(el, view, tapped) {
+  if (!view) {
+    empty(el, "Spells unknown");
+    return;
+  }
+  if (!view.spells?.length) {
+    empty(el, "No spells listed");
+    return;
+  }
+  el.replaceChildren();
+  let circle;
+  for (const spell of view.spells) {
+    if (spell.circle !== circle) {
+      circle = spell.circle;
+      if (circle) {
+        const heading = document.createElement("div");
+        heading.className = "spell-circle";
+        heading.textContent = circle.toUpperCase();
+        el.append(heading);
+      }
+    }
+    const row = document.createElement("div");
+    row.className = "spell-row";
+    const number = document.createElement("span");
+    number.className = "spell-number";
+    number.textContent = String(spell.number);
+    row.append(number, runEl(spell.name, tapped));
+    el.append(row);
+  }
+}
+
 const SVG = "http://www.w3.org/2000/svg";
 
 function svgEl(tag, attributes) {

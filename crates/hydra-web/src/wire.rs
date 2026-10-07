@@ -356,6 +356,19 @@ pub struct View {
     pub conditions: Vec<String>,
     /// Each part that shows a wound or a scar, in the doll's order.
     pub injuries: Vec<crate::injuries::InjuryOut>,
+    /// The spells the game lists for the character, in its order.
+    pub spells: Vec<SpellOut>,
+}
+
+/// A spell the game lists for the character.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SpellOut {
+    /// Its number.
+    pub number: u32,
+    /// Its name, the game's link to it.
+    pub name: Run,
+    /// Its circle, which the list is headed by.
+    pub circle: Option<String>,
 }
 
 /// One of the game's effect lists.
@@ -637,7 +650,25 @@ pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
             .map(|(id, _)| id.to_owned())
             .collect(),
         injuries: crate::injuries::injuries(state),
+        spells: spells(state),
     }
+}
+
+/// The spells the game lists for `state`'s character, each name its link.
+fn spells(state: &GameState) -> Vec<SpellOut> {
+    state
+        .known_spells
+        .iter()
+        .map(|(number, spell)| SpellOut {
+            number,
+            name: run(&StyledRun {
+                text: spell.name.clone(),
+                link: RunLink::of(&spell.link),
+                ..StyledRun::default()
+            }),
+            circle: spell.circle.clone(),
+        })
+        .collect()
 }
 
 /// `state`'s effect lists, each effect's time left by the game's clock.
