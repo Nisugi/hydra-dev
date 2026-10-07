@@ -28,7 +28,7 @@ import {
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
 import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
-import { HighlightEditor } from "./highlights.js";
+import { HighlightEditor, offerSelection } from "./highlights.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -569,6 +569,7 @@ const settings = new Settings(SHAPES, {
 });
 const highlighter = new HighlightEditor(send);
 $("set-highlights").addEventListener("click", () => highlighter.open());
+offerSelection($("hl-from"), highlighter);
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();

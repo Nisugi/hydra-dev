@@ -648,3 +648,19 @@ body.shape-medium .veil {
 .highlights .hl-save { border-color: var(--t-accent); text-align: center; }
 .highlights .set-row .entry { flex: 1; text-align: center; }
 .highlights #hl-said { white-space: pre-wrap; }
+/* Words selected in a story: a highlight of them offered. */
+.hl-from {
+  position: fixed;
+  right: 16px;
+  bottom: calc(76px + env(safe-area-inset-bottom));
+  z-index: 14;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--t-accent);
+  border-radius: 22px;
+  background: var(--t-raised);
+  color: var(--t-accent);
+  font: 600 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+}
+.hl-from[hidden] { display: none; }

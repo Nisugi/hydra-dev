@@ -31,6 +31,36 @@ function hex(color) {
   return /^#[0-9a-f]{6}$/i.test(color || "") ? color.toLowerCase() : null;
 }
 
+/** The most of a selection a highlight is offered for. */
+const OFFER_MOST = 200;
+
+/**
+ * While words in a story or a stream are selected, `button` offers a new
+ * highlight of them, opened in `editor`: a long press selects words on a
+ * phone, so the platform's own selection is used rather than fought.
+ */
+export function offerSelection(button, editor) {
+  let words = "";
+  document.addEventListener("selectionchange", () => {
+    const selection = document.getSelection();
+    const text = (selection?.toString() ?? "").split("\n")[0].trim();
+    const node = selection?.anchorNode;
+    const el = node?.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const inStory = Boolean(el?.closest?.(".story, .text-output"));
+    words = inStory && text.length <= OFFER_MOST ? text : "";
+    button.hidden = !words;
+  });
+  // Pressing the button keeps the selection, so the words are still there.
+  button.addEventListener("pointerdown", (event) => event.preventDefault());
+  button.addEventListener("click", () => {
+    if (!words) return;
+    const chosen = words;
+    document.getSelection()?.removeAllRanges();
+    button.hidden = true;
+    editor.startFrom(chosen);
+  });
+}
+
 /**
  * The editor. `send(message)` sends Hydra a message; it answers with
  * `highlights` (to [`set`]) and `highlighted` (to [`done`]).
@@ -96,6 +126,16 @@ export class HighlightEditor {
   close() {
     $("highlights").hidden = true;
     this.send({ t: "highlights", open: false });
+  }
+
+  /** A new highlight of `words`, in the form. */
+  startFrom(words) {
+    $("highlights").hidden = false;
+    this.send({ t: "highlights", open: true });
+    this.#showForm(null);
+    $("hl-find").value = words;
+    $("hl-name").value = words.length > 40 ? `${words.slice(0, 40)}…` : words;
+    this.#sample();
   }
 
   /** The page joined Hydra again: an open editor asks for them again. */
