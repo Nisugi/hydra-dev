@@ -690,12 +690,16 @@ impl App {
                 story.painted(began, done);
                 story.perf.paint.push(done - drawing);
                 drop(story);
-                // Counted down between events: a clock widget's seconds.
-                if snapshot
-                    .as_ref()
-                    .is_some_and(|snapshot| snapshot.state.in_roundtime() == Some(true))
-                {
-                    ui.ctx().request_repaint_after(Duration::from_millis(200));
+                // Counted between events: a clock widget's seconds, drawn
+                // again as each whole second turns, and oftener in
+                // roundtime, whose bar runs.
+                if let Some(snapshot) = snapshot.as_ref() {
+                    let state = &snapshot.state;
+                    if state.in_roundtime() == Some(true) {
+                        ui.ctx().request_repaint_after(Duration::from_millis(200));
+                    } else if let Some(next) = state.until_next_second() {
+                        ui.ctx().request_repaint_after(next);
+                    }
                 }
                 drop(worn);
                 ui.ctx().input(|input| input.viewport().close_requested())

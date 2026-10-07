@@ -28,8 +28,16 @@ impl GameState {
         // matters because a prompt is only sent when something happens, so
         // an idle client gets none at all (MEASURED).
         if let Ok(t) = time.parse::<u32>() {
+            // A prompt carries a whole second, and lands anywhere inside
+            // it. Counting from where it landed would start the second
+            // over at each prompt, and a clock read between prompts would
+            // skip or repeat a step. So the count keeps its footing while
+            // the prompt agrees with it to the second, and moves only when
+            // the server's clock has drifted from it.
+            if self.game_time_now() != Some(t) {
+                self.game_time_received = super::Received(Some(Instant::now()));
+            }
             self.game_time = Some(t);
-            self.game_time_received = super::Received(Some(Instant::now()));
             // Effects that arrived with no clock -- the login burst precedes
             // its first prompt -- get their end time now (`effects.rs`,
             // `Effects::pending`).
@@ -225,6 +233,16 @@ impl GameState {
     /// The **one** place the wall clock is read. Every extrapolating method
     /// goes through here, so a caller driving the model from a timeline has a
     /// single thing to replace -- one home per fact.
+    /// How long until the clock's next whole second, for whoever draws it
+    /// to draw again then; `None` with no clock yet.
+    #[must_use]
+    pub fn until_next_second(&self) -> Option<std::time::Duration> {
+        let at = self.game_time_received.0?;
+        let elapsed = at.elapsed();
+        let into = elapsed.as_secs_f64().fract();
+        Some(std::time::Duration::from_secs_f64((1.0 - into).max(0.01)))
+    }
+
     pub(super) fn elapsed_since_prompt(&self) -> u32 {
         self.game_time_received.0.map_or(0, |at| {
             u32::try_from(at.elapsed().as_secs()).unwrap_or(u32::MAX)
