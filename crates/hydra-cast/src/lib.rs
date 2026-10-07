@@ -20,10 +20,12 @@
 //!   stance, as each needs to know.
 
 pub mod answers;
+pub mod driver;
 pub mod plan;
 pub mod request;
 pub mod settings;
 
+pub use driver::start;
 pub use plan::{Cast, Commands, Verb, plan};
 pub use request::{Request, request};
 pub use settings::{CasterSettings, Options};

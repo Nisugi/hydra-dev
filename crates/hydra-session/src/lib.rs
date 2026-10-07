@@ -20,7 +20,7 @@ pub mod store;
 pub mod supervisor;
 
 pub use actor::{EndReason, Session, SessionActor, SessionEnd};
-pub use command::{Farewell, Origin, Outcome, SessionHandle, Snapshot};
+pub use command::{Farewell, Origin, Outcome, SessionHandle, Snapshot, Taker};
 pub use event::Event;
 pub use lifecycle::{Generation, State};
 pub use notice::{Notice, NoticeKind};

@@ -10,6 +10,7 @@
 
 mod account;
 mod alias_command;
+mod caster_command;
 mod commands;
 mod connect;
 mod connector;

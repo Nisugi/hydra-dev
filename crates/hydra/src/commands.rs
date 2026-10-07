@@ -32,6 +32,7 @@ pub(crate) const HELP: &[&str] = &[
     "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
     "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list",
     "alias help             aliases: alias add <trigger> = <target> (--global for everyone's), alias remove, alias list",
+    "ec help                typed spells cast: ec on, then 901 or 901 kobold; aliases, verbs, stances and hiding per spell",
     "doll face <deg>        turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
     "keys import <file>     a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
     "lich help              your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
@@ -69,6 +70,7 @@ pub(crate) fn install(
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
         crate::sorter_command::family(handle.clone(), roster_name.clone()),
         crate::alias_command::family(handle.clone(), roster_name.clone()),
+        crate::caster_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), Arc::clone(&characters)),
         crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
@@ -85,10 +87,30 @@ pub(crate) fn install(
             .find_map(|family| family(line, origin))
             .unwrap_or(Claimed::Unknown)
     });
-    let desk = Desk::new(Some(symbol), runner);
+    let desk = Desk::new(Some(symbol), runner).with_words(words());
     desk.set_lich_symbol(lich);
     // Once, as the session is built: nothing else installs one.
     let _ = handle.set_desk(desk);
+}
+
+/// Every command's first word, as `.help` lists them and the window
+/// does its own (`controller`), with the words that stand in for one:
+/// what the window completes after the symbol.
+pub(crate) fn words() -> Vec<String> {
+    let mut words: Vec<String> = HELP
+        .iter()
+        .skip(1)
+        .filter_map(|line| line.split_whitespace().next())
+        .map(str::to_owned)
+        .collect();
+    words.extend(
+        ["route2", "sail", "controller", "trigger", "ver"]
+            .iter()
+            .map(|&word| word.to_owned()),
+    );
+    words.sort();
+    words.dedup();
+    words
 }
 
 /// `.help` and `.?`: the families, a line each.

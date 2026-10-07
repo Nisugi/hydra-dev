@@ -143,9 +143,30 @@ pub struct SessionHandle {
     pub(crate) lich: crate::lich::Shared,
     /// The character's aliases, once the binary has said where they are.
     aliases: std::sync::Arc<std::sync::OnceLock<crate::alias::Aliases>>,
-    /// What an alias still waiting to send is stopped by; replaced each time
-    /// it stops them.
+    /// What stops an alias still waiting to send, and whatever else a typed
+    /// line set going ([`Self::stopping`]); replaced each time it stops them.
     alias_waits: std::sync::Arc<std::sync::Mutex<tokio_util::sync::CancellationToken>>,
+    /// What takes a typed line the game would otherwise be sent, once the
+    /// binary has said ([`Self::set_taker`]).
+    taker: std::sync::Arc<TakerSlot>,
+}
+
+/// What takes a typed line, by its text: `true` when it was taken, and the
+/// line goes no further.
+pub type Taker = std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// The taker, once set.
+#[derive(Default)]
+struct TakerSlot(std::sync::OnceLock<Taker>);
+
+impl std::fmt::Debug for TakerSlot {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.0.get().is_some() {
+            "TakerSlot(set)"
+        } else {
+            "TakerSlot(unset)"
+        })
+    }
 }
 
 impl SessionHandle {
@@ -163,6 +184,7 @@ impl SessionHandle {
             lich: crate::lich::Shared::default(),
             aliases: std::sync::Arc::default(),
             alias_waits: std::sync::Arc::default(),
+            taker: std::sync::Arc::default(),
         }
     }
 
@@ -200,10 +222,38 @@ impl SessionHandle {
         self.aliases.set(aliases).is_ok()
     }
 
+    /// Offer each typed line that is neither Hydra's nor marked as Lich's to
+    /// `taker` before a running Lich or the game has it. Once per session:
+    /// `false` if one is already set.
+    #[must_use]
+    pub fn set_taker(&self, taker: Taker) -> bool {
+        self.taker.0.set(taker).is_ok()
+    }
+
+    /// What stops work a typed line set going: cancelled when the player
+    /// stops everything ([`Self::clear_queue`]).
+    #[must_use]
+    pub fn stopping(&self) -> tokio_util::sync::CancellationToken {
+        self.alias_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .child_token()
+    }
+
     /// The command symbol, once a desk is set.
     #[must_use]
     pub fn symbol(&self) -> Option<char> {
         self.desk.get().map(crate::claimant::Desk::symbol)
+    }
+
+    /// The commands' first words, for completing what is typed after the
+    /// symbol; empty before the command line is installed.
+    #[must_use]
+    pub fn command_words(&self) -> Vec<String> {
+        self.desk
+            .get()
+            .map(|desk| desk.words().to_vec())
+            .unwrap_or_default()
     }
 
     /// Mark commands with `symbol` from now on: the settings menu changed
@@ -415,6 +465,11 @@ impl SessionHandle {
         if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
             return self.hand_to_lich(line);
+        }
+        if let Some(taker) = self.taker.0.get()
+            && taker(line)
+        {
+            return Outcome::Claimed;
         }
         if self.lich_running() {
             return self.hand_to_lich(line);

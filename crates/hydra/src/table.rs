@@ -107,7 +107,7 @@ impl Table {
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
-        give_aliases(&handle, &login.game_code, &character);
+        give_typing(&handle, &login.game_code, &character);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
@@ -491,13 +491,19 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
     }
 }
 
-/// What the character `name` on the game `game_code` is typed expands
-/// through its aliases, in the data folder (`hydra_session::alias`).
-pub(crate) fn give_aliases(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
+/// What is typed on the character `name` on the game `game_code` expands
+/// through its aliases (`hydra_session::alias`), and a spell typed is cast
+/// by its caster (`hydra_cast`), each from the data folder.
+pub(crate) fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
+    let dir = crate::account::data_dir();
     if let Some(aliases) =
-        hydra_session::alias::Aliases::for_character(crate::account::data_dir(), game_code, name)
+        hydra_session::alias::Aliases::for_character(dir.clone(), game_code, name)
     {
         let _ = handle.set_aliases(aliases);
+    }
+    if let Some(instance) = hydra_net::instance(game_code) {
+        let taker = hydra_cast::start(handle, dir, (instance.to_owned(), name.to_owned()));
+        let _ = handle.set_taker(taker);
     }
 }
 

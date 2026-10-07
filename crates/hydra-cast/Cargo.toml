@@ -11,11 +11,16 @@ hydra-model = { path = "../hydra-model" }
 # The character's settings file, written as every other file of Hydra's is.
 hydra-session = { path = "../hydra-session" }
 serde = { version = "1", features = ["derive"] }
-
+# The game's frames, read as a cast waits on its answers.
+hydra-protocol = { path = "../hydra-protocol" }
+# The caster's queue, its waits, and being stopped.
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
 
 [dev-dependencies]
-# Real markup through the real parser, for the checks over a room.
-hydra-protocol = { path = "../hydra-protocol" }
+# A session over a stand-in for the game, as the casts' tests need.
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
 
 [lints]
 workspace = true

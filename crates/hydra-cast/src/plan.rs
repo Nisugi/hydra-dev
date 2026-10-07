@@ -93,6 +93,9 @@ pub struct Commands {
     /// The cast again as a plain one, for when the game says the spell
     /// cannot be channeled or evoked.
     pub plain: Option<String>,
+    /// The game answers the cast with its roundtime; a society power's line
+    /// is sent and not waited on.
+    pub waits: bool,
 }
 
 /// A cast, worked out.
@@ -200,24 +203,28 @@ fn commands(
             prepare: Some(format!("prepare {number}")),
             cast: format!("cast {target}{count}"),
             plain: None,
+            waits: true,
         },
         (Some(target), verb) => Commands {
             target: Some(format!("target {target}")),
             prepare: None,
             cast: incant(verb),
             plain,
+            waits: true,
         },
         (None, Verb::Cast) if !incanted => Commands {
             target: None,
             prepare: Some(format!("prepare {number}")),
             cast: format!("cast{count}"),
             plain: None,
+            waits: true,
         },
         (None, verb) => Commands {
             target: None,
             prepare: None,
             cast: incant(verb),
             plain,
+            waits: true,
         },
     }
 }
@@ -234,6 +241,7 @@ fn power(proc: &str, target: Option<&str>, name: &str) -> Result<Commands, Strin
                 _ => line,
             },
             plain: None,
+            waits: false,
         }),
         ProcLine::Nothing => Err(format!(
             "{name} asks nothing to be done: it works by itself."
@@ -535,6 +543,7 @@ mod tests {
             "{}",
             power.commands.cast
         );
+        assert!(!power.commands.waits, "sent, not waited on");
     }
 
     #[test]
