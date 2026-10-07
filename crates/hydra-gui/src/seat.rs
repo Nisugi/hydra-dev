@@ -309,6 +309,40 @@ async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
     }
 }
 
+/// What `seat`'s story has called for since last asked, handed on: its
+/// commands to the game, its sounds and notices to the highlights' desk, its
+/// rumbles to the pad, and its timers to the character.
+async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights) {
+    let (calls, timers, sends) = {
+        let mut story = seat.story();
+        (story.calls(), story.timers(), story.sends())
+    };
+    triggered(handle, sends).await;
+    for call in calls {
+        if let Some(rumble) = &call.rumble {
+            lock(&seat.rumbles).push(rumble.clone());
+        }
+        highlights.call(&seat.name, call);
+    }
+    // A highlight's timer of the player's own, kept with the character as
+    // `.timer`'s is.
+    let snapshot = lock(&seat.snapshot).clone();
+    let frames = timers
+        .into_iter()
+        .map(|timing| Frame::Timer {
+            value: timing.seconds.map_or(0, |seconds| {
+                snapshot.as_ref().map_or_else(
+                    || GameState::default().timer_ends_in(seconds),
+                    |snapshot| snapshot.state.timer_ends_in(seconds),
+                )
+            }),
+            id: timing.name,
+            category: Some(timing.list.name().to_owned()),
+        })
+        .collect();
+    let _ = handle.fold_in(frames);
+}
+
 /// Hear the session's events into `seat` until it ends, refreshing its
 /// snapshot while they come; its story looks through `highlights`, built
 /// again when they change, and what they call for goes to their desk.
@@ -348,35 +382,8 @@ async fn feed(
                         {
                             seat.launched(url, &wake);
                         }
-                        let (calls, timers, sends) = {
-                            let mut story = seat.story();
-                            story.hear(&event);
-                            (story.calls(), story.timers(), story.sends())
-                        };
-                        triggered(&handle, sends).await;
-                        for call in calls {
-                            if let Some(rumble) = &call.rumble {
-                                lock(&seat.rumbles).push(rumble.clone());
-                            }
-                            highlights.call(&seat.name, call);
-                        }
-                        // A highlight's timer of the player's own, kept with
-                        // the character as `.timer`'s is.
-                        let snapshot = lock(&seat.snapshot).clone();
-                        let frames = timers
-                            .into_iter()
-                            .map(|timing| Frame::Timer {
-                                value: timing.seconds.map_or(0, |seconds| {
-                                    snapshot.as_ref().map_or_else(
-                                        || GameState::default().timer_ends_in(seconds),
-                                        |snapshot| snapshot.state.timer_ends_in(seconds),
-                                    )
-                                }),
-                                id: timing.name,
-                                category: Some(timing.list.name().to_owned()),
-                            })
-                            .collect();
-                        let _ = handle.fold_in(frames);
+                        seat.story().hear(&event);
+                        delivered(&seat, &handle, &highlights).await;
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
                     Err(RecvError::Closed) => ended = true,
@@ -390,16 +397,17 @@ async fn feed(
                     // The live prompt loses its `R` when roundtime ends,
                     // which no event says: so a roundtime keeps it asking.
                     let snapshot = Arc::new(snapshot);
-                    let sends = {
+                    {
                         let mut story = seat.story();
                         story.settle(&snapshot.state);
                         story.see(Arc::clone(&snapshot));
-                        story.sends()
-                    };
-                    triggered(&handle, sends).await;
+                    }
                     dirty = snapshot.state.in_roundtime() == Some(true);
                     *lock(&seat.lifecycle) = snapshot.lifecycle;
                     *lock(&seat.snapshot) = Some(snapshot);
+                    // A trigger on a condition alone fires as the story
+                    // sees the character, and is handed on as one on a line.
+                    delivered(&seat, &handle, &highlights).await;
                 } else {
                     // The session has ended; its last snapshot stays.
                     *lock(&seat.lifecycle) = State::Closed;
