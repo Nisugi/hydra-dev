@@ -176,6 +176,8 @@ pub struct Story {
     since_prompt: bool,
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
+    /// How container looks are sorted (`crate::sorter`); `None`, not.
+    sorting: Option<crate::sorter::Layout>,
     /// When each highlight last called.
     called: HashMap<String, Instant>,
     /// The character as last seen, for the highlights' conditions.
@@ -316,6 +318,12 @@ impl Story {
     /// Look at each line from now with `highlights`; `None`, none.
     pub fn highlight_with(&mut self, highlights: Option<Arc<crate::highlight::Matcher>>) {
         self.highlights = highlights.filter(|matcher| !matcher.is_empty());
+    }
+
+    /// Sort each container look from now as `sorting` says
+    /// ([`crate::sorter::Sorting::sorted`]); `None`, show it as it came.
+    pub const fn sort_looks(&mut self, sorting: Option<crate::sorter::Layout>) {
+        self.sorting = sorting;
     }
 
     /// The character as it now is, `snapshot`: the highlights' conditions
@@ -861,6 +869,18 @@ impl Story {
             }
             lines = kept;
         }
+        // A container look shown sorted, once the highlights have seen it
+        // as the game sent it.
+        if let Some(layout) = self.sorting
+            && is_main(stream)
+        {
+            lines = lines
+                .into_iter()
+                .flat_map(|line| {
+                    crate::sorter::sort(&line, layout.width()).unwrap_or_else(|| vec![line])
+                })
+                .collect();
+        }
         self.place(stream, lines, arrived);
         // A line redirected goes to its stream's windows alone.
         for (to, runs) in redirected {
@@ -1074,6 +1094,43 @@ mod tests {
             "once in its cooldown"
         );
         assert!(story.timers().is_empty(), "taken");
+    }
+
+    /// A container look is shown sorted while sorting is on, and as the game
+    /// sent it while off; the highlights see it as the game sent it.
+    #[test]
+    fn a_look_is_sorted_while_sorting_is_on() {
+        use crate::highlight::{HighlightFile, Matcher};
+        const LOOK: &str = "In the <a exist=\"1\" noun=\"box\">box</a> you see a \
+             <a exist=\"2\" noun=\"lockpick\">copper lockpick</a> and a \
+             <a exist=\"3\" noun=\"sapphire\">blue sapphire</a>.\n\
+             <prompt time=\"1\">&gt;</prompt>\n";
+        let mut story = Story::default();
+        heard(&mut story, LOOK);
+        assert_eq!(
+            shown(&story),
+            [
+                "In the box you see a copper lockpick and a blue sapphire.",
+                ">"
+            ]
+        );
+        let file =
+            HighlightFile::parse("[highlight.look]\ntext = \"you see a copper\"\nalert = true\n")
+                .unwrap();
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(Matcher::new(&file, "GS3:Ashryn").0)));
+        story.sort_looks(Some(crate::sorter::Layout::List));
+        heard(&mut story, LOOK);
+        assert_eq!(
+            shown(&story),
+            [
+                "In the box:",
+                "lockpick (1): copper lockpick.",
+                "gem (1): blue sapphire.",
+                ">"
+            ]
+        );
+        assert_eq!(story.alerts_at(Instant::now()).len(), 1, "seen as sent");
     }
 
     /// The highlights look at the story's lines and every stream's once:

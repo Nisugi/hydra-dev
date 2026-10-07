@@ -58,6 +58,52 @@ const GUTTER: usize = 8;
 /// The indent of a column's line.
 const INDENT: &str = "    ";
 
+/// A character's settings file's `sorter` section (`.sorter`, the General
+/// page): whether its looks are sorted, and in columns how wide.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Sorting {
+    /// Sorted; off when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+    /// The width columns fit, in characters; none or 0, a list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u16>,
+}
+
+impl Sorting {
+    /// The section's name in the settings file.
+    pub const SECTION: &str = "sorter";
+
+    /// How looks are sorted; `None` while off.
+    #[must_use]
+    pub fn sorted(&self) -> Option<Layout> {
+        self.enabled.unwrap_or(false).then_some(match self.width {
+            Some(width) if width > 0 => Layout::Columns(width),
+            _ => Layout::List,
+        })
+    }
+}
+
+/// How a sorted look lays out each type's items.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// On the type's line, `, ` between.
+    List,
+    /// Under the type's label, in columns that fit this many characters.
+    Columns(u16),
+}
+
+impl Layout {
+    /// The width [`sort`] fits columns to; `None`, a list.
+    #[must_use]
+    pub const fn width(self) -> Option<u16> {
+        match self {
+            Self::List => None,
+            Self::Columns(width) => Some(width),
+        }
+    }
+}
+
 /// Whether `text`, a story line's plain text, is a container look: a cheap
 /// first test, [`sort`] also requires a whole list.
 #[must_use]

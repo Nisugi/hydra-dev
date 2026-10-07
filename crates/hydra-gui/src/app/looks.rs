@@ -1,8 +1,8 @@
 //! A character's own theme and accent, read from its settings file: the
 //! `theme` section the binary's *Theme* page and `.theme` write
 //! ([`Chosen`]), which its play window wears in place of Hydra's; and
-//! whether its creatures' tags are shown (`.targetid`, [`Shown`]), read
-//! with it.
+//! whether its creatures' tags are shown (`.targetid`, [`Shown`]), and how
+//! its container looks are sorted (`.sorter`, [`Sorting`]), read with it.
 //!
 //! The file is the binary's to write; this reads it off the window's
 //! thread (`crate::disk`), once a second at most and only when its modified
@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
+use hydra_ui::sorter::{Layout, Sorting};
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
 /// One character's look, as its file last said.
@@ -27,6 +28,8 @@ struct Looked {
     outfit: Option<Outfit>,
     /// How its creatures' tags look, while shown.
     tags: Option<Style>,
+    /// How its container looks are sorted; `None`, not.
+    sorting: Option<Layout>,
 }
 
 /// The characters' looks, by settings file.
@@ -73,6 +76,10 @@ impl Looks {
                     .as_ref()
                     .and_then(|file| file.section::<Shown>(Shown::SECTION).ok())
                     .and_then(|shown| shown.style());
+                looked.sorting = read
+                    .as_ref()
+                    .and_then(|file| file.section::<Sorting>(Sorting::SECTION).ok())
+                    .and_then(|sorting| sorting.sorted());
                 looked.outfit = (chosen != Chosen::default())
                     .then(|| themes.outfit_for(hydras, &chosen).ok())
                     .flatten();
@@ -86,6 +93,13 @@ impl Looks {
     pub(super) fn tags(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Style> {
         let file = settings_store::settings_path(dir, instance, name)?;
         self.looked.get(&file).and_then(|looked| looked.tags)
+    }
+
+    /// How the character `name` on `instance` sorts its container looks, as
+    /// its file said when [`Looks::outfit`] last read it; `None`, not.
+    pub(super) fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Layout> {
+        let file = settings_store::settings_path(dir, instance, name)?;
+        self.looked.get(&file).and_then(|looked| looked.sorting)
     }
 
     /// Every outfit a character wears now.

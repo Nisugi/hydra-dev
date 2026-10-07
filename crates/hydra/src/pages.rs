@@ -1,6 +1,7 @@
 //! A character's own pages in the settings menu, from its settings file
-//! (`hydra_session::settings_store`): *General*, the command symbol and
-//! whether creatures' tags are shown (`.targetid`);
+//! (`hydra_session::settings_store`): *General*, the command symbol,
+//! whether creatures' tags are shown (`.targetid`) and how container looks
+//! are sorted;
 //! *Player log*, which feeds are written and how old days are kept; and
 //! *Theme*, the theme its window wears and its own accent; and *Travel*,
 //! travel's settings (`hydra_travel::settings`).
@@ -19,10 +20,14 @@ use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, wr
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::sorter::Sorting;
 use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
 pub(crate) const GENERAL: &str = "general";
+/// The *General* page's sorter switch and its width.
+const SORTER: &str = "sorter";
+const SORTER_WIDTH: &str = "sorter_width";
 /// The *Player log* page's id.
 pub(crate) const LOG: &str = "log";
 /// The *Theme* page's id.
@@ -93,6 +98,7 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                 general_rows(
                     &section(&file, claimant::SECTION)?,
                     &section(&file, Shown::SECTION)?,
+                    &section(&file, Sorting::SECTION)?,
                 ),
                 log_rows(&section(&file, LOG_SECTION)?, character),
                 theme_rows(
@@ -206,7 +212,7 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
     }
 }
 
-fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
+fn general_rows(commands: &claimant::Settings, tags: &Shown, sorting: &Sorting) -> Vec<Row> {
     let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
@@ -236,7 +242,29 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown) -> Vec<Row> {
         tags.enabled,
         false,
     );
-    vec![symbol, lich, tags]
+    let sorter = toggle(
+        SORTER,
+        "Sort container looks",
+        "A look in or on a container shown as its contents by item type, each type's items \
+         together and counted, rather than the game's one line.",
+        sorting.enabled,
+        false,
+    );
+    let width = Row {
+        key: SORTER_WIDTH.to_owned(),
+        label: "Sorted looks' width".to_owned(),
+        help: "With a width, in characters, each type's items are laid out in columns that fit \
+               it; 0 shows them as a list."
+            .to_owned(),
+        kind: RowKind::Whole {
+            min: 0,
+            max: u32::from(u16::MAX),
+        },
+        value: Value::Text(sorting.width.unwrap_or(0).to_string()),
+        here: sorting.width.is_some(),
+        from: None,
+    };
+    vec![symbol, lich, tags, sorter, width]
 }
 
 fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
@@ -554,6 +582,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
                 "Creature tags are not shown.".to_owned()
             }
         }
+        (GENERAL, key @ (SORTER | SORTER_WIDTH)) => sorter_change(&mut file, key, to)?,
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -582,6 +611,33 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
 fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> Result<(), String> {
     file.set_section(name, value)
         .map_err(|why| format!("Not saved: {why}"))
+}
+
+/// A change to the sorter's switch or width, made to `file`'s section.
+/// What was done.
+fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
+    let mut sorting: Sorting = section(file, Sorting::SECTION)?;
+    let said = if key == SORTER {
+        sorting.enabled = switch(SORTER, to)?;
+        if sorting.enabled.unwrap_or(false) {
+            "Container looks are sorted.".to_owned()
+        } else {
+            "Container looks are shown as the game sends them.".to_owned()
+        }
+    } else {
+        sorting.width = match to.map(str::trim) {
+            None => None,
+            Some(width) => Some(width.parse::<u16>().map_err(|_| {
+                format!("`{width}` is not a width: a whole number of characters, 0 for none.")
+            })?),
+        };
+        match sorting.width.unwrap_or(0) {
+            0 => "Sorted looks are shown as a list.".to_owned(),
+            width => format!("Sorted looks are laid out in columns {width} characters wide."),
+        }
+    };
+    put(file, Sorting::SECTION, &sorting)?;
+    Ok(said)
 }
 
 /// A change on the *Player log* page, made to `log`. What was done.
@@ -708,6 +764,32 @@ mod tests {
             apply(&dir, &change(GENERAL, "symbol", None)).symbols,
             Some(('.', ';'))
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Container looks are not sorted until switched on; a width is kept,
+    /// one that is not a number refused, and 0 is a list.
+    #[test]
+    fn the_sorter_is_switched_and_its_width_kept() {
+        use hydra_ui::sorter::Layout;
+        let dir = scratch("sorter");
+        let sorted = |dir: &Path| read::<Sorting>(dir, "GS3:Ashryn", Sorting::SECTION).sorted();
+        assert_eq!(sorted(&dir), None);
+        let done = apply(&dir, &change(GENERAL, SORTER, Some("on")));
+        assert_eq!(done.said, "Container looks are sorted.");
+        assert_eq!(sorted(&dir), Some(Layout::List));
+        apply(&dir, &change(GENERAL, SORTER_WIDTH, Some("80")));
+        assert_eq!(sorted(&dir), Some(Layout::Columns(80)));
+        let refused = apply(&dir, &change(GENERAL, SORTER_WIDTH, Some("wide")));
+        assert!(refused.said.contains("not a width"), "{}", refused.said);
+        assert_eq!(sorted(&dir), Some(Layout::Columns(80)), "kept");
+        apply(&dir, &change(GENERAL, SORTER_WIDTH, Some("0")));
+        assert_eq!(sorted(&dir), Some(Layout::List), "0 is a list");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let switch = row(&pages, GENERAL, SORTER).expect("row");
+        assert_eq!(switch.value, Value::On(true));
+        apply(&dir, &change(GENERAL, SORTER, Some("off")));
+        assert_eq!(sorted(&dir), None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

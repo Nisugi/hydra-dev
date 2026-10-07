@@ -551,6 +551,16 @@ impl App {
                 Some((seat.id, style))
             })
             .collect();
+        // Each character's story sorts its container looks as its file says,
+        // its window open or not.
+        for character in self.characters.values() {
+            let seat = &character.seat;
+            let sorting = seat
+                .instance
+                .as_deref()
+                .and_then(|instance| self.looks.sorting(&self.data, (instance, &seat.name)));
+            seat.story().sort_looks(sorting);
+        }
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
         asks.extend(self.hotbar_pressed());
