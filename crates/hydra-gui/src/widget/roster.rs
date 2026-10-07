@@ -54,6 +54,13 @@ pub(crate) struct RosterLook {
     /// Targets: the colour of the one targeted; none, the accent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) current: Option<[u8; 3]>,
+    /// Targets: the colour of a creature the bestiary calls a boss; none,
+    /// the creature colour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) boss: Option<[u8; 3]>,
+    /// Players: one the room says is dead drawn faint.
+    #[serde(default = "yes", skip_serializing_if = "Clone::clone")]
+    pub(crate) dim_dead: bool,
     /// Targets: what stands for each status, by the game's word, where
     /// the player chose something other than the word.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -73,6 +80,8 @@ impl Default for RosterLook {
             percent: true,
             thresholds: Vec::new(),
             current: None,
+            boss: None,
+            dim_dead: true,
             statuses: BTreeMap::new(),
         }
     }
@@ -84,6 +93,10 @@ const BAR: &str = "bar";
 const PERCENT: &str = "percent";
 const THRESHOLDS: &str = "thresholds";
 const CURRENT: &str = "current";
+/// See [`CURRENT`].
+const BOSS: &str = "boss";
+/// See [`CURRENT`].
+const DIM_DEAD: &str = "dim_dead";
 const STATUSES: &str = "statuses";
 
 /// A status's word as the game says it: `natures_decay` as `natures decay`.
@@ -194,6 +207,17 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
             here: look.current.is_some(),
             from: None,
         },
+        Row {
+            key: BOSS.to_owned(),
+            label: "Boss colour".to_owned(),
+            help: "The colour of a creature the bestiary calls a boss, #rrggbb, unless it \
+                   is the one targeted; empty, the creature colour."
+                .to_owned(),
+            kind: RowKind::Color,
+            value: Value::Text(look.boss.map(crate::menu::hex).unwrap_or_default()),
+            here: look.boss.is_some(),
+            from: None,
+        },
         toggle(
             ARMS,
             "Count the appendages",
@@ -225,13 +249,23 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
 /// The Players widget's rows.
 pub(crate) fn players_rows(look: Option<&RosterLook>) -> Vec<Row> {
     let group = look.is_some_and(|look| look.group);
-    vec![toggle(
-        GROUP,
-        "Mark your group",
-        "[G] before each player in your group.",
-        group,
-        false,
-    )]
+    let dim_dead = look.is_none_or(|look| look.dim_dead);
+    vec![
+        toggle(
+            GROUP,
+            "Mark your group",
+            "[G] before each player in your group.",
+            group,
+            false,
+        ),
+        toggle(
+            DIM_DEAD,
+            "Dim the dead",
+            "A player the room says is dead is drawn faint.",
+            dim_dead,
+            true,
+        ),
+    ]
 }
 
 /// On or off, as the page writes a switch; none, `default`.
@@ -279,6 +313,15 @@ pub(crate) fn set(look: &mut RosterLook, key: &str, to: Option<&str>) -> Result<
         GROUP => look.group = switch(to, default.group)?,
         BAR => look.bar = switch(to, default.bar)?,
         PERCENT => look.percent = switch(to, default.percent)?,
+        DIM_DEAD => look.dim_dead = switch(to, default.dim_dead)?,
+        BOSS => {
+            look.boss = match to.map(str::trim).filter(|to| !to.is_empty()) {
+                None => None,
+                Some(to) => {
+                    Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?)
+                }
+            };
+        }
         THRESHOLDS => {
             look.thresholds = match to {
                 None => Vec::new(),
@@ -314,6 +357,8 @@ pub(crate) struct Target {
     pub(crate) tag: Option<String>,
     /// The one targeted now.
     pub(crate) current: bool,
+    /// One the bestiary calls a boss.
+    pub(crate) boss: bool,
     /// Its statuses, as the look says them.
     pub(crate) statuses: Vec<String>,
     /// Its health, 0-100, when the game states it.
@@ -370,6 +415,7 @@ pub(crate) fn targets(
             noun: creature.noun.clone(),
             tag,
             current: current == Some(creature.id),
+            boss: creature.is_boss(),
             statuses: creature
                 .statuses(now)
                 .into_iter()
@@ -420,6 +466,8 @@ fn draw_target(
 ) -> Option<Clicked> {
     let color = if target.current {
         look.current_color(ui.ctx())
+    } else if let (true, Some([r, g, b])) = (target.boss, look.boss) {
+        Color32::from_rgb(r, g, b)
     } else {
         theme::color(ui.ctx(), T::Creature)
     };
@@ -487,6 +535,17 @@ pub(super) fn draw_players(
     let mut clicked = None;
     for player in &state.room.players {
         let grouped = look.group && state.group.contains(&player.id);
+        // The dead drawn faint: the room says `who appears dead`.
+        let dead = look.dim_dead
+            && player
+                .status
+                .as_ref()
+                .is_some_and(|status| status.as_str().contains("dead"));
+        let color = if dead {
+            color.gamma_multiply(0.45)
+        } else {
+            color
+        };
         let here = ui
             .horizontal_wrapped(|ui| {
                 if grouped {
@@ -583,6 +642,13 @@ mod tests {
         );
         set(&mut look, "current", Some("")).expect("empty is none");
         assert_eq!(look.current, None);
+        set(&mut look, "boss", Some("#ff0000")).expect("set");
+        assert_eq!(look.boss, Some([0xff, 0, 0]));
+        assert!(set(&mut look, "boss", Some("red")).is_err());
+        set(&mut look, "dim_dead", Some("off")).expect("off");
+        assert!(!look.dim_dead);
+        set(&mut look, "dim_dead", None).expect("back");
+        assert!(look.dim_dead, "on unless chosen");
         assert!(set(&mut look, "thresholds", Some(r##"[["x","#000000"]]"##)).is_err());
     }
 }

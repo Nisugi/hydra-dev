@@ -110,6 +110,15 @@ const COUP_INCAP: [StatusName; 4] = [
     StatusName::Sleeping,
 ];
 
+/// Whether the bestiary calls the creature named `name` a boss, the
+/// boon adjective stripped when the name as it is has no template.
+fn template_boss(name: &str) -> bool {
+    let boss = |n: &str| by_name(n).first().map(|c| c.boss);
+    boss(name)
+        .or_else(|| without_boon(name).and_then(|n| boss(&n)))
+        .unwrap_or(false)
+}
+
 /// The bestiary's max HP for a display name, boon adjective stripped.
 ///
 /// Templates are keyed by lowercased name, so the first template of that
@@ -617,6 +626,12 @@ impl CreatureInstance {
             return false;
         }
         !self.appendage()
+    }
+
+    /// Whether the bestiary calls this creature a boss, by its name.
+    #[must_use]
+    pub fn is_boss(&self) -> bool {
+        template_boss(&self.name)
     }
 
     /// A bare appendage of something else -- an arm, a claw, a tentacle --
