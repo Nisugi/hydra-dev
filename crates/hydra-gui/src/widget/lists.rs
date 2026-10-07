@@ -117,15 +117,17 @@ pub(super) fn reserved(
     None
 }
 
-/// One container as the widget lists it: its title, the id an object
-/// carried onto it goes into, and what it holds.
-pub(super) type Listed<'a> = (String, String, Vec<Named<'a>>);
+/// One container as the widget lists it: its name, the id an object
+/// carried onto it goes into, its noun, and what it holds.
+pub(super) type Listed<'a> = (String, String, String, Vec<Named<'a>>);
 
 /// Every container the game has shown, each with what it holds; an object
 /// carried and let go on one goes into it, `_drag #<item> #<container>`,
 /// and on one of its items, into that. On the window's `own` character's,
 /// each item is a link to it, and carried from it with the drag key held
-/// (`carry.rs`).
+/// (`carry.rs`). A container is named in full as the worn list names it,
+/// `a shaggy dark grey wolf fur satchel`, where that list has it; by its
+/// window's title, `Satchel`, otherwise.
 pub(super) fn containers(
     ui: &mut egui::Ui,
     state: Option<&GameState>,
@@ -135,15 +137,25 @@ pub(super) fn containers(
         ui.weak("Containers unknown");
         return None;
     };
+    let worn = state.worn.items().unwrap_or_default();
     let containers: Vec<Listed<'_>> = state
         .inventory
         .containers()
         .map(|(id, container)| {
+            // The container object's id, which the window's is not
+            // always: `stow` is a name (`Container::target`).
+            let target = container.target.clone().unwrap_or_else(|| id.to_owned());
+            let worn_as = worn.iter().find(|item| item.id == target);
+            let title = container.title.clone().unwrap_or_else(|| id.to_owned());
+            let name = worn_as.map_or(title.clone(), |item| item.text.clone());
+            let noun = worn_as.map_or_else(
+                || title.rsplit(' ').next().unwrap_or_default().to_lowercase(),
+                |item| item.noun.clone(),
+            );
             (
-                container.title.clone().unwrap_or_else(|| id.to_owned()),
-                // The container object's id, which the window's is not
-                // always: `stow` is a name (`Container::target`).
-                container.target.clone().unwrap_or_else(|| id.to_owned()),
+                name,
+                target,
+                noun,
                 container
                     .items
                     .iter()
@@ -168,15 +180,29 @@ pub(super) fn containers_listed(
         return None;
     }
     let mut put = None;
-    for (title, target, items) in containers {
-        let shown = egui::CollapsingHeader::new(format!("{title} ({})", items.len()))
-            .id_salt(("container", title))
-            .default_open(false)
-            .show(ui, |ui| {
+    for (name, target, noun, items) in containers {
+        let object = theme::color(ui.ctx(), T::Object);
+        // The heading: the container's name, a link to it, and how many
+        // it holds; opened by its arrow.
+        let id = ui.id().with(("container", target));
+        let state =
+            egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
+        let mut toggled = false;
+        let shown = state
+            .show_header(ui, |ui| {
+                let runs: [StyledRun; 1] = [object_run(name, (target, noun), object)];
+                put = put.take().or(say(ui, &runs, own));
+                // The count opens and shuts it, as the arrow does: the name
+                // is the object's link.
+                let count = egui::RichText::new(format!("({})", items.len())).weak();
+                toggled = ui
+                    .add(egui::Label::new(count).sense(egui::Sense::click()))
+                    .clicked();
+            })
+            .body(|ui| {
                 if items.is_empty() {
                     ui.weak("empty");
                 }
-                let object = theme::color(ui.ctx(), T::Object);
                 for (words, item, noun) in items {
                     // A link: a click is the object's, and with the drag key
                     // held it is carried, and what is let go on it goes in.
@@ -185,13 +211,20 @@ pub(super) fn containers_listed(
                     put = put.take().or(say(ui, &runs, own));
                 }
             });
+        let (header_response, body_response) = (shown.0, shown.2);
+        if toggled
+            && let Some(mut state) = egui::collapsing_header::CollapsingState::load(ui.ctx(), id)
+        {
+            state.toggle(ui);
+            state.store(ui.ctx());
+        }
         let onto = format!("#{target}");
         put = put.or_else(|| {
-            crate::carry::dropped(&shown.header_response, &onto, Some(target))
+            crate::carry::dropped(&header_response, &onto, Some(target))
                 .or_else(|| {
-                    shown
-                        .body_response
+                    body_response
                         .as_ref()
+                        .map(|body| &body.response)
                         .and_then(|body| crate::carry::dropped(body, &onto, Some(target)))
                 })
                 .map(Clicked::Quietly)

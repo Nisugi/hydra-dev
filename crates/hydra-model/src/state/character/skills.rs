@@ -669,12 +669,39 @@ pub fn read_table(chunk: &Chunk) -> Option<Vec<(SkillLine, bool)>> {
     complete
 }
 
+/// The footer's numbers: physical and mental training points, and how many
+/// physical were converted to mental, 0 when the footer says none.
+///
+/// `Training Points: 3673 Phy 0 Mnt (2866 Phy converted to Mnt)`.
+#[must_use]
+pub fn training_footer(line: &str) -> Option<(u32, u32, u32)> {
+    let rest = line.strip_prefix("Training Points: ")?;
+    let mut words = rest.split_whitespace();
+    let physical: u32 = words.next()?.parse().ok()?;
+    (words.next()? == "Phy").then_some(())?;
+    let mental: u32 = words.next()?.parse().ok()?;
+    (words.next()? == "Mnt").then_some(())?;
+    let converted = match words.next() {
+        Some(open) => open.trim_start_matches('(').parse().ok()?,
+        None => 0,
+    };
+    Some((physical, mental, converted))
+}
+
 impl super::Character {
-    /// Fold a chunk's `skills` table, and mark the group taught.
+    /// Fold a chunk's `skills` table, and mark the group taught; its
+    /// footer's training points, converted ones among them, kept too.
     pub(super) fn consume_skills(&mut self, chunk: &Chunk) {
         if let Some(rows) = read_table(chunk) {
             self.skills.replace(&rows);
             self.taught.insert(super::snapshot::Group::Skills);
+        }
+        for line in chunk.lines() {
+            if let Some((physical, mental, converted)) = training_footer(&line.text()) {
+                self.experience.physical_training = Some(physical);
+                self.experience.mental_training = Some(mental);
+                self.experience.converted_training = Some(converted);
+            }
         }
     }
 }

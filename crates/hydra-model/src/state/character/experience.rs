@@ -95,6 +95,10 @@ pub struct Experience {
     pub until_training_point: Option<u32>,
     /// The report's `PTPs/MTPs:`, at the level cap: physical then mental.
     pub report_training: Option<(u32, u32)>,
+    /// The `skills` table's footer: physical training points converted to
+    /// mental, `(2866 Phy converted to Mnt)`; `Some(0)` when the footer
+    /// says none were.
+    pub converted_training: Option<u32>,
     /// `Exp to next ATP:`: experience to the next ascension point.
     pub until_ascension_point: Option<u32>,
     /// `ATPs:`: ascension points held.

@@ -309,8 +309,13 @@ fn from_a_container_it_goes_elsewhere() {
         contains(scene, "stow", ("11", "a gold ring", "ring"));
         contains(scene, "200", ("22", "a pink pearl", "pearl"));
         beside_the_story(&mut harness, Widget::Containers, None);
-        for title in ["My Cloak (1)", "a patched sack (1)"] {
-            harness.get_by_label(title).click();
+        // Each container's count opens it; its name is a link to it.
+        for at in 0..2 {
+            harness
+                .get_all_by_label("(1)")
+                .nth(at)
+                .expect("two containers")
+                .click();
             harness.run();
         }
         let start = harness.get_by_label(what).rect().center();
@@ -319,14 +324,14 @@ fn from_a_container_it_goes_elsewhere() {
         harness.state().asked.clone()
     };
     let ring = "a gold ring";
-    assert_eq!(from(ring, "a patched sack (1)"), quietly("_drag #11 #200"));
+    assert_eq!(from(ring, "a patched sack"), quietly("_drag #11 #200"));
     assert_eq!(from(ring, "a pink pearl"), quietly("_drag #11 #22"));
     assert_eq!(
         from(ring, "Left: a steel broadsword"),
         quietly("_drag #11 left")
     );
     assert!(
-        from("Right: a patched sack", "a patched sack (1)").is_empty(),
+        from("Right: a patched sack", "a patched sack").is_empty(),
         "a container into itself"
     );
 }

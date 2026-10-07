@@ -216,9 +216,9 @@ fn the_characters_widgets_say_what_it_is() {
         "Ascension 24,904,977",
         "Spell: Spirit Warding I",
         "Council of Light, rank 20",
-        "Covert Arts charges: 120/200",
+        "Covert Arts charges 120/200",
         "Suffused: 1,500",
-        "Shadow essence: 3/5",
+        "Shadow essence 3/5",
         "No objectives",
     ] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
@@ -727,9 +727,15 @@ fn the_lists_say_what_the_character_has() {
                 (
                     "My Cloak".to_owned(),
                     "64863904".to_owned(),
+                    "cloak".to_owned(),
                     vec![("a gold ring", "1", "ring"), ("a pink pearl", "2", "pearl")],
                 ),
-                ("stow".to_owned(), "64863905".to_owned(), vec![]),
+                (
+                    "stow".to_owned(),
+                    "64863905".to_owned(),
+                    "stow".to_owned(),
+                    vec![],
+                ),
             ],
             true,
         );
@@ -746,14 +752,17 @@ fn the_lists_say_what_the_character_has() {
         ("R2: a buckler", 1),
         ("Nothing in reserve", 1),
         ("Reserve unknown", 1),
-        ("My Cloak (2)", 1),
-        ("stow (0)", 1),
+        ("My Cloak", 1),
+        ("(2)", 1),
+        ("stow", 1),
+        ("(0)", 1),
         ("No container seen yet", 1),
         ("a gold ring", 0),
     ] {
         assert_eq!(harness.query_all_by_label(label).count(), count, "{label}");
     }
-    harness.get_by_label("My Cloak (2)").click();
+    // The count opens the container; its name is a link to it.
+    harness.get_by_label("(2)").click();
     harness.run();
     assert!(harness.query_by_label("a gold ring").is_some(), "opened");
 }
@@ -781,6 +790,7 @@ fn what_a_list_holds_is_a_link() {
                     &[(
                         "My Cloak".to_owned(),
                         "64863904".to_owned(),
+                        "cloak".to_owned(),
                         vec![("a gold ring", "1", "ring")],
                     )],
                     own,
@@ -797,7 +807,7 @@ fn what_a_list_holds_is_a_link() {
             None,
         );
         harness.run();
-        harness.get_by_label("My Cloak (1)").click();
+        harness.get_by_label("(1)").click();
         harness.run();
         let at = harness.get_by_label(label).rect().right_center() - egui::vec2(4.0, 0.0);
         let button = |pressed| egui::Event::PointerButton {

@@ -320,6 +320,9 @@ pub(super) fn draw(
         Widget::NextLevel => character::next_level(ui, state, &named, look),
         Widget::Level => line(ui, named(&character::level(state))),
         Widget::TrainingPoints => line(ui, named(&character::training(state))),
+        Widget::ConvertedTrainingPoints => {
+            line(ui, named(&character::converted_training(state)));
+        }
         Widget::ExperienceTotals => scrolled(ui, &mut |ui| character::experience(ui, state)),
         Widget::Prepared => return spell_hand(ui, &named("Spell"), state, seen.who.is_none()),
         Widget::Society => line(ui, named(&character::society(state))),

@@ -118,6 +118,16 @@ pub(super) fn training(state: Option<&GameState>) -> String {
     )
 }
 
+/// Physical training points converted to mental, as the `skills` table's
+/// footer last said; `?` before it has.
+pub(super) fn converted_training(state: Option<&GameState>) -> String {
+    let converted = state.and_then(|state| state.character.experience.converted_training);
+    match converted {
+        Some(n) => format!("Converted {} Phy to Mnt", grouped(n.into())),
+        None => "Converted ?".to_owned(),
+    }
+}
+
 /// The experience numbers the game has told, one a line.
 pub(super) fn experience(ui: &mut egui::Ui, state: Option<&GameState>) {
     let Some(experience) = state.map(|state| &state.character.experience) else {
@@ -172,29 +182,72 @@ pub(super) fn resources(ui: &mut egui::Ui, state: Option<&GameState>) {
         ui.weak("Resources unknown");
         return;
     };
-    let mut lines = Vec::new();
+    let mut any = false;
     if let (Some(kind), Some(amounts)) = (standing.resource_type, standing.resources.as_ref()) {
-        lines.push(format!(
-            "{kind}: {}/50,000 this week, {}/200,000 in all",
-            grouped(amounts.weekly.into()),
-            grouped(amounts.total.into()),
-        ));
+        any = true;
+        resource_bar(
+            ui,
+            &format!("{kind} this week"),
+            amounts.weekly.into(),
+            WEEKLY_CAP,
+        );
+        resource_bar(
+            ui,
+            &format!("{kind} in all"),
+            amounts.total.into(),
+            TOTAL_CAP,
+        );
     }
     if let Some(suffused) = standing.suffused {
-        lines.push(format!("Suffused: {}", grouped(suffused.into())));
+        any = true;
+        ui.label(format!("Suffused: {}", grouped(suffused.into())));
     }
     if let Some(charges) = standing.covert_arts_charges {
-        lines.push(format!("Covert Arts charges: {charges}/200"));
+        any = true;
+        resource_bar(
+            ui,
+            "Covert Arts charges",
+            u64::try_from(charges).unwrap_or(0),
+            COVERT_ARTS_CAP,
+        );
     }
     if let Some(essence) = standing.shadow_essence {
-        lines.push(format!("Shadow essence: {essence}/5"));
+        any = true;
+        resource_bar(ui, "Shadow essence", essence.into(), SHADOW_ESSENCE_CAP);
     }
-    if lines.is_empty() {
+    if !any {
         ui.weak("Resources unknown");
     }
-    for line in lines {
-        ui.label(line);
-    }
+}
+
+/// The weekly cap on a profession's resource.
+const WEEKLY_CAP: u64 = 50_000;
+/// The cap on a profession's resource in all.
+const TOTAL_CAP: u64 = 200_000;
+/// The most Covert Arts charges held.
+const COVERT_ARTS_CAP: u64 = 200;
+/// The most shadow essence held.
+const SHADOW_ESSENCE_CAP: u64 = 5;
+
+/// One resource as a bar: `label`, how much of `cap`, said as numbers.
+fn resource_bar(ui: &mut egui::Ui, label: &str, amount: u64, cap: u64) {
+    let percent = u32::try_from(amount.saturating_mul(100) / cap.max(1)).unwrap_or(100);
+    let bar = Bar::new(
+        label,
+        Some(Amount {
+            percent: percent.min(100),
+            current: i32::try_from(amount).ok(),
+            max: i32::try_from(cap).ok(),
+        }),
+    )
+    .fill(theme::color(ui.ctx(), T::Mind))
+    .says(crate::bar::Says {
+        label: true,
+        numbers: true,
+        percent: false,
+        words: false,
+    });
+    ui.add(bar.fitted(ui));
 }
 
 /// Every objective the game has stated.

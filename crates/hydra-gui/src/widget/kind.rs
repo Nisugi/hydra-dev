@@ -77,6 +77,9 @@ pub(crate) enum Widget {
     Level,
     /// Physical and mental training points.
     TrainingPoints,
+    /// Physical training points converted to mental, as the `skills`
+    /// table's footer says.
+    ConvertedTrainingPoints,
     /// The experience numbers: total, field, ascension, long-term, deeds.
     ExperienceTotals,
     /// The spell prepared.
@@ -256,6 +259,7 @@ impl Widget {
             Widget::NextLevel,
             Widget::Level,
             Widget::TrainingPoints,
+            Widget::ConvertedTrainingPoints,
             Widget::ExperienceTotals,
             dialog("combat"),
             Widget::Combat,
@@ -358,6 +362,7 @@ impl Widget {
             Widget::NextLevel => "Next level",
             Widget::Level => "Level",
             Widget::TrainingPoints => "Training points",
+            Widget::ConvertedTrainingPoints => "Converted training points",
             Widget::ExperienceTotals => "Experience",
             Widget::Prepared => "Spell hand",
             Widget::Society => "Society rank",
@@ -436,6 +441,7 @@ impl Widget {
             | Widget::NextLevel
             | Widget::Level
             | Widget::TrainingPoints
+            | Widget::ConvertedTrainingPoints
             | Widget::ExperienceTotals
             | Widget::Combat => Group::Info,
             Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag => Group::Hydra,
@@ -466,6 +472,7 @@ impl Widget {
             | Widget::NextLevel
             | Widget::Level
             | Widget::TrainingPoints
+            | Widget::ConvertedTrainingPoints
             | Widget::ExperienceTotals
             | Widget::Prepared
             | Widget::Compass
@@ -625,6 +632,7 @@ impl Widget {
             | Widget::NextLevel
             | Widget::Level
             | Widget::TrainingPoints
+            | Widget::ConvertedTrainingPoints
             | Widget::Prepared
             | Widget::Society
             | Widget::Pulse => (260.0, LINE),
