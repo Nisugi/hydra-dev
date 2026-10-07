@@ -40,6 +40,7 @@
       <span id="state" class="small"></span>
     </div>
     <span id="clocks" class="clocks"></span>
+    <button id="view-open" class="ghost" aria-label="View: the page's shape">⋯</button>
     <button id="status-open" class="ghost" aria-label="Status: room, hands, spells">☰</button>
   </header>
   <div id="vitals" class="vitals"></div>
@@ -57,20 +58,21 @@
     <input id="line" type="text" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Command">
     <button type="submit">Send</button>
   </form>
+  <div id="veil" class="veil" hidden></div>
+  <aside id="drawer" class="drawer" aria-hidden="true" aria-label="Status">
+    <header class="drawer-head">
+      <strong>Status</strong>
+      <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
+    </header>
+    <section><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
+    <section><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
+    <section><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
+    <section><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
+    <section><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
+  </aside>
 </section>
 
-<div id="veil" class="veil" hidden></div>
-<aside id="drawer" class="drawer" aria-hidden="true" aria-label="Status">
-  <header class="drawer-head">
-    <strong>Status</strong>
-    <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
-  </header>
-  <section><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
-  <section><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
-  <section><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
-  <section><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
-  <section><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
-</aside>
+
 
 <!-- A wide screen's play page: the workspace's five zones of modules. Where
      each module sits is the workspace's; this is only where it starts. -->
@@ -79,6 +81,7 @@
     <nav class="menu-bar" aria-label="Menu">
       <button id="desktop-back" class="menu-button" type="button">◀ Hub</button>
       <span class="application-name">Hydra</span>
+      <button id="desktop-view" class="menu-button" type="button">View</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>

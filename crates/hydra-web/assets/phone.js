@@ -1,6 +1,7 @@
 // The phone's shape of the play page: the story filling the screen, the
 // gauges and hands above it, chips to read one stream at a time, a status
-// drawer from the right edge, and a compass floating over the story.
+// drawer from the right edge, and a compass floating over the story. In the
+// side column's shape the drawer stays open beside the story.
 //
 // It draws from the page's state (`play`, kept by app.js) with the same
 // module renderers as the workspace; what the player taps goes back
@@ -61,9 +62,21 @@ export class Phone {
     this.#compass();
   }
 
-  /** Show `play` from the start: its story, at the newest. */
-  show(play) {
+  /**
+   * Show `play` from the start: its story, at the newest; the status
+   * drawer kept open beside it when `column`.
+   */
+  show(play, column = false) {
     this.play = play;
+    this.column = column;
+    document.body.classList.toggle("shape-medium", column);
+    if (column) {
+      $("veil").hidden = true;
+      $("drawer").classList.remove("open");
+      $("drawer").setAttribute("aria-hidden", "false");
+    } else if (!this.#drawerOpen()) {
+      $("drawer").setAttribute("aria-hidden", "true");
+    }
     for (const id of this.streams) this.unread.set(id, 0);
     this.#choose("story");
     this.view();
@@ -119,7 +132,7 @@ export class Phone {
     renderCompass(compass, view.room.exits, (direction) => {
       if (!this.lifted) go(direction);
     });
-    if (this.#drawerOpen()) this.#drawStatus();
+    if (this.column || this.#drawerOpen()) this.#drawStatus();
   }
 
   /** The log showing now. */
@@ -219,7 +232,7 @@ export class Phone {
     const play = $("play");
     play.addEventListener("touchstart", (event) => {
       const touch = event.touches[0];
-      if (event.target.closest("#compass")) return;
+      if (this.column || event.target.closest("#compass")) return;
       const fromEdge = touch.clientX > window.innerWidth - EDGE_PX;
       if (this.#drawerOpen() || fromEdge) {
         swipe = { x: touch.clientX, y: touch.clientY };

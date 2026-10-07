@@ -227,7 +227,7 @@ a.link, span.link {
 }
 .sheet-title { color: var(--t-muted); margin-bottom: 6px; }
 .sheet .entry { display: block; width: 100%; text-align: left; margin: 4px 0; }
-.sheet .entry:disabled { color: var(--t-muted); }
+.sheet .entry:disabled { color: var(--t-muted); opacity: 0.6; }
 .sheet details { margin: 6px 0; }
 .sheet summary { padding: 8px 4px; color: var(--t-muted); cursor: pointer; }
 .sheet hr { border: none; border-top: 1px solid var(--t-line); margin: 8px 0; }
@@ -416,4 +416,46 @@ a.link, span.link {
   font: 12px system-ui, sans-serif;
   text-anchor: middle;
   dominant-baseline: middle;
+}
+
+/* The side column: the status drawer kept open beside the story. */
+body.shape-medium #play {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) min(340px, 42vw);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+}
+body.shape-medium #play > :not(.drawer) { grid-column: 1; }
+/* Each in its own row, so one hidden leaves the story its row. */
+body.shape-medium #play > .bar { grid-row: 1; }
+body.shape-medium #play > #vitals { grid-row: 2; }
+body.shape-medium #play > #hands { grid-row: 3; }
+body.shape-medium #play > .chips { grid-row: 4; }
+body.shape-medium #play > #story-wrap { grid-row: 5; }
+body.shape-medium #play > #play-said { grid-row: 6; }
+body.shape-medium #play > .input { grid-row: 7; }
+body.shape-medium #play > .drawer {
+  position: static;
+  grid-column: 2;
+  grid-row: 1 / -1;
+  width: auto;
+  transform: none;
+  transition: none;
+  padding-top: env(safe-area-inset-top);
+}
+body.shape-medium #status-open,
+body.shape-medium #drawer-close,
+body.shape-medium .veil {
+  display: none;
+}
+
+/* A short screen, a phone on its side: the hands are in the column, and
+   the compass is smaller. */
+@media (max-height: 500px) {
+  #play #hands { display: none; }
+  .float-compass {
+    grid-template-columns: repeat(4, 26px);
+    grid-template-rows: repeat(3, 26px);
+    gap: 2px;
+  }
+  .puck { width: 44px; height: 44px; font-size: 20px; }
 }

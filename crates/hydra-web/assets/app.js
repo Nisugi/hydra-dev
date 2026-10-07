@@ -5,10 +5,12 @@
 // as markup. The pairing comes once in the address (#pairing=...), is kept
 // in this browser, and is said first on every connection.
 //
-// A character is shown in one of two shapes, by the screen's width: the
-// workspace, its modules in five zones the player arranges (900 pixels and
-// wider), or the phone's page. Both draw from the same state, kept here as
-// Hydra's messages come.
+// A character is shown in one of three shapes: the workspace, its modules
+// in five zones the player arranges; the side column, the phone's page with
+// its status drawer kept open beside the story; or the phone's page. By the
+// screen's width unless the device chose one (View): 900 pixels and wider
+// the workspace, 600 the side column. All draw from the same state, kept
+// here as Hydra's messages come.
 
 import { DesktopWorkspace } from "./workspace.js";
 import { createDesktopWorkspaceStore } from "./workspace-persistence.js";
@@ -27,6 +29,14 @@ import { TouchWheel } from "./wheel.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
+const SHAPE_KEY = "hydra.shape";
+/** The shapes a device can choose, and what View calls each. */
+const SHAPES = [
+  ["auto", "Fit the screen"],
+  ["phone", "Phone"],
+  ["medium", "Side column"],
+  ["workspace", "Workspace"],
+];
 const SAID_FOR_MS = 8000;
 /** The streams the page shows, whose lines Hydra is asked for. */
 const STREAMS = ["thoughts", "familiar"];
@@ -376,9 +386,46 @@ register("conditions", ["view"], (body) => renderConditions(body, play.view));
 // ---- One character. ----
 
 const wideScreen = window.matchMedia("(min-width: 900px)");
+const mediumScreen = window.matchMedia("(min-width: 600px)");
+
+/** The shape this device chose, or `auto`. */
+function chosenShape() {
+  const chosen = stored(SHAPE_KEY);
+  return SHAPES.some(([id]) => id === chosen) ? chosen : "auto";
+}
+
+/**
+ * The shape a character is shown in now. A shape chosen needs room for
+ * it: below 600 pixels wide every shape is the phone's.
+ */
+function shape() {
+  const chosen = chosenShape();
+  if (!mediumScreen.matches) return "phone";
+  if (chosen !== "auto") return chosen;
+  return wideScreen.matches ? "workspace" : "medium";
+}
 
 function wide() {
-  return wideScreen.matches;
+  return shape() === "workspace";
+}
+
+/** View: the shapes to choose from, the one chosen marked. */
+function openView() {
+  const chosen = chosenShape();
+  const roomy = mediumScreen.matches;
+  openChoices(
+    "View",
+    SHAPES.map(([id, label]) => ({
+      label: `${id === chosen ? "✓ " : ""}${label}${
+        roomy || id === "auto" || id === "phone" ? "" : " — needs a wider screen"
+      }`,
+      disabled: !roomy && (id === "medium" || id === "workspace"),
+      act: () => {
+        store(SHAPE_KEY, id === "auto" ? null : id);
+        showShape();
+      },
+    })),
+  );
 }
 
 function attached(message) {
@@ -404,11 +451,12 @@ function showShape() {
     workspace.render(play, null);
     drawView();
   } else {
-    phone.show(play);
+    phone.show(play, shape() === "medium");
   }
 }
 
 wideScreen.addEventListener("change", showShape);
+mediumScreen.addEventListener("change", showShape);
 
 function drawView() {
   const view = play?.view;
@@ -449,6 +497,23 @@ function openMenu(noun, groups) {
       el.disabled = !entry.command;
       holder.append(el);
     }
+  }
+  $("sheet").hidden = false;
+}
+
+/** The sheet with `items`, each a label and what choosing it does. */
+function openChoices(title, items) {
+  $("sheet-title").textContent = title;
+  const entries = $("sheet-entries");
+  entries.replaceChildren();
+  for (const item of items) {
+    const el = button(item.label, () => {
+      closeMenu();
+      item.act();
+    });
+    el.className = "entry";
+    el.disabled = !!item.disabled;
+    entries.append(el);
   }
   $("sheet").hidden = false;
 }
@@ -503,6 +568,8 @@ function backToHub() {
 }
 
 $("back").addEventListener("click", backToHub);
+$("view-open").addEventListener("click", openView);
+$("desktop-view").addEventListener("click", openView);
 $("desktop-back").addEventListener("click", backToHub);
 
 $("bottom").addEventListener("click", () => phone.log().toBottom());
