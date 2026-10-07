@@ -37,6 +37,7 @@ pub async fn run(target: Target) -> Result<(), String> {
     let alone = crate::relay::alone(&handle, &login.game_code, &login.character);
     let lichs = crate::lich_command::Lichs::default();
     crate::commands::install(&handle, &login, alone, &lichs);
+    crate::table::give_aliases(&handle, &login.game_code, &login.character);
     lichs.at_start(&handle, &format!("{}:{}", login.game_code, login.character));
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();

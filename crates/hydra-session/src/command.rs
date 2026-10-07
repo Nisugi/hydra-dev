@@ -141,6 +141,11 @@ pub struct SessionHandle {
     log: std::sync::Arc<std::sync::OnceLock<crate::PlayerLog>>,
     /// The player's Lich, while one is attached (`lich`).
     pub(crate) lich: crate::lich::Shared,
+    /// The character's aliases, once the binary has said where they are.
+    aliases: std::sync::Arc<std::sync::OnceLock<crate::alias::Aliases>>,
+    /// What an alias still waiting to send is stopped by; replaced each time
+    /// it stops them.
+    alias_waits: std::sync::Arc<std::sync::Mutex<tokio_util::sync::CancellationToken>>,
 }
 
 impl SessionHandle {
@@ -156,6 +161,8 @@ impl SessionHandle {
             desk: crate::claimant::Slot::default(),
             log: std::sync::Arc::default(),
             lich: crate::lich::Shared::default(),
+            aliases: std::sync::Arc::default(),
+            alias_waits: std::sync::Arc::default(),
         }
     }
 
@@ -184,6 +191,13 @@ impl SessionHandle {
     #[must_use]
     pub fn set_desk(&self, desk: crate::claimant::Desk) -> bool {
         self.desk.set(desk).is_ok()
+    }
+
+    /// Expand what is typed through `aliases` ([`crate::alias`]). Once per
+    /// session: `false` if they are already set.
+    #[must_use]
+    pub fn set_aliases(&self, aliases: crate::alias::Aliases) -> bool {
+        self.aliases.set(aliases).is_ok()
     }
 
     /// The command symbol, once a desk is set.
@@ -229,8 +243,17 @@ impl SessionHandle {
     }
 
     /// Drop every command still waiting to be sent: how many. The one in
-    /// flight, already written, waits for its answer as ever.
+    /// flight, already written, waits for its answer as ever. An alias still
+    /// waiting to send the rest of its commands sends none of them.
     pub async fn clear_queue(&self) -> usize {
+        {
+            let mut waits = self
+                .alias_waits
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            waits.cancel();
+            *waits = tokio_util::sync::CancellationToken::new();
+        }
         let (reply, answer) = oneshot::channel();
         if !self.inbox(Inbox::Clear(reply)).await {
             return 0;
@@ -298,15 +321,94 @@ impl SessionHandle {
         self.to_the_game(line, origin, deadline).await
     }
 
-    /// What the player typed at a window. Hydra's, by its symbol; then
-    /// Lich's, by Lich's symbol, or, while the player's Lich runs, any line,
-    /// for its aliases and hooks, and Lich sends what it makes of it. The rest
-    /// is **written to the game at once**, in the order typed, without waiting
-    /// for the last line's answer: typed lines go straight through, and the
-    /// game paces what it is sent. Waiting for each
+    /// What the player typed at a window: first through the character's
+    /// aliases ([`crate::alias`]), each command an alias makes then sent as
+    /// typed, and never expanded again. A wait in an alias holds only that
+    /// alias: what follows it is sent when it is due, and what is typed
+    /// meanwhile goes at once. What an alias cannot send, or has no place
+    /// for, is said.
+    pub async fn send_typed(&self, line: &str) -> Outcome {
+        let Some(aliases) = self.aliases.get() else {
+            return self.send_as_typed(line).await;
+        };
+        let expanded = aliases.expand(line);
+        if let Some(problem) = aliases.problem() {
+            self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, problem).answering());
+        }
+        match expanded {
+            None => self.send_as_typed(line).await,
+            Some(Err(why)) => {
+                self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, why).answering());
+                Outcome::Claimed
+            }
+            Some(Ok(expanded)) => self.run_alias(expanded).await,
+        }
+    }
+
+    /// Send an alias's commands as typed, in order; from its first wait on,
+    /// on a task of its own, which [`Self::clear_queue`] stops.
+    async fn run_alias(&self, expanded: crate::alias::Expanded) -> Outcome {
+        use crate::steps::Step;
+        if let Some(rest) = &expanded.dropped {
+            self.say_unlogged(
+                crate::Notice::line(
+                    crate::NoticeKind::Info,
+                    format!(
+                        "The alias {} has more than one command and no \\? for `{rest}`: it was \
+                         not sent.",
+                        expanded.trigger
+                    ),
+                )
+                .answering(),
+            );
+        }
+        let mut outcome = Outcome::Claimed;
+        let mut steps = expanded.steps.into_iter();
+        while let Some(step) = steps.next() {
+            match step {
+                Step::Line(line) => outcome = self.send_as_typed(&line).await,
+                Step::Wait(wait) => {
+                    let rest: Vec<Step> = std::iter::once(Step::Wait(wait)).chain(steps).collect();
+                    let stopped = self
+                        .alias_waits
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .child_token();
+                    let handle = self.clone();
+                    tokio::spawn(async move {
+                        for step in rest {
+                            match step {
+                                Step::Wait(wait) => {
+                                    tokio::select! {
+                                        () = stopped.cancelled() => return,
+                                        () = tokio::time::sleep(wait) => {}
+                                    }
+                                }
+                                Step::Line(line) => {
+                                    if stopped.is_cancelled() {
+                                        return;
+                                    }
+                                    let _ = handle.send_as_typed(&line).await;
+                                }
+                            }
+                        }
+                    });
+                    break;
+                }
+            }
+        }
+        outcome
+    }
+
+    /// A line as the player typed it, past the aliases. Hydra's, by its
+    /// symbol; then Lich's, by Lich's symbol, or, while the player's Lich
+    /// runs, any line, for its aliases and hooks, and Lich sends what it
+    /// makes of it. The rest is **written to the game at once**, in the order
+    /// typed, without waiting for the last line's answer: typed lines go
+    /// straight through, and the game paces what it is sent. Waiting for each
     /// answer, a key held on `look` was still being sent seconds after it was
     /// let go. Only Hydra's own lines ([`Self::send`]) wait in the queue.
-    pub async fn send_typed(&self, line: &str) -> Outcome {
+    async fn send_as_typed(&self, line: &str) -> Outcome {
         if self.claim(line, Origin::Player).is_some() {
             return Outcome::Claimed;
         }

@@ -107,6 +107,7 @@ impl Table {
         let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
+        give_aliases(&handle, &login.game_code, &character);
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
@@ -487,6 +488,16 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
     match roster::record(dir, entry) {
         Ok(()) => format!("{character} is on the roster."),
         Err(e) => format!("The roster could not be changed: {e}"),
+    }
+}
+
+/// What the character `name` on the game `game_code` is typed expands
+/// through its aliases, in the data folder (`hydra_session::alias`).
+pub(crate) fn give_aliases(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
+    if let Some(aliases) =
+        hydra_session::alias::Aliases::for_character(crate::account::data_dir(), game_code, name)
+    {
+        let _ = handle.set_aliases(aliases);
     }
 }
 

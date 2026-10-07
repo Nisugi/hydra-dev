@@ -31,7 +31,9 @@
 //! alias can loop.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 
@@ -264,6 +266,88 @@ fn quoted(text: &str) -> String {
     }
     out.push('"');
     out
+}
+
+/// One character's aliases, as its session expands what is typed: the file
+/// read again whenever its modified time moves, so a change by hand or by
+/// `.alias` holds from the next line.
+#[derive(Debug)]
+pub struct Aliases {
+    dir: PathBuf,
+    character: String,
+    read: Mutex<Read>,
+}
+
+/// The file as last read.
+#[derive(Debug, Default)]
+struct Read {
+    /// When it was modified, as last looked; `None`, not there.
+    modified: Option<SystemTime>,
+    /// It has been looked at.
+    looked: bool,
+    file: Arc<AliasFile>,
+    /// Why it did not read, until said.
+    problem: Option<String>,
+}
+
+impl Aliases {
+    /// The aliases of the character keyed `character` ([`character`]),
+    /// from the data folder `dir`.
+    #[must_use]
+    pub fn new(dir: PathBuf, character: String) -> Self {
+        Self {
+            dir,
+            character,
+            read: Mutex::default(),
+        }
+    }
+
+    /// The aliases of the character `name` on the game `game_code`, from the
+    /// data folder `dir`; `None` for a game Hydra does not know.
+    #[must_use]
+    pub fn for_character(dir: PathBuf, game_code: &str, name: &str) -> Option<Self> {
+        let instance = hydra_net::instance(game_code)?;
+        Some(Self::new(dir, character(instance, name)))
+    }
+
+    /// What `line` expands to; `None` when no alias fits. A file that does
+    /// not read has no aliases until it does.
+    #[must_use]
+    pub fn expand(&self, line: &str) -> Option<Result<Expanded, String>> {
+        self.fresh().expand(Some(&self.character), line)
+    }
+
+    /// Why the file did not read, once.
+    pub fn problem(&self) -> Option<String> {
+        self.read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .problem
+            .take()
+    }
+
+    /// The file, read again when it changed.
+    fn fresh(&self) -> Arc<AliasFile> {
+        let modified = std::fs::metadata(self.dir.join(FILE))
+            .and_then(|meta| meta.modified())
+            .ok();
+        let mut read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        if !read.looked || read.modified != modified {
+            read.looked = true;
+            read.modified = modified;
+            match AliasFile::load(&self.dir) {
+                Ok(file) => {
+                    read.file = Arc::new(file);
+                    read.problem = None;
+                }
+                Err(why) => {
+                    read.file = Arc::default();
+                    read.problem = Some(format!("No aliases while {why}"));
+                }
+            }
+        }
+        Arc::clone(&read.file)
+    }
 }
 
 /// Change the file in the data folder `dir` by `change`, and write it,
