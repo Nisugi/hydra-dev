@@ -342,6 +342,31 @@ pub(super) fn stream(
         return None;
     }
     let mut clicked = None;
+    // A listing stream -- the worn items, the spells, the bounty, the
+    // society, the reserve -- is cleared and written whole each time the
+    // game sends it: a list that scrolls, never a story that splits.
+    if super::kind::PANEL_STREAMS
+        .iter()
+        .any(|(panel, _)| *panel == stream)
+    {
+        let scroll = super::split::asked(ui, id);
+        egui::ScrollArea::vertical()
+            .min_scrolled_height(0.0)
+            .id_salt(id.with("panel"))
+            .auto_shrink(false)
+            .show(ui, |ui| {
+                super::split::keyed(ui, scroll, |ui| {
+                    let Some(kept) = kept else {
+                        ui.weak("Nothing yet");
+                        return;
+                    };
+                    for (at, runs) in &kept.lines {
+                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                    }
+                });
+            });
+        return clicked;
+    }
     // Its first kept line's number: what it heard, less what it keeps.
     let first = kept.map_or(0, |kept| {
         kept.heard

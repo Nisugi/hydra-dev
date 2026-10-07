@@ -93,7 +93,12 @@ impl TitleBarPage {
         values: &[String],
     ) -> Option<Vec<Item>> {
         let mut now: Option<Vec<Item>> = None;
+        // Pickers run on to the next line when the row is full, never off
+        // the page's edge.
+        let width = ui.available_width();
+        ui.set_max_width(width);
         ui.horizontal_wrapped(|ui| {
+            ui.set_max_width(width);
             for (at, item) in items.iter().enumerate() {
                 let picked = picker(ui, (side.key(), at), &item.label(), true, |ui| {
                     choices(ui, Some(item))
