@@ -32,6 +32,6 @@ pub use history::{History, MAX_HISTORY};
 pub use hub::{Account, HubControl, HubRequest, Listing, Login, Password, RosterCard, Saved};
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
-pub use run::{RunLink, StyledRun, styled};
+pub use run::{RunLink, StyledRun, game_line, preset_token, run_token, styled};
 pub use story::{Shown, Story};
 pub use view::{PlayView, RoomView, VitalView, room_description};

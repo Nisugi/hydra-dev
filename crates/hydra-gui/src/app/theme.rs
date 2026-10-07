@@ -68,6 +68,7 @@ impl App {
         self.looks.wear_again();
         self.give_fonts(context);
         crate::theme::wear(context, outfit);
+        self.sessions.wore(outfit.palette);
     }
 
     /// Give egui the fonts Hydra's theme and each character's own name.
@@ -206,9 +207,12 @@ impl App {
         let path = folder.join(format!("{stem}.toml"));
         // Two names may make one file name ("Storm 2.0", "Storm 2-0"): the
         // other theme is not written over.
-        if let Some(there) = self.themes.names().into_iter().find(|name| {
-            hydra_ui::theme::file_stem(name) == stem && *name != theme.name
-        }) {
+        if let Some(there) = self
+            .themes
+            .names()
+            .into_iter()
+            .find(|name| hydra_ui::theme::file_stem(name) == stem && *name != theme.name)
+        {
             return format!(
                 "{} already holds the theme {there}: give this one another name.",
                 path.display()

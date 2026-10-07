@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hydra">
+<meta name="theme-color" content="#0d1115">
+<title>Hydra</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div id="banner" hidden></div>
+
+<section id="hub" hidden>
+  <header class="bar">
+    <h1>Hydra</h1>
+    <span id="link-state" class="muted"></span>
+  </header>
+  <p id="hub-said" class="said" hidden></p>
+  <h2>Characters</h2>
+  <div id="cards" class="cards"></div>
+  <p id="no-cards" class="muted" hidden>No character is running.</p>
+  <h2>Not running</h2>
+  <div id="offered" class="offered"></div>
+  <p id="no-offered" class="muted" hidden>No other character can be started from here: one needs a kept password, which the desktop's hub keeps at its first login.</p>
+</section>
+
+<section id="play" hidden>
+  <header class="bar">
+    <button id="back" class="ghost" aria-label="Back to the hub">◀</button>
+    <div class="who">
+      <strong id="name"></strong>
+      <span id="state" class="small"></span>
+    </div>
+    <span id="clocks" class="clocks"></span>
+    <button id="room-toggle" class="ghost" aria-expanded="false">Room</button>
+  </header>
+  <div id="vitals" class="vitals"></div>
+  <div id="hands" class="hands"></div>
+  <div id="room" class="room" hidden></div>
+  <div id="story-wrap">
+    <div id="story" class="story" aria-live="off"></div>
+    <button id="bottom" class="bottom" hidden>↓ Newest</button>
+  </div>
+  <p id="play-said" class="said" hidden></p>
+  <form id="input" class="input" autocomplete="off">
+    <input id="line" type="text" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Command">
+    <button type="submit">Send</button>
+  </form>
+</section>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="sheet-body" role="dialog" aria-modal="true">
+    <div class="sheet-title" id="sheet-title"></div>
+    <div id="sheet-entries"></div>
+    <button id="sheet-close" class="ghost wide">Close</button>
+  </div>
+</div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,255 @@
+/* Hydra's web page. Colours are the theme's tokens, set by the page as
+   --t-<name> from the window's palette; these are what shows before it
+   comes. */
+:root {
+  --t-canvas: #0d1115;
+  --t-surface: #181e24;
+  --t-raised: #20272e;
+  --t-inset: #11161b;
+  --t-line: #35404a;
+  --t-text: #dddcd7;
+  --t-muted: #a4aeb7;
+  --t-accent: #d7ad63;
+  --t-link: #6ca6e0;
+  --t-command: #6ca6e0;
+  --t-warning: #e0b84c;
+  --t-wrong: #e06c6c;
+  --t-hydra: #a4aeb7;
+  --t-health: #c0392b;
+  --t-mana: #3b7dd8;
+  --t-stamina: #d4a017;
+  --t-spirit: #8e6cc9;
+  --t-creature: #e8a33c;
+  --t-room_name: #f0d090;
+  --story-size: 15px;
+  --gap: 8px;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--t-canvas);
+  color: var(--t-text);
+  font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+
+button, input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  background: var(--t-raised);
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  padding: 6px 12px;
+  min-height: 36px;
+  cursor: pointer;
+}
+button:active { background: var(--t-inset); }
+button.ghost { background: transparent; border-color: transparent; }
+button.wide { width: 100%; }
+
+.muted { color: var(--t-muted); }
+.small { font-size: 12px; }
+.said { margin: 4px 16px; color: var(--t-hydra); }
+
+#banner {
+  position: fixed;
+  top: env(safe-area-inset-top);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  padding: 8px 16px;
+  background: var(--t-warning);
+  color: var(--t-canvas);
+  text-align: center;
+}
+
+/* The hub. */
+#hub { padding: 0 16px 24px; max-width: 900px; margin: 0 auto; }
+#hub h1 { margin: 0; font-size: 20px; }
+#hub h2 { font-size: 14px; color: var(--t-muted); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
+
+.bar {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  min-height: 48px;
+}
+
+.cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.card {
+  background: var(--t-surface);
+  border: 1px solid var(--t-line);
+  border-radius: 10px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.card .top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.card .name { font-weight: 600; font-size: 17px; }
+.card .room { color: var(--t-muted); font-size: 13px; min-height: 1em; }
+.card .actions { display: flex; gap: 8px; }
+.card .actions button { flex: 1; }
+.card button.play { background: var(--t-accent); color: var(--t-canvas); border-color: var(--t-accent); font-weight: 600; }
+
+.offered { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Gauges, on the hub's cards and the play page. */
+.vitals { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.gauge {
+  position: relative;
+  height: 18px;
+  background: var(--t-inset);
+  border-radius: 4px;
+  overflow: hidden;
+  font-size: 11px;
+}
+.gauge .fill { position: absolute; inset: 0 auto 0 0; opacity: 0.85; }
+.gauge .label {
+  position: relative;
+  padding: 0 4px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+  color: #fff;
+}
+
+/* The play page: header, gauges, hands, the story filling what is left,
+   the input at the bottom. */
+#play {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  height: calc(100dvh - env(safe-area-inset-top));
+}
+#play[hidden] { display: none; }
+#play > .bar { padding: 0 8px; border-bottom: 1px solid var(--t-line); background: var(--t-surface); }
+#play .who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#play .who strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#play #vitals { padding: 6px 8px 0; }
+.clocks { font-variant-numeric: tabular-nums; font-weight: 600; }
+.clocks .rt { color: var(--t-wrong); }
+.clocks .ct { color: var(--t-mana); margin-left: 6px; }
+
+.hands { display: flex; gap: 12px; padding: 4px 8px; font-size: 13px; color: var(--t-muted); }
+.hands span.hand { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.room {
+  max-height: 40dvh;
+  overflow-y: auto;
+  padding: 8px;
+  margin: 0 8px;
+  background: var(--t-surface);
+  border: 1px solid var(--t-line);
+  border-radius: 8px;
+  font-size: var(--story-size);
+}
+.room[hidden] { display: none; }
+.room .title { color: var(--t-room_name); font-weight: 600; }
+.room p { margin: 4px 0; }
+.room .exits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.room .exits button { min-height: 32px; padding: 4px 10px; }
+
+#story-wrap { position: relative; flex: 1; min-height: 0; }
+.story {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px;
+  font-size: var(--story-size);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.story .line { min-height: 1.4em; }
+.story .gap { text-align: center; }
+.mono { font-family: ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace; font-size: 0.92em; }
+.bottom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  background: var(--t-accent);
+  color: var(--t-canvas);
+  border: none;
+  border-radius: 18px;
+  font-weight: 600;
+}
+
+a.link, span.link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.input {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px calc(6px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--t-line);
+  background: var(--t-surface);
+}
+/* 16px at least: a phone zooms the page into a smaller field. */
+.input input {
+  flex: 1;
+  min-width: 0;
+  font-size: max(16px, var(--story-size));
+  padding: 8px 10px;
+  background: var(--t-inset);
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+}
+
+/* The object menu, a sheet from the bottom. */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: color-mix(in srgb, #000 55%, transparent);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.sheet[hidden] { display: none; }
+.sheet-body {
+  width: 100%;
+  max-width: 520px;
+  max-height: 70dvh;
+  overflow-y: auto;
+  background: var(--t-surface);
+  border-top-left-radius: 14px;
+  border-top-right-radius: 14px;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
+}
+.sheet-title { color: var(--t-muted); margin-bottom: 6px; }
+.sheet .entry { display: block; width: 100%; text-align: left; margin: 4px 0; }
+.sheet .entry:disabled { color: var(--t-muted); }
+.sheet details { margin: 6px 0; }
+.sheet summary { padding: 8px 4px; color: var(--t-muted); cursor: pointer; }
+.sheet hr { border: none; border-top: 1px solid var(--t-line); margin: 8px 0; }
+
+/* A wider screen: the room beside the story. */
+@media (min-width: 900px) {
+  #play { display: grid; grid-template-columns: 1fr 340px; grid-template-rows: auto auto auto 1fr auto auto; }
+  #play > .bar, #play #vitals, #play .hands, #play-said, #play .input { grid-column: 1 / -1; }
+  #play #story-wrap { grid-column: 1; grid-row: 4; }
+  #play .room { grid-column: 2; grid-row: 4; max-height: none; margin: 8px; }
+  #play .room[hidden] { display: block; }
+  #room-toggle { display: none; }
+}

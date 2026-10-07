@@ -5,6 +5,8 @@ use hydra_protocol::frame::{Link, LinkKind};
 use hydra_protocol::runs::Run;
 use serde::{Deserialize, Serialize};
 
+use crate::theme::Token;
+
 /// Text and the game's structural styling. A preset is the game's own name
 /// for a look (`speech`, `roomName`), never a colour: the frontend picks the
 /// colour.
@@ -88,6 +90,69 @@ impl RunLink {
             LinkKind::NotActionable => None,
         }
     }
+}
+
+/// Which colour of the theme's draws `run`, when its own does not: the
+/// creature colour for a bold one (the game's bold marks a creature, as the
+/// `bold` preset colours it), else a link's ([`Token::Link`], or
+/// [`Token::Command`] for one that sends a command), else its preset's
+/// ([`preset_token`]); `None` for the text colour. A link comes before a
+/// preset so that one in a room's description or in speech is seen as a
+/// link.
+#[must_use]
+pub fn run_token(run: &StyledRun) -> Option<Token> {
+    if run.bold {
+        return Some(Token::Creature);
+    }
+    if let Some(link) = &run.link {
+        return Some(match link {
+            RunLink::Command { .. } => Token::Command,
+            _ => Token::Link,
+        });
+    }
+    run.preset.as_deref().and_then(preset_token)
+}
+
+/// The theme's colour for a game preset; `None` for one it does not
+/// colour. Wrayth's presets, and the `roomDesc` style; `bold` is Wrayth's
+/// name for what the wire calls `monsterbold`.
+#[must_use]
+pub fn preset_token(name: &str) -> Option<Token> {
+    Some(match name {
+        "roomName" => Token::RoomName,
+        "roomDesc" => Token::RoomDesc,
+        "monsterbold" | "bold" => Token::Creature,
+        "speech" => Token::Speech,
+        "whisper" => Token::Whisper,
+        "thought" => Token::Thought,
+        "watching" => Token::Watching,
+        "command" => Token::Command,
+        "link" | "links" => Token::Link,
+        "selectedLink" => Token::SelectedLink,
+        _ => return None,
+    })
+}
+
+/// A line the game gave to send on a click, checked: one line, no control
+/// characters, and not marked as Hydra's or Lich's (`symbols`), which a
+/// line from the game -- or from anyone between it and here, the stream
+/// being plain text -- must not be able to run. Its own `_` commands
+/// (`_menu`, `_drag`) are the game's, and go.
+///
+/// # Errors
+///
+/// Why it is not sent, for the player.
+pub fn game_line(line: &str, (hydra, lich): (char, char)) -> Result<&str, String> {
+    if line.chars().any(char::is_control) {
+        return Err(format!("the game's {line:?} is more than one line."));
+    }
+    let start = line.trim_start().chars().next();
+    if start == Some(hydra) || start == Some(lich) {
+        return Err(format!(
+            "the game's {line:?} is marked as Hydra's or Lich's, which it cannot run."
+        ));
+    }
+    Ok(line)
 }
 
 /// The game's runs as a frontend draws them.

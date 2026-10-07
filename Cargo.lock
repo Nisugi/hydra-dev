@@ -1808,6 +1808,7 @@ dependencies = [
  "hydra-session",
  "hydra-travel",
  "hydra-ui",
+ "hydra-web",
  "keyring",
  "rpassword",
  "serde",
@@ -1836,6 +1837,7 @@ dependencies = [
  "hydra-ui",
  "image",
  "notify-rust",
+ "qrcode",
  "rodio",
  "serde",
  "serde_json",
@@ -1957,6 +1959,24 @@ dependencies = [
  "regex",
  "serde",
  "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
+name = "hydra-web"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "getrandom 0.3.4",
+ "hydra-gui",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "hydra-ui",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
@@ -3552,6 +3572,12 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-error"

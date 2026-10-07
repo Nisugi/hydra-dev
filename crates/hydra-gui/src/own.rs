@@ -11,6 +11,9 @@
 //! - **The theme**: the one worn, Despana unless chosen;
 //!   and, with *Follow the computer* on, a light one worn while the
 //!   computer is in light mode.
+//! - **The web page**: off unless switched on, and the port it is served
+//!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
+//!   that has the pairing can play; the hub shows the address.
 //!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
@@ -30,6 +33,9 @@ pub(crate) const PAGE: &str = "window";
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
 
+/// The port the web page is served on unless chosen.
+pub const WEB_PORT: u16 = 8040;
+
 /// The file as written: a key it leaves out is at its default.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +50,10 @@ struct File {
     light_theme: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     follow_computer: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    web_page: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    web_port: Option<u16>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -93,6 +103,17 @@ impl Own {
     /// Whether the theme follows the computer's dark or light mode.
     pub(crate) fn follow_computer(&self) -> bool {
         self.file.follow_computer.unwrap_or(false)
+    }
+
+    /// The port the web page is served on, when it is switched on.
+    pub(crate) fn web(&self) -> Option<u16> {
+        self.file.web_page.unwrap_or(false).then(|| self.web_port())
+    }
+
+    /// The port the web page is served on when on: [`WEB_PORT`] unless
+    /// chosen.
+    fn web_port(&self) -> u16 {
+        self.file.web_port.unwrap_or(WEB_PORT)
     }
 
     /// Why the file does not read, if it does not.
@@ -195,6 +216,30 @@ impl Own {
                     self.light_theme(),
                     self.file.light_theme.is_some(),
                 ),
+                toggle(
+                    "web_page",
+                    "Web page",
+                    "Serve Hydra's web page to the home network, at once: a phone or a \
+                     tablet opens the address the hub shows, or scans its code, and plays. \
+                     Only a device given the pairing in that address can.",
+                    self.file.web_page.unwrap_or(false),
+                    self.file.web_page,
+                ),
+                Row {
+                    key: "web_port".to_owned(),
+                    label: "Web page port".to_owned(),
+                    help: format!(
+                        "The port the web page is served on, {WEB_PORT} unless chosen; a \
+                         change moves it at once."
+                    ),
+                    kind: RowKind::Whole {
+                        min: 1024,
+                        max: u32::from(u16::MAX),
+                    },
+                    value: Value::Text(self.web_port().to_string()),
+                    here: self.file.web_port.is_some(),
+                    from: None,
+                },
             ],
         }
     }
@@ -220,6 +265,24 @@ impl Own {
                 self.keep(file)?;
                 return Ok(format!("The light theme is {}.", self.light_theme()));
             }
+            "web_port" => {
+                let port = match named {
+                    None => None,
+                    Some(typed) => Some(
+                        typed
+                            .parse::<u16>()
+                            .ok()
+                            .filter(|port| *port >= 1024)
+                            .ok_or_else(|| {
+                                format!("The web page's port is from 1024 to 65535, not {typed}.")
+                            })?,
+                    ),
+                };
+                let mut file = self.file.clone();
+                file.web_port = port.filter(|port| *port != WEB_PORT);
+                self.keep(file)?;
+                return Ok(format!("The web page's port is {}.", self.web_port()));
+            }
             _ => {}
         }
         let on = match to {
@@ -241,6 +304,16 @@ impl Own {
                         "does not follow"
                     }
                 ))
+            }
+            "web_page" => {
+                let mut file = self.file.clone();
+                file.web_page = on.filter(|on| *on);
+                self.keep(file)?;
+                Ok(if self.web().is_some() {
+                    "The web page is served: the hub shows its address.".to_owned()
+                } else {
+                    "The web page is not served.".to_owned()
+                })
             }
             "player_log" => {
                 self.set_player_log(on.unwrap_or(true))?;

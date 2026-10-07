@@ -8,17 +8,13 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, Pos2, TextStyle};
 use hydra_ui::theme::{Palette, Token};
-use hydra_ui::{RunLink, StyledRun};
+use hydra_ui::{RunLink, StyledRun, run_token};
 
 use crate::theme::rgb;
 
 /// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
-/// own colour (a highlight's), else the creature colour for a bold one
-/// (the game's bold marks a creature, as the `bold` preset colours it),
-/// else a link's ([`Token::Link`]), else its preset's ([`preset`]), else
-/// the text colour; monospace runs in the monospace font. A link comes
-/// before a preset so that one in a room's description or in speech is
-/// seen as a link.
+/// own colour (a highlight's), else its theme colour ([`run_token`]), else
+/// the text colour; monospace runs in the monospace font.
 pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
     let body = crate::theme::story_font(style);
     let mono = TextStyle::Monospace.resolve(style);
@@ -37,16 +33,7 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .color
                     .as_deref()
                     .and_then(|hex| Color32::from_hex(hex).ok())
-                    .or_else(|| run.bold.then(|| rgb(palette.get(Token::Creature))))
-                    .or_else(|| {
-                        run.link.as_ref().map(|link| {
-                            rgb(palette.get(match link {
-                                RunLink::Command { .. } => Token::Command,
-                                _ => Token::Link,
-                            }))
-                        })
-                    })
-                    .or_else(|| run.preset.as_deref().and_then(|name| preset(name, palette)))
+                    .or_else(|| run_token(run).map(|token| rgb(palette.get(token))))
                     .unwrap_or_else(|| style.visuals.text_color()),
                 background: run
                     .background
@@ -58,27 +45,6 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
         );
     }
     job
-}
-
-/// The colour of a game preset in `palette`; `None` for one it does not
-/// colour.
-pub(crate) fn preset(name: &str, palette: &Palette) -> Option<Color32> {
-    // Wrayth's presets, and the `roomDesc` style; `bold` is Wrayth's name
-    // for what the wire calls `monsterbold`.
-    let token = match name {
-        "roomName" => Token::RoomName,
-        "roomDesc" => Token::RoomDesc,
-        "monsterbold" | "bold" => Token::Creature,
-        "speech" => Token::Speech,
-        "whisper" => Token::Whisper,
-        "thought" => Token::Thought,
-        "watching" => Token::Watching,
-        "command" => Token::Command,
-        "link" | "links" => Token::Link,
-        "selectedLink" => Token::SelectedLink,
-        _ => return None,
-    };
-    Some(rgb(palette.get(token)))
 }
 
 /// The links in `job` to the thing a controller's interact mode has in

@@ -169,12 +169,14 @@ impl Seat {
 
     /// Its command symbol as its session holds it now; `None` before the
     /// session has its command line, or with no session.
-    pub(crate) fn symbol(&self) -> Option<char> {
+    #[must_use]
+    pub fn symbol(&self) -> Option<char> {
         self.handle.as_ref()?.symbol()
     }
 
     /// The symbol its session takes as Lich's, once it has a session.
-    pub(crate) fn lich_symbol(&self) -> Option<char> {
+    #[must_use]
+    pub fn lich_symbol(&self) -> Option<char> {
         self.handle
             .as_ref()
             .map(hydra_session::SessionHandle::lich_symbol)

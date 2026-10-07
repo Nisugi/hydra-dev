@@ -101,6 +101,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
     pub(crate) said: Option<&'a str>,
+    /// Where the web page's server is, while it is wanted.
+    pub(crate) web_at: Option<&'a crate::WebAt>,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -119,6 +121,8 @@ pub(crate) struct Hub {
     told: Option<String>,
     /// Each live card shows how quick its window is.
     pub(crate) perf: bool,
+    /// The web page's address and its code are shown.
+    web: bool,
 }
 
 /// A card's width inside its frame: its four bars and the gaps between
@@ -190,8 +194,17 @@ impl Hub {
                 if let Some(action) = editors(ui) {
                     asked = Some(action);
                 }
+                if view.web_at.is_some() {
+                    ui.toggle_value(&mut self.web, "Web page")
+                        .on_hover_text("The web page's address, and a code a phone scans to open it");
+                }
             });
         });
+        if self.web
+            && let Some(at) = view.web_at
+        {
+            web_page(ui, at);
+        }
         if self.confirming {
             ui.horizontal(|ui| {
                 ui.label(SHUT_DOWN_QUESTION);
@@ -245,6 +258,71 @@ impl Hub {
     pub(crate) fn confirm_shutdown(&mut self) {
         self.tab = Tab::Live;
         self.confirming = true;
+    }
+}
+
+/// The web page's address, its pairing in it, and the same as a code a
+/// phone's camera opens; or why it is not served.
+fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
+    match at {
+        crate::WebAt::Failed(why) => {
+            ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
+        }
+        crate::WebAt::Listening(address) => {
+            ui.horizontal(|ui| {
+                qr(ui, address);
+                ui.vertical(|ui| {
+                    ui.label(
+                        "Open this on a phone or tablet on the home network, or scan the code:",
+                    );
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(address).monospace()).selectable(true),
+                    );
+                    if ui.button("Copy").clicked() {
+                        ui.ctx().copy_text(address.clone());
+                    }
+                    ui.weak("The address holds the pairing: give it only to your own devices.");
+                });
+            });
+        }
+    }
+}
+
+/// `text` as a QR code, dark on light whatever the theme, so a camera
+/// reads it.
+fn qr(ui: &mut egui::Ui, text: &str) {
+    let Ok(code) = qrcode::QrCode::new(text.as_bytes()) else {
+        return;
+    };
+    let width = code.width();
+    let colors = code.to_colors();
+    // A quiet zone of four modules round it, as readers want.
+    let modules = width + 8;
+    let module = 3.0;
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a code is under 200 modules wide"
+    )]
+    let side = modules as f32 * module;
+    let (area, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+    response
+        .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Image, true, "Web page code"));
+    let painter = ui.painter();
+    painter.rect_filled(area, 0.0, egui::Color32::WHITE);
+    for (at, color) in colors.iter().enumerate() {
+        if *color != qrcode::Color::Dark {
+            continue;
+        }
+        #[expect(clippy::cast_precision_loss, reason = "as above")]
+        let (x, y) = (((at % width) + 4) as f32, ((at / width) + 4) as f32);
+        painter.rect_filled(
+            egui::Rect::from_min_size(
+                area.min + egui::vec2(x * module, y * module),
+                egui::vec2(module, module),
+            ),
+            0.0,
+            egui::Color32::BLACK,
+        );
     }
 }
 
@@ -501,7 +579,8 @@ fn group_text(state: &hydra_model::GameState) -> Option<String> {
 }
 
 /// What a card calls a connection, and the colour it says it in.
-pub(crate) const fn connection(lifecycle: State) -> (&'static str, T) {
+#[must_use]
+pub const fn connection(lifecycle: State) -> (&'static str, T) {
     match lifecycle {
         State::Connecting => ("Connecting", T::Accent),
         State::Syncing => ("Logging in", T::Accent),
@@ -555,6 +634,7 @@ mod tests {
                     roster: &scene.roster,
                     listing: scene.listing.as_ref(),
                     said: None,
+                    web_at: None,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
                     scene.asked.push(asked);
@@ -584,6 +664,7 @@ mod tests {
                     roster: &[],
                     listing: None,
                     said: None,
+                    web_at: None,
                 };
                 hub.show(ui, &view);
             },

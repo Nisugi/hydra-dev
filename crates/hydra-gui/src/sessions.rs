@@ -6,12 +6,19 @@
 //! character as it starts one, unseats one it takes off, and tells the board
 //! the roster, the characters it can start, and an account's listing. The
 //! hub asks it through [`HubControl`], and the answer is shown for a while.
+//!
+//! The web page reads the same board: the colours the window wears, and
+//! whether the page is wanted and on which port, which the window sets from
+//! its own settings and the page's server follows ([`Sessions::web_wanted`]);
+//! the server says where it listens, or why it does not, for the hub.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use hydra_ui::settings::Page;
+use hydra_ui::theme::Palette;
 use hydra_ui::{HubControl, HubRequest, Listing, RosterCard};
+use tokio::sync::watch;
 
 use crate::highlights::Highlights;
 use crate::seat::{Seat, Wake};
@@ -20,11 +27,28 @@ use crate::seat::{Seat, Wake};
 const SAID_FOR: Duration = Duration::from_secs(8);
 
 /// The board, shared: clones are the same board.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Sessions {
     board: Arc<Mutex<Board>>,
     wake: Wake,
     highlights: Highlights,
+    /// The port the web page is wanted on; `None`, not wanted.
+    web: watch::Sender<Option<u16>>,
+}
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Self::new(Wake::default())
+    }
+}
+
+/// Where the web page's server is, as the hub says it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WebAt {
+    /// Listening: the address a phone opens, its pairing in it.
+    Listening(String),
+    /// Wanted, and not listening: why.
+    Failed(String),
 }
 
 #[derive(Default)]
@@ -38,23 +62,29 @@ struct Board {
     closing: bool,
     /// The pages the binary last gave the settings menu, and whose.
     settings: Option<(String, Vec<Page>)>,
+    /// The colours the window wears, once it wears some.
+    palette: Option<Palette>,
+    /// Where the web page's server is; `None` while it is not wanted.
+    web_at: Option<WebAt>,
 }
 
-/// What the hub draws from, this frame.
-pub(crate) struct Glance {
+/// What the hub draws from, this frame: the web page's hub too.
+pub struct Glance {
     /// Every character seated, in the order seated.
-    pub(crate) seats: Vec<Arc<Seat>>,
+    pub seats: Vec<Arc<Seat>>,
     /// The characters the binary can start without a password typed.
-    pub(crate) offered: Vec<String>,
+    pub offered: Vec<String>,
     /// Every character on the roster.
-    pub(crate) roster: Vec<RosterCard>,
+    pub roster: Vec<RosterCard>,
     /// The last account the login service listed.
-    pub(crate) listing: Option<Listing>,
+    pub listing: Option<Listing>,
     /// The binary's last answer, while it is shown.
-    pub(crate) said: Option<String>,
+    pub said: Option<String>,
     /// A character's settings pages, as the binary last gave them, and
     /// whose (`GAME:Name`).
-    pub(crate) settings: Option<(String, Vec<Page>)>,
+    pub settings: Option<(String, Vec<Page>)>,
+    /// Where the web page's server is, while it is wanted.
+    pub web_at: Option<WebAt>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -71,6 +101,7 @@ impl Sessions {
             board: Arc::default(),
             wake,
             highlights: Highlights::default(),
+            web: watch::Sender::new(None),
         }
     }
 
@@ -131,6 +162,46 @@ impl Sessions {
         self.board().control = Some(control);
     }
 
+    /// What answers the hub's requests, once the binary has said: for the
+    /// web page's hub, which asks the same.
+    #[must_use]
+    pub fn answerer(&self) -> Option<HubControl> {
+        self.board().control.clone()
+    }
+
+    /// The window wears `palette`: the web page wears it too.
+    pub(crate) fn wore(&self, palette: Palette) {
+        self.board().palette = Some(palette);
+    }
+
+    /// The colours the window wears, once it wears some.
+    #[must_use]
+    pub fn palette(&self) -> Option<Palette> {
+        self.board().palette
+    }
+
+    /// The web page is wanted on `port`, or not (`None`).
+    pub fn want_web(&self, port: Option<u16>) {
+        self.web.send_if_modified(|wanted| {
+            let changed = *wanted != port;
+            *wanted = port;
+            changed
+        });
+    }
+
+    /// The port the web page is wanted on, as it changes: what its server
+    /// follows.
+    #[must_use]
+    pub fn web_wanted(&self) -> watch::Receiver<Option<u16>> {
+        self.web.subscribe()
+    }
+
+    /// Where the web page's server is now; `None`, it is not wanted.
+    pub fn web_at(&self, at: Option<WebAt>) {
+        self.board().web_at = at;
+        self.wake.hub();
+    }
+
     /// The run is over: the window closes.
     pub fn close(&self) {
         self.board().closing = true;
@@ -161,7 +232,8 @@ impl Sessions {
     }
 
     /// What the hub draws from now.
-    pub(crate) fn glance(&self, now: Instant) -> Glance {
+    #[must_use]
+    pub fn glance(&self, now: Instant) -> Glance {
         let board = self.board();
         Glance {
             seats: board.seats.clone(),
@@ -174,6 +246,7 @@ impl Sessions {
                 .filter(|(_, at)| now.saturating_duration_since(*at) < SAID_FOR)
                 .map(|(said, _)| said.clone()),
             settings: board.settings.clone(),
+            web_at: board.web_at.clone(),
         }
     }
 }

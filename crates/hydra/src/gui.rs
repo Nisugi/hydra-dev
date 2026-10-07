@@ -8,6 +8,9 @@
 //! leaves it running; closing the hub, or its Shut down, stops every
 //! character in order: `quit` to each, a wait for the game to close each
 //! connection, then the sessions end.
+//!
+//! The web page is served beside the windows, over the same board, while
+//! the hub's *Web page* setting is on (`hydra_web::serve`).
 
 use std::sync::Arc;
 
@@ -48,6 +51,10 @@ pub fn run(runtime: &tokio::runtime::Runtime, targets: Vec<Target>) -> Result<()
         table.offer().await;
     });
 
+    runtime.spawn(hydra_web::serve(
+        sessions.clone(),
+        crate::account::data_dir(),
+    ));
     let shown = hydra_gui::run(
         sessions,
         runtime.handle().clone(),

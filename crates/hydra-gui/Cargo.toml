@@ -45,6 +45,8 @@ winit = { version = "0.30", default-features = false }
 # A bar's overlay and a doll's picture, images the player puts in the data
 # folder: the version and the one format eframe already builds.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# The web page's address as a code a phone's camera opens, drawn by the hub.
+qrcode = { version = "0.14", default-features = false }
 # A highlight's sound and notification, played on a thread of their own:
 # rodio with four common audio formats; notify-rust on tokio for Linux's
 # D-Bus, where its default would bring a second executor.

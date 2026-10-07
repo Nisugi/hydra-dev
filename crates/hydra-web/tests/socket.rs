@@ -1,0 +1,200 @@
+//! The page's server end to end, on this computer alone: a character over a
+//! scripted game, seated on a board, and a page on the socket.
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the helpers fail the test on what it did not expect, as a test does"
+)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
+use hydra_gui::{Highlights, Seat, Sessions, Wake};
+use hydra_net::AnsweringSource;
+use hydra_session::Session;
+use hydra_ui::HubControl;
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+
+const PAIRING: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
+
+type Socket = tokio_tungstenite::WebSocketStream<TcpStream>;
+
+/// A board with one character seated over a scripted game, and the page's
+/// server on it: the board, the game, and the server's port.
+async fn served() -> (Sessions, hydra_net::TranscriptHandle, u16) {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    game.answer(
+        "look",
+        b"<nav rm='7'/><streamWindow id='room' title='Room' subtitle=\" - [Town Square]\"/>[Town Square]\n<prompt time=\"101\">&gt;</prompt>\n",
+    );
+    let session = Session::new(source);
+    let handle = session.handle();
+    let sessions = Sessions::new(Wake::default());
+    let seat = Seat::start(
+        (4, "Tester", "GS3"),
+        &handle,
+        handle.subscribe(),
+        &tokio::runtime::Handle::current(),
+        (Wake::default(), Highlights::default()),
+    );
+    sessions.attach(seat);
+    sessions.offer(vec!["Other".to_owned()]);
+    let control: HubControl =
+        Arc::new(|request| Box::pin(async move { format!("Asked: {request:?}") }));
+    sessions.control(control);
+    tokio::spawn(session.run());
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let port = listener.local_addr().expect("bound").port();
+    sessions.want_web(Some(port));
+    let serving = sessions.clone();
+    tokio::spawn(async move {
+        hydra_web::accept(
+            listener,
+            &serving,
+            PAIRING.into(),
+            (serving.web_wanted(), port),
+        )
+        .await;
+    });
+    (sessions, game, port)
+}
+
+async fn open(port: u16) -> Socket {
+    let stream = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connects");
+    let (socket, _) = tokio_tungstenite::client_async(format!("ws://127.0.0.1:{port}/ws"), stream)
+        .await
+        .expect("a socket");
+    socket
+}
+
+async fn say(socket: &mut Socket, said: Value) {
+    socket
+        .send(Message::text(said.to_string()))
+        .await
+        .expect("sent");
+}
+
+/// The next message whose `t` is `kind`, the others passed over.
+async fn next(socket: &mut Socket, kind: &str) -> Value {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match socket.next().await {
+                Some(Ok(Message::Text(text))) => {
+                    let told: Value = serde_json::from_str(&text).expect("JSON");
+                    if told["t"] == kind {
+                        return told;
+                    }
+                }
+                Some(Ok(_)) => {}
+                other => panic!("the socket ended waiting for {kind}: {other:?}"),
+            }
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("no {kind} came"))
+}
+
+fn texts(lines: &Value) -> Vec<String> {
+    lines
+        .as_array()
+        .expect("lines")
+        .iter()
+        .map(|line| {
+            line["runs"]
+                .as_array()
+                .expect("runs")
+                .iter()
+                .map(|run| run["text"].as_str().unwrap_or_default())
+                .collect()
+        })
+        .collect()
+}
+
+/// A page that does not say the pairing is refused, and told nothing more.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_without_the_pairing_is_refused() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": "nope"})).await;
+    let refused = next(&mut socket, "refused").await;
+    assert!(
+        refused["why"]
+            .as_str()
+            .is_some_and(|why| why.contains("not paired"))
+    );
+    assert!(
+        !matches!(socket.next().await, Some(Ok(Message::Text(_)))),
+        "nothing after"
+    );
+}
+
+/// Paired, the page sees the hub; shown the character, it is given the
+/// story, and what it types reaches the game and comes back in the story.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_page_plays_the_character_from_the_hub() {
+    let (_sessions, game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    let hub = next(&mut socket, "hub").await;
+    assert_eq!(hub["cards"][0]["name"], "Tester");
+    assert_eq!(hub["offered"], json!(["Other"]));
+
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    assert_eq!(next(&mut socket, "attached").await["name"], "Tester");
+    say(&mut socket, json!({"t": "send", "line": "look"})).await;
+    let mut story = Vec::new();
+    while !story.iter().any(|line: &String| line == "[Town Square]") {
+        let lines = next(&mut socket, "lines").await;
+        let from = usize::try_from(lines["from"].as_u64().expect("from")).expect("small");
+        story.truncate(from);
+        story.extend(texts(&lines["lines"]));
+    }
+    assert_eq!(game.lines(), ["look"]);
+    assert!(story.contains(&">look".to_owned()), "{story:?}");
+    let view = next(&mut socket, "view").await;
+    assert_eq!(view["vitals"][0]["label"], "Health");
+}
+
+/// The hub's requests go to what answers the window's, and its answer is
+/// said to the page.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_launch_is_asked_as_the_hub_asks_it() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "launch", "name": "Other"})).await;
+    let said = next(&mut socket, "said").await;
+    assert_eq!(said["text"], "Asked: Add(\"Other\")");
+}
+
+/// The page's own files are served, and nothing else.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_is_served() {
+    let (_sessions, _game, port) = served().await;
+    let get = |path: &'static str| async move {
+        let mut stream = TcpStream::connect(("127.0.0.1", port))
+            .await
+            .expect("connects");
+        stream
+            .write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\n\r\n").as_bytes())
+            .await
+            .expect("asked");
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).await.expect("answered");
+        answer
+    };
+    let page = get("/").await;
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+    assert!(page.contains("<script type=\"module\" src=\"/app.js\">"));
+    assert!(get("/app.js").await.starts_with("HTTP/1.1 200 OK"));
+    assert!(get("/../Cargo.toml").await.starts_with("HTTP/1.1 404"));
+}

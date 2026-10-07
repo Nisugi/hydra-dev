@@ -107,6 +107,7 @@ impl App {
                 let said = self.own.change(&key, to.as_deref());
                 // Worn again at the next frame, as the change says.
                 self.worn = None;
+                self.sessions.want_web(self.own.web());
                 said
             }
             MenuAsked::Key { character, change } => {

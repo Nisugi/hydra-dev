@@ -225,6 +225,7 @@ impl App {
         if !app.pad.said.is_empty() {
             app.hub.tell(app.pad.said.join(" "));
         }
+        app.sessions.want_web(app.own.web());
         if let Some(why) = app.own.problem() {
             app.hub
                 .tell(format!("{} is not used: {why}", crate::own::FILE));
@@ -769,6 +770,7 @@ impl App {
             roster: &glance.roster,
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
+            web_at: glance.web_at.as_ref(),
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))

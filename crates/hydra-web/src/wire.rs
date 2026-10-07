@@ -1,0 +1,552 @@
+//! What crosses the page's socket, as JSON: each message an object whose
+//! `t` names it.
+//!
+//! The page draws and sends; it decides nothing about the game. A run comes
+//! with the theme colour it is drawn in already chosen ([`run_token`]), by
+//! the token's name, which the page has as a CSS variable; the theme's
+//! colours come in their own message, so a theme worn again recolours what
+//! is drawn without sending it again. Game text is text: the page sets it as
+//! text, never as markup.
+
+use std::collections::BTreeMap;
+
+use hydra_model::state::hands::Hand;
+use hydra_model::{GameState, RoomItem};
+use hydra_session::notice::Body;
+use hydra_session::{NoticeKind, Snapshot, State};
+use hydra_ui::theme::Token;
+use hydra_ui::{MenuGroup, PlayView, RunLink, Shown, StyledRun, run_token};
+use serde::{Deserialize, Serialize};
+
+/// What the page says.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum In {
+    /// The pairing, said first: nothing else is answered before it.
+    Hello {
+        /// The pairing, as the address carried it.
+        pairing: String,
+    },
+    /// Show the hub.
+    Hub,
+    /// Show the character seated as `id`.
+    Attach {
+        /// Its session's number.
+        id: u32,
+    },
+    /// Send `line` on the character shown, as typed.
+    Send {
+        /// What was typed.
+        line: String,
+    },
+    /// A link tapped in what the character shown sees.
+    Link {
+        /// What the link does.
+        link: RunLink,
+    },
+    /// An entry of the object menu shown, chosen: its command.
+    Choose {
+        /// What the entry sends.
+        command: String,
+    },
+    /// Start a roster character by its name, with its kept password.
+    Launch {
+        /// The name the hub offered it by.
+        name: String,
+    },
+    /// Start a character whose connection ended, again.
+    Reconnect {
+        /// Its session's number.
+        id: u32,
+    },
+    /// Take a character off the table: it quits.
+    Remove {
+        /// Its session's number.
+        id: u32,
+    },
+}
+
+/// What the page is told.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Out {
+    /// The pairing was right: the page is answered from now.
+    Welcome,
+    /// The pairing was wrong, or never said: the socket closes.
+    Refused {
+        /// Why, for the page to say.
+        why: String,
+    },
+    /// The colours the window wears, by token name, `#rrggbb`.
+    Theme {
+        /// Every token's colour.
+        colors: BTreeMap<String, String>,
+    },
+    /// The hub: every character seated, and those that can be started.
+    Hub(HubOut),
+    /// The character the page asked for is shown.
+    Attached {
+        /// Its session's number.
+        id: u32,
+        /// Its name.
+        name: String,
+        /// Its game's code.
+        game: String,
+    },
+    /// The character shown is no longer on the table.
+    Detached {
+        /// Why, for the page to say.
+        why: String,
+    },
+    /// The story's lines from line `from` on: the page keeps the lines it
+    /// has before `from`, and puts these after them. A `from` past what it
+    /// has means lines were lost between.
+    Lines {
+        /// The first line's number in the story.
+        from: u64,
+        /// The lines.
+        lines: Vec<Line>,
+    },
+    /// What the play page shows beside the story.
+    View(Box<View>),
+    /// An object's menu, as the game answered it.
+    Menu {
+        /// What was tapped.
+        noun: String,
+        /// Its entries, in groups.
+        groups: Vec<MenuGroupOut>,
+    },
+    /// Hydra's answer to something the page asked.
+    Said {
+        /// The answer.
+        text: String,
+    },
+}
+
+/// The hub, as the page shows it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct HubOut {
+    /// Every character seated, in the order seated.
+    pub cards: Vec<Card>,
+    /// The roster's characters that can be started, by the names they are
+    /// started by, not running.
+    pub offered: Vec<String>,
+    /// The binary's last answer, while the hub shows it.
+    pub said: Option<String>,
+}
+
+/// One character on the hub.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Card {
+    /// Its session's number.
+    pub id: u32,
+    /// Its name.
+    pub name: String,
+    /// Its game's code.
+    pub game: String,
+    /// How it is connected, as the hub says it.
+    pub state: &'static str,
+    /// The colour that is said in.
+    pub state_token: &'static str,
+    /// Whether it has ended: it can be reconnected or removed.
+    pub closed: bool,
+    /// Its four gauges.
+    pub vitals: Vec<Gauge>,
+    /// The room it is in.
+    pub room: Option<String>,
+}
+
+/// One gauge.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Gauge {
+    /// What it is called.
+    pub label: &'static str,
+    /// Its colour's token.
+    pub token: &'static str,
+    /// How full, out of 100; `None` before the game has said.
+    pub percent: Option<u32>,
+    /// The amount, when the game states it.
+    pub current: Option<i32>,
+    /// The most, when the game states it.
+    pub max: Option<i32>,
+}
+
+/// What the play page shows beside the story.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct View {
+    /// How it is connected.
+    pub state: &'static str,
+    /// The colour that is said in.
+    pub state_token: &'static str,
+    /// Health, mana, stamina and spirit.
+    pub vitals: Vec<Gauge>,
+    /// Seconds of roundtime left.
+    pub roundtime: Option<u32>,
+    /// Seconds of cast roundtime left.
+    pub casttime: Option<u32>,
+    /// What the left hand holds; `None` before the game has said.
+    pub left: Option<Vec<Run>>,
+    /// What the right hand holds.
+    pub right: Option<Vec<Run>>,
+    /// The room.
+    pub room: RoomOut,
+}
+
+/// The room, as far as it has been seen; everything in it a link.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct RoomOut {
+    /// Its name.
+    pub title: Option<String>,
+    /// Its description, as the game styled it.
+    pub description: Vec<Run>,
+    /// Creatures.
+    pub creatures: Vec<Run>,
+    /// Other objects.
+    pub objects: Vec<Run>,
+    /// Other players, each with what it is doing when the room says.
+    pub players: Vec<Run>,
+    /// The ways out; `None` before the compass has been seen.
+    pub exits: Option<Vec<String>>,
+}
+
+/// One line of the story.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Line {
+    /// What it is: `game`, `typed`, `prompt`, `gap`, `hydra` or `said`.
+    pub kind: &'static str,
+    /// The stream a game line came from, when not the main one.
+    pub stream: Option<String>,
+    /// Its text.
+    pub runs: Vec<Run>,
+}
+
+/// A piece of styled text.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Run {
+    /// The text.
+    pub text: String,
+    /// The theme colour it is drawn in, by name, unless its own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<&'static str>,
+    /// Its own colour, `#rrggbb`: a highlight's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    /// Its own ground, `#rrggbb`: a highlight's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<String>,
+    /// Drawn bold.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bold: bool,
+    /// Drawn in the fixed-width font: a table the game lined up.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub mono: bool,
+    /// What a tap on it does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link: Option<RunLink>,
+}
+
+/// A group of an object's menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MenuGroupOut {
+    /// Its path below the top: empty for one shown in place.
+    pub under: Vec<String>,
+    /// Its entries, in the game's order.
+    pub entries: Vec<MenuEntryOut>,
+}
+
+/// An entry of an object's menu.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct MenuEntryOut {
+    /// What it says.
+    pub label: String,
+    /// What choosing it sends; `None`, it cannot be sent.
+    pub command: Option<String>,
+}
+
+/// `run` as the page draws it.
+#[must_use]
+pub fn run(run: &StyledRun) -> Run {
+    Run {
+        text: run.text.clone(),
+        token: run_token(run).map(Token::name),
+        color: run.color.clone(),
+        background: run.background.clone(),
+        bold: run.bold,
+        mono: run.monospace,
+        link: run.link.clone(),
+    }
+}
+
+/// Plain `text` in `token`'s colour, or the text colour.
+fn plain(text: &str, token: Option<Token>) -> Run {
+    Run {
+        text: text.to_owned(),
+        token: token.map(Token::name),
+        ..Run::default()
+    }
+}
+
+/// `shown` as the page draws it.
+#[must_use]
+pub fn line(shown: &Shown) -> Line {
+    let (kind, stream, runs) = match shown {
+        Shown::Game(runs) => ("game", None, runs.iter().map(run).collect()),
+        Shown::From(stream, runs) => ("game", Some(stream.clone()), runs.iter().map(run).collect()),
+        Shown::Typed { prompt, line } => (
+            "typed",
+            None,
+            vec![plain(prompt, Some(Token::Muted)), plain(line, None)],
+        ),
+        Shown::Prompt(prompt) => ("prompt", None, vec![plain(prompt, Some(Token::Muted))]),
+        Shown::Gap => (
+            "gap",
+            None,
+            vec![plain("— lines were lost here —", Some(Token::Warning))],
+        ),
+        Shown::Hydra(text) => ("hydra", None, vec![plain(text, Some(Token::Hydra))]),
+        Shown::Said(notice) => {
+            let token = match notice.kind {
+                NoticeKind::Error => Token::Wrong,
+                NoticeKind::Warn => Token::Warning,
+                NoticeKind::Info | NoticeKind::Debug => Token::Hydra,
+            };
+            let mut said = plain(&notice.lines().join("\n"), Some(token));
+            said.mono = matches!(notice.body, Body::Mono(_));
+            ("said", None, vec![said])
+        }
+    };
+    Line { kind, stream, runs }
+}
+
+/// The four gauges of `view`.
+fn gauges(view: &PlayView) -> Vec<Gauge> {
+    view.vitals
+        .iter()
+        .zip([Token::Health, Token::Mana, Token::Stamina, Token::Spirit])
+        .map(|(gauge, token)| Gauge {
+            label: gauge.label,
+            token: token.name(),
+            percent: gauge.vital.map(|vital| vital.percent),
+            current: gauge.vital.and_then(|vital| vital.current),
+            max: gauge.vital.and_then(|vital| vital.max),
+        })
+        .collect()
+}
+
+/// A card of the character seated as `id`, `name` on `game`, connected as
+/// `lifecycle`, from its last snapshot, when it has one.
+#[must_use]
+pub fn card(
+    (id, name, game): (u32, &str, &str),
+    lifecycle: State,
+    snapshot: Option<&Snapshot>,
+) -> Card {
+    let (state, token) = hydra_gui::connection(lifecycle);
+    let state_of = snapshot.map(|snapshot| &snapshot.state);
+    let view = state_of.map(|state| PlayView::project(state, lifecycle, state.game_time_now()));
+    Card {
+        id,
+        name: name.to_owned(),
+        game: game.to_owned(),
+        state,
+        state_token: token.name(),
+        closed: lifecycle == State::Closed,
+        vitals: view.as_ref().map(gauges).unwrap_or_default(),
+        room: state_of.and_then(|state| state.room.title.clone()),
+    }
+}
+
+/// What the play page shows of `snapshot`'s character, connected as
+/// `lifecycle`.
+#[must_use]
+pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
+    let state = &snapshot.state;
+    let projected = PlayView::project(state, lifecycle, state.game_time_now());
+    let (said, token) = hydra_gui::connection(lifecycle);
+    View {
+        state: said,
+        state_token: token.name(),
+        vitals: gauges(&projected),
+        roundtime: projected.roundtime,
+        casttime: projected.casttime,
+        left: hand(&state.left_hand),
+        right: hand(&state.right_hand),
+        room: room(state),
+    }
+}
+
+/// What `hand` holds, a link to it when the game gave its id.
+fn hand(hand: &Hand) -> Option<Vec<Run>> {
+    match hand {
+        Hand::Unknown => None,
+        Hand::Empty => Some(vec![plain("Empty", Some(Token::Muted))]),
+        Hand::Holding { id, noun, name } => Some(vec![Run {
+            text: name.clone(),
+            token: Some(Token::Link.name()),
+            link: id
+                .as_ref()
+                .zip(noun.as_ref())
+                .map(|(id, noun)| RunLink::Object {
+                    exist: id.clone(),
+                    noun: noun.clone(),
+                    coord: None,
+                }),
+            ..Run::default()
+        }]),
+    }
+}
+
+/// `state`'s room, everything in it a link.
+fn room(state: &GameState) -> RoomOut {
+    let room = &state.room;
+    let linked = |items: &[RoomItem], token: Token| -> Vec<Run> {
+        items
+            .iter()
+            .map(|item| Run {
+                text: match &item.status {
+                    Some(status) => format!("{} ({status})", item.text),
+                    None => item.text.clone(),
+                },
+                token: Some(token.name()),
+                bold: token == Token::Creature,
+                link: Some(RunLink::Object {
+                    exist: item.id.clone(),
+                    noun: item.noun.clone(),
+                    coord: None,
+                }),
+                ..Run::default()
+            })
+            .collect()
+    };
+    RoomOut {
+        title: room.title.clone(),
+        description: hydra_ui::room_description(state)
+            .map(|runs| runs.iter().map(run).collect())
+            .unwrap_or_default(),
+        creatures: linked(&room.creatures, Token::Creature),
+        objects: linked(&room.objects, Token::Object),
+        players: linked(&room.players, Token::Player),
+        exits: room.exits.clone(),
+    }
+}
+
+/// An object's menu, as the page shows it.
+#[must_use]
+pub fn menu(groups: Vec<MenuGroup>) -> Vec<MenuGroupOut> {
+    groups
+        .into_iter()
+        .map(|group| MenuGroupOut {
+            under: group.under,
+            entries: group
+                .entries
+                .into_iter()
+                .map(|entry| MenuEntryOut {
+                    label: entry.label,
+                    command: entry.command,
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each message is named by `t`, and what the page says is read by it.
+    #[test]
+    fn messages_are_named_by_t() {
+        let said: In = serde_json::from_str(r#"{"t":"attach","id":3}"#).expect("reads");
+        assert_eq!(said, In::Attach { id: 3 });
+        let said: In = serde_json::from_str(
+            r#"{"t":"link","link":{"kind":"object","exist":"12","noun":"kobold"}}"#,
+        )
+        .expect("reads");
+        assert_eq!(
+            said,
+            In::Link {
+                link: RunLink::Object {
+                    exist: "12".to_owned(),
+                    noun: "kobold".to_owned(),
+                    coord: None,
+                }
+            }
+        );
+        let told = serde_json::to_string(&Out::Said {
+            text: "Starting Tester.".to_owned(),
+        })
+        .expect("writes");
+        assert_eq!(told, r#"{"t":"said","text":"Starting Tester."}"#);
+    }
+
+    /// A run carries the theme colour it is drawn in, chosen here; a plain
+    /// one says nothing more than its text.
+    #[test]
+    fn a_run_carries_its_colour_by_name() {
+        let creature = StyledRun {
+            bold: true,
+            ..StyledRun::plain("a kobold")
+        };
+        let spoken = StyledRun {
+            preset: Some("speech".to_owned()),
+            ..StyledRun::plain("hi")
+        };
+        assert_eq!(run(&creature).token, Some("creature"));
+        assert_eq!(run(&spoken).token, Some("speech"));
+        assert_eq!(
+            serde_json::to_string(&run(&StyledRun::plain("You see"))).expect("writes"),
+            r#"{"text":"You see"}"#
+        );
+    }
+
+    /// A typed line shows its prompt; Hydra's own answer is in its colour.
+    #[test]
+    fn each_kind_of_line_is_drawn() {
+        let typed = line(&Shown::Typed {
+            prompt: ">".to_owned(),
+            line: "look".to_owned(),
+        });
+        assert_eq!(typed.kind, "typed");
+        assert_eq!(
+            typed
+                .runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<Vec<_>>(),
+            [">", "look"]
+        );
+        let said = line(&Shown::Said(hydra_session::Notice::line(
+            NoticeKind::Warn,
+            "Not sent.",
+        )));
+        assert_eq!((said.kind, said.runs[0].token), ("said", Some("warning")));
+    }
+
+    /// The room's creatures, objects and players are links to them, and
+    /// the hands what they hold.
+    #[test]
+    fn what_is_in_the_room_and_the_hands_are_links() {
+        let mut state = GameState::default();
+        for frame in hydra_protocol::Parser::new().push_bytes(
+            concat!(
+                "<nav rm='7'/><streamWindow id='room' title='Room' subtitle=\" - [Town Square]\"/>",
+                "<component id='room objs'>You also see <pushBold/>a <a exist=\"12\" noun=\"kobold\">kobold</a><popBold/>.</component>\n",
+                "<right exist=\"40\" noun=\"sword\">steel sword</right>\n",
+            )
+            .as_bytes(),
+        ) {
+            state.apply(&frame);
+        }
+        let room = room(&state);
+        assert_eq!(room.creatures.len(), 1, "{room:?}");
+        assert_eq!(room.creatures[0].text, "kobold");
+        assert!(
+            matches!(&room.creatures[0].link, Some(RunLink::Object { exist, .. }) if exist == "12")
+        );
+        let right = hand(&state.right_hand).expect("held");
+        assert!(
+            matches!(&right[0].link, Some(RunLink::Object { exist, noun, .. }) if exist == "40" && noun == "sword")
+        );
+        assert_eq!(hand(&state.left_hand), None, "not told");
+    }
+}

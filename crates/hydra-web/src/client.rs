@@ -1,0 +1,363 @@
+//! One page on the socket: paired first, then shown the hub or a character,
+//! and what it asks done.
+//!
+//! The page shows a character from its seat, as the window does: the same
+//! story, so what was said before the page came is there, and the
+//! highlights and triggers have already run, once, in the seat's feed. A
+//! line typed on the page is sent as one typed in the window; a link's
+//! command, or an object menu's entry, is checked as a line from the game
+//! is ([`hydra_ui::game_line`]).
+//!
+//! What changed is looked for every [`TICK`] while the page shows a
+//! character, and every [`HUB_TICK`] on the hub: each message is sent only
+//! when it differs from the last of its kind.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use hydra_gui::{Seat, Sessions};
+use hydra_session::Generation;
+use hydra_ui::{HubRequest, RunLink, game_line, link_command, object_menu};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::watch;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::Message;
+
+use crate::follow::Follow;
+use crate::pairing;
+use crate::wire::{self, HubOut, In, Out};
+
+/// How often a page showing a character is told what changed.
+const TICK: Duration = Duration::from_millis(100);
+/// How often a page showing the hub is.
+const HUB_TICK: Duration = Duration::from_millis(500);
+/// How long a page has to say its pairing.
+const HELLO_FOR: Duration = Duration::from_secs(10);
+/// How long an object's menu is waited for.
+const MENU_FOR: Duration = Duration::from_secs(10);
+/// The first number a page's object menus are asked by: well clear of a
+/// window's, which count from 1, so neither takes the other's answer.
+const FIRST_MENU: u32 = 900_000;
+
+/// An object's menu asked of the game, until it answers.
+struct Asking {
+    /// The number the answer carries as its `id`.
+    number: u32,
+    /// The object's id and noun.
+    exist: String,
+    noun: String,
+    /// The connection it was asked on.
+    generation: Option<Generation>,
+    /// The answers the story had heard when it was asked.
+    after: Option<u64>,
+    /// When it was asked.
+    since: Instant,
+}
+
+/// A character the page shows.
+struct Shown {
+    seat: Arc<Seat>,
+    follow: Follow,
+    /// The last view sent, as sent.
+    view: Option<String>,
+    asking: Option<Asking>,
+}
+
+/// One paired page.
+struct Page {
+    sessions: Sessions,
+    shown: Option<Shown>,
+    /// The last hub and theme sent, as sent.
+    hub: Option<String>,
+    theme: Option<String>,
+    menus_asked: u32,
+    /// What to send it next.
+    out: Vec<Out>,
+}
+
+/// Answer the page on `socket` until it goes, or the web page is no longer
+/// wanted on `port` (`wanted`): only once it has said `pairing`.
+pub async fn run<S>(
+    socket: WebSocketStream<S>,
+    sessions: Sessions,
+    pairing: Arc<str>,
+    (mut wanted, port): (watch::Receiver<Option<u16>>, u16),
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let (mut sink, mut stream) = socket.split();
+    let hello = tokio::time::timeout(HELLO_FOR, stream.next()).await;
+    let paired = match hello {
+        Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str::<In>(&text) {
+            Ok(In::Hello { pairing: said }) => pairing::matches(&said, &pairing),
+            _ => false,
+        },
+        _ => false,
+    };
+    if !paired {
+        let refused = Out::Refused {
+            why: "This device is not paired: open the address the hub shows.".to_owned(),
+        };
+        let _ = sink.send(message(&refused)).await;
+        let _ = sink.close().await;
+        return;
+    }
+    let mut page = Page {
+        sessions,
+        shown: None,
+        hub: None,
+        theme: None,
+        menus_asked: FIRST_MENU,
+        out: vec![Out::Welcome],
+    };
+    let mut tick = tokio::time::interval(TICK);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut hub_due = Instant::now();
+    loop {
+        page.look(&mut hub_due);
+        for out in page.out.drain(..) {
+            if sink.send(message(&out)).await.is_err() {
+                return;
+            }
+        }
+        tokio::select! {
+            said = stream.next() => match said {
+                Some(Ok(Message::Text(text))) => {
+                    if let Ok(asked) = serde_json::from_str::<In>(&text) {
+                        page.asked(asked).await;
+                        hub_due = Instant::now();
+                    }
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(_)) => {}
+            },
+            _ = tick.tick() => {}
+            changed = wanted.changed() => {
+                if changed.is_err() || *wanted.borrow() != Some(port) {
+                    let _ = sink.close().await;
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// `out` as a text message.
+fn message(out: &Out) -> Message {
+    Message::text(serde_json::to_string(out).unwrap_or_default())
+}
+
+impl Page {
+    /// Queue what changed since the page was last told.
+    fn look(&mut self, hub_due: &mut Instant) {
+        if let Some(palette) = self.sessions.palette() {
+            let colors = palette.by_name();
+            let said = serde_json::to_string(&colors).unwrap_or_default();
+            if self.theme.as_ref() != Some(&said) {
+                self.theme = Some(said);
+                self.out.push(Out::Theme { colors });
+            }
+        }
+        let now = Instant::now();
+        if self.shown.is_none() && now >= *hub_due {
+            *hub_due = now + HUB_TICK;
+            let hub = self.hub_now();
+            let said = serde_json::to_string(&hub).unwrap_or_default();
+            if self.hub.as_ref() != Some(&said) {
+                self.hub = Some(said);
+                self.out.push(Out::Hub(hub));
+            }
+        }
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let seated = self
+            .sessions
+            .glance(now)
+            .seats
+            .iter()
+            .any(|seat| Arc::ptr_eq(seat, &shown.seat));
+        if !seated {
+            self.shown = None;
+            self.hub = None;
+            self.out.push(Out::Detached {
+                why: "That character is no longer on the table.".to_owned(),
+            });
+            return;
+        }
+        let snapshot = shown.seat.snapshot();
+        let (lines, answer) = {
+            let story = shown.seat.story();
+            let answer = shown.asking.as_ref().and_then(|asking| {
+                let number = asking.number.to_string();
+                story
+                    .menu
+                    .as_ref()
+                    .filter(|(count, menu)| Some(*count) > asking.after && menu.id == number)
+                    .map(|(_, menu)| menu.clone())
+            });
+            (shown.follow.take(&story), answer)
+        };
+        if let Some((from, lines)) = lines {
+            self.out.push(Out::Lines { from, lines });
+        }
+        if let Some(snapshot) = &snapshot {
+            let view = wire::view(snapshot, shown.seat.lifecycle());
+            let said = serde_json::to_string(&view).unwrap_or_default();
+            if shown.view.as_ref() != Some(&said) {
+                shown.view = Some(said);
+                self.out.push(Out::View(Box::new(view)));
+            }
+        }
+        if let Some(asking) = &shown.asking {
+            let generation = snapshot.as_ref().map(|snapshot| snapshot.generation);
+            if let Some(menu) = answer {
+                let groups = object_menu(
+                    &menu,
+                    (&asking.exist, &asking.noun),
+                    snapshot.as_ref().map(|snapshot| &snapshot.state),
+                );
+                self.out.push(Out::Menu {
+                    noun: asking.noun.clone(),
+                    groups: wire::menu(groups),
+                });
+                shown.asking = None;
+            } else if generation != asking.generation || asking.since.elapsed() > MENU_FOR {
+                shown.asking = None;
+            }
+        }
+    }
+
+    /// The hub as it is now.
+    fn hub_now(&self) -> HubOut {
+        let glance = self.sessions.glance(Instant::now());
+        HubOut {
+            cards: glance
+                .seats
+                .iter()
+                .map(|seat| {
+                    wire::card(
+                        (seat.id, &seat.name, &seat.game),
+                        seat.lifecycle(),
+                        seat.snapshot().as_deref(),
+                    )
+                })
+                .collect(),
+            offered: glance.offered,
+            said: glance.said,
+        }
+    }
+
+    /// Do what the page asked.
+    async fn asked(&mut self, asked: In) {
+        match asked {
+            In::Hello { .. } => {}
+            In::Hub => {
+                self.shown = None;
+                self.hub = None;
+            }
+            In::Attach { id } => self.attach(id),
+            In::Send { line } => {
+                if let Some(shown) = &self.shown {
+                    shown.seat.send(&line);
+                }
+            }
+            In::Link { link } => self.link(link),
+            In::Choose { command } => self.game_said(&command),
+            In::Launch { name } => self.request(HubRequest::Add(name)).await,
+            In::Reconnect { id } => self.request(HubRequest::Reconnect(id)).await,
+            In::Remove { id } => self.request(HubRequest::Remove(id)).await,
+        }
+    }
+
+    /// Show the character seated as `id`, from the end of its story.
+    fn attach(&mut self, id: u32) {
+        let glance = self.sessions.glance(Instant::now());
+        let Some(seat) = glance.seats.into_iter().find(|seat| seat.id == id) else {
+            self.out.push(Out::Detached {
+                why: "That character is no longer on the table.".to_owned(),
+            });
+            return;
+        };
+        let follow = Follow::from_end(&seat.story());
+        self.out.push(Out::Attached {
+            id,
+            name: seat.name.clone(),
+            game: seat.game.clone(),
+        });
+        self.shown = Some(Shown {
+            seat,
+            follow,
+            view: None,
+            asking: None,
+        });
+    }
+
+    /// A link tapped: a command sent; an object's own command sent, or its
+    /// menu asked for. A web address the page opens itself.
+    fn link(&mut self, link: RunLink) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        match link {
+            RunLink::Command { command } => self.game_said(&command),
+            RunLink::Url { .. } => {}
+            RunLink::Object { exist, noun, coord } => {
+                let snapshot = shown.seat.snapshot();
+                let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
+                if let Some(command) = coord
+                    .as_deref()
+                    .and_then(|coord| link_command(coord, (&exist, &noun), state))
+                {
+                    self.game_said(&command);
+                    return;
+                }
+                self.menus_asked = self.menus_asked.wrapping_add(1).max(FIRST_MENU);
+                let number = self.menus_asked;
+                let after = shown.seat.story().menu.as_ref().map(|(count, _)| *count);
+                shown.seat.send(&format!("_menu #{exist} {number}"));
+                shown.asking = Some(Asking {
+                    number,
+                    exist,
+                    noun,
+                    generation: snapshot.as_ref().map(|snapshot| snapshot.generation),
+                    after,
+                    since: Instant::now(),
+                });
+            }
+        }
+    }
+
+    /// Send `line`, which the game gave, once checked; or say why not.
+    fn game_said(&mut self, line: &str) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let symbols = (
+            shown.seat.symbol().unwrap_or('.'),
+            shown.seat.lich_symbol().unwrap_or(';'),
+        );
+        match game_line(line, symbols) {
+            Ok(line) => shown.seat.send(line),
+            Err(why) => self.out.push(Out::Said {
+                text: format!("Not sent: {why}"),
+            }),
+        }
+    }
+
+    /// Ask the binary for `request`, as the hub does, and say its answer.
+    async fn request(&mut self, request: HubRequest) {
+        let Some(control) = self.sessions.answerer() else {
+            self.out.push(Out::Said {
+                text: "Hydra is not ready for that yet.".to_owned(),
+            });
+            return;
+        };
+        let text = control(request).await;
+        if !text.is_empty() {
+            self.out.push(Out::Said { text });
+        }
+        self.hub = None;
+    }
+}

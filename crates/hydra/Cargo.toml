@@ -11,6 +11,7 @@ hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
 hydra-session = { path = "../hydra-session" }
 hydra-gui = { path = "../hydra-gui" }
+hydra-web = { path = "../hydra-web" }
 hydra-ui = { path = "../hydra-ui" }
 hydra-host = { path = "../hydra-host" }
 hydra-lich = { path = "../hydra-lich" }

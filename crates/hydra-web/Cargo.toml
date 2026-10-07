@@ -1,0 +1,31 @@
+[package]
+name = "hydra-web"
+description = "Hydra's web page: the hub and each character, served to the home network"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The board the window and the binary share, and each character's seat:
+# the page shows what the window shows, from the same story.
+hydra-gui = { path = "../hydra-gui" }
+hydra-ui = { path = "../hydra-ui" }
+hydra-model = { path = "../hydra-model" }
+hydra-session = { path = "../hydra-session" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "sync", "time"] }
+# The page's socket: the version hydra-net already builds, the handshake
+# alone; the page's own files are served by hand, so no HTTP server is built.
+tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The pairing: the version hydra-lich already builds.
+getrandom = "0.3"
+
+[dev-dependencies]
+hydra-net = { path = "../hydra-net" }
+hydra-protocol = { path = "../hydra-protocol" }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

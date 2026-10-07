@@ -1,0 +1,216 @@
+//! One connection to the page's server: a request for one of the page's own
+//! files, answered and closed, or the page's socket.
+//!
+//! Only `GET` is answered, and only the page's files and `/ws`; the files
+//! are built into Hydra. Nothing here needs the pairing: the files hold no
+//! secret, and the socket asks for it first ([`crate::client`]).
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use hydra_gui::Sessions;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+use tokio::sync::watch;
+use tokio_tungstenite::WebSocketStream;
+use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+use tokio_tungstenite::tungstenite::protocol::Role;
+
+/// The longest request head read.
+const HEAD_MAX: usize = 8 * 1024;
+/// How long a request has to arrive.
+const HEAD_FOR: Duration = Duration::from_secs(10);
+
+/// The page's own files: path, type, contents.
+const FILES: &[(&str, &str, &str)] = &[
+    (
+        "/",
+        "text/html; charset=utf-8",
+        include_str!("../assets/index.html"),
+    ),
+    (
+        "/app.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/app.js"),
+    ),
+    (
+        "/app.css",
+        "text/css; charset=utf-8",
+        include_str!("../assets/app.css"),
+    ),
+    (
+        "/manifest.webmanifest",
+        "application/manifest+json",
+        include_str!("../assets/manifest.webmanifest"),
+    ),
+    (
+        "/icon.svg",
+        "image/svg+xml",
+        include_str!("../assets/icon.svg"),
+    ),
+];
+
+/// A request's head, as far as it is read.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Request {
+    /// `GET`.
+    pub method: String,
+    /// The path, without its query.
+    pub path: String,
+    /// The socket's key, when it asks to become one.
+    pub socket_key: Option<String>,
+}
+
+/// `head`, a request's head, read; `None` when it is not one.
+#[must_use]
+pub fn request(head: &str) -> Option<Request> {
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split(' ');
+    let method = first.next()?.to_owned();
+    let target = first.next()?;
+    let path = target.split(['?', '#']).next().unwrap_or("/").to_owned();
+    let mut upgrade = false;
+    let mut key = None;
+    for line in lines {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        let value = value.trim();
+        match name.trim().to_ascii_lowercase().as_str() {
+            "upgrade" => upgrade = value.eq_ignore_ascii_case("websocket"),
+            "sec-websocket-key" => key = Some(value.to_owned()),
+            _ => {}
+        }
+    }
+    Some(Request {
+        method,
+        path,
+        socket_key: key.filter(|_| upgrade),
+    })
+}
+
+/// Answer the connection `stream`: a file, or the page's socket.
+pub async fn answer(
+    mut stream: TcpStream,
+    sessions: Sessions,
+    pairing: Arc<str>,
+    wanted: (watch::Receiver<Option<u16>>, u16),
+) {
+    let Ok(Some(head)) = tokio::time::timeout(HEAD_FOR, read_head(&mut stream)).await else {
+        return;
+    };
+    let Some(request) = request(&head) else {
+        return;
+    };
+    if request.method != "GET" {
+        let _ = respond(
+            &mut stream,
+            "405 Method Not Allowed",
+            "text/plain",
+            "GET only.",
+        )
+        .await;
+        return;
+    }
+    if request.path == "/ws" {
+        let Some(key) = request.socket_key else {
+            let _ = respond(
+                &mut stream,
+                "400 Bad Request",
+                "text/plain",
+                "A socket only.",
+            )
+            .await;
+            return;
+        };
+        let accepted = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n",
+            derive_accept_key(key.as_bytes())
+        );
+        if stream.write_all(accepted.as_bytes()).await.is_err() {
+            return;
+        }
+        let socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
+        crate::client::run(socket, sessions, pairing, wanted).await;
+        return;
+    }
+    let path = if request.path == "/index.html" {
+        "/"
+    } else {
+        request.path.as_str()
+    };
+    match FILES.iter().find(|(at, _, _)| *at == path) {
+        Some((_, kind, body)) => {
+            let _ = respond(&mut stream, "200 OK", kind, body).await;
+        }
+        None => {
+            let _ = respond(&mut stream, "404 Not Found", "text/plain", "Not here.").await;
+        }
+    }
+}
+
+/// The request's head, up to its blank line; `None` when it never ends.
+async fn read_head(stream: &mut TcpStream) -> Option<String> {
+    let mut head = Vec::new();
+    let mut chunk = [0_u8; 1024];
+    loop {
+        let read = stream.read(&mut chunk).await.ok()?;
+        if read == 0 {
+            return None;
+        }
+        head.extend_from_slice(&chunk[..read]);
+        if let Some(end) = head.windows(4).position(|four| four == b"\r\n\r\n") {
+            head.truncate(end);
+            return String::from_utf8(head).ok();
+        }
+        if head.len() > HEAD_MAX {
+            return None;
+        }
+    }
+}
+
+/// Write a whole answer, and close.
+async fn respond(
+    stream: &mut TcpStream,
+    status: &str,
+    kind: &str,
+    body: &str,
+) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await?;
+    stream.write_all(body.as_bytes()).await?;
+    stream.shutdown().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_and_a_socket_are_asked_for_so() {
+        assert_eq!(
+            request("GET /app.js?v=2 HTTP/1.1\r\nHost: x"),
+            Some(Request {
+                method: "GET".to_owned(),
+                path: "/app.js".to_owned(),
+                socket_key: None,
+            })
+        );
+        let socket = request(
+            "GET /ws HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==",
+        )
+        .expect("read");
+        assert_eq!(
+            socket.socket_key.as_deref(),
+            Some("dGhlIHNhbXBsZSBub25jZQ==")
+        );
+        let no_upgrade = request("GET /ws HTTP/1.1\r\nSec-WebSocket-Key: abc").expect("read");
+        assert_eq!(
+            no_upgrade.socket_key, None,
+            "a key without the upgrade is no socket"
+        );
+    }
+}
