@@ -195,6 +195,7 @@ impl Play {
             dolls: &layout.dolls,
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
+            labels: &layout.labels,
             rosters: &layout.rosters,
             lists: &layout.lists,
             quicks: &layout.quicks,

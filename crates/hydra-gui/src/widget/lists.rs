@@ -74,9 +74,14 @@ pub(super) fn spells_listed(ui: &mut egui::Ui, spells: &[Spell<'_>], own: bool) 
 /// One object as a list holds it: its words, its id and its noun.
 pub(super) type Named<'a> = (&'a str, &'a str, &'a str);
 
-/// What the character keeps in reserve, numbered R1, R2, and on, each a
-/// link to it on the `own` character's.
-pub(super) fn reserve(ui: &mut egui::Ui, state: Option<&GameState>, own: bool) -> Option<Clicked> {
+/// What the character keeps in reserve, each under `label` with its number
+/// from 1 where `{n}` is, and each a link to it on the `own` character's.
+pub(super) fn reserve(
+    ui: &mut egui::Ui,
+    state: Option<&GameState>,
+    own: bool,
+    label: &str,
+) -> Option<Clicked> {
     let items: Option<Vec<Named<'_>>> = state.and_then(|state| {
         state.reserve.items().map(|items| {
             items
@@ -85,14 +90,16 @@ pub(super) fn reserve(ui: &mut egui::Ui, state: Option<&GameState>, own: bool) -
                 .collect()
         })
     });
-    reserved(ui, items.as_deref(), own)
+    reserved(ui, items.as_deref(), own, label)
 }
 
-/// `items` numbered from R1; `None` until the game has listed the reserve.
+/// `items` each under `label`, numbered from 1 where `{n}` is; `None`
+/// until the game has listed the reserve.
 pub(super) fn reserved(
     ui: &mut egui::Ui,
     items: Option<&[Named<'_>]>,
     own: bool,
+    label: &str,
 ) -> Option<Clicked> {
     match items {
         None => {
@@ -105,10 +112,8 @@ pub(super) fn reserved(
             let object = theme::color(ui.ctx(), T::Object);
             let mut clicked = None;
             for (at, (words, id, noun)) in items.iter().enumerate() {
-                let runs = [
-                    plain(&format!("R{}: ", at + 1)),
-                    object_run(words, (id, noun), object),
-                ];
+                let before = super::labels::before(label, Some(at + 1), "");
+                let runs = [plain(&before), object_run(words, (id, noun), object)];
                 clicked = clicked.or(say(ui, &runs, own));
             }
             return clicked;

@@ -718,9 +718,10 @@ fn the_lists_say_what_the_character_has() {
                 ("a buckler", "12", "buckler"),
             ]),
             true,
+            "R{n}:",
         );
-        let _ = reserved(ui, Some(&[]), true);
-        let _ = reserved(ui, None, true);
+        let _ = reserved(ui, Some(&[]), true, "R{n}:");
+        let _ = reserved(ui, None, true, "R{n}:");
         let _ = containers_listed(
             ui,
             &[
@@ -783,8 +784,12 @@ fn what_a_list_holds_is_a_link() {
         let listed = listed.clone();
         let mut harness = Harness::builder().with_size((300.0, 300.0)).build_ui_state(
             move |ui, clicked: &mut Option<Clicked>| {
-                let reserve =
-                    reserved(ui, Some(&[("a steel broadsword", "11", "broadsword")]), own);
+                let reserve = reserved(
+                    ui,
+                    Some(&[("a steel broadsword", "11", "broadsword")]),
+                    own,
+                    "R{n}:",
+                );
                 let container = containers_listed(
                     ui,
                     &[(

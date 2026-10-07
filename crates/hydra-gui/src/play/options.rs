@@ -261,6 +261,10 @@ impl Play {
                     }
                     (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
                     (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
+                    (
+                        Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve,
+                        None,
+                    ) => crate::widget::labels::rows(&one.widget, layout.labels.get(&one.id)),
                     (Widget::Timers, None) => {
                         let mut rows =
                             crate::widget::effects::timers_rows(layout.timers.get(&one.id));
@@ -437,6 +441,12 @@ fn layout_change(
         Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
             doll_set(look, key, to)
         })?,
+        Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve => keep(
+            &mut layout.labels,
+            placed,
+            &crate::widget::labels::LabelLook::default(),
+            |look| crate::widget::labels::set(look, key, to),
+        )?,
         Widget::Aim => keep(
             &mut layout.aims,
             placed,

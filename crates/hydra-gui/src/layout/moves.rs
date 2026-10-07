@@ -139,6 +139,7 @@ impl Layout {
         self.dolls.remove(&id);
         self.lists.remove(&id);
         self.aims.remove(&id);
+        self.labels.remove(&id);
         self.rosters.remove(&id);
     }
 

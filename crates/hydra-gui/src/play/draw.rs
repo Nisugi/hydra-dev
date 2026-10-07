@@ -34,6 +34,9 @@ pub(super) struct Drawing<'a> {
     pub(super) aims: &'a BTreeMap<u32, crate::widget::aim::AimLook>,
     /// The window's character's aim, as remembered from the last run.
     pub(super) remembered_aim: Option<&'a str>,
+    /// Each hand, spell hand or reserve widget's label, by id
+    /// (`Layout::labels`).
+    pub(super) labels: &'a BTreeMap<u32, crate::widget::labels::LabelLook>,
     /// Each Targets or Players widget's own, by id (`Layout::rosters`).
     pub(super) rosters: &'a BTreeMap<u32, crate::widget::roster::RosterLook>,
     /// How each room list lays out its names, by id (`Layout::lists`).
@@ -100,6 +103,7 @@ impl Drawing<'_> {
                     .flatten(),
             }),
             list: self.lists.get(&placed).copied(),
+            label: self.labels.get(&placed).cloned(),
             roster: self.rosters.get(&placed).cloned(),
             quick: self.quicks.get(&placed).cloned(),
             hotbar: (*widget == crate::widget::Widget::Hotbar).then(|| {

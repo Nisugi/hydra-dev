@@ -6,7 +6,7 @@ use hydra_model::{GameState, RoomItem, Vital};
 use hydra_session::Snapshot;
 use hydra_ui::StyledRun;
 
-use super::{Seen, Widget, character, lists, room, status};
+use super::{Seen, Widget, character, labels, lists, room, status};
 use crate::bar::{self, Amount, Bar};
 use crate::theme::{self, T};
 
@@ -116,7 +116,10 @@ pub(super) fn draw(
         Widget::Reserve => {
             let mut clicked = None;
             let own = seen.who.is_none();
-            scrolled(ui, &mut |ui| clicked = lists::reserve(ui, state, own));
+            let label = labels::label(widget, chosen.label.as_ref());
+            scrolled(ui, &mut |ui| {
+                clicked = lists::reserve(ui, state, own, &label);
+            });
             return clicked;
         }
         // Only the window's own character's: another's has none here.
@@ -213,12 +216,14 @@ pub(super) fn draw(
         ),
         Widget::RightHand => {
             let hand = state.map(|state| &state.right_hand);
-            let clicked = held(ui, &named("Right"), hand, seen.who.is_none());
+            let label = named(&labels::label(widget, chosen.label.as_ref()));
+            let clicked = held(ui, &label, hand, seen.who.is_none());
             return clicked.or_else(|| place(ui, id, "right", hand));
         }
         Widget::LeftHand => {
             let hand = state.map(|state| &state.left_hand);
-            let clicked = held(ui, &named("Left"), hand, seen.who.is_none());
+            let label = named(&labels::label(widget, chosen.label.as_ref()));
+            let clicked = held(ui, &label, hand, seen.who.is_none());
             return clicked.or_else(|| place(ui, id, "left", hand));
         }
         Widget::Roundtime => clock(
@@ -330,7 +335,10 @@ pub(super) fn draw(
             line(ui, named(&character::converted_training(state)));
         }
         Widget::ExperienceTotals => scrolled(ui, &mut |ui| character::experience(ui, state)),
-        Widget::Prepared => return spell_hand(ui, &named("Spell"), state, seen.who.is_none()),
+        Widget::Prepared => {
+            let label = named(&labels::label(widget, chosen.label.as_ref()));
+            return spell_hand(ui, &label, state, seen.who.is_none());
+        }
         Widget::Society => line(ui, named(&character::society(state))),
         Widget::Resources => scrolled(ui, &mut |ui| character::resources(ui, state)),
         Widget::Objectives => scrolled(ui, &mut |ui| character::objectives(ui, state)),
@@ -513,7 +521,7 @@ fn held(ui: &mut egui::Ui, which: &str, hand: Option<&Hand>, own: bool) -> Optio
         Some(Hand::Empty) => "empty",
         Some(Hand::Holding { name, .. }) => name,
     };
-    let label = egui::Label::new(format!("{which}: {holds}"))
+    let label = egui::Label::new(labels::before(which, None, holds))
         .truncate()
         .selectable(false);
     match hand {
@@ -560,7 +568,7 @@ fn spell_hand(
         Some(Some(spell)) if spell.eq_ignore_ascii_case("none") => "none",
         Some(Some(spell)) => spell,
     };
-    let label = egui::Label::new(format!("{which}: {spell}"))
+    let label = egui::Label::new(labels::before(which, None, spell))
         .truncate()
         .selectable(false);
     match state.and_then(|state| state.prepared_id.as_deref()) {

@@ -25,6 +25,7 @@ pub(crate) mod hotbar;
 pub(crate) mod infinite;
 mod inventory;
 mod kind;
+pub(crate) mod labels;
 mod lines;
 mod listed;
 mod lists;
@@ -228,6 +229,9 @@ pub(crate) struct Chosen {
     pub(crate) lines: Option<Lines>,
     /// The injury doll's picture.
     pub(crate) doll: Option<doll::DollLook>,
+    /// A hand, spell hand or reserve widget's label, when the player wrote
+    /// one.
+    pub(crate) label: Option<labels::LabelLook>,
     /// The Aim widget's look and the aim remembered from the last run:
     /// none for another character's.
     pub(crate) aim: Option<aim::AimShown>,

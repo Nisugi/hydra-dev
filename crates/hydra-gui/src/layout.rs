@@ -95,6 +95,10 @@ pub(crate) struct Layout {
     /// on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) aims: BTreeMap<u32, crate::widget::aim::AimLook>,
+    /// The label each hand, spell hand or reserve widget draws, by the
+    /// widget's id, when the player wrote one.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) labels: BTreeMap<u32, crate::widget::labels::LabelLook>,
     /// Each Targets or Players widget's own, by the widget's id: its arm
     /// count, its group marks.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -236,6 +240,7 @@ impl Layout {
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
             aims: BTreeMap::new(),
+            labels: BTreeMap::new(),
             rosters: BTreeMap::new(),
             quicks: BTreeMap::new(),
             hotbars: BTreeMap::new(),
