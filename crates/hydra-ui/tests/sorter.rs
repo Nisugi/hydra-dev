@@ -1,10 +1,10 @@
 //! The sorter over real container looks, as the story finishes them.
 //!
-//! `hydra-protocol/tests/fixtures/container_looks.xml` is six looks from
+//! `hydra-protocol/tests/fixtures/container_looks.xml` is five looks from
 //! the author's play, each with the prompt after it: a mahogany box (line
 //! 1), a plumille cloak (3), a dwarf skin backpack (5), a shop's wooden shelf
-//! (7), the herb kit (9) and the cloak again, its things described past
-//! their names (11). Each goes through the parser and the story, so the
+//! (7) and the herb kit (9); `container_look_long_names.xml` is the cloak
+//! again, its things described past their names. Each goes through the parser and the story, so the
 //! sorter sees the runs the story would place: the `<container>` and `<inv>`
 //! preamble stays out of the story, and the look's links reach it with their
 //! nouns. The `<inv>` lines are kept in a [`Listed`], as the story keeps
@@ -22,6 +22,8 @@ use hydra_ui::story::Shown;
 use hydra_ui::{RunLink, Story, StyledRun};
 
 const WIRE: &str = include_str!("../../hydra-protocol/tests/fixtures/container_looks.xml");
+const LONG_NAMES: &str =
+    include_str!("../../hydra-protocol/tests/fixtures/container_look_long_names.xml");
 
 /// The last game line the story places from `wire`, and what its `<inv>`
 /// lines said.
@@ -292,8 +294,7 @@ fn a_look_too_long_to_sort_is_shown_as_it_came() {
 /// and each thing still links to itself.
 #[test]
 fn what_follows_a_name_in_the_listing_is_kept() {
-    let wire = WIRE.lines().skip(10).collect::<Vec<_>>().join("\n");
-    let (line, listed) = heard(&wire).expect("the cloak");
+    let (line, listed) = heard(LONG_NAMES).expect("the cloak");
     let sorted = hydra_ui::sorter::sort(&line, None, Some(&listed)).expect("sorted");
     let lines = texts(&sorted);
     assert_eq!(lines[0], "In the plumille cloak:");
