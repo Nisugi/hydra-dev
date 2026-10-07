@@ -71,10 +71,22 @@ async fn main() {
         }
     };
     sessions.want_web(Some(port));
+    let data = std::env::temp_dir().join("hydra-web-demo");
+    // A touch wheel for the page's puck: two slices and a folder.
+    let _ = std::fs::create_dir_all(&data).and_then(|()| {
+        std::fs::write(
+            data.join("controller.toml"),
+            "[[controller_wheels.touch]]\nlabel = \"Look\"\ncommand = \"look\"\n\n\
+             [[controller_wheels.touch]]\nlabel = \"Hide\"\ncommand = \"hide\"\n\n\
+             [[controller_wheels.touch]]\nlabel = \"Stance\"\n\
+             [[controller_wheels.touch.slices]]\nlabel = \"Offensive\"\ncommand = \"stance offensive\"\n\
+             [[controller_wheels.touch.slices]]\nlabel = \"Defensive\"\ncommand = \"stance defensive\"\n",
+        )
+    });
     let server = hydra_web::Server {
         sessions: sessions.clone(),
         pairing: PAIRING.into(),
-        data: Arc::from(std::env::temp_dir().join("hydra-web-demo").as_path()),
+        data: Arc::from(data.as_path()),
     };
     println!("http://127.0.0.1:{port}/#pairing={PAIRING}&show=4");
     let wanted = sessions.web_wanted();

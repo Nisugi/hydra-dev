@@ -69,6 +69,14 @@ pub enum In {
         /// The streams' ids: `thoughts`, `familiar`.
         ids: Vec<String>,
     },
+    /// A slice of the touch wheel fired: its command is read from the
+    /// character's files and sent.
+    Wheel {
+        /// The wheel, as Hydra named it.
+        wheel: String,
+        /// Each folder's place, then the slice's.
+        path: Vec<usize>,
+    },
     /// Read or keep the shown character's workspace, as an HTTP request
     /// would: `GET`, or `PUT` with the workspace kept in `body`.
     Workspace {
@@ -136,6 +144,12 @@ pub enum Out {
     Said {
         /// The answer.
         text: String,
+    },
+    /// The character's touch wheel, without its commands; none when its
+    /// controller files have no wheel.
+    Wheel {
+        /// The wheel.
+        wheel: Option<hydra_gui::TouchWheel>,
     },
     /// A stream's lines from line `from` on, as [`Out::Lines`] are.
     Stream {

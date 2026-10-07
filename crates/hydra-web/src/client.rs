@@ -298,6 +298,7 @@ impl Page {
                         .collect();
                 }
             }
+            In::Wheel { wheel, path } => self.wheel(&wheel, &path),
             In::Workspace { ask, method, body } => {
                 let (status, body) = match &self.shown {
                     Some(shown) => {
@@ -329,6 +330,9 @@ impl Page {
             id,
             name: seat.name.clone(),
             game: seat.game.clone(),
+        });
+        self.out.push(Out::Wheel {
+            wheel: hydra_gui::touch_wheel(&self.server.data, seat.instance.as_deref(), &seat.name),
         });
         self.shown = Some(Shown {
             seat,
@@ -371,6 +375,31 @@ impl Page {
                     since: Instant::now(),
                 });
             }
+        }
+    }
+
+    /// The touch wheel's slice at `path` fired: its command, read from the
+    /// character's files, sent as typed, each line of it in turn; or why
+    /// not, said.
+    fn wheel(&mut self, wheel: &str, path: &[usize]) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let seat = &shown.seat;
+        match hydra_gui::touch_command(
+            &self.server.data,
+            (seat.instance.as_deref(), &seat.name),
+            wheel,
+            path,
+        ) {
+            Ok(command) => {
+                for line in command.split(['\r', '\n']).map(str::trim) {
+                    if !line.is_empty() {
+                        seat.send(line);
+                    }
+                }
+            }
+            Err(why) => self.out.push(Out::Said { text: why }),
         }
     }
 

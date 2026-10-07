@@ -362,3 +362,58 @@ a.link, span.link {
 @media (prefers-reduced-motion: reduce) {
   .drawer { transition: none; }
 }
+
+/* The touch wheel's puck: held, the wheel opens round it. */
+.puck {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: 3;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  font-size: 24px;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#play .puck {
+  min-height: 0;
+  padding: 0;
+  background: color-mix(in srgb, var(--t-raised) 80%, transparent);
+  color: var(--t-accent);
+}
+.puck[hidden] { display: none; }
+
+.wheel-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  background: color-mix(in srgb, #000 35%, transparent);
+}
+.wheel-layer[hidden] { display: none; }
+.wheel-svg { width: 100%; height: 100%; }
+.wheel-svg .wedge {
+  fill: color-mix(in srgb, var(--slice, var(--t-raised)) 55%, var(--t-surface));
+  stroke: var(--t-line);
+  stroke-width: 1.5;
+}
+.wheel-svg .wedge.near { fill: color-mix(in srgb, var(--slice, var(--t-accent)) 45%, var(--t-raised)); }
+.wheel-svg .wedge.aimed { fill: var(--slice, var(--t-accent)); }
+.wheel-svg .wedge-label {
+  fill: var(--t-text);
+  font: 600 13px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  paint-order: stroke;
+  stroke: var(--t-canvas);
+  stroke-width: 3px;
+}
+.wheel-svg .wheel-hub {
+  fill: var(--t-muted);
+  font: 12px system-ui, sans-serif;
+  text-anchor: middle;
+  dominant-baseline: middle;
+}

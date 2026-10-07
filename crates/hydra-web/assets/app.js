@@ -23,6 +23,7 @@ import {
   renderVitals,
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
+import { TouchWheel } from "./wheel.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -186,6 +187,9 @@ function heard(message) {
     case "menu":
       openMenu(message.noun, message.groups);
       break;
+    case "wheel":
+      touchWheel.set(message.wheel);
+      break;
     case "said":
       say(message.text);
       break;
@@ -342,6 +346,9 @@ const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
   $("story-bottom").hidden = bottom;
 });
 const phone = new Phone(STREAMS, { tapped, go });
+const touchWheel = new TouchWheel($("puck"), $("wheel-layer"), (wheel, path) =>
+  send({ t: "wheel", wheel, path }),
+);
 const streamLogs = new Map(
   STREAMS.map((id) => [id, new LineLog($(`${id}-output`), tapped)]),
 );

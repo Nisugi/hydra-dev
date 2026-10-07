@@ -53,6 +53,7 @@ mod page;
 mod reader;
 mod rumble;
 mod stick;
+pub(crate) mod touch;
 mod tuning;
 mod wheel;
 mod wheel_page;

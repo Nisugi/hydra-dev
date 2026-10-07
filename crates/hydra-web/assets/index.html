@@ -49,6 +49,7 @@
     <div id="story" class="story" aria-live="off"></div>
     <div id="stream-view" class="story" aria-live="off" hidden></div>
     <div id="compass" class="float-compass" role="group" aria-label="Ways out; hold to move" hidden></div>
+    <button id="puck" class="puck" type="button" aria-label="Command wheel: hold, slide to a slice, let go" hidden>◎</button>
     <button id="bottom" class="bottom" hidden>↓ Newest</button>
   </div>
   <p id="play-said" class="said" hidden></p>
@@ -172,6 +173,9 @@
   </div>
 </div>
 
+<div id="wheel-layer" class="wheel-layer" hidden></div>
+
+<script src="/wheel-core.js"></script>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

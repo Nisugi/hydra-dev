@@ -43,6 +43,16 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/workspace.css"),
     ),
     (
+        "/wheel.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/wheel.js"),
+    ),
+    (
+        "/wheel-core.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/wheel-core.js"),
+    ),
+    (
         "/phone.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/phone.js"),

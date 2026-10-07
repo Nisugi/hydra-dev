@@ -51,13 +51,18 @@ async fn served() -> (Sessions, hydra_net::TranscriptHandle, u16) {
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
     let port = listener.local_addr().expect("bound").port();
     sessions.want_web(Some(port));
+    // The character's touch wheel: one slice.
+    let data = std::env::temp_dir().join(format!("hydra-web-socket-{port}"));
+    std::fs::create_dir_all(&data).expect("a data folder");
+    std::fs::write(
+        data.join("controller.toml"),
+        "[[controller_wheels.touch]]\nlabel = \"Look\"\ncommand = \"look\"\n",
+    )
+    .expect("a controller file");
     let server = hydra_web::Server {
         sessions: sessions.clone(),
         pairing: PAIRING.into(),
-        data: std::env::temp_dir()
-            .join(format!("hydra-web-socket-{port}"))
-            .as_path()
-            .into(),
+        data: data.as_path().into(),
     };
     let wanted = sessions.web_wanted();
     tokio::spawn(async move {
@@ -199,4 +204,35 @@ async fn the_page_is_served() {
     assert!(page.contains("<script type=\"module\" src=\"/app.js\">"));
     assert!(get("/app.js").await.starts_with("HTTP/1.1 200 OK"));
     assert!(get("/../Cargo.toml").await.starts_with("HTTP/1.1 404"));
+}
+
+/// Shown a character, the page is given its touch wheel without its
+/// commands; a slice fired by its place sends the command the file holds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_touch_wheel_slice_sends_what_the_file_says() {
+    let (_sessions, game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    let wheel = next(&mut socket, "wheel").await;
+    assert_eq!(wheel["wheel"]["name"], "touch");
+    assert_eq!(wheel["wheel"]["slices"][0]["label"], "Look");
+    assert!(
+        wheel["wheel"]["slices"][0].get("command").is_none(),
+        "no commands"
+    );
+    say(
+        &mut socket,
+        json!({"t": "wheel", "wheel": "touch", "path": [0]}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while game.lines().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the command sent");
+    assert_eq!(game.lines(), ["look"]);
 }
