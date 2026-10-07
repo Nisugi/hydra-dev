@@ -375,3 +375,52 @@ export function renderConditions(el, view) {
     el.append(pill);
   }
 }
+
+/**
+ * The character's hotbars: each bar's buttons in its grid, `columns` to a
+ * row, each as it looks now; a tap presses it (`press(bar, id)`).
+ */
+export function renderHotbars(el, hotbars, press) {
+  const bars = hotbars?.bars || [];
+  if (!bars.length) {
+    empty(el, "No hotbars: hotbars.toml in Hydra's data folder holds them.");
+    return;
+  }
+  el.replaceChildren();
+  for (const problem of hotbars.problems || []) {
+    const said = document.createElement("p");
+    said.className = "hotbar-problem";
+    said.textContent = problem;
+    el.append(said);
+  }
+  for (const bar of bars) {
+    const title = document.createElement("div");
+    title.className = "hotbar-title";
+    title.textContent = bar.title || bar.name;
+    const grid = document.createElement("div");
+    grid.className = "hotbar-grid";
+    grid.style.gridTemplateColumns = `repeat(${Math.max(1, bar.columns)}, minmax(0, 1fr))`;
+    for (const slot of bar.slots) {
+      if (!slot) {
+        grid.append(document.createElement("span"));
+        continue;
+      }
+      const el2 = document.createElement("button");
+      el2.type = "button";
+      el2.className = "hotbar-button";
+      el2.textContent = slot.label;
+      if (slot.fg) el2.style.color = slot.fg;
+      if (slot.bg) el2.style.background = slot.bg;
+      if (slot.dim) el2.classList.add("dim");
+      if (slot.countdown) {
+        const left = document.createElement("span");
+        left.className = "hotbar-countdown";
+        left.textContent = String(slot.countdown);
+        el2.append(left);
+      }
+      el2.addEventListener("click", () => press(bar.name, slot.id));
+      grid.append(el2);
+    }
+    el.append(title, grid);
+  }
+}

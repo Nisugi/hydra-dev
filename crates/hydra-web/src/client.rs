@@ -39,6 +39,8 @@ const HUB_TICK: Duration = Duration::from_millis(500);
 const HELLO_FOR: Duration = Duration::from_secs(10);
 /// How long an object's menu is waited for.
 const MENU_FOR: Duration = Duration::from_secs(10);
+/// How often a page's hotbars files are looked at for a change.
+const HOTBARS_EVERY: Duration = Duration::from_secs(1);
 /// The first number a page's object menus are asked by: well clear of a
 /// window's, which count from 1, so neither takes the other's answer.
 const FIRST_MENU: u32 = 900_000;
@@ -67,6 +69,66 @@ struct Shown {
     asking: Option<Asking>,
     /// The streams the page shows, by id.
     streams: BTreeMap<String, StreamFollow>,
+    /// Its hotbars, as last read.
+    hotbars: Hotbars,
+}
+
+/// A character's hotbars as the page has them: read again when a file of
+/// them changes, looked at every [`HOTBARS_EVERY`].
+#[derive(Default)]
+struct Hotbars {
+    file: hydra_ui::hotbar::HotbarFile,
+    problems: Vec<String>,
+    /// When each file last changed, as last looked.
+    changed: Vec<Option<std::time::SystemTime>>,
+    /// When the files were last looked at.
+    looked: Option<Instant>,
+    /// The bars last sent, as sent.
+    sent: Option<String>,
+}
+
+impl Hotbars {
+    /// The bars to send the page, as `story` has the character now, when
+    /// they look other than as last sent.
+    fn changed_bars(&mut self, story: &hydra_ui::Story) -> Option<Out> {
+        let world = story.world()?;
+        let bars = wire::hotbars(&self.file, &world);
+        let said = serde_json::to_string(&bars).unwrap_or_default();
+        if self.sent.as_ref() == Some(&said) {
+            return None;
+        }
+        self.sent = Some(said);
+        Some(Out::Hotbars {
+            bars,
+            problems: self.problems.clone(),
+        })
+    }
+
+    /// Read the files again if one changed since last looked, at most
+    /// every [`HOTBARS_EVERY`].
+    fn fresh(&mut self, data: &std::path::Path, seat: &Seat) {
+        if self.looked.is_some_and(|at| at.elapsed() < HOTBARS_EVERY) {
+            return;
+        }
+        self.looked = Some(Instant::now());
+        let changed: Vec<Option<std::time::SystemTime>> =
+            hydra_gui::hotbars_paths(data, seat.instance.as_deref(), &seat.name)
+                .iter()
+                .map(|path| {
+                    std::fs::metadata(path)
+                        .and_then(|meta| meta.modified())
+                        .ok()
+                })
+                .collect();
+        if self.looked.is_some() && !self.changed.is_empty() && changed == self.changed {
+            return;
+        }
+        self.changed = changed;
+        let (file, problems) = hydra_gui::hotbars_for(data, seat.instance.as_deref(), &seat.name);
+        self.file = file;
+        self.problems = problems;
+        self.sent = None;
+    }
 }
 
 /// One paired page.
@@ -201,8 +263,12 @@ impl Page {
             return;
         }
         let snapshot = shown.seat.snapshot();
+        shown.hotbars.fresh(&self.server.data, &shown.seat);
         let (lines, answer, streams) = {
             let story = shown.seat.story();
+            if let Some(out) = shown.hotbars.changed_bars(&story) {
+                self.out.push(out);
+            }
             let streams: Vec<Out> = shown
                 .streams
                 .iter_mut()
@@ -309,6 +375,7 @@ impl Page {
             }
             In::Wheel { wheel, path } => self.wheel(&wheel, &path),
             In::Theme { name } => self.wear(name),
+            In::Hotbar { bar, button } => self.press(&bar, &button),
             In::Workspace { ask, method, body } => {
                 let (status, body) = match &self.shown {
                     Some(shown) => {
@@ -350,6 +417,7 @@ impl Page {
             view: None,
             asking: None,
             streams: BTreeMap::new(),
+            hotbars: Hotbars::default(),
         });
     }
 
@@ -385,6 +453,30 @@ impl Page {
                     since: Instant::now(),
                 });
             }
+        }
+    }
+
+    /// The hotbar `bar`'s button `button` pressed: what it sends now, sent
+    /// as typed; or why nothing is, said.
+    fn press(&mut self, bar: &str, button: &str) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        let pressed = {
+            let story = shown.seat.story();
+            match story.world() {
+                Some(world) => hydra_gui::hotbar_command(
+                    &shown.hotbars.file,
+                    (bar, button),
+                    &world,
+                    shown.seat.symbol().unwrap_or('.'),
+                ),
+                None => Err("Not yet: the character is not known yet.".to_owned()),
+            }
+        };
+        match pressed {
+            Ok(command) => shown.seat.send(&command),
+            Err(why) => self.out.push(Out::Said { text: why }),
         }
     }
 

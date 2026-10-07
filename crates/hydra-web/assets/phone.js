@@ -1,7 +1,9 @@
 // The phone's shape of the play page: the story filling the screen, the
 // gauges and hands above it, chips to read one stream at a time, a status
 // drawer from the right edge, and a compass floating over the story. In the
-// side column's shape the drawer stays open beside the story.
+// side column's shape the drawer stays open beside the story. The hotbars
+// come in from the left edge, and stay open while their buttons are
+// pressed.
 //
 // It draws from the page's state (`play`, kept by app.js) with the same
 // module renderers as the workspace; what the player taps goes back
@@ -13,6 +15,7 @@ import {
   renderConditions,
   renderEffects,
   renderHands,
+  renderHotbars,
   renderRoom,
   runsEl,
 } from "./modules.js";
@@ -46,7 +49,7 @@ function store(key, value) {
 export class Phone {
   /**
    * `streams`, the ids of the streams that get a chip; `actions`, what a
-   * tap does: `tapped(link)` and `go(direction)`.
+   * tap does: `tapped(link)`, `go(direction)` and `press(bar, button)`.
    */
   constructor(streams, actions) {
     this.streams = streams;
@@ -135,6 +138,29 @@ export class Phone {
     if (this.column || this.#drawerOpen()) this.#drawStatus();
   }
 
+  /** The character's hotbars changed. */
+  hotbars() {
+    renderHotbars($("tray-bars"), this.play?.hotbars, this.actions.press);
+  }
+
+  #trayOpen() {
+    return $("tray").classList.contains("open");
+  }
+
+  #openTray() {
+    this.#close();
+    $("tray").classList.add("open");
+    $("tray").setAttribute("aria-hidden", "false");
+    $("veil").hidden = false;
+    this.hotbars();
+  }
+
+  #closeTray() {
+    $("tray").classList.remove("open");
+    $("tray").setAttribute("aria-hidden", "true");
+    if (!this.#drawerOpen()) $("veil").hidden = true;
+  }
+
   /** The drawer's sections in `sections`' order, each shown or not. */
   arrange(sections) {
     const drawer = $("drawer");
@@ -207,6 +233,7 @@ export class Phone {
   }
 
   #open() {
+    this.#closeTray();
     $("drawer").classList.add("open");
     $("drawer").setAttribute("aria-hidden", "false");
     $("veil").hidden = false;
@@ -215,8 +242,8 @@ export class Phone {
 
   #close() {
     $("drawer").classList.remove("open");
-    $("drawer").setAttribute("aria-hidden", "true");
-    $("veil").hidden = true;
+    if (!this.column) $("drawer").setAttribute("aria-hidden", "true");
+    if (!this.#trayOpen()) $("veil").hidden = true;
   }
 
   #drawStatus() {
@@ -237,16 +264,23 @@ export class Phone {
   #drawer() {
     $("status-open").addEventListener("click", () => this.#open());
     $("drawer-close").addEventListener("click", () => this.#close());
-    $("veil").addEventListener("click", () => this.#close());
-    // A swipe left from the right edge opens it; a swipe right closes it.
+    $("veil").addEventListener("click", () => {
+      this.#close();
+      this.#closeTray();
+    });
+    $("tray-open").addEventListener("click", () => this.#openTray());
+    $("tray-close").addEventListener("click", () => this.#closeTray());
+    // A swipe in from the right edge opens the drawer, from the left edge
+    // the hotbars; a swipe back the way it came closes either.
     let swipe = null;
     const play = $("play");
     play.addEventListener("touchstart", (event) => {
       const touch = event.touches[0];
-      if (this.column || event.target.closest("#compass")) return;
-      const fromEdge = touch.clientX > window.innerWidth - EDGE_PX;
-      if (this.#drawerOpen() || fromEdge) {
-        swipe = { x: touch.clientX, y: touch.clientY };
+      if (event.target.closest("#compass, #puck")) return;
+      const right = !this.column && touch.clientX > window.innerWidth - EDGE_PX;
+      const left = touch.clientX < EDGE_PX;
+      if (this.#drawerOpen() || this.#trayOpen() || right || left) {
+        swipe = { x: touch.clientX, y: touch.clientY, right, left };
       }
     }, { passive: true });
     play.addEventListener("touchmove", (event) => {
@@ -254,13 +288,13 @@ export class Phone {
       const touch = event.touches[0];
       const dx = touch.clientX - swipe.x;
       if (Math.abs(touch.clientY - swipe.y) > Math.abs(dx)) return;
-      if (!this.#drawerOpen() && dx < -SWIPE_PX) {
-        this.#open();
-        swipe = null;
-      } else if (this.#drawerOpen() && dx > SWIPE_PX) {
-        this.#close();
-        swipe = null;
-      }
+      let done = true;
+      if (this.#trayOpen() && dx < -SWIPE_PX) this.#closeTray();
+      else if (this.#drawerOpen() && !this.column && dx > SWIPE_PX) this.#close();
+      else if (swipe.right && !this.#drawerOpen() && dx < -SWIPE_PX) this.#open();
+      else if (swipe.left && !this.#trayOpen() && dx > SWIPE_PX) this.#openTray();
+      else done = false;
+      if (done) swipe = null;
     }, { passive: true });
     play.addEventListener("touchend", () => {
       swipe = null;

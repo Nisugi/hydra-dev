@@ -123,7 +123,9 @@ impl Hotbars {
             let Some(path) = self.path(text) else {
                 return;
             };
-            let read = disk.kept(&key(&path), &path, repaint, |path| Some(read_or_empty(path)));
+            let read = disk.kept(&key(&path), &path, repaint, |path| {
+                Some(read_or_empty(path))
+            });
             let Some((generation, read)) = read else {
                 continue;
             };
@@ -151,7 +153,10 @@ impl Hotbars {
     fn parse(&mut self) {
         let named = |text: Text| {
             self.path(text)
-                .and_then(|path| path.file_name().map(|name| name.to_string_lossy().into_owned()))
+                .and_then(|path| {
+                    path.file_name()
+                        .map(|name| name.to_string_lossy().into_owned())
+                })
                 .unwrap_or_default()
         };
         let text = |at: Text| match &self.texts[at as usize] {
@@ -494,7 +499,6 @@ fn read_or_empty(path: &Path) -> Result<String, String> {
     }
 }
 
-
 /// The bars of `document`, as tables.
 fn bars_of(document: &mut DocumentMut) -> Result<&mut toml_edit::ArrayOfTables, String> {
     document
@@ -709,6 +713,60 @@ pub(crate) fn press(
     let command = button.look(world).command;
     if command.trim().is_empty() {
         return Err(format!("The button {} sends nothing.", button.id));
+    }
+    Ok(command)
+}
+
+/// A character's hotbars as its files have them now, for the web page:
+/// every character's in `data`, the character `name`'s own (on `instance`)
+/// over it; a file that does not read gives none, and says why.
+#[must_use]
+pub fn hotbars_for(data: &Path, instance: Option<&str>, name: &str) -> (HotbarFile, Vec<String>) {
+    let mut problems = Vec::new();
+    let mut read = |path: &Path| {
+        HotbarFile::load(path).unwrap_or_else(|why| {
+            problems.push(why);
+            HotbarFile::default()
+        })
+    };
+    let [every, own] = hotbars_paths(data, instance, name);
+    let every = read(&every);
+    let own = read(&own);
+    (every.merged(own), problems)
+}
+
+/// The files [`hotbars_for`] reads: every character's, then the
+/// character's own.
+#[must_use]
+pub fn hotbars_paths(data: &Path, instance: Option<&str>, name: &str) -> [PathBuf; 2] {
+    [
+        data.join(FILE),
+        character_path(&data.join("layouts"), instance, name),
+    ]
+}
+
+/// What pressing the bar `bar`'s button `key` sends in `world`, for the
+/// web page as for `.hotbar`; never a press of another button, `symbol`
+/// being the character's command symbol.
+///
+/// # Errors
+///
+/// No such bar or button, one that sends nothing, or one that would press
+/// another.
+pub fn hotbar_command(
+    file: &HotbarFile,
+    (bar, key): (&str, &str),
+    world: &World<'_>,
+    symbol: char,
+) -> Result<String, String> {
+    let command = press(file, bar, key, world)?;
+    let presses_another = command
+        .trim()
+        .strip_prefix(symbol)
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"));
+    if presses_another {
+        return Err("Not sent: a hotbar button never presses another.".to_owned());
     }
     Ok(command)
 }

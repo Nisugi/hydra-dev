@@ -40,6 +40,7 @@
       <span id="state" class="small"></span>
     </div>
     <span id="clocks" class="clocks"></span>
+    <button id="tray-open" class="ghost" aria-label="Hotbars">▦</button>
     <button id="view-open" class="ghost" aria-label="Settings">⋯</button>
     <button id="status-open" class="ghost" aria-label="Status: room, hands, spells">☰</button>
   </header>
@@ -59,6 +60,13 @@
     <button type="submit">Send</button>
   </form>
   <div id="veil" class="veil" hidden></div>
+  <aside id="tray" class="tray" aria-hidden="true" aria-label="Hotbars">
+    <header class="drawer-head">
+      <strong>Hotbars</strong>
+      <button id="tray-close" class="ghost" aria-label="Close">✕</button>
+    </header>
+    <div id="tray-bars"></div>
+  </aside>
   <aside id="drawer" class="drawer" aria-hidden="true" aria-label="Status">
     <header class="drawer-head">
       <strong>Status</strong>
@@ -145,6 +153,10 @@
       </section>
 
       <section class="workspace-zone zone-right" data-zone="right" aria-label="Right workspace zone">
+        <section class="pane" data-module="hotbars" aria-labelledby="hotbars-heading">
+          <header class="pane-header"><h2 id="hotbars-heading">Hotbars</h2></header>
+          <div id="hotbars-output" class="pane-output" data-module-body></div>
+        </section>
         <section class="pane compass-pane" data-module="compass" aria-labelledby="compass-heading">
           <header class="pane-header"><h2 id="compass-heading">Compass</h2></header>
           <div id="compass-output" class="compass-grid" data-module-body role="group" aria-label="Ways out"></div>

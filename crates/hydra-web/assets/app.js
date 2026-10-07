@@ -21,6 +21,7 @@ import {
   renderConditions,
   renderEffects,
   renderHands,
+  renderHotbars,
   renderRoom,
   renderVitals,
 } from "./modules.js";
@@ -93,6 +94,7 @@ function newPlay(message) {
     lines: new Lines(),
     streams: new Map(STREAMS.map((id) => [id, new Lines(500)])),
     view: null,
+    hotbars: null,
   };
 }
 
@@ -205,6 +207,13 @@ function heard(message) {
     case "wheel":
       touchWheel.set(message.wheel);
       break;
+    case "hotbars":
+      if (play) {
+        play.hotbars = message;
+        if (wide()) workspace.render(play, ["hotbars"]);
+        else phone.hotbars();
+      }
+      break;
     case "said":
       say(message.text);
       break;
@@ -241,6 +250,10 @@ function tapped(link) {
 
 function go(direction) {
   send({ t: "send", line: direction });
+}
+
+function press(bar, button) {
+  send({ t: "hotbar", bar, button });
 }
 
 function button(text, onClick) {
@@ -360,7 +373,7 @@ const workspace = new DesktopWorkspace($("desktop"), {
 const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
   $("story-bottom").hidden = bottom;
 });
-const phone = new Phone(STREAMS, { tapped, go });
+const phone = new Phone(STREAMS, { tapped, go, press });
 const touchWheel = new TouchWheel($("puck"), $("wheel-layer"), (wheel, path) =>
   send({ t: "wheel", wheel, path }),
 );
@@ -387,6 +400,7 @@ register("cooldowns", ["view"], (body) =>
   renderEffects(body, play.view, ["Cooldowns"], "No cooldowns"),
 );
 register("conditions", ["view"], (body) => renderConditions(body, play.view));
+register("hotbars", ["hotbars"], (body) => renderHotbars(body, play.hotbars, press));
 
 // ---- One character. ----
 

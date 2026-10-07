@@ -517,3 +517,57 @@ body.shape-medium .veil {
 }
 .set-row button:disabled { opacity: 0.35; }
 :where(.settings) .drawer-head button { background: transparent; border: 0; color: inherit; font-size: 20px; }
+
+/* The hotbars: a tray from the left edge on the phone, a module in the
+   workspace. */
+.tray {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 9;
+  width: min(86vw, 380px);
+  padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--t-surface);
+  border-right: 1px solid var(--t-line);
+  transform: translateX(-105%);
+  transition: transform 180ms ease-out;
+}
+.tray.open { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .tray { transition: none; }
+}
+.hotbar-title {
+  margin: 12px 0 6px;
+  color: var(--t-accent);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.hotbar-grid { display: grid; gap: 6px; }
+.hotbar-button {
+  position: relative;
+  min-height: 44px;
+  padding: 4px 6px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-raised);
+  color: var(--t-text);
+  font: inherit;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.hotbar-button.dim { opacity: 0.45; }
+.hotbar-button:active { background: var(--t-inset); }
+.hotbar-countdown {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-size: 10px;
+  color: var(--t-warning);
+}
+.hotbar-problem { color: var(--t-wrong); font-size: 12px; }
+.workspace .hotbar-button { min-height: 32px; font-size: 0.75rem; }

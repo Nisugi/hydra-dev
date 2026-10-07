@@ -14,6 +14,7 @@ const MODULE_LABELS = Object.freeze({
   conditions: "Conditions / Roundtime",
   familiar: "Familiar",
   hands: "Hands / Prepared",
+  hotbars: "Hotbars",
   injuries: "Injuries",
   inventory: "Inventory",
   map: "Map",

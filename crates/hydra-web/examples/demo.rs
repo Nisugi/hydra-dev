@@ -72,6 +72,16 @@ async fn main() {
     };
     sessions.want_web(Some(port));
     let data = std::env::temp_dir().join("hydra-web-demo");
+    // A hotbar of three buttons.
+    let _ = std::fs::create_dir_all(&data).and_then(|()| {
+        std::fs::write(
+            data.join("hotbars.toml"),
+            "[[bars]]\nname = \"combat\"\ntitle = \"Combat\"\ncolumns = 3\n\n\
+             [[bars.buttons]]\nid = \"hide\"\nlabel = \"Hide\"\ncommand = \"hide\"\n\n\
+             [[bars.buttons]]\nid = \"look\"\nlabel = \"Look\"\ncommand = \"look\"\n\n\
+             [[bars.buttons]]\nid = \"search\"\nlabel = \"Search\"\ncommand = \"search\"\n",
+        )
+    });
     // A touch wheel for the page's puck: two slices and a folder.
     let _ = std::fs::create_dir_all(&data).and_then(|()| {
         std::fs::write(

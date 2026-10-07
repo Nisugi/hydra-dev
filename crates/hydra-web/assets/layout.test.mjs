@@ -119,8 +119,9 @@ test("factory workspace matches the proven Calvix starting layout", () => {
         { id: "vitals", weight: 227 },
       ],
       right: [
-        { id: "map", weight: 627 },
-        { id: "tasks", weight: 373 },
+        { id: "map", weight: 500 },
+        { id: "tasks", weight: 250 },
+        { id: "hotbars", weight: 250 },
       ],
       center: [
         { id: "room", weight: 225 },

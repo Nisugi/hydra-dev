@@ -59,6 +59,11 @@ async fn served() -> (Sessions, hydra_net::TranscriptHandle, u16) {
         "[[controller_wheels.touch]]\nlabel = \"Look\"\ncommand = \"look\"\n",
     )
     .expect("a controller file");
+    std::fs::write(
+        data.join("hotbars.toml"),
+        "[[bars]]\nname = \"combat\"\n\n[[bars.buttons]]\nid = \"hide\"\nlabel = \"Hide\"\ncommand = \"hide\"\n",
+    )
+    .expect("a hotbars file");
     let server = hydra_web::Server {
         sessions: sessions.clone(),
         pairing: PAIRING.into(),
@@ -235,4 +240,31 @@ async fn a_touch_wheel_slice_sends_what_the_file_says() {
     .await
     .expect("the command sent");
     assert_eq!(game.lines(), ["look"]);
+}
+
+/// Shown a character, the page is given its hotbars as they look; a button
+/// pressed sends what it sends now.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hotbar_button_pressed_sends_its_command() {
+    let (_sessions, game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    let hotbars = next(&mut socket, "hotbars").await;
+    assert_eq!(hotbars["bars"][0]["name"], "combat");
+    assert_eq!(hotbars["bars"][0]["slots"][0]["label"], "Hide");
+    say(
+        &mut socket,
+        json!({"t": "hotbar", "bar": "combat", "button": "hide"}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while game.lines().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the command sent");
+    assert_eq!(game.lines(), ["hide"]);
 }

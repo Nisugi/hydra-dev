@@ -77,6 +77,14 @@ pub enum In {
         /// Each folder's place, then the slice's.
         path: Vec<usize>,
     },
+    /// A hotbar's button pressed: what it sends now is read from the
+    /// character's hotbars and sent.
+    Hotbar {
+        /// The bar's name.
+        bar: String,
+        /// The button's id.
+        button: String,
+    },
     /// Wear `name`, one of Hydra's themes, on this page alone; none, wear
     /// what the window wears.
     Theme {
@@ -107,6 +115,14 @@ pub enum Out {
     Refused {
         /// Why, for the page to say.
         why: String,
+    },
+    /// The character's hotbars, each button as it looks now; and why a
+    /// file of them does not read, when one does not.
+    Hotbars {
+        /// The bars, in the files' order.
+        bars: Vec<BarOut>,
+        /// What is wrong with the files.
+        problems: Vec<String>,
     },
     /// The themes a page can wear, by name.
     Themes {
@@ -338,6 +354,71 @@ pub struct Run {
     /// What a tap on it does.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<RunLink>,
+}
+
+/// A hotbar, as its grid lays it out.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct BarOut {
+    /// Its name.
+    pub name: String,
+    /// What it is called, when it says.
+    pub title: Option<String>,
+    /// Slots in a row.
+    pub columns: u16,
+    /// Each slot, along each row from the top left; empty ones none.
+    pub slots: Vec<Option<ButtonOut>>,
+}
+
+/// A hotbar's button, as it looks now.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ButtonOut {
+    /// Its id, by which it is pressed.
+    pub id: String,
+    /// What it says.
+    pub label: String,
+    /// Its text colour, `#rrggbb`, when its state gives one.
+    pub fg: Option<String>,
+    /// Its ground, when its state gives one.
+    pub bg: Option<String>,
+    /// Drawn faint: what it watches is not so.
+    pub dim: bool,
+    /// Seconds it counts down.
+    pub countdown: Option<u32>,
+}
+
+/// `file`'s bars as they look in `world`.
+#[must_use]
+pub fn hotbars(
+    file: &hydra_ui::hotbar::HotbarFile,
+    world: &hydra_ui::condition::World<'_>,
+) -> Vec<BarOut> {
+    file.bars
+        .iter()
+        .map(|bar| {
+            let grid = bar.grid();
+            BarOut {
+                name: bar.name.clone(),
+                title: bar.title.clone(),
+                columns: grid.columns,
+                slots: grid
+                    .slots
+                    .iter()
+                    .map(|slot| {
+                        let button = bar.buttons.get((*slot)?)?;
+                        let look = button.look(world);
+                        Some(ButtonOut {
+                            id: button.id.clone(),
+                            label: look.label,
+                            fg: look.fg,
+                            bg: look.bg,
+                            dim: look.dim,
+                            countdown: look.countdown,
+                        })
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// A group of an object's menu.
