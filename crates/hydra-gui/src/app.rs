@@ -833,6 +833,21 @@ impl App {
 #[cfg(test)]
 mod tests;
 
+/// How the windows are drawn: on Windows by DirectX 12 alone. wgpu otherwise
+/// opens every graphics API it knows to choose among them, and each loads its
+/// driver for the life of the process, Vulkan's beside DirectX's, a hundred
+/// megabytes and more of driver for nothing. `WGPU_BACKEND` still chooses.
+fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
+    let mut config = eframe::egui_wgpu::WgpuConfiguration::default();
+    if cfg!(windows)
+        && eframe::wgpu::Backends::from_env().is_none()
+        && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut config.wgpu_setup
+    {
+        create.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+    }
+    config
+}
+
 /// Open the hub over `sessions` and run until the player closes it, or the
 /// binary closes it once the run is over ([`Sessions::close`]). Each seated
 /// character's play window opens as it is seated. The hub's requests run on
@@ -847,6 +862,7 @@ pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> 
         viewport: Placements::load(data)
             .builder(HUB, [660.0, 520.0])
             .with_title(TITLE),
+        wgpu_options: graphics(),
         ..Default::default()
     };
     let data = data.to_path_buf();
