@@ -106,6 +106,30 @@ impl GameState {
         expr::evaluate(source, &|name| self.resolve(name))
     }
 
+    /// Every name [`Self::evaluate`] can work out, for a front end to offer:
+    /// the fixed ones, each skill, and each spell circle the `skills` table
+    /// has listed.
+    #[must_use]
+    pub fn value_names(&self) -> Vec<String> {
+        let mut names = vec![
+            "Stats.level".to_owned(),
+            "Society.rank".to_owned(),
+            "Spellsong.timeleft".to_owned(),
+        ];
+        names.extend(
+            SkillKind::ALL
+                .into_iter()
+                .map(|kind| format!("Skills.{}", kind.key())),
+        );
+        names.extend(
+            self.character
+                .skills
+                .circles()
+                .map(|(printed, _)| format!("Spells.{}", squash(printed))),
+        );
+        names
+    }
+
     fn resolve(&self, name: &Name) -> Option<Value> {
         let num = |n: u16| Some(Value::Int(i64::from(n)));
         match name {

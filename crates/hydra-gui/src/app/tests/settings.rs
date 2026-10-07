@@ -155,3 +155,23 @@ fn the_theme_chosen_is_worn() {
     assert!(harness.state().theme_problem.is_some());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// The Title bar page: each side a row of pickers, one an item and one to
+/// add; a pick changes the side at once.
+#[test]
+fn the_title_bar_page_is_rows_of_pickers() {
+    let data = data("settings-titlebar");
+    let (mut app, seat, _lines, _runtime) = ashryn(&data);
+    app.sessions
+        .settings("GS3:Ashryn".to_owned(), vec![general()]);
+    app.settings.open_at(
+        Some(format!("{}:{}", seat.game, seat.name)),
+        Some(crate::play::titlebar::PAGE),
+    );
+    let mut harness = harness(app);
+    harness.run();
+    harness.run();
+    crate::fixture::picture(&mut harness, "titlebar_page");
+    assert!(harness.query_by_label("Centre").is_some());
+    let _ = std::fs::remove_dir_all(&data);
+}

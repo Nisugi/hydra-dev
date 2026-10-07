@@ -185,16 +185,21 @@ pub(super) fn top(
     if title.own {
         title_ground(ui);
     }
+    // Three sides across the bar: the left reads from its edge, the right
+    // from its edge back, the window's own buttons outermost; the centre
+    // takes what is left between, centred.
+    let right_width = ui.available_width() / 3.0;
     ui.horizontal(|ui| {
         for item in title.on(Side::Left) {
             let pressed = bar_item(ui, view, item, (grid, drawers), (arranging, locked));
             asked = asked.or(pressed);
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.set_min_width(right_width);
             if title.own {
                 window_buttons(ui);
             }
-            for item in title.on(Side::Right).into_iter().rev() {
+            for item in title.on(Side::Right).iter().rev() {
                 let pressed = bar_item(ui, view, item, (grid, drawers), (arranging, locked));
                 asked = asked.or(pressed);
             }
@@ -207,6 +212,21 @@ pub(super) fn top(
             if view.set != 0 {
                 ui.weak(format!("Set {}", view.set)).on_hover_text(
                     "The macro set in use over set 0; Alt+0 goes back to set 0 alone",
+                );
+            }
+            let center = title.on(Side::Center);
+            if !center.is_empty() {
+                ui.with_layout(
+                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            for item in center {
+                                let pressed =
+                                    bar_item(ui, view, item, (grid, drawers), (arranging, locked));
+                                asked = asked.or(pressed);
+                            }
+                        });
+                    },
                 );
             }
         });
@@ -234,11 +254,15 @@ fn title_ground(ui: &mut egui::Ui) {
 }
 
 /// `item` as a word of the bar, when it is one: whether it was.
-fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: Item) -> bool {
+fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: &Item) -> bool {
     let state = view.snapshot.map(|snapshot| &snapshot.state);
     match item {
         Item::Character => {
             ui.strong(view.name);
+        }
+        Item::Profession => {
+            let profession = state.and_then(|state| state.character.identity.profession.as_deref());
+            ui.weak(profession.unwrap_or("?"));
         }
         Item::Connection => {
             let (word, token) = crate::hub::connection(view.lifecycle);
@@ -255,6 +279,17 @@ fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: Item) -> bool {
             let number = state.and_then(|state| state.room.id.as_deref());
             ui.weak(number.unwrap_or("?"));
         }
+        // A game value: its name, and its number as the model works it
+        // out now, whole when it is whole.
+        Item::Value(name) => {
+            let value = state.and_then(|state| state.evaluate(name));
+            let said = match value {
+                Some(n) if n.fract() == 0.0 => format!("{name} {n:.0}"),
+                Some(n) => format!("{name} {n:.1}"),
+                None => format!("{name} ?"),
+            };
+            ui.weak(said);
+        }
         _ => return false,
     }
     true
@@ -265,7 +300,7 @@ fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: Item) -> bool {
 fn bar_item(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,
-    item: Item,
+    item: &Item,
     (grid, drawers): (&mut f32, &mut crate::layout::Drawers),
     (arranging, locked): (&mut bool, &mut bool),
 ) -> Option<Top> {
@@ -354,7 +389,12 @@ fn bar_item(
             ui.toggle_value(locked, "Lock")
                 .on_hover_text("Keep every window where it is: none is dragged or resized");
         }
-        Item::Character | Item::Connection | Item::Room | Item::Number => {}
+        Item::Character
+        | Item::Profession
+        | Item::Connection
+        | Item::Room
+        | Item::Number
+        | Item::Value(_) => {}
     }
     asked
 }

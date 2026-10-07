@@ -44,6 +44,7 @@ mod store;
 mod text;
 mod theme;
 mod theme_editor;
+mod titlebar_page;
 mod tracked;
 mod trainer;
 mod widget;

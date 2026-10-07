@@ -85,6 +85,9 @@ pub(crate) struct MenuView<'a> {
     pub(crate) widgets: &'a [Page],
     /// The fonts a font's row offers.
     pub(crate) fonts: &'a crate::fonts::Names,
+    /// The names the model works a value out by, for the title bar's game
+    /// values (`GameState::value_names`).
+    pub(crate) values: &'a [String],
 }
 
 /// A roster character's name for the binary: `GAME:Name`.
@@ -108,6 +111,8 @@ pub(crate) struct SettingsMenu {
     note: Option<String>,
     /// The pages' rows as they are being typed.
     rows: crate::menu::Menu,
+    /// The *Title bar* page's own drawing (`crate::titlebar_page`).
+    titlebar: crate::titlebar_page::TitleBarPage,
     /// The *Keys* page.
     keys: KeysPage,
     /// The *Controller* page.
@@ -232,7 +237,15 @@ impl SettingsMenu {
                     egui::ScrollArea::vertical()
                         .id_salt("settings-page")
                         .auto_shrink([false, false])
-                        .show(ui, |ui| self.rows.page(ui, page, view.fonts))
+                        .show(ui, |ui| {
+                            // The title bar's page is drawn its own way:
+                            // its sides as rows of pickers.
+                            if page.id == crate::play::titlebar::PAGE {
+                                self.titlebar.show(ui, page, view.values)
+                            } else {
+                                self.rows.page(ui, page, view.fonts)
+                            }
+                        })
                         .inner
                 });
                 if let (Some(page), Some(mut change)) = (page, change) {

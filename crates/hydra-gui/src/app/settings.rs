@@ -44,10 +44,17 @@ impl App {
         }
         let none = crate::fonts::Names::default();
         let fonts = self.font_names.as_ref().unwrap_or(&none);
-        let widgets = self
+        let shown = self
             .shown_play()
-            .and_then(|session| self.characters.get(&session))
+            .and_then(|session| self.characters.get(&session));
+        let widgets = shown
             .map(|character| character.play.widget_pages(&pictures))
+            .unwrap_or_default();
+        // The names the title bar's game values are picked from: what the
+        // character's state can work out now.
+        let values = shown
+            .and_then(|character| character.seat.snapshot())
+            .map(|snapshot| snapshot.state.value_names())
             .unwrap_or_default();
         let beneath = whose.is_some().then_some(&every_controller);
         let captured = self.pad_for_page.take();
@@ -76,6 +83,7 @@ impl App {
                 sticks: self.pad.stick_values(),
             },
             widgets: &widgets,
+            values: &values,
             fonts,
         };
         let menu = &mut self.settings;
