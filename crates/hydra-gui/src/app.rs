@@ -569,13 +569,20 @@ impl App {
             .collect();
         // Each character's story sorts its container looks as its file says,
         // its window open or not.
-        for character in self.characters.values() {
+        let (looks, data) = (&self.looks, &self.data);
+        for character in self.characters.values_mut() {
             let seat = &character.seat;
             let sorting = seat
                 .instance
                 .as_deref()
-                .and_then(|instance| self.looks.sorting(&self.data, (instance, &seat.name)));
+                .and_then(|instance| looks.sorting(data, (instance, &seat.name)));
             seat.story().sort_looks(sorting);
+            // The history keeps lines as the character's General page says.
+            let min = seat.instance.as_deref().map_or_else(
+                || hydra_ui::history::Kept::default().min_length(),
+                |instance| looks.history_min(data, (instance, &seat.name)),
+            );
+            character.play.history_min(min);
         }
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());

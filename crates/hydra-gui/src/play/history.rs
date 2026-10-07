@@ -26,6 +26,11 @@ pub(super) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Histo
 }
 
 impl Play {
+    /// Keep only lines of `min` characters or more in the history, from now.
+    pub(crate) fn history_min(&mut self, min: usize) {
+        self.history.set_min_length(min);
+    }
+
     /// What is typed, sent: taken from the input, kept in the history
     /// unless it is the newest line again, and the history written to its
     /// file. Nothing for an empty line.

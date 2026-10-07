@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
+use hydra_ui::history::Kept;
 use hydra_ui::sorter::{Sorted, Sorting};
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
@@ -30,6 +31,8 @@ struct Looked {
     tags: Option<Style>,
     /// How its container looks are sorted; `None`, not.
     sorting: Option<Sorted>,
+    /// The fewest characters a typed line needs to be kept in its history.
+    history_min: usize,
 }
 
 /// The characters' looks, by settings file.
@@ -80,6 +83,11 @@ impl Looks {
                     .as_ref()
                     .and_then(|file| file.section::<Sorting>(Sorting::SECTION).ok())
                     .and_then(|sorting| sorting.sorted());
+                looked.history_min = read
+                    .as_ref()
+                    .and_then(|file| file.section::<Kept>(Kept::SECTION).ok())
+                    .unwrap_or_default()
+                    .min_length();
                 looked.outfit = (chosen != Chosen::default())
                     .then(|| themes.outfit_for(hydras, &chosen).ok())
                     .flatten();
@@ -100,6 +108,15 @@ impl Looks {
     pub(super) fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Sorted> {
         let file = settings_store::settings_path(dir, instance, name)?;
         self.looked.get(&file).and_then(|looked| looked.sorting)
+    }
+
+    /// The fewest characters a line the character `name` on `instance`
+    /// types needs to be kept in its history, as its file said when
+    /// [`Looks::outfit`] last read it; the default until then.
+    pub(super) fn history_min(&self, dir: &Path, (instance, name): (&str, &str)) -> usize {
+        settings_store::settings_path(dir, instance, name)
+            .and_then(|file| self.looked.get(&file))
+            .map_or_else(|| Kept::default().min_length(), |looked| looked.history_min)
     }
 
     /// Every outfit a character wears now.

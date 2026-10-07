@@ -19,6 +19,7 @@ use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTI
 use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
+use hydra_ui::history::Kept;
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
 use hydra_ui::theme::{Chosen, Themes};
@@ -28,6 +29,9 @@ pub(crate) const GENERAL: &str = "general";
 /// The *General* page's sorter switch, its width and its long names.
 const SORTER: &str = "sorter";
 const SORTER_WIDTH: &str = "sorter_width";
+/// The General page's key for the fewest characters a line needs to be
+/// kept in the history.
+const HISTORY_MIN: &str = "history_min";
 const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
 pub(crate) const LOG: &str = "log";
@@ -100,6 +104,7 @@ pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, claimant::SECTION)?,
                     &section(&file, Shown::SECTION)?,
                     &section(&file, Sorting::SECTION)?,
+                    &section(&file, Kept::SECTION)?,
                 ),
                 log_rows(&section(&file, LOG_SECTION)?, character),
                 theme_rows(
@@ -218,7 +223,12 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
     }
 }
 
-fn general_rows(commands: &claimant::Settings, tags: &Shown, sorting: &Sorting) -> Vec<Row> {
+fn general_rows(
+    commands: &claimant::Settings,
+    tags: &Shown,
+    sorting: &Sorting,
+    kept: &Kept,
+) -> Vec<Row> {
     let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
@@ -277,7 +287,20 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown, sorting: &Sorting) 
         sorting.long_names,
         true,
     );
-    vec![symbol, lich, tags, sorter, width, long]
+    let history = Row {
+        key: HISTORY_MIN.to_owned(),
+        label: "Shortest line kept in the history".to_owned(),
+        help: format!(
+            "A line typed with fewer characters than this is sent and not kept, so `n` and \
+             `l` do not fill what up and down walk; {} unless chosen, 0 keeps every line.",
+            Kept::MIN_LENGTH
+        ),
+        kind: RowKind::Whole { min: 0, max: 200 },
+        value: Value::Text(kept.min_length().to_string()),
+        here: kept.min_length.is_some(),
+        from: None,
+    };
+    vec![symbol, lich, tags, sorter, width, long, history]
 }
 
 fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
@@ -595,7 +618,10 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
                 "Creature tags are not shown.".to_owned()
             }
         }
-        (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => sorter_change(&mut file, key, to)?,
+        (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => {
+            sorter_change(&mut file, key, to)?
+        }
+        (GENERAL, HISTORY_MIN) => history_change(&mut file, to)?,
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -629,6 +655,26 @@ fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> R
 /// A change to the sorter's switch, width or long names, made to `file`'s
 /// section.
 /// What was done.
+/// The General page's shortest-line-kept set to `to`, or back to its own.
+fn history_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
+    let mut kept: Kept = section(file, Kept::SECTION)?;
+    kept.min_length = match to.map(str::trim) {
+        None => None,
+        Some(typed) => Some(
+            typed
+                .parse::<u16>()
+                .ok()
+                .filter(|n| *n <= 200)
+                .ok_or_else(|| format!("`{typed}` is not a count of characters from 0 to 200."))?,
+        ),
+    };
+    put(file, Kept::SECTION, &kept)?;
+    Ok(match kept.min_length() {
+        0 => "Every line typed is kept in the history.".to_owned(),
+        n => format!("A line of fewer than {n} characters is not kept in the history."),
+    })
+}
+
 fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
     let mut sorting: Sorting = section(file, Sorting::SECTION)?;
     let said = if key == SORTER {

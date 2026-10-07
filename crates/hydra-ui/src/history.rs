@@ -8,10 +8,37 @@
 /// Lines kept.
 pub const MAX_HISTORY: usize = 100;
 
+/// A character's settings file's `history` section (the General page):
+/// how short a line may be and still be kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Kept {
+    /// The fewest characters a line has to have to be kept; a shorter one
+    /// is sent and forgotten, so `n` and `l` do not fill the history.
+    /// [`Kept::MIN_LENGTH`] when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<u16>,
+}
+
+impl Kept {
+    /// The section's name in the settings file.
+    pub const SECTION: &str = "history";
+
+    /// The fewest characters kept unless chosen.
+    pub const MIN_LENGTH: u16 = 3;
+
+    /// The fewest characters a line has to have to be kept.
+    #[must_use]
+    pub fn min_length(&self) -> usize {
+        usize::from(self.min_length.unwrap_or(Self::MIN_LENGTH))
+    }
+}
+
 /// What was typed, oldest first, and where up and down have reached.
 #[derive(Clone, Debug, Default)]
 pub struct History {
     lines: Vec<String>,
+    /// The fewest characters a line has to have to be kept; 0 keeps all.
+    min_length: usize,
     /// Where up and down have reached: `None` at the line being typed.
     back: Option<usize>,
     /// The line being typed when up was first pressed, given back by down.
@@ -40,14 +67,23 @@ impl History {
         &self.lines
     }
 
+    /// Keep only lines of `min_length` characters or more, from now.
+    pub fn set_min_length(&mut self, min_length: usize) {
+        self.min_length = min_length;
+    }
+
     /// What is typed in `input`, sent: taken from it and kept, unless it is
-    /// the newest line again. `None` for an empty line.
+    /// the newest line again or shorter than the fewest characters kept.
+    /// `None` for an empty line.
     pub fn enter(&mut self, input: &mut String) -> Option<String> {
         let line = std::mem::take(input);
         self.back = None;
         self.draft.clear();
         if line.trim().is_empty() {
             return None;
+        }
+        if line.trim().chars().count() < self.min_length {
+            return Some(line);
         }
         if self.lines.last() != Some(&line) {
             self.lines.push(line.clone());
@@ -150,6 +186,19 @@ mod tests {
         assert_eq!(input, "look");
         history.walk(false, &mut input);
         assert_eq!(input, "", "one look, then the empty draft");
+    }
+
+    /// A line shorter than the fewest characters kept is sent but not kept.
+    #[test]
+    fn a_short_line_is_sent_and_forgotten() {
+        let mut history = History::default();
+        history.set_min_length(Kept::default().min_length());
+        let mut input = "n".to_owned();
+        assert_eq!(history.enter(&mut input).as_deref(), Some("n"));
+        assert!(input.is_empty());
+        assert!(history.lines().is_empty());
+        sent(&mut history, "look");
+        assert_eq!(history.lines(), ["look"]);
     }
 
     #[test]

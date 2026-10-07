@@ -56,7 +56,9 @@ fn parse(line: &str) -> Option<Result<Asked, String>> {
                     )),
                 },
             },
-            _ => Err("sorter takes one word: on, off, status, long, short or width=<n>.".to_owned()),
+            _ => {
+                Err("sorter takes one word: on, off, status, long, short or width=<n>.".to_owned())
+            }
         },
     )
 }
@@ -78,8 +80,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
 
 /// How the sorter stands for `character`, in words.
 fn status(dir: &Path, character: &str) -> String {
-    let Some(Sorted { layout, long_names }) = crate::pages::sorting(dir, character).sorted()
-    else {
+    let Some(Sorted { layout, long_names }) = crate::pages::sorting(dir, character).sorted() else {
         return "container looks are shown as the game sends them.".to_owned();
     };
     let names = if long_names { "long" } else { "short" };
