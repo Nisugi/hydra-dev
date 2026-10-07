@@ -76,6 +76,9 @@ struct Page {
     /// The last hub and theme sent, as sent.
     hub: Option<String>,
     theme: Option<String>,
+    /// The theme the page chose to wear, and its colours; none, the
+    /// window's.
+    worn: Option<(String, hydra_ui::theme::Palette)>,
     menus_asked: u32,
     /// What to send it next.
     out: Vec<Out>,
@@ -107,13 +110,15 @@ pub async fn run<S>(
         let _ = sink.close().await;
         return;
     }
+    let themes = hydra_ui::theme::Themes::load(&server.data.join("themes")).names();
     let mut page = Page {
         server,
         shown: None,
         hub: None,
         theme: None,
+        worn: None,
         menus_asked: FIRST_MENU,
-        out: vec![Out::Welcome],
+        out: vec![Out::Welcome, Out::Themes { names: themes }],
     };
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -155,7 +160,11 @@ fn message(out: &Out) -> Message {
 impl Page {
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
-        if let Some(palette) = self.server.sessions.palette() {
+        let palette = match &self.worn {
+            Some((_, palette)) => Some(*palette),
+            None => self.server.sessions.palette(),
+        };
+        if let Some(palette) = palette {
             let colors = palette.by_name();
             let said = serde_json::to_string(&colors).unwrap_or_default();
             if self.theme.as_ref() != Some(&said) {
@@ -299,6 +308,7 @@ impl Page {
                 }
             }
             In::Wheel { wheel, path } => self.wheel(&wheel, &path),
+            In::Theme { name } => self.wear(name),
             In::Workspace { ask, method, body } => {
                 let (status, body) = match &self.shown {
                     Some(shown) => {
@@ -374,6 +384,20 @@ impl Page {
                     after,
                     since: Instant::now(),
                 });
+            }
+        }
+    }
+
+    /// Wear the theme `name` on this page, or the window's (`None`); a
+    /// theme that cannot be worn is said, and the window's worn.
+    fn wear(&mut self, name: Option<String>) {
+        self.worn = None;
+        if let Some(name) = name {
+            match hydra_ui::theme::Themes::load(&self.server.data.join("themes")).outfit(&name) {
+                Ok(outfit) => self.worn = Some((name, outfit.palette)),
+                Err(why) => self.out.push(Out::Said {
+                    text: format!("{name} cannot be worn: {why}"),
+                }),
             }
         }
     }

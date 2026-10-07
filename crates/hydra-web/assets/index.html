@@ -40,7 +40,7 @@
       <span id="state" class="small"></span>
     </div>
     <span id="clocks" class="clocks"></span>
-    <button id="view-open" class="ghost" aria-label="View: the page's shape">⋯</button>
+    <button id="view-open" class="ghost" aria-label="Settings">⋯</button>
     <button id="status-open" class="ghost" aria-label="Status: room, hands, spells">☰</button>
   </header>
   <div id="vitals" class="vitals"></div>
@@ -64,11 +64,11 @@
       <strong>Status</strong>
       <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
     </header>
-    <section><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
-    <section><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
-    <section><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
-    <section><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
-    <section><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
+    <section data-part="room"><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
+    <section data-part="hands"><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
+    <section data-part="conditions"><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
+    <section data-part="spells"><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
+    <section data-part="cooldowns"><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
   </aside>
 </section>
 
@@ -81,7 +81,7 @@
     <nav class="menu-bar" aria-label="Menu">
       <button id="desktop-back" class="menu-button" type="button">◀ Hub</button>
       <span class="application-name">Hydra</span>
-      <button id="desktop-view" class="menu-button" type="button">View</button>
+      <button id="desktop-view" class="menu-button" type="button">Settings</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
@@ -177,6 +177,28 @@
 </div>
 
 <div id="wheel-layer" class="wheel-layer" hidden></div>
+
+<div id="settings" class="settings" role="dialog" aria-modal="true" aria-label="Settings" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Settings</strong>
+      <button id="settings-close" class="ghost" aria-label="Close">✕</button>
+    </header>
+    <p class="muted small">Kept on this device.</p>
+    <h2>Shape</h2>
+    <div id="set-shape" class="set-choices"></div>
+    <h2>Text size</h2>
+    <div class="set-row">
+      <input id="set-text" type="range" min="75" max="200" step="5" aria-label="Text size">
+      <output id="set-text-value"></output>
+    </div>
+    <h2>Theme</h2>
+    <select id="set-theme" aria-label="Theme"></select>
+    <h2>Status drawer</h2>
+    <p class="muted small">Which sections it shows, and in what order.</p>
+    <div id="set-drawer"></div>
+  </div>
+</div>
 
 <script src="/wheel-core.js"></script>
 <script type="module" src="/app.js"></script>

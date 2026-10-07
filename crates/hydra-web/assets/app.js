@@ -8,7 +8,7 @@
 // A character is shown in one of three shapes: the workspace, its modules
 // in five zones the player arranges; the side column, the phone's page with
 // its status drawer kept open beside the story; or the phone's page. By the
-// screen's width unless the device chose one (View): 900 pixels and wider
+// screen's width unless the device chose one (Settings): 900 pixels and wider
 // the workspace, 600 the side column. All draw from the same state, kept
 // here as Hydra's messages come.
 
@@ -26,6 +26,7 @@ import {
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
+import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -144,6 +145,7 @@ function heard(message) {
     case "welcome":
       retry = 0;
       banner("");
+      send({ t: "theme", name: chosenTheme() });
       if (wanted !== null) send({ t: "attach", id: wanted });
       else showHub();
       break;
@@ -151,6 +153,9 @@ function heard(message) {
       refused = true;
       store(PAIRING_KEY, null);
       banner(message.why);
+      break;
+    case "themes":
+      settings.setThemes(message.names);
       break;
     case "theme":
       for (const [name, color] of Object.entries(message.colors)) {
@@ -409,24 +414,6 @@ function wide() {
   return shape() === "workspace";
 }
 
-/** View: the shapes to choose from, the one chosen marked. */
-function openView() {
-  const chosen = chosenShape();
-  const roomy = mediumScreen.matches;
-  openChoices(
-    "View",
-    SHAPES.map(([id, label]) => ({
-      label: `${id === chosen ? "✓ " : ""}${label}${
-        roomy || id === "auto" || id === "phone" ? "" : " — needs a wider screen"
-      }`,
-      disabled: !roomy && (id === "medium" || id === "workspace"),
-      act: () => {
-        store(SHAPE_KEY, id === "auto" ? null : id);
-        showShape();
-      },
-    })),
-  );
-}
 
 function attached(message) {
   play = newPlay(message);
@@ -501,22 +488,6 @@ function openMenu(noun, groups) {
   $("sheet").hidden = false;
 }
 
-/** The sheet with `items`, each a label and what choosing it does. */
-function openChoices(title, items) {
-  $("sheet-title").textContent = title;
-  const entries = $("sheet-entries");
-  entries.replaceChildren();
-  for (const item of items) {
-    const el = button(item.label, () => {
-      closeMenu();
-      item.act();
-    });
-    el.className = "entry";
-    el.disabled = !!item.disabled;
-    entries.append(el);
-  }
-  $("sheet").hidden = false;
-}
 
 function closeMenu() {
   $("sheet").hidden = true;
@@ -568,8 +539,16 @@ function backToHub() {
 }
 
 $("back").addEventListener("click", backToHub);
-$("view-open").addEventListener("click", openView);
-$("desktop-view").addEventListener("click", openView);
+const settings = new Settings(SHAPES, {
+  roomy: () => mediumScreen.matches,
+  reshape: showShape,
+  wear: (name) => send({ t: "theme", name }),
+  arrange: (sections) => phone.arrange(sections),
+});
+$("view-open").addEventListener("click", () => settings.open());
+$("desktop-view").addEventListener("click", () => settings.open());
+wearTextSize();
+phone.arrange(drawerSections());
 $("desktop-back").addEventListener("click", backToHub);
 
 $("bottom").addEventListener("click", () => phone.log().toBottom());

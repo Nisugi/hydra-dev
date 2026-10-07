@@ -135,6 +135,17 @@ export class Phone {
     if (this.column || this.#drawerOpen()) this.#drawStatus();
   }
 
+  /** The drawer's sections in `sections`' order, each shown or not. */
+  arrange(sections) {
+    const drawer = $("drawer");
+    for (const { id, shown } of sections) {
+      const part = drawer.querySelector(`[data-part="${id}"]`);
+      if (!part) continue;
+      part.hidden = !shown;
+      drawer.append(part);
+    }
+  }
+
   /** The log showing now. */
   log() {
     return this.chip === "story" ? this.story : this.stream;

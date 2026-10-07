@@ -224,7 +224,7 @@ input:focus-visible {
 }
 
 .connection-status[data-state="connected"]::before {
-  background: #72ad82;
+  background: var(--good);
   box-shadow: 0 0 0 2px rgb(114 173 130 / 14%);
 }
 
@@ -234,7 +234,7 @@ input:focus-visible {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 3px;
-  background: #171d22;
+  background: var(--surface);
 }
 
 .hands-body {
@@ -422,7 +422,7 @@ input:focus-visible {
 .module-menu button:focus-visible,
 .module-menu [role="menuitem"]:hover,
 .module-menu [role="menuitem"]:focus-visible {
-  background: #302a20;
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface-raised));
   color: var(--amber-bright);
 }
 
@@ -653,7 +653,7 @@ input:focus-visible {
 }
 
 .text-player-title {
-  color: #8ca8ff;
+  color: var(--t-player);
 }
 
 .game-link,
@@ -676,7 +676,7 @@ input:focus-visible {
 .game-link:focus-visible,
 .inline-action:hover,
 .inline-action:focus-visible {
-  color: #b5c5ff;
+  color: color-mix(in srgb, var(--t-link) 70%, white);
 }
 
 .output-gap {
@@ -783,7 +783,7 @@ input:focus-visible {
 }
 
 .story-pane {
-  border-color: #45515b;
+  border-color: var(--line);
 }
 
 .story-pane .pane-header {
@@ -838,7 +838,7 @@ input:focus-visible {
   height: 3px;
   overflow: hidden;
   border-radius: 2px;
-  background: #0e1317;
+  background: var(--surface-inset);
 }
 
 .effect-fill {
@@ -871,7 +871,7 @@ input:focus-visible {
 
 .target-entry {
   width: 100%;
-  color: #bd8cff;
+  color: var(--t-creature);
   text-align: left;
   cursor: pointer;
 }
@@ -900,7 +900,7 @@ input:focus-visible {
   padding: 3px 6px;
   border: 1px solid var(--line);
   border-radius: 2px;
-  background: #242b31;
+  background: var(--surface-raised);
   color: var(--text);
   font-size: 0.625rem;
   cursor: pointer;
@@ -931,7 +931,7 @@ input:focus-visible {
   min-height: 0;
   flex: 1;
   overflow: hidden;
-  background: #0b0f12;
+  background: var(--canvas);
 }
 
 .map-mode-tools {
@@ -1046,7 +1046,7 @@ input:focus-visible {
 
 .game-context-menu button:hover,
 .game-context-menu button:focus-visible {
-  background: #302a20;
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface-raised));
   color: var(--amber-bright);
 }
 
@@ -1110,23 +1110,23 @@ input:focus-visible {
 }
 
 .compass-grid button {
-  border: 1px solid #49545d;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: #242b31;
+  background: var(--surface-raised);
   color: var(--amber);
   font-size: 0.6875rem;
   font-weight: 700;
 }
 
 .compass-grid button:disabled {
-  color: #565f67;
-  background: #191f24;
+  color: var(--quiet);
+  background: var(--surface);
   opacity: 0.72;
 }
 
 .compass-grid button:not(:disabled):hover {
   border-color: var(--amber);
-  background: #302a20;
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface-raised));
   color: var(--amber-bright);
 }
 
@@ -1177,23 +1177,23 @@ input:focus-visible {
 }
 
 .condition-pill.condition-good.active {
-  border-color: #477457;
-  color: #79d08f;
+  border-color: color-mix(in srgb, var(--good) 55%, var(--line));
+  color: var(--good);
 }
 
 .condition-pill.condition-info.active {
-  border-color: #4f6382;
-  color: #8eaff0;
+  border-color: color-mix(in srgb, var(--t-link) 55%, var(--line));
+  color: var(--t-link);
 }
 
 .condition-pill.condition-warn.active {
-  border-color: #86723e;
-  color: #f0cf62;
+  border-color: color-mix(in srgb, var(--t-warning) 55%, var(--line));
+  color: var(--t-warning);
 }
 
 .condition-pill.condition-danger.active {
-  border-color: #8f4a43;
-  color: #ff7668;
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--line));
+  color: var(--danger);
 }
 
 .condition-pill.condition-stunned.active {
@@ -1234,15 +1234,15 @@ input:focus-visible {
   flex: 1;
   height: 32px;
   padding: 5px 9px;
-  border: 1px solid #4a5660;
+  border: 1px solid var(--line);
   border-radius: 3px;
-  background: #0e1317;
+  background: var(--surface-inset);
   color: var(--text-strong);
   font-family: var(--font-text);
 }
 
 #command-input::placeholder {
-  color: #606a73;
+  color: var(--quiet);
 }
 
 #command-input:disabled {
@@ -1254,13 +1254,13 @@ input:focus-visible {
   min-width: 58px;
   border: 1px solid var(--line-strong);
   border-radius: 3px;
-  background: #342d22;
+  background: color-mix(in srgb, var(--amber) 18%, var(--surface-raised));
   color: var(--amber-bright);
 }
 
 #command-form button:disabled {
   color: var(--quiet);
-  background: #20252a;
+  background: var(--surface-raised);
   opacity: 0.7;
 }
 
@@ -1292,9 +1292,9 @@ input:focus-visible {
 .vital-track {
   height: 7px;
   overflow: hidden;
-  border: 1px solid #424d56;
+  border: 1px solid var(--line);
   border-radius: 2px;
-  background: #0e1317;
+  background: var(--surface-inset);
 }
 
 .vital-fill {
@@ -1329,9 +1329,9 @@ input:focus-visible {
   white-space: nowrap;
 }
 
-.vital-status[data-level="good"] { color: #79d08f; }
-.vital-status[data-level="warn"] { color: #f0cf62; }
-.vital-status[data-level="danger"] { color: #ff7668; }
+.vital-status[data-level="good"] { color: var(--good); }
+.vital-status[data-level="warn"] { color: var(--t-warning); }
+.vital-status[data-level="danger"] { color: var(--danger); }
 
 .vital-health { --vital-color: var(--health); }
 .vital-mana { --vital-color: var(--mana); }

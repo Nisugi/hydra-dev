@@ -77,6 +77,13 @@ pub enum In {
         /// Each folder's place, then the slice's.
         path: Vec<usize>,
     },
+    /// Wear `name`, one of Hydra's themes, on this page alone; none, wear
+    /// what the window wears.
+    Theme {
+        /// The theme's name.
+        #[serde(default)]
+        name: Option<String>,
+    },
     /// Read or keep the shown character's workspace, as an HTTP request
     /// would: `GET`, or `PUT` with the workspace kept in `body`.
     Workspace {
@@ -101,7 +108,13 @@ pub enum Out {
         /// Why, for the page to say.
         why: String,
     },
-    /// The colours the window wears, by token name, `#rrggbb`.
+    /// The themes a page can wear, by name.
+    Themes {
+        /// Every theme: the built-in ones, then the themes folder's.
+        names: Vec<String>,
+    },
+    /// The colours the page wears, by token name, `#rrggbb`: the window's,
+    /// or the theme the page chose.
     Theme {
         /// Every token's colour.
         colors: BTreeMap<String, String>,
