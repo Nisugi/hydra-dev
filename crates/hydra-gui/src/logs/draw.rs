@@ -3,7 +3,7 @@
 
 use hydra_ui::settings::size;
 
-use super::{Ask, Logs, Preset, Shown, Tab, class, open_folder};
+use super::{Ask, Logs, Preset, Tab, class, open_folder};
 
 impl Logs {
     /// Draw the window into `ui`.
@@ -68,7 +68,7 @@ impl Logs {
         let lines = self
             .day_rows
             .of(&self.lines, self.generation, &self.ticked, self.dedup);
-        self.clicked.extend(lines_area(ui, &lines, false, true));
+        self.clicked.extend(lines_area(ui, lines, false, true));
         self.footer(ui);
     }
 
@@ -118,7 +118,7 @@ impl Logs {
                 ""
             };
             ui.label(format!("{} found{more}, newest first", lines.len()));
-            self.clicked.extend(lines_area(ui, &lines, true, false));
+            self.clicked.extend(lines_area(ui, lines, true, false));
         }
         self.footer(ui);
     }
@@ -209,7 +209,7 @@ impl Logs {
 /// drawn as the story draws them: the one clicked, if one was.
 fn lines_area(
     ui: &mut egui::Ui,
-    lines: &[Shown<'_>],
+    lines: super::view::Rows<'_>,
     with_day: bool,
     follow: bool,
 ) -> Option<hydra_ui::RunLink> {
@@ -220,7 +220,7 @@ fn lines_area(
         .stick_to_bottom(follow)
         .max_height(ui.available_height() - 64.0)
         .show_rows(ui, height, lines.len(), |ui, rows| {
-            for (entry, count) in &lines[rows] {
+            for (entry, count) in rows.filter_map(|row| lines.get(row)) {
                 ui.horizontal(|ui| {
                     let at = entry.at.get(..8).unwrap_or(&entry.at);
                     let when = if with_day {
@@ -236,7 +236,7 @@ fn lines_area(
                     )
                     .on_hover_text(&entry.stream);
                     if entry.links.is_empty() {
-                        let text = if *count > 1 {
+                        let text = if count > 1 {
                             format!("{}  ×{count}", entry.text)
                         } else {
                             entry.text.clone()
@@ -244,7 +244,7 @@ fn lines_area(
                         ui.add(egui::Label::new(egui::RichText::new(text).monospace()).extend());
                     } else {
                         let mut runs = runs(entry);
-                        if *count > 1 {
+                        if count > 1 {
                             runs.push(mono(&format!("  ×{count}"), None));
                         }
                         let job =

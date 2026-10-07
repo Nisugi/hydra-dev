@@ -52,16 +52,19 @@ fn a_line_is_shown_by_its_class_and_dedup_folds_a_run() {
     ];
     let ticked: BTreeMap<String, bool> = [("combat".to_owned(), false)].into();
 
-    let plain = Filtered::default().of(&lines, 0, &ticked, false);
+    let mut sifted = Filtered::default();
+    let plain = sifted.of(&lines, 0, &ticked, false);
     assert_eq!(
         plain.len(),
         3,
         "combat unticked; main and spells, unheard of, shown"
     );
 
-    let folded = Filtered::default().of(&lines, 0, &BTreeMap::new(), true);
+    let mut sifted = Filtered::default();
+    let folded = sifted.of(&lines, 0, &BTreeMap::new(), true);
     assert_eq!(folded.len(), 3);
-    assert_eq!((folded[0].0.text.as_str(), folded[0].1), ("R>", 2));
+    let first = folded.get(0).expect("a line");
+    assert_eq!((first.0.text.as_str(), first.1), ("R>", 2));
 }
 
 /// The rows are kept while the lines and the filters stay, and sifted
@@ -84,7 +87,14 @@ fn the_rows_are_sifted_again_only_when_something_changed() {
         1,
         "the lines changed"
     );
-    assert_eq!(rows.of(&other, 2, &no_combat, false)[0].0.text, "three");
+    assert_eq!(
+        rows.of(&other, 2, &no_combat, false)
+            .get(0)
+            .expect("a line")
+            .0
+            .text,
+        "three"
+    );
 }
 
 #[test]

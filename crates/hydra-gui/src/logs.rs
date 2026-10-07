@@ -30,7 +30,7 @@ mod window;
 #[cfg(test)]
 pub(crate) use read::Reply;
 pub(crate) use read::{Ask, run};
-pub(crate) use view::{Preset, Shown, class};
+pub(crate) use view::{Preset, class};
 pub(crate) use window::{Logs, Tab, open_folder};
 
 /// `mutex`'s value, even when a thread that held it panicked: a read is

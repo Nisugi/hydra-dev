@@ -365,6 +365,8 @@ pub fn tail(
     }
     let cut = kept.len().saturating_sub(count);
     kept.drain(..cut);
+    // The buffer is a whole day's: what is returned keeps only its own.
+    kept.shrink_to_fit();
     Ok(kept)
 }
 

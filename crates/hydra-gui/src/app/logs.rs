@@ -49,7 +49,7 @@ impl App {
                 },
             );
             if closed {
-                logs.open = false;
+                logs.close();
             }
             clicked.extend(
                 logs.take_clicks()

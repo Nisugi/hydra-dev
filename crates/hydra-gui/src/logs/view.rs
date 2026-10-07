@@ -103,14 +103,15 @@ pub(crate) struct Filtered {
 
 impl Filtered {
     /// The lines of `entries` shown, the `generation`th set of them: sifted again
-    /// only when that or the filters changed.
+    /// only when that or the filters changed. A view over the rows kept, so
+    /// a frame that draws a few of a day's lines copies none of the rest.
     pub(crate) fn of<'a>(
-        &mut self,
+        &'a mut self,
         entries: &'a [Entry],
         generation: u64,
         ticked: &BTreeMap<String, bool>,
         dedup: bool,
-    ) -> Vec<Shown<'a>> {
+    ) -> Rows<'a> {
         let fresh = self
             .key
             .as_ref()
@@ -119,9 +120,30 @@ impl Filtered {
             self.rows = rows(entries, ticked, dedup);
             self.key = Some((generation, ticked.clone(), dedup));
         }
-        self.rows
-            .iter()
-            .filter_map(|&(at, count)| Some((entries.get(at)?, count)))
-            .collect()
+        Rows {
+            entries,
+            rows: &self.rows,
+        }
+    }
+}
+
+/// The lines shown, as [`Filtered::of`] kept them: each an entry and the
+/// times it came in a row.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rows<'a> {
+    entries: &'a [Entry],
+    rows: &'a [(usize, usize)],
+}
+
+impl<'a> Rows<'a> {
+    /// How many lines are shown.
+    pub(crate) const fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    /// The `index`th line shown.
+    pub(crate) fn get(&self, index: usize) -> Option<Shown<'a>> {
+        let &(at, count) = self.rows.get(index)?;
+        Some((self.entries.get(at)?, count))
     }
 }

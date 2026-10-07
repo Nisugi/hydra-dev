@@ -178,6 +178,22 @@ impl Logs {
         }
     }
 
+    /// Closed: what it read is let go, a day of lines can be tens of
+    /// megabytes, and its days and day read again when it opens.
+    pub(crate) fn close(&mut self) {
+        self.open = false;
+        self.lines = Vec::new();
+        self.found = None;
+        self.searched = None;
+        self.day_rows = super::view::Filtered::default();
+        self.found_rows = super::view::Filtered::default();
+        self.generation += 1;
+        self.asked.push(Ask::Days);
+        if let Some(day) = self.day.clone() {
+            self.asked.push(Ask::Day(day));
+        }
+    }
+
     /// Tick each class these lines hold that the window had not seen.
     pub(super) fn learn(&mut self, lines: &[Entry]) {
         for entry in lines {
