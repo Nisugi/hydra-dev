@@ -92,6 +92,9 @@ struct App {
     /// Each character's own keys file, read, by its path, with what is
     /// wrong in it.
     mine: HashMap<PathBuf, (KeyFile, Vec<String>)>,
+    /// The read of each character's keys file `mine` holds, by the disk
+    /// cache's generation: a newer read replaces it.
+    mine_read: HashMap<PathBuf, u64>,
     /// Each keys file's text as Hydra holds it -- as read, with the
     /// player's changes made -- by path; `None` for no file.
     key_texts: HashMap<PathBuf, Option<String>>,
@@ -186,6 +189,7 @@ impl App {
             keys: Keybinds::default(),
             keys_said: Vec::new(),
             mine: HashMap::new(),
+            mine_read: HashMap::new(),
             key_texts: HashMap::new(),
             later: Vec::new(),
             pad: crate::pad::Pad::new(data),

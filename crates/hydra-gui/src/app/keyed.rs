@@ -100,18 +100,17 @@ pub(super) fn asked(context: &egui::Context, window: &mut Play, action: Action) 
 
 impl App {
     /// Read the keybinds file again, and say what it bound; each
-    /// character's own is read again when next needed. A file a change of
-    /// the player's waits to be written to is taken as Hydra holds it.
+    /// character's own is read again off the window's thread, and replaces
+    /// what is held once it has been. A file a change of the player's waits
+    /// to be written to is taken as Hydra holds it.
     pub(super) fn read_keys(&mut self) {
         let every = self.keys_file.clone();
-        let pending: Vec<PathBuf> = self
-            .key_texts
-            .keys()
-            .filter(|path| crate::store::pending(path))
-            .cloned()
-            .collect();
-        self.mine.retain(|path, _| pending.contains(path));
-        self.key_texts.retain(|path, _| pending.contains(path));
+        for path in self.mine.keys() {
+            crate::disk::Disk::hydras().look_again(&mine_key(path));
+        }
+        if !crate::store::pending(&every) {
+            self.key_texts.remove(&every);
+        }
         if !self.key_texts.contains_key(&every) {
             self.key_texts
                 .insert(every.clone(), std::fs::read_to_string(&every).ok());
@@ -155,22 +154,34 @@ impl App {
         keys::character_path(&self.layouts, hydra_net::instance(game), name)
     }
 
-    /// Read the character's keys file at `file` when it has not been read:
-    /// off the window's thread (`crate::disk`), so until it has been the
-    /// character has none of its own.
+    /// The character's keys file at `file`, as last read: off the window's
+    /// thread (`crate::disk`), so until it has been the character has none
+    /// of its own. A newer read replaces what is held, unless a change of
+    /// the player's waits to be written to it, and the keys caught natively
+    /// are worked out again.
     pub(super) fn load_mine(&mut self, file: Option<&Path>) {
-        let Some(file) = file.filter(|file| !self.mine.contains_key(*file)) else {
+        let Some(file) = file else {
             return;
         };
-        let key = format!("keys:{}", file.display());
-        let read = crate::disk::Disk::hydras().kept(&key, file, None, |path| {
-            Some(std::fs::read_to_string(path).ok())
+        let read = crate::disk::Disk::hydras().kept(&mine_key(file), file, None, |path| {
+            Some(Arc::new(std::fs::read_to_string(path).ok()))
         });
-        if let Some((_, text)) = read {
-            let mine = KeyFile::read(text.as_deref().unwrap_or_default(), Whose::Character);
-            self.mine.insert(file.to_owned(), mine);
-            self.key_texts.insert(file.to_owned(), text);
+        let Some((generation, text)) = read else {
+            return;
+        };
+        let newer = self
+            .mine_read
+            .get(file)
+            .is_none_or(|&read| generation > read);
+        if !newer || crate::store::pending(file) {
+            return;
         }
+        let text = Option::clone(&text);
+        let mine = KeyFile::read(text.as_deref().unwrap_or_default(), Whose::Character);
+        self.mine.insert(file.to_owned(), mine);
+        self.mine_read.insert(file.to_owned(), generation);
+        self.key_texts.insert(file.to_owned(), text);
+        self.catch_again = true;
     }
 
     /// The text Hydra holds of the keys file at `path`, nothing for none;
@@ -538,3 +549,8 @@ pub(super) fn name_of(path: &Path) -> String {
 }
 
 impl App {}
+
+/// What a character's keys file is kept under in the disk cache.
+fn mine_key(file: &Path) -> String {
+    format!("keys:{}", file.display())
+}
