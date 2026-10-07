@@ -142,6 +142,16 @@ impl Layout {
         self.rosters.remove(&id);
     }
 
+    /// Window `holder` behind every other: first among the holders, which
+    /// are drawn first to last, so it is first drawn and lowest when the
+    /// layout is read again.
+    pub(crate) fn send_to_back(&mut self, holder: u32) {
+        if let Some(at) = self.holders.iter().position(|found| found.id == holder) {
+            let behind = self.holders.remove(at);
+            self.holders.insert(0, behind);
+        }
+    }
+
     /// Window `holder` gone, with every widget in it.
     pub(crate) fn remove_window(&mut self, holder: u32) {
         let Some(at) = self.holders.iter().position(|found| found.id == holder) else {

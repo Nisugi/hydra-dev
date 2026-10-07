@@ -248,6 +248,37 @@ fn a_custom_window_is_renamed_and_removed() {
     assert!(harness.query_by_label("Left: a steel broadsword").is_none());
 }
 
+/// Sent to the back, a window is first among the holders, so it is drawn
+/// first and lowest, now and when the layout is read again.
+#[test]
+fn a_window_sent_to_the_back_is_first_among_the_holders() {
+    let mut harness = with_baelor();
+    let hands = |harness: &Harness<'_, Scene>| {
+        harness
+            .state()
+            .play
+            .layout
+            .as_ref()
+            .and_then(|layout| {
+                layout.holders.iter().position(|holder| {
+                    holder
+                        .holds
+                        .placed()
+                        .any(|placed| placed.widget == crate::widget::Widget::LeftHand)
+                })
+            })
+            .expect("the hands' window")
+    };
+    assert_ne!(hands(&harness), 0, "not first to begin with");
+    harness
+        .get_by_label("Left: a steel broadsword")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Send to back").click();
+    harness.run();
+    assert_eq!(hands(&harness), 0, "first drawn, lowest");
+}
+
 /// The menu's Advanced entry, closed, makes a widget follow another
 /// character; a story's menu has none.
 #[test]

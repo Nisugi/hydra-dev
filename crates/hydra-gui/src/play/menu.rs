@@ -54,6 +54,8 @@ pub(super) struct Menu {
 enum Act {
     Remove(u32),
     RemoveWindow,
+    /// The window behind every other.
+    SendToBack,
     Rename(String),
     Follow(u32, Option<String>),
     Save(String),
@@ -253,6 +255,10 @@ impl Play {
         match act {
             Act::Remove(placed) => layout.remove_widget(holder, placed),
             Act::RemoveWindow => layout.remove_window(holder),
+            Act::SendToBack => {
+                layout.send_to_back(holder);
+                sink(context, super::holders::id(self.session, holder));
+            }
             Act::Rename(title) => layout.rename(holder, &title),
             Act::Follow(placed, who) => layout.follow(placed, who),
             Act::AddTab(beside, kind) => {
@@ -386,8 +392,15 @@ fn items(
     if let (Some(placed), Some(widget)) = (menu.placed, widget) {
         act = widget_items(ui, menu, layout, (placed, widget), received);
     }
+    ui.separator();
+    if ui
+        .button("Send to back")
+        .on_hover_text("This window behind every other")
+        .clicked()
+    {
+        act = Some(Act::SendToBack);
+    }
     if let Holds::Custom(custom) = &holder.holds {
-        ui.separator();
         ui.weak(&custom.title);
         match &mut menu.renaming {
             Some(title) if menu.saving.is_none() => {
@@ -449,6 +462,22 @@ fn items(
             });
     }
     act
+}
+
+/// The window whose area is `window` behind every other window of the play
+/// area: every other is raised in its present order, which leaves this one
+/// lowest. The windows' layers are the middle order; what floats above
+/// them is left alone.
+fn sink(context: &egui::Context, window: Id) {
+    let others: Vec<egui::LayerId> = context.memory(|memory| {
+        memory
+            .layer_ids()
+            .filter(|layer| layer.order == Order::Middle && layer.id != window)
+            .collect()
+    });
+    for layer in others {
+        context.move_to_top(layer);
+    }
 }
 
 /// A widget's own items: its settings, a tab beside it, and removing it.
