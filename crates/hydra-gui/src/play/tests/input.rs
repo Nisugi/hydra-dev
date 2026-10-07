@@ -149,3 +149,35 @@ fn the_history_is_kept_across_a_restart() {
     assert_eq!(other.input, "", "another character's is its own");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// As a line is typed, the rest of the newest line sent that begins so is
+/// drawn after it; Tab takes it, and Enter sends only what was typed.
+#[test]
+fn the_ghost_of_the_newest_line_is_drawn_and_tab_takes_it() {
+    let mut harness = harness();
+    harness.run();
+    for line in ["attack rat", "stance defensive"] {
+        harness.get_by_role(Role::TextInput).type_text(line);
+        harness.run();
+        harness.key_press(egui::Key::Enter);
+        harness.run();
+    }
+    harness.get_by_role(Role::TextInput).type_text("att");
+    harness.run();
+    harness.run();
+    crate::fixture::picture(&mut harness, "input_ghost");
+    let context = harness.ctx.clone();
+    assert_eq!(
+        harness.state_mut().play.act(&context, Action::TargetNext),
+        None,
+        "Tab finished the line, so it targets nothing"
+    );
+    assert_eq!(harness.state().play.input, "attack rat");
+    harness.run();
+    harness.key_press(egui::Key::Enter);
+    harness.run();
+    assert_eq!(
+        harness.state().asked.last(),
+        Some(&Asked::Send("attack rat".to_owned()))
+    );
+}

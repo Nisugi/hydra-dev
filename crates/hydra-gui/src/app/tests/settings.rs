@@ -91,9 +91,20 @@ fn a_characters_pages_are_the_binarys_its_keys_and_its_widgets() {
         "its first page"
     );
     assert_eq!(harness.query_all_by_label("Keys").count(), 2);
+    // A widget's page, its window being open: under its window's name,
+    // folded until the name is clicked.
+    assert!(harness.query_by_label("Health").is_none(), "folded");
+    // The play window names its Vitals window too: the menu's heading is
+    // the one that folds, so every one is clicked.
+    harness.run();
+    for heading in harness.get_all_by_label("Vitals") {
+        heading.click();
+    }
+    harness.run();
+    crate::fixture::picture(&mut harness, "settings_menu");
     assert!(
-        harness.query_by_label("Health (Vitals)").is_some(),
-        "a widget's page, its window being open"
+        harness.query_by_label("Health").is_some(),
+        "a widget's page, under its window"
     );
     let _ = std::fs::remove_dir_all(&data);
 }

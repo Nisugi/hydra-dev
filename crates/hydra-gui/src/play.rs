@@ -689,11 +689,12 @@ impl Play {
             output.galley_pos.x + output.galley.rect.width(),
             output.galley_pos.y,
         );
-        ui.painter().with_clip_rect(output.text_clip_rect).galley(
-            at,
-            galley,
-            ui.visuals().weak_text_color(),
-        );
+        // Inside the field, not the text's own clip, which hugs what is
+        // typed and would cut the ghost away.
+        let field = output.response.rect.shrink2(egui::vec2(0.0, 1.0));
+        ui.painter()
+            .with_clip_rect(field)
+            .galley(at, galley, ui.visuals().weak_text_color());
     }
 }
 

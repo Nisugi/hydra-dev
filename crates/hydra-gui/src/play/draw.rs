@@ -11,7 +11,7 @@ use crate::layout::{Holds, Placed, tabs_and_body};
 use crate::theme::{self, T};
 use crate::widget::{Character, Seen};
 
-use super::titlebar::{Button, Part, TitleBar};
+use super::titlebar::{Item, Side, TitleBar};
 
 /// What a play window's widgets are drawn with, this frame.
 pub(super) struct Drawing<'a> {
@@ -186,13 +186,16 @@ pub(super) fn top(
         title_ground(ui);
     }
     ui.horizontal(|ui| {
-        left_parts(ui, view, &title.parts);
+        for item in title.on(Side::Left) {
+            let pressed = bar_item(ui, view, item, (grid, drawers), (arranging, locked));
+            asked = asked.or(pressed);
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if title.own {
                 window_buttons(ui);
             }
-            for button in title.buttons.iter().rev() {
-                let pressed = bar_button(ui, view, *button, (grid, drawers), (arranging, locked));
+            for item in title.on(Side::Right).into_iter().rev() {
+                let pressed = bar_item(ui, view, item, (grid, drawers), (arranging, locked));
                 asked = asked.or(pressed);
             }
             if let Some(why) = unsaved {
@@ -230,47 +233,48 @@ fn title_ground(ui: &mut egui::Ui) {
     }
 }
 
-/// The bar's left side: `parts` in order.
-fn left_parts(ui: &mut egui::Ui, view: &PlayView<'_>, parts: &[Part]) {
+/// `item` as a word of the bar, when it is one: whether it was.
+fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: Item) -> bool {
     let state = view.snapshot.map(|snapshot| &snapshot.state);
-    for (at, part) in parts.iter().enumerate() {
-        if at > 0 && matches!(part, Part::Room | Part::Number) {
-            ui.weak("\u{2013}");
+    match item {
+        Item::Character => {
+            ui.strong(view.name);
         }
-        match part {
-            Part::Character => {
-                ui.strong(view.name);
-            }
-            Part::Connection => {
-                let (word, token) = crate::hub::connection(view.lifecycle);
-                ui.colored_label(theme::color(ui.ctx(), token), word);
-            }
-            Part::Room => {
-                let room = state.and_then(|state| state.room.title.as_deref());
-                ui.colored_label(
-                    theme::color(ui.ctx(), T::RoomName),
-                    room.unwrap_or("Room unknown"),
-                );
-            }
-            Part::Number => {
-                let number = state.and_then(|state| state.room.id.as_deref());
-                ui.weak(number.unwrap_or("?"));
-            }
+        Item::Connection => {
+            let (word, token) = crate::hub::connection(view.lifecycle);
+            ui.colored_label(theme::color(ui.ctx(), token), word);
         }
+        Item::Room => {
+            let room = state.and_then(|state| state.room.title.as_deref());
+            ui.colored_label(
+                theme::color(ui.ctx(), T::RoomName),
+                room.unwrap_or("Room unknown"),
+            );
+        }
+        Item::Number => {
+            let number = state.and_then(|state| state.room.id.as_deref());
+            ui.weak(number.unwrap_or("?"));
+        }
+        _ => return false,
     }
+    true
 }
 
-/// One of the bar's buttons: what it asked, when pressed.
-fn bar_button(
+/// One item of the bar: a word, or a button, and what the button asked
+/// when pressed.
+fn bar_item(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,
-    button: Button,
+    item: Item,
     (grid, drawers): (&mut f32, &mut crate::layout::Drawers),
     (arranging, locked): (&mut bool, &mut bool),
 ) -> Option<Top> {
+    if word(ui, view, item) {
+        return None;
+    }
     let mut asked = None;
-    match button {
-        Button::Settings => {
+    match item {
+        Item::Settings => {
             if ui
                 .button("Settings")
                 .on_hover_text("This character's settings, its keys and its widgets' pages")
@@ -279,7 +283,7 @@ fn bar_button(
                 asked = Some(Top::Settings);
             }
         }
-        Button::Log => {
+        Item::Log => {
             if ui
                 .button("Log")
                 .on_hover_text("What this character read, kept a file a day")
@@ -288,7 +292,7 @@ fn bar_button(
                 asked = Some(Top::Log);
             }
         }
-        Button::Keys => {
+        Item::Keys => {
             ui.menu_button("Keys", |ui| {
                 for said in view.keys {
                     ui.label(said);
@@ -303,7 +307,7 @@ fn bar_button(
                 }
             });
         }
-        Button::Layout => {
+        Item::Layout => {
             ui.menu_button("Layout", |ui| {
                             ui.horizontal(|ui| {
                                 ui.label("Grid");
@@ -329,7 +333,7 @@ fn bar_button(
                             }
                         });
         }
-        Button::Drawers => {
+        Item::Drawers => {
             ui.menu_button("Drawers", |ui| {
                 if super::drawers::menu(ui, drawers) {
                     asked = Some(Top::Drawers);
@@ -340,16 +344,17 @@ fn bar_button(
         // and left in one click: a new custom window turns it
         // on, and with the switch only in the Layout menu a
         // player could be left stuck in it.
-        Button::Arrange => {
+        Item::Arrange => {
             ui.add_enabled_ui(!*locked, |ui| {
                 ui.toggle_value(arranging, "Arrange")
                     .on_hover_text("Move, resize and drag widgets in and out of custom windows");
             });
         }
-        Button::Lock => {
+        Item::Lock => {
             ui.toggle_value(locked, "Lock")
                 .on_hover_text("Keep every window where it is: none is dragged or resized");
         }
+        Item::Character | Item::Connection | Item::Room | Item::Number => {}
     }
     asked
 }

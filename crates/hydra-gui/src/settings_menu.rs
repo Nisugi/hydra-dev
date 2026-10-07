@@ -228,9 +228,14 @@ impl SettingsMenu {
                     .iter()
                     .chain(view.widgets)
                     .find(|page| self.page.as_deref() == Some(page.id.as_str()));
-                if let Some(page) = page
-                    && let Some(mut change) = self.rows.page(ui, page, view.fonts)
-                {
+                let change = page.and_then(|page| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("settings-page")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| self.rows.page(ui, page, view.fonts))
+                        .inner
+                });
+                if let (Some(page), Some(mut change)) = (page, change) {
                     self.note = None;
                     change.character.clone_from(&character);
                     asked = Some(if page.id.starts_with(crate::play::WIDGET_PAGE) {
@@ -307,15 +312,49 @@ impl SettingsMenu {
                 .or_else(|| titles.first().map(|(id, _)| *id))
                 .map(str::to_owned);
         }
-        ui.vertical(|ui| {
-            ui.set_width(140.0);
-            for (id, title) in titles {
-                let showing = self.page.as_deref() == Some(*id);
-                if ui.selectable_label(showing, *title).clicked() {
-                    self.page = Some((*id).to_owned());
-                }
-            }
-        });
+        // Grouped: the character's own pages, then its window's, then
+        // each custom window's widgets under the window's name, folded;
+        // and scrolled, so a long layout never asks for a taller menu.
+        let groups = grouped(titles);
+        let showing = self.page.clone();
+        egui::ScrollArea::vertical()
+            .id_salt("settings-contents")
+            // As wide as its list, as tall as the menu.
+            .auto_shrink([true, false])
+            .max_width(176.0)
+            .show(ui, |ui| {
+                // Down the side, whatever the row around it lays out.
+                ui.vertical(|ui| {
+                    ui.set_width(170.0);
+                    for group in &groups {
+                        let Some(name) = &group.name else {
+                            for (id, title) in &group.pages {
+                                self.entry(ui, id, title, showing.as_deref());
+                            }
+                            continue;
+                        };
+                        let open = group
+                            .pages
+                            .iter()
+                            .any(|(id, _)| showing.as_deref() == Some(id.as_str()));
+                        egui::CollapsingHeader::new(name)
+                            .id_salt(("settings-group", name))
+                            .default_open(open)
+                            .show(ui, |ui| {
+                                for (id, title) in &group.pages {
+                                    self.entry(ui, id, title, showing.as_deref());
+                                }
+                            });
+                    }
+                });
+            });
+    }
+
+    /// One page's line in the contents.
+    fn entry(&mut self, ui: &mut egui::Ui, id: &str, title: &str, showing: Option<&str>) {
+        if ui.selectable_label(showing == Some(id), title).clicked() {
+            self.page = Some(id.to_owned());
+        }
     }
 
     /// Hydra's own pages: *Window*, drawn as any other page, and *Keys*,
@@ -369,4 +408,65 @@ impl SettingsMenu {
         });
         asked
     }
+}
+
+/// A heading of the contents and the pages under it; no heading for the
+/// character's own pages, which stand at the top.
+struct Group {
+    name: Option<String>,
+    pages: Vec<(String, String)>,
+}
+
+/// `titles` grouped for the contents: the character's own pages first,
+/// unheaded; then each window's widgets under the window's name, read off
+/// a widget page's title, `Health (Vitals)`; widgets standing alone under
+/// *Widgets*; the window's own pages, the title bar, under *Window*.
+fn grouped(titles: &[(&str, &str)]) -> Vec<Group> {
+    let mut own = Vec::new();
+    let mut window = Vec::new();
+    let mut alone = Vec::new();
+    let mut windows: Vec<Group> = Vec::new();
+    for (id, title) in titles {
+        let (id, title) = ((*id).to_owned(), (*title).to_owned());
+        if !id.starts_with(crate::play::WIDGET_PAGE) {
+            own.push((id, title));
+        } else if id == crate::play::titlebar::PAGE {
+            window.push((id, title));
+        } else if let Some((name, holder)) = title
+            .rsplit_once(" (")
+            .and_then(|(name, rest)| rest.strip_suffix(')').map(|holder| (name, holder)))
+        {
+            let holder = holder.to_owned();
+            match windows
+                .iter_mut()
+                .find(|group| group.name.as_deref() == Some(&holder))
+            {
+                Some(group) => group.pages.push((id, name.to_owned())),
+                None => windows.push(Group {
+                    name: Some(holder),
+                    pages: vec![(id, name.to_owned())],
+                }),
+            }
+        } else {
+            alone.push((id, title));
+        }
+    }
+    let mut groups = vec![Group {
+        name: None,
+        pages: own,
+    }];
+    if !window.is_empty() {
+        groups.push(Group {
+            name: Some("Window".to_owned()),
+            pages: window,
+        });
+    }
+    if !alone.is_empty() {
+        groups.push(Group {
+            name: Some("Widgets".to_owned()),
+            pages: alone,
+        });
+    }
+    groups.extend(windows);
+    groups
 }

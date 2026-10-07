@@ -472,6 +472,8 @@ fn the_page_waiting_takes_the_forks_key() {
         Some(crate::settings_menu::KEYS),
     );
     let mut harness = harness(app);
+    // A frame for the menu's scrolled contents to settle.
+    harness.run();
     harness.get_by_label("Add a key").click();
     harness.run();
     let press = eframe::NumpadKeyEvent {
