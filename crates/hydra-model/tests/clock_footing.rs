@@ -36,3 +36,15 @@ fn a_prompt_that_agrees_keeps_the_count_and_one_that_differs_moves_it() {
     );
     assert_eq!(state.game_time_now(), Some(1005));
 }
+
+/// A prompt a second later that agrees with the count moves the count's
+/// start with it: the time between the two is counted once, not twice.
+#[test]
+fn a_later_prompt_that_agrees_does_not_count_the_gap_twice() {
+    let mut state = GameState::default();
+    prompt(&mut state, "1000");
+    std::thread::sleep(Duration::from_millis(1050));
+    assert_eq!(state.game_time_now(), Some(1001));
+    prompt(&mut state, "1001");
+    assert_eq!(state.game_time_now(), Some(1001));
+}

@@ -13,7 +13,7 @@
 //! also why they are the methods a roundtime gate calls, and why their
 //! `Option` semantics needed a page of justification apiece.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use super::GameState;
 
@@ -33,10 +33,16 @@ impl GameState {
             // over at each prompt, and a clock read between prompts would
             // skip or repeat a step. So the count keeps its footing while
             // the prompt agrees with it to the second, and moves only when
-            // the server's clock has drifted from it.
-            if self.game_time_now() != Some(t) {
-                self.game_time_received = super::Received(Some(Instant::now()));
-            }
+            // the server's clock has drifted from it. Kept, its start moves
+            // on by as many seconds as the base does, or the time since the
+            // last prompt would be counted twice.
+            let kept = match (self.game_time, self.game_time_received.0) {
+                (Some(base), Some(at)) if self.game_time_now() == Some(t) => {
+                    at.checked_add(Duration::from_secs(u64::from(t.saturating_sub(base))))
+                }
+                _ => None,
+            };
+            self.game_time_received = super::Received(Some(kept.unwrap_or_else(Instant::now)));
             self.game_time = Some(t);
             // Effects that arrived with no clock -- the login burst precedes
             // its first prompt -- get their end time now (`effects.rs`,
