@@ -11,6 +11,8 @@ publish.workspace = true
 hydra-gui = { path = "../hydra-gui" }
 hydra-ui = { path = "../hydra-ui" }
 hydra-model = { path = "../hydra-model" }
+# The inventory's items, as the game's inventory manager gives them.
+hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
 # The page's socket: the version hydra-net already builds, the handshake
@@ -24,7 +26,6 @@ getrandom = "0.3"
 
 [dev-dependencies]
 hydra-net = { path = "../hydra-net" }
-hydra-protocol = { path = "../hydra-protocol" }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 [lints]

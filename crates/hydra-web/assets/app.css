@@ -208,7 +208,7 @@ a.link, span.link {
 .sheet {
   position: fixed;
   inset: 0;
-  z-index: 10;
+  z-index: 20;
   background: color-mix(in srgb, #000 55%, transparent);
   display: flex;
   align-items: flex-end;
@@ -664,3 +664,66 @@ body.shape-medium .veil {
   box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
 }
 .hl-from[hidden] { display: none; }
+
+/* The inventory, over the page. */
+.drawer-link {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  margin: 0 0 8px;
+  text-align: left;
+}
+.inventory .drawer-head { gap: 8px; }
+.inventory .drawer-head strong { flex: 1; }
+.inventory button {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: var(--t-raised);
+  color: var(--t-text);
+  font: inherit;
+}
+.inventory .drawer-head .inv-refresh { font-size: 14px; border: 1px solid var(--t-line); background: var(--t-raised); }
+.inventory .inv-tabs { padding: 0 0 8px; }
+.inv-body h2 { margin: 14px 0 4px; }
+.inv-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  border-bottom: 1px solid color-mix(in srgb, var(--t-line) 50%, transparent);
+}
+.inventory .inv-fold {
+  flex: none;
+  width: 28px;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t-muted);
+}
+.inventory .inv-fold:disabled { visibility: hidden; }
+.inv-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.inv-count,
+.inv-pounds {
+  flex: none;
+  color: var(--t-muted);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+.inv-pounds { min-width: 4.5em; }
+.inv-pounds.filling { color: var(--t-warning); }
+.inv-pounds.full { color: var(--t-wrong); }
+.inventory .inv-more {
+  flex: none;
+  min-width: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 18px;
+}
+.inventory .entry { margin: 4px 0 8px; }
+.inv-section { margin-top: 10px; letter-spacing: 0.06em; }
+.inv-detail { margin: 2px 0 8px; white-space: pre-wrap; }

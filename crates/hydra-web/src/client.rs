@@ -41,6 +41,8 @@ const HUB_TICK: Duration = Duration::from_millis(500);
 const HELLO_FOR: Duration = Duration::from_secs(10);
 /// How long an object's menu is waited for.
 const MENU_FOR: Duration = Duration::from_secs(10);
+/// How often an open inventory is looked at for a change.
+const INVENTORY_EVERY: Duration = Duration::from_millis(300);
 /// How often a page's hotbars files are looked at for a change.
 const HOTBARS_EVERY: Duration = Duration::from_secs(1);
 /// The first number a page's object menus are asked by: well clear of a
@@ -73,6 +75,37 @@ struct Shown {
     streams: BTreeMap<String, StreamFollow>,
     /// Its hotbars, as last read.
     hotbars: Hotbars,
+    /// Its inventory, while the page's is open.
+    inventory: Option<Inventory>,
+}
+
+/// A character's inventory, open on the page.
+#[derive(Default)]
+struct Inventory {
+    /// The item inspected.
+    item: Option<String>,
+    /// When it was last looked at.
+    looked: Option<Instant>,
+    /// What was last sent, as sent.
+    sent: Option<String>,
+}
+
+impl Inventory {
+    /// The inventory to send the page, as `state` has it, when it is other
+    /// than as last sent: looked at every [`INVENTORY_EVERY`] at most.
+    fn changed(&mut self, state: &hydra_model::GameState) -> Option<Out> {
+        if self.looked.is_some_and(|at| at.elapsed() < INVENTORY_EVERY) {
+            return None;
+        }
+        self.looked = Some(Instant::now());
+        let out = crate::inventory::inventory(state, true, self.item.as_deref());
+        let said = serde_json::to_string(&out).unwrap_or_default();
+        if self.sent.as_ref() == Some(&said) {
+            return None;
+        }
+        self.sent = Some(said);
+        Some(Out::Inventory(Box::new(out)))
+    }
 }
 
 /// A character's hotbars as the page has them: read again when a file of
@@ -252,8 +285,9 @@ impl Page {
         });
     }
 
-    /// Queue what changed since the page was last told.
-    fn look(&mut self, hub_due: &mut Instant) {
+    /// Queue the colours the page wears, when they changed since it was
+    /// last given them: its own theme's, or the window's.
+    fn look_theme(&mut self) {
         let palette = match &self.worn {
             Some((_, palette)) => Some(*palette),
             None => self.server.sessions.palette(),
@@ -266,6 +300,11 @@ impl Page {
                 self.out.push(Out::Theme { colors });
             }
         }
+    }
+
+    /// Queue what changed since the page was last told.
+    fn look(&mut self, hub_due: &mut Instant) {
+        self.look_theme();
         self.look_highlights();
         let now = Instant::now();
         if self.shown.is_none() && now >= *hub_due {
@@ -335,6 +374,9 @@ impl Page {
                 shown.view = Some(said);
                 self.out.push(Out::View(Box::new(view)));
             }
+        }
+        if let (Some(inventory), Some(snapshot)) = (&mut shown.inventory, &snapshot) {
+            self.out.extend(inventory.changed(&snapshot.state));
         }
         if let Some(asking) = &shown.asking {
             let generation = snapshot.as_ref().map(|snapshot| snapshot.generation);
@@ -409,6 +451,18 @@ impl Page {
             In::Wheel { wheel, path } => self.wheel(&wheel, &path),
             In::Theme { name } => self.wear(name),
             In::Hotbar { bar, button } => self.press(&bar, &button),
+            In::Inventory { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.inventory = open.then(Inventory::default);
+                }
+            }
+            In::InventoryAct { id, act } => self.inventory_act(&id, &act),
+            In::InventoryRefresh => {
+                if let Some(shown) = &self.shown {
+                    let symbol = shown.seat.symbol().unwrap_or('.');
+                    shown.seat.send(&format!("{symbol}inventory"));
+                }
+            }
             In::Highlights { open } => self.highlights = open.then(Editing::default),
             In::HighlightSave { was, name, form } => {
                 let kept = name.trim().to_owned();
@@ -464,6 +518,7 @@ impl Page {
             asking: None,
             streams: BTreeMap::new(),
             hotbars: Hotbars::default(),
+            inventory: None,
         });
     }
 
@@ -524,6 +579,39 @@ impl Page {
             Ok(command) => shown.seat.send(&command),
             Err(why) => self.out.push(Out::Said { text: why }),
         }
+    }
+
+    /// The act `act` on the inventory's item `id`, when its menu offers
+    /// it: sent as the window's Inventory panel sends it.
+    fn inventory_act(&mut self, id: &str, act: &str) {
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let Some(snapshot) = shown.seat.snapshot() else {
+            return;
+        };
+        let Some(act) = crate::inventory::offered(&snapshot.state.inventory_snapshot, id, act)
+        else {
+            self.out.push(Out::Said {
+                text: "Not sent: that item does not offer that; Refresh the inventory.".to_owned(),
+            });
+            return;
+        };
+        if act == hydra_ui::inventory::Act::Inspect
+            && let Some(inventory) = &mut shown.inventory
+        {
+            inventory.item = Some(id.to_owned());
+            inventory.looked = None;
+        }
+        let line = match act.sent(id) {
+            hydra_ui::inventory::Sent::Game(line) | hydra_ui::inventory::Sent::Quietly(line) => {
+                line
+            }
+            hydra_ui::inventory::Sent::Hydra(line) => {
+                format!("{}{line}", shown.seat.symbol().unwrap_or('.'))
+            }
+        };
+        shown.seat.send(&line);
     }
 
     /// `change` made to the highlights, as the window's editor makes it;

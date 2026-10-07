@@ -23,86 +23,18 @@ use egui::{Align, Layout, RichText};
 use hydra_model::GameState;
 use hydra_model::state::inventory_snapshot::InventorySnapshot;
 use hydra_protocol::InventoryItem;
+use hydra_ui::inventory::{
+    Act, FILLING, Group, NEARLY_FULL, Sent, Tab, container, filled, gather, left_room, locked,
+    pounds, roots, shut, sort_name, summary, weight_within,
+};
 
 use super::Clicked;
 use super::described::{object_run, say};
 use crate::theme::{self, T};
 
-/// How full a container is, of its weight or its count, to be filling.
-const FILLING: f32 = 0.7;
-
-/// How full a container is to be nearly full.
-const NEARLY_FULL: f32 = 0.9;
-
 /// The width of the count column, and of the pounds column.
 const COUNT: f32 = 44.0;
 const POUNDS: f32 = 84.0;
-
-/// A tab of the panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Tab {
-    Containers,
-    Worn,
-    Room,
-    Item,
-}
-
-/// The groups the roots fall in, by where they are.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Group {
-    Hands,
-    WornContainers,
-    Worn,
-    Feet,
-    Reserved,
-    RoomContainers,
-    Ground,
-}
-
-impl Group {
-    const ALL: [Self; 7] = [
-        Self::Hands,
-        Self::WornContainers,
-        Self::Worn,
-        Self::Feet,
-        Self::Reserved,
-        Self::RoomContainers,
-        Self::Ground,
-    ];
-
-    const fn heading(self) -> &'static str {
-        match self {
-            Self::Hands => "Hands",
-            Self::WornContainers => "Worn containers",
-            Self::Worn => "Worn",
-            Self::Feet => "At your feet",
-            Self::Reserved => "Reserved",
-            Self::RoomContainers => "Room containers",
-            Self::Ground => "On the ground",
-        }
-    }
-
-    const fn tab(self) -> Tab {
-        match self {
-            Self::Hands | Self::WornContainers | Self::Feet | Self::Reserved => Tab::Containers,
-            Self::Worn => Tab::Worn,
-            Self::RoomContainers | Self::Ground => Tab::Room,
-        }
-    }
-
-    /// The group of `item`, a root, a container or not.
-    fn of(item: &InventoryItem, container: bool) -> Self {
-        match item.relation.as_str() {
-            "righthand" | "lefthand" => Self::Hands,
-            "worn" if container => Self::WornContainers,
-            "worn" => Self::Worn,
-            "atfeet" => Self::Feet,
-            "reserved" => Self::Reserved,
-            _ if container => Self::RoomContainers,
-            _ => Self::Ground,
-        }
-    }
-}
 
 /// What the panel remembers between frames: its tab, the container it is
 /// focused on, the item it shows.
@@ -166,9 +98,7 @@ pub(super) fn inventory(
         }
     });
     ui.separator();
-    let left = snapshot
-        .room()
-        .is_some_and(|taken| state.room.id.as_deref().is_some_and(|here| here != taken));
+    let left = left_room(state);
     let mut rows = Rows {
         snapshot,
         own,
@@ -205,11 +135,7 @@ impl Rows<'_> {
             .into_iter()
             .filter(|group| group.tab() == tab)
             .collect();
-        let roots: Vec<(Group, &InventoryItem)> = ["player", "room"]
-            .into_iter()
-            .flat_map(|parent| snapshot.contents_of(parent))
-            .map(|item| (Group::of(item, container(snapshot, item)), item))
-            .collect();
+        let roots = roots(snapshot);
         let mut anything = false;
         for group in &groups {
             let items: Vec<&InventoryItem> = roots
@@ -337,11 +263,7 @@ impl Rows<'_> {
                     column(ui, &pounds, POUNDS, colour);
                     column(ui, &count, COUNT, weak);
                 } else {
-                    let pounds = item
-                        .weight
-                        .filter(|weight| *weight > 0)
-                        .map_or_else(String::new, |weight| format!("{weight} lb"));
-                    column(ui, &pounds, POUNDS, ui.visuals().weak_text_color());
+                    column(ui, &pounds(item), POUNDS, ui.visuals().weak_text_color());
                     column(ui, "", COUNT, ui.visuals().weak_text_color());
                 }
             });
@@ -355,48 +277,30 @@ impl Rows<'_> {
         item: &InventoryItem,
         (is_container, shut): (bool, bool),
     ) {
-        let at = format!("#{}", item.id);
         let mut chosen = None;
         ui.menu_button("\u{22ef}", |ui| {
             ui.label(RichText::new(&item.name).strong());
             ui.separator();
-            if ui.button("Inspect").clicked() {
-                self.kept.item = Some(item.id.clone());
-                self.kept.tab = Tab::Item;
-                chosen = Some(Clicked::Command(format!("inventory {}", item.id)));
-            }
-            if ui.button("Look").clicked() {
-                chosen = Some(Clicked::Send(format!("look {at}")));
-            }
-            if item.can_pick_up() {
-                if ui.button("To right hand").clicked() {
-                    chosen = Some(Clicked::Quietly(format!("_drag {at} RIGHT")));
+            for act in Act::offered(item, (is_container, shut)) {
+                // A break before letting go, and before the container's own.
+                if matches!(act, Act::Drop | Act::Open | Act::Close) {
+                    ui.separator();
                 }
-                if ui.button("To left hand").clicked() {
-                    chosen = Some(Clicked::Quietly(format!("_drag {at} LEFT")));
-                }
-                ui.separator();
-                if ui.button("Drop").clicked() {
-                    chosen = Some(Clicked::Quietly(format!("_drag {at} DROP")));
-                }
-                if ui.button("Wear").clicked() {
-                    chosen = Some(Clicked::Send(format!("wear {at}")));
-                }
-            }
-            if is_container {
-                ui.separator();
-                if ui.button("Focus").clicked() {
+                if matches!(act, Act::Open | Act::Close) && ui.button("Focus").clicked() {
                     self.kept.focus = Some(item.id.clone());
                     self.kept.tab = Tab::Containers;
                     ui.close();
                 }
-                let (verb, word) = if shut {
-                    ("open", "Open")
-                } else {
-                    ("close", "Close")
-                };
-                if ui.button(word).clicked() {
-                    chosen = Some(Clicked::Send(format!("{verb} {at}")));
+                if ui.button(act.label()).clicked() {
+                    if act == Act::Inspect {
+                        self.kept.item = Some(item.id.clone());
+                        self.kept.tab = Tab::Item;
+                    }
+                    chosen = Some(match act.sent(&item.id) {
+                        Sent::Game(line) => Clicked::Send(line),
+                        Sent::Quietly(line) => Clicked::Quietly(line),
+                        Sent::Hydra(line) => Clicked::Command(line),
+                    });
                 }
             }
             if chosen.is_some() {
@@ -454,102 +358,6 @@ fn item_tab(ui: &mut egui::Ui, snapshot: &InventorySnapshot, item: Option<&str>)
     if !said {
         ui.weak("Nothing further to see.");
     }
-}
-
-/// Whether `item` holds things, or can.
-fn container(snapshot: &InventorySnapshot, item: &InventoryItem) -> bool {
-    item.in_capacity().is_some() || snapshot.contents_of(&item.id).next().is_some()
-}
-
-/// Whether `item` is shut: closed or locked.
-fn shut(snapshot: &InventorySnapshot, item: &InventoryItem) -> bool {
-    locked(item) || snapshot.is_closed(&item.id) == Some(true)
-}
-
-/// Whether the game says `item` is locked.
-fn locked(item: &InventoryItem) -> bool {
-    item.flags.iter().any(|flag| flag == "locked")
-}
-
-/// Everything within the container `id`, all the way down.
-fn gather<'a>(snapshot: &'a InventorySnapshot, id: &'a str, into: &mut Vec<&'a InventoryItem>) {
-    for inside in snapshot.contents_of(id) {
-        into.push(inside);
-        gather(snapshot, &inside.id, into);
-    }
-}
-
-/// What an item is sorted by: its noun, then its name, the case aside.
-fn sort_name(item: &InventoryItem) -> (String, String) {
-    (item.noun.to_lowercase(), item.name.to_lowercase())
-}
-
-/// What the panel says of the tree: how many items and pounds, or why it
-/// is not whole, or that it was never asked for.
-fn summary(snapshot: &InventorySnapshot) -> String {
-    if !snapshot.is_known() {
-        return "Not loaded: Refresh asks the game.".to_owned();
-    }
-    if let Some(state) = snapshot.state() {
-        return format!("The game said the last load was {state}: Refresh again.");
-    }
-    let said = format!("{} items, {} lb", snapshot.len(), snapshot.total_weight());
-    if snapshot.is_complete() {
-        said
-    } else {
-        format!("{said}; {} pages still to come", snapshot.pending().len())
-    }
-}
-
-/// A container's count -- `[3]`, `[3 of 10]` -- and its pounds inside
-/// against its capacity -- `12 / 50 lb` -- and how full it is of the
-/// fuller of the two, when it says its capacity.
-fn filled(
-    snapshot: &InventorySnapshot,
-    item: &InventoryItem,
-    holds: &[&InventoryItem],
-) -> (String, String, Option<f32>) {
-    let inside = item
-        .in_encum
-        .unwrap_or_else(|| u32::try_from(weight_within(snapshot, &item.id)).unwrap_or_default());
-    let count = u32::try_from(holds.len()).unwrap_or(u32::MAX);
-    let Some(capacity) = item.in_capacity() else {
-        return (format!("[{count}]"), format!("{inside} lb"), None);
-    };
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "pounds and counts are small whole numbers"
-    )]
-    let share = |of: u32, most: u32| (most > 0).then(|| of as f32 / most as f32);
-    let fullest = [
-        share(inside, capacity.pounds),
-        capacity.max_items.and_then(|most| share(count, most)),
-    ]
-    .into_iter()
-    .flatten()
-    .reduce(f32::max);
-    let most = capacity
-        .max_items
-        .map_or_else(String::new, |most| format!(" of {most}"));
-    (
-        format!("[{count}{most}]"),
-        format!("{inside} / {} lb", capacity.pounds),
-        fullest,
-    )
-}
-
-/// The pounds of everything within the container `id`, all the way down.
-fn weight_within(snapshot: &InventorySnapshot, id: &str) -> i32 {
-    snapshot
-        .contents_of(id)
-        .map(|inside| {
-            let own = inside
-                .weight
-                .filter(|_| inside.can_pick_up())
-                .unwrap_or_default();
-            own + weight_within(snapshot, &inside.id)
-        })
-        .sum()
 }
 
 #[cfg(test)]

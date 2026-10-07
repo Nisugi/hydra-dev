@@ -63,6 +63,11 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/highlights.js"),
     ),
     (
+        "/inventory.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/inventory.js"),
+    ),
+    (
         "/phone.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/phone.js"),

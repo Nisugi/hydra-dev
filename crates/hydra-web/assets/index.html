@@ -72,6 +72,7 @@
       <strong>Status</strong>
       <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
     </header>
+    <button id="drawer-inventory" class="drawer-link" type="button">Inventory ›</button>
     <section data-part="room"><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
     <section data-part="hands"><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
     <section data-part="conditions"><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
@@ -90,6 +91,7 @@
       <button id="desktop-back" class="menu-button" type="button">◀ Hub</button>
       <span class="application-name">Hydra</span>
       <button id="desktop-view" class="menu-button" type="button">Settings</button>
+      <button id="desktop-inventory" class="menu-button" type="button">Inventory</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
@@ -191,6 +193,19 @@
 <div id="wheel-layer" class="wheel-layer" hidden></div>
 
 <button id="hl-from" class="hl-from" type="button" hidden>✦ Highlight</button>
+
+<div id="inventory" class="settings inventory" role="dialog" aria-modal="true" aria-label="Inventory" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Inventory</strong>
+      <button id="inv-refresh" class="inv-refresh" type="button" title="Ask the game for the whole inventory again">Refresh</button>
+      <button id="inv-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <p id="inv-summary" class="muted small"></p>
+    <nav id="inv-tabs" class="chips inv-tabs" aria-label="What the inventory shows"></nav>
+    <div id="inv-body" class="inv-body"></div>
+  </div>
+</div>
 
 <div id="settings" class="settings" role="dialog" aria-modal="true" aria-label="Settings" hidden>
   <div class="settings-body">

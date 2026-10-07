@@ -29,6 +29,7 @@ import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
 import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
+import { InventoryPanel } from "./inventory.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -176,6 +177,7 @@ function heard(message) {
       attached(message);
       break;
     case "detached":
+      if (inventory.isOpen) inventory.close();
       say(message.why);
       wanted = null;
       store(SHOWN_KEY, null);
@@ -218,6 +220,9 @@ function heard(message) {
       break;
     case "said":
       say(message.text);
+      break;
+    case "inventory":
+      inventory.set(message);
       break;
     case "highlights":
       highlighter.set(message);
@@ -445,6 +450,7 @@ function attached(message) {
   $("name").textContent = message.name;
   $("desktop-name").textContent = `${message.name} · ${message.game}`;
   workspace.setCharacter(`${message.game}:${message.name}`);
+  inventory.reopened();
   showShape();
 }
 
@@ -554,6 +560,7 @@ walkTyped($("line"));
 walkTyped($("command-input"));
 
 function backToHub() {
+  if (inventory.isOpen) inventory.close();
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
@@ -570,6 +577,9 @@ const settings = new Settings(SHAPES, {
 const highlighter = new HighlightEditor(send);
 $("set-highlights").addEventListener("click", () => highlighter.open());
 offerSelection($("hl-from"), highlighter);
+const inventory = new InventoryPanel(send, tapped);
+$("drawer-inventory").addEventListener("click", () => inventory.open());
+$("desktop-inventory").addEventListener("click", () => inventory.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();

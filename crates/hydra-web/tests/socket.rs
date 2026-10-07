@@ -303,3 +303,55 @@ async fn a_highlight_saved_from_the_page_is_made_at_once() {
     let refused = next(&mut socket, "highlighted").await;
     assert_eq!(refused["done"], false);
 }
+
+/// The page's inventory is given the tree; an act from an item's menu
+/// sends what the window's panel sends, and one the menu does not offer
+/// is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_inventory_act_sends_what_the_panel_sends() {
+    let (_sessions, game, port) = served().await;
+    game.say(
+        concat!(
+            r"<inventoryManager id='hy1' room='7'>",
+            r#"<i id='800' loc='righthand,player' name="a,steel,broadsword" weight='8'/>"#,
+            "</inventoryManager>\n",
+        )
+        .as_bytes(),
+    );
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    next(&mut socket, "attached").await;
+    say(&mut socket, json!({"t": "inventory", "open": true})).await;
+    // The page may ask before the tree is read: it is sent again once it is.
+    let mut tree = next(&mut socket, "inventory").await;
+    while tree["items"].as_array().is_none_or(Vec::is_empty) {
+        tree = next(&mut socket, "inventory").await;
+    }
+    assert_eq!(tree["items"][0]["id"], "800", "{tree}");
+    say(
+        &mut socket,
+        json!({"t": "inventory_act", "id": "800", "act": "open"}),
+    )
+    .await;
+    let refused = next(&mut socket, "said").await;
+    assert!(
+        refused["text"]
+            .as_str()
+            .is_some_and(|text| text.starts_with("Not sent"))
+    );
+    say(
+        &mut socket,
+        json!({"t": "inventory_act", "id": "800", "act": "right"}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while game.lines().is_empty() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the act sent");
+    assert_eq!(game.lines(), ["_drag #800 RIGHT"]);
+}

@@ -25,6 +25,18 @@ const SCENE: &[&[u8]] = &[
     b"<pushStream id='thoughts'/>[General]-GSIV:Aster: \"Anyone near the square?\"\n<popStream/>\n",
     b"<pushStream id='thoughts'/>You hear the faint thoughts of Briar echo in your mind: \"On my way.\"\n<popStream/>\n",
     b"A kobold snarls at you!\n",
+    concat!(
+        r"<inventoryManager id='hy1' room='7'>",
+        r#"<i id='706' loc='worn,player' name="a nacreous,plumille,cloak" weight='4' in_max='200'/>"#,
+        r#"<i id='758' loc='in,706' name="a sapphire-set,platinum,crown" weight='12'/>"#,
+        r#"<i id='760' loc='in,706' name="a,leather,pouch" weight='1'/>"#,
+        r#"<i id='759' loc='in,760' name="a,gold,ring" weight='5'/>"#,
+        r#"<i id='698' loc='worn,player' name="a scorched,glowbark long,bow" weight='3'/>"#,
+        r#"<i id='800' loc='righthand,player' name="a,steel,broadsword" weight='8'/>"#,
+        r#"<i id='900' loc='room' name="a,wooden,crate" weight='-1' in_max='500'/>"#,
+        "</inventoryManager>\n",
+    )
+    .as_bytes(),
     b"<prompt time=\"1700000000\">&gt;</prompt>\n",
 ];
 

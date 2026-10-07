@@ -132,6 +132,23 @@ pub enum In {
         /// Its name.
         name: String,
     },
+    /// The page's inventory opened or closed: while it is open, the shown
+    /// character's inventory is sent, and again whenever it changes.
+    Inventory {
+        /// Opened.
+        open: bool,
+    },
+    /// An act from an item's menu: what it sends is made by Hydra, and
+    /// only when the menu offers it.
+    InventoryAct {
+        /// The item's id.
+        id: String,
+        /// The act's name: `inspect`, `look`, `right`, `left`, `drop`,
+        /// `wear`, `open`, `close`.
+        act: String,
+    },
+    /// Ask the game for the whole inventory again.
+    InventoryRefresh,
 }
 
 /// What the page is told.
@@ -238,6 +255,8 @@ pub enum Out {
         /// The sounds a highlight can play, by file name.
         sounds: Vec<String>,
     },
+    /// The shown character's inventory, while the page's is open.
+    Inventory(Box<crate::inventory::InventoryOut>),
     /// What a change the page asked of the highlights did.
     Highlighted {
         /// It was made.
