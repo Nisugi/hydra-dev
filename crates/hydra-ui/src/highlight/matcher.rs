@@ -44,6 +44,8 @@ struct Built {
     line: bool,
     squelch: bool,
     sound: Option<String>,
+    /// How loud the sound plays, a percent; `None`, as loud as the window.
+    volume: Option<u8>,
     alert: Option<super::Say>,
     notify: Option<super::Say>,
     rumble: Option<String>,
@@ -96,6 +98,8 @@ pub struct Fired {
     pub name: String,
     /// The sound it plays.
     pub sound: Option<String>,
+    /// How loud, a percent of the window's volume; `None`, as loud.
+    pub volume: Option<u8>,
     /// The banner it raises.
     pub alert: Option<String>,
     /// The notification it shows.
@@ -218,6 +222,7 @@ impl Matcher {
         Some(Fired {
             name: built.name.clone(),
             sound: built.sound.clone(),
+            volume: built.volume,
             alert: built.alert.as_ref().and_then(|say| say.of(&built.name)),
             notify: built.notify.as_ref().and_then(|say| say.of(&built.name)),
             rumble: built.rumble.clone(),
@@ -284,6 +289,7 @@ impl Matcher {
             let calls = Fired {
                 name: built.name.clone(),
                 sound: built.sound.clone(),
+                volume: built.volume,
                 alert: built.alert.as_ref().and_then(|say| say.of(&text)),
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
                 rumble: built.rumble.clone(),
@@ -353,6 +359,7 @@ impl Built {
         Some(Fired {
             name: format!("{} (down)", self.name),
             sound: None,
+            volume: None,
             alert: None,
             notify: None,
             rumble: None,
@@ -569,6 +576,11 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         }
         _ => None,
     };
+    if let Some(volume) = rule.volume
+        && volume > 100
+    {
+        return Err(format!("its volume {volume} is over 100 percent"));
+    }
     let cooldown = seconds(rule.cooldown, "cooldown", COOLDOWN)?;
     let timer = timer(rule, &pattern)?;
     let substitute = substitute(rule, &pattern)?;
@@ -581,6 +593,7 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         line: rule.line,
         squelch: rule.squelch,
         sound,
+        volume: rule.volume,
         alert: rule.alert.clone(),
         notify: rule.notify.clone(),
         rumble: rule

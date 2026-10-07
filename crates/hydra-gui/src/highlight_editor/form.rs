@@ -137,6 +137,8 @@ pub(crate) struct Draft {
     line: bool,
     squelch: bool,
     sound: String,
+    /// How loud the sound plays, a percent of the window's volume.
+    volume: u8,
     /// The controller's rumble, by its pattern's name.
     rumble: String,
     alert: (Says, String),
@@ -207,6 +209,7 @@ impl Draft {
             line: rule.line,
             squelch: rule.squelch,
             sound: rule.sound.clone().unwrap_or_default(),
+            volume: rule.volume.unwrap_or(100).min(100),
             rumble: rule.rumble.clone().unwrap_or_default(),
             alert: Says::of(rule.alert.as_ref()),
             notify: Says::of(rule.notify.as_ref()),
@@ -262,6 +265,7 @@ impl Draft {
             line: self.line,
             squelch: self.squelch,
             sound: (!self.sound.trim().is_empty()).then(|| self.sound.trim().to_owned()),
+            volume: (self.volume != 100).then_some(self.volume),
             rumble: (!self.rumble.trim().is_empty()).then(|| self.rumble.trim().to_owned()),
             alert: self.alert.0.say(&self.alert.1),
             notify: self.notify.0.say(&self.notify.1),
@@ -430,6 +434,10 @@ impl Draft {
             egui::TextEdit::singleline(&mut self.sound)
                 .hint_text("a file name in the data folder's sounds folder"),
         );
+        ui.end_row();
+        ui.label("Volume");
+        ui.add(egui::Slider::new(&mut self.volume, 0..=100).suffix("%"))
+            .on_hover_text("How loud its sound plays, a percent of the window's volume");
         ui.end_row();
         ui.label("Rumble");
         ui.add(

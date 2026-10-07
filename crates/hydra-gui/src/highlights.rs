@@ -7,7 +7,7 @@
 //! character nobody is watching still sounds.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -20,12 +20,24 @@ use crate::attention::Called;
 #[derive(Clone, Default)]
 pub struct Highlights(Arc<Shared>);
 
-#[derive(Default)]
 struct Shared {
     /// How many times the highlights have been set; 0, never.
     generation: AtomicU64,
     file: Mutex<Arc<HighlightFile>>,
     desk: OnceLock<Sender<Called>>,
+    /// The window's volume, a percent, which every sound is scaled by.
+    volume: AtomicU8,
+}
+
+impl Default for Shared {
+    fn default() -> Self {
+        Self {
+            generation: AtomicU64::default(),
+            file: Mutex::default(),
+            desk: OnceLock::new(),
+            volume: AtomicU8::new(100),
+        }
+    }
 }
 
 impl std::fmt::Debug for Highlights {
@@ -97,12 +109,19 @@ impl Highlights {
         }
     }
 
+    /// Every sound from now at `volume` percent of its own loudness: the
+    /// Window page's.
+    pub(crate) fn set_volume(&self, volume: u8) {
+        self.0.volume.store(volume.min(100), Ordering::Relaxed);
+    }
+
     /// `character`'s highlight called for `call`.
     pub(crate) fn call(&self, character: &str, call: Call) {
         if let Some(desk) = self.0.desk.get() {
             let _ = desk.send(Called {
                 character: character.to_owned(),
                 call,
+                master: self.0.volume.load(Ordering::Relaxed),
             });
         }
     }

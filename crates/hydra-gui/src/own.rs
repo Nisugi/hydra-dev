@@ -15,6 +15,8 @@
 //!   bar's − and + step it by a tenth, between [`ZOOM_LEAST`] and
 //!   [`ZOOM_MOST`]. One size for every window: egui draws them all at one
 //!   zoom.
+//! - **Volume**: how loud every highlight's sound plays, a percent, 100
+//!   unless chosen; a highlight's own percent is of this.
 //! - **The web page**: off unless switched on, and the port it is served
 //!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
 //!   that has the pairing can play; the hub shows the address.
@@ -67,6 +69,8 @@ struct File {
     web_port: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     zoom: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    volume: Option<u8>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -127,6 +131,11 @@ impl Own {
     /// chosen.
     fn web_port(&self) -> u16 {
         self.file.web_port.unwrap_or(WEB_PORT)
+    }
+
+    /// How loud every sound plays, a percent: 100 unless chosen.
+    pub(crate) fn volume(&self) -> u8 {
+        self.file.volume.unwrap_or(100).min(100)
     }
 
     /// How large everything is drawn: 1 unless chosen.
@@ -273,7 +282,24 @@ impl Own {
                     from: None,
                 },
                 self.zoom_row(),
+                self.volume_row(),
             ],
+        }
+    }
+
+    /// The *Volume* row of the page.
+    fn volume_row(&self) -> Row {
+        Row {
+            key: "volume".to_owned(),
+            label: "Volume".to_owned(),
+            help: "How loud every highlight's sound plays, a percent of the sound's \
+               own loudness; a highlight's own volume is a percent of this. 0 is \
+               silent."
+                .to_owned(),
+            kind: RowKind::Whole { min: 0, max: 100 },
+            value: Value::Text(self.volume().to_string()),
+            here: self.file.volume.is_some(),
+            from: None,
         }
     }
 
@@ -297,6 +323,48 @@ impl Own {
         }
     }
 
+    /// The volume or zoom set to `named`, or back to its own; `None` for
+    /// another key.
+    fn drawn_change(&mut self, key: &str, named: Option<&str>) -> Option<Result<String, String>> {
+        match key {
+            "volume" => Some(self.set_volume_named(named)),
+            "zoom" => Some(self.set_zoom_named(named)),
+            _ => None,
+        }
+    }
+
+    /// The volume as the page writes it, or back to its own. What was done.
+    fn set_volume_named(&mut self, named: Option<&str>) -> Result<String, String> {
+        let volume = match named {
+            None => None,
+            Some(typed) => Some(
+                typed
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|volume| *volume <= 100)
+                    .ok_or_else(|| {
+                        format!("The volume is a percent from 0 to 100, not {typed}.")
+                    })?,
+            ),
+        };
+        let mut file = self.file.clone();
+        file.volume = volume.filter(|volume| *volume != 100);
+        self.keep(file)?;
+        Ok(format!("Sounds play at {} percent.", self.volume()))
+    }
+
+    /// The zoom as the page writes it, or back to its own. What was done.
+    fn set_zoom_named(&mut self, named: Option<&str>) -> Result<String, String> {
+        let zoom = match named {
+            None => 1.0,
+            Some(typed) => typed.parse::<f32>().ok().ok_or_else(|| {
+                format!("The zoom is a number from {ZOOM_LEAST} to {ZOOM_MOST}, not {typed}.")
+            })?,
+        };
+        let zoom = self.set_zoom(zoom)?;
+        Ok(format!("Everything is drawn at {zoom} times its size."))
+    }
+
     /// Set `key` on the *Window* page to `to`, as the menu writes it, or
     /// back to its default (`None`), and keep it. What was done.
     ///
@@ -305,6 +373,9 @@ impl Own {
     /// Why nothing was changed.
     pub(crate) fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
         let named = to.map(str::trim).filter(|name| !name.is_empty());
+        if let Some(done) = self.drawn_change(key, named) {
+            return done;
+        }
         match key {
             "theme" => {
                 let mut file = self.file.clone();
@@ -317,18 +388,6 @@ impl Own {
                 file.light_theme = named.map(str::to_owned);
                 self.keep(file)?;
                 return Ok(format!("The light theme is {}.", self.light_theme()));
-            }
-            "zoom" => {
-                let zoom = match named {
-                    None => 1.0,
-                    Some(typed) => typed.parse::<f32>().ok().ok_or_else(|| {
-                        format!(
-                            "The zoom is a number from {ZOOM_LEAST} to {ZOOM_MOST}, not {typed}."
-                        )
-                    })?,
-                };
-                let zoom = self.set_zoom(zoom)?;
-                return Ok(format!("Everything is drawn at {zoom} times its size."));
             }
             "web_port" => {
                 let port = match named {

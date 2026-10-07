@@ -113,6 +113,8 @@ pub struct Call {
     pub name: String,
     /// The sound to play: a file name in the sounds folder.
     pub sound: Option<String>,
+    /// How loud, a percent of the window's volume; `None`, as loud.
+    pub volume: Option<u8>,
     /// What the notification says.
     pub notify: Option<String>,
     /// The controller's rumble, by its pattern's name.
@@ -504,6 +506,7 @@ impl Story {
                 self.calls.push(Call {
                     name: fired.name,
                     sound: fired.sound,
+                    volume: fired.volume,
                     notify: fired.notify,
                     rumble: fired.rumble,
                 });
@@ -886,7 +889,7 @@ impl Story {
                         sorted.layout.width(),
                         sorted.long_names.then_some(&self.listed),
                     )
-                        .unwrap_or_else(|| vec![line])
+                    .unwrap_or_else(|| vec![line])
                 })
                 .collect();
         }

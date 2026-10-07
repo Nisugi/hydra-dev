@@ -222,6 +222,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
         [Fired {
             name: "alarm".to_owned(),
             sound: Some("ding.wav".to_owned()),
+            volume: None,
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
             rumble: None,

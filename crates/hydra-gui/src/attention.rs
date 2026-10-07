@@ -36,6 +36,16 @@ pub(crate) struct Called {
     pub(crate) character: String,
     /// What it called for.
     pub(crate) call: Call,
+    /// The window's volume, a percent, when the call was made.
+    pub(crate) master: u8,
+}
+
+/// How loud `called`'s sound plays: the highlight's percent of the
+/// window's percent, as a factor of the sound's own loudness.
+fn loudness(called: &Called) -> f32 {
+    let own = f32::from(called.call.volume.unwrap_or(100)) / 100.0;
+    let master = f32::from(called.master.min(100)) / 100.0;
+    own * master
 }
 
 /// Where the sound `named` is: the file of that name in `sounds`, as
@@ -82,7 +92,7 @@ fn run(calls: &Receiver<Called>, sounds: &Path) {
             continue;
         }
         if let Some(sound) = &called.call.sound {
-            speaker.play(sounds, sound);
+            speaker.play(sounds, sound, loudness(&called));
         }
         if let Some(words) = &called.call.notify {
             notify(&called.character, words);
@@ -129,7 +139,8 @@ struct Speaker {
 }
 
 impl Speaker {
-    fn play(&mut self, sounds: &Path, named: &str) {
+    /// Play the sound `named` from `sounds` at `loudness`, 1 its own.
+    fn play(&mut self, sounds: &Path, named: &str, loudness: f32) {
         let Some(path) = found(sounds, named) else {
             if !self.missing.iter().any(|said| said == named) {
                 match sound::refused(named) {
@@ -168,7 +179,10 @@ impl Speaker {
                 rodio::play(sink.mixer(), BufReader::new(file)).map_err(|e| e.to_string())
             });
         match started {
-            Ok(sounding) => sounding.detach(),
+            Ok(sounding) => {
+                sounding.set_volume(loudness);
+                sounding.detach();
+            }
             Err(e) => eprintln!("[attention] {}: {e}", path.display()),
         }
     }
@@ -196,10 +210,25 @@ mod tests {
             call: Call {
                 name: "shout".to_owned(),
                 sound: Some(sound.to_owned()),
+                volume: None,
                 notify: None,
                 rumble: None,
             },
+            master: 100,
         }
+    }
+
+    /// A sound's loudness is its highlight's percent of the window's.
+    #[test]
+    fn loudness_is_the_highlights_share_of_the_windows() {
+        let mut called = called("Ashryn", "ding");
+        assert!((loudness(&called) - 1.0).abs() < f32::EPSILON);
+        called.master = 50;
+        assert!((loudness(&called) - 0.5).abs() < f32::EPSILON);
+        called.call.volume = Some(50);
+        assert!((loudness(&called) - 0.25).abs() < f32::EPSILON);
+        called.master = 0;
+        assert!(loudness(&called).abs() < f32::EPSILON);
     }
 
     #[test]

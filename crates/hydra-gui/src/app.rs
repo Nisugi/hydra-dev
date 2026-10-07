@@ -782,6 +782,7 @@ impl App {
         let began = Instant::now();
         let context = ui.ctx().clone();
         self.wear_theme(&context);
+        self.sessions.highlights().set_volume(self.own.volume());
         // Every window drawn at the zoom kept: egui draws them all at one.
         if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
             context.set_zoom_factor(self.own.zoom());

@@ -136,6 +136,10 @@ pub struct Rule {
     /// A sound to play: a file name in the sounds folder.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// How loud the sound plays, a percent of the window's volume: 100
+    /// unless said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub volume: Option<u8>,
     /// A banner over the story.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alert: Option<Say>,
@@ -214,6 +218,7 @@ impl Default for Rule {
             send: None,
             approved: None,
             sound: None,
+            volume: None,
             alert: None,
             notify: None,
             rumble: None,
