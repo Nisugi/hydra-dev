@@ -160,6 +160,12 @@ pub(super) fn draw(
             return super::lines::stream(ui, seen, stream_id, (id, lines));
         }
         Widget::Hydra => hydra(ui, &seen.story.said, id),
+        // The place of the command line: the window draws the line itself
+        // here once its widgets are drawn (`play.rs`), so this only holds
+        // the room.
+        Widget::Input => {
+            ui.allocate_space(ui.available_size());
+        }
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),

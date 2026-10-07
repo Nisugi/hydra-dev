@@ -327,6 +327,14 @@ impl Layout {
             .any(|placed| placed.widget == Widget::Hydra)
     }
 
+    /// Whether a Command line widget is here: the command line is drawn
+    /// in it, not at the foot of the window.
+    pub(crate) fn has_input(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Input)
+    }
+
     /// Whether a Travel widget is here, showing or a tab behind another:
     /// the travel file is read once one is.
     pub(crate) fn travels(&self) -> bool {

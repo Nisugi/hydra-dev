@@ -435,56 +435,20 @@ impl Play {
             self.completing.words = view.commands.to_vec();
         }
         let session = self.session;
-        let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
-        let unsaved = self
-            .unsaved
-            .clone()
-            .or_else(|| self.layout_saves.failed())
-            .map(|why| format!("Layout not saved: {why}"))
-            .or_else(|| {
-                (self.history_saves.failed()).map(|why| format!("History not saved: {why}"))
-            });
-        let mut arranging = self.arranging;
-        let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);
-        let mut drawers = self
-            .layout
-            .as_ref()
-            .map_or_else(Drawers::default, |layout| layout.drawers);
-        let title = self
-            .layout
-            .as_ref()
-            .map(|layout| layout.title.clone())
-            .unwrap_or_default();
-        let top = egui::Panel::top(Id::new(("play-top", session)))
-            .show(ui, |ui| {
-                draw::top(
-                    ui,
-                    view,
-                    &title,
-                    (&mut grid, &mut drawers),
-                    (&mut arranging, &mut locked),
-                    unsaved.as_deref(),
-                )
-            })
-            .inner;
-        if title.own {
-            draw::resize_edges(ui.ctx());
-        }
-        self.arranging = arranging && !locked;
-        if let Some(layout) = &mut self.layout
-            && layout.locked != locked
-        {
-            layout.locked = locked;
-            self.save();
-        }
-        let (mut changed, top_asked) = self.top_done(top, grid, drawers);
+        let (mut changed, top_asked) = self.top_bar(ui, view);
         asked = asked.or(top_asked);
         draw::alerts(ui, session, view.story);
-        egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
-            if let Some(line) = self.input(ui) {
-                asked = Some(Asked::Send(line));
-            }
-        });
+        // The command line: at the foot of the window, unless a Command line
+        // widget is placed, when it is drawn where that widget is, once the
+        // widgets are (below).
+        let placed_input = self.layout.as_ref().is_some_and(Layout::has_input);
+        if !placed_input {
+            egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
+                if let Some(line) = self.input(ui) {
+                    asked = Some(Asked::Send(line));
+                }
+            });
+        }
         let area = ui.available_rect_before_wrap();
         if let Some(snapshot) = view.snapshot {
             let targeting = &snapshot.state.targeting;
@@ -492,6 +456,9 @@ impl Play {
         }
         self.ask_find(ui.ctx());
         changed |= self.arrange(ui, view);
+        if placed_input && let Some(line) = self.placed_input(ui.ctx()) {
+            asked = Some(Asked::Send(line));
+        }
         self.find_bar(ui.ctx(), area);
         let received: Vec<Widget> = (view.story.streams.ids())
             .map(|id| Widget::Stream(id.to_owned()))
@@ -636,6 +603,83 @@ impl Play {
             dir,
             (self.instance.as_deref(), &self.name),
         );
+    }
+
+    /// The top bar, drawn and its asks done: whether the layout changed,
+    /// and what the window is to do.
+    fn top_bar(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> (bool, Option<Asked>) {
+        let session = self.session;
+        let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
+        let unsaved = self
+            .unsaved
+            .clone()
+            .or_else(|| self.layout_saves.failed())
+            .map(|why| format!("Layout not saved: {why}"))
+            .or_else(|| {
+                (self.history_saves.failed()).map(|why| format!("History not saved: {why}"))
+            });
+        let mut arranging = self.arranging;
+        let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);
+        let mut drawers = self
+            .layout
+            .as_ref()
+            .map_or_else(Drawers::default, |layout| layout.drawers);
+        let title = self
+            .layout
+            .as_ref()
+            .map(|layout| layout.title.clone())
+            .unwrap_or_default();
+        let top = egui::Panel::top(Id::new(("play-top", session)))
+            .show(ui, |ui| {
+                draw::top(
+                    ui,
+                    view,
+                    &title,
+                    (&mut grid, &mut drawers),
+                    (&mut arranging, &mut locked),
+                    unsaved.as_deref(),
+                )
+            })
+            .inner;
+        if title.own {
+            draw::resize_edges(ui.ctx());
+        }
+        self.arranging = arranging && !locked;
+        if let Some(layout) = &mut self.layout
+            && layout.locked != locked
+        {
+            layout.locked = locked;
+            self.save();
+        }
+        self.top_done(top, grid, drawers)
+    }
+
+    /// The command line drawn where the Command line widget is, over its
+    /// place, as the widget was drawn this frame; nothing while the widget
+    /// is a tab behind another.
+    fn placed_input(&mut self, ctx: &egui::Context) -> Option<String> {
+        let rect = self
+            .layout
+            .as_ref()?
+            .placed()
+            .into_iter()
+            .find(|placed| placed.widget == Widget::Input)
+            .and_then(|placed| {
+                self.shown_rects
+                    .iter()
+                    .find(|(id, _)| *id == placed.id)
+                    .map(|(_, rect)| *rect)
+            })?;
+        egui::Area::new(Id::new(("play-input-area", self.session)))
+            .order(egui::Order::Middle)
+            .fixed_pos(rect.min)
+            .show(ctx, |ui| {
+                ui.set_clip_rect(rect);
+                ui.set_width(rect.width());
+                ui.set_height(rect.height());
+                self.input(ui)
+            })
+            .inner
     }
 
     /// The command input: Enter sends. Up and down walk what was sent as

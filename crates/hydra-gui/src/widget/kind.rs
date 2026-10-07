@@ -61,6 +61,9 @@ pub(crate) enum Widget {
     Exits,
     /// Hydra's own messages, never in the game's text.
     Hydra,
+    /// The command line, where it is placed; with none placed, it is the
+    /// bar at the foot of the window.
+    Input,
     /// What the hunt is doing, and why it waits.
     Hunt,
     /// The stance, as a bar.
@@ -265,6 +268,7 @@ impl Widget {
             Widget::Combat,
             // Hydra
             Widget::Hydra,
+            Widget::Input,
             Widget::Lag,
             Widget::GameState,
         ]);
@@ -346,6 +350,7 @@ impl Widget {
             Widget::Players => "Players",
             Widget::Exits => "Exits",
             Widget::Hydra => "Hydra",
+            Widget::Input => "Command line",
             Widget::Hunt => "Hunt",
             Widget::Minimap => "Minimap",
             Widget::Travel => "Travel",
@@ -444,7 +449,9 @@ impl Widget {
             | Widget::ConvertedTrainingPoints
             | Widget::ExperienceTotals
             | Widget::Combat => Group::Info,
-            Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag => Group::Hydra,
+            Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag | Widget::Input => {
+                Group::Hydra
+            }
             Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
         }
     }
@@ -635,6 +642,7 @@ impl Widget {
             | Widget::ConvertedTrainingPoints
             | Widget::Prepared
             | Widget::Society
+            | Widget::Input
             | Widget::Pulse => (260.0, LINE),
         };
         Vec2::new(width, height)
