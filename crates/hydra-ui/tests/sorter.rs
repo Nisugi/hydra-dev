@@ -1,12 +1,14 @@
 //! The sorter over real container looks, as the story finishes them.
 //!
-//! `hydra-protocol/tests/fixtures/container_looks.xml` is five looks from
+//! `hydra-protocol/tests/fixtures/container_looks.xml` is six looks from
 //! the author's play, each with the prompt after it: a mahogany box (line
 //! 1), a plumille cloak (3), a dwarf skin backpack (5), a shop's wooden shelf
-//! (7) and the herb kit (9). Each goes through the parser and the story, so
-//! the sorter sees the runs the story would place: the `<container>` and
-//! `<inv>` preamble stays out of the story, and the look's links reach it
-//! with their nouns. The types asserted are the item data's answers.
+//! (7), the herb kit (9) and the cloak again, its things described past
+//! their names (11). Each goes through the parser and the story, so the
+//! sorter sees the runs the story would place: the `<container>` and `<inv>`
+//! preamble stays out of the story, and the look's links reach it with their
+//! nouns. The `<inv>` lines are kept in a [`Listed`], as the story keeps
+//! them. The types asserted are the item data's answers.
 #![expect(
     clippy::expect_used,
     reason = "the helpers fail the test on a look that is not there, as a test does"
@@ -15,26 +17,44 @@
 use hydra_protocol::Parser;
 use hydra_protocol::frame::Frame;
 use hydra_session::Event;
-use hydra_ui::sorter::{MAX_SORTED_RUNS, is_container_look, sort};
+use hydra_ui::sorter::{Listed, MAX_SORTED_RUNS, is_container_look};
 use hydra_ui::story::Shown;
 use hydra_ui::{RunLink, Story, StyledRun};
 
 const WIRE: &str = include_str!("../../hydra-protocol/tests/fixtures/container_looks.xml");
 
-/// The last game line the story places from `wire`.
-fn finished(wire: &str) -> Option<Vec<StyledRun>> {
+/// The last game line the story places from `wire`, and what its `<inv>`
+/// lines said.
+fn heard(wire: &str) -> Option<(Vec<StyledRun>, Listed)> {
     let mut story = Story::default();
+    let mut listed = Listed::default();
     let mut parser = Parser::new();
     for frame in parser.push_bytes(format!("{wire}\n").as_bytes()) {
         if let Frame::Prompt { text, .. } = &frame {
             story.hear(&Event::Prompt(text.clone()));
         }
+        listed.hear(&frame);
         story.hear(&Event::Frame(Box::new(frame)));
     }
-    story.lines.iter().rev().find_map(|(_, shown)| match shown {
-        Shown::Game(runs) => Some(runs.clone()),
-        _ => None,
-    })
+    let line = story
+        .lines
+        .iter()
+        .rev()
+        .find_map(|(_, shown)| match shown {
+            Shown::Game(runs) => Some(runs.clone()),
+            _ => None,
+        })?;
+    Some((line, listed))
+}
+
+/// The last game line the story places from `wire`.
+fn finished(wire: &str) -> Option<Vec<StyledRun>> {
+    heard(wire).map(|(line, _)| line)
+}
+
+/// `line` sorted with nothing listed: named as the look names them.
+fn sort(line: &[StyledRun], width: Option<u16>) -> Option<Vec<Vec<StyledRun>>> {
+    hydra_ui::sorter::sort(line, width, &Listed::default())
 }
 
 /// Fixture line `index`'s look, counting from 0.
@@ -64,11 +84,11 @@ fn a_box_files_each_item_under_its_type() {
         texts(&lines),
         [
             "In the mahogany box:",
-            "valuable (1): bright gold ingot.",
+            "valuable (1): a bright gold ingot.",
             "other (1): some silver coins.",
-            "wand (1): smooth amber wand.",
-            "gem (3): pinch of electrum dust, piece of brown jade, tar black tourmaline.",
-            "lockpick (1): steel lockpick.",
+            "wand (1): a smooth amber wand.",
+            "gem (3): a pinch of electrum dust, a piece of brown jade, a tar black tourmaline.",
+            "lockpick (1): a steel lockpick.",
         ]
     );
     // The label is bold, as the game's own; the items are not.
@@ -95,8 +115,8 @@ fn duplicates_collapse_to_a_count_in_last_word_order() {
         sorted(2),
         [
             "In the plumille cloak:",
-            "other (8): slender wooden rod (2), material swatch (5), strand of veniom thread.",
-            "magic (1): small statue.",
+            "other (8): a slender wooden rod (2), a material swatch (5), a strand of veniom thread.",
+            "magic (1): a small statue.",
         ]
     );
 }
@@ -107,12 +127,12 @@ fn an_item_of_two_types_is_filed_under_both_joined() {
         sorted(4),
         [
             "In the dwarf skin backpack:",
-            "other (1): tumbler of black cherry whiskey.",
-            "uncommon (3): nacreous disir feather (2), stygian valravn quill.",
-            "gem (1): carved basalt teardrop.",
-            "magic (1): shimmering green orb.",
-            "armor,uncommon (1): scratched spiked vultite greathelm.",
-            "jewelry (1): alexandrite inset mithril circlet.",
+            "other (1): a tumbler of black cherry whiskey.",
+            "uncommon (3): a nacreous disir feather (2), a stygian valravn quill.",
+            "gem (1): a carved basalt teardrop.",
+            "magic (1): a shimmering green orb.",
+            "armor,uncommon (1): a scratched spiked vultite greathelm.",
+            "jewelry (1): an alexandrite inset mithril circlet.",
         ]
     );
 }
@@ -212,14 +232,14 @@ fn a_look_already_sorted_passes_through() {
 #[test]
 fn a_width_lays_the_items_out_in_columns() {
     let look = look(6).expect("the shelf");
-    let lines = sort(&look, Some(80)).expect("sorted");
+    let lines = sort(&look, Some(160)).expect("sorted");
     let shown = texts(&lines);
     assert_eq!(shown[0], "On the wooden shelf:");
     for line in &lines[1..] {
         let said = text(line);
         if said.starts_with("    ") {
             assert!(line.iter().all(|run| run.monospace), "{said}");
-            assert!(said.trim_end().chars().count() <= 80, "{said}");
+            assert!(said.trim_end().chars().count() <= 160, "{said}");
         }
     }
     let rows = shown.iter().filter(|line| line.starts_with("    ")).count();
@@ -260,9 +280,38 @@ fn a_look_too_long_to_sort_is_shown_as_it_came() {
     let short = finished(&wire(100)).expect("a line");
     assert_eq!(
         texts(&sort(&short, None).expect("sorted"))[1],
-        "other (100): rock (100)."
+        "other (100): a rock (100)."
     );
     let long = finished(&wire(600)).expect("a line");
     assert!(long.len() > MAX_SORTED_RUNS, "{}", long.len());
     assert_eq!(sort(&long, None), None);
+}
+
+/// The look names each thing short; the `<inv>` lines before it say what
+/// follows each name. The sorted list keeps it, orders by its last word,
+/// and each thing still links to itself.
+#[test]
+fn what_follows_a_name_in_the_listing_is_kept() {
+    let wire = WIRE.lines().skip(10).collect::<Vec<_>>().join("\n");
+    let (line, listed) = heard(&wire).expect("the cloak");
+    let sorted = hydra_ui::sorter::sort(&line, None, &listed).expect("sorted");
+    let lines = texts(&sorted);
+    assert_eq!(lines[0], "In the plumille cloak:");
+    let jewelry = "jewelry (4): a pair of heavy pewter earrings with a cluster of striated \
+                   black and grey jasper accents, a chiseled emerald barrette, a hammered \
+                   sterling silver ring inlaid with a trio of aquamarine cabochons, an \
+                   opulent ironwood ring inscribed with sigils.";
+    assert!(lines.iter().any(|said| said == jewelry), "{lines:?}");
+    assert!(
+        lines
+            .iter()
+            .any(|said| said == "other (7): a wrapped swaddling cloth (7)."),
+        "{lines:?}"
+    );
+    let earrings = sorted
+        .iter()
+        .flatten()
+        .find(|run| run.text == "pair of heavy pewter earrings")
+        .expect("the earrings' link");
+    assert!(matches!(&earrings.link, Some(RunLink::Object { exist, .. }) if exist == "712236209"));
 }

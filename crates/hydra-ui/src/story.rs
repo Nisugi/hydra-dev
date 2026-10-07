@@ -178,6 +178,9 @@ pub struct Story {
     highlights: Option<Arc<crate::highlight::Matcher>>,
     /// How container looks are sorted (`crate::sorter`); `None`, not.
     sorting: Option<crate::sorter::Layout>,
+    /// What the `<inv>` lines said around each item's name, for the look
+    /// that follows them.
+    listed: crate::sorter::Listed,
     /// When each highlight last called.
     called: HashMap<String, Instant>,
     /// The character as last seen, for the highlights' conditions.
@@ -574,6 +577,7 @@ impl Story {
         match event {
             Event::Clock(at) => self.clock = Some(*at),
             Event::Frame(frame) => {
+                self.listed.hear(frame);
                 if let (Some(sent), Some(at)) = (self.sent_at, self.clock)
                     && at > sent
                 {
@@ -877,7 +881,8 @@ impl Story {
             lines = lines
                 .into_iter()
                 .flat_map(|line| {
-                    crate::sorter::sort(&line, layout.width()).unwrap_or_else(|| vec![line])
+                    crate::sorter::sort(&line, layout.width(), &self.listed)
+                        .unwrap_or_else(|| vec![line])
                 })
                 .collect();
         }
@@ -1125,8 +1130,8 @@ mod tests {
             shown(&story),
             [
                 "In the box:",
-                "lockpick (1): copper lockpick.",
-                "gem (1): blue sapphire.",
+                "lockpick (1): a copper lockpick.",
+                "gem (1): a blue sapphire.",
                 ">"
             ]
         );

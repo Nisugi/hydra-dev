@@ -10,18 +10,21 @@
 //!
 //! ```text
 //! In the mahogany box:
-//! valuable (1): bright gold ingot
+//! valuable (1): a bright gold ingot
 //! other (1): some silver coins
-//! wand (1): smooth amber wand
-//! gem (3): pinch of electrum dust, piece of brown jade, tar black tourmaline
-//! lockpick (1): steel lockpick
+//! wand (1): a smooth amber wand
+//! gem (3): a pinch of electrum dust, a piece of brown jade, a tar black tourmaline
+//! lockpick (1): a steel lockpick
 //! ```
 //!
 //! or, given a width, each type's label on a line of its own and its items
 //! under it in columns that fit the width.
 //!
-//! It reads no state: the look carries every item as an `<a exist= noun=>`
-//! link, so the line alone is sorted, and each item keeps its link.
+//! The look carries every item as an `<a exist= noun=>` link, so the line is
+//! what is sorted, and each item keeps its link. The look leaves out what
+//! the game says after an item's name (`a pair of heavy pewter earrings with
+//! a cluster of jasper accents`); the `<inv>` lines the game sends before it
+//! have it, and [`Listed`] keeps it for the look that follows.
 //!
 //! - **What is a look:** a line starting `In the ` or `On the ` with
 //!   ` you see `, or `Peering into ` with `you see `, and never one naming
@@ -36,12 +39,18 @@
 //!   peacock feather`.
 //! - **The type** is every type the item's noun and name have
 //!   ([`classify`]), joined by commas, or `other`. Types join in name order.
+//! - **Names:** each item whole, as the `<inv>` lines say it: its article,
+//!   its name, and what follows the name. An item `containing` something
+//!   says it in brackets, `a glass vial (some red liquid)`; a crystalline
+//!   flask is named by what it holds.
 //! - **Order:** types as first seen; within one, items by the last word of
-//!   their name; the same item twice is one, with its count.
-//! - **Names:** an item `containing` something says it in brackets, `glass
-//!   vial (some red liquid)`; a crystalline flask is named by what it holds.
+//!   the whole name; the same item twice is one, with its count.
+
+use std::collections::HashMap;
 
 use hydra_model::state::gameobj::classify;
+use hydra_protocol::Frame;
+use hydra_protocol::frame::LinkKind;
 
 use crate::{RunLink, StyledRun};
 
@@ -118,6 +127,67 @@ pub fn is_container_look(text: &str) -> bool {
     !(text.contains("In the ") && text.contains("On the "))
 }
 
+/// Items past this many kept are dropped, all of them: a listing that big
+/// never came with one look.
+const MOST_LISTED: usize = 4096;
+
+/// What the game's `<inv>` lines say around each item's name, by its
+/// `exist` id: `a` before `pair of heavy pewter earrings`, `with a cluster
+/// of jasper accents` after. A look's container is emptied (`<clearContainer>`)
+/// and listed again just before the look, so each emptying starts afresh.
+#[derive(Clone, Debug, Default)]
+pub struct Listed {
+    words: HashMap<String, Around>,
+}
+
+/// The prose either side of one item's name, trimmed; `None` when blank.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Around {
+    before: Option<String>,
+    after: Option<String>,
+}
+
+impl Listed {
+    /// Take `frame`'s listing, if it is one.
+    pub fn hear(&mut self, frame: &Frame) {
+        match frame {
+            Frame::ClearContainer { .. } => self.words.clear(),
+            Frame::ContainerItem { content, .. } => {
+                if self.words.len() > MOST_LISTED {
+                    self.words.clear();
+                }
+                let runs = &content.runs;
+                for (index, run) in runs.iter().enumerate() {
+                    let Some(LinkKind::Exist { id, .. }) = run.link.as_ref().map(|link| &link.kind)
+                    else {
+                        continue;
+                    };
+                    let prose = |at: Option<usize>| {
+                        let run = runs.get(at?)?;
+                        let trimmed = run.text.trim();
+                        (run.link.is_none() && !trimmed.is_empty()).then(|| trimmed.to_owned())
+                    };
+                    self.words.insert(
+                        id.clone(),
+                        Around {
+                            before: prose(index.checked_sub(1)),
+                            after: prose(Some(index + 1)),
+                        },
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn around(&self, run: &StyledRun) -> Option<&Around> {
+        match &run.link {
+            Some(RunLink::Object { exist, .. }) => self.words.get(exist),
+            _ => None,
+        }
+    }
+}
+
 /// One distinct item of a type.
 struct Entry {
     /// Its name and trailing text, lowercased: what makes two the same.
@@ -144,9 +214,14 @@ struct Bucket {
 
 /// The lines a container look is shown as when sorted: a header, then each
 /// type's items, as a list or, given `width` in characters, in columns.
-/// `None` when `line` is not a look, or not a whole list.
+/// Each item is named as `listing` says, or as the look does where it says
+/// nothing. `None` when `line` is not a look, or not a whole list.
 #[must_use]
-pub fn sort(line: &[StyledRun], width: Option<u16>) -> Option<Vec<Vec<StyledRun>>> {
+pub fn sort(
+    line: &[StyledRun],
+    width: Option<u16>,
+    listing: &Listed,
+) -> Option<Vec<Vec<StyledRun>>> {
     if line.len() > MAX_SORTED_RUNS || !is_container_look(&text(line)) {
         return None;
     }
@@ -172,7 +247,15 @@ pub fn sort(line: &[StyledRun], width: Option<u16>) -> Option<Vec<Vec<StyledRun>
         if after_text[..tail_len].contains('.') {
             return None;
         }
-        file(&mut buckets, *item, leading(after, tail_len));
+        let around = listing.around(item.1);
+        let before = around
+            .and_then(|around| around.before.clone())
+            .or_else(|| article(&text(&gaps[index + 1])).map(str::to_owned));
+        let tail = match around.and_then(|around| around.after.as_ref()) {
+            Some(said) => vec![StyledRun::plain(&format!(" {said}"))],
+            None => leading(after, tail_len),
+        };
+        file(&mut buckets, *item, before.as_deref(), tail);
     }
     let mut header = gaps[0].clone();
     header.push(container.1.clone());
@@ -213,8 +296,14 @@ fn cut(runs: &[StyledRun]) -> (Vec<Vec<StyledRun>>, Vec<(&str, &StyledRun)>) {
     (gaps, objects)
 }
 
-/// File one item, with its own trailing text, under its type.
-fn file(buckets: &mut Vec<Bucket>, (noun, run): (&str, &StyledRun), tail: Vec<StyledRun>) {
+/// File one item, with its article and its own trailing text, under its
+/// type.
+fn file(
+    buckets: &mut Vec<Bucket>,
+    (noun, run): (&str, &StyledRun),
+    before: Option<&str>,
+    tail: Vec<StyledRun>,
+) {
     let name = run.text.trim();
     let types = classify(noun, name).types;
     let category = if types.is_empty() {
@@ -222,7 +311,9 @@ fn file(buckets: &mut Vec<Bucket>, (noun, run): (&str, &StyledRun), tail: Vec<St
     } else {
         types.into_iter().collect::<Vec<_>>().join(",")
     };
-    let key = format!("{name}{}", text(&tail)).to_lowercase();
+    let runs = named(before, run, tail);
+    let whole = text(&runs);
+    let key = whole.to_lowercase();
     let index = if let Some(found) = buckets.iter().position(|b| b.category == category) {
         found
     } else {
@@ -239,33 +330,46 @@ fn file(buckets: &mut Vec<Bucket>, (noun, run): (&str, &StyledRun), tail: Vec<St
     }
     entries.push(Entry {
         key,
-        last_word: name.rsplit(' ').next().unwrap_or_default().to_lowercase(),
+        last_word: whole
+            .trim_end()
+            .rsplit(' ')
+            .next()
+            .unwrap_or_default()
+            .to_lowercase(),
         count: 1,
-        runs: named(run, tail),
+        runs,
     });
 }
 
-/// An item's runs as shown: what it holds in brackets, or, for a crystalline
-/// flask, what it holds as its name.
-fn named(run: &StyledRun, mut tail: Vec<StyledRun>) -> Vec<StyledRun> {
+/// An item's runs as shown: its article, its link, then its own text, with
+/// what it holds in brackets, or, for a crystalline flask, what it holds as
+/// its name and no article.
+fn named(before: Option<&str>, run: &StyledRun, mut tail: Vec<StyledRun>) -> Vec<StyledRun> {
     const FLASK: &str = "crystalline flask";
     let mut link = run.clone();
+    let mut flask = false;
     let tail_text = text(&tail);
     if let Some(held) = tail_text.strip_prefix(" containing ") {
         if link.text.trim_end().ends_with(FLASK) {
             held.clone_into(&mut link.text);
             tail.clear();
+            flask = true;
         } else {
             tail = vec![StyledRun::plain(&format!(" ({held})"))];
         }
     } else if let Some((name, held)) = link.text.split_once(" containing ") {
-        link.text = if name.ends_with(FLASK) {
+        flask = name.ends_with(FLASK);
+        link.text = if flask {
             held.to_owned()
         } else {
             format!("{name} ({held})")
         };
     }
-    let mut runs = vec![link];
+    let mut runs = Vec::new();
+    if let Some(before) = before.filter(|_| !flask) {
+        runs.push(StyledRun::plain(&format!("{before} ")));
+    }
+    runs.push(link);
     runs.extend(tail);
     runs
 }
@@ -411,6 +515,12 @@ fn strip_article(gap: &str) -> &str {
     gap
 }
 
+/// The article closing `gap`, the text before an item: `a`, `an` or `some`.
+fn article(gap: &str) -> Option<&str> {
+    let rest = strip_article(gap);
+    (rest.len() < gap.len()).then(|| gap[rest.len()..].trim_end())
+}
+
 /// How much of the gap between two items is the first one's own text: the
 /// gap must end as a list's does, `, ` or ` and ` then an article.
 fn tail_before_separator(gap: &str) -> Option<usize> {
@@ -466,15 +576,15 @@ mod tests {
         let shown = |runs: Vec<StyledRun>| text(&runs);
         let tail = vec![StyledRun::plain(" containing some red liquid")];
         assert_eq!(
-            shown(named(&link("glass vial"), tail.clone())),
-            "glass vial (some red liquid)"
+            shown(named(Some("a"), &link("glass vial"), tail.clone())),
+            "a glass vial (some red liquid)"
         );
         assert_eq!(
-            shown(named(&link("crystalline flask"), tail)),
+            shown(named(Some("a"), &link("crystalline flask"), tail)),
             "some red liquid"
         );
         assert_eq!(
-            shown(named(&link("glass vial containing ale"), Vec::new())),
+            shown(named(None, &link("glass vial containing ale"), Vec::new())),
             "glass vial (ale)"
         );
     }
