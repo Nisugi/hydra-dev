@@ -31,6 +31,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-lich` | the Lich process behind a character, and its relay |
 | `hydra-map` | the built-in map, its layout and the minimap's views |
 | `hydra-travel` | routes and walking them (`.go2`, `.route2`) |
+| `hydra-cast` | typed spells cast: a spell number or spell alias typed becomes a cast (`.ec`) |
 | `hydra-ui` | toolkit-free views |
 | `hydra-gui` | the egui front end |
 | `hydra-web` | the web page for a phone or another browser on the home network, over a running Hydra |
