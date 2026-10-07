@@ -25,6 +25,7 @@ mod object_menu;
 pub mod perf;
 mod run;
 pub mod settings;
+pub mod sorter;
 pub mod story;
 pub mod theme;
 mod view;

@@ -1,0 +1,268 @@
+//! The sorter over real container looks, as the story finishes them.
+//!
+//! `hydra-protocol/tests/fixtures/container_looks.xml` is five looks from
+//! the author's play, each with the prompt after it: a mahogany box (line
+//! 1), a plumille cloak (3), a dwarf skin backpack (5), a shop's wooden shelf
+//! (7) and the herb kit (9). Each goes through the parser and the story, so
+//! the sorter sees the runs the story would place: the `<container>` and
+//! `<inv>` preamble stays out of the story, and the look's links reach it
+//! with their nouns. The types asserted are the item data's answers.
+#![expect(
+    clippy::expect_used,
+    reason = "the helpers fail the test on a look that is not there, as a test does"
+)]
+
+use hydra_protocol::Parser;
+use hydra_protocol::frame::Frame;
+use hydra_session::Event;
+use hydra_ui::sorter::{MAX_SORTED_RUNS, is_container_look, sort};
+use hydra_ui::story::Shown;
+use hydra_ui::{RunLink, Story, StyledRun};
+
+const WIRE: &str = include_str!("../../hydra-protocol/tests/fixtures/container_looks.xml");
+
+/// The last game line the story places from `wire`.
+fn finished(wire: &str) -> Option<Vec<StyledRun>> {
+    let mut story = Story::default();
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(format!("{wire}\n").as_bytes()) {
+        if let Frame::Prompt { text, .. } = &frame {
+            story.hear(&Event::Prompt(text.clone()));
+        }
+        story.hear(&Event::Frame(Box::new(frame)));
+    }
+    story.lines.iter().rev().find_map(|(_, shown)| match shown {
+        Shown::Game(runs) => Some(runs.clone()),
+        _ => None,
+    })
+}
+
+/// Fixture line `index`'s look, counting from 0.
+fn look(index: usize) -> Option<Vec<StyledRun>> {
+    finished(WIRE.lines().nth(index)?)
+}
+
+fn text(runs: &[StyledRun]) -> String {
+    runs.iter().map(|run| run.text.as_str()).collect()
+}
+
+fn texts(lines: &[Vec<StyledRun>]) -> Vec<String> {
+    lines.iter().map(|line| text(line)).collect()
+}
+
+/// Fixture line `index`'s look, sorted as a list.
+fn sorted(index: usize) -> Vec<String> {
+    let look = look(index).expect("a look");
+    texts(&sort(&look, None).expect("sorted"))
+}
+
+#[test]
+fn a_box_files_each_item_under_its_type() {
+    let look = look(0).expect("the box");
+    let lines = sort(&look, None).expect("sorted");
+    assert_eq!(
+        texts(&lines),
+        [
+            "In the mahogany box:",
+            "valuable (1): bright gold ingot.",
+            "other (1): some silver coins.",
+            "wand (1): smooth amber wand.",
+            "gem (3): pinch of electrum dust, piece of brown jade, tar black tourmaline.",
+            "lockpick (1): steel lockpick.",
+        ]
+    );
+    // The label is bold, as the game's own; the items are not.
+    assert_eq!(lines[4][0].text, "gem (3):");
+    assert!(lines[4][0].bold);
+    assert!(lines[4][1..].iter().all(|run| !run.bold));
+}
+
+#[test]
+fn sorted_items_keep_their_links() {
+    let lines = sort(&look(0).expect("the box"), None).expect("sorted");
+    let linked = |line: &[StyledRun]| {
+        line.iter()
+            .filter(|run| matches!(run.link, Some(RunLink::Object { .. })))
+            .count()
+    };
+    assert_eq!(linked(&lines[0]), 1, "the header keeps its container");
+    assert_eq!(linked(&lines[4]), 3, "each gem keeps its link");
+}
+
+#[test]
+fn duplicates_collapse_to_a_count_in_last_word_order() {
+    assert_eq!(
+        sorted(2),
+        [
+            "In the plumille cloak:",
+            "other (8): slender wooden rod (2), material swatch (5), strand of veniom thread.",
+            "magic (1): small statue.",
+        ]
+    );
+}
+
+#[test]
+fn an_item_of_two_types_is_filed_under_both_joined() {
+    assert_eq!(
+        sorted(4),
+        [
+            "In the dwarf skin backpack:",
+            "other (1): tumbler of black cherry whiskey.",
+            "uncommon (3): nacreous disir feather (2), stygian valravn quill.",
+            "gem (1): carved basalt teardrop.",
+            "magic (1): shimmering green orb.",
+            "armor,uncommon (1): scratched spiked vultite greathelm.",
+            "jewelry (1): alexandrite inset mithril circlet.",
+        ]
+    );
+}
+
+#[test]
+fn a_surface_sorts_and_an_items_own_text_stays_with_it() {
+    let lines = sorted(6);
+    assert_eq!(lines[0], "On the wooden shelf:");
+    assert!(
+        lines.iter().any(|line| line
+            .contains("smooth turquoise leather journal embossed with a peacock feather")),
+        "the journal keeps what follows its link: {lines:?}"
+    );
+    // Nothing is lost: the labels count all sixteen things on the shelf.
+    let counted: usize = lines[1..]
+        .iter()
+        .filter_map(|line| {
+            line.split_once(" (")?
+                .1
+                .split_once(')')?
+                .0
+                .parse::<usize>()
+                .ok()
+        })
+        .sum();
+    assert_eq!(counted, 16, "{lines:?}");
+}
+
+/// The herb kit's look goes on past its list, so it is shown whole, dose
+/// counts and all. It passes the first test, so this cannot pass by never
+/// reaching the list check.
+#[test]
+fn the_herb_kit_is_shown_whole() {
+    let kit = look(8).expect("the kit");
+    assert!(is_container_look(&text(&kit)));
+    assert!(text(&kit).contains("wolifrew (143)"));
+    assert_eq!(sort(&kit, None), None);
+}
+
+/// A sentence after the list is not the last item's own text.
+#[test]
+fn a_sentence_after_the_list_leaves_the_line_alone() {
+    let line = finished(
+        "In the <a exist=\"1\" noun=\"box\">box</a> you see a \
+         <a exist=\"2\" noun=\"rod\">slender wooden rod</a>.  It glows.",
+    )
+    .expect("a line");
+    assert!(is_container_look(&text(&line)));
+    assert_eq!(sort(&line, None), None);
+}
+
+/// A room's container has a negative id; the line is sorted all the same.
+/// Its container XML first stays out of the story, and a look the game sent
+/// without it is sorted alike.
+#[test]
+fn a_room_container_and_a_bare_look_sort() {
+    let bench = "<container id='-49715' title='Benches' target='#-49715' location='right'/>\
+                 <clearContainer id=\"-49715\"/><inv id='-49715'>On the \
+                 <a exist=\"-49715\" noun=\"benches\">benches</a>:</inv>";
+    let look = "On the <a exist=\"-49715\" noun=\"benches\">wide stone benches</a> you see \
+                <a exist=\"688512006\" noun=\"clove\">some sovyn clove</a>.";
+    for wire in [format!("{bench}{look}"), look.to_owned()] {
+        let line = finished(&wire).expect("a line");
+        let lines = texts(&sort(&line, None).expect("sorted"));
+        assert_eq!(lines[0], "On the wide stone benches:", "{wire}");
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].ends_with("some sovyn clove."), "{lines:?}");
+    }
+}
+
+#[test]
+fn non_looks_pass_through() {
+    for wire in [
+        "You pick up a rock.",
+        "On the <a exist=\"1\" noun=\"table\">table</a> In the corner you see a thing.",
+        "In the <a exist=\"5\" noun=\"counter\">counter</a> you see a \
+         <a exist=\"6\" noun=\"rock\">rock</a>. On the \
+         <a exist=\"5\" noun=\"counter\">counter</a> you see a \
+         <a exist=\"7\" noun=\"rock\">rock</a>.",
+        "In the <a exist=\"9\" noun=\"pouch\">pouch</a> you see nothing.",
+    ] {
+        let line = finished(wire).expect("a line");
+        assert_eq!(sort(&line, None), None, "{wire}");
+    }
+}
+
+#[test]
+fn a_look_already_sorted_passes_through() {
+    let look = look(0).expect("the box");
+    for line in sort(&look, None).expect("sorted") {
+        assert_eq!(sort(&line, None), None, "{}", text(&line));
+    }
+}
+
+/// With a width, each type's label is a line of its own and its items sit
+/// under it in columns of the fixed-width font that fit the width.
+#[test]
+fn a_width_lays_the_items_out_in_columns() {
+    let look = look(6).expect("the shelf");
+    let lines = sort(&look, Some(80)).expect("sorted");
+    let shown = texts(&lines);
+    assert_eq!(shown[0], "On the wooden shelf:");
+    for line in &lines[1..] {
+        let said = text(line);
+        if said.starts_with("    ") {
+            assert!(line.iter().all(|run| run.monospace), "{said}");
+            assert!(said.trim_end().chars().count() <= 80, "{said}");
+        }
+    }
+    let rows = shown.iter().filter(|line| line.starts_with("    ")).count();
+    let items = shown
+        .iter()
+        .filter(|line| line.starts_with("    "))
+        .map(|line| {
+            line.split("  ")
+                .filter(|cell| !cell.trim().is_empty())
+                .count()
+        })
+        .sum::<usize>();
+    assert!(items > rows, "more than one column somewhere: {shown:?}");
+    assert!(
+        shown.iter().any(String::is_empty),
+        "a blank line after a type"
+    );
+}
+
+/// Past [`MAX_SORTED_RUNS`] the look is shown as it came; a shorter one of
+/// the same shape sorts, so the bound is what decided.
+#[test]
+fn a_look_too_long_to_sort_is_shown_as_it_came() {
+    let wire = |items: usize| {
+        let mut line = String::from("In the <a exist=\"1\" noun=\"locker\">locker</a> you see ");
+        for index in 0..items {
+            let separator = match index {
+                0 => "a ",
+                last if last + 1 == items => " and a ",
+                _ => ", a ",
+            };
+            line.push_str(separator);
+            line.push_str("<a exist=\"2\" noun=\"rock\">rock</a>");
+        }
+        line.push('.');
+        line
+    };
+    let short = finished(&wire(100)).expect("a line");
+    assert_eq!(
+        texts(&sort(&short, None).expect("sorted"))[1],
+        "other (100): rock (100)."
+    );
+    let long = finished(&wire(600)).expect("a line");
+    assert!(long.len() > MAX_SORTED_RUNS, "{}", long.len());
+    assert_eq!(sort(&long, None), None);
+}
