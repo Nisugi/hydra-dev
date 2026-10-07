@@ -63,6 +63,65 @@ impl Layout {
     fn reads(text: &str) -> bool {
         serde_json::from_str::<Layout>(text).is_ok_and(|kept| kept.version == VERSION)
     }
+
+    /// The layout saved as `name` in `dir`'s `named` folder, for any
+    /// character to take (`.loadlayout`); `None` when there is none, or it
+    /// cannot be read.
+    pub(crate) fn load_named(dir: &Path, name: &str) -> Option<Self> {
+        let text = std::fs::read_to_string(named_file(dir, name)?).ok()?;
+        serde_json::from_str::<Self>(&text)
+            .ok()
+            .filter(|layout| layout.version == VERSION)
+    }
+
+    /// Save this as `name` in `dir`'s `named` folder, written at once
+    /// (`.savelayout`): the file's path.
+    ///
+    /// # Errors
+    ///
+    /// The name is not one a file can have, or the file could not be
+    /// written.
+    pub(crate) fn save_named(&self, dir: &Path, name: &str) -> Result<PathBuf, String> {
+        let path = named_file(dir, name)
+            .ok_or_else(|| format!("`{name}` is not a name a layout can be saved as."))?;
+        let folder = dir.join(NAMED);
+        std::fs::create_dir_all(&folder).map_err(|why| why.to_string())?;
+        hydra_session::store::save_json(&folder, &path, self).map_err(|why| why.to_string())?;
+        Ok(path)
+    }
+}
+
+/// The names of the layouts saved in `dir`'s `named` folder, sorted.
+pub(crate) fn named_layouts(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir.join(NAMED))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|x| x == "json"))
+                .filter_map(|path| {
+                    path.file_stem()
+                        .map(|stem| stem.to_string_lossy().into_owned())
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    names.sort();
+    names
+}
+
+/// The folder of `dir` where whole layouts are kept by name.
+const NAMED: &str = "named";
+
+/// Where the layout `name` is kept in `dir`; `None` when `name` is not a
+/// file's name: letters, digits, `-`, `_` and spaces, nothing else.
+fn named_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let name = name.trim();
+    let plain = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '));
+    plain.then(|| dir.join(NAMED).join(format!("{name}.json")))
 }
 
 /// The file at `path` moved beside itself when it is there and does not
@@ -110,5 +169,31 @@ pub(crate) fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathB
     match instance {
         Some(instance) => dir.join(format!("{}_{}.json", clean(instance), clean(character))),
         None => dir.join(format!("{}.json", clean(character))),
+    }
+}
+
+#[cfg(test)]
+mod named_tests {
+    use super::*;
+
+    /// A layout saved by name reads back whole for anyone, is listed, and
+    /// a name no file can have is refused.
+    #[test]
+    fn a_layout_is_kept_by_name_for_any_character() {
+        let dir = std::env::temp_dir().join(format!("hydra-named-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut layout = Layout::fitted(egui::Vec2::new(900.0, 600.0));
+        layout.grid = 12.0;
+        let path = layout.save_named(&dir, "hunting").expect("saved");
+        assert!(path.ends_with("named/hunting.json") || path.ends_with("named\\hunting.json"));
+        assert_eq!(Layout::load_named(&dir, "hunting"), Some(layout));
+        assert_eq!(Layout::load_named(&dir, "resting"), None);
+        assert_eq!(named_layouts(&dir), ["hunting"]);
+        assert!(
+            Layout::fitted(egui::Vec2::new(900.0, 600.0))
+                .save_named(&dir, "../escape")
+                .is_err()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -584,10 +584,13 @@ impl App {
                 .map(|(_, other)| other.clone())
                 .collect();
             let place = placement::key("play", &seat.game, &seat.name);
+            // With Hydra's own title bar the window has no system frame;
+            // egui sends the change when the setting flips.
             let builder = self
                 .placements
                 .builder(&place, [980.0, 680.0])
-                .with_title(format!("{} — {TITLE}", seat.name));
+                .with_title(format!("{} — {TITLE}", seat.name))
+                .with_decorations(!play.own_title_bar());
             // What every pass asks, kept: a key is in the first pass alone.
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
             let mut seen = None;

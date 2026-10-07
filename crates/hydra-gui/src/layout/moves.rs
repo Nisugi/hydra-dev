@@ -138,6 +138,8 @@ impl Layout {
         self.lines.remove(&id);
         self.dolls.remove(&id);
         self.lists.remove(&id);
+        self.aims.remove(&id);
+        self.rosters.remove(&id);
     }
 
     /// Window `holder` gone, with every widget in it.

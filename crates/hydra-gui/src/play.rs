@@ -28,6 +28,7 @@ mod links;
 pub(crate) use links::MenuNav;
 mod menu;
 mod options;
+pub(crate) mod titlebar;
 
 use std::path::PathBuf;
 
@@ -133,6 +134,9 @@ pub(crate) struct Play {
     tracked: crate::tracked::TrackedEffects,
     /// The character's goal profiles, kept beside its layout.
     profiles: crate::trainer::GoalProfiles,
+    /// Where the character aimed when the game last said, kept beside its
+    /// layout for the Aim widget until the game says again.
+    remembered: crate::widget::aim::Remembered,
     /// The character's hotbars.
     hotbars: crate::hotbars::Hotbars,
     /// The windows let go for a drag or resize under way.
@@ -231,6 +235,9 @@ impl Play {
         let hotbars = layouts.as_deref().map_or_else(Default::default, |dir| {
             crate::hotbars::Hotbars::load(dir, instance.as_deref(), name)
         });
+        let remembered = layouts.as_deref().map_or_else(Default::default, |dir| {
+            crate::widget::aim::Remembered::load(dir, instance.as_deref(), name)
+        });
         Self {
             session,
             name: name.to_owned(),
@@ -239,6 +246,7 @@ impl Play {
             layout,
             tracked,
             profiles,
+            remembered,
             hotbars,
             engaged: Vec::new(),
             arranging: false,
@@ -268,6 +276,68 @@ impl Play {
             history_saves: crate::store::Later::default(),
             layout_saves: crate::store::Later::default(),
         }
+    }
+
+    /// `.savelayout <name>`: this window's whole layout, every window
+    /// sized and placed as it is, saved under `name` for any character to
+    /// take. What was done.
+    ///
+    /// # Errors
+    ///
+    /// No layout yet, nowhere to keep it, or it could not be written.
+    pub(crate) fn save_layout_as(&self, name: &str) -> Result<String, String> {
+        let dir = self
+            .layouts
+            .as_deref()
+            .ok_or_else(|| "Layouts are not kept anywhere.".to_owned())?;
+        let layout = self
+            .layout
+            .as_ref()
+            .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        let path = layout.save_named(dir, name)?;
+        Ok(format!("Layout saved as {}.", path.display()))
+    }
+
+    /// `.loadlayout <name>`: the layout saved as `name` becomes this
+    /// window's, kept under the character's name from now. What was done.
+    ///
+    /// # Errors
+    ///
+    /// Nowhere layouts are kept, or no layout of that name reads.
+    pub(crate) fn load_layout_named(&mut self, name: &str) -> Result<String, String> {
+        let dir = self
+            .layouts
+            .as_deref()
+            .ok_or_else(|| "Layouts are not kept anywhere.".to_owned())?;
+        let loaded = Layout::load_named(dir, name).ok_or_else(|| {
+            let names = crate::layout::named_layouts(dir);
+            if names.is_empty() {
+                format!("There is no layout saved as {name}; .savelayout <name> saves this one.")
+            } else {
+                format!(
+                    "There is no layout saved as {name}. Saved: {}.",
+                    names.join(", ")
+                )
+            }
+        })?;
+        self.layout = Some(loaded);
+        self.arranging = false;
+        self.save_now();
+        Ok(format!("Layout {name} loaded."))
+    }
+
+    /// `.loadlayout` alone: the layouts saved, by name.
+    pub(crate) fn named_layouts(&self) -> Vec<String> {
+        self.layouts
+            .as_deref()
+            .map(crate::layout::named_layouts)
+            .unwrap_or_default()
+    }
+
+    /// Whether the window wears Hydra's own title bar, and so no system
+    /// frame.
+    pub(crate) fn own_title_bar(&self) -> bool {
+        self.layout.as_ref().is_some_and(|layout| layout.title.own)
     }
 
     /// Put `text` in the command input, not sent: a fill macro's key.
@@ -367,17 +437,26 @@ impl Play {
             .layout
             .as_ref()
             .map_or_else(Drawers::default, |layout| layout.drawers);
+        let title = self
+            .layout
+            .as_ref()
+            .map(|layout| layout.title.clone())
+            .unwrap_or_default();
         let top = egui::Panel::top(Id::new(("play-top", session)))
             .show(ui, |ui| {
                 draw::top(
                     ui,
                     view,
+                    &title,
                     (&mut grid, &mut drawers),
                     (&mut arranging, &mut locked),
                     unsaved.as_deref(),
                 )
             })
             .inner;
+        if title.own {
+            draw::resize_edges(ui.ctx());
+        }
         self.arranging = arranging && !locked;
         if let Some(layout) = &mut self.layout
             && layout.locked != locked
@@ -454,6 +533,21 @@ impl Play {
             .save(dir, self.instance.as_deref(), &self.name)
             .err()
             .map(|why| why.to_string());
+    }
+
+    /// The game has said where the character aims (`GameState::aim_said`):
+    /// kept for the next run when it is news.
+    fn remember_aim(&mut self, state: Option<&hydra_model::GameState>) {
+        let Some(state) = state.filter(|state| state.aim_said) else {
+            return;
+        };
+        if !self.remembered.heard(state.aiming.as_deref()) {
+            return;
+        }
+        if let Some(dir) = &self.layouts {
+            self.remembered
+                .save(dir, self.instance.as_deref(), &self.name);
+        }
     }
 
     /// The character's hotbars.

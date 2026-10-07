@@ -11,6 +11,8 @@ use crate::layout::{Holds, Placed, tabs_and_body};
 use crate::theme::{self, T};
 use crate::widget::{Character, Seen};
 
+use super::titlebar::{Button, Part, TitleBar};
+
 /// What a play window's widgets are drawn with, this frame.
 pub(super) struct Drawing<'a> {
     /// The window's own character.
@@ -28,6 +30,12 @@ pub(super) struct Drawing<'a> {
     pub(super) lines: &'a BTreeMap<u32, crate::widget::Lines>,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
+    /// Each Aim widget's look, by id (`Layout::aims`).
+    pub(super) aims: &'a BTreeMap<u32, crate::widget::aim::AimLook>,
+    /// The window's character's aim, as remembered from the last run.
+    pub(super) remembered_aim: Option<&'a str>,
+    /// Each Targets or Players widget's own, by id (`Layout::rosters`).
+    pub(super) rosters: &'a BTreeMap<u32, crate::widget::roster::RosterLook>,
     /// How each room list lays out its names, by id (`Layout::lists`).
     pub(super) lists: &'a BTreeMap<u32, crate::widget::Listing>,
     /// Each Quick widget's links and page picked, by id (`Layout::quicks`).
@@ -83,7 +91,16 @@ impl Drawing<'_> {
             room: self.rooms.get(&placed).copied(),
             lines: self.lines.get(&placed).copied(),
             doll: self.dolls.get(&placed).cloned(),
+            // The window's own character's aim is remembered; another's
+            // is only what its own window has heard.
+            aim: (*widget == crate::widget::Widget::Aim).then(|| crate::widget::aim::AimShown {
+                look: self.aims.get(&placed).copied().unwrap_or_default(),
+                remembered: (!self.follows.contains_key(&placed))
+                    .then(|| self.remembered_aim.map(str::to_owned))
+                    .flatten(),
+            }),
             list: self.lists.get(&placed).copied(),
+            roster: self.rosters.get(&placed).copied(),
             quick: self.quicks.get(&placed).cloned(),
             hotbar: (*widget == crate::widget::Widget::Hotbar).then(|| {
                 crate::widget::hotbar::Shown::of(self.hotbars, self.hotbar_looks.get(&placed))
@@ -156,16 +173,104 @@ pub(super) fn alerts(ui: &mut egui::Ui, session: u32, story: &hydra_ui::Story) {
 pub(super) fn top(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,
+    title: &TitleBar,
     (grid, drawers): (&mut f32, &mut crate::layout::Drawers),
     (arranging, locked): (&mut bool, &mut bool),
     unsaved: Option<&str>,
 ) -> Option<Top> {
     let mut asked = None;
+    // As Hydra's own title bar, the bar's own ground moves the window when
+    // dragged and maximizes it when double-clicked: taken before the
+    // buttons, which, added after, win the press where they are.
+    if title.own {
+        title_ground(ui);
+    }
     ui.horizontal(|ui| {
-        ui.strong(view.name);
-        let (word, token) = crate::hub::connection(view.lifecycle);
-        ui.colored_label(theme::color(ui.ctx(), token), word);
+        left_parts(ui, view, &title.parts);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if title.own {
+                window_buttons(ui);
+            }
+            for button in title.buttons.iter().rev() {
+                let pressed = bar_button(ui, view, *button, (grid, drawers), (arranging, locked));
+                asked = asked.or(pressed);
+            }
+            if let Some(why) = unsaved {
+                ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
+            }
+            if let Some(on) = view.numlock {
+                ui.weak(if on { "NumLock on" } else { "NumLock off" });
+            }
+            if view.set != 0 {
+                ui.weak(format!("Set {}", view.set)).on_hover_text(
+                    "The macro set in use over set 0; Alt+0 goes back to set 0 alone",
+                );
+            }
+        });
+    });
+    asked
+}
+
+/// As Hydra's own title bar, the bar's ground moves the window when
+/// dragged and maximizes it when double-clicked.
+fn title_ground(ui: &mut egui::Ui) {
+    let bar = ui.available_rect_before_wrap();
+    let ground = ui.interact(
+        bar,
+        ui.id().with("title-ground"),
+        egui::Sense::click_and_drag(),
+    );
+    if ground.drag_started_by(egui::PointerButton::Primary) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+    if ground.double_clicked_by(egui::PointerButton::Primary) {
+        let maximized = ui.input(|input| input.viewport().maximized.unwrap_or(false));
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    }
+}
+
+/// The bar's left side: `parts` in order.
+fn left_parts(ui: &mut egui::Ui, view: &PlayView<'_>, parts: &[Part]) {
+    let state = view.snapshot.map(|snapshot| &snapshot.state);
+    for (at, part) in parts.iter().enumerate() {
+        if at > 0 && matches!(part, Part::Room | Part::Number) {
+            ui.weak("\u{2013}");
+        }
+        match part {
+            Part::Character => {
+                ui.strong(view.name);
+            }
+            Part::Connection => {
+                let (word, token) = crate::hub::connection(view.lifecycle);
+                ui.colored_label(theme::color(ui.ctx(), token), word);
+            }
+            Part::Room => {
+                let room = state.and_then(|state| state.room.title.as_deref());
+                ui.colored_label(
+                    theme::color(ui.ctx(), T::RoomName),
+                    room.unwrap_or("Room unknown"),
+                );
+            }
+            Part::Number => {
+                let number = state.and_then(|state| state.room.id.as_deref());
+                ui.weak(number.unwrap_or("?"));
+            }
+        }
+    }
+}
+
+/// One of the bar's buttons: what it asked, when pressed.
+fn bar_button(
+    ui: &mut egui::Ui,
+    view: &PlayView<'_>,
+    button: Button,
+    (grid, drawers): (&mut f32, &mut crate::layout::Drawers),
+    (arranging, locked): (&mut bool, &mut bool),
+) -> Option<Top> {
+    let mut asked = None;
+    match button {
+        Button::Settings => {
             if ui
                 .button("Settings")
                 .on_hover_text("This character's settings, its keys and its widgets' pages")
@@ -173,6 +278,8 @@ pub(super) fn top(
             {
                 asked = Some(Top::Settings);
             }
+        }
+        Button::Log => {
             if ui
                 .button("Log")
                 .on_hover_text("What this character read, kept a file a day")
@@ -180,6 +287,8 @@ pub(super) fn top(
             {
                 asked = Some(Top::Log);
             }
+        }
+        Button::Keys => {
             ui.menu_button("Keys", |ui| {
                 for said in view.keys {
                     ui.label(said);
@@ -193,57 +302,121 @@ pub(super) fn top(
                     ui.close();
                 }
             });
+        }
+        Button::Layout => {
             ui.menu_button("Layout", |ui| {
-                ui.horizontal(|ui| {
-                    ui.label("Grid");
-                    let changed = ui
-                        .add(egui::DragValue::new(grid).range(0.0..=64.0).suffix(" pt"))
-                        .on_hover_text("What the windows' edges snap to; 0 for none. Shift while dragging snaps to nothing.")
-                        .changed();
-                    if changed {
-                        asked = Some(Top::Grid);
-                    }
-                });
-                if ui.button("Add a widget...").clicked() {
-                    asked = Some(Top::AddWidget);
-                    ui.close();
-                }
-                if ui.button("New custom window").clicked() {
-                    asked = Some(Top::NewCustom);
-                    ui.close();
-                }
-                if ui.button("Lay out afresh").clicked() {
-                    asked = Some(Top::Fit);
-                    ui.close();
-                }
-            });
+                            ui.horizontal(|ui| {
+                                ui.label("Grid");
+                                let changed = ui
+                                    .add(egui::DragValue::new(grid).range(0.0..=64.0).suffix(" pt"))
+                                    .on_hover_text("What the windows' edges snap to; 0 for none. Shift while dragging snaps to nothing.")
+                                    .changed();
+                                if changed {
+                                    asked = Some(Top::Grid);
+                                }
+                            });
+                            if ui.button("Add a widget...").clicked() {
+                                asked = Some(Top::AddWidget);
+                                ui.close();
+                            }
+                            if ui.button("New custom window").clicked() {
+                                asked = Some(Top::NewCustom);
+                                ui.close();
+                            }
+                            if ui.button("Lay out afresh").clicked() {
+                                asked = Some(Top::Fit);
+                                ui.close();
+                            }
+                        });
+        }
+        Button::Drawers => {
             ui.menu_button("Drawers", |ui| {
                 if super::drawers::menu(ui, drawers) {
                     asked = Some(Top::Drawers);
                 }
             });
-            // On the bar, lit while it is on, so the mode is seen and left in
-            // one click: a new custom window turns it on, and with the switch
-            // only in the Layout menu a player could be left stuck in it.
+        }
+        // On the bar, lit while it is on, so the mode is seen
+        // and left in one click: a new custom window turns it
+        // on, and with the switch only in the Layout menu a
+        // player could be left stuck in it.
+        Button::Arrange => {
             ui.add_enabled_ui(!*locked, |ui| {
                 ui.toggle_value(arranging, "Arrange")
                     .on_hover_text("Move, resize and drag widgets in and out of custom windows");
             });
+        }
+        Button::Lock => {
             ui.toggle_value(locked, "Lock")
                 .on_hover_text("Keep every window where it is: none is dragged or resized");
-            if let Some(why) = unsaved {
-                ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);
-            }
-            if let Some(on) = view.numlock {
-                ui.weak(if on { "NumLock on" } else { "NumLock off" });
-            }
-            if view.set != 0 {
-                ui.weak(format!("Set {}", view.set))
-                    .on_hover_text("The macro set in use over set 0; Alt+0 goes back to set 0 alone");
-            }
-        });
-    });
+        }
+    }
     asked
+}
+
+/// The window's own buttons at the bar's right end, right to left: close,
+/// maximize or restore, minimize.
+fn window_buttons(ui: &mut egui::Ui) {
+    let maximized = ui.input(|input| input.viewport().maximized.unwrap_or(false));
+    let plain = |ui: &mut egui::Ui, glyph: &str, said: &str| {
+        ui.add(egui::Button::new(glyph).frame(false))
+            .on_hover_text(said)
+            .clicked()
+    };
+    if plain(
+        ui,
+        "\u{2715}",
+        "Close this window; the character keeps playing",
+    ) {
+        ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+    if maximized {
+        if plain(ui, "\u{2750}", "Restore") {
+            ui.ctx()
+                .send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+        }
+    } else if plain(ui, "\u{25a1}", "Maximize") {
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+    }
+    if plain(ui, "\u{2014}", "Minimize") {
+        ui.ctx()
+            .send_viewport_cmd(egui::ViewportCommand::Minimized(true));
+    }
+}
+
+/// How close to the window's edge a press resizes it, points.
+const EDGE: f32 = 6.0;
+
+/// With no system frame, the window's edges resize it: the pointer near
+/// one shows the resize cursor, and a press there begins the resize.
+pub(super) fn resize_edges(ctx: &egui::Context) {
+    use egui::{CursorIcon, ResizeDirection, ViewportCommand};
+    let maximized = ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+    if maximized {
+        return;
+    }
+    let Some(at) = ctx.input(|input| input.pointer.hover_pos()) else {
+        return;
+    };
+    let screen = ctx.viewport_rect();
+    let (left, right) = (at.x - screen.min.x < EDGE, screen.max.x - at.x < EDGE);
+    let (top, bottom) = (at.y - screen.min.y < EDGE, screen.max.y - at.y < EDGE);
+    let (direction, cursor) = match (left, right, top, bottom) {
+        (true, _, true, _) => (ResizeDirection::NorthWest, CursorIcon::ResizeNwSe),
+        (_, true, true, _) => (ResizeDirection::NorthEast, CursorIcon::ResizeNeSw),
+        (true, _, _, true) => (ResizeDirection::SouthWest, CursorIcon::ResizeNeSw),
+        (_, true, _, true) => (ResizeDirection::SouthEast, CursorIcon::ResizeNwSe),
+        (true, _, _, _) => (ResizeDirection::West, CursorIcon::ResizeHorizontal),
+        (_, true, _, _) => (ResizeDirection::East, CursorIcon::ResizeHorizontal),
+        (_, _, true, _) => (ResizeDirection::North, CursorIcon::ResizeVertical),
+        (_, _, _, true) => (ResizeDirection::South, CursorIcon::ResizeVertical),
+        _ => return,
+    };
+    ctx.set_cursor_icon(cursor);
+    if ctx.input(|input| input.pointer.primary_pressed()) {
+        ctx.send_viewport_cmd(ViewportCommand::BeginResize(direction));
+    }
 }
 
 /// A widget's egui id: its own in every play window, whatever holds it.

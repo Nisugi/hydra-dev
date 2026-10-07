@@ -32,6 +32,7 @@ pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
 use kept::file;
 pub(crate) use kept::file as character_file;
 pub(crate) use kept::keep_unread;
+pub(crate) use kept::named_layouts;
 pub(crate) use moves::Taking;
 pub(crate) use preset::{Library, Preset};
 
@@ -76,6 +77,9 @@ pub(crate) struct Layout {
     /// the player toggles.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) locked: bool,
+    /// Its title bar: the system's or Hydra's own, and what it shows.
+    #[serde(default)]
+    pub(crate) title: crate::play::titlebar::TitleBar,
     /// Which parts each Room widget shows, by the widget's id, when the
     /// player chose on its page; one not here shows them all, joined.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -87,6 +91,14 @@ pub(crate) struct Layout {
     /// Each Injuries widget's picture, by the widget's id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) dolls: BTreeMap<u32, crate::widget::doll::DollLook>,
+    /// Each Aim widget's look, by the widget's id, when the player chose
+    /// on its page.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) aims: BTreeMap<u32, crate::widget::aim::AimLook>,
+    /// Each Targets or Players widget's own, by the widget's id: its arm
+    /// count, its group marks.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) rosters: BTreeMap<u32, crate::widget::roster::RosterLook>,
     /// How each room list (creatures, objects, players) lays out its
     /// names, by the widget's id, when the player chose on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -218,10 +230,13 @@ impl Layout {
             follows: BTreeMap::new(),
             looks: BTreeMap::new(),
             locked: false,
+            title: crate::play::titlebar::TitleBar::default(),
             rooms: BTreeMap::new(),
             lists: BTreeMap::new(),
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
+            aims: BTreeMap::new(),
+            rosters: BTreeMap::new(),
             quicks: BTreeMap::new(),
             hotbars: BTreeMap::new(),
             timers: BTreeMap::new(),

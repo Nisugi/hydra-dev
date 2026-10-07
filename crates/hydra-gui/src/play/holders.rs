@@ -113,6 +113,7 @@ impl Play {
             .map(Layout::streams)
             .unwrap_or_default();
         let hydra = self.layout.as_ref().is_some_and(Layout::tells);
+        self.remember_aim(view.snapshot.map(|snapshot| &snapshot.state));
         let seen = Seen {
             snapshot: view.snapshot,
             story: view.story,
@@ -192,6 +193,9 @@ impl Play {
             rooms: &layout.rooms,
             lines: &layout.lines,
             dolls: &layout.dolls,
+            aims: &layout.aims,
+            remembered_aim: self.remembered.aim.as_deref(),
+            rosters: &layout.rosters,
             lists: &layout.lists,
             quicks: &layout.quicks,
             hotbar_looks: &layout.hotbars,

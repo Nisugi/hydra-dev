@@ -63,6 +63,10 @@ impl App {
             self.controller_command(seat, rest)
         } else if word.eq_ignore_ascii_case("hotbars") {
             self.hotbars_command(rest)
+        } else if word.eq_ignore_ascii_case("savelayout") {
+            self.layout_command(seat, rest, true)
+        } else if word.eq_ignore_ascii_case("loadlayout") {
+            self.layout_command(seat, rest, false)
         } else {
             return false;
         };
@@ -213,6 +217,39 @@ impl App {
             }
             _ => vec![DOLL_HELP.to_owned()],
         }
+    }
+
+    /// `.savelayout <name>` (`saving`) and `.loadlayout [<name>]`: this
+    /// window's whole layout kept under a name for any character, and one
+    /// so kept taken as this window's; `.loadlayout` alone lists them.
+    fn layout_command(&mut self, seat: &Seat, name: &str, saving: bool) -> Vec<String> {
+        let name = name.trim().trim_matches('"');
+        let Some(character) = self.characters.get_mut(&seat.id) else {
+            return vec!["This character has no window.".to_owned()];
+        };
+        let play = &mut character.play;
+        if saving {
+            if name.is_empty() {
+                return vec![
+                    "savelayout <name>: save this window's layout, every window \
+                             sized and placed as it is, for any character to load."
+                        .to_owned(),
+                ];
+            }
+            return vec![play.save_layout_as(name).unwrap_or_else(|why| why)];
+        }
+        if name.is_empty() {
+            let names = play.named_layouts();
+            return vec![if names.is_empty() {
+                "No layouts are saved by name; savelayout <name> saves this one.".to_owned()
+            } else {
+                format!(
+                    "loadlayout <name> takes one of these as this window's: {}.",
+                    names.join(", ")
+                )
+            }];
+        }
+        vec![play.load_layout_named(name).unwrap_or_else(|why| why)]
     }
 
     /// `seat`'s character's Lich symbol: as its session holds it, kept up

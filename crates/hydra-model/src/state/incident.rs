@@ -486,6 +486,7 @@ impl super::GameState {
         for incident in &incidents {
             if let Incident::Aiming(at) = incident {
                 self.aiming.clone_from(at);
+                self.aim_said = true;
             }
         }
         self.incidents.push(incidents);

@@ -616,20 +616,26 @@ impl CreatureInstance {
         if lower.starts_with("animated") && !lower.starts_with("animated slush") {
             return false;
         }
+        !self.appendage()
+    }
+
+    /// A bare appendage of something else -- an arm, a claw, a tentacle --
+    /// rather than a creature of its own; the kraken tentacles that are
+    /// creatures excepted. A target list leaves these out, and may count
+    /// them instead.
+    #[must_use]
+    pub fn appendage(&self) -> bool {
         let appendage = self.noun.as_deref().is_some_and(|n| {
             matches!(
                 n.to_ascii_lowercase().trim_end_matches('s'),
                 "arm" | "appendage" | "claw" | "limb" | "pincer" | "tentacle"
             ) || matches!(n.to_ascii_lowercase().as_str(), "palpus" | "palpi")
         });
-        if appendage
+        let lower = self.name.to_ascii_lowercase();
+        appendage
             && !["amaranthine", "ghostly", "grizzled", "ancient"]
                 .iter()
                 .any(|a| lower.contains(&format!("{a} kraken tentacle")))
-        {
-            return false;
-        }
-        true
     }
 
     /// Can it not act right now?

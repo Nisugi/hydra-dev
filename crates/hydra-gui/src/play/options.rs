@@ -259,6 +259,7 @@ impl Play {
                         doll_rows(layout.dolls.get(&one.id), &pictures.dolls)
                     }
                     (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
+                    (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
                     (Widget::Timers, None) => {
                         let mut rows =
                             crate::widget::effects::timers_rows(layout.timers.get(&one.id));
@@ -276,10 +277,15 @@ impl Play {
                     (Widget::Minimap, None) => {
                         crate::widget::minimap::look::rows(layout.minimaps.get(&one.id))
                     }
-                    (
-                        Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players,
-                        None,
-                    ) => list_rows(layout.lists.get(&one.id).copied()),
+                    (Widget::Creatures, None) => {
+                        crate::widget::roster::targets_rows(layout.rosters.get(&one.id))
+                    }
+                    (Widget::Players, None) => {
+                        crate::widget::roster::players_rows(layout.rosters.get(&one.id))
+                    }
+                    (Widget::Npcs | Widget::Objects, None) => {
+                        list_rows(layout.lists.get(&one.id).copied())
+                    }
                     (Widget::Story | Widget::Stream(_), None) => {
                         lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
                     }
@@ -300,6 +306,8 @@ impl Play {
                 });
             }
         }
+        // The window's own page, after its widgets'.
+        pages.push(layout.title.page(file));
         pages
     }
 
@@ -336,6 +344,15 @@ impl Play {
         key: &str,
         to: Option<&str>,
     ) -> Result<String, String> {
+        if page == super::titlebar::PAGE {
+            let layout = self
+                .layout
+                .as_mut()
+                .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+            let said = layout.title.set(key, to)?;
+            self.save();
+            return Ok(said);
+        }
         let placed = page
             .strip_prefix(PREFIX)
             .and_then(|id| id.parse::<u32>().ok())
@@ -405,14 +422,26 @@ fn layout_change(
         Widget::Room => keep(&mut layout.rooms, placed, &RoomParts::default(), |parts| {
             room_set(parts, key, to)
         })?,
-        Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => {
+        Widget::Npcs | Widget::Objects => {
             keep(&mut layout.lists, placed, &Listing::default(), |listing| {
                 list_set(listing, key, to)
             })?;
         }
+        Widget::Creatures | Widget::Players => keep(
+            &mut layout.rosters,
+            placed,
+            &crate::widget::roster::RosterLook::default(),
+            |look| crate::widget::roster::set(look, key, to),
+        )?,
         Widget::Injuries => keep(&mut layout.dolls, placed, &DollLook::default(), |look| {
             doll_set(look, key, to)
         })?,
+        Widget::Aim => keep(
+            &mut layout.aims,
+            placed,
+            &crate::widget::aim::AimLook::default(),
+            |look| crate::widget::aim::set(look, key, to),
+        )?,
         Widget::Timers => keep(
             &mut layout.timers,
             placed,

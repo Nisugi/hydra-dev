@@ -11,6 +11,7 @@
 //! would buy nothing. Each kind says its name, the size it would like, and
 //! draws itself; what holds it decides where.
 
+pub(crate) mod aim;
 mod character;
 mod described;
 mod dialog;
@@ -30,6 +31,7 @@ mod lists;
 pub(crate) mod minimap;
 pub(crate) mod quick;
 mod room;
+pub(crate) mod roster;
 mod split;
 mod trainer;
 pub(crate) use split::{Scroll, ask as ask_scroll};
@@ -226,8 +228,13 @@ pub(crate) struct Chosen {
     pub(crate) lines: Option<Lines>,
     /// The injury doll's picture.
     pub(crate) doll: Option<doll::DollLook>,
+    /// The Aim widget's look and the aim remembered from the last run:
+    /// none for another character's.
+    pub(crate) aim: Option<aim::AimShown>,
     /// How a room list lays out its names.
     pub(crate) list: Option<listed::Listing>,
+    /// The Targets or Players list's own: its arm count, its group marks.
+    pub(crate) roster: Option<roster::RosterLook>,
     /// The quick bar's own links and the page picked.
     pub(crate) quick: Option<quick::QuickLook>,
     /// The hotbar a Hotbar widget shows.

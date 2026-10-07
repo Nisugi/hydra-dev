@@ -290,6 +290,16 @@ what the review said, to be confirmed first:
   send, since a look at an item has no fixed answer to wait for; a missed
   answer can still lead to a second ticket bought.
 
+## Built, not yet run live
+
+- **Hydra's own title bar** (`hydra-gui/src/play/titlebar.rs`): the
+  window without its system frame, moved by its bar and resized by its
+  edges through egui's viewport commands. Not yet seen on a real window:
+  whether Windows gives the undecorated window a shadow and a snap, and
+  whether a press at an edge reaches the resize before a widget there
+  takes it, are to be checked. The right side's buttons are words; icons
+  for them are still to come.
+
 ## The swims of Sailor's Grief
 
 `.go2` swims between Talon Isle, the wrecks, the Seat of Storms and the

@@ -124,6 +124,10 @@ pub struct GameState {
     /// Where the character aims, `right eye`; `None` when it aims at nothing
     /// or has not said.
     pub aiming: Option<String>,
+    /// The game has said where the character aims since this state began:
+    /// `aiming` is its word, not merely unsaid. Until then a front end may
+    /// show the aim it remembers from the last time.
+    pub aim_said: bool,
     /// `<spell>`: the spell prepared, verbatim.
     pub prepared: Option<String>,
     /// `<spell exist=>`: the prepared spell as an object.

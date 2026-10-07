@@ -221,17 +221,33 @@ pub(super) fn draw(
             state.and_then(GameState::roundtime_remaining),
             T::Warning,
         ),
-        Widget::Stun => stun(ui, &named("Stun"), state),
-        // Where the character aims, as the game last said; the game's aim
+        Widget::Stun => stun(ui, &named("ST"), state),
+        // Where the character aims, as the game last said, and until it
+        // has said this run, as remembered from the last; the game's aim
         // timer has not been seen in practice, so it is not drawn from.
-        Widget::Aim => line(
-            ui,
-            match state.and_then(|state| state.aiming.as_deref()) {
-                Some(at) => RichText::new(named(&format!("Aim: {at}")))
-                    .color(theme::color(ui.ctx(), T::Accent)),
-                None => RichText::new(named("Aim —")).weak(),
-            },
-        ),
+        Widget::Aim => {
+            let shown = chosen.aim.clone().unwrap_or_default();
+            let at = match state {
+                Some(state) if state.aim_said => state.aiming.as_deref(),
+                _ => shown.remembered.as_deref(),
+            };
+            let label = |at: &str| {
+                if shown.look.label {
+                    format!("Aim: {at}")
+                } else {
+                    at.to_owned()
+                }
+            };
+            line(
+                ui,
+                match at {
+                    Some(at) => {
+                        RichText::new(named(&label(at))).color(theme::color(ui.ctx(), T::Accent))
+                    }
+                    None => RichText::new(named(&label("\u{2014}"))).weak(),
+                },
+            );
+        }
         Widget::CastTime => clock(
             ui,
             &named("CT"),
@@ -257,7 +273,25 @@ pub(super) fn draw(
             });
             return clicked;
         }
-        Widget::Creatures | Widget::Npcs | Widget::Objects | Widget::Players => {
+        // The hostile creatures and the players, each stacked with what the
+        // game says of it (`roster.rs`).
+        Widget::Creatures => {
+            let (look, own) = (chosen.roster.unwrap_or_default(), seen.who.is_none());
+            let mut clicked = None;
+            scrolled(ui, &mut |ui| {
+                clicked = super::roster::draw_targets(ui, seen.snapshot, seen.tags, look, own);
+            });
+            return clicked;
+        }
+        Widget::Players => {
+            let (look, own) = (chosen.roster.unwrap_or_default(), seen.who.is_none());
+            let mut clicked = None;
+            scrolled(ui, &mut |ui| {
+                clicked = super::roster::draw_players(ui, state, look, own);
+            });
+            return clicked;
+        }
+        Widget::Npcs | Widget::Objects => {
             let items = room_list(ui.ctx(), widget, seen.snapshot, seen.tags);
             let (listing, own) = (chosen.list.unwrap_or_default(), seen.who.is_none());
             let mut clicked = None;
@@ -573,10 +607,9 @@ fn stun(ui: &mut egui::Ui, label: &str, state: Option<&GameState>) {
     }
 }
 
-/// The names a room list shows, each its runs: its creatures or objects
-/// once the game has said what is here, or its players, each painted by the
-/// character's triggers ([`hydra_ui::room_player`]).
-/// `None` until the game has said.
+/// The names a room list shows, each its runs: the creatures that are not
+/// hostile, or the objects, once the game has said what is here. `None`
+/// until the game has said.
 fn room_list(
     ctx: &egui::Context,
     widget: &Widget,
@@ -594,8 +627,8 @@ fn room_list(
         })
     };
     // Hostile when the game first said, whatever it says now: a sympathied
-    // creature still is.
-    let hostile = |item: &&RoomItem| {
+    // creature still is, and is the Targets list's.
+    let hostile = |item: &RoomItem| {
         item.id
             .parse()
             .ok()
@@ -603,23 +636,17 @@ fn room_list(
             .and_then(hydra_model::CreatureInstance::hostile_when_first_seen)
             == Some(true)
     };
-    let (targets, npcs): (Vec<RoomItem>, Vec<RoomItem>) = room
+    if *widget == Widget::Objects {
+        return things(&room.objects, (theme::color(ctx, T::Object), None));
+    }
+    let npcs: Vec<RoomItem> = room
         .creatures
         .iter()
+        .filter(|item| !hostile(item))
         .cloned()
-        .partition(|item| hostile(&item));
+        .collect();
     let creature = theme::color(ctx, T::Creature);
-    match widget {
-        Widget::Creatures => things(&targets, (creature, tags.map(|style| (snapshot, style)))),
-        Widget::Npcs => things(&npcs, (creature, tags.map(|style| (snapshot, style)))),
-        Widget::Objects => things(&room.objects, (theme::color(ctx, T::Object), None)),
-        _ => room.saw_players().then(|| {
-            room.players
-                .iter()
-                .map(|player| super::described::player_runs(player, theme::color(ctx, T::Player)))
-                .collect()
-        }),
-    }
+    things(&npcs, (creature, tags.map(|style| (snapshot, style))))
 }
 
 /// Hydra's own messages, the newest at the bottom.

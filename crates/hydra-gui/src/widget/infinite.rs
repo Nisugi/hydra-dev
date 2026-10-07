@@ -116,9 +116,10 @@ fn doll_state(state: &GameState) -> DollState {
 }
 
 /// Draw the puppet for `state` in what is left of `ui`, as the doll `id`
-/// looking as `look` says, with the facing slider under it; `false` when
-/// it could not be, and nothing was. The slider moved = a `Clicked::Set`
-/// of the widget's `facing`.
+/// looking as `look` says, with the facing slider under it, and its
+/// injuries in words over it while it is held with the left button;
+/// `false` when it could not be, and nothing was. The slider moved = a
+/// `Clicked::Set` of the widget's `facing`.
 pub(super) fn infinite(
     ui: &mut egui::Ui,
     state: Option<&GameState>,
@@ -165,17 +166,31 @@ pub(super) fn infinite(
     if !drawn {
         return (false, None);
     }
-    ui.allocate_rect(rect, egui::Sense::hover());
+    // Held with the left button, the puppet gives way to its injuries in
+    // words, the Text style's, while the button is down.
+    let held = ui.interact(rect, id.with("infinite-hold"), egui::Sense::drag());
+    if held.is_pointer_button_down_on() {
+        in_words(ui, rect, state);
+    }
     // The slider: the middle faces the viewer, right turns its front to
     // the right. Dragging sets the widget's own setting, so it is kept.
+    // Centred under the puppet, whatever the strip's width.
     let mut deg = facing;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(strip));
-    child.spacing_mut().slider_width = strip.width() - 8.0;
-    let slid = child.add(
-        egui::Slider::new(&mut deg, -180..=180)
-            .show_value(false)
-            .step_by(5.0),
-    );
+    let width = (strip.width() - 8.0).max(20.0);
+    child.spacing_mut().slider_width = width;
+    let slid = child
+        .horizontal(|ui| {
+            // Drawn as a slider is anywhere else, only moved over to sit
+            // in the middle of the strip.
+            ui.add_space((strip.width() - width) / 2.0);
+            ui.add(
+                egui::Slider::new(&mut deg, -180..=180)
+                    .show_value(false)
+                    .step_by(5.0),
+            )
+        })
+        .inner;
     let slid = slid.on_hover_text(format!(
         "Turned {deg}\u{b0}: drag to turn the doll, 0 faces you"
     ));
@@ -184,6 +199,21 @@ pub(super) fn infinite(
         to: deg.to_string(),
     });
     (true, set)
+}
+
+/// The injuries in words over `rect`, on a dimmed sheet so they read over
+/// the puppet: what the Text style says, shown while the puppet is held.
+fn in_words(ui: &mut egui::Ui, rect: egui::Rect, state: &GameState) {
+    let sheet = ui.visuals().window_fill.gamma_multiply(0.85);
+    ui.painter().rect_filled(rect, 4.0, sheet);
+    let inner = rect.shrink(6.0);
+    let mut words = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(inner)
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    words.set_clip_rect(inner);
+    super::doll_text::text(&mut words, Some(&state.character.injuries));
 }
 
 /// `gs_studio`'s GPU pass, set up once as the window opens: without it the
