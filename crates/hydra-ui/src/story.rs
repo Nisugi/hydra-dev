@@ -811,7 +811,14 @@ impl Story {
     /// its stream declared, one story line for each line of its text; or,
     /// as `role` says, only called for, or left out.
     fn finished(&mut self, stream: &str, runs: &[Run], role: Role) {
-        let mut lines = split_lines(styled(runs));
+        let mut styled = styled(runs);
+        // A `:shortcode:` typed by a player is shown as its emoji.
+        for run in &mut styled {
+            if let Some(expanded) = crate::emoji::expanded(&run.text) {
+                run.text = expanded;
+            }
+        }
+        let mut lines = split_lines(styled);
         // When the bytes of what is shown arrived: the game's own, or, for
         // Lich's copy of a game line, the game's that it copies.
         let mut arrived = role.games().then_some(self.clock).flatten();

@@ -39,11 +39,14 @@ pub(crate) fn own(widget: &Widget) -> Option<&'static str> {
     }
 }
 
-/// The label `widget` draws: the player's when written, else its own.
+/// The label `widget` draws: the player's when written, else its own. A
+/// `:shortcode:` in it is its emoji.
 pub(crate) fn label(widget: &Widget, look: Option<&LabelLook>) -> String {
-    look.and_then(|look| look.label.clone())
+    let label = look
+        .and_then(|look| look.label.clone())
         .or_else(|| own(widget).map(str::to_owned))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    hydra_ui::emoji::expanded(&label).unwrap_or(label)
 }
 
 /// `label`, then `said`: the two a space apart, or `said` alone when the
@@ -108,6 +111,8 @@ mod tests {
         assert_eq!(label(&Widget::RightHand, Some(&look)), "Right:");
         set(&mut look, "label", Some(" [R] ")).expect("set");
         assert_eq!(label(&Widget::RightHand, Some(&look)), "[R]");
+        set(&mut look, "label", Some(":crossed_swords:")).expect("set");
+        assert_eq!(label(&Widget::RightHand, Some(&look)), "\u{2694}\u{fe0f}");
         assert_eq!(before("[R]", None, "a broadsword"), "[R] a broadsword");
         assert_eq!(before("", None, "a broadsword"), "a broadsword");
         assert_eq!(before("R{n}:", Some(2), "a wand"), "R2: a wand");

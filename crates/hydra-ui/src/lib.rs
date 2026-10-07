@@ -14,6 +14,7 @@
 
 pub mod bounty;
 pub mod condition;
+pub mod emoji;
 pub mod highlight;
 pub mod history;
 pub mod hotbar;

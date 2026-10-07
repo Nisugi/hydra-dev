@@ -323,3 +323,5 @@ Left for later: a journey that begins with a swim and then takes the ship
 (from the Seat of Storms to the mainland) is not found; walk to Talon Isle's
 docks first. Stamina spent in the water is only waited for, never restored.
 An item that teleports between the places is not used.
+
+- **Emoji are drawn in one colour.** A `:shortcode:` in game text and in a hand's label becomes its emoji (`hydra-ui`'s `emoji`), drawn by egui's own emoji fonts, which are monochrome. Colour emoji would need the glyphs drawn as images; custom emoji from a folder would come with that.

@@ -19,6 +19,8 @@ cfb = "0.7"
 regex = "1"
 # Theme files.
 toml = "1"
+# A `:shortcode:` in game text drawn as its emoji.
+emojis = "0.9"
 
 [lints]
 workspace = true
