@@ -50,7 +50,7 @@ button, input {
   color: inherit;
 }
 
-:where(#hub, #play, .sheet) button {
+:where(#hub, #play, .sheet, .drawer-head) button {
   background: var(--t-raised);
   border: 1px solid var(--t-line);
   border-radius: 6px;
@@ -58,8 +58,8 @@ button, input {
   min-height: 36px;
   cursor: pointer;
 }
-:where(#hub, #play, .sheet) button:active { background: var(--t-inset); }
-:where(#hub, #play, .sheet) button.ghost { background: transparent; border-color: transparent; }
+:where(#hub, #play, .sheet, .drawer-head) button:active { background: var(--t-inset); }
+:where(#hub, #play, .sheet, .drawer-head) button.ghost { background: transparent; border-color: transparent; }
 :where(#hub, #play, .sheet) button.wide { width: 100%; }
 
 .muted { color: var(--t-muted); }
@@ -131,8 +131,8 @@ button, input {
   color: #fff;
 }
 
-/* The play page: header, gauges, hands, the story filling what is left,
-   the input at the bottom. */
+/* The play page: header, gauges, hands, chips, the story filling what is
+   left, the input at the bottom. */
 #play {
   display: flex;
   flex-direction: column;
@@ -150,22 +150,6 @@ button, input {
 
 .hands { display: flex; gap: 12px; padding: 4px 8px; font-size: 13px; color: var(--t-muted); }
 .hands span.hand { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-.room {
-  max-height: 40dvh;
-  overflow-y: auto;
-  padding: 8px;
-  margin: 0 8px;
-  background: var(--t-surface);
-  border: 1px solid var(--t-line);
-  border-radius: 8px;
-  font-size: var(--story-size);
-}
-.room[hidden] { display: none; }
-.room .title { color: var(--t-room_name); font-weight: 600; }
-.room p { margin: 4px 0; }
-.room .exits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.room .exits button { min-height: 32px; padding: 4px 10px; }
 
 #story-wrap { position: relative; flex: 1; min-height: 0; }
 .story {
@@ -256,6 +240,125 @@ a.link, span.link {
 
 /* The workspace's own links and room entities in the theme's colours. */
 .workspace .link { color: inherit; }
-.workspace .room-player { color: var(--t-player); }
-.workspace .room-object { color: var(--t-object); }
-.workspace .room-creature { color: var(--t-creature); }
+.room-player { color: var(--t-player); }
+.room-object { color: var(--t-object); }
+.room-creature { color: var(--t-creature); }
+
+/* The phone: chips choosing what the story shows. */
+.chips {
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.chips .chip {
+  position: relative;
+  min-height: 30px;
+  padding: 2px 12px;
+  border-radius: 15px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.chips .chip[aria-pressed="true"] {
+  background: var(--t-accent);
+  border-color: var(--t-accent);
+  color: var(--t-canvas);
+}
+.chips .badge {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 9px;
+  background: var(--t-wrong);
+  color: #fff;
+  font-size: 11px;
+}
+
+/* The phone's compass, floating over the story; held, it lifts to move. */
+.float-compass {
+  position: absolute;
+  right: 12px;
+  bottom: 56px;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(4, 34px);
+  grid-template-rows: repeat(3, 34px);
+  gap: 3px;
+  padding: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--t-surface) 70%, transparent);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.float-compass[hidden] { display: none; }
+.float-compass.lifted { outline: 2px solid var(--t-accent); }
+#play .float-compass button {
+  min-height: 0;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--t-accent);
+  background: color-mix(in srgb, var(--t-raised) 85%, transparent);
+}
+#play .float-compass button:disabled {
+  color: var(--t-muted);
+  opacity: 0.35;
+}
+
+/* The phone's status drawer, from the right edge. */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  background: color-mix(in srgb, #000 45%, transparent);
+}
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  width: min(86vw, 380px);
+  padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--t-surface);
+  border-left: 1px solid var(--t-line);
+  transform: translateX(105%);
+  transition: transform 180ms ease-out;
+}
+.drawer.open { transform: none; }
+.drawer-head {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 48px;
+  background: var(--t-surface);
+}
+.drawer h2 {
+  margin: 14px 0 6px;
+  color: var(--t-accent);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.drawer .room-content { padding: 0; overflow: visible; }
+.drawer .room-description { font-family: inherit; }
+/* Room of a thumb round each way out. */
+.drawer .inline-action {
+  min-height: 34px;
+  margin: 0 6px 6px 0;
+  padding: 4px 12px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+}
+.drawer-hands { flex-direction: column; align-items: stretch; }
+.drawer-hands .hand-slot { border-right: 0; padding: 4px 0; }
+@media (prefers-reduced-motion: reduce) {
+  .drawer { transition: none; }
+}

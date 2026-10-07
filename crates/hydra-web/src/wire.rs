@@ -272,7 +272,8 @@ pub struct RoomOut {
     pub objects: Vec<Run>,
     /// Other players, each with what it is doing when the room says.
     pub players: Vec<Run>,
-    /// The ways out; `None` before the compass has been seen.
+    /// The ways out, in full (`northeast`); `None` before the compass has
+    /// been seen.
     pub exits: Option<Vec<String>>,
 }
 
@@ -526,7 +527,12 @@ fn room(state: &GameState) -> RoomOut {
         creatures: linked(&room.creatures, Token::Creature),
         objects: linked(&room.objects, Token::Object),
         players: linked(&room.players, Token::Player),
-        exits: room.exits.clone(),
+        exits: room.exits.as_ref().map(|exits| {
+            exits
+                .iter()
+                .map(|exit| hydra_ui::exit_word(exit).to_owned())
+                .collect()
+        }),
     }
 }
 
@@ -632,6 +638,7 @@ mod tests {
                 "<nav rm='7'/><streamWindow id='room' title='Room' subtitle=\" - [Town Square]\"/>",
                 "<component id='room objs'>You also see <pushBold/>a <a exist=\"12\" noun=\"kobold\">kobold</a><popBold/>.</component>\n",
                 "<right exist=\"40\" noun=\"sword\">steel sword</right>\n",
+                "<compass><dir value=\"ne\"/><dir value=\"out\"/></compass>\n",
             )
             .as_bytes(),
         ) {
@@ -640,6 +647,11 @@ mod tests {
         let room = room(&state);
         assert_eq!(room.creatures.len(), 1, "{room:?}");
         assert_eq!(room.creatures[0].text, "kobold");
+        assert_eq!(
+            room.exits,
+            Some(vec!["northeast".to_owned(), "out".to_owned()]),
+            "the ways out in full"
+        );
         assert!(
             matches!(&room.creatures[0].link, Some(RunLink::Object { exist, .. }) if exist == "12")
         );

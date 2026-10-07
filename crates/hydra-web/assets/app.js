@@ -21,9 +21,8 @@ import {
   renderHands,
   renderRoom,
   renderVitals,
-  runEl,
-  runsEl,
 } from "./modules.js";
+import { Phone, gauges } from "./phone.js";
 
 const PAIRING_KEY = "hydra.pairing";
 const SHOWN_KEY = "hydra.shown";
@@ -166,14 +165,16 @@ function heard(message) {
     case "lines":
       if (play) {
         play.lines.take(message.from, message.lines);
-        storyLog().update(play.lines);
+        if (wide()) desktopStory.update(play.lines);
+        else phone.lines();
       }
       break;
     case "stream":
       if (play?.streams.has(message.id)) {
         const lines = play.streams.get(message.id);
         lines.take(message.from, message.lines);
-        streamLogs.get(message.id)?.update(lines);
+        if (wide()) streamLogs.get(message.id)?.update(lines);
+        else phone.streamed(message.id, message.lines.length);
       }
       break;
     case "view":
@@ -242,30 +243,6 @@ function showHub() {
   closeMenu();
 }
 
-function gaugesEl(vitals) {
-  const el = document.createElement("div");
-  el.className = "vitals";
-  for (const gauge of vitals) {
-    const box = document.createElement("div");
-    box.className = "gauge";
-    const fill = document.createElement("div");
-    fill.className = "fill";
-    fill.style.background = `var(--t-${gauge.token})`;
-    fill.style.width = `${gauge.percent ?? 0}%`;
-    const label = document.createElement("div");
-    label.className = "label";
-    label.textContent =
-      gauge.current != null && gauge.max != null
-        ? `${gauge.label} ${gauge.current}/${gauge.max}`
-        : gauge.percent != null
-          ? `${gauge.label} ${gauge.percent}%`
-          : `${gauge.label} ?`;
-    box.append(fill, label);
-    el.append(box);
-  }
-  return el;
-}
-
 function drawHub(hub) {
   const cards = $("cards");
   cards.replaceChildren();
@@ -297,7 +274,7 @@ function drawHub(hub) {
       playButton.classList.add("play");
       actions.append(playButton);
     }
-    el.append(top, gaugesEl(card.vitals), room, actions);
+    el.append(top, gauges(card.vitals), room, actions);
     cards.append(el);
   }
   $("no-cards").hidden = hub.cards.length > 0;
@@ -364,16 +341,10 @@ const workspace = new DesktopWorkspace($("desktop"), {
 const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
   $("story-bottom").hidden = bottom;
 });
-const phoneStory = new LineLog($("story"), tapped, (bottom) => {
-  $("bottom").hidden = bottom;
-});
+const phone = new Phone(STREAMS, { tapped, go });
 const streamLogs = new Map(
   STREAMS.map((id) => [id, new LineLog($(`${id}-output`), tapped)]),
 );
-
-function storyLog() {
-  return wide() ? desktopStory : phoneStory;
-}
 
 function register(id, slices, render) {
   workspace.register({ id, slices, render: (_state, context) => render(context.body) });
@@ -424,10 +395,10 @@ function showShape() {
   document.body.classList.toggle("wide-play", desktop);
   if (desktop) {
     workspace.render(play, null);
+    drawView();
   } else {
-    phoneStory.fill(play.lines);
+    phone.show(play);
   }
-  drawView();
 }
 
 wideScreen.addEventListener("change", showShape);
@@ -441,67 +412,7 @@ function drawView() {
     workspace.render(play, ["view"]);
     return;
   }
-  $("state").textContent = view.state;
-  $("state").style.color = `var(--t-${view.state_token})`;
-  $("vitals").replaceWith(Object.assign(gaugesEl(view.vitals), { id: "vitals" }));
-  const clocks = $("clocks");
-  clocks.replaceChildren();
-  if (view.roundtime) {
-    const rt = document.createElement("span");
-    rt.className = "rt";
-    rt.textContent = `RT ${view.roundtime}`;
-    clocks.append(rt);
-  }
-  if (view.casttime) {
-    const ct = document.createElement("span");
-    ct.className = "ct";
-    ct.textContent = `CT ${view.casttime}`;
-    clocks.append(ct);
-  }
-  const hands = $("hands");
-  hands.replaceChildren();
-  for (const [label, held] of [["L", view.left], ["R", view.right]]) {
-    const hand = document.createElement("span");
-    hand.className = "hand";
-    hand.append(`${label}: `);
-    if (held) hand.append(runsEl(held, tapped));
-    else hand.append("?");
-    hands.append(hand);
-  }
-  drawPhoneRoom(view.room);
-}
-
-function drawPhoneRoom(room) {
-  const el = $("room");
-  el.replaceChildren();
-  if (room.title) {
-    const title = document.createElement("div");
-    title.className = "title";
-    title.textContent = room.title;
-    el.append(title);
-  }
-  if (room.description.length) el.append(runsEl(room.description, tapped, "p"));
-  for (const [label, items] of [
-    ["Creatures", room.creatures],
-    ["You also see", room.objects],
-    ["Also here", room.players],
-  ]) {
-    if (!items.length) continue;
-    const p = document.createElement("p");
-    p.append(`${label}: `);
-    items.forEach((item, at) => {
-      if (at) p.append(", ");
-      p.append(runEl(item, tapped));
-    });
-    el.append(p);
-  }
-  if (room.exits) {
-    const exits = document.createElement("div");
-    exits.className = "exits";
-    for (const exit of room.exits) exits.append(button(exit, () => go(exit)));
-    if (!room.exits.length) exits.append("No obvious exits.");
-    el.append(exits);
-  }
+  phone.view();
 }
 
 // ---- The object menu. ----
@@ -568,7 +479,7 @@ function walkTyped(input) {
 
 $("input").addEventListener("submit", (event) => {
   event.preventDefault();
-  sendTyped($("line"), phoneStory);
+  sendTyped($("line"), phone.log());
 });
 $("command-form").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -587,13 +498,7 @@ function backToHub() {
 $("back").addEventListener("click", backToHub);
 $("desktop-back").addEventListener("click", backToHub);
 
-$("room-toggle").addEventListener("click", () => {
-  const room = $("room");
-  room.hidden = !room.hidden;
-  $("room-toggle").setAttribute("aria-expanded", String(!room.hidden));
-});
-
-$("bottom").addEventListener("click", () => phoneStory.toBottom());
+$("bottom").addEventListener("click", () => phone.log().toBottom());
 $("story-bottom").addEventListener("click", () => desktopStory.toBottom());
 
 $("sheet").addEventListener("click", (event) => {

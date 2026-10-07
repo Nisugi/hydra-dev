@@ -43,6 +43,11 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/workspace.css"),
     ),
     (
+        "/phone.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/phone.js"),
+    ),
+    (
         "/modules.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/modules.js"),

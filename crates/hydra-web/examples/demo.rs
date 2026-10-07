@@ -14,8 +14,10 @@ use tokio::net::TcpListener;
 const PAIRING: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
 /// What the scripted game says once logged in, after a room as the game
-/// sent one: the hands, the gauges, two conditions, thoughts, and a line.
+/// sent one: its ways out, the hands, the gauges, two conditions, thoughts,
+/// and a line.
 const SCENE: &[&[u8]] = &[
+    b"<compass><dir value=\"n\"/><dir value=\"e\"/><dir value=\"out\"/></compass>\n",
     b"<right exist=\"40\" noun=\"broadsword\">steel broadsword</right><left>Empty</left><spell>Elemental Defense I</spell>\n",
     b"<progressBar id='health' value='87' text='health 113/130' /><progressBar id='mana' value='54' text='mana 27/50' /><progressBar id='stamina' value='100' text='stamina 60/60' /><progressBar id='spirit' value='100' text='spirit 10/10' />\n",
     b"<indicator id='IconSTANDING' visible='y'/><indicator id='IconHIDDEN' visible='y'/>\n",

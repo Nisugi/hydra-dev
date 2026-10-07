@@ -97,6 +97,26 @@ impl PlayView {
     }
 }
 
+/// A way out in full, as a compass is labelled and a player types it: the
+/// game's compass says `n`, `ne`, `out`. A word it does not shorten is
+/// itself.
+#[must_use]
+pub fn exit_word(exit: &str) -> &str {
+    match exit {
+        "n" => "north",
+        "ne" => "northeast",
+        "e" => "east",
+        "se" => "southeast",
+        "s" => "south",
+        "sw" => "southwest",
+        "w" => "west",
+        "nw" => "northwest",
+        "u" => "up",
+        "d" => "down",
+        other => other,
+    }
+}
+
 /// The room's description as styled runs, as the game styled it; `None`
 /// until one is observed.
 #[must_use]
@@ -124,6 +144,14 @@ mod tests {
             state.apply(&frame);
         }
         state
+    }
+
+    /// The compass's short names in full; a word already whole is itself.
+    #[test]
+    fn a_way_out_is_said_in_full() {
+        assert_eq!(exit_word("ne"), "northeast");
+        assert_eq!(exit_word("out"), "out");
+        assert_eq!(exit_word("north"), "north");
     }
 
     #[test]

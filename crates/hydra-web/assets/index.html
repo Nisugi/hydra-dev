@@ -40,13 +40,15 @@
       <span id="state" class="small"></span>
     </div>
     <span id="clocks" class="clocks"></span>
-    <button id="room-toggle" class="ghost" aria-expanded="false">Room</button>
+    <button id="status-open" class="ghost" aria-label="Status: room, hands, spells">☰</button>
   </header>
   <div id="vitals" class="vitals"></div>
   <div id="hands" class="hands"></div>
-  <div id="room" class="room" hidden></div>
+  <nav id="chips" class="chips" aria-label="What the story shows"></nav>
   <div id="story-wrap">
     <div id="story" class="story" aria-live="off"></div>
+    <div id="stream-view" class="story" aria-live="off" hidden></div>
+    <div id="compass" class="float-compass" role="group" aria-label="Ways out; hold to move" hidden></div>
     <button id="bottom" class="bottom" hidden>↓ Newest</button>
   </div>
   <p id="play-said" class="said" hidden></p>
@@ -55,6 +57,19 @@
     <button type="submit">Send</button>
   </form>
 </section>
+
+<div id="veil" class="veil" hidden></div>
+<aside id="drawer" class="drawer" aria-hidden="true" aria-label="Status">
+  <header class="drawer-head">
+    <strong>Status</strong>
+    <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
+  </header>
+  <section><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
+  <section><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
+  <section><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
+  <section><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
+  <section><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
+</aside>
 
 <!-- A wide screen's play page: the workspace's five zones of modules. Where
      each module sits is the workspace's; this is only where it starts. -->

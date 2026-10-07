@@ -46,7 +46,9 @@ pub(super) fn compass(ui: &mut egui::Ui, state: Option<&GameState>, goes: bool) 
             Vec2::splat(cell),
         )
         .shrink(2.0);
-        let open = exits.is_some_and(|exits| exits.iter().any(|exit| exit == word));
+        // The game names them short (`n`, `ne`): each said in full first.
+        let open =
+            exits.is_some_and(|exits| exits.iter().any(|exit| hydra_ui::exit_word(exit) == word));
         let sense = if open && goes {
             Sense::click()
         } else {

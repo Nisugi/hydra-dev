@@ -425,11 +425,14 @@ fn compass<'a>(
     (harness, sent)
 }
 
-/// The compass lights the room's ways out; a click on one goes that way,
-/// and on one the room has not, nowhere.
+/// The compass lights the room's ways out, as the game names them (`n`,
+/// `ne`); a click on one goes that way, and on one the room has not,
+/// nowhere.
 #[test]
 fn the_compass_lights_the_ways_out_and_goes() {
-    let (mut harness, sent) = compass(snapshot(), None);
+    let mut short = snapshot();
+    short.state.room.exits = Some(["n", "ne", "out"].map(str::to_owned).to_vec());
+    let (mut harness, sent) = compass(short, None);
     harness.run();
     harness
         .get_by_role_and_label(egui::accesskit::Role::Button, "south")
