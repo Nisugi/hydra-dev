@@ -224,7 +224,9 @@ impl Saves {
                 state.failed.remove(path);
             }
             Err(why) => {
-                state.untold.push(format!("{} was not saved: {why}", path.display()));
+                state
+                    .untold
+                    .push(format!("{} was not saved: {why}", path.display()));
                 state.failed.insert(path.to_owned(), why);
             }
         }

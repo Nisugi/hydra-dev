@@ -39,8 +39,7 @@ impl Play {
             let mut text = self.history.lines().join("\n");
             text.push('\n');
             let path = file(dir, self.instance.as_deref(), &self.name);
-            self.history_saves
-                .write(dir, path, text.into_bytes());
+            self.history_saves.write(dir, path, text.into_bytes());
         }
         Some(line)
     }

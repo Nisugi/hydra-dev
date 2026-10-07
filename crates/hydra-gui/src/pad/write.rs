@@ -126,7 +126,6 @@ pub(crate) enum Tuned {
     Number(i64),
 }
 
-
 /// `old` with `change` made, and what was done.
 ///
 /// # Errors
@@ -336,7 +335,6 @@ fn wheel(document: &mut DocumentMut, name: &str, ring: Option<&[Slice]>) -> Resu
     named.insert(name, Item::ArrayOfTables(ring_tables(ring)));
     Ok(format!("The {name} wheel is kept"))
 }
-
 
 #[cfg(test)]
 mod tests {

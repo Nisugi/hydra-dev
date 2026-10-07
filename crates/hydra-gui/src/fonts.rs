@@ -36,7 +36,9 @@ pub(crate) fn hydras() -> FontDefinitions {
     let mut definitions = FontDefinitions::default();
     definitions.font_data.insert(
         SYMBOLS.to_owned(),
-        Arc::new(FontData::from_static(include_bytes!("../fonts/DejaVuSans.ttf"))),
+        Arc::new(FontData::from_static(include_bytes!(
+            "../fonts/DejaVuSans.ttf"
+        ))),
     );
     for chain in definitions.families.values_mut() {
         chain.push(SYMBOLS.to_owned());

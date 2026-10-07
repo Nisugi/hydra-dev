@@ -446,7 +446,10 @@ impl App {
     ) -> Result<String, String> {
         let every = self.keys_file.clone();
         let file = |place_every: bool| match (place_every, mine) {
-            (true, _) => Ok(((every.clone(), Whose::Every), "Every character's keys".to_owned())),
+            (true, _) => Ok((
+                (every.clone(), Whose::Every),
+                "Every character's keys".to_owned(),
+            )),
             (false, Some((mine, name))) => {
                 Ok(((mine.clone(), Whose::Character), format!("{name}'s keys")))
             }
@@ -534,5 +537,4 @@ pub(super) fn name_of(path: &Path) -> String {
         .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
 }
 
-impl App {
-}
+impl App {}

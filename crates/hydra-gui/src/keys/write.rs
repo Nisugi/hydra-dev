@@ -43,8 +43,7 @@ pub(crate) fn made(
     (keys, said): (&Keybinds, &str),
 ) -> Result<(String, String), String> {
     readable(old, name, said)?;
-    let (text, done) =
-        changed(old, whose, change, keys).map_err(|why| format!("{said}: {why}"))?;
+    let (text, done) = changed(old, whose, change, keys).map_err(|why| format!("{said}: {why}"))?;
     Ok((text, format!("{said}: {done}.")))
 }
 
