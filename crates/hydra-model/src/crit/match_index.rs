@@ -85,9 +85,11 @@ const EXCLUSIONS: [(&str, &str); 1] = [(
 )];
 
 /// The residual set's lazy-DFA budget. `RegexSet`'s default cache thrashes
-/// at 2,394 patterns; at 195 the question is smaller, and the number is
-/// generous rather than tuned.
-const RESIDUAL_DFA_LIMIT: usize = 1 << 26;
+/// at 2,394 patterns; at 195 the question is smaller. The cache keeps what it
+/// learns until this limit, a copy per matching thread, so it is memory held:
+/// the combat families' gates thrash at 8 MB and not at 16, and this takes
+/// their 32 MB.
+const RESIDUAL_DFA_LIMIT: usize = 1 << 25;
 
 /// One compiled pattern plus the exclusion its source pattern carried.
 struct Compiled {

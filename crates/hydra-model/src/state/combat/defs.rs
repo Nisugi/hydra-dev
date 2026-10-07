@@ -240,9 +240,13 @@ struct Family {
 
 impl Family {
     /// The gate's size limits. The defaults refuse the 362-pattern `attack`
-    /// family; these are generous rather than tuned.
+    /// family. The lazy DFA's cache keeps what it learns until this limit, a
+    /// copy per thread that matches, and is never given back, so it is the
+    /// memory a family costs: over the combat fixtures (`tests/combat_gate.rs`,
+    /// release) 8 MB thrashes, about 110us a line against 6us, and 16 MB does
+    /// not. Twice that leaves room for lines the fixtures lack.
     const SIZE_LIMIT: usize = 1 << 30;
-    const DFA_SIZE_LIMIT: usize = 1 << 28;
+    const DFA_SIZE_LIMIT: usize = 1 << 25;
 
     fn build_gate(&mut self) {
         self.gated = (0..self.defs.len())
