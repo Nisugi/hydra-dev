@@ -26,12 +26,12 @@ use hydra_ui::settings::size;
 
 /// The words `.history` knows.
 const USAGE: &[&str] = &[
-    "history                 the days kept",
-    "history tail [<n>]      the last lines (20)",
-    "history last <span>     a span back from now: 90s, 15m, 2h, 1d; a bare number is minutes",
-    "history day <day> [<from> [<to>]]   a day (YYYY-MM-DD, today, yesterday), or from HH:MM to HH:MM of it",
-    "history search <text>   lines holding the text, any case, newest first; /<regex>/ for an expression",
-    "history export <day> [<day>]   those days, one to the other, written to one text file",
+    "history                            the days kept",
+    "history tail [<n>]                 the last lines (20)",
+    "history last <span>                a span back from now: 90s, 15m, 2h, 1d; a bare number is minutes",
+    "history day <day> [<from> [<to>]]  a day (YYYY-MM-DD, today, yesterday), or from HH:MM to HH:MM of it",
+    "history search <text>              lines holding the text, any case, newest first; /<regex>/ for an expression",
+    "history export <day> [<day>]       those days, one to the other, written to one text file",
     "Add in:<stream>[,<stream>] to any: in:thoughts, in:combat, in:cmd.",
 ];
 
@@ -261,8 +261,10 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             })
             .await;
             match read {
+                // Every answer has columns: the usage, the days and their
+                // sizes, lines read back behind their clocks.
                 Ok(Ok(lines)) => {
-                    handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());
+                    handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
                 }
                 Ok(Err(why)) => {
                     handle.say(

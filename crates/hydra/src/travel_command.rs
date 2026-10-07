@@ -584,7 +584,7 @@ async fn go(
                 }
                 Ok(Way::Land(goal, into))
             }
-            Meant::Several(rooms) => Err(Said::Lines(several(&here.map, &what, &rooms))),
+            Meant::Several(rooms) => Err(Said::Table(several(&here.map, &what, &rooms))),
             Meant::Nowhere => by_sea(
                 &here,
                 &what,
@@ -881,7 +881,7 @@ async fn shown(
         );
         let goal = match meant {
             Meant::Room(goal) => goal,
-            Meant::Several(rooms) => return Ok(Said::Lines(several(&here.map, &what, &rooms))),
+            Meant::Several(rooms) => return Ok(Said::Table(several(&here.map, &what, &rooms))),
             Meant::Nowhere => return Err(format!("I do not know a way to {what} from here.")),
         };
         let legs = route::itinerary(&here.map, &here.walker, here.room, goal)

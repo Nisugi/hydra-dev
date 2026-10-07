@@ -77,8 +77,11 @@ fn parse(line: &str) -> Option<Result<Asked, String>> {
 pub(crate) fn family(handle: SessionHandle) -> crate::commands::Handler {
     Arc::new(move |line: &str, _| {
         let asked = parse(line)?;
+        // The usage and a listing have columns; what was done is a sentence.
+        let table = matches!(asked, Ok(Asked::Help | Asked::List(_)));
         let said = asked.and_then(|asked| run(&crate::account::data_dir(), asked));
         let notice = match said {
+            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Highlights: {why}")),
         };

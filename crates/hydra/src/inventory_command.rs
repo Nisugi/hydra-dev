@@ -161,9 +161,12 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
             handle.say_unlogged(Notice::prose(kind, lines).answering());
         };
         match asked(rest) {
-            Asked::Help => say(
-                NoticeKind::Info,
-                HELP.iter().map(|&line| line.to_owned()).collect(),
+            Asked::Help => handle.say_unlogged(
+                Notice::table(
+                    NoticeKind::Info,
+                    HELP.iter().map(|&line| line.to_owned()).collect(),
+                )
+                .answering(),
             ),
             Asked::Detail(id) => {
                 let line = format!("_inventory viewitem {} {id}", token());

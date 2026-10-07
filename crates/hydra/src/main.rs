@@ -9,6 +9,7 @@
 //! ```
 
 mod account;
+mod alias_command;
 mod commands;
 mod connect;
 mod connector;
@@ -25,6 +26,7 @@ mod relay;
 mod render;
 mod replay;
 mod roster;
+mod sorter_command;
 mod status;
 mod table;
 mod targetid_command;

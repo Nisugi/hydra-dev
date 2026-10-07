@@ -158,6 +158,11 @@ pub(crate) fn targetid(dir: &Path, character: &str) -> Shown {
     read(dir, character, Shown::SECTION)
 }
 
+/// Whether `character`'s container looks are sorted, and how wide.
+pub(crate) fn sorting(dir: &Path, character: &str) -> Sorting {
+    read(dir, character, Sorting::SECTION)
+}
+
 /// `character`'s travel settings.
 pub(crate) fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
     read(dir, character, travel::SECTION)

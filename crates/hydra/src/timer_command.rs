@@ -145,12 +145,18 @@ fn left(seconds: u32) -> String {
 
 /// The timers in `state`, a line each, with what is left of them at `now`.
 pub(crate) fn listed(state: &GameState, now: u32) -> Vec<String> {
+    let width = state
+        .custom_timers
+        .iter()
+        .map(|(name, _)| name.chars().count())
+        .max()
+        .unwrap_or(0);
     let lines: Vec<String> = state
         .custom_timers
         .iter()
         .map(|(name, ends)| match ends.checked_sub(now) {
-            Some(rest) if rest > 0 => format!("{name}: {} left", left(rest)),
-            _ => format!("{name}: done"),
+            Some(rest) if rest > 0 => format!("{name:<width$}  {} left", left(rest)),
+            _ => format!("{name:<width$}  done"),
         })
         .collect();
     if lines.is_empty() {
@@ -175,6 +181,10 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
             let say = |kind, lines: Vec<String>| {
                 handle.say_unlogged(Notice::prose(kind, lines).answering());
             };
+            // The usage and the listing have columns.
+            let table = |lines: Vec<String>| {
+                handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+            };
             let Some(snapshot) = handle.snapshot().await else {
                 return;
             };
@@ -194,11 +204,8 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
                 vec![format!("Timer {name}: {}{shown}.", left(seconds))]
             };
             match asked {
-                Asked::List => say(NoticeKind::Info, listed(state, now(state))),
-                Asked::Help => say(
-                    NoticeKind::Info,
-                    HELP.iter().map(|&line| line.to_owned()).collect(),
-                ),
+                Asked::List => table(listed(state, now(state))),
+                Asked::Help => table(HELP.iter().map(|&line| line.to_owned()).collect()),
                 Asked::Default { name, list } => match default_of(&character, &name) {
                     Some((seconds, own)) => {
                         let list = list.unwrap_or(own);
@@ -309,7 +316,8 @@ mod tests {
         }
         assert_eq!(
             listed(&state, 1_000),
-            ["cata: 1:30 left", "sigil: 30s left", "ward: done"]
+            ["cata   1:30 left", "sigil  30s left", "ward   done"],
+            "a column for the names, one for what is left"
         );
         assert_eq!(listed(&GameState::default(), 1_000).len(), 1);
     }

@@ -24,10 +24,10 @@ use hydra_ui::theme::{Chosen, Themes};
 
 /// What `.theme help` says.
 const HELP: &[&str] = &[
-    "theme list                      every theme, and the one this window wears",
-    "theme mine <name> | off         this character's own theme, for its window",
-    "theme accent <#rrggbb> | off    its own accent colour",
-    "theme import <file> [as <name>] a Wrayth settings file's or skin's colours as a theme",
+    "theme list                       every theme, and the one this window wears",
+    "theme mine <name> | off          this character's own theme, for its window",
+    "theme accent <#rrggbb> | off     its own accent colour",
+    "theme import <file> [as <name>]  a Wrayth settings file's or skin's colours as a theme",
     "Hydra's own theme is chosen in Settings, on the Window page.",
 ];
 
@@ -89,8 +89,11 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
     Arc::new(move |line: &str, _| {
         let asked = parse(line)?;
         let dir = crate::account::data_dir();
+        // The usage has columns; everything else is a sentence.
+        let table = matches!(asked, Ok(Asked::Help));
         let said = asked.and_then(|asked| run(&dir, &roster_name, asked));
         let notice = match said {
+            Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Theme: {why}")),
         };

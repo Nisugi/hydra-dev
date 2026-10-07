@@ -9,7 +9,7 @@
 //! "I do not know" by the session. It never reaches the game either way.
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
-//! `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
+//! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
 //! (`travel_command`), `quick`, `timer`, `inventory`, and `stop`.
 
 use std::sync::Arc;
@@ -17,27 +17,33 @@ use std::sync::Arc;
 use hydra_session::claimant::{Claimed, Desk, Runner};
 use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
 
-/// What `.help` says: a line for each family, its word first.
+/// What `.help` says: a line for each family, its word first. A table: the
+/// words make one column and what they do another, so it is said in fixed
+/// width, as every list of Hydra's with columns is.
 pub(crate) const HELP: &[&str] = &[
     "Hydra's commands start with . and none of them reaches the game.",
-    "help             this list",
-    "version          which Hydra this is: its version and the commit it was built from",
-    "history help     read back what you saw: history tail, history last 15m, history search <text>",
-    "theme help       this window's theme and accent, and importing Wrayth's colours",
-    "highlight help   highlights: importing Wrayth's highlights, names and ignores",
-    "to <name> <line>     send a line on another character, as if typed there",
-    "all <line>           on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
-    "targetid [on|off]    a short tag after each creature's name in the room, to tell them apart",
-    "doll face <deg>      turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
-    "keys import <file>   a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
-    "lich help        your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
-    "go2 help         travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
-    "quick <page>         the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
+    "help                   this list",
+    "version                which Hydra this is: its version and the commit it was built from",
+    "history help           read back what you saw: history tail, history last 15m, history search <text>",
+    "theme help             this window's theme and accent, and importing Wrayth's colours",
+    "highlight help         highlights: importing Wrayth's highlights, names and ignores",
+    "to <name> <line>       send a line on another character, as if typed there",
+    "all <line>             on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
+    "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
+    "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list",
+    "alias help             aliases: alias add <trigger> = <target> (--global for everyone's), alias remove, alias list",
+    "doll face <deg>        turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
+    "keys import <file>     a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
+    "lich help              your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
+    "go2 help               travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
+    "quick <page>           the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
     "hotbar <bar> <button>  press a hotbar's button by its id or nickname, as a click would",
-    "hotbars [reload]     the hotbar editor; reload reads the hotbars files again",
-    "timer help       countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
-    "inventory help   the whole inventory for the Inventory panel, and an item's detail",
-    "stop             stop everything on this character: its Lich's scripts, and commands waiting to be sent",
+    "hotbars [reload]       the hotbar editor; reload reads the hotbars files again",
+    "savelayout <name>      this window's whole layout, every window sized and placed as it is, saved for any character",
+    "loadlayout [<name>]    a layout so saved becomes this window's; alone, lists the layouts saved",
+    "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
+    "inventory help         the whole inventory for the Inventory panel, and an item's detail",
+    "stop                   stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the
@@ -61,6 +67,8 @@ pub(crate) fn install(
         crate::history::family(handle.clone(), roster_name.clone()),
         crate::theme_command::family(handle.clone(), roster_name.clone()),
         crate::targetid_command::family(handle.clone(), roster_name.clone()),
+        crate::sorter_command::family(handle.clone(), roster_name.clone()),
+        crate::alias_command::family(handle.clone(), roster_name.clone()),
         crate::highlight_command::family(handle.clone()),
         crate::relay::family(handle.clone(), Arc::clone(&characters)),
         crate::lich_command::family(handle.clone(), roster_name.clone(), lichs.clone()),
@@ -91,7 +99,7 @@ fn help(handle: SessionHandle) -> Handler {
             return None;
         }
         let lines = HELP.iter().map(|&line| line.to_owned()).collect();
-        handle.say_unlogged(Notice::prose(NoticeKind::Info, lines).answering());
+        handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
         Some(Claimed::Done)
     })
 }
