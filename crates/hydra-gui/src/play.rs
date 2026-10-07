@@ -73,6 +73,9 @@ pub(crate) enum Asked {
     ReloadKeys,
     /// Open the character's log window.
     Log,
+    /// Step the zoom of every window up (`1`) or down (`-1`): the title
+    /// bar's − or +.
+    Zoom(i8),
     /// Say a room of the map in the character's story, from its minimap:
     /// its number and title alone when `brief`.
     Room {
@@ -380,6 +383,7 @@ impl Play {
             Some(draw::Top::Settings) => Asked::Settings(None),
             Some(draw::Top::ReloadKeys) => Asked::ReloadKeys,
             Some(draw::Top::Log) => Asked::Log,
+            Some(draw::Top::Zoom(by)) => Asked::Zoom(by),
             Some(draw::Top::AddWidget) => {
                 self.adding = Some(menu::Adding::default());
                 return (false, None);

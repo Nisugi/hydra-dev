@@ -11,6 +11,10 @@
 //! - **The theme**: the one worn, Despana unless chosen;
 //!   and, with *Follow the computer* on, a light one worn while the
 //!   computer is in light mode.
+//! - **Zoom**: how large everything is drawn, 1 unless chosen; the title
+//!   bar's − and + step it by a tenth, between [`ZOOM_LEAST`] and
+//!   [`ZOOM_MOST`]. One size for every window: egui draws them all at one
+//!   zoom.
 //! - **The web page**: off unless switched on, and the port it is served
 //!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
 //!   that has the pairing can play; the hub shows the address.
@@ -36,6 +40,13 @@ pub const RECORD_ENV: &str = "HYDRA_RECORD";
 /// The port the web page is served on unless chosen.
 pub const WEB_PORT: u16 = 8040;
 
+/// The least zoom: everything at half size.
+pub(crate) const ZOOM_LEAST: f32 = 0.5;
+/// The most zoom: everything at three times its size.
+pub(crate) const ZOOM_MOST: f32 = 3.0;
+/// What a step of the − or + button changes the zoom by.
+pub(crate) const ZOOM_STEP: f32 = 0.1;
+
 /// The file as written: a key it leaves out is at its default.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -54,6 +65,8 @@ struct File {
     web_page: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     web_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    zoom: Option<f32>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -114,6 +127,25 @@ impl Own {
     /// chosen.
     fn web_port(&self) -> u16 {
         self.file.web_port.unwrap_or(WEB_PORT)
+    }
+
+    /// How large everything is drawn: 1 unless chosen.
+    pub(crate) fn zoom(&self) -> f32 {
+        self.file.zoom.unwrap_or(1.0)
+    }
+
+    /// Draw everything at `zoom`, held between [`ZOOM_LEAST`] and
+    /// [`ZOOM_MOST`] and rounded to a hundredth, and keep it. What it is.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_record_sessions`].
+    pub(crate) fn set_zoom(&mut self, zoom: f32) -> Result<f32, String> {
+        let zoom = (zoom.clamp(ZOOM_LEAST, ZOOM_MOST) * 100.0).round() / 100.0;
+        let mut file = self.file.clone();
+        file.zoom = ((zoom - 1.0).abs() > f32::EPSILON).then_some(zoom);
+        self.keep(file)?;
+        Ok(zoom)
     }
 
     /// Why the file does not read, if it does not.
@@ -240,7 +272,28 @@ impl Own {
                     here: self.file.web_port.is_some(),
                     from: None,
                 },
+                self.zoom_row(),
             ],
+        }
+    }
+
+    /// The *Zoom* row of the page.
+    fn zoom_row(&self) -> Row {
+        Row {
+            key: "zoom".to_owned(),
+            label: "Zoom".to_owned(),
+            help: format!(
+                "How large everything is drawn, in every window: 1 is the \
+             computer's own size, {ZOOM_LEAST} the least and {ZOOM_MOST} the \
+             most. The title bar's − and + step it; a change takes at once."
+            ),
+            kind: RowKind::Number {
+                min: f64::from(ZOOM_LEAST),
+                max: f64::from(ZOOM_MOST),
+            },
+            value: Value::Text(self.zoom().to_string()),
+            here: self.file.zoom.is_some(),
+            from: None,
         }
     }
 
@@ -264,6 +317,18 @@ impl Own {
                 file.light_theme = named.map(str::to_owned);
                 self.keep(file)?;
                 return Ok(format!("The light theme is {}.", self.light_theme()));
+            }
+            "zoom" => {
+                let zoom = match named {
+                    None => 1.0,
+                    Some(typed) => typed.parse::<f32>().ok().ok_or_else(|| {
+                        format!(
+                            "The zoom is a number from {ZOOM_LEAST} to {ZOOM_MOST}, not {typed}."
+                        )
+                    })?,
+                };
+                let zoom = self.set_zoom(zoom)?;
+                return Ok(format!("Everything is drawn at {zoom} times its size."));
             }
             "web_port" => {
                 let port = match named {
@@ -412,6 +477,28 @@ mod tests {
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some("record_sessions = maybe\n"),
             "left as it was"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// The zoom is 1 unless chosen, held within its bounds, and the file
+    /// holds nothing of it at 1.
+    #[test]
+    fn the_zoom_is_kept_within_its_bounds() {
+        let data = std::env::temp_dir().join(format!("hydra-own-zoom-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert!((own.zoom() - 1.0).abs() < f32::EPSILON);
+        assert_eq!(own.set_zoom(1.2 + 0.1), Ok(1.3), "rounded to a hundredth");
+        assert!((Own::load(&data).zoom() - 1.3).abs() < f32::EPSILON);
+        assert_eq!(own.set_zoom(9.0), Ok(ZOOM_MOST));
+        assert_eq!(own.set_zoom(0.0), Ok(ZOOM_LEAST));
+        assert!(own.change("zoom", Some("big")).is_err());
+        assert!(own.change("zoom", None).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "1 is written by leaving it out"
         );
         let _ = std::fs::remove_dir_all(&data);
     }

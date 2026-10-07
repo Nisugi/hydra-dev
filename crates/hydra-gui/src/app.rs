@@ -369,6 +369,18 @@ impl App {
             }
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
+            Asked::Zoom(by) => {
+                if let Err(why) = self
+                    .own
+                    .set_zoom(context.zoom_factor() + f32::from(by) * crate::own::ZOOM_STEP)
+                {
+                    let said = hydra_session::Notice::line(
+                        hydra_session::NoticeKind::Warn,
+                        format!("The zoom was not kept: {why}"),
+                    );
+                    seat.story().push(hydra_ui::Shown::Said(said.answering()));
+                }
+            }
             Asked::Room { id, brief } => {
                 let lines = self
                     .mapped
@@ -763,6 +775,10 @@ impl App {
         let began = Instant::now();
         let context = ui.ctx().clone();
         self.wear_theme(&context);
+        // Every window drawn at the zoom kept: egui draws them all at one.
+        if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
+            context.set_zoom_factor(self.own.zoom());
+        }
         if let Some(said) =
             self.highlights
                 .read_again(&self.data, &self.sessions.highlights(), Some(&context))

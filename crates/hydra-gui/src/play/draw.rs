@@ -138,6 +138,8 @@ pub(super) enum Top {
     ReloadKeys,
     /// The character's log window was asked for.
     Log,
+    /// The zoom was to step: up (`1`) or down (`-1`) by a tenth.
+    Zoom(i8),
 }
 
 /// The top bar: who, how connected, the keys, and the layout's controls:
@@ -295,6 +297,25 @@ fn word(ui: &mut egui::Ui, view: &PlayView<'_>, item: &Item) -> bool {
     true
 }
 
+/// The − and + that step the zoom of every window, reading − then + whichever
+/// way the side lays them out: what was pressed.
+fn zoom_buttons(ui: &mut egui::Ui) -> Option<Top> {
+    let plain = |ui: &mut egui::Ui, glyph: &str, said: &str, by: i8| {
+        ui.add(egui::Button::new(glyph).frame(false))
+            .on_hover_text(said)
+            .clicked()
+            .then_some(Top::Zoom(by))
+    };
+    let smaller = ("\u{2212}", "Draw everything smaller", -1);
+    let larger = ("+", "Draw everything larger", 1);
+    let (first, second) = if ui.layout().main_dir() == egui::Direction::RightToLeft {
+        (larger, smaller)
+    } else {
+        (smaller, larger)
+    };
+    plain(ui, first.0, first.1, first.2).or_else(|| plain(ui, second.0, second.1, second.2))
+}
+
 /// One item of the bar: a word, or a button, and what the button asked
 /// when pressed.
 fn bar_item(
@@ -318,6 +339,7 @@ fn bar_item(
                 asked = Some(Top::Settings);
             }
         }
+        Item::Zoom => asked = zoom_buttons(ui),
         Item::Log => {
             if ui
                 .button("Log")

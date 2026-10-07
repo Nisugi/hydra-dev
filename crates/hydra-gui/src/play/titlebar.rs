@@ -46,6 +46,8 @@ pub(crate) enum Item {
     Keys,
     Log,
     Settings,
+    /// The − and + buttons that step the zoom.
+    Zoom,
     /// A value the model works out by name, shown as the name and its
     /// number: `Stats.level 100`.
     Value(String),
@@ -53,7 +55,7 @@ pub(crate) enum Item {
 
 impl Item {
     /// Every fixed item, in the order a picker lists them.
-    pub(crate) const FIXED: [Item; 12] = [
+    pub(crate) const FIXED: [Item; 13] = [
         Item::Character,
         Item::Profession,
         Item::Connection,
@@ -66,6 +68,7 @@ impl Item {
         Item::Keys,
         Item::Log,
         Item::Settings,
+        Item::Zoom,
     ];
 
     /// Its key on the page and in a change: a word, or `value:<name>`.
@@ -83,6 +86,7 @@ impl Item {
             Item::Keys => "keys".to_owned(),
             Item::Log => "log".to_owned(),
             Item::Settings => "settings".to_owned(),
+            Item::Zoom => "zoom".to_owned(),
             Item::Value(name) => format!("{VALUE}{name}"),
         }
     }
@@ -112,6 +116,7 @@ impl Item {
             Item::Keys => "Keys menu".to_owned(),
             Item::Log => "Log".to_owned(),
             Item::Settings => "Settings".to_owned(),
+            Item::Zoom => "Zoom − and +".to_owned(),
             Item::Value(name) => name.clone(),
         }
     }
@@ -185,6 +190,7 @@ fn right_at_first() -> Vec<Item> {
         Item::Keys,
         Item::Log,
         Item::Settings,
+        Item::Zoom,
     ]
 }
 
@@ -325,7 +331,7 @@ mod tests {
     fn a_side_is_its_keys_in_order() {
         let mut bar = TitleBar::default();
         assert_eq!(bar.on(Side::Left), [Item::Character, Item::Connection]);
-        assert_eq!(bar.on(Side::Right).len(), 7);
+        assert_eq!(bar.on(Side::Right).len(), 8);
         bar.set("center", Some("room\nvalue:Stats.level\nnumber"))
             .expect("set");
         assert_eq!(
