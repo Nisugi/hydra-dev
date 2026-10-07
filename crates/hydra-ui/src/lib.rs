@@ -15,12 +15,12 @@
 pub mod bounty;
 pub mod condition;
 pub mod highlight;
-pub mod injuries;
-pub mod inventory;
 mod history;
 pub mod hotbar;
 mod hub;
+pub mod injuries;
 mod input;
+pub mod inventory;
 mod object_menu;
 pub mod perf;
 mod run;
