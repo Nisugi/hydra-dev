@@ -1,0 +1,21 @@
+[package]
+name = "hydra-cast"
+description = "Typed spell casting: a spell number or spell alias typed becomes a cast"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The spell table, what the character knows and has, and its room.
+hydra-model = { path = "../hydra-model" }
+# The character's settings file, written as every other file of Hydra's is.
+hydra-session = { path = "../hydra-session" }
+serde = { version = "1", features = ["derive"] }
+
+
+[dev-dependencies]
+# Real markup through the real parser, for the checks over a room.
+hydra-protocol = { path = "../hydra-protocol" }
+
+[lints]
+workspace = true
