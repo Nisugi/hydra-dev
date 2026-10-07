@@ -40,7 +40,8 @@
 //! - **The type** is every type the item's noun and name have
 //!   ([`classify`]), joined by commas, or `other`. Types join in name order.
 //! - **Names:** each item whole, as the `<inv>` lines say it: its article,
-//!   its name, and what follows the name. An item `containing` something
+//!   its name, and what follows the name; or, with long names off, its name
+//!   alone and what the look says after it. An item `containing` something
 //!   says it in brackets, `a glass vial (some red liquid)`; a crystalline
 //!   flask is named by what it holds.
 //! - **Order:** types as first seen; within one, items by the last word of
@@ -68,7 +69,8 @@ const GUTTER: usize = 8;
 const INDENT: &str = "    ";
 
 /// A character's settings file's `sorter` section (`.sorter`, the General
-/// page): whether its looks are sorted, and in columns how wide.
+/// page): whether its looks are sorted, in columns how wide, and with each
+/// thing's long name or its short one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Sorting {
     /// Sorted; off when unset.
@@ -77,6 +79,12 @@ pub struct Sorting {
     /// The width columns fit, in characters; none or 0, a list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub width: Option<u16>,
+    /// Each thing named long, its article and what follows its name
+    /// (`a pair of heavy pewter earrings with a cluster of jasper accents`);
+    /// off, short, its name alone (`pair of heavy pewter earrings`). Long
+    /// when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_names: Option<bool>,
 }
 
 impl Sorting {
@@ -85,12 +93,24 @@ impl Sorting {
 
     /// How looks are sorted; `None` while off.
     #[must_use]
-    pub fn sorted(&self) -> Option<Layout> {
-        self.enabled.unwrap_or(false).then_some(match self.width {
-            Some(width) if width > 0 => Layout::Columns(width),
-            _ => Layout::List,
+    pub fn sorted(&self) -> Option<Sorted> {
+        self.enabled.unwrap_or(false).then_some(Sorted {
+            layout: match self.width {
+                Some(width) if width > 0 => Layout::Columns(width),
+                _ => Layout::List,
+            },
+            long_names: self.long_names.unwrap_or(true),
         })
     }
+}
+
+/// How a look is sorted, while the sorter is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sorted {
+    /// As a list, or in columns.
+    pub layout: Layout,
+    /// Each thing by its long name ([`Sorting::long_names`]).
+    pub long_names: bool,
 }
 
 /// How a sorted look lays out each type's items.
@@ -214,13 +234,14 @@ struct Bucket {
 
 /// The lines a container look is shown as when sorted: a header, then each
 /// type's items, as a list or, given `width` in characters, in columns.
-/// Each item is named as `listing` says, or as the look does where it says
-/// nothing. `None` when `line` is not a look, or not a whole list.
+/// Given `listing`, each item is named long, as it says, or as the look
+/// does where it says nothing; without, short, its name and the look's own
+/// text after it. `None` when `line` is not a look, or not a whole list.
 #[must_use]
 pub fn sort(
     line: &[StyledRun],
     width: Option<u16>,
-    listing: &Listed,
+    listing: Option<&Listed>,
 ) -> Option<Vec<Vec<StyledRun>>> {
     if line.len() > MAX_SORTED_RUNS || !is_container_look(&text(line)) {
         return None;
@@ -247,10 +268,12 @@ pub fn sort(
         if after_text[..tail_len].contains('.') {
             return None;
         }
-        let around = listing.around(item.1);
-        let before = around
-            .and_then(|around| around.before.clone())
-            .or_else(|| article(&text(&gaps[index + 1])).map(str::to_owned));
+        let around = listing.and_then(|listing| listing.around(item.1));
+        let before = listing.and_then(|_| {
+            around
+                .and_then(|around| around.before.clone())
+                .or_else(|| article(&text(&gaps[index + 1])).map(str::to_owned))
+        });
         let tail = match around.and_then(|around| around.after.as_ref()) {
             Some(said) => vec![StyledRun::plain(&format!(" {said}"))],
             None => leading(after, tail_len),

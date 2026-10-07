@@ -54,7 +54,7 @@ fn finished(wire: &str) -> Option<Vec<StyledRun>> {
 
 /// `line` sorted with nothing listed: named as the look names them.
 fn sort(line: &[StyledRun], width: Option<u16>) -> Option<Vec<Vec<StyledRun>>> {
-    hydra_ui::sorter::sort(line, width, &Listed::default())
+    hydra_ui::sorter::sort(line, width, Some(&Listed::default()))
 }
 
 /// Fixture line `index`'s look, counting from 0.
@@ -294,7 +294,7 @@ fn a_look_too_long_to_sort_is_shown_as_it_came() {
 fn what_follows_a_name_in_the_listing_is_kept() {
     let wire = WIRE.lines().skip(10).collect::<Vec<_>>().join("\n");
     let (line, listed) = heard(&wire).expect("the cloak");
-    let sorted = hydra_ui::sorter::sort(&line, None, &listed).expect("sorted");
+    let sorted = hydra_ui::sorter::sort(&line, None, Some(&listed)).expect("sorted");
     let lines = texts(&sorted);
     assert_eq!(lines[0], "In the plumille cloak:");
     let jewelry = "jewelry (4): a pair of heavy pewter earrings with a cluster of striated \
@@ -307,6 +307,14 @@ fn what_follows_a_name_in_the_listing_is_kept() {
             .iter()
             .any(|said| said == "other (7): a wrapped swaddling cloth (7)."),
         "{lines:?}"
+    );
+    // Long names off: each thing by its name alone.
+    let short = texts(&hydra_ui::sorter::sort(&line, None, None).expect("sorted"));
+    assert!(
+        short.iter().any(|said| said
+            == "jewelry (4): chiseled emerald barrette, pair of heavy pewter earrings, \
+                opulent ironwood ring, hammered sterling silver ring."),
+        "{short:?}"
     );
     let earrings = sorted
         .iter()

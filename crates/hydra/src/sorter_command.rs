@@ -2,7 +2,9 @@
 //! type, and how wide its columns are. `.sorter` alone switches it;
 //! `.sorter on`, `off` and `status`; `.sorter width=<n>` lays the sorted
 //! look out in columns `n` characters wide, `width=nil` (or `0`) as a
-//! list. Kept in the character's settings file through its General page's
+//! list; `.sorter long` names each thing in full, its article and what
+//! follows its name, and `.sorter short` by its name alone. Kept in the
+//! character's settings file through its General page's
 //! writer ([`crate::pages`]), which the window reads.
 
 use std::path::Path;
@@ -11,7 +13,7 @@ use std::sync::Arc;
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
 use hydra_ui::settings::Change;
-use hydra_ui::sorter::Layout;
+use hydra_ui::sorter::{Layout, Sorted};
 
 /// What `.sorter` asks.
 #[derive(Debug, PartialEq, Eq)]
@@ -24,6 +26,8 @@ enum Asked {
     Status,
     /// Columns this wide; 0, a list.
     Width(u16),
+    /// Long names, or short.
+    Long(bool),
 }
 
 /// `line`, without its symbol, as `.sorter`: `None` when it is not one,
@@ -40,17 +44,19 @@ fn parse(line: &str) -> Option<Result<Asked, String>> {
                 "on" => Ok(Asked::Set(true)),
                 "off" => Ok(Asked::Set(false)),
                 "status" => Ok(Asked::Status),
+                "long" => Ok(Asked::Long(true)),
+                "short" => Ok(Asked::Long(false)),
                 _ => match word.strip_prefix("width=") {
                     Some("nil" | "none" | "off") => Ok(Asked::Width(0)),
                     Some(width) => width.parse::<u16>().map(Asked::Width).map_err(|_| {
                         format!("`{width}` is not a width: a whole number of characters, or nil.")
                     }),
                     None => Err(format!(
-                        "`{word}` is not a word it knows: sorter [on|off|status|width=<n>]."
+                        "`{word}` is not a word it knows: sorter [on|off|status|long|short|width=<n>]."
                     )),
                 },
             },
-            _ => Err("sorter takes one word: on, off, status or width=<n>.".to_owned()),
+            _ => Err("sorter takes one word: on, off, status, long, short or width=<n>.".to_owned()),
         },
     )
 }
@@ -72,12 +78,16 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
 
 /// How the sorter stands for `character`, in words.
 fn status(dir: &Path, character: &str) -> String {
-    match crate::pages::sorting(dir, character).sorted() {
-        None => "container looks are shown as the game sends them.".to_owned(),
-        Some(Layout::List) => "container looks are sorted, as a list.".to_owned(),
-        Some(Layout::Columns(width)) => {
-            format!("container looks are sorted, in columns {width} characters wide.")
-        }
+    let Some(Sorted { layout, long_names }) = crate::pages::sorting(dir, character).sorted()
+    else {
+        return "container looks are shown as the game sends them.".to_owned();
+    };
+    let names = if long_names { "long" } else { "short" };
+    match layout {
+        Layout::List => format!("container looks are sorted, as a list, names {names}."),
+        Layout::Columns(width) => format!(
+            "container looks are sorted, in columns {width} characters wide, names {names}."
+        ),
     }
 }
 
@@ -90,6 +100,7 @@ fn run(dir: &Path, character: &str, asked: &Asked) -> Result<String, String> {
         Asked::Flip => switch(!was.enabled.unwrap_or(false)),
         Asked::Set(on) => switch(*on),
         Asked::Width(width) => ("sorter_width", width.to_string()),
+        Asked::Long(long) => ("sorter_long", if *long { "on" } else { "off" }.to_owned()),
     };
     let done = crate::pages::apply(
         dir,
@@ -106,6 +117,7 @@ fn run(dir: &Path, character: &str, asked: &Asked) -> Result<String, String> {
         Asked::Flip => now.enabled == Some(!was.enabled.unwrap_or(false)),
         Asked::Set(on) => now.enabled == Some(*on),
         Asked::Width(width) => now.width.unwrap_or(0) == *width,
+        Asked::Long(long) => now.long_names.unwrap_or(true) == *long,
     };
     if kept {
         Ok(status(dir, character))
@@ -126,6 +138,8 @@ mod tests {
         assert_eq!(parse("sorter off"), Some(Ok(Asked::Set(false))));
         assert_eq!(parse("sorter status"), Some(Ok(Asked::Status)));
         assert_eq!(parse("sorter width=80"), Some(Ok(Asked::Width(80))));
+        assert_eq!(parse("sorter short"), Some(Ok(Asked::Long(false))));
+        assert_eq!(parse("sorter long"), Some(Ok(Asked::Long(true))));
         assert_eq!(parse("sorter width=nil"), Some(Ok(Asked::Width(0))));
         assert!(matches!(parse("sorter width=wide"), Some(Err(_))));
         assert!(matches!(parse("sorter maybe"), Some(Err(_))));
@@ -145,11 +159,11 @@ mod tests {
         );
         assert_eq!(
             run(&dir, who, &Asked::Flip).unwrap(),
-            "container looks are sorted, as a list."
+            "container looks are sorted, as a list, names long."
         );
         assert_eq!(
             run(&dir, who, &Asked::Width(80)).unwrap(),
-            "container looks are sorted, in columns 80 characters wide."
+            "container looks are sorted, in columns 80 characters wide, names long."
         );
         assert_eq!(
             run(&dir, who, &Asked::Set(false)).unwrap(),
@@ -157,11 +171,15 @@ mod tests {
         );
         assert_eq!(
             run(&dir, who, &Asked::Flip).unwrap(),
-            "container looks are sorted, in columns 80 characters wide."
+            "container looks are sorted, in columns 80 characters wide, names long."
         );
         assert_eq!(
             run(&dir, who, &Asked::Width(0)).unwrap(),
-            "container looks are sorted, as a list."
+            "container looks are sorted, as a list, names long."
+        );
+        assert_eq!(
+            run(&dir, who, &Asked::Long(false)).unwrap(),
+            "container looks are sorted, as a list, names short."
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -25,9 +25,10 @@ use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
 pub(crate) const GENERAL: &str = "general";
-/// The *General* page's sorter switch and its width.
+/// The *General* page's sorter switch, its width and its long names.
 const SORTER: &str = "sorter";
 const SORTER_WIDTH: &str = "sorter_width";
+const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
 pub(crate) const LOG: &str = "log";
 /// The *Theme* page's id.
@@ -269,7 +270,14 @@ fn general_rows(commands: &claimant::Settings, tags: &Shown, sorting: &Sorting) 
         here: sorting.width.is_some(),
         from: None,
     };
-    vec![symbol, lich, tags, sorter, width]
+    let long = toggle(
+        SORTER_LONG,
+        "Sorted looks' long names",
+        "Each thing in a sorted look named in full, its article and what follows its name, as          the game lists it; off, by its name alone.",
+        sorting.long_names,
+        true,
+    );
+    vec![symbol, lich, tags, sorter, width, long]
 }
 
 fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
@@ -587,7 +595,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
                 "Creature tags are not shown.".to_owned()
             }
         }
-        (GENERAL, key @ (SORTER | SORTER_WIDTH)) => sorter_change(&mut file, key, to)?,
+        (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => sorter_change(&mut file, key, to)?,
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -618,7 +626,8 @@ fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> R
         .map_err(|why| format!("Not saved: {why}"))
 }
 
-/// A change to the sorter's switch or width, made to `file`'s section.
+/// A change to the sorter's switch, width or long names, made to `file`'s
+/// section.
 /// What was done.
 fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
     let mut sorting: Sorting = section(file, Sorting::SECTION)?;
@@ -628,6 +637,13 @@ fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result
             "Container looks are sorted.".to_owned()
         } else {
             "Container looks are shown as the game sends them.".to_owned()
+        }
+    } else if key == SORTER_LONG {
+        sorting.long_names = switch(SORTER_LONG, to)?;
+        if sorting.long_names.unwrap_or(true) {
+            "Sorted looks name each thing in full.".to_owned()
+        } else {
+            "Sorted looks name each thing by its name alone.".to_owned()
         }
     } else {
         sorting.width = match to.map(str::trim) {
@@ -778,7 +794,11 @@ mod tests {
     fn the_sorter_is_switched_and_its_width_kept() {
         use hydra_ui::sorter::Layout;
         let dir = scratch("sorter");
-        let sorted = |dir: &Path| read::<Sorting>(dir, "GS3:Ashryn", Sorting::SECTION).sorted();
+        let sorted = |dir: &Path| {
+            read::<Sorting>(dir, "GS3:Ashryn", Sorting::SECTION)
+                .sorted()
+                .map(|sorted| sorted.layout)
+        };
         assert_eq!(sorted(&dir), None);
         let done = apply(&dir, &change(GENERAL, SORTER, Some("on")));
         assert_eq!(done.said, "Container looks are sorted.");
@@ -790,6 +810,14 @@ mod tests {
         assert_eq!(sorted(&dir), Some(Layout::Columns(80)), "kept");
         apply(&dir, &change(GENERAL, SORTER_WIDTH, Some("0")));
         assert_eq!(sorted(&dir), Some(Layout::List), "0 is a list");
+        let long = |dir: &Path| {
+            read::<Sorting>(dir, "GS3:Ashryn", Sorting::SECTION)
+                .sorted()
+                .map(|sorted| sorted.long_names)
+        };
+        assert_eq!(long(&dir), Some(true), "long unless set");
+        apply(&dir, &change(GENERAL, SORTER_LONG, Some("off")));
+        assert_eq!(long(&dir), Some(false));
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
         let switch = row(&pages, GENERAL, SORTER).expect("row");
         assert_eq!(switch.value, Value::On(true));

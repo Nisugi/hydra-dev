@@ -177,7 +177,7 @@ pub struct Story {
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
     /// How container looks are sorted (`crate::sorter`); `None`, not.
-    sorting: Option<crate::sorter::Layout>,
+    sorting: Option<crate::sorter::Sorted>,
     /// What the `<inv>` lines said around each item's name, for the look
     /// that follows them.
     listed: crate::sorter::Listed,
@@ -325,7 +325,7 @@ impl Story {
 
     /// Sort each container look from now as `sorting` says
     /// ([`crate::sorter::Sorting::sorted`]); `None`, show it as it came.
-    pub const fn sort_looks(&mut self, sorting: Option<crate::sorter::Layout>) {
+    pub const fn sort_looks(&mut self, sorting: Option<crate::sorter::Sorted>) {
         self.sorting = sorting;
     }
 
@@ -875,13 +875,17 @@ impl Story {
         }
         // A container look shown sorted, once the highlights have seen it
         // as the game sent it.
-        if let Some(layout) = self.sorting
+        if let Some(sorted) = self.sorting
             && is_main(stream)
         {
             lines = lines
                 .into_iter()
                 .flat_map(|line| {
-                    crate::sorter::sort(&line, layout.width(), &self.listed)
+                    crate::sorter::sort(
+                        &line,
+                        sorted.layout.width(),
+                        sorted.long_names.then_some(&self.listed),
+                    )
                         .unwrap_or_else(|| vec![line])
                 })
                 .collect();
@@ -1124,7 +1128,10 @@ mod tests {
                 .unwrap();
         let mut story = Story::default();
         story.highlight_with(Some(Arc::new(Matcher::new(&file, "GS3:Ashryn").0)));
-        story.sort_looks(Some(crate::sorter::Layout::List));
+        story.sort_looks(Some(crate::sorter::Sorted {
+            layout: crate::sorter::Layout::List,
+            long_names: true,
+        }));
         heard(&mut story, LOOK);
         assert_eq!(
             shown(&story),

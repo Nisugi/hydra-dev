@@ -30,7 +30,7 @@ pub(crate) const HELP: &[&str] = &[
     "to <name> <line>       send a line on another character, as if typed there",
     "all <line>             on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
-    "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list",
+    "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list; sorter long|short for names",
     "alias help             aliases: alias add <trigger> = <target> (--global for everyone's), alias remove, alias list",
     "ec help                typed spells cast: ec on, then 901 or 901 kobold; aliases, verbs, stances and hiding per spell",
     "doll face <deg>        turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",

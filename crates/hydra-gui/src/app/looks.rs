@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
-use hydra_ui::sorter::{Layout, Sorting};
+use hydra_ui::sorter::{Sorted, Sorting};
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
 /// One character's look, as its file last said.
@@ -29,7 +29,7 @@ struct Looked {
     /// How its creatures' tags look, while shown.
     tags: Option<Style>,
     /// How its container looks are sorted; `None`, not.
-    sorting: Option<Layout>,
+    sorting: Option<Sorted>,
 }
 
 /// The characters' looks, by settings file.
@@ -97,7 +97,7 @@ impl Looks {
 
     /// How the character `name` on `instance` sorts its container looks, as
     /// its file said when [`Looks::outfit`] last read it; `None`, not.
-    pub(super) fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Layout> {
+    pub(super) fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Sorted> {
         let file = settings_store::settings_path(dir, instance, name)?;
         self.looked.get(&file).and_then(|looked| looked.sorting)
     }
