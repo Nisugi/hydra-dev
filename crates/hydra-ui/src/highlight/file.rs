@@ -146,6 +146,9 @@ pub struct Rule {
     /// A notification from the computer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub notify: Option<Say>,
+    /// Words spoken aloud by the computer's voice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speak: Option<Say>,
     /// A rumble of the game controller, by its pattern's name: `short`,
     /// `long`, `double`, or one of the controller file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -221,6 +224,7 @@ impl Default for Rule {
             volume: None,
             alert: None,
             notify: None,
+            speak: None,
             rumble: None,
             when: None,
             rearm: None,

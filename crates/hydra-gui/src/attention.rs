@@ -1,5 +1,10 @@
-//! A highlight's sound and notification, played on a thread of its own: the
-//! audio device is opened, and lives, on one thread.
+//! A highlight's sound, speech and notification, played on a thread of its
+//! own: the audio device is opened, and lives, on one thread; so does the
+//! computer's voice.
+//!
+//! **Speech** is the computer's own voice (`tts`), opened at the first
+//! words as the audio device is at the first sound, and said at the
+//! window's volume. A build without the `speech` feature says nothing.
 //!
 //! **One occurrence, several characters.** Three characters in one room hear
 //! one shout. A call another character made within a second -- the same
@@ -97,6 +102,9 @@ fn run(calls: &Receiver<Called>, sounds: &Path) {
         if let Some(words) = &called.call.notify {
             notify(&called.character, words);
         }
+        if let Some(words) = &called.call.speak {
+            speaker.say(words, f32::from(called.master.min(100)) / 100.0);
+        }
     }
 }
 
@@ -136,6 +144,11 @@ struct Speaker {
     broken: bool,
     /// Sounds found nowhere, already said.
     missing: Vec<String>,
+    /// The computer's voice, opened at the first words.
+    #[cfg(feature = "speech")]
+    voice: Option<tts::Tts>,
+    /// The voice would not open; no words are tried again.
+    mute: bool,
 }
 
 impl Speaker {
@@ -188,6 +201,42 @@ impl Speaker {
     }
 }
 
+impl Speaker {
+    /// Say `words` aloud at `volume`, 1 the voice's own.
+    #[cfg(feature = "speech")]
+    fn say(&mut self, words: &str, volume: f32) {
+        if self.mute {
+            return;
+        }
+        if self.voice.is_none() {
+            match tts::Tts::default() {
+                Ok(voice) => self.voice = Some(voice),
+                Err(e) => {
+                    eprintln!("[attention] no speech: the computer's voice would not open: {e}");
+                    self.mute = true;
+                    return;
+                }
+            }
+        }
+        let Some(voice) = self.voice.as_mut() else {
+            return;
+        };
+        let _ = voice.set_volume(volume.clamp(0.0, 1.0));
+        if let Err(e) = voice.speak(words, false) {
+            eprintln!("[attention] not spoken: {e}");
+        }
+    }
+
+    /// A build without speech: nothing is said, once.
+    #[cfg(not(feature = "speech"))]
+    fn say(&mut self, _words: &str, _volume: f32) {
+        if !self.mute {
+            eprintln!("[attention] no speech: this build has none");
+            self.mute = true;
+        }
+    }
+}
+
 /// Show `words` as a notification from the computer, for `character`.
 fn notify(character: &str, words: &str) {
     let shown = notify_rust::Notification::new()
@@ -212,6 +261,7 @@ mod tests {
                 sound: Some(sound.to_owned()),
                 volume: None,
                 notify: None,
+                speak: None,
                 rumble: None,
             },
             master: 100,

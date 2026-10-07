@@ -225,6 +225,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             volume: None,
             alert: Some("The kobold is moving too erratically for that.".to_owned()),
             notify: Some("look!".to_owned()),
+            speak: None,
             rumble: None,
             cooldown: Duration::from_secs(3),
             timer: None,

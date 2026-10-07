@@ -52,6 +52,9 @@ qrcode = { version = "0.14", default-features = false }
 # D-Bus, where its default would bring a second executor.
 rodio = { version = "0.22", default-features = false, features = ["playback", "wav", "mp3", "vorbis", "flac"] }
 notify-rust = { version = "4.18", default-features = false, features = ["z-with-tokio"] }
+# A highlight's words spoken by the computer's voice. Optional at build
+# time, on by default: on Linux it needs speech-dispatcher.
+tts = { version = "0.26", optional = true }
 # Each character's feed runs on the binary's runtime, beside its session:
 # the window has the main thread.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
@@ -63,10 +66,13 @@ gilrs = { version = "0.11", optional = true }
 toml_edit = "0.25"
 
 [features]
-default = ["doll-infinite", "gamepad"]
+default = ["doll-infinite", "gamepad", "speech"]
 # A game controller (`pad.rs`). A build without it reads no pad; its
 # controller file is still read.
 gamepad = ["dep:gilrs"]
+# The computer's voice for a highlight's `speak` (`attention.rs`). A build
+# without it says nothing.
+speech = ["dep:tts"]
 # The Injuries widget's Infinite style. A build without it offers the other
 # two styles only.
 doll-infinite = ["dep:gs_field", "dep:gs_field_egui"]

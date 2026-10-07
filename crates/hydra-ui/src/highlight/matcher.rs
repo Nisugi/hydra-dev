@@ -48,6 +48,7 @@ struct Built {
     volume: Option<u8>,
     alert: Option<super::Say>,
     notify: Option<super::Say>,
+    speak: Option<super::Say>,
     rumble: Option<String>,
     cooldown: Duration,
     timer: Option<Timer>,
@@ -104,6 +105,8 @@ pub struct Fired {
     pub alert: Option<String>,
     /// The notification it shows.
     pub notify: Option<String>,
+    /// The words it speaks aloud.
+    pub speak: Option<String>,
     /// The controller's rumble it plays, by its pattern's name.
     pub rumble: Option<String>,
     /// How long before it calls again.
@@ -225,6 +228,7 @@ impl Matcher {
             volume: built.volume,
             alert: built.alert.as_ref().and_then(|say| say.of(&built.name)),
             notify: built.notify.as_ref().and_then(|say| say.of(&built.name)),
+            speak: built.speak.as_ref().and_then(|say| say.of(&built.name)),
             rumble: built.rumble.clone(),
             cooldown: built.cooldown,
             timer: built.timing(""),
@@ -292,6 +296,7 @@ impl Matcher {
                 volume: built.volume,
                 alert: built.alert.as_ref().and_then(|say| say.of(&text)),
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
+                speak: built.speak.as_ref().and_then(|say| say.of(&text)),
                 rumble: built.rumble.clone(),
                 cooldown: built.cooldown,
                 timer: built.timing(&text),
@@ -362,6 +367,7 @@ impl Built {
             volume: None,
             alert: None,
             notify: None,
+            speak: None,
             rumble: None,
             cooldown: self.cooldown,
             flag: None,
@@ -433,6 +439,7 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
         );
     }
     let acts = rule.sound.is_some()
+        || rule.speak.is_some()
         || rule.alert.is_some()
         || rule.notify.is_some()
         || rule.rumble.is_some()
@@ -596,6 +603,7 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         volume: rule.volume,
         alert: rule.alert.clone(),
         notify: rule.notify.clone(),
+        speak: rule.speak.clone(),
         rumble: rule
             .rumble
             .as_deref()
