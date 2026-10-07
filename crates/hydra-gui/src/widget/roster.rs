@@ -194,6 +194,14 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
             here: look.current.is_some(),
             from: None,
         },
+        toggle(
+            ARMS,
+            "Count the appendages",
+            "Arms, claws and tentacles are not listed; on, a line at the foot says how many \
+             there are.",
+            look.arms,
+            default.arms,
+        ),
         Row {
             key: STATUSES.to_owned(),
             label: "Statuses".to_owned(),
@@ -211,14 +219,6 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
             here: !look.statuses.is_empty(),
             from: None,
         },
-        toggle(
-            ARMS,
-            "Count the appendages",
-            "Arms, claws and tentacles are not listed; on, a line at the foot says how many \
-             there are.",
-            look.arms,
-            default.arms,
-        ),
     ]
 }
 
