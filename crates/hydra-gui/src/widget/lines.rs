@@ -259,7 +259,7 @@ fn said<'a>(
 /// Hydra's answer, coloured by what it is about, a table in fixed width;
 /// a linked table drawn as a line with links is, so a click on one is the
 /// link's: one of Hydra's own commands, the game's, or a web page.
-fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) -> Option<Clicked> {
+pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) -> Option<Clicked> {
     use hydra_session::NoticeKind;
     use hydra_session::notice::{Body, NoticeLink};
     use hydra_ui::RunLink;

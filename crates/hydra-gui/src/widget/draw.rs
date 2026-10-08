@@ -146,6 +146,14 @@ pub(super) fn draw(
             scrolled(ui, &mut |ui| clicked = lists::containers(ui, state, own));
             return clicked;
         }
+        Widget::Bestiary => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| {
+                clicked = super::bestiary::bestiary(ui, id, state, own);
+            });
+            return clicked;
+        }
         Widget::Pulse => status::pulse(ui, state, &named("Pulse"), look),
         Widget::Dialog(dialog_id) => {
             let mut sent = None;

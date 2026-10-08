@@ -12,6 +12,7 @@
 //! draws itself; what holds it decides where.
 
 pub(crate) mod aim;
+mod bestiary;
 mod character;
 pub(crate) mod circles;
 mod described;
