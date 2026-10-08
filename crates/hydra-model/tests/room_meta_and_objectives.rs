@@ -69,6 +69,21 @@ mod room_meta {
     }
 
     #[test]
+    fn the_whole_tag_reaches_the_room_and_the_login_rebuild() {
+        // An attribute the codes do not name is kept raw with the rest,
+        // and the login rebuilt from the state sends it again.
+        let state = state_after(&[r#"<roommeta sanctuary="1" locker="1" nearby="7"/>"#]);
+        let meta = state.room.meta.clone().expect("the tag arrived");
+        assert_eq!(meta.attrs.len(), 3);
+        assert_eq!(meta.attrs[2], ("nearby".to_owned(), "7".to_owned()));
+        let login = state.login();
+        assert!(
+            login.contains(r#"<roommeta sanctuary="1" locker="1" nearby="7"/>"#),
+            "{login}"
+        );
+    }
+
+    #[test]
     fn a_room_that_never_stated_its_environment_says_so() {
         assert_eq!(GameState::default().room.meta, None);
     }

@@ -228,7 +228,7 @@ fn a_malformed_attribute_does_not_drop_the_attributes_after_it() {
     let room_meta = meta
         .iter()
         .find_map(|f| match f {
-            Frame::RoomMeta(meta) => Some(*meta),
+            Frame::RoomMeta(meta) => Some(meta.clone()),
             _ => None,
         })
         .expect("roommeta parses");

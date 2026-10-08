@@ -485,8 +485,14 @@ pub struct ItemDetail {
 ///
 /// `Option` on every field: a tag that omits one has not said, and an
 /// unknown is not a fabricated zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// `attrs` is the whole tag as the wire had it, every attribute in order
+/// with its value as a string: an attribute the typed fields do not name,
+/// or a value that is not a number, is kept there and nowhere else.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RoomMeta {
+    /// Every attribute, in wire order, raw.
+    pub attrs: super::Attrs,
     /// `weather=`. Observed: 0, 2.
     pub weather: Option<u32>,
     /// `bonfire=`. Observed: 0, 1 -- a flag in practice.

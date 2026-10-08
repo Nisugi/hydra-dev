@@ -316,7 +316,7 @@ impl GameState {
                 self.prepared_id = hands::object_id(link.as_ref());
             }
             Frame::DialogWidgets(widgets) => self.read_widgets(widgets),
-            Frame::RoomMeta(meta) => self.room.meta = Some(*meta),
+            Frame::RoomMeta(meta) => self.room.meta = Some(meta.clone()),
             Frame::ObjectivesUpdate { action, entries } => {
                 self.objectives.apply(*action, entries);
             }

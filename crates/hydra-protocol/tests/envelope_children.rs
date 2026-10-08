@@ -151,6 +151,39 @@ fn an_objectives_rewards_and_accept_command_are_read() {
     assert!(others(&got).is_empty(), "{got:?}");
 }
 
+/// Every attribute of a `<roommeta>` is kept raw beside the codes: one the
+/// typed fields do not name, and one whose value is not a number, both
+/// survive in wire order.
+#[test]
+fn a_roommetas_attributes_are_all_kept_raw() {
+    let got = frames(r#"<roommeta weather="0" terrain='forest' nearby="1" inside="1"/>"#);
+    let meta = got
+        .iter()
+        .find_map(|frame| match frame {
+            Frame::RoomMeta(meta) => Some(meta.clone()),
+            _ => None,
+        })
+        .expect("roommeta parses");
+    let attrs: Vec<(&str, &str)> = meta
+        .attrs
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str()))
+        .collect();
+    assert_eq!(
+        attrs,
+        [
+            ("weather", "0"),
+            ("terrain", "forest"),
+            ("nearby", "1"),
+            ("inside", "1")
+        ]
+    );
+    assert_eq!(
+        (meta.weather, meta.terrain, meta.inside),
+        (Some(0), None, Some(1))
+    );
+}
+
 /// A room with a locker says so on its `<roommeta>`: kept. The line is the
 /// game's.
 #[test]

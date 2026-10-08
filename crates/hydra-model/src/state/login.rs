@@ -270,23 +270,12 @@ impl GameState {
             login.push_str(&element("compass", &[], &dirs));
         }
         if let Some(meta) = &room.meta {
-            let codes = [
-                ("weather", meta.weather),
-                ("bonfire", meta.bonfire),
-                ("inside", meta.inside),
-                ("water", meta.water),
-                ("sanctuary", meta.sanctuary),
-                ("realm", meta.realm),
-                ("climate", meta.climate),
-                ("terrain", meta.terrain),
-            ];
-            let values: Vec<(&str, String)> = codes
+            // The tag as the wire had it, every attribute, so nothing the
+            // game said about the room is lost in the rebuild.
+            let attrs: Vec<(&str, &str)> = meta
+                .attrs
                 .iter()
-                .filter_map(|(name, code)| code.map(|code| (*name, code.to_string())))
-                .collect();
-            let attrs: Vec<(&str, &str)> = values
-                .iter()
-                .map(|(name, code)| (*name, code.as_str()))
+                .map(|(name, value)| (name.as_str(), value.as_str()))
                 .collect();
             login.push_str(&empty("roommeta", &attrs));
         }

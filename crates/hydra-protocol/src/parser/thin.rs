@@ -311,6 +311,7 @@ fn known_fallback(name: &str, tag: &str) -> Frame {
 fn room_meta(tag: &str) -> crate::frame::RoomMeta {
     let code = |name: &str| text::attribute(tag, name).and_then(|v| v.parse().ok());
     crate::frame::RoomMeta {
+        attrs: text::attributes(tag),
         weather: code("weather"),
         bonfire: code("bonfire"),
         inside: code("inside"),
