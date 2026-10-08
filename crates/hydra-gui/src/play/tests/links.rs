@@ -194,6 +194,42 @@ fn a_menu_never_answered_holds_no_keys_and_is_given_up() {
     assert!(harness.query_by_label("attack").is_none(), "too late");
 }
 
+/// A linked notice's Hydra command goes to the command line with its
+/// symbol, and its game command to the game as a link's does.
+#[test]
+fn a_linked_notice_sends_hydras_command_and_the_games() {
+    use hydra_session::notice::Span;
+    use hydra_session::{Notice, NoticeKind};
+    let mut harness = harness();
+    let notice = Notice::linked(
+        NoticeKind::Info,
+        vec![vec![
+            Span::hydra("kobold", "bestiary kobold"),
+            Span::plain("  "),
+            Span::game("[go]", "go gate"),
+        ]],
+    )
+    .answering();
+    harness
+        .state_mut()
+        .story
+        .hear(&hydra_session::Event::Notice(notice));
+    harness.run();
+    let line = harness.get_by_label("kobold  [go]").rect();
+    click_at(&mut harness, egui::pos2(line.left() + 4.0, line.center().y));
+    click_at(
+        &mut harness,
+        egui::pos2(line.right() - 4.0, line.center().y),
+    );
+    assert_eq!(
+        harness.state().asked,
+        [
+            Asked::Command("bestiary kobold".to_owned()),
+            Asked::FromGame("go gate".to_owned())
+        ]
+    );
+}
+
 /// A command link sends its command, as typed; a click on the line's plain
 /// words does nothing.
 #[test]

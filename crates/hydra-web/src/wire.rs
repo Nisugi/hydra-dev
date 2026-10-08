@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use hydra_model::state::hands::Hand;
 use hydra_model::{GameState, RoomItem};
-use hydra_session::notice::Body;
 use hydra_session::{NoticeKind, Snapshot, State};
 use hydra_ui::theme::Token;
 use hydra_ui::{MenuGroup, PlayView, RunLink, Shown, StyledRun, run_token};
@@ -580,7 +579,7 @@ pub fn line(shown: &Shown) -> Line {
                 NoticeKind::Info | NoticeKind::Debug => Token::Hydra,
             };
             let mut said = plain(&notice.lines().join("\n"), Some(token));
-            said.mono = matches!(notice.body, Body::Mono(_));
+            said.mono = notice.is_mono();
             ("said", None, vec![said])
         }
     };

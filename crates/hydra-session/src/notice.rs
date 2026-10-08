@@ -17,13 +17,14 @@
 //! draws a mono block in a fixed-width box; neither parses anything, and
 //! neither can mistake Hydra's voice for the game's.
 //!
-//! # What is built, and what is not
+//! # Links
 //!
-//! The kind and the two bodies, because each has a user today, and whether
-//! it answers the player ([`Notice::answer`]). **Not** a clickable command
-//! link: nothing here would send one yet, and a field with no writer is an
-//! option with one value. It is named here so it is found when its first
-//! user arrives.
+//! A table may carry links ([`Body::Linked`]): a creature's name that opens
+//! its bestiary entry, a `[go2]` that walks to its ground, a wiki page.
+//! Each line is spans ([`Span`]), a span's link one of Hydra's own
+//! commands, sent with the command symbol before it; a game command, sent
+//! as the game's; or a web address. A frontend with no links draws the
+//! words alone ([`Notice::lines`]).
 
 /// What a notice is about, which is how a frontend colours it.
 ///
@@ -51,6 +52,70 @@ pub enum Body {
     /// Lines whose **columns matter** -- a table. Drawn fixed-width and never
     /// re-wrapped.
     Mono(Vec<String>),
+    /// A table whose cells may be links: each line as its spans, and as
+    /// the words alone for a frontend that draws no links.
+    Linked {
+        /// The words of each line.
+        lines: Vec<String>,
+        /// Each line's spans, in order; their text is the line's.
+        spans: Vec<Vec<Span>>,
+    },
+}
+
+/// What a click on a span does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoticeLink {
+    /// One of Hydra's own commands, without its symbol: `bestiary kobold`.
+    Hydra(String),
+    /// A command for the game: `go gate`.
+    Game(String),
+    /// A web address.
+    Url(String),
+}
+
+/// A piece of a linked line: its words, and what a click on them does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub text: String,
+    pub link: Option<NoticeLink>,
+}
+
+impl Span {
+    /// Words that are no link.
+    #[must_use]
+    pub fn plain(text: impl Into<String>) -> Span {
+        Span {
+            text: text.into(),
+            link: None,
+        }
+    }
+
+    /// Words a click sends as one of Hydra's own commands.
+    #[must_use]
+    pub fn hydra(text: impl Into<String>, command: impl Into<String>) -> Span {
+        Span {
+            text: text.into(),
+            link: Some(NoticeLink::Hydra(command.into())),
+        }
+    }
+
+    /// Words a click sends to the game.
+    #[must_use]
+    pub fn game(text: impl Into<String>, command: impl Into<String>) -> Span {
+        Span {
+            text: text.into(),
+            link: Some(NoticeLink::Game(command.into())),
+        }
+    }
+
+    /// Words a click opens as a web page.
+    #[must_use]
+    pub fn url(text: impl Into<String>, href: impl Into<String>) -> Span {
+        Span {
+            text: text.into(),
+            link: Some(NoticeLink::Url(href.into())),
+        }
+    }
 }
 
 /// One thing Hydra says to the player.
@@ -96,6 +161,20 @@ impl Notice {
         }
     }
 
+    /// A table whose cells may be links: each line as its spans.
+    #[must_use]
+    pub fn linked(kind: NoticeKind, spans: Vec<Vec<Span>>) -> Notice {
+        let lines = spans
+            .iter()
+            .map(|line| line.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        Notice {
+            kind,
+            body: Body::Linked { lines, spans },
+            answer: false,
+        }
+    }
+
     /// This, as an answer to something the player did ([`Notice::answer`]).
     #[must_use]
     pub fn answering(mut self) -> Notice {
@@ -107,7 +186,40 @@ impl Notice {
     #[must_use]
     pub fn lines(&self) -> &[String] {
         match &self.body {
-            Body::Lines(lines) | Body::Mono(lines) => lines,
+            Body::Lines(lines) | Body::Mono(lines) | Body::Linked { lines, .. } => lines,
         }
+    }
+
+    /// Whether its columns matter: a table, linked or not.
+    #[must_use]
+    pub fn is_mono(&self) -> bool {
+        matches!(self.body, Body::Mono(_) | Body::Linked { .. })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A linked notice's lines are its spans' words, for whoever draws no
+    /// links; a table is mono, linked or not.
+    #[test]
+    fn a_linked_notices_lines_are_its_words() {
+        let notice = Notice::linked(
+            NoticeKind::Info,
+            vec![
+                vec![
+                    Span::plain(" 1  "),
+                    Span::hydra("kobold", "bestiary kobold"),
+                    Span::plain("  "),
+                    Span::game("[go]", "go gate"),
+                ],
+                vec![Span::url("Wiki", "https://gswiki.play.net/kobold")],
+            ],
+        );
+        assert_eq!(notice.lines(), [" 1  kobold  [go]", "Wiki"]);
+        assert!(notice.is_mono());
+        assert!(!Notice::line(NoticeKind::Info, "x").is_mono());
+        assert!(Notice::table(NoticeKind::Info, vec![]).is_mono());
     }
 }

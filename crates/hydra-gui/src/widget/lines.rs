@@ -203,7 +203,9 @@ pub(super) fn story(
                 Shown::Hydra(text) => {
                     ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
                 }
-                Shown::Said(notice) => notice_lines(ui, notice),
+                Shown::Said(notice) => {
+                    clicked = clicked.take().or(notice_lines(ui, notice));
+                }
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's
@@ -254,15 +256,19 @@ fn said<'a>(
     }
 }
 
-/// Hydra's answer, coloured by what it is about, a table in fixed width.
-fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) {
+/// Hydra's answer, coloured by what it is about, a table in fixed width;
+/// a linked table drawn as a line with links is, so a click on one is the
+/// link's: one of Hydra's own commands, the game's, or a web page.
+fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) -> Option<Clicked> {
     use hydra_session::NoticeKind;
-    use hydra_session::notice::Body;
+    use hydra_session::notice::{Body, NoticeLink};
+    use hydra_ui::RunLink;
     let color = match notice.kind {
         NoticeKind::Error => theme::color(ui.ctx(), T::Wrong),
         NoticeKind::Warn => theme::color(ui.ctx(), T::Warning),
         NoticeKind::Info | NoticeKind::Debug => theme::color(ui.ctx(), T::Hydra),
     };
+    let mut clicked = None;
     match &notice.body {
         Body::Lines(lines) => {
             for line in lines {
@@ -274,7 +280,46 @@ fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) {
                 ui.label(egui::RichText::new(line).monospace().color(color));
             }
         }
+        Body::Linked { spans, .. } => {
+            let hex = format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
+            for line in spans {
+                // Hydra's own command goes with its symbol before it; the
+                // game's as the game's own link; a page as a page.
+                let runs: Vec<StyledRun> = line
+                    .iter()
+                    .map(|span| StyledRun {
+                        text: span.text.clone(),
+                        monospace: true,
+                        color: Some(hex.clone()),
+                        link: span.link.as_ref().map(|link| match link {
+                            NoticeLink::Hydra(command) | NoticeLink::Game(command) => {
+                                RunLink::Command {
+                                    command: command.clone(),
+                                }
+                            }
+                            NoticeLink::Url(href) => RunLink::Url { href: href.clone() },
+                        }),
+                        ..StyledRun::default()
+                    })
+                    .collect();
+                let job = text::job(&runs, ui.style(), &theme::palette(ui.ctx()));
+                let acted = ui.scope(|ui| text::linked(ui, job, &runs)).inner;
+                let Some(text::Acted::Clicked(RunLink::Command { command }, _)) = &acted else {
+                    clicked = clicked.or(acted.map(Clicked::from));
+                    continue;
+                };
+                let hydras = line.iter().any(
+                    |span| matches!(&span.link, Some(NoticeLink::Hydra(own)) if own == command),
+                );
+                clicked = Some(if hydras {
+                    Clicked::Command(command.clone())
+                } else {
+                    Clicked::FromGame(command.clone())
+                });
+            }
+        }
     }
+    clicked
 }
 
 /// A line's runs as the text they say.
