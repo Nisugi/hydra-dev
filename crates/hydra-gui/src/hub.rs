@@ -53,6 +53,8 @@ pub(crate) enum HubAction {
     Highlights,
     /// Open the hotbar editor.
     Hotbars,
+    /// Open the Map Explorer.
+    Map,
 }
 
 /// The buttons that open Hydra's editors and its settings, right to left:
@@ -74,6 +76,11 @@ fn editors(ui: &mut egui::Ui) -> Option<HubAction> {
             "Theme",
             "Make a theme: its colours and its shape",
             HubAction::Theme,
+        ),
+        (
+            "Map",
+            "The whole map: any area, a room found, and where everyone stands",
+            HubAction::Map,
         ),
         (
             "Settings",

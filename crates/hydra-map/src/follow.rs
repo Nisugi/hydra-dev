@@ -157,6 +157,12 @@ const COMPASS: [&str; 19] = [
 ];
 
 impl Follower {
+    /// The room the character was last found in, by the map's number.
+    #[must_use]
+    pub fn room(&self) -> Option<u32> {
+        self.last.map(|(_, room)| room.0)
+    }
+
     /// The ways out of the room the character was last found in, on `map`,
     /// that are not the compass's ([`ways_out_of`]).
     #[must_use]

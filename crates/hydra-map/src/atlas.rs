@@ -231,6 +231,25 @@ impl Atlas {
             .len()
     }
 
+    /// The areas' names, in order: what the Explorer lists.
+    #[must_use]
+    pub fn area_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.areas.iter().cloned().collect();
+        names.sort();
+        names
+    }
+
+    /// The sheet named `name`, laid out; `None` while it is not, and then
+    /// it is asked for, so it comes.
+    #[must_use]
+    pub fn sheet(&self, name: &str) -> Option<Arc<MapScene>> {
+        let laid = self.laid(name);
+        if laid.is_none() {
+            self.ask(name);
+        }
+        laid
+    }
+
     pub(crate) fn laid(&self, area: &str) -> Option<Arc<MapScene>> {
         self.scenes
             .read()

@@ -9,8 +9,47 @@ use std::sync::{Arc, OnceLock};
 use hydra_map::{Atlas, Follower, Map, MinimapView};
 use hydra_session::Snapshot;
 
+use crate::seat::Seat;
+
 /// The map and its areas, or why there is none.
 type Ready = Result<(Arc<Map>, Arc<Atlas>), String>;
+
+/// The Map Explorer's window, while it is open: any area, a room found,
+/// and where every character stands.
+impl super::App {
+    pub(super) fn explorer_window(&mut self, context: &egui::Context, seats: &[Arc<Seat>]) {
+        if !self.explorer.open {
+            return;
+        }
+        let standing: Vec<crate::explorer::Standing> = seats
+            .iter()
+            .filter_map(|seat| {
+                Some(crate::explorer::Standing {
+                    name: seat.name.clone(),
+                    room: self.mapped.room_of(seat.id)?,
+                })
+            })
+            .collect();
+        let loaded = self.mapped.loaded().cloned();
+        let explorer = &mut self.explorer;
+        let closed = self.placements.show(
+            context,
+            EXPLORER,
+            egui::ViewportId::from_hash_of(EXPLORER),
+            ([1100.0, 720.0], format!("Map — {}", super::TITLE)),
+            |ui| {
+                egui::CentralPanel::default()
+                    .show(ui, |ui| explorer.show(ui, loaded.as_ref(), &standing));
+            },
+        );
+        if closed {
+            self.explorer.open = false;
+        }
+    }
+}
+
+/// The Explorer's window, kept where it was left.
+const EXPLORER: &str = "explorer";
 
 /// The map, once asked for, and each character's follower.
 #[derive(Default)]
@@ -51,6 +90,25 @@ impl Mapped {
             let _ = ready.set(Err(format!("the map could not be loaded: {why}")));
         }
         self.ready = Some(ready);
+    }
+
+    /// Load the map if it is not yet: the Explorer opened before any
+    /// minimap asked.
+    pub(super) fn wanted(&mut self, data: &Path) {
+        self.start(data);
+    }
+
+    /// The map and its atlas, once loaded.
+    pub(super) fn loaded(&self) -> Option<&(Arc<Map>, Arc<Atlas>)> {
+        self.ready
+            .as_ref()
+            .and_then(|ready| ready.get())
+            .and_then(|ready| ready.as_ref().ok())
+    }
+
+    /// Where `session`'s character was last found, by the map's number.
+    pub(super) fn room_of(&self, session: u32) -> Option<u32> {
+        self.followers.get(&session).and_then(Follower::room)
     }
 
     /// The ways out of the room `session`'s character was last found in that

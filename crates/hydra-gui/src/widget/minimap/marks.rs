@@ -32,7 +32,7 @@ fn kind(mark: &str) -> Option<(T, &'static str)> {
 
 /// Each marked room and way-in dot of `scene`, a small dot of its kind's
 /// colour at its top right, as dim as `fade` says for its building.
-pub(super) fn draw_marks(
+pub(crate) fn draw_marks(
     painter: &egui::Painter,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
@@ -72,7 +72,7 @@ pub(super) fn draw_marks(
 /// The buildings' names on `scene`, once a cell is `LABELS_FROM` pixels:
 /// above its top-left, else below, right or left of it, wherever it covers
 /// no room drawn; none at all where every place would.
-pub(super) fn draw_labels(
+pub(crate) fn draw_labels(
     painter: &egui::Painter,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
@@ -113,7 +113,7 @@ pub(super) fn draw_labels(
 
 /// The card for the room `pointed` finds under the pointer, if any; not
 /// while a button is down or let go, or the click would land on it.
-pub(super) fn hover(
+pub(crate) fn hover(
     ui: &egui::Ui,
     response: &egui::Response,
     pointed: &dyn Fn(Pos2) -> Option<u32>,

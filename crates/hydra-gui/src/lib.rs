@@ -17,6 +17,7 @@ mod carry;
 mod disk;
 mod doll_art;
 mod doll_import;
+mod explorer;
 #[cfg(test)]
 mod fixture;
 mod fonts;

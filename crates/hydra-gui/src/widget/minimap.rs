@@ -218,7 +218,7 @@ fn pointer(
 }
 
 /// One sheet's lines, each as dim as `fade` says for the building it is in.
-fn draw_lines(
+pub(crate) fn draw_lines(
     painter: &egui::Painter,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
@@ -231,7 +231,7 @@ fn draw_lines(
 }
 
 /// One sheet's rooms and way-in dots, over its lines.
-fn draw_rooms(
+pub(crate) fn draw_rooms(
     painter: &egui::Painter,
     rect: Rect,
     scene: &MapScene,
@@ -393,7 +393,7 @@ fn click_asks(ui: &egui::Ui, pointed: Option<u32>, goal: Option<u32>) -> Option<
 /// The room drawn nearest `at` within `reach` cells on any of `layers`
 /// (each sheet and where it is drawn), or the room behind the way-in dot
 /// there.
-fn hit(layers: &[(&MapScene, Vec2)], at: Vec2, reach: f32) -> Option<u32> {
+pub(crate) fn hit(layers: &[(&MapScene, Vec2)], at: Vec2, reach: f32) -> Option<u32> {
     layers
         .iter()
         .flat_map(|&(scene, offset)| {
@@ -523,7 +523,7 @@ fn draw_doors(
     }
 }
 
-fn waiting(painter: &egui::Painter, rect: Rect, why: &str) {
+pub(crate) fn waiting(painter: &egui::Painter, rect: Rect, why: &str) {
     painter.text(
         rect.center(),
         egui::Align2::CENTER_CENTER,
@@ -534,12 +534,14 @@ fn waiting(painter: &egui::Painter, rect: Rect, why: &str) {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn cell((x, y): (i32, i32)) -> Vec2 {
+pub(crate) fn cell((x, y): (i32, i32)) -> Vec2 {
     vec2(x as f32, y as f32)
 }
 
 pub(crate) mod look;
 mod marks;
+
+pub(crate) use marks::{draw_labels, draw_marks, hover as draw_hover};
 mod ocean;
 mod route;
 #[cfg(test)]

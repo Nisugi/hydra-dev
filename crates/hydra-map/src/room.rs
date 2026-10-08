@@ -2,6 +2,68 @@
 
 use cena_map::{Map, RoomId};
 
+/// A room a find turned up: its number, its title and its area.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub id: u32,
+    pub title: String,
+    pub area: String,
+}
+
+/// The rooms `text` names, at most `limit`: the room of that number; of
+/// that game number (`u7120`, or digits of seven or more); whose title
+/// holds the words; or that carries the tag. Nothing for nothing typed.
+#[must_use]
+pub fn found(map: &Map, text: &str, limit: usize) -> Vec<Found> {
+    let wanted = text.trim();
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let of = |room: &cena_map::Room| Found {
+        id: room.id.0,
+        title: room
+            .title
+            .first()
+            .map(|t| t.trim_matches(['[', ']']).to_owned())
+            .unwrap_or_default(),
+        area: room.area.clone().unwrap_or_default(),
+    };
+    let digits = wanted.strip_prefix(['u', 'U']).unwrap_or(wanted);
+    if let Ok(number) = digits.parse::<i64>() {
+        let mut rooms: Vec<Found> = Vec::new();
+        if !wanted.starts_with(['u', 'U'])
+            && let Ok(id) = u32::try_from(number)
+            && let Some(room) = map.room(RoomId(id))
+        {
+            rooms.push(of(room));
+        }
+        for id in map.ids_for_uid(cena_map::Uid(number)) {
+            if let Some(room) = map.room(*id)
+                && !rooms.iter().any(|found| found.id == id.0)
+            {
+                rooms.push(of(room));
+            }
+        }
+        return rooms;
+    }
+    let lower = wanted.to_lowercase();
+    let mut rooms: Vec<Found> = map
+        .rooms()
+        .iter()
+        .filter(|room| {
+            room.tags.iter().any(|tag| tag.to_lowercase() == lower)
+                || room
+                    .title
+                    .iter()
+                    .any(|title| title.to_lowercase().contains(&lower))
+        })
+        .take(limit)
+        .map(of)
+        .collect();
+    rooms.sort_by_key(|found| found.id);
+    rooms
+}
+
 /// Room `id` in words: its number and uid, its title and
 /// where it is, what it looks like, and its ways out, a line each; `brief`,
 /// its number and title alone. `None` when the map has no such room.
