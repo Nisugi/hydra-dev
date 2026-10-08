@@ -3,6 +3,7 @@
 
 pub mod actor;
 pub mod alias;
+pub mod ask;
 pub mod bestiary;
 pub mod character_store;
 pub mod claimant;
@@ -21,6 +22,7 @@ pub mod store;
 pub mod supervisor;
 
 pub use actor::{EndReason, Session, SessionActor, SessionEnd};
+pub use ask::{Listener, Lost, Reply};
 pub use command::{Farewell, Origin, Outcome, SessionHandle, Snapshot, Taker};
 pub use event::Event;
 pub use lifecycle::{Generation, State};
