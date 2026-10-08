@@ -25,6 +25,7 @@ impl super::App {
             .iter()
             .filter_map(|seat| {
                 Some(crate::explorer::Standing {
+                    session: seat.id,
                     name: seat.name.clone(),
                     room: self.mapped.room_of(seat.id)?,
                 })
@@ -32,18 +33,25 @@ impl super::App {
             .collect();
         let loaded = self.mapped.loaded().cloned();
         let explorer = &mut self.explorer;
+        let mut asked = Vec::new();
         let closed = self.placements.show(
             context,
             EXPLORER,
             egui::ViewportId::from_hash_of(EXPLORER),
             ([1100.0, 720.0], format!("Map — {}", super::TITLE)),
             |ui| {
-                egui::CentralPanel::default()
-                    .show(ui, |ui| explorer.show(ui, loaded.as_ref(), &standing));
+                egui::CentralPanel::default().show(ui, |ui| {
+                    asked.extend(explorer.show(ui, loaded.as_ref(), &standing));
+                });
             },
         );
         if closed {
             self.explorer.open = false;
+        }
+        for (session, ask) in asked {
+            if let Some(seat) = seats.iter().find(|seat| seat.id == session) {
+                self.asked(context, seats, seat, ask);
+            }
         }
     }
 }

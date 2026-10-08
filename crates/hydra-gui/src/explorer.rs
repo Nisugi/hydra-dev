@@ -8,7 +8,13 @@
 //! its area and centres on it, ringed. Every character playing is marked
 //! on the sheet it stands on, by name. The wheel zooms about the pointer,
 //! a drag pans, and the pointer's room shows its card, as the minimap's
-//! does. A click chooses a room, for its details (`chosen`).
+//! does. A click chooses a room, and its details show down the right:
+//! its numbers, its area, where it is, what it looks like, its tags, and
+//! its exits, each with how it is crossed and where it leads; an exit into
+//! another area is coloured and names that area, and a click on where it
+//! leads chooses that room. For the character picked among those playing,
+//! *Walk here* sends its `go2`, *Show route* its `route2`, and *Say* puts
+//! the room in its story.
 //!
 //! The sheets are the atlas's, the same the minimaps draw, drawn with the
 //! minimap's own painters (`crate::widget::minimap`).
@@ -16,7 +22,7 @@
 use std::sync::Arc;
 
 use egui::{Id, Pos2, Sense, Stroke, Vec2, vec2};
-use hydra_map::{Atlas, Map, MapScene};
+use hydra_map::{Atlas, Map, MapScene, RoomId};
 
 use crate::theme::{self, T};
 use crate::widget::minimap;
@@ -43,14 +49,22 @@ pub(crate) struct Explorer {
     camera: Option<(Vec2, f32)>,
     /// A room to centre on at the next frame, once its sheet is there.
     goto: Option<u32>,
+    /// The character the buttons act for, by session; none, the first.
+    who: Option<u32>,
 }
 
-/// Where a character stands, for the marker: its name and its room.
+/// Where a character stands, for the marker: its session, its name and
+/// its room.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Standing {
+    pub(crate) session: u32,
     pub(crate) name: String,
     pub(crate) room: u32,
 }
+
+/// What the Explorer asked of a character: the session, and the ask as
+/// the play window makes it.
+pub(crate) type Asked = (u32, crate::play::Asked);
 
 impl Explorer {
     /// Draw the window's inside: the finder down the left, the sheet across
@@ -61,10 +75,11 @@ impl Explorer {
         ui: &mut egui::Ui,
         loaded: Option<&(Arc<Map>, Arc<Atlas>)>,
         standing: &[Standing],
-    ) {
+    ) -> Vec<Asked> {
+        let mut asked = Vec::new();
         let Some((map, atlas)) = loaded else {
             ui.centered_and_justified(|ui| ui.weak("Loading the map."));
-            return;
+            return asked;
         };
         if self.area.is_none() {
             self.area = standing
@@ -76,7 +91,113 @@ impl Explorer {
         egui::Panel::left(egui::Id::new("explorer-finder"))
             .default_size(260.0)
             .show(ui, |ui| self.finder(ui, map, atlas, standing));
+        if self.chosen.is_some() {
+            egui::Panel::right(egui::Id::new("explorer-details"))
+                .default_size(320.0)
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("explorer-room")
+                        .show(ui, |ui| {
+                            asked.extend(self.details(ui, map, atlas, standing));
+                        });
+                });
+        }
         egui::CentralPanel::default().show(ui, |ui| self.sheet(ui, atlas, standing));
+        asked
+    }
+
+    /// The character the buttons act for: the one picked, else the first.
+    fn who<'a>(&self, standing: &'a [Standing]) -> Option<&'a Standing> {
+        self.who
+            .and_then(|who| standing.iter().find(|s| s.session == who))
+            .or_else(|| standing.first())
+    }
+
+    /// The room chosen, in full, and what to do about it.
+    fn details(
+        &mut self,
+        ui: &mut egui::Ui,
+        map: &Map,
+        atlas: &Atlas,
+        standing: &[Standing],
+    ) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        let Some(id) = self.chosen else {
+            return asked;
+        };
+        let Some(room) = map.room(RoomId(id)) else {
+            ui.weak(format!("The map has no room {id}."));
+            return asked;
+        };
+        let title = room
+            .title
+            .last()
+            .map_or("", String::as_str)
+            .trim_matches(['[', ']']);
+        ui.heading(title);
+        let uids: Vec<String> = room.uid.iter().map(|uid| format!("u{}", uid.0)).collect();
+        ui.weak(format!("Room {id}  {}", uids.join(" ")));
+        let area = atlas.area_of(id).map(str::to_owned);
+        if let Some(area) = &area {
+            ui.weak(format!("Area: {}", area.replace('-', " ")));
+        }
+        for (name, value) in [
+            ("Location", room.location.as_deref()),
+            ("Terrain", room.terrain.as_deref()),
+            ("Climate", room.climate.as_deref()),
+        ] {
+            if let Some(value) = value {
+                ui.label(format!("{name}: {value}"));
+            }
+        }
+        if !room.tags.is_empty() {
+            ui.label(format!("Tags: {}", room.tags.join(", ")));
+        }
+        ui.add_space(4.0);
+        if let Some(who) = self.who(standing) {
+            if standing.len() > 1 {
+                egui::ComboBox::from_id_salt("explorer-who")
+                    .selected_text(&who.name)
+                    .show_ui(ui, |ui| {
+                        for each in standing {
+                            if ui
+                                .selectable_label(each.session == who.session, &each.name)
+                                .clicked()
+                            {
+                                self.who = Some(each.session);
+                            }
+                        }
+                    });
+            }
+            ui.horizontal(|ui| {
+                let send = |line: String| (who.session, crate::play::Asked::Command(line));
+                if ui
+                    .button("Walk here")
+                    .on_hover_text(format!("{}: .go2 {id}", who.name))
+                    .clicked()
+                {
+                    asked.push(send(format!("go2 {id}")));
+                }
+                if ui
+                    .button("Show route")
+                    .on_hover_text(format!("{}: .route2 {id}, on the minimap", who.name))
+                    .clicked()
+                {
+                    asked.push(send(format!("route2 {id}")));
+                }
+                if ui
+                    .button("Say")
+                    .on_hover_text(format!("The room, in {}'s story", who.name))
+                    .clicked()
+                {
+                    asked.push((who.session, crate::play::Asked::Room { id, brief: false }));
+                }
+            });
+        } else {
+            ui.weak("No character is playing.");
+        }
+        self.look(ui, map, atlas, room, area.as_deref());
+        asked
     }
 
     /// The area picker, the search box and what it found, and who stands
@@ -149,6 +270,63 @@ impl Explorer {
                     self.go_to(who.room, atlas);
                 }
             }
+        }
+    }
+
+    /// What the room looks like, its ways out, and its exits: each with
+    /// how it is crossed and where it leads, one into another area coloured
+    /// and naming that area; a click on where it leads chooses that room.
+    fn look(
+        &mut self,
+        ui: &mut egui::Ui,
+        map: &Map,
+        atlas: &Atlas,
+        room: &hydra_map::Room,
+        area: Option<&str>,
+    ) {
+        ui.add_space(4.0);
+        if let Some(description) = room.description.last() {
+            ui.add(egui::Label::new(egui::RichText::new(description).weak()).wrap());
+        }
+        if let Some(paths) = room.paths.last() {
+            ui.weak(paths);
+        }
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new(format!("Exits ({})", room.exits.len())).strong());
+        let mut go = None;
+        for exit in &room.exits {
+            let to = exit.to.0;
+            let led = map
+                .room(exit.to)
+                .and_then(|room| room.title.last())
+                .map_or_else(
+                    || format!("#{to}"),
+                    |t| t.trim_matches(['[', ']']).to_owned(),
+                );
+            let elsewhere = atlas
+                .area_of(to)
+                .filter(|other| area != Some(other))
+                .map(str::to_owned);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(crossing(&exit.crossing));
+                let shown = egui::RichText::new(format!("\u{2192} {led}"));
+                let shown = match &elsewhere {
+                    Some(_) => shown.color(theme::color(ui.ctx(), T::Accent)),
+                    None => shown,
+                };
+                if ui
+                    .add(egui::Label::new(shown).sense(Sense::click()))
+                    .clicked()
+                {
+                    go = Some(to);
+                }
+                if let Some(other) = &elsewhere {
+                    ui.weak(format!("in {}", other.replace('-', " ")));
+                }
+            });
+        }
+        if let Some(to) = go {
+            self.go_to(to, atlas);
         }
     }
 
@@ -241,6 +419,24 @@ impl Explorer {
         {
             self.chosen = Some(room);
         }
+    }
+}
+
+/// A crossing in words: the command, or what kind of crossing it is.
+fn crossing(crossing: &hydra_map::Crossing) -> String {
+    match crossing {
+        hydra_map::Crossing::Command(command) => command.clone(),
+        hydra_map::Crossing::Steps(steps) => format!("{} steps", steps.len()),
+        hydra_map::Crossing::Routine(routine) => {
+            let said = format!("{routine:?}");
+            format!(
+                "routine: {}",
+                said.split(['(', ' ', '{']).next().unwrap_or(&said)
+            )
+        }
+        hydra_map::Crossing::PassThrough(_) => "pass through".to_owned(),
+        hydra_map::Crossing::Unported(_) => "not walked yet".to_owned(),
+        hydra_map::Crossing::Unknown(name) => format!("unknown: {name}"),
     }
 }
 

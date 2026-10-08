@@ -231,6 +231,12 @@ impl Atlas {
             .len()
     }
 
+    /// The area room `room` belongs to, as the map was laid out.
+    #[must_use]
+    pub fn area_of(&self, room: u32) -> Option<&str> {
+        self.area_of.get(&room).map(String::as_str)
+    }
+
     /// The areas' names, in order: what the Explorer lists.
     #[must_use]
     pub fn area_names(&self) -> Vec<String> {
