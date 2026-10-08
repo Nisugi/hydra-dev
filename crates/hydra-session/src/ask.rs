@@ -13,8 +13,13 @@
 //! time the wait ran out. [`Reply::prompt_closed`] says which. A command
 //! can answer in more than one burst with a prompt after each (`incant`
 //! is a prepare and a cast), so the answer is held open for a short quiet
-//! spell after its prompt and takes what follows, prompts and all: a line
-//! is never taken for the next command's answer.
+//! spell after its prompt and takes what follows, prompts and all, and
+//! for as long as the roundtime it stated lasts (a cast's effect comes
+//! when its cast time ends). And nothing is written while the game is
+//! still talking: a line asked waits for a quiet spell first, so what a
+//! command of the player's left in the stream is not taken for the
+//! answer either. A line is never taken for the next command's answer,
+//! and one answer taken wrongly does not shift every answer after it.
 //!
 //! The roundtime is read from the state at the close: how many seconds
 //! the game said remain, as the game counts them, never the absolute
@@ -37,8 +42,13 @@ use crate::lifecycle::State;
 /// answers most lines within a second, a lagging one within a few.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(3);
 
-/// How long an answer is held open after its prompt for more of itself.
+/// How long an answer is held open after its prompt for more of itself,
+/// and how long the stream must be quiet before a line is written.
 pub const SETTLE: Duration = Duration::from_millis(300);
+
+/// The longest a line waits for the stream to go quiet before it is
+/// written anyway.
+pub const QUIET_WAIT: Duration = Duration::from_secs(2);
 
 /// The longest a stated roundtime is honoured before a line is sent
 /// anyway: a stuck clock does not hold a caller for ever.
@@ -123,6 +133,7 @@ impl Listener {
     /// The connection or the session went, or the stop was cancelled.
     pub async fn ask(&mut self, line: &str, origin: Origin, wait: Duration) -> Result<Reply, Lost> {
         self.out_of_roundtime().await?;
+        self.quiet().await?;
         if self.stop.is_cancelled() {
             return Err(Lost::Stopped);
         }
@@ -154,11 +165,21 @@ impl Listener {
                 break;
             }
         }
-        // The rest of the answer, if it comes in more bursts: until a
-        // quiet spell.
+        // The roundtime and cast time the answer stated, read as each
+        // burst of it comes: the most seen is the command's own.
+        self.stated(&mut reply);
+        // The rest of the answer: what comes while the roundtime it
+        // stated lasts, then until a quiet spell.
+        let most = Instant::now() + LONGEST_ROUNDTIME;
+        while self.in_roundtime() && Instant::now() < most {
+            let (fresh, _) = self.hold_until(Instant::now() + SETTLE).await?;
+            reply.lines.extend(fresh.lines);
+            self.stated(&mut reply);
+        }
         let mut quiet = Instant::now() + SETTLE;
         loop {
             let (fresh, _) = self.hold_until(quiet).await?;
+            self.stated(&mut reply);
             if !fresh.lines.is_empty() {
                 reply.lines.extend(fresh.lines);
                 quiet = Instant::now() + SETTLE;
@@ -168,9 +189,41 @@ impl Listener {
             }
         }
         reply.arrived = self.state.arrivals != arrivals;
-        reply.roundtime = self.state.roundtime_remaining().filter(|left| *left > 0);
-        reply.cast_time = self.state.casttime_remaining().filter(|left| *left > 0);
         Ok(reply)
+    }
+
+    /// The roundtime and cast time the game states now, kept on `reply`
+    /// when more than it has.
+    fn stated(&self, reply: &mut Reply) {
+        let roundtime = self.state.roundtime_remaining().filter(|left| *left > 0);
+        let cast_time = self.state.casttime_remaining().filter(|left| *left > 0);
+        reply.roundtime = reply.roundtime.max(roundtime);
+        reply.cast_time = reply.cast_time.max(cast_time);
+    }
+
+    /// Whether the game's roundtime or cast time is still running.
+    fn in_roundtime(&self) -> bool {
+        self.state.roundtime_remaining().unwrap_or(0) > 0
+            || self.state.casttime_remaining().unwrap_or(0) > 0
+    }
+
+    /// Until nothing has come from the game for [`SETTLE`], or
+    /// [`QUIET_WAIT`] has passed: what was still coming is nobody's
+    /// answer.
+    ///
+    /// # Errors
+    ///
+    /// The connection or the session went, or the stop was cancelled.
+    pub async fn quiet(&mut self) -> Result<(), Lost> {
+        let most = Instant::now() + QUIET_WAIT;
+        let mut quiet = Instant::now() + SETTLE;
+        while Instant::now() < quiet.min(most) {
+            let (fresh, _) = self.hold_until(quiet.min(most)).await?;
+            if !fresh.lines.is_empty() || fresh.prompt {
+                quiet = Instant::now() + SETTLE;
+            }
+        }
+        Ok(())
     }
 
     /// Fold what the game says for `most`, so the state is current.

@@ -159,3 +159,35 @@ A light blue glow surrounds you.
     assert_eq!(reply.texts(), ["You guess Kraken's Fall."], "{reply:?}");
     running.abort();
 }
+
+/// What the player's own command left in the stream is not taken for
+/// the next line's answer: the ask waits for quiet first.
+#[tokio::test(start_paused = true)]
+async fn a_players_leftover_is_not_the_answer() {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut listener = Listener::join(&handle, CancellationToken::new())
+        .await
+        .expect("a running session");
+    game.say(
+        b"A haze of black mist gathers around you as you prepare Rapid Fire...
+Your spell is ready.
+<prompt time=\"100\">&gt;</prompt>
+",
+    );
+    game.answer(
+        "splash",
+        b"You just splashed yourself!
+<prompt time=\"100\">&gt;</prompt>
+",
+    );
+    let reply = listener
+        .ask("splash", Origin::Player, Duration::from_secs(3))
+        .await
+        .expect("asked");
+    assert_eq!(reply.texts(), ["You just splashed yourself!"], "{reply:?}");
+    running.abort();
+}
