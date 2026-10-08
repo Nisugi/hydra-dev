@@ -634,6 +634,16 @@ impl CreatureInstance {
         template_boss(&self.name)
     }
 
+    /// The bestiary's template for this creature, by its name, the boon
+    /// adjective stripped when the name as it is has none.
+    #[must_use]
+    pub fn template(&self) -> Option<&'static crate::state::creature::Creature> {
+        by_name(&self.name)
+            .first()
+            .copied()
+            .or_else(|| without_boon(&self.name).and_then(|n| by_name(&n).first().copied()))
+    }
+
     /// A bare appendage of something else -- an arm, a claw, a tentacle --
     /// rather than a creature of its own; the kraken tentacles that are
     /// creatures excepted. A target list leaves these out, and may count

@@ -359,6 +359,9 @@ pub(crate) struct Target {
     pub(crate) current: bool,
     /// One the bestiary calls a boss.
     pub(crate) boss: bool,
+    /// What the bestiary says of it, for a hint and its entry: its
+    /// template's name, level and hit points.
+    pub(crate) codex: Option<(String, Option<i32>, Option<String>)>,
     /// Its statuses, as the look says them.
     pub(crate) statuses: Vec<String>,
     /// Its health, 0-100, when the game states it.
@@ -416,6 +419,18 @@ pub(crate) fn targets(
             tag,
             current: current == Some(creature.id),
             boss: creature.is_boss(),
+            codex: creature.template().map(|template| {
+                (
+                    template.name.clone(),
+                    template.level,
+                    template.max_hp.map(|hp| match hp {
+                        hydra_model::state::creature::Stat::Exact(hp) => hp.to_string(),
+                        hydra_model::state::creature::Stat::Range(low, high) => {
+                            format!("{low}-{high}")
+                        }
+                    }),
+                )
+            }),
             statuses: creature
                 .statuses(now)
                 .into_iter()
@@ -482,9 +497,25 @@ fn draw_target(
                 (&id, target.noun.as_deref().unwrap_or_default()),
                 color,
             );
-            let clicked = say(ui, &[name], own);
+            let mut clicked = say(ui, &[name], own);
             if let Some(tag) = &target.tag {
                 ui.weak(format!("({tag})"));
+            }
+            // The book: a hint of its level and hit points, and its entry.
+            if let (true, Some((template, level, hp))) = (own, &target.codex) {
+                let hint = match (level, hp) {
+                    (Some(level), Some(hp)) => format!("Level {level}, HP {hp}"),
+                    (Some(level), None) => format!("Level {level}"),
+                    (None, Some(hp)) => format!("HP {hp}"),
+                    (None, None) => template.clone(),
+                };
+                if ui
+                    .small_button("\u{1f4d6}")
+                    .on_hover_text(format!("{hint}; its bestiary entry"))
+                    .clicked()
+                {
+                    clicked = Some(Clicked::Command(format!("bestiary {template}")));
+                }
             }
             if !target.statuses.is_empty() {
                 ui.weak(target.statuses.join(", "));
