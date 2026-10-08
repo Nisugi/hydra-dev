@@ -155,6 +155,31 @@ fn a_tab_moves_along_its_strip() {
     );
 }
 
+/// A tab dragged along its strip and let go over another tab takes that
+/// tab's place, with Arrange off and with it on.
+#[test]
+fn a_tab_dragged_along_its_strip_takes_the_place_it_is_let_go_over() {
+    for arrange in [false, true] {
+        let mut harness = stacked();
+        harness.state_mut().play.arranging = arrange;
+        harness.run();
+        let injuries = harness
+            .get_by_role_and_label(Role::Button, "Injuries")
+            .rect();
+        let hydra = harness.get_by_role_and_label(Role::Button, "Hydra").rect();
+        drag(&mut harness, injuries.center(), hydra.center());
+        assert_eq!(
+            stacks(&harness, "Hydra"),
+            [vec![Widget::Injuries, Widget::Hydra]],
+            "arranging: {arrange}"
+        );
+        assert!(
+            harness.query_by_label(crate::fixture::TOLD).is_some(),
+            "Hydra still shows, arranging: {arrange}"
+        );
+    }
+}
+
 /// A tab is called what its page says, and a quiet one marks nothing.
 #[test]
 fn a_tab_is_named_and_quieted_from_its_page() {

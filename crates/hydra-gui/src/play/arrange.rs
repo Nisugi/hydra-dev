@@ -18,7 +18,7 @@
 
 use egui::{Align2, CursorIcon, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2};
 
-use crate::layout::{Cell, Custom, SMALLEST_CELL, Taking, stacks_at, tabs_and_body};
+use crate::layout::{Cell, Custom, SMALLEST_CELL, Taking, stacks_at, tab_at, tabs_and_body};
 use crate::snap;
 use crate::theme::{self, T, readable_on};
 
@@ -187,13 +187,14 @@ pub(super) fn cells(
         owners: &owners,
     };
     let mut landing = None;
+    let mut reorder = None;
     for (index, cell) in custom.cells.iter_mut().enumerate() {
         let rect = rects[index].translate(inside.min.to_vec2());
         let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
         let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip);
         let mut clicked = None;
         let stack = cell.tabs.clone();
-        for (at, (tab, tab_rect)) in stack.iter().zip(tabs).enumerate() {
+        for (at, (tab, tab_rect)) in stack.iter().zip(tabs.iter().copied()).enumerate() {
             let response = ui.interact(
                 tab_rect,
                 Id::new(("arrange-tab", holder, tab.id)),
@@ -201,6 +202,20 @@ pub(super) fn cells(
             );
             if response.clicked() {
                 clicked = Some(at);
+            }
+            // Over its own strip, a dragged tab takes the place it is let
+            // go over; the gesture's landing is nowhere then.
+            if let Some(pointer) = response.interact_pointer_pos()
+                && rect.contains(pointer)
+                && let Some(to) = tab_at(&tabs, pointer)
+                && to != at
+            {
+                if response.dragged() {
+                    super::draw::slot_mark(ui, &tabs, at, to);
+                }
+                if response.drag_stopped() {
+                    reorder = Some((index, at, to));
+                }
             }
             let taking = Taking::Tab(tab.id);
             let name = tab.widget.name();
@@ -218,6 +233,11 @@ pub(super) fn cells(
         let response = overlay(ui, body, holder, placed.id, &names);
         let taking = Taking::Cell(placed.id);
         landing = landing.or(arranging.follow(ui, &response, gesture, taking, index, &names, cell));
+    }
+    if let Some((cell, at, to)) = reorder
+        && let Some(cell) = custom.cells.get_mut(cell)
+    {
+        cell.move_tab(at, to);
     }
     match landing? {
         Landing::Out(released) => return Some(released),

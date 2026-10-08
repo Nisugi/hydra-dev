@@ -81,6 +81,8 @@ pub(super) struct Drawing<'a> {
     pub(super) unread: Vec<u32>,
     /// Where each widget showing was drawn, by placed id.
     pub(super) rects: Vec<(u32, egui::Rect)>,
+    /// A tab was dragged to a new place in its strip: the layout changed.
+    pub(super) reordered: bool,
 }
 
 impl Drawing<'_> {
@@ -550,7 +552,8 @@ pub(super) fn holder(
                     continue;
                 }
                 let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip);
-                for (index, (tab, rect)) in cell.tabs.iter().zip(tabs).enumerate() {
+                let mut reorder = None;
+                for (index, (tab, rect)) in cell.tabs.iter().zip(tabs.iter().copied()).enumerate() {
                     let showing = index == cell.showing;
                     let look = drawing.tabs.get(&tab.id);
                     let quiet = look.is_some_and(|look| look.quiet);
@@ -576,9 +579,32 @@ pub(super) fn holder(
                         ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
                     let button = egui::Button::selectable(showing, name)
                         .wrap_mode(egui::TextWrapMode::Truncate);
-                    if child.add_sized(rect.size(), button).clicked() {
+                    let response = child.add_sized(rect.size(), button);
+                    if response.clicked() {
                         cell.showing = index;
                     }
+                    // Dragged along the strip, a tab takes the place it is
+                    // let go over. With Arrange on the strip is arranging's.
+                    if drawing.arranging {
+                        continue;
+                    }
+                    let response = response.interact(egui::Sense::drag());
+                    if let Some(at) = response.interact_pointer_pos()
+                        && let Some(to) = crate::layout::tab_at(&tabs, at)
+                        && to != index
+                    {
+                        if response.dragged() {
+                            slot_mark(ui, &tabs, index, to);
+                        }
+                        if response.drag_stopped() {
+                            reorder = Some((index, to));
+                        }
+                    }
+                }
+                if let Some((at, to)) = reorder
+                    && cell.move_tab(at, to)
+                {
+                    drawing.reordered = true;
                 }
                 let Some(placed) = cell.shown() else {
                     continue;
@@ -591,6 +617,18 @@ pub(super) fn holder(
         }
     }
     inside
+}
+
+/// The place in the strip a tab dragged from `from` would take at `to`,
+/// marked: a line at the edge of that tab it would go beside.
+pub(super) fn slot_mark(ui: &egui::Ui, tabs: &[egui::Rect], from: usize, to: usize) {
+    let Some(rect) = tabs.get(to) else {
+        return;
+    };
+    let x = if to > from { rect.max.x } else { rect.min.x };
+    let accent = theme::color(ui.ctx(), T::Accent);
+    ui.painter()
+        .vline(x, rect.y_range(), egui::Stroke::new(2.0, accent));
 }
 
 /// `placed` drawn into `ui`, showing: so what it has said is read, up to

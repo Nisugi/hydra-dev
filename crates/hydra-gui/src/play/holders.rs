@@ -217,6 +217,7 @@ impl Play {
             pressed: None,
             unread: Vec::new(),
             rects: Vec::new(),
+            reordered: false,
         };
         for holder in &mut layout.holders {
             let Some(at) = zones.fit(holder.rect(), holder.zone) else {
@@ -274,6 +275,7 @@ impl Play {
         self.unread_tabs = std::mem::take(&mut drawing.unread);
         self.shown_rects = std::mem::take(&mut drawing.rects);
         let set = drawing.set.take();
+        let reordered = drawing.reordered;
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),
             Some(Clicked::FromGame(line)) => self.out = Some(super::Asked::FromGame(line)),
@@ -294,6 +296,9 @@ impl Play {
         // slider), applied as its page would apply it.
         if let Some((placed, key, to)) = set {
             let _ = self.widget_change(&super::options::page_id(placed), &key, Some(&to));
+        }
+        if reordered {
+            self.save();
         }
         ((drawn, insides), released)
     }

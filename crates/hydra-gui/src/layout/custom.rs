@@ -254,6 +254,25 @@ impl Cell {
         rect(self.rect)
     }
 
+    /// Tab `at` moved to `to` along the strip; the tab showing stays the
+    /// one showing. Whether anything moved.
+    pub(crate) fn move_tab(&mut self, at: usize, to: usize) -> bool {
+        if at == to || at >= self.tabs.len() || to >= self.tabs.len() {
+            return false;
+        }
+        let showing = self.tabs.get(self.showing).map(|tab| tab.id);
+        let tab = self.tabs.remove(at);
+        self.tabs.insert(to, tab);
+        if let Some(showing) = showing {
+            self.showing = self
+                .tabs
+                .iter()
+                .position(|tab| tab.id == showing)
+                .unwrap_or(0);
+        }
+        true
+    }
+
     /// Put it at `at`, from the inside's top left.
     pub(crate) fn set(&mut self, at: Rect) {
         self.rect = kept(at);
@@ -271,6 +290,15 @@ pub(crate) enum Shift {
     Left,
     Right,
     Front,
+}
+
+/// Which of the tab rects `tabs` (of `tabs_and_body`) the pointer at `at`
+/// is over, by its x alone: a tab dragged along the strip is still over
+/// it a little above or below.
+pub(crate) fn tab_at(tabs: &[Rect], at: Pos2) -> Option<usize> {
+    tabs.iter()
+        .position(|rect| rect.x_range().contains(at.x))
+        .or_else(|| (!tabs.is_empty() && at.x >= tabs[0].min.x).then_some(tabs.len() - 1))
 }
 
 /// Whether something let go at `at` stacks onto a cell at `rect`: over the
@@ -367,20 +395,7 @@ impl Layout {
             Shift::Right => (at + 1 < cell.tabs.len()).then_some(at + 1),
             Shift::Front => (at != 0).then_some(0),
         };
-        let Some(to) = to else {
-            return false;
-        };
-        let showing = cell.tabs.get(cell.showing).map(|tab| tab.id);
-        let tab = cell.tabs.remove(at);
-        cell.tabs.insert(to, tab);
-        if let Some(showing) = showing {
-            cell.showing = cell
-                .tabs
-                .iter()
-                .position(|tab| tab.id == showing)
-                .unwrap_or(0);
-        }
-        true
+        to.is_some_and(|to| cell.move_tab(at, to))
     }
 
     /// Every widget placed here, standalone or in a custom window, showing
