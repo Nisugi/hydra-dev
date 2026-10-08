@@ -544,7 +544,15 @@ impl Walk {
                             .ask(&open, Origin::Survey, ANSWER_WAIT)
                             .await?;
                         before.push(format!(">{open}"));
-                        before.extend(answer.texts());
+                        let said = answer.texts();
+                        let locked = said
+                            .iter()
+                            .any(|line| line.contains("locked") || line.contains("won't budge"));
+                        before.extend(said);
+                        if locked {
+                            // Rattled and locked: the go is not sent again.
+                            return Ok((reply, before));
+                        }
                     }
                 }
                 Some(MoveFeedback::FailedRoll { .. }) if fell < 2 => {
