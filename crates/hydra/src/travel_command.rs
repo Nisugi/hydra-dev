@@ -25,6 +25,13 @@
 //! A `.go2` to a place no way by land reaches goes by the character's ship
 //! ([`sea`]): a walk to it, the voyage, and a walk on.
 //!
+//! `.portal` is for a way out that is no compass direction -- a door, a
+//! gate, a stair: `go gate`, or a crossing Hydra walks itself. Alone, with
+//! one such way, it takes it; with several, it lists them numbered, and
+//! `.portal <n>` or `.portal <word>` takes one. Where the map does not know
+//! the room, the things in it that are ways through by their nouns
+//! (`hydra_map::PORTAL_NOUNS`) are the ways: `go door`.
+//!
 //! The map is the one the minimaps share (`hydra_map::shared`), loaded the
 //! first time anyone asks. Each answer reads the character afresh: its
 //! model from the session, its Travel page, and the travel file.
@@ -126,24 +133,7 @@ async fn answer(
         Command::Forget {
             name: target,
             global,
-        } => {
-            let whose = if global {
-                Whose::Everyone
-            } else {
-                Whose::Own(instance, name)
-            };
-            let was = file::forget_target(&dir, whose, &target).map_err(|why| why.to_string())?;
-            let whose = if global {
-                "everyone's"
-            } else {
-                "this character's"
-            };
-            Ok(Said::Lines(vec![if was {
-                format!("{target} is forgotten, of {whose} names.")
-            } else {
-                format!("{target} is not one of {whose} names.")
-            }]))
-        }
+        } => forgotten(&dir, (instance, name), &target, global),
         Command::Save {
             name: target,
             rooms,
@@ -184,6 +174,7 @@ async fn answer(
             let (what, whom) = whither(characters, roster_name, what).await?;
             shown(handle, &dir, roster_name, what, brief, whom).await
         }
+        Command::Portal(which) => portal(handle, &dir, roster_name, characters, which).await,
         Command::Go(what) => {
             // Aboard a ship, a port is sailed to: there is no walking it.
             if let Some(port) = port_from_aboard(handle, &what).await {
@@ -203,6 +194,138 @@ async fn answer(
             let (what, whom) = whither(characters, roster_name, what).await?;
             go(handle, &dir, roster_name, what, whom, claim).await
         }
+    }
+}
+
+/// `.go2 delete <name>`: the saved name forgotten, this character's or
+/// everyone's. What was done.
+fn forgotten(
+    dir: &Path,
+    (instance, name): (&str, &str),
+    target: &str,
+    global: bool,
+) -> Result<Said, String> {
+    let whose = if global {
+        Whose::Everyone
+    } else {
+        Whose::Own(instance, name)
+    };
+    let was = file::forget_target(dir, whose, target).map_err(|why| why.to_string())?;
+    let whose = if global {
+        "everyone's"
+    } else {
+        "this character's"
+    };
+    Ok(Said::Lines(vec![if was {
+        format!("{target} is forgotten, of {whose} names.")
+    } else {
+        format!("{target} is not one of {whose} names.")
+    }]))
+}
+
+/// `.portal`: the ways out of the room that are no compass direction,
+/// listed, or the one `which` names taken -- the only one, when none is
+/// named and there is one.
+async fn portal(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+    characters: &Characters,
+    which: Option<String>,
+) -> Result<Said, String> {
+    let ways = ways_out(handle, dir, roster_name).await?;
+    if ways.is_empty() {
+        return Err("no way out of here but the compass's.".to_owned());
+    }
+    let chosen = match which.as_deref().map(str::trim) {
+        None if ways.len() == 1 => 0,
+        None => return Ok(Said::Table(ways_listed(&ways))),
+        Some(word) => way_named(&ways, word)?,
+    };
+    let way = &ways[chosen];
+    if let Some(command) = &way.command {
+        handle.write(command, hydra_session::Origin::Player).await;
+        return Ok(Said::Lines(vec![format!("{}: {command}", way.label)]));
+    }
+    let claim = Claim::take(roster_name);
+    let (what, whom) = whither(characters, roster_name, way.to.to_string()).await?;
+    go(handle, dir, roster_name, what, whom, claim).await
+}
+
+/// The ways out of the character's room that are no compass direction:
+/// the map's, where it knows the room; else the things in the room that
+/// are ways through by their nouns.
+async fn ways_out(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+) -> Result<Vec<hydra_map::WayOut>, String> {
+    let (instance, name) = crate::pages::who(roster_name)?;
+    let notes = notes(dir, instance, name)?;
+    let map = map().await?;
+    let snapshot = handle
+        .snapshot()
+        .await
+        .ok_or_else(|| "the character is not running.".to_owned())?;
+    if let Some(room) = route::here(&map, &snapshot.state, notes.last_room) {
+        let ways = hydra_map::ways_out_of(&map, room);
+        if !ways.is_empty() {
+            return Ok(ways);
+        }
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    Ok(snapshot
+        .state
+        .room
+        .objects
+        .iter()
+        .filter(|thing| hydra_map::PORTAL_NOUNS.contains(&thing.noun.to_lowercase().as_str()))
+        .filter(|thing| seen.insert(thing.noun.to_lowercase()))
+        .map(|thing| hydra_map::WayOut {
+            label: thing.text.clone(),
+            command: Some(format!("go {}", thing.noun)),
+            to: 0,
+        })
+        .collect())
+}
+
+/// The ways, numbered, each with what takes it.
+fn ways_listed(ways: &[hydra_map::WayOut]) -> Vec<String> {
+    let width = ways.iter().map(|way| way.label.len()).max().unwrap_or(0);
+    ways.iter()
+        .enumerate()
+        .map(|(n, way)| {
+            let takes = way
+                .command
+                .clone()
+                .unwrap_or_else(|| format!("go2 {}", way.to));
+            format!("{:>2}  {:<width$}  {takes}", n + 1, way.label)
+        })
+        .collect()
+}
+
+/// Which of `ways` `word` names: its number from 1, or the one way whose
+/// label holds the word.
+fn way_named(ways: &[hydra_map::WayOut], word: &str) -> Result<usize, String> {
+    if let Ok(n) = word.parse::<usize>() {
+        return (1..=ways.len())
+            .contains(&n)
+            .then(|| n - 1)
+            .ok_or_else(|| format!("there are {} ways, not {n}.", ways.len()));
+    }
+    let wanted = word.to_lowercase();
+    let found: Vec<usize> = ways
+        .iter()
+        .enumerate()
+        .filter(|(_, way)| way.label.to_lowercase().contains(&wanted))
+        .map(|(at, _)| at)
+        .collect();
+    match found.as_slice() {
+        [one] => Ok(*one),
+        [] => Err(format!("no way out here is {word}: .portal lists them.")),
+        _ => Err(format!(
+            "{word} names more than one way: .portal lists them."
+        )),
     }
 }
 
@@ -1087,7 +1210,32 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
 
 #[cfg(test)]
 mod tests {
-    use super::{Claim, stop_walk, to_whom};
+    use super::{Claim, stop_walk, to_whom, way_named, ways_listed};
+
+    /// A way is named by its number or by a word of its label; a word that
+    /// names none or more than one is refused.
+    #[test]
+    fn a_way_is_named_by_number_or_word() {
+        let way = |label: &str, command: Option<&str>, to: u32| hydra_map::WayOut {
+            label: label.to_owned(),
+            command: command.map(str::to_owned),
+            to,
+        };
+        let ways = [
+            way("gate", Some("go gate"), 228),
+            way("Town Square", None, 229),
+            way("iron door", Some("go door"), 230),
+        ];
+        assert_eq!(way_named(&ways, "2"), Ok(1));
+        assert_eq!(way_named(&ways, "square"), Ok(1));
+        assert_eq!(way_named(&ways, "DOOR"), Ok(2));
+        assert!(way_named(&ways, "4").unwrap_err().contains("3 ways"));
+        assert!(way_named(&ways, "window").unwrap_err().contains("no way"));
+        assert!(way_named(&ways, "o").unwrap_err().contains("more than one"));
+        let listed = ways_listed(&ways);
+        assert_eq!(listed[0], " 1  gate         go gate");
+        assert_eq!(listed[1], " 2  Town Square  go2 229");
+    }
 
     /// A `.go2` is stopped by a `.stop` that comes while it is still
     /// finding its way, before it sets out.

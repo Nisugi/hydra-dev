@@ -158,12 +158,29 @@ const COMPASS: [&str; 19] = [
 
 impl Follower {
     /// The ways out of the room the character was last found in, on `map`,
-    /// that are not the compass's, each once, in the map's order: `go
-    /// gate` shown `gate`; a crossing walked by more than one command shown
-    /// by where it leads.
+    /// that are not the compass's ([`ways_out_of`]).
     #[must_use]
     pub fn ways_out(&self, map: &Map) -> Vec<WayOut> {
-        let Some(room) = self.last.and_then(|(_, room)| map.room(room)) else {
+        self.last
+            .map_or_else(Vec::new, |(_, room)| ways_out_of(map, room))
+    }
+}
+
+/// The nouns a thing in the room is a way through by, when the map does
+/// not know the room: `go door`.
+pub const PORTAL_NOUNS: [&str; 18] = [
+    "door", "gate", "arch", "archway", "portal", "stair", "stairs", "stairway", "steps", "ladder",
+    "trapdoor", "opening", "entrance", "path", "trail", "bridge", "ramp", "curtain",
+];
+
+/// The ways out of `room` on `map` that are not the compass's, each once,
+/// in the map's order: `go gate` shown `gate`; a crossing walked by more
+/// than one command shown by where it leads. None for a room the map does
+/// not have.
+#[must_use]
+pub fn ways_out_of(map: &Map, room: RoomId) -> Vec<WayOut> {
+    {
+        let Some(room) = map.room(room) else {
             return Vec::new();
         };
         let mut seen = std::collections::BTreeSet::new();

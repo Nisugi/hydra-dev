@@ -54,6 +54,8 @@ pub const HELP: &[&str] = &[
     "sail <room>              sail it to a room of the sea and drop anchor: sail 7143382",
     "sail route <port>        show the course there on the chart as you sail, and send nothing",
     "sail help                the ports, and how far each is",
+    "portal                   the ways out of this room that are no compass direction; one goes at once",
+    "portal <n>|<word>        take that one: portal 2, portal gate",
 ];
 
 /// One thing asked of travel.
@@ -96,6 +98,10 @@ pub enum Command {
     },
     /// Stop the walk under way.
     Stop,
+    /// Take a way out of the room that is no compass direction: the one
+    /// named by number or by a word of it, or, with none named, the only
+    /// one; with several, list them.
+    Portal(Option<String>),
     /// How much of the map the walker crosses yet.
     Coverage,
     /// Sail the character's ship to a port, or show the course there.
@@ -148,6 +154,11 @@ pub fn parse(line: &str) -> Option<Result<Command, String>> {
             }),
             None => Err("sail where? .sail kraken, or .sail help for the ports".to_owned()),
         });
+    }
+    if is(&script, "portal") {
+        return Some(Ok(Command::Portal(
+            (!said.trim().is_empty()).then(|| said.trim().to_owned()),
+        )));
     }
     if !is(&script, "go2") {
         return None;
@@ -210,6 +221,18 @@ mod tests {
             what: what.into(),
             brief,
         }
+    }
+
+    /// `.portal` alone takes the only way or lists them; a number or word
+    /// names one.
+    #[test]
+    fn portal_names_a_way_or_none() {
+        assert_eq!(ok("portal"), Command::Portal(None));
+        assert_eq!(ok("portal 2"), Command::Portal(Some("2".into())));
+        assert_eq!(
+            ok("portal iron gate"),
+            Command::Portal(Some("iron gate".into()))
+        );
     }
 
     #[test]

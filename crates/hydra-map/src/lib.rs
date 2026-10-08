@@ -24,7 +24,7 @@ use std::sync::{Arc, OnceLock};
 pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Map, RoomId};
 pub use course::{Course, Leg};
-pub use follow::{Follower, room_of};
+pub use follow::{Follower, PORTAL_NOUNS, WayOut, room_of, ways_out_of};
 pub use ocean::{Bound, Heading, Ocean, OceanRoom, Port, ocean};
 pub use room::described;
 pub use sailing::{Navigator, Sailing};

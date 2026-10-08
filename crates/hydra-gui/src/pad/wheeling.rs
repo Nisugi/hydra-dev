@@ -37,11 +37,8 @@ use crate::keys::Macro;
 /// The least between two fires, whatever the tuning says.
 const DEBOUNCE_FLOOR: Duration = Duration::from_millis(50);
 
-/// The nouns a thing in the room is a way through by.
-const PORTAL_NOUNS: [&str; 18] = [
-    "door", "gate", "arch", "archway", "portal", "stair", "stairs", "stairway", "steps", "ladder",
-    "trapdoor", "opening", "entrance", "path", "trail", "bridge", "ramp", "curtain",
-];
+/// The nouns a thing in the room is a way through by: the map's.
+const PORTAL_NOUNS: [&str; 18] = hydra_map::PORTAL_NOUNS;
 
 /// The stick the last wheel was aimed with: the right, and the walking one.
 #[derive(Clone, Copy, Debug, Default)]

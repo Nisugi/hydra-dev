@@ -37,6 +37,7 @@ pub(crate) const HELP: &[&str] = &[
     "keys import <file>     a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
     "lich help              your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
     "go2 help               travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
+    "portal [<n>|<word>]    a way out that is no compass direction: alone, the only one, or a list; a number or word takes one",
     "quick <page>           the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
     "hotbar <bar> <button>  press a hotbar's button by its id or nickname, as a click would",
     "hotbars [reload]       the hotbar editor; reload reads the hotbars files again",
