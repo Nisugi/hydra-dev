@@ -30,6 +30,7 @@ mod replay;
 mod roster;
 mod sorter_command;
 mod status;
+mod survey_command;
 mod table;
 mod targetid_command;
 mod theme_command;

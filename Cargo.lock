@@ -1909,6 +1909,7 @@ dependencies = [
  "hydra-net",
  "hydra-protocol",
  "hydra-session",
+ "hydra-survey",
  "hydra-travel",
  "hydra-ui",
  "hydra-web",

@@ -57,9 +57,20 @@ pub struct Setting {
     pub server: String,
     /// The character, for the records and the file name.
     pub character: String,
-    /// A run to resume: `Some(None)` the newest, `Some(Some(path))` that
-    /// one; `None` a new run.
-    pub resume: Option<Option<PathBuf>>,
+    /// A new run, or one resumed.
+    pub resume: Resume,
+}
+
+/// Which run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Resume {
+    /// A new run from this room.
+    #[default]
+    New,
+    /// The newest run of this character's, gone on with.
+    Newest,
+    /// That run file, gone on with.
+    File(PathBuf),
 }
 
 /// What the walk tells as it goes.
@@ -175,9 +186,9 @@ impl Walk {
     ) -> Result<Self, String> {
         std::fs::create_dir_all(&setting.dir).map_err(|why| why.to_string())?;
         let resumed = match &setting.resume {
-            None => None,
-            Some(Some(path)) => Some(path.clone()),
-            Some(None) => Some(
+            Resume::New => None,
+            Resume::File(path) => Some(path.clone()),
+            Resume::Newest => Some(
                 newest(&setting.dir, &setting.character)
                     .ok_or_else(|| "there is no run of this character's to resume".to_owned())?,
             ),

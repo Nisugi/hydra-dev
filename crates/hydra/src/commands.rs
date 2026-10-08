@@ -46,6 +46,7 @@ pub(crate) const HELP: &[&str] = &[
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
     "inventory help         the whole inventory for the Inventory panel, and an item's detail",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
+    "survey help            the room survey: survey start, resume, status, stop",
     "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
     "stop                   stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
@@ -83,6 +84,7 @@ pub(crate) fn install(
         crate::timer_command::family(handle.clone(), roster_name.clone()),
         crate::inventory_command::family(handle.clone()),
         crate::bestiary_command::family(handle.clone()),
+        crate::survey_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
@@ -163,6 +165,7 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
             return None;
         }
         let walking = crate::travel_command::stop_walk(&roster_name);
+        let surveying = crate::survey_command::stop_survey(&roster_name);
         let kill = format!("{}ka", handle.lich_symbol());
         let killed = handle.to_lich(&kill);
         let handle = handle.clone();
@@ -190,10 +193,15 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
             } else {
                 ""
             };
+            let survey = if surveying {
+                " The survey is stopped."
+            } else {
+                ""
+            };
             handle.say(
                 Notice::line(
                     NoticeKind::Info,
-                    format!("Stopped. {lich}; {waiting}.{walk}"),
+                    format!("Stopped. {lich}; {waiting}.{walk}{survey}"),
                 )
                 .answering(),
             );

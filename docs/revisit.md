@@ -299,6 +299,15 @@ what the review said, to be confirmed first:
   whether a press at an edge reaches the resize before a widget there
   takes it, are to be checked. The right side's buttons are words; icons
   for them are still to come.
+- **The room survey** (`hydra-survey`, `.survey`): built against a stand-in
+  game only. To see live: whether a move's arrival is told before its
+  prompt every time (the walk waits two seconds for the room's text), how
+  `anal room` words exits in other places, what `go <noun>` does on a
+  noun that names two things, and how long a room's six verbs take with
+  their roundtimes. `hydra_session::ask::Listener` is the shared way to
+  send a line and collect its answer; the caster, the travel deeds driver,
+  the sailing runner and the sea legs each still keep a private copy of
+  the same loop, to move onto it.
 
 ## The swims of Sailor's Grief
 

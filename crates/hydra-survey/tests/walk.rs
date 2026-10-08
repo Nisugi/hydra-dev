@@ -12,7 +12,7 @@ use std::time::Duration;
 use hydra_net::{AnsweringSource, TranscriptHandle};
 use hydra_session::Session;
 use hydra_survey::log::{Body, EdgeResult, Happening, read};
-use hydra_survey::{Progress, Setting, survey};
+use hydra_survey::{Progress, Resume, Setting, survey};
 use tokio_util::sync::CancellationToken;
 
 const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
@@ -114,7 +114,7 @@ async fn two_rooms_are_walked_each_way_and_logged() {
         dir: dir.clone(),
         server: "GST".to_owned(),
         character: "Nisugi".to_owned(),
-        resume: None,
+        resume: Resume::New,
     };
     let summary = survey(handle, setting, CancellationToken::new(), tell)
         .await
@@ -253,7 +253,7 @@ async fn a_stopped_run_is_resumed_from_its_log() {
         dir: dir.clone(),
         server: "GST".to_owned(),
         character: "Nisugi".to_owned(),
-        resume: None,
+        resume: Resume::New,
     };
     let stop = CancellationToken::new();
     let tell = Arc::new(|_: Progress| {});
@@ -296,7 +296,7 @@ async fn a_stopped_run_is_resumed_from_its_log() {
         ),
     );
     let setting = Setting {
-        resume: Some(None),
+        resume: Resume::Newest,
         ..setting
     };
     let summary = survey(handle, setting, CancellationToken::new(), tell)

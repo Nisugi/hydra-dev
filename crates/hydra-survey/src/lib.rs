@@ -12,4 +12,4 @@ pub mod log;
 pub mod probes;
 pub mod run;
 
-pub use run::{Progress, Setting, Summary, Teller, survey};
+pub use run::{Progress, Resume, Setting, Summary, Teller, survey};
