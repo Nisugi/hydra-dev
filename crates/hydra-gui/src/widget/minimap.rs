@@ -541,7 +541,7 @@ pub(crate) fn cell((x, y): (i32, i32)) -> Vec2 {
 pub(crate) mod look;
 mod marks;
 
-pub(crate) use marks::{draw_labels, draw_marks, hover as draw_hover};
+pub(crate) use marks::{KINDS as MARK_KINDS, draw_labels, draw_marks, hover as draw_hover};
 mod ocean;
 mod route;
 #[cfg(test)]

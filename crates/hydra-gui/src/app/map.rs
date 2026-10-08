@@ -28,6 +28,7 @@ impl super::App {
                     session: seat.id,
                     name: seat.name.clone(),
                     room: self.mapped.room_of(seat.id)?,
+                    saved: self.saved_places(seat),
                 })
             })
             .collect();
@@ -71,6 +72,28 @@ impl super::App {
 
 /// The Explorer's window, kept where it was left.
 const EXPLORER: &str = "explorer";
+
+impl super::App {
+    /// The places `seat`'s character saved (`.go2 save`), everyone's and
+    /// its own, as its travel file last read; read again once a second at
+    /// most, through the disk reader.
+    fn saved_places(&self, seat: &Seat) -> Vec<(String, Vec<u32>)> {
+        let Some(instance) = seat.instance.as_deref() else {
+            return Vec::new();
+        };
+        let (dir, instance, name) = (self.data.clone(), instance.to_owned(), seat.name.clone());
+        let key = format!("travel-targets:{instance}:{}", name.to_lowercase());
+        let file = hydra_travel::file::travel_path(&dir);
+        crate::disk::Disk::hydras()
+            .kept(&key, &file, None, move |_| {
+                hydra_travel::file::load(&dir, &instance, &name)
+                    .ok()
+                    .map(|notes| notes.targets.into_iter().collect::<Vec<_>>())
+            })
+            .map(|(_, kept)| kept)
+            .unwrap_or_default()
+    }
+}
 
 /// The map, once asked for, and each character's follower.
 #[derive(Default)]

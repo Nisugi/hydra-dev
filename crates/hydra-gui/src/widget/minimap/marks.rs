@@ -13,21 +13,27 @@ use crate::theme::{self, T};
 /// Pixels a cell before the buildings' names are drawn (`map_view.rs:253`).
 const LABELS_FROM: f32 = 12.0;
 
+/// Every kind of place marked: the map's tag, the palette's token for its
+/// colour, and what the card calls it.
+pub(crate) const KINDS: [(&str, T, &str); 9] = [
+    ("bank", T::MarkBank, "Bank"),
+    ("furrier", T::MarkFurrier, "Furrier"),
+    ("gemshop", T::MarkGemshop, "Gemshop"),
+    ("pawnshop", T::MarkPawnshop, "Pawnshop"),
+    ("advguild", T::MarkGuild, "Adventurer's Guild"),
+    ("locksmith", T::MarkLocksmith, "Locksmith"),
+    ("healer", T::MarkHealer, "Healer"),
+    ("herbalist", T::MarkHerbalist, "Herbalist"),
+    ("alchemist", T::MarkAlchemist, "Alchemist"),
+];
+
 /// A kind of place: the palette's token for its colour, and what the card
 /// calls it.
 fn kind(mark: &str) -> Option<(T, &'static str)> {
-    Some(match mark {
-        "bank" => (T::MarkBank, "Bank"),
-        "furrier" => (T::MarkFurrier, "Furrier"),
-        "gemshop" => (T::MarkGemshop, "Gemshop"),
-        "pawnshop" => (T::MarkPawnshop, "Pawnshop"),
-        "advguild" => (T::MarkGuild, "Adventurer's Guild"),
-        "locksmith" => (T::MarkLocksmith, "Locksmith"),
-        "healer" => (T::MarkHealer, "Healer"),
-        "herbalist" => (T::MarkHerbalist, "Herbalist"),
-        "alchemist" => (T::MarkAlchemist, "Alchemist"),
-        _ => return None,
-    })
+    KINDS
+        .iter()
+        .find(|(tag, _, _)| *tag == mark)
+        .map(|(_, token, name)| (*token, *name))
 }
 
 /// Each marked room and way-in dot of `scene`, a small dot of its kind's

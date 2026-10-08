@@ -29,6 +29,10 @@
 //! The corrections are the player's (`hydra_map::Overrides`), laid over
 //! the map as it loads, and *Export for the mapper* writes them out.
 //!
+//! The marks are the minimap's: each kind of place in its colour, with a
+//! legend, and switched off as one. The picked character's saved places
+//! (`.go2 save`) are listed, each a jump to its room.
+//!
 //! The sheets are the atlas's, the same the minimaps draw, drawn with the
 //! minimap's own painters (`crate::widget::minimap`).
 
@@ -72,6 +76,10 @@ pub(crate) struct Explorer {
     tinted_rooms: std::collections::HashSet<u32>,
     /// What the last edit or export said, shown in the finder.
     pub(crate) said: Option<String>,
+    /// The marks drawn on the sheet, with their legend.
+    marks: bool,
+    /// The legend is open.
+    legend: bool,
 }
 
 /// A correction the Explorer made.
@@ -87,12 +95,14 @@ pub(crate) enum Edit {
 }
 
 /// Where a character stands, for the marker: its session, its name and
-/// its room.
+/// its room; and the places it saved (`.go2 save`), each the rooms it
+/// means.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Standing {
     pub(crate) session: u32,
     pub(crate) name: String,
     pub(crate) room: u32,
+    pub(crate) saved: Vec<(String, Vec<u32>)>,
 }
 
 /// What the Explorer asked of a character: the session, and the ask as
@@ -127,6 +137,7 @@ impl Explorer {
             .default_size(260.0)
             .show(ui, |ui| {
                 self.finder(ui, map, atlas, standing);
+                self.marks_and_places(ui, atlas, standing);
                 edits.extend(self.corrections(ui, overrides));
             });
         if self.chosen.is_some() {
@@ -144,6 +155,57 @@ impl Explorer {
         }
         egui::CentralPanel::default().show(ui, |ui| self.sheet(ui, atlas, standing));
         (asked, edits)
+    }
+
+    /// The marks' switch and legend, and the picked character's saved
+    /// places, under the finder.
+    fn marks_and_places(&mut self, ui: &mut egui::Ui, atlas: &Atlas, standing: &[Standing]) {
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut self.marks, "Marks")
+                .on_hover_text("Each kind of place in its colour");
+            if ui
+                .small_button(if self.legend {
+                    "Legend \u{25be}"
+                } else {
+                    "Legend \u{25b8}"
+                })
+                .clicked()
+            {
+                self.legend = !self.legend;
+            }
+        });
+        if self.legend {
+            for (_, token, name) in minimap::MARK_KINDS {
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                    ui.painter()
+                        .circle_filled(rect.center(), 4.0, theme::color(ui.ctx(), token));
+                    ui.label(name);
+                });
+            }
+        }
+        let Some(who) = self.who(standing) else {
+            return;
+        };
+        if who.saved.is_empty() {
+            return;
+        }
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(format!("{}'s saved places", who.name)).strong());
+        let mut go = None;
+        for (name, rooms) in &who.saved {
+            let said = match rooms.as_slice() {
+                [one] => format!("{name}  #{one}"),
+                many => format!("{name}  {} rooms", many.len()),
+            };
+            if ui.selectable_label(false, said).clicked() {
+                go = rooms.first().copied();
+            }
+        }
+        if let Some(room) = go {
+            self.go_to(room, atlas);
+        }
     }
 
     /// The corrections so far, and the export, at the foot of the finder.
@@ -629,7 +691,9 @@ impl Explorer {
         }
         minimap::draw_lines(&painter, scene, &to_screen, zoom, &all);
         minimap::draw_rooms(&painter, rect, scene, &to_screen, zoom, &all);
-        minimap::draw_marks(&painter, scene, &to_screen, zoom, &all);
+        if self.marks {
+            minimap::draw_marks(&painter, scene, &to_screen, zoom, &all);
+        }
         minimap::draw_labels(&painter, scene, &to_screen, zoom, &all);
         let square = (zoom * 0.7).clamp(3.0, 10.0);
         if let Some(chosen) = self.chosen.and_then(|id| scene.room(id)) {
