@@ -406,7 +406,9 @@ impl Walk {
                         record.animals = sensed.animals;
                         record.overhead = sensed.overhead;
                         if let Some(exit) = &sensed.exit {
-                            ways.extend(way(exit, objects));
+                            for thing in probes::listed(exit) {
+                                ways.extend(way(&thing, objects));
+                            }
                         }
                         record.sensed_exit = sensed.exit;
                     }

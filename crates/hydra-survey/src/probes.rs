@@ -290,6 +290,14 @@ fn between<'a>(text: &'a str, start: &str, end: &str) -> Option<&'a str> {
 }
 
 /// A list the game words as `a X, a Y and a Z`, each name without its
+/// article: what SENSE tacks on after "You also see" can be several
+/// things.
+#[must_use]
+pub fn listed(list: &str) -> Vec<String> {
+    names(list)
+}
+
+/// A list the game words as `a X, a Y and a Z`, each name without its
 /// article.
 fn names(list: &str) -> Vec<String> {
     list.split(", ")
@@ -373,6 +381,10 @@ mod tests {
             Some("black-billed dappled fairy prion")
         );
         assert_eq!(sensed.exit.as_deref(), Some("vine-obscured footpath"));
+        assert_eq!(
+            listed("large two-story brick building and a thick iron gate"),
+            ["large two-story brick building", "thick iron gate"]
+        );
         let none = lines(
             "You carefully assess your surroundings, but find no new insight to the terrain and climate of the \narea.",
         );
