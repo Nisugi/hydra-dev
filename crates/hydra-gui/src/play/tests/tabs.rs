@@ -127,6 +127,86 @@ fn a_tab_not_showing_counts_what_came() {
     );
 }
 
+/// A tab moved left, right or to the front changes its place in the strip
+/// and nothing else; the tab showing stays the one showing.
+#[test]
+fn a_tab_moves_along_its_strip() {
+    use crate::layout::Shift;
+    let mut harness = stacked();
+    let layout = harness.state_mut().play.layout.as_mut().expect("laid out");
+    let injuries = layout
+        .placed()
+        .into_iter()
+        .find(|one| one.widget == Widget::Injuries)
+        .map(|one| one.id)
+        .expect("injuries");
+    assert!(!layout.move_tab(injuries, Shift::Right), "already last");
+    assert!(layout.move_tab(injuries, Shift::Left));
+    assert!(layout.move_tab(injuries, Shift::Right));
+    assert!(layout.move_tab(injuries, Shift::Front));
+    harness.run();
+    assert_eq!(
+        stacks(&harness, "Hydra"),
+        [vec![Widget::Injuries, Widget::Hydra]]
+    );
+    assert!(
+        harness.query_by_label(crate::fixture::TOLD).is_some(),
+        "Hydra still shows"
+    );
+}
+
+/// A tab is called what its page says, and a quiet one marks nothing.
+#[test]
+fn a_tab_is_named_and_quieted_from_its_page() {
+    let mut harness = stacked();
+    harness
+        .get_by_role_and_label(Role::Button, "Injuries")
+        .click();
+    harness.run();
+    let play = &mut harness.state_mut().play;
+    let hydra = play
+        .layout
+        .as_ref()
+        .and_then(|layout| {
+            layout
+                .placed()
+                .into_iter()
+                .find(|one| one.widget == Widget::Hydra)
+                .map(|one| one.id)
+        })
+        .expect("hydra");
+    play.widget_change(
+        &crate::play::options::page_id(hydra),
+        "tab_title",
+        Some("Notes"),
+    )
+    .expect("titled");
+    harness.run();
+    harness.state_mut().story.tell("Loot: a gold ring.");
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Notes 1")
+            .is_some(),
+        "named, and counting"
+    );
+    let play = &mut harness.state_mut().play;
+    play.widget_change(
+        &crate::play::options::page_id(hydra),
+        "tab_quiet",
+        Some("on"),
+    )
+    .expect("quiet");
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Notes")
+            .is_some(),
+        "quiet"
+    );
+    assert!(harness.state().play.unread_tabs.is_empty(), "passed by");
+}
+
 /// With Arrange on, a standalone window carried onto another's title bar
 /// stacks with it; with it off, it does not.
 #[test]

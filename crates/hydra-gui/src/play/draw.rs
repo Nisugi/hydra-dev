@@ -36,6 +36,8 @@ pub(super) struct Drawing<'a> {
     pub(super) aims: &'a BTreeMap<u32, crate::widget::aim::AimLook>,
     /// The window's character's aim, as remembered from the last run.
     pub(super) remembered_aim: Option<&'a str>,
+    /// Each tab's own, by id (`Layout::tabs`).
+    pub(super) tabs: &'a BTreeMap<u32, crate::widget::tab::TabLook>,
     /// Each hand, spell hand or reserve widget's label, by id
     /// (`Layout::labels`).
     pub(super) labels: &'a BTreeMap<u32, crate::widget::labels::LabelLook>,
@@ -550,12 +552,25 @@ pub(super) fn holder(
                 let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip);
                 for (index, (tab, rect)) in cell.tabs.iter().zip(tabs).enumerate() {
                     let showing = index == cell.showing;
-                    let name = match unread(drawing.read, tab, &drawing.seen).filter(|_| !showing) {
-                        Some(unread) => {
-                            drawing.unread.push(tab.id);
-                            format!("{} {unread}", tab.widget.name())
+                    let look = drawing.tabs.get(&tab.id);
+                    let quiet = look.is_some_and(|look| look.quiet);
+                    // A tab showing is read; a quiet one is never counted.
+                    let unread =
+                        unread(drawing.read, tab, &drawing.seen).filter(|_| !showing && !quiet);
+                    if unread.is_some() {
+                        drawing.unread.push(tab.id);
+                    }
+                    let name = crate::widget::tab::name(look, &tab.widget.name(), unread);
+                    let color = match (showing, unread.is_some()) {
+                        (true, _) => look.and_then(|look| look.showing),
+                        (false, true) => look.and_then(|look| look.unread),
+                        (false, false) => None,
+                    };
+                    let name = match color {
+                        Some([r, g, b]) => {
+                            egui::RichText::new(name).color(egui::Color32::from_rgb(r, g, b))
                         }
-                        None => tab.widget.name().into_owned(),
+                        None => egui::RichText::new(name),
                     };
                     let mut child =
                         ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));

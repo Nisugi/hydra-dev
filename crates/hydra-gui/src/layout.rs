@@ -26,7 +26,7 @@ use egui::{Rect, Vec2, pos2};
 use serde::{Deserialize, Serialize};
 
 use crate::widget::Widget;
-pub(crate) use custom::{Cell, Custom, SMALLEST as SMALLEST_CELL, stacks_at, tabs_and_body};
+pub(crate) use custom::{Cell, Custom, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tabs_and_body};
 pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
 #[cfg(test)]
 use kept::file;
@@ -103,6 +103,10 @@ pub(crate) struct Layout {
     /// widget's id, when the player wrote one.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) labels: BTreeMap<u32, crate::widget::labels::LabelLook>,
+    /// Each tab's own, by the widget's id: its title, whether it is quiet,
+    /// its unread mark and colours (`crate::widget::tab`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) tabs: BTreeMap<u32, crate::widget::tab::TabLook>,
     /// Each Targets or Players widget's own, by the widget's id: its arm
     /// count, its group marks.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -246,6 +250,7 @@ impl Layout {
             circles: None,
             aims: BTreeMap::new(),
             labels: BTreeMap::new(),
+            tabs: BTreeMap::new(),
             rosters: BTreeMap::new(),
             quicks: BTreeMap::new(),
             hotbars: BTreeMap::new(),

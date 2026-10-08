@@ -400,6 +400,25 @@ fn keys(harness: &Harness<'_, Scene>, page: &str) -> Vec<String> {
 /// `XX:XX:XX AM/PM`, 12 or 24 hour: a change is
 /// drawn at once, a value it does not take is refused, and all back as it
 /// was keeps nothing. A stream's page is the same less the story's own two.
+/// `own` keys, then the font, tab and title rows every stream page ends with.
+fn with_tab_keys(own: &[&str]) -> Vec<String> {
+    own.iter()
+        .copied()
+        .chain([
+            "font",
+            "text_size",
+            "tab_title",
+            "tab_quiet",
+            "tab_mark",
+            "tab_words",
+            "tab_unread",
+            "tab_showing",
+            "titled",
+        ])
+        .map(str::to_owned)
+        .collect()
+}
+
 #[test]
 fn the_story_draws_its_lines_as_its_page_says() {
     let mut harness = harness();
@@ -420,17 +439,7 @@ fn the_story_draws_its_lines_as_its_page_says() {
     );
     assert_eq!(
         keys(&harness, &page),
-        [
-            "stamps",
-            "seconds",
-            "hours",
-            "wrap",
-            "prompts",
-            "echo",
-            "font",
-            "text_size",
-            "titled"
-        ]
+        with_tab_keys(&["stamps", "seconds", "hours", "wrap", "prompts", "echo"])
     );
 
     let play = &mut harness.state_mut().play;
@@ -469,15 +478,7 @@ fn the_story_draws_its_lines_as_its_page_says() {
     harness.run();
     assert_eq!(
         keys(&harness, &stream),
-        [
-            "stamps",
-            "seconds",
-            "hours",
-            "wrap",
-            "font",
-            "text_size",
-            "titled"
-        ]
+        with_tab_keys(&["stamps", "seconds", "hours", "wrap"])
     );
     let play = &mut harness.state_mut().play;
     assert!(

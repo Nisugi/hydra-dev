@@ -1,0 +1,253 @@
+//! A tab of a stack, as the player chose it on the widget's page: what it
+//! is called, whether it keeps quiet, how it marks lines unread, and its
+//! colours.
+//!
+//! A tab not showing marks what has come since it last showed: the count
+//! after its name unless the player chose a dot or words of their own. A
+//! quiet tab marks nothing and the next-unread key passes it by. The name
+//! is the widget's unless the player wrote one; an emoji in it is its
+//! glyph. The unread colour paints the tab while it has lines unread, the
+//! showing colour while it is the one shown.
+
+use hydra_ui::settings::{Row, RowKind, Value};
+use serde::{Deserialize, Serialize};
+
+/// What the player chose for one tab.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct TabLook {
+    /// What the tab is called; `None`, the widget's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) title: Option<String>,
+    /// Marks nothing unread, and the next-unread key passes it by.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) quiet: bool,
+    /// How lines unread are marked after the name.
+    #[serde(default, skip_serializing_if = "Mark::is_count")]
+    pub(crate) mark: Mark,
+    /// The tab's colour while it has lines unread; `None`, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) unread: Option<[u8; 3]>,
+    /// The tab's colour while it is the one showing; `None`, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) showing: Option<[u8; 3]>,
+}
+
+/// How a tab marks lines unread.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Mark {
+    /// `Thoughts 3`: how many.
+    #[default]
+    Count,
+    /// `Thoughts •`.
+    Dot,
+    /// The player's own words or glyph after the name.
+    Words(String),
+}
+
+impl Mark {
+    fn is_count(&self) -> bool {
+        *self == Mark::Count
+    }
+
+    /// What follows the name for `unread` lines.
+    fn said(&self, unread: u64) -> String {
+        match self {
+            Mark::Count => unread.to_string(),
+            Mark::Dot => "\u{2022}".to_owned(),
+            Mark::Words(words) => words.clone(),
+        }
+    }
+
+    /// The choice's value on the page.
+    fn key(&self) -> &str {
+        match self {
+            Mark::Count => "count",
+            Mark::Dot => "dot",
+            Mark::Words(_) => "words",
+        }
+    }
+}
+
+/// The keys of the tab rows on a widget's page, each beginning `tab_`.
+pub(crate) const PREFIX: &str = "tab_";
+const TITLE: &str = "tab_title";
+const QUIET: &str = "tab_quiet";
+const MARK: &str = "tab_mark";
+const WORDS: &str = "tab_words";
+const UNREAD: &str = "tab_unread";
+const SHOWING: &str = "tab_showing";
+
+/// What a tab is called, with its unread mark when it has `unread` lines
+/// and is not quiet: `Thoughts 3`. `:shortcode:`s are emoji.
+pub(crate) fn name(look: Option<&TabLook>, widget_name: &str, unread: Option<u64>) -> String {
+    let title = look
+        .and_then(|look| look.title.clone())
+        .unwrap_or_else(|| widget_name.to_owned());
+    let title = hydra_ui::emoji::expanded(&title).unwrap_or(title);
+    let quiet = look.is_some_and(|look| look.quiet);
+    match unread.filter(|_| !quiet) {
+        Some(unread) => {
+            let mark = look
+                .map_or(Mark::Count, |look| look.mark.clone())
+                .said(unread);
+            if mark.is_empty() {
+                title
+            } else {
+                format!("{title} {mark}")
+            }
+        }
+        None => title,
+    }
+}
+
+/// The tab's rows on its widget's page.
+pub(crate) fn rows(look: Option<&TabLook>) -> Vec<Row> {
+    let now = look.cloned().unwrap_or_default();
+    let color = |key: &str, label: &str, help: &str, value: Option<[u8; 3]>| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind: RowKind::Color,
+        value: Value::Text(value.map(crate::menu::hex).unwrap_or_default()),
+        here: value.is_some(),
+        from: None,
+    };
+    vec![
+        Row {
+            key: TITLE.to_owned(),
+            label: "Tab title".to_owned(),
+            help: "What its tab is called in a stack; empty, the widget's name. A \
+                   :shortcode: is its emoji."
+                .to_owned(),
+            kind: RowKind::Text,
+            value: Value::Text(now.title.clone().unwrap_or_default()),
+            here: now.title.is_some(),
+            from: None,
+        },
+        Row {
+            key: QUIET.to_owned(),
+            label: "Quiet tab".to_owned(),
+            help: "Its tab marks nothing unread, and the next-unread key passes it by.".to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(now.quiet),
+            here: now.quiet,
+            from: None,
+        },
+        Row {
+            key: MARK.to_owned(),
+            label: "Unread mark".to_owned(),
+            help: "After its tab's name while lines are unread: how many, a dot, or the \
+                   words below."
+                .to_owned(),
+            kind: RowKind::Choice(vec![
+                ("count".to_owned(), "How many".to_owned()),
+                ("dot".to_owned(), "A dot".to_owned()),
+                ("words".to_owned(), "These words".to_owned()),
+            ]),
+            value: Value::Text(now.mark.key().to_owned()),
+            here: !now.mark.is_count(),
+            from: None,
+        },
+        Row {
+            key: WORDS.to_owned(),
+            label: "Unread words".to_owned(),
+            help: "The words, or glyph, after the name when the mark is these words; a \
+                   :shortcode: is its emoji."
+                .to_owned(),
+            kind: RowKind::Text,
+            value: Value::Text(match &now.mark {
+                Mark::Words(words) => words.clone(),
+                _ => String::new(),
+            }),
+            here: matches!(now.mark, Mark::Words(_)),
+            from: None,
+        },
+        color(
+            UNREAD,
+            "Unread colour",
+            "Its tab's colour while it has lines unread, #rrggbb; empty, the theme's.",
+            now.unread,
+        ),
+        color(
+            SHOWING,
+            "Showing colour",
+            "Its tab's colour while it is the one showing, #rrggbb; empty, the theme's.",
+            now.showing,
+        ),
+    ]
+}
+
+/// Set the tab's `key` to `to`, or back to its own.
+pub(crate) fn set(look: &mut TabLook, key: &str, to: Option<&str>) -> Result<(), String> {
+    let named = to.map(str::trim).filter(|to| !to.is_empty());
+    let color = |named: Option<&str>| -> Result<Option<[u8; 3]>, String> {
+        named
+            .map(|to| crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour.")))
+            .transpose()
+    };
+    match key {
+        TITLE => look.title = named.map(str::to_owned),
+        QUIET => {
+            look.quiet = match named {
+                None | Some("off") => false,
+                Some("on") => true,
+                Some(other) => return Err(format!("`{other}` is not on or off.")),
+            };
+        }
+        MARK => {
+            look.mark = match named {
+                None | Some("count") => Mark::Count,
+                Some("dot") => Mark::Dot,
+                Some("words") => match &look.mark {
+                    Mark::Words(_) => look.mark.clone(),
+                    _ => Mark::Words(String::new()),
+                },
+                Some(other) => return Err(format!("`{other}` is not a mark.")),
+            };
+        }
+        WORDS => {
+            look.mark = match named {
+                Some(words) => Mark::Words(words.to_owned()),
+                None => match &look.mark {
+                    Mark::Words(_) => Mark::Count,
+                    other => other.clone(),
+                },
+            };
+        }
+        UNREAD => look.unread = color(named)?,
+        SHOWING => look.showing = color(named)?,
+        other => return Err(format!("A tab has no setting {other}.")),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A tab is named as written, marks its unread as chosen, and keeps
+    /// quiet when told to.
+    #[test]
+    fn a_tab_is_named_and_marked_as_chosen() {
+        assert_eq!(name(None, "Thoughts", Some(3)), "Thoughts 3");
+        assert_eq!(name(None, "Thoughts", None), "Thoughts");
+        let mut look = TabLook::default();
+        set(&mut look, "tab_title", Some(" Chat ")).expect("set");
+        set(&mut look, "tab_mark", Some("dot")).expect("set");
+        assert_eq!(name(Some(&look), "Thoughts", Some(3)), "Chat \u{2022}");
+        set(&mut look, "tab_words", Some("!")).expect("set");
+        assert_eq!(look.mark, Mark::Words("!".to_owned()));
+        assert_eq!(name(Some(&look), "Thoughts", Some(3)), "Chat !");
+        set(&mut look, "tab_quiet", Some("on")).expect("set");
+        assert_eq!(name(Some(&look), "Thoughts", Some(3)), "Chat");
+        set(&mut look, "tab_unread", Some("#ff0000")).expect("set");
+        assert_eq!(look.unread, Some([0xff, 0, 0]));
+        assert!(set(&mut look, "tab_unread", Some("red")).is_err());
+        assert!(set(&mut look, "tab_size", Some("1")).is_err());
+        let back: TabLook =
+            serde_json::from_str(&serde_json::to_string(&look).expect("w")).expect("read");
+        assert_eq!(back, look);
+        assert_eq!(rows(None).len(), 6);
+    }
+}

@@ -35,6 +35,7 @@ pub(crate) mod quick;
 mod room;
 pub(crate) mod roster;
 mod split;
+pub(crate) mod tab;
 mod trainer;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;

@@ -265,6 +265,14 @@ impl Cell {
     }
 }
 
+/// Where a tab is moved along its strip.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shift {
+    Left,
+    Right,
+    Front,
+}
+
 /// Whether something let go at `at` stacks onto a cell at `rect`: over the
 /// middle half of its width. Anywhere else over it, a cell is moved or
 /// placed there instead, so a full custom window can still be rearranged.
@@ -345,6 +353,33 @@ impl Layout {
             return false;
         };
         cell.showing = at;
+        true
+    }
+
+    /// Tab `placed` moved along its strip: one left, one right, or to the
+    /// front. The tab showing stays the one showing. Whether it moved.
+    pub(crate) fn move_tab(&mut self, placed: u32, shift: Shift) -> bool {
+        let Some((cell, at)) = self.cell_of(placed) else {
+            return false;
+        };
+        let to = match shift {
+            Shift::Left => at.checked_sub(1),
+            Shift::Right => (at + 1 < cell.tabs.len()).then_some(at + 1),
+            Shift::Front => (at != 0).then_some(0),
+        };
+        let Some(to) = to else {
+            return false;
+        };
+        let showing = cell.tabs.get(cell.showing).map(|tab| tab.id);
+        let tab = cell.tabs.remove(at);
+        cell.tabs.insert(to, tab);
+        if let Some(showing) = showing {
+            cell.showing = cell
+                .tabs
+                .iter()
+                .position(|tab| tab.id == showing)
+                .unwrap_or(0);
+        }
         true
     }
 

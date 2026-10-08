@@ -302,6 +302,10 @@ impl Play {
                 };
                 let mut rows = rows;
                 rows.extend(face_rows(layout.faces.get(&one.id)));
+                // Its tab's own, for what can be a tab of a stack.
+                if one.widget.tab_group() == crate::widget::Group::Streams {
+                    rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
+                }
                 rows.push(title_row(holder.untitled));
                 let name = one.widget.name();
                 pages.push(Page {
@@ -411,6 +415,16 @@ impl Play {
             } else {
                 "Its window's title is hidden, except while arranging.".to_owned()
             });
+        }
+        if key.starts_with(crate::widget::tab::PREFIX) {
+            keep(
+                &mut layout.tabs,
+                placed,
+                &crate::widget::tab::TabLook::default(),
+                |look| crate::widget::tab::set(look, key, to),
+            )?;
+            self.save();
+            return Ok(format!("{}: its tab changed.", widget.name()));
         }
         if key == FONT || key == TEXT_SIZE {
             keep(

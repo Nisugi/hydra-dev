@@ -63,6 +63,8 @@ enum Act {
     Settings(u32),
     /// A tab of this kind beside the widget.
     AddTab(u32, Widget),
+    /// The widget's tab moved along its strip.
+    MoveTab(u32, crate::layout::Shift),
     /// The calibrator, on this Injuries widget's picture (`calibrator.rs`).
     Calibrate(u32, String),
 }
@@ -263,6 +265,9 @@ impl Play {
             Act::Follow(placed, who) => layout.follow(placed, who),
             Act::AddTab(beside, kind) => {
                 let _ = layout.add_tab(holder, beside, kind);
+            }
+            Act::MoveTab(placed, shift) => {
+                let _ = layout.move_tab(placed, shift);
             }
             Act::Save(_) | Act::Settings(_) | Act::Calibrate(..) => {}
         }
@@ -524,6 +529,34 @@ fn widget_items(
             .clicked()
         {
             menu.tabbing = true;
+        }
+    }
+    // In a stack of two or more, its tab moves along the strip.
+    let stacked = match layout.holder(menu.holder).map(|found| &found.holds) {
+        Some(Holds::Custom(custom)) => custom
+            .cells
+            .iter()
+            .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
+            .map(|cell| {
+                (
+                    cell.tabs.len(),
+                    cell.tabs.iter().position(|tab| tab.id == placed),
+                )
+            }),
+        _ => None,
+    };
+    if let Some((tabs, Some(at))) = stacked
+        && tabs > 1
+    {
+        use crate::layout::Shift;
+        for (label, shift, can) in [
+            ("Move tab left", Shift::Left, at > 0),
+            ("Move tab right", Shift::Right, at + 1 < tabs),
+            ("Move tab to front", Shift::Front, at > 0),
+        ] {
+            if ui.add_enabled(can, egui::Button::new(label)).clicked() {
+                act = Some(Act::MoveTab(placed, shift));
+            }
         }
     }
     if ui.button("Remove").clicked() {

@@ -140,6 +140,7 @@ impl Layout {
         self.lists.remove(&id);
         self.aims.remove(&id);
         self.labels.remove(&id);
+        self.tabs.remove(&id);
         self.rosters.remove(&id);
     }
 
