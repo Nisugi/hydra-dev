@@ -42,6 +42,7 @@ mod sessions;
 mod settings_menu;
 mod snap;
 mod store;
+mod surveyor;
 mod text;
 mod theme;
 mod theme_editor;

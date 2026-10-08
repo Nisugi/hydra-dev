@@ -166,6 +166,8 @@ struct App {
     hotbar_editor: crate::hotbar_editor::Editor,
     /// The Map Explorer, in a window of its own.
     explorer: crate::explorer::Explorer,
+    /// The Survey window.
+    surveyor: crate::surveyor::Surveyor,
     /// The map, for the minimaps, and each character followed on it.
     mapped: map::Mapped,
     /// Each character's saved places, for its Travel widget.
@@ -222,6 +224,7 @@ impl App {
             highlights: crate::highlights::Watched::default(),
             highlighter: crate::highlight_editor::Editor::default(),
             explorer: crate::explorer::Explorer::default(),
+            surveyor: crate::surveyor::Surveyor::default(),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
             mapped: map::Mapped::default(),
             saved: travel::Saved::default(),
@@ -292,6 +295,7 @@ impl App {
                 self.explorer.open = true;
                 self.mapped.wanted(&self.data);
             }
+            HubAction::Survey => self.surveyor.open = true,
         }
     }
 
@@ -844,6 +848,7 @@ impl App {
         self.highlight_window(&context);
         self.hotbar_window(&context);
         self.explorer_window(&context, &glance.seats);
+        self.survey_window(&context);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());

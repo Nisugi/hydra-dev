@@ -51,6 +51,8 @@ pub(crate) enum HubAction {
     Theme,
     /// Open the highlights editor.
     Highlights,
+    /// Open the Survey window.
+    Survey,
     /// Open the hotbar editor.
     Hotbars,
     /// Open the Map Explorer.
@@ -81,6 +83,11 @@ fn editors(ui: &mut egui::Ui) -> Option<HubAction> {
             "Map",
             "The whole map: any area, a room found, and where everyone stands",
             HubAction::Map,
+        ),
+        (
+            "Survey",
+            "The map a survey is making, drawn as its rooms are walked",
+            HubAction::Survey,
         ),
         (
             "Settings",

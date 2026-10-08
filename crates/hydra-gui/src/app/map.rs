@@ -73,6 +73,32 @@ impl super::App {
 /// The Explorer's window, kept where it was left.
 const EXPLORER: &str = "explorer";
 
+/// The Survey window's placement key.
+const SURVEYOR: &str = "surveyor";
+
+impl super::App {
+    /// The Survey window, when open: the map a survey is making.
+    pub(super) fn survey_window(&mut self, context: &egui::Context) {
+        if !self.surveyor.open {
+            return;
+        }
+        let data = self.data.clone();
+        let surveyor = &mut self.surveyor;
+        let closed = self.placements.show(
+            context,
+            SURVEYOR,
+            egui::ViewportId::from_hash_of(SURVEYOR),
+            ([900.0, 640.0], format!("Survey — {}", super::TITLE)),
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| surveyor.show(ui, &data));
+            },
+        );
+        if closed {
+            self.surveyor.open = false;
+        }
+    }
+}
+
 impl super::App {
     /// The places `seat`'s character saved (`.go2 save`), everyone's and
     /// its own, as its travel file last read; read again once a second at
