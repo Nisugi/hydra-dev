@@ -10,7 +10,7 @@
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
-//! (`travel_command`), `quick`, `timer`, `inventory`, and `stop`.
+//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, and `stop`.
 
 use std::sync::Arc;
 
@@ -45,6 +45,7 @@ pub(crate) const HELP: &[&str] = &[
     "loadlayout [<name>]    a layout so saved becomes this window's; alone, lists the layouts saved",
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
     "inventory help         the whole inventory for the Inventory panel, and an item's detail",
+    "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
     "stop                   stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
@@ -80,6 +81,7 @@ pub(crate) fn install(
         crate::hotbar_command::family(),
         crate::timer_command::family(handle.clone(), roster_name.clone()),
         crate::inventory_command::family(handle.clone()),
+        crate::bestiary_command::family(handle.clone()),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
