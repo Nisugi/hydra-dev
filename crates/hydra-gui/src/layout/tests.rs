@@ -430,18 +430,31 @@ fn a_tab_taken_out_leaves_the_rest_of_its_stack() {
 }
 
 /// A standalone window dropped on another's title bar: the two become one
-/// window of one tab stack, where the other was, the first tab showing.
+/// window of one tab stack, where the other was, the first tab showing;
+/// only when both are streams, so Injuries dropped there stays its own.
 #[test]
 fn a_window_dropped_on_anothers_title_stacks_with_it() {
     let mut layout = Layout::with_room_parts(Vec2::new(900.0, 600.0));
-    let hunt = layout
-        .titled("Injuries")
-        .map(|holder| holder.id)
-        .expect("a hunt");
     let hydra = layout.titled("Hydra").map(Holder::rect).expect("hydra");
     let title = hydra.min + Vec2::new(40.0, 10.0);
-    assert!(layout.join(hunt, title, &[], &Zones::default()));
-    assert!(layout.titled("Injuries").is_none());
+    let injuries = layout
+        .titled("Injuries")
+        .map(|holder| holder.id)
+        .expect("injuries");
+    assert!(
+        !layout.join(injuries, title, &[], &Zones::default()),
+        "no stream, no stack"
+    );
+    assert!(layout.titled("Injuries").is_some());
+    let thoughts = layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    let window = layout
+        .holders
+        .iter()
+        .find(|holder| matches!(&holder.holds, Holds::One(one) if one.id == thoughts))
+        .map(|holder| holder.id)
+        .expect("its window");
+    assert!(layout.join(window, title, &[], &Zones::default()));
+    assert!(layout.titled("Thoughts").is_none());
     let stacked = layout.titled("Hydra").expect("still there");
     assert_eq!(stacked.rect(), hydra, "where it was");
     let Holds::Custom(custom) = &stacked.holds else {
@@ -453,7 +466,7 @@ fn a_window_dropped_on_anothers_title_stacks_with_it() {
         .iter()
         .map(|tab| tab.widget.clone())
         .collect();
-    assert_eq!(tabs, [Widget::Hydra, Widget::Injuries]);
+    assert_eq!(tabs, [Widget::Hydra, Widget::Stream("thoughts".to_owned())]);
     assert_eq!(custom.cells[0].showing, 0);
 }
 
@@ -495,7 +508,11 @@ fn stacking_onto_a_cell_takes_what_was_dragged() {
         0,
         pos2(0.0, 0.0),
     );
-    custom.land(vec![placed(3, Widget::Injuries)], 0, pos2(0.0, 350.0));
+    custom.land(
+        vec![placed(3, Widget::Stream("speech".to_owned()))],
+        0,
+        pos2(0.0, 350.0),
+    );
     custom.stack_onto(Taking::Tab(2), 1);
     assert_eq!(
         custom.cells[0].tabs.len(),
@@ -512,12 +529,35 @@ fn stacking_onto_a_cell_takes_what_was_dragged() {
     };
     assert_eq!(
         widgets(&custom),
-        [vec![Widget::Story], vec![Widget::Injuries, Widget::Hydra]]
+        [
+            vec![Widget::Story],
+            vec![Widget::Stream("speech".to_owned()), Widget::Hydra]
+        ]
     );
     custom.stack_onto(Taking::Cell(3), 1);
     assert_eq!(
         widgets(&custom),
-        [vec![Widget::Story, Widget::Injuries, Widget::Hydra]]
+        [vec![
+            Widget::Story,
+            Widget::Stream("speech".to_owned()),
+            Widget::Hydra
+        ]]
+    );
+    // A list is no stream: onto a stack it moves nothing, and nothing
+    // moves onto it.
+    custom.land(vec![placed(4, Widget::Objects)], 0, pos2(0.0, 350.0));
+    custom.stack_onto(Taking::Cell(4), 1);
+    custom.stack_onto(Taking::Tab(2), 4);
+    assert_eq!(
+        widgets(&custom),
+        [
+            vec![
+                Widget::Story,
+                Widget::Stream("speech".to_owned()),
+                Widget::Hydra
+            ],
+            vec![Widget::Objects]
+        ]
     );
 }
 
@@ -548,29 +588,39 @@ fn a_cell_stacked_onto_itself_stays() {
 fn a_stack_let_go_in_the_open_keeps_together() {
     let area = Vec2::new(900.0, 600.0);
     let mut layout = Layout::with_room_parts(area);
-    let (room, creatures) = room_with(&layout, &Widget::Creatures);
-    let (_, objects) = room_with(&layout, &Widget::Objects);
+    let thoughts = layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    let window = layout
+        .holders
+        .iter()
+        .find(|holder| matches!(&holder.holds, Holds::One(one) if one.id == thoughts))
+        .map(|holder| holder.id)
+        .expect("its window");
+    let hydra = layout.titled("Hydra").expect("hydra");
+    let (hydra_window, hydra_rect) = (hydra.id, hydra.rect());
+    let hydra_id = match &hydra.holds {
+        Holds::One(one) => one.id,
+        Holds::Custom(_) => panic!("standalone"),
+    };
+    let title = hydra_rect.min + Vec2::new(40.0, 10.0);
+    assert!(layout.join(window, title, &[], &Zones::default()));
     if let Some(Holder {
         holds: Holds::Custom(custom),
         ..
-    }) = layout.holders.iter_mut().find(|holder| holder.id == room)
+    }) = layout
+        .holders
+        .iter_mut()
+        .find(|holder| holder.id == hydra_window)
     {
-        custom.stack_onto(Taking::Cell(objects), creatures);
-        let stacked = custom
-            .cells
-            .iter_mut()
-            .find(|cell| cell.tabs.len() == 2)
-            .expect("a stack");
-        stacked.showing = 1;
+        custom.cells[0].showing = 1;
     }
     layout.release(
-        room,
-        Taking::Cell(creatures),
+        hydra_window,
+        Taking::Cell(hydra_id),
         pos2(300.0, 300.0),
         &[],
         &Zones::of(&Drawers::default(), area),
     );
-    let window = layout.titled("Objects").expect("a window of the stack");
+    let window = layout.titled("Thoughts").expect("a window of the stack");
     let Holds::Custom(custom) = &window.holds else {
         panic!("a custom window");
     };
@@ -579,7 +629,7 @@ fn a_stack_let_go_in_the_open_keeps_together() {
         .iter()
         .map(|tab| tab.widget.clone())
         .collect();
-    assert_eq!(tabs, [Widget::Creatures, Widget::Objects]);
+    assert_eq!(tabs, [Widget::Hydra, Widget::Stream("thoughts".to_owned())]);
     assert_eq!(custom.cells[0].showing, 1);
 }
 

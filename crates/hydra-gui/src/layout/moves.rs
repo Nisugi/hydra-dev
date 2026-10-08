@@ -225,9 +225,9 @@ impl Layout {
 
     /// Standalone window `window`, dropped with the pointer at `at`: onto
     /// another standalone window's title bar, the two become one tab stack
-    /// there; onto a custom window's inside (of `insides`), its widget lands
-    /// there. Either way the standalone window goes. Whether it did. The
-    /// windows are where `zones` draws them.
+    /// there, when both are streams; onto a custom window's inside (of
+    /// `insides`), its widget lands there. Either way the standalone window
+    /// goes. Whether it did. The windows are where `zones` draws them.
     pub(crate) fn join(
         &mut self,
         window: u32,
@@ -241,9 +241,10 @@ impl Layout {
         };
         let onto = self.holders.iter().map(|holder| holder.id).find(|&id| {
             id != window
+                && placed.widget.stacks()
                 && matches!(
                     self.holder(id).map(|holder| &holder.holds),
-                    Some(Holds::One(_))
+                    Some(Holds::One(one)) if one.widget.stacks()
                 )
                 && self.shown(id, zones).is_some_and(|shown| {
                     Rect::from_min_size(shown.min, vec2(shown.width(), TITLE)).contains(at)

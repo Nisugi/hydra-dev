@@ -456,9 +456,16 @@ impl Widget {
         }
     }
 
-    /// Which kinds may share a tab stack: text with text, lists and panels
-    /// with each other, bars and clocks with each other, indicators together.
-    /// Coarser than the list's categories, and unchanged by their reorder.
+    /// Whether it may be a tab of a stack: the story, the streams and
+    /// Hydra's own messages, which are read; nothing else stacks.
+    pub(crate) fn stacks(&self) -> bool {
+        self.tab_group() == Group::Streams
+    }
+
+    /// Which kinds are alike for a stack's sake: text with text, lists and
+    /// panels with each other, bars and clocks with each other, indicators
+    /// together. Only the streams stack ([`Self::stacks`]). Coarser than the
+    /// list's categories, and unchanged by their reorder.
     pub(crate) fn tab_group(&self) -> Group {
         match self {
             Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,

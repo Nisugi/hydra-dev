@@ -34,22 +34,31 @@ fn stacks(harness: &Harness<'_, Scene>, title: &str) -> Vec<Vec<Widget>> {
     }
 }
 
-/// A play window whose Hydra window has Injuries stacked on it, as a drop
+/// A Thoughts stream added to the play window as a window of its own; its
+/// widget's id.
+fn with_thoughts(harness: &mut Harness<'_, Scene>) -> u32 {
+    harness.run();
+    let Some(layout) = harness.state_mut().play.layout.as_mut() else {
+        panic!("laid out");
+    };
+    let thoughts = layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    harness.run();
+    thoughts
+}
+
+/// A play window whose Hydra window has Thoughts stacked on it, as a drop
 /// on its title bar makes it.
 fn stacked<'a>() -> Harness<'a, Scene> {
     let mut harness = harness();
-    harness.run();
+    let thoughts = with_thoughts(&mut harness);
     if let Some(layout) = harness.state_mut().play.layout.as_mut() {
-        let hunt = layout
-            .titled("Injuries")
-            .map(|holder| holder.id)
-            .expect("a hunt");
+        let (window, _) = stack_of_layout(layout, thoughts);
         let hydra = layout
             .titled("Hydra")
             .map(crate::layout::Holder::rect)
             .expect("hydra");
         assert!(layout.join(
-            hunt,
+            window,
             hydra.min + egui::vec2(40.0, 10.0),
             &[],
             &crate::layout::Zones::default()
@@ -60,6 +69,75 @@ fn stacked<'a>() -> Harness<'a, Scene> {
     harness
 }
 
+/// A play window, arranging, with a custom window holding Hydra's messages
+/// in one cell and Thoughts in another below it, apart. Arranging, each
+/// cell's body is its overlay, named for its widgets: what a drag takes.
+fn two_cells<'a>() -> Harness<'a, Scene> {
+    let mut harness = harness();
+    let thoughts = with_thoughts(&mut harness);
+    harness.state_mut().play.arranging = true;
+    harness.run();
+    let custom = {
+        let layout = harness.state_mut().play.layout.as_mut().expect("laid out");
+        let custom = layout.new_custom();
+        layout.set(
+            custom,
+            egui::Rect::from_min_size(egui::pos2(20.0, 0.0), egui::vec2(420.0, 600.0)),
+        );
+        custom
+    };
+    harness.run();
+    harness.step();
+    let layout = harness.state_mut().play.layout.as_mut().expect("laid out");
+    let anywhere = [(
+        custom,
+        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(4000.0, 4000.0)),
+    )];
+    let zones = crate::layout::Zones::default();
+    let hydra = layout
+        .titled("Hydra")
+        .map(|holder| holder.id)
+        .expect("hydra");
+    assert!(layout.join(hydra, egui::pos2(10.0, 40.0), &anywhere, &zones));
+    let (window, _) = stack_of_layout(layout, thoughts);
+    assert!(layout.join(window, egui::pos2(10.0, 330.0), &anywhere, &zones));
+    harness.run();
+    harness.step();
+    let all: Vec<(String, Vec<Vec<Widget>>)> = super::layout(&harness)
+        .holders
+        .iter()
+        .map(|holder| {
+            (
+                holder.title().into_owned(),
+                stacks(&harness, &holder.title()),
+            )
+        })
+        .collect();
+    assert_eq!(stacks(&harness, "Custom window").len(), 2, "{all:?}");
+    harness
+}
+
+/// The window holding widget `placed` in `layout`, and its tabs' kinds.
+fn stack_of_layout(layout: &crate::layout::Layout, placed: u32) -> (u32, Vec<Widget>) {
+    layout
+        .holders
+        .iter()
+        .find_map(|holder| match &holder.holds {
+            Holds::One(one) => (one.id == placed).then(|| (holder.id, vec![one.widget.clone()])),
+            Holds::Custom(custom) => custom
+                .cells
+                .iter()
+                .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
+                .map(|cell| {
+                    (
+                        holder.id,
+                        cell.tabs.iter().map(|tab| tab.widget.clone()).collect(),
+                    )
+                }),
+        })
+        .unwrap_or_default()
+}
+
 /// A tab stack shows one widget, a tab for each, and a click on a tab
 /// shows its widget instead.
 #[test]
@@ -67,11 +145,11 @@ fn a_tab_stack_shows_one_widget_and_a_click_switches() {
     let mut harness = stacked();
     assert_eq!(
         stacks(&harness, "Hydra"),
-        [vec![Widget::Hydra, Widget::Injuries]]
+        [vec![Widget::Hydra, thoughts_stream()]]
     );
     assert!(harness.query_by_label(crate::fixture::TOLD).is_some());
     harness
-        .get_by_role_and_label(Role::Button, "Injuries")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .click();
     harness.run();
     assert!(harness.query_by_label(crate::fixture::TOLD).is_none());
@@ -83,7 +161,7 @@ fn a_tab_stack_shows_one_widget_and_a_click_switches() {
 fn a_tab_not_showing_counts_what_came() {
     let mut harness = stacked();
     harness
-        .get_by_role_and_label(Role::Button, "Injuries")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .click();
     harness.run();
     for said in ["Loot: a gold ring.", "Heal: nothing to heal."] {
@@ -116,7 +194,7 @@ fn a_tab_not_showing_counts_what_came() {
         "a tab showing counts nothing"
     );
     harness
-        .get_by_role_and_label(Role::Button, "Injuries")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .click();
     harness.run();
     assert!(
@@ -134,20 +212,20 @@ fn a_tab_moves_along_its_strip() {
     use crate::layout::Shift;
     let mut harness = stacked();
     let layout = harness.state_mut().play.layout.as_mut().expect("laid out");
-    let injuries = layout
+    let thoughts = layout
         .placed()
         .into_iter()
-        .find(|one| one.widget == Widget::Injuries)
+        .find(|one| one.widget == thoughts_stream())
         .map(|one| one.id)
-        .expect("injuries");
-    assert!(!layout.move_tab(injuries, Shift::Right), "already last");
-    assert!(layout.move_tab(injuries, Shift::Left));
-    assert!(layout.move_tab(injuries, Shift::Right));
-    assert!(layout.move_tab(injuries, Shift::Front));
+        .expect("thoughts");
+    assert!(!layout.move_tab(thoughts, Shift::Right), "already last");
+    assert!(layout.move_tab(thoughts, Shift::Left));
+    assert!(layout.move_tab(thoughts, Shift::Right));
+    assert!(layout.move_tab(thoughts, Shift::Front));
     harness.run();
     assert_eq!(
         stacks(&harness, "Hydra"),
-        [vec![Widget::Injuries, Widget::Hydra]]
+        [vec![thoughts_stream(), Widget::Hydra]]
     );
     assert!(
         harness.query_by_label(crate::fixture::TOLD).is_some(),
@@ -163,14 +241,14 @@ fn a_tab_dragged_along_its_strip_takes_the_place_it_is_let_go_over() {
         let mut harness = stacked();
         harness.state_mut().play.arranging = arrange;
         harness.run();
-        let injuries = harness
-            .get_by_role_and_label(Role::Button, "Injuries")
+        let thoughts = harness
+            .get_by_role_and_label(Role::Button, "Thoughts")
             .rect();
         let hydra = harness.get_by_role_and_label(Role::Button, "Hydra").rect();
-        drag(&mut harness, injuries.center(), hydra.center());
+        drag(&mut harness, thoughts.center(), hydra.center());
         assert_eq!(
             stacks(&harness, "Hydra"),
-            [vec![Widget::Injuries, Widget::Hydra]],
+            [vec![thoughts_stream(), Widget::Hydra]],
             "arranging: {arrange}"
         );
         assert!(
@@ -189,13 +267,13 @@ fn a_cells_tab_bar_runs_along_the_side_its_page_says() {
         (
             harness.get_by_role_and_label(Role::Button, "Hydra").rect(),
             harness
-                .get_by_role_and_label(Role::Button, "Injuries")
+                .get_by_role_and_label(Role::Button, "Thoughts")
                 .rect(),
         )
     };
-    let (hydra, injuries) = rects(&harness);
-    assert!((hydra.min.y - injuries.min.y).abs() < 0.5, "side by side");
-    assert!(hydra.max.x <= injuries.min.x + 0.5, "Hydra first");
+    let (hydra, thoughts) = rects(&harness);
+    assert!((hydra.min.y - thoughts.min.y).abs() < 0.5, "side by side");
+    assert!(hydra.max.x <= thoughts.min.x + 0.5, "Hydra first");
     let play = &mut harness.state_mut().play;
     let hydra_id = play
         .layout
@@ -236,7 +314,7 @@ fn a_cells_tab_bar_runs_along_the_side_its_page_says() {
 fn a_tab_is_named_and_quieted_from_its_page() {
     let mut harness = stacked();
     harness
-        .get_by_role_and_label(Role::Button, "Injuries")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .click();
     harness.run();
     let play = &mut harness.state_mut().play;
@@ -289,58 +367,98 @@ fn a_tab_is_named_and_quieted_from_its_page() {
 fn a_window_carried_onto_a_title_stacks_only_when_arranging() {
     for arrange in [false, true] {
         let mut harness = harness();
-        harness.run();
+        with_thoughts(&mut harness);
         harness.state_mut().play.arranging = arrange;
         harness.run();
-        let hunt = harness.get_by_label("Injuries").rect();
+        let thoughts = harness.get_by_label("Thoughts").rect();
         let hydra = harness.get_by_label("Hydra").rect();
         drag(
             &mut harness,
-            egui::pos2(hunt.center().x, hunt.min.y + 12.0),
+            egui::pos2(thoughts.center().x, thoughts.min.y + 12.0),
             egui::pos2(hydra.center().x, hydra.min.y + 12.0),
         );
-        let stacked = stacks(&harness, "Hydra") == [vec![Widget::Hydra, Widget::Injuries]];
+        let stacked = stacks(&harness, "Hydra") == [vec![Widget::Hydra, thoughts_stream()]];
         assert_eq!(stacked, arrange, "arranging: {arrange}");
     }
 }
 
-/// With Arrange on, one tab dragged out of its stack onto the middle of a
-/// widget in another custom window joins that widget's stack; the rest of
-/// its own stack stays.
+/// Only streams stack: Injuries carried onto Hydra's title bar, arranging,
+/// stays a window of its own.
 #[test]
-fn a_tab_dragged_onto_a_widget_joins_its_stack() {
-    let mut harness = stacked();
-    harness.state_mut().play.arranging = true;
-    harness.run();
-    let tab = harness
-        .get_by_role_and_label(Role::Button, "Injuries")
-        .rect();
-    let creatures = harness.get_by_label("Targets").rect();
-    drag(&mut harness, tab.center(), creatures.center());
-    assert_eq!(stacks(&harness, "Hydra"), [vec![Widget::Hydra]]);
-    assert!(
-        stacks(&harness, "Room").contains(&vec![Widget::Creatures, Widget::Injuries]),
-        "{:?}",
-        stacks(&harness, "Room")
-    );
-}
-
-/// With Arrange on, a cell moved onto the middle of another cell in its own
-/// window joins that cell's stack; moved onto its side, it does not.
-#[test]
-fn a_cell_moved_onto_a_widgets_middle_stacks() {
+fn a_window_that_is_no_stream_never_stacks_on_a_title() {
     let mut harness = harness();
     harness.run();
     harness.state_mut().play.arranging = true;
     harness.run();
-    let objects = harness.get_by_label("Objects").rect();
-    let creatures = harness.get_by_label("Targets").rect();
-    drag(&mut harness, objects.center(), creatures.center());
-    assert!(
-        stacks(&harness, "Room").contains(&vec![Widget::Creatures, Widget::Objects]),
-        "{:?}",
-        stacks(&harness, "Room")
+    let injuries = harness.get_by_label("Injuries").rect();
+    let hydra = harness.get_by_label("Hydra").rect();
+    drag(
+        &mut harness,
+        egui::pos2(injuries.center().x, injuries.min.y + 12.0),
+        egui::pos2(hydra.center().x, hydra.min.y + 12.0),
     );
+    assert_eq!(stacks(&harness, "Hydra"), [vec![Widget::Hydra]]);
+    assert!(
+        layout(&harness).titled("Injuries").is_some(),
+        "its own still"
+    );
+}
+
+/// The Thoughts stream, as a widget.
+fn thoughts_stream() -> Widget {
+    Widget::Stream("thoughts".to_owned())
+}
+
+/// With Arrange on, one tab dragged out of its stack onto the middle of a
+/// list in another custom window lands in a cell of its own there, never
+/// stacked on the list; the rest of its own stack stays.
+#[test]
+fn a_tab_dragged_onto_a_list_lands_beside_it_never_stacked() {
+    let mut harness = stacked();
+    harness.state_mut().play.arranging = true;
+    harness.run();
+    let tab = harness
+        .get_by_role_and_label(Role::Button, "Thoughts")
+        .rect();
+    let creatures = harness.get_by_label("Targets").rect();
+    drag(&mut harness, tab.center(), creatures.center());
+    assert_eq!(stacks(&harness, "Hydra"), [vec![Widget::Hydra]]);
+    let room = stacks(&harness, "Room");
+    assert!(room.contains(&vec![thoughts_stream()]), "{room:?}");
+    assert!(
+        !room.contains(&vec![Widget::Creatures, thoughts_stream()]),
+        "{room:?}"
+    );
+}
+
+/// With Arrange on, a cell of a stream moved onto the middle of another
+/// stream's cell in its own window joins that cell's stack; a list moved
+/// onto a list does not.
+#[test]
+fn a_cell_moved_onto_a_streams_middle_stacks_and_a_list_never() {
+    let mut harness = two_cells();
+    let thoughts = harness.get_by_label("Thoughts").rect();
+    let hydra = harness.get_by_label("Hydra").rect();
+    drag(&mut harness, thoughts.center(), hydra.center());
+    assert_eq!(
+        stacks(&harness, "Custom window"),
+        [vec![Widget::Hydra, thoughts_stream()]]
+    );
+
+    let mut plain = super::harness();
+    plain.run();
+    plain.state_mut().play.arranging = true;
+    plain.run();
+    let objects = plain.get_by_label("Objects").rect();
+    let creatures = plain.get_by_label("Targets").rect();
+    drag(&mut plain, objects.center(), creatures.center());
+    let room = stacks(&plain, "Room");
+    assert!(
+        !room.contains(&vec![Widget::Creatures, Widget::Objects]),
+        "{room:?}"
+    );
+    assert!(room.contains(&vec![Widget::Creatures]), "{room:?}");
+    assert!(room.contains(&vec![Widget::Objects]), "{room:?}");
 }
 
 /// A widget first seen as a tab not showing counts from then, not from the
@@ -375,16 +493,16 @@ fn a_tab_switches_while_arranging() {
     harness.state_mut().play.arranging = true;
     harness.run();
     harness
-        .get_by_role_and_label(Role::Button, "Injuries")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .click();
     harness.run();
     assert!(
         harness.query_by_label(crate::fixture::TOLD).is_none(),
-        "the Injuries tab shows, Hydra's does not"
+        "the Thoughts tab shows, Hydra's does not"
     );
 }
 
-/// A tab stack as drawn: Hydra's messages showing, and the Injuries tab.
+/// A tab stack as drawn: Hydra's messages showing, and the Thoughts tab.
 #[test]
 fn a_tab_stack_as_drawn() {
     let mut scene = Scene::new();
@@ -394,17 +512,15 @@ fn a_tab_stack_as_drawn() {
         .wgpu()
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
+    let thoughts = with_thoughts(&mut harness);
     if let Some(layout) = harness.state_mut().play.layout.as_mut() {
-        let hunt = layout
-            .titled("Injuries")
-            .map(|holder| holder.id)
-            .expect("a hunt");
+        let (window, _) = stack_of_layout(layout, thoughts);
         let hydra = layout
             .titled("Hydra")
             .map(crate::layout::Holder::rect)
             .expect("hydra");
         assert!(layout.join(
-            hunt,
+            window,
             hydra.min + egui::vec2(40.0, 10.0),
             &[],
             &crate::layout::Zones::default()
@@ -419,27 +535,19 @@ fn a_tab_stack_as_drawn() {
 /// let go there, they stack.
 #[test]
 fn the_cell_it_would_stack_onto_lights_up() {
-    let mut scene = Scene::new();
-    scene.snapshot.state.roundtime_ends = None;
-    let mut harness = Harness::builder()
-        .with_size((1000.0, 700.0))
-        .wgpu()
-        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
-    harness.run();
-    harness.state_mut().play.arranging = true;
-    harness.run();
-    let objects = harness.get_by_label("Objects").rect().center();
-    let creatures = harness.get_by_label("Targets").rect().center();
-    harness.hover_at(objects);
+    let mut harness = two_cells();
+    let thoughts = harness.get_by_label("Thoughts").rect().center();
+    let hydra = harness.get_by_label("Hydra").rect().center();
+    harness.hover_at(thoughts);
     harness.step();
-    harness.drag_at(objects);
+    harness.drag_at(thoughts);
     harness.step();
     for step in 1..=4u8 {
-        harness.hover_at(objects + (creatures - objects) * (f32::from(step) / 4.0));
+        harness.hover_at(thoughts + (hydra - thoughts) * (f32::from(step) / 4.0));
         harness.step();
     }
     crate::fixture::picture(&mut harness, "stack");
-    harness.drop_at(creatures);
+    harness.drop_at(hydra);
     harness.step();
 }
 
@@ -447,21 +555,22 @@ fn the_cell_it_would_stack_onto_lights_up() {
 /// cell of its own there, leaving the rest of its stack.
 #[test]
 fn a_tab_let_go_on_empty_space_takes_a_cell_of_its_own() {
-    let mut harness = harness();
-    harness.run();
-    harness.state_mut().play.arranging = true;
-    harness.run();
-    let objects = harness.get_by_label("Objects").rect();
-    let creatures = harness.get_by_label("Targets").rect();
-    drag(&mut harness, objects.center(), creatures.center());
-    // Where Objects was is empty now; its tab goes back there.
+    let mut harness = two_cells();
+    let thoughts = harness.get_by_label("Thoughts").rect().center();
+    let hydra = harness.get_by_label("Hydra").rect().center();
+    drag(&mut harness, thoughts, hydra);
+    assert_eq!(
+        stacks(&harness, "Custom window"),
+        [vec![Widget::Hydra, thoughts_stream()]]
+    );
+    // Where Thoughts was is empty now; its tab goes back there.
     let tab = harness
-        .get_by_role_and_label(Role::Button, "Objects")
+        .get_by_role_and_label(Role::Button, "Thoughts")
         .rect();
-    drag(&mut harness, tab.center(), objects.center());
-    let room = stacks(&harness, "Room");
-    assert!(room.contains(&vec![Widget::Creatures]), "{room:?}");
-    assert!(room.contains(&vec![Widget::Objects]), "{room:?}");
+    drag(&mut harness, tab.center(), thoughts);
+    let custom = stacks(&harness, "Custom window");
+    assert!(custom.contains(&vec![Widget::Hydra]), "{custom:?}");
+    assert!(custom.contains(&vec![thoughts_stream()]), "{custom:?}");
 }
 
 /// The window holding widget `placed`, and its tabs' kinds when it is a
@@ -611,7 +720,7 @@ fn the_tab_keys_turn_the_stack_in_use() {
     };
     let (hydra, injuries) = (
         tab(&harness, &Widget::Hydra),
-        tab(&harness, &Widget::Injuries),
+        tab(&harness, &thoughts_stream()),
     );
     harness.state_mut().play.in_use = hydra;
     let context = harness.ctx.clone();

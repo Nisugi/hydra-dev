@@ -32,6 +32,8 @@ pub(super) struct CellGesture {
     holder: u32,
     /// What is being dragged: a tab, or the cell showing this widget.
     taking: Taking,
+    /// What is dragged may be a tab of a stack: a stream.
+    stacks: bool,
     /// Where it was when the press began, from the inside's top left.
     start: Rect,
     /// Which edges the press took; none, and it moves.
@@ -160,6 +162,9 @@ struct Arranging<'a> {
     rects: &'a [Rect],
     /// A widget in each cell, which names the cell.
     owners: &'a [u32],
+    /// Whether each cell holds streams alone, which something may stack
+    /// onto.
+    stackable: &'a [bool],
 }
 
 /// Custom window `holder`'s cells, drawn at `inside`, arranged as the module
@@ -178,6 +183,7 @@ pub(super) fn cells(
         .iter()
         .map(|cell| cell.shown().map_or(0, |placed| placed.id))
         .collect();
+    let stackable: Vec<bool> = custom.cells.iter().map(Cell::stacks).collect();
     let arranging = Arranging {
         holder,
         inside,
@@ -185,6 +191,7 @@ pub(super) fn cells(
         shift: ui.input(|input| input.modifiers.shift),
         rects: &rects,
         owners: &owners,
+        stackable: &stackable,
     };
     let mut landing = None;
     let mut reorder = None;
@@ -218,7 +225,7 @@ pub(super) fn cells(
                     reorder = Some((index, at, to));
                 }
             }
-            let taking = Taking::Tab(tab.id);
+            let taking = (Taking::Tab(tab.id), tab.widget.stacks());
             let name = tab.widget.name();
             landing =
                 landing.or(arranging.follow(ui, &response, gesture, taking, index, &name, cell));
@@ -232,7 +239,7 @@ pub(super) fn cells(
         let names: Vec<_> = cell.tabs.iter().map(|tab| tab.widget.name()).collect();
         let names = names.join(", ");
         let response = overlay(ui, body, holder, placed.id, &names);
-        let taking = Taking::Cell(placed.id);
+        let taking = (Taking::Cell(placed.id), cell.stacks());
         landing = landing.or(arranging.follow(ui, &response, gesture, taking, index, &names, cell));
     }
     if let Some((cell, at, to)) = reorder
@@ -285,10 +292,10 @@ fn overlay(ui: &egui::Ui, body: Rect, holder: u32, placed: u32, names: &str) -> 
 }
 
 impl Arranging<'_> {
-    /// Follow `response` for `taking`, cell `index`'s, named `name`: a
-    /// gesture begun on it, the cell following a cell's gesture, and where
-    /// the gesture lands when it is let go, when that is not where the cell
-    /// already is.
+    /// Follow `response` for `taking` (and whether it may stack), cell
+    /// `index`'s, named `name`: a gesture begun on it, the cell following a
+    /// cell's gesture, and where the gesture lands when it is let go, when
+    /// that is not where the cell already is.
     #[allow(
         clippy::too_many_arguments,
         reason = "one call per handle; the rest is the window's, in self"
@@ -298,7 +305,7 @@ impl Arranging<'_> {
         ui: &egui::Ui,
         response: &egui::Response,
         gesture: &mut Option<CellGesture>,
-        taking: Taking,
+        (taking, stacks): (Taking, bool),
         index: usize,
         name: &str,
         cell: &mut Cell,
@@ -313,6 +320,7 @@ impl Arranging<'_> {
             *gesture = Some(CellGesture {
                 holder: self.holder,
                 taking,
+                stacks,
                 start: self.rects[index],
                 grab,
                 origin,
@@ -328,15 +336,15 @@ impl Arranging<'_> {
         let pointer = ours.last - self.inside.min.to_vec2();
         let outside = ours.grab.moves() && !self.inside.contains(ours.last);
         // The cell it would stack onto: never its own, which a moved cell
-        // lies over by now.
+        // lies over by now, and only a cell of streams, for a stream.
         let onto = self
             .rects
             .iter()
             .enumerate()
             .rev()
-            .find(|(at, rect)| *at != index && stacks_at(**rect, pointer))
+            .find(|(at, rect)| *at != index && self.stackable[*at] && stacks_at(**rect, pointer))
             .map(|(at, _)| at)
-            .filter(|_| ours.grab.moves());
+            .filter(|_| ours.grab.moves() && ours.stacks);
         let (snapped, guides) = self.snapped(ours, index);
         let (grab, last) = (ours.grab, ours.last);
         if response.dragged() {

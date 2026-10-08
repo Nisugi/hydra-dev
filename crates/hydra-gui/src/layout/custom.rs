@@ -170,7 +170,10 @@ impl Custom {
     /// their own with its corner there, as big as the one shown asks and the
     /// inside allows, and kept inside.
     pub(crate) fn land(&mut self, tabs: Vec<Placed>, showing: usize, at: Pos2) {
-        if let Some(onto) = self.stack_at(at) {
+        if let Some(onto) = self.stack_at(at)
+            && stack_together(&tabs)
+            && self.cells[onto].stacks()
+        {
             self.cells[onto].tabs.extend(tabs);
             return;
         }
@@ -196,6 +199,22 @@ impl Custom {
     /// where it already is.
     pub(crate) fn stack_onto(&mut self, from: super::Taking, into: u32) {
         let holding = |cell: &Cell, placed: u32| cell.tabs.iter().any(|tab| tab.id == placed);
+        // Only streams stack: neither side may hold anything else.
+        let (super::Taking::Tab(moving) | super::Taking::Cell(moving)) = from;
+        let stacks = self.cells.iter().all(|cell| {
+            !(holding(cell, moving) || holding(cell, into))
+                || match from {
+                    super::Taking::Tab(_) if holding(cell, moving) && !holding(cell, into) => cell
+                        .tabs
+                        .iter()
+                        .find(|tab| tab.id == moving)
+                        .is_some_and(|tab| tab.widget.stacks()),
+                    _ => cell.stacks(),
+                }
+        });
+        if !stacks {
+            return;
+        }
         let already = match from {
             super::Taking::Tab(placed) | super::Taking::Cell(placed) => self
                 .cells
@@ -317,6 +336,11 @@ impl Cell {
         rect(self.rect)
     }
 
+    /// Whether every widget it holds may be a tab of a stack.
+    pub(crate) fn stacks(&self) -> bool {
+        stack_together(&self.tabs)
+    }
+
     /// Tab `at` moved to `to` along the strip; the tab showing stays the
     /// one showing. Whether anything moved.
     pub(crate) fn move_tab(&mut self, at: usize, to: usize) -> bool {
@@ -345,6 +369,11 @@ impl Cell {
     pub(crate) fn shown(&self) -> Option<&Placed> {
         self.tabs.get(self.showing).or_else(|| self.tabs.first())
     }
+}
+
+/// Whether every one of `tabs` may be a tab of a stack.
+pub(crate) fn stack_together(tabs: &[Placed]) -> bool {
+    tabs.iter().all(|tab| tab.widget.stacks())
 }
 
 /// Where a tab is moved along its strip.

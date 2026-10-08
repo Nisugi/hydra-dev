@@ -601,7 +601,7 @@ pub(super) fn tab_kinds(
     let following = layout.follows.contains_key(&placed);
     kinds(received)
         .into_iter()
-        .filter(|kind| kind.tab_group() == widget.tab_group() && !beside.contains(&kind))
+        .filter(|kind| widget.stacks() && kind.stacks() && !beside.contains(&kind))
         .filter(|kind| !(following && kind.is_story()))
         .collect()
 }
