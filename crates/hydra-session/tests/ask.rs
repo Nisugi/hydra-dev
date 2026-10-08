@@ -108,3 +108,54 @@ async fn a_move_arrives_and_a_stop_ends_the_ask() {
     assert_eq!(lost, Err(Lost::Stopped));
     running.abort();
 }
+
+/// An answer in two bursts with a prompt after each, as an incant's
+/// prepare and cast come, is one answer, and the next line asked gets
+/// its own.
+#[tokio::test(start_paused = true)]
+async fn an_answer_in_two_bursts_is_one_answer() {
+    let (source, game) = AnsweringSource::logged_in(PROMPT);
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let mut listener = Listener::join(&handle, CancellationToken::new())
+        .await
+        .expect("a running session");
+    game.answer(
+        "incant 101",
+        b"Your spell is ready.
+<prompt time=\"100\">&gt;</prompt>
+You gesture.
+A light blue glow surrounds you.
+<castTime value='101'/><prompt time=\"100\">&gt;</prompt>
+",
+    );
+    game.answer(
+        "location",
+        b"You guess Kraken's Fall.
+<prompt time=\"100\">&gt;</prompt>
+",
+    );
+    let reply = listener
+        .ask("incant 101", Origin::Player, Duration::from_secs(3))
+        .await
+        .expect("asked");
+    assert_eq!(
+        reply.texts(),
+        [
+            "Your spell is ready.",
+            "You gesture.",
+            "A light blue glow surrounds you."
+        ],
+        "{reply:?}"
+    );
+    assert!(reply.prompt_closed);
+    assert_eq!(reply.cast_time, Some(1));
+    let reply = listener
+        .ask("location", Origin::Player, Duration::from_secs(3))
+        .await
+        .expect("asked");
+    assert_eq!(reply.texts(), ["You guess Kraken's Fall."], "{reply:?}");
+    running.abort();
+}

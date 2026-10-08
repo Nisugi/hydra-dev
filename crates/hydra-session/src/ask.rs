@@ -10,7 +10,11 @@
 //! closes nothing (the game sends one for someone arriving, a spell
 //! wearing off) is not taken for the answer's own: the answer is the lines
 //! up to the first prompt after at least one line, or whatever came by the
-//! time the wait ran out. [`Reply::prompt_closed`] says which.
+//! time the wait ran out. [`Reply::prompt_closed`] says which. A command
+//! can answer in more than one burst with a prompt after each (`incant`
+//! is a prepare and a cast), so the answer is held open for a short quiet
+//! spell after its prompt and takes what follows, prompts and all: a line
+//! is never taken for the next command's answer.
 //!
 //! The roundtime is read from the state at the close: how many seconds
 //! the game said remain, as the game counts them, never the absolute
@@ -32,6 +36,9 @@ use crate::lifecycle::State;
 /// How long an answer is waited for once the line is written: the game
 /// answers most lines within a second, a lagging one within a few.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(3);
+
+/// How long an answer is held open after its prompt for more of itself.
+pub const SETTLE: Duration = Duration::from_millis(300);
 
 /// The longest a stated roundtime is honoured before a line is sent
 /// anyway: a stuck clock does not hold a caller for ever.
@@ -144,6 +151,19 @@ impl Listener {
                 break;
             }
             if Instant::now() >= until {
+                break;
+            }
+        }
+        // The rest of the answer, if it comes in more bursts: until a
+        // quiet spell.
+        let mut quiet = Instant::now() + SETTLE;
+        loop {
+            let (fresh, _) = self.hold_until(quiet).await?;
+            if !fresh.lines.is_empty() {
+                reply.lines.extend(fresh.lines);
+                quiet = Instant::now() + SETTLE;
+            }
+            if Instant::now() >= quiet {
                 break;
             }
         }
