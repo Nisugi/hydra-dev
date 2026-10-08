@@ -67,6 +67,8 @@ impl App {
             self.layout_command(seat, rest, true)
         } else if word.eq_ignore_ascii_case("loadlayout") {
             self.layout_command(seat, rest, false)
+        } else if word.eq_ignore_ascii_case("map") {
+            self.map_command(rest)
         } else {
             return false;
         };
@@ -250,6 +252,24 @@ impl App {
             }];
         }
         vec![play.load_layout_named(name).unwrap_or_else(|why| why)]
+    }
+
+    /// `.map [<room>|<creature>]`: the Map Explorer opened; with a room,
+    /// shown there; with a creature, its grounds tinted there.
+    fn map_command(&mut self, words: &str) -> Vec<String> {
+        self.explorer.open = true;
+        self.mapped.wanted(&self.data);
+        if words.trim().is_empty() {
+            return vec!["The map is open.".to_owned()];
+        }
+        let Some((map, atlas)) = self.mapped.loaded() else {
+            return vec!["The map is still loading: ask again in a moment.".to_owned()];
+        };
+        vec![
+            self.explorer
+                .asked(map, atlas, words)
+                .unwrap_or_else(|why| why),
+        ]
     }
 
     /// `seat`'s character's Lich symbol: as its session holds it, kept up

@@ -16,6 +16,12 @@
 //! *Walk here* sends its `go2`, *Show route* its `route2`, and *Say* puts
 //! the room in its story.
 //!
+//! The bestiary is the other side of the book: the room's details list
+//! what spawns there, and one chosen tints every room it is found in on
+//! the sheet, so a hunting ground shows at a glance; `.map <creature>`
+//! does the same from the command line, as the bestiary's `[map]` link
+//! sends it, and `.map <room>` finds a room.
+//!
 //! The sheets are the atlas's, the same the minimaps draw, drawn with the
 //! minimap's own painters (`crate::widget::minimap`).
 
@@ -23,6 +29,8 @@ use std::sync::Arc;
 
 use egui::{Id, Pos2, Sense, Stroke, Vec2, vec2};
 use hydra_map::{Atlas, Map, MapScene, RoomId};
+
+use hydra_model::state::creature as codex;
 
 use crate::theme::{self, T};
 use crate::widget::minimap;
@@ -51,6 +59,10 @@ pub(crate) struct Explorer {
     goto: Option<u32>,
     /// The character the buttons act for, by session; none, the first.
     who: Option<u32>,
+    /// The creature whose grounds are tinted, by its template id.
+    tinted: Option<String>,
+    /// The rooms tinted: every room of the map that creature is found in.
+    tinted_rooms: std::collections::HashSet<u32>,
 }
 
 /// Where a character stands, for the marker: its session, its name and
@@ -106,6 +118,73 @@ impl Explorer {
         asked
     }
 
+    /// Tint every room `creature` is found in, and show the first of them.
+    fn tint(&mut self, map: &Map, atlas: &Atlas, creature: &codex::Creature) {
+        self.tinted = Some(creature.id.clone());
+        self.tinted_rooms = map
+            .rooms()
+            .iter()
+            .filter(|room| {
+                room.uid
+                    .iter()
+                    .any(|uid| u32::try_from(uid.0).is_ok_and(|uid| creature.found_at(uid)))
+            })
+            .map(|room| room.id.0)
+            .collect();
+        if let Some(first) = self.tinted_rooms.iter().min().copied() {
+            self.go_to(first, atlas);
+        }
+    }
+
+    /// `.map <words>`: a room by its number found and shown, else the
+    /// creature named, its grounds tinted and shown. What was done.
+    pub(crate) fn asked(
+        &mut self,
+        map: &Map,
+        atlas: &Atlas,
+        words: &str,
+    ) -> Result<String, String> {
+        let words = words.trim();
+        let digits = words.strip_prefix(['u', 'U']).unwrap_or(words);
+        if digits.chars().all(|c| c.is_ascii_digit()) && !digits.is_empty() {
+            let found = hydra_map::found(map, words, 2);
+            let Some(room) = found.first() else {
+                return Err(format!("The map has no room {words}."));
+            };
+            self.go_to(room.id, atlas);
+            return Ok(format!("The map shows #{} {}.", room.id, room.title));
+        }
+        let exact = codex::by_name(words);
+        let creatures = if exact.is_empty() {
+            let nouns = codex::by_noun(words);
+            if nouns.is_empty() {
+                let wanted = words.to_lowercase();
+                codex::creatures()
+                    .filter(|c| c.name.to_lowercase().contains(&wanted))
+                    .collect()
+            } else {
+                nouns
+            }
+        } else {
+            exact
+        };
+        match creatures.as_slice() {
+            [one] => {
+                self.tint(map, atlas, one);
+                Ok(format!(
+                    "The map tints the {} rooms {} is found in.",
+                    self.tinted_rooms.len(),
+                    one.name
+                ))
+            }
+            [] => Err(format!("The bestiary has no creature like {words}.")),
+            many => Err(format!(
+                "{words} names {} creatures: .bestiary {words} lists them.",
+                many.len()
+            )),
+        }
+    }
+
     /// The character the buttons act for: the one picked, else the first.
     fn who<'a>(&self, standing: &'a [Standing]) -> Option<&'a Standing> {
         self.who
@@ -154,6 +233,7 @@ impl Explorer {
             ui.label(format!("Tags: {}", room.tags.join(", ")));
         }
         ui.add_space(4.0);
+        asked.extend(self.spawns(ui, map, atlas, room, standing));
         if let Some(who) = self.who(standing) {
             if standing.len() > 1 {
                 egui::ComboBox::from_id_salt("explorer-who")
@@ -273,6 +353,73 @@ impl Explorer {
         }
     }
 
+    /// What spawns in `room`, by the bestiary: each a creature, which
+    /// chosen tints its grounds on the sheet, and an *entry* for the
+    /// picked character's story.
+    fn spawns(
+        &mut self,
+        ui: &mut egui::Ui,
+        map: &Map,
+        atlas: &Atlas,
+        room: &hydra_map::Room,
+        standing: &[Standing],
+    ) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        let mut creatures: Vec<&codex::Creature> = Vec::new();
+        for uid in &room.uid {
+            if let Ok(uid) = u32::try_from(uid.0) {
+                for creature in codex::in_room(uid) {
+                    if !creatures.iter().any(|c| c.id == creature.id) {
+                        creatures.push(creature);
+                    }
+                }
+            }
+        }
+        if creatures.is_empty() {
+            return asked;
+        }
+        creatures.sort_by_key(|c| (c.level.unwrap_or(i32::MAX), c.name.clone()));
+        ui.label(egui::RichText::new("Spawns here").strong());
+        let who = self.who(standing).map(|who| who.session);
+        let mut tint = None;
+        for creature in creatures {
+            ui.horizontal(|ui| {
+                let level = creature
+                    .level
+                    .map_or_else(String::new, |level| format!("{level:>3} "));
+                let chosen = self.tinted.as_deref() == Some(creature.id.as_str());
+                if ui
+                    .selectable_label(chosen, format!("{level}{}", creature.name))
+                    .on_hover_text("Tint every room it is found in")
+                    .clicked()
+                {
+                    tint = Some(if chosen { None } else { Some(creature) });
+                }
+                if let Some(who) = who
+                    && ui
+                        .small_button("entry")
+                        .on_hover_text("Its bestiary entry")
+                        .clicked()
+                {
+                    asked.push((
+                        who,
+                        crate::play::Asked::Command(format!("bestiary {}", creature.name)),
+                    ));
+                }
+            });
+        }
+        match tint {
+            Some(Some(creature)) => self.tint(map, atlas, creature),
+            Some(None) => {
+                self.tinted = None;
+                self.tinted_rooms.clear();
+            }
+            None => {}
+        }
+        ui.add_space(4.0);
+        asked
+    }
+
     /// What the room looks like, its ways out, and its exits: each with
     /// how it is crossed and where it leads, one into another area coloured
     /// and naming that area; a click on where it leads chooses that room.
@@ -382,6 +529,23 @@ impl Explorer {
         self.camera = Some((centre, zoom));
         let to_screen = |p: Vec2| rect.center() + (p - centre) * zoom;
         let all = |_: Option<usize>| 1.0;
+        // The tinted creature's grounds, under everything.
+        if !self.tinted_rooms.is_empty() {
+            let wash = theme::color(ui.ctx(), T::Accent).gamma_multiply(0.35);
+            let reach = (zoom * 0.7).clamp(3.0, 10.0) * 1.9;
+            for room in &scene.rooms {
+                if self.tinted_rooms.contains(&room.id) {
+                    painter.rect_filled(
+                        egui::Rect::from_center_size(
+                            to_screen(minimap::cell(room.cell)),
+                            Vec2::splat(reach),
+                        ),
+                        reach / 3.0,
+                        wash,
+                    );
+                }
+            }
+        }
         minimap::draw_lines(&painter, scene, &to_screen, zoom, &all);
         minimap::draw_rooms(&painter, rect, scene, &to_screen, zoom, &all);
         minimap::draw_marks(&painter, scene, &to_screen, zoom, &all);

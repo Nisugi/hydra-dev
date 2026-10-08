@@ -199,6 +199,10 @@ fn entry(creature: &Creature, profession: Option<&str>) -> Notice {
             format!("bestiary level {level}"),
         ));
     }
+    if !creature.areas.is_empty() {
+        head.push(Span::plain("  "));
+        head.push(Span::hydra("[map]", format!("map {}", creature.name)));
+    }
     lines.push(head);
     if let Some(description) = creature.description() {
         lines.extend(wrapped(description, 70));

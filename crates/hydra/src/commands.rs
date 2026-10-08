@@ -46,6 +46,7 @@ pub(crate) const HELP: &[&str] = &[
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
     "inventory help         the whole inventory for the Inventory panel, and an item's detail",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
+    "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
     "stop                   stop everything on this character: its Lich's scripts, and commands waiting to be sent",
 ];
 
