@@ -305,6 +305,7 @@ impl Play {
                 // Its tab's own, for what can be a tab of a stack.
                 if one.widget.tab_group() == crate::widget::Group::Streams {
                     rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
+                    rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                 }
                 rows.push(title_row(holder.untitled));
                 let name = one.widget.name();
@@ -415,6 +416,22 @@ impl Play {
             } else {
                 "Its window's title is hidden, except while arranging.".to_owned()
             });
+        }
+        // The cell's, not the tab's: every tab of the cell shares its strip.
+        if key == crate::widget::tab::BAR {
+            let bar = match to.map(str::trim) {
+                None => crate::layout::Bar::default(),
+                Some(to) => crate::layout::Bar::of_key(to)
+                    .ok_or_else(|| format!("`{to}` is not a side of the cell."))?,
+            };
+            if !layout.set_tab_bar(placed, bar) {
+                return Err("That widget is in no cell.".to_owned());
+            }
+            self.save();
+            return Ok(format!(
+                "Its tabs run along the {}.",
+                bar.label().to_lowercase()
+            ));
         }
         if key.starts_with(crate::widget::tab::PREFIX) {
             keep(

@@ -191,7 +191,8 @@ pub(super) fn cells(
     for (index, cell) in custom.cells.iter_mut().enumerate() {
         let rect = rects[index].translate(inside.min.to_vec2());
         let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
-        let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip);
+        let bar = cell.bar;
+        let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip, bar);
         let mut clicked = None;
         let stack = cell.tabs.clone();
         for (at, (tab, tab_rect)) in stack.iter().zip(tabs.iter().copied()).enumerate() {
@@ -207,11 +208,11 @@ pub(super) fn cells(
             // go over; the gesture's landing is nowhere then.
             if let Some(pointer) = response.interact_pointer_pos()
                 && rect.contains(pointer)
-                && let Some(to) = tab_at(&tabs, pointer)
+                && let Some(to) = tab_at(&tabs, pointer, bar.vertical())
                 && to != at
             {
                 if response.dragged() {
-                    super::draw::slot_mark(ui, &tabs, at, to);
+                    super::draw::slot_mark(ui, &tabs, at, to, bar.vertical());
                 }
                 if response.drag_stopped() {
                     reorder = Some((index, at, to));

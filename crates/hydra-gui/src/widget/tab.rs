@@ -77,6 +77,31 @@ const MARK: &str = "tab_mark";
 const WORDS: &str = "tab_words";
 const UNREAD: &str = "tab_unread";
 const SHOWING: &str = "tab_showing";
+/// The key of the strip's side, which is the cell's, not the tab's.
+pub(crate) const BAR: &str = "tab_bar";
+
+/// The row for which side the strip of the tab's cell runs along; `bar` as
+/// it is, or `None` for a widget in no cell.
+pub(crate) fn bar_row(bar: Option<crate::layout::Bar>) -> Row {
+    use crate::layout::Bar;
+    let now = bar.unwrap_or_default();
+    Row {
+        key: BAR.to_owned(),
+        label: "Tab bar".to_owned(),
+        help: "Which side of the cell its tabs run along, for every tab in the cell: \
+               across the top or the bottom, or down the left or the right."
+            .to_owned(),
+        kind: RowKind::Choice(
+            Bar::ALL
+                .into_iter()
+                .map(|bar| (bar.key().to_owned(), bar.label().to_owned()))
+                .collect(),
+        ),
+        value: Value::Text(now.key().to_owned()),
+        here: now != Bar::default(),
+        from: None,
+    }
+}
 
 /// What a tab is called, with its unread mark when it has `unread` lines
 /// and is not quiet: `Thoughts 3`. `:shortcode:`s are emoji.

@@ -27,7 +27,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::widget::Widget;
 pub(crate) use custom::{
-    Cell, Custom, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tab_at, tabs_and_body,
+    Bar, Cell, Custom, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tab_at, tabs_and_body,
 };
 pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
 #[cfg(test)]

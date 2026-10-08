@@ -42,6 +42,66 @@ pub(crate) struct Cell {
     pub(crate) tabs: Vec<Placed>,
     /// Which of them shows.
     pub(crate) showing: usize,
+    /// Which side its tab strip runs along.
+    #[serde(default, skip_serializing_if = "Bar::is_top")]
+    pub(crate) bar: Bar,
+}
+
+/// Which side of a cell its tab strip runs along.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Bar {
+    #[default]
+    Top,
+    Bottom,
+    Left,
+    Right,
+}
+
+/// How wide a strip down a side is, at most: a third of the cell when that
+/// is less.
+const SIDE_STRIP: f32 = 96.0;
+
+impl Bar {
+    pub(crate) const ALL: [Bar; 4] = [Bar::Top, Bar::Bottom, Bar::Left, Bar::Right];
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if hands a reference"
+    )]
+    fn is_top(&self) -> bool {
+        *self == Bar::Top
+    }
+
+    /// Down a side: the tabs run top to bottom.
+    pub(crate) const fn vertical(self) -> bool {
+        matches!(self, Bar::Left | Bar::Right)
+    }
+
+    /// Its key on a page.
+    pub(crate) const fn key(self) -> &'static str {
+        match self {
+            Bar::Top => "top",
+            Bar::Bottom => "bottom",
+            Bar::Left => "left",
+            Bar::Right => "right",
+        }
+    }
+
+    /// What a player calls it.
+    pub(crate) const fn label(self) -> &'static str {
+        match self {
+            Bar::Top => "Top",
+            Bar::Bottom => "Bottom",
+            Bar::Left => "Left",
+            Bar::Right => "Right",
+        }
+    }
+
+    /// The side `key` names.
+    pub(crate) fn of_key(key: &str) -> Option<Bar> {
+        Bar::ALL.into_iter().find(|bar| bar.key() == key.trim())
+    }
 }
 
 impl Custom {
@@ -83,6 +143,7 @@ impl Custom {
                 rect: kept(Rect::from_min_size(Pos2::ZERO, inside)),
                 tabs,
                 showing,
+                bar: Bar::default(),
             }],
         }
     }
@@ -126,6 +187,7 @@ impl Custom {
             rect: kept(Rect::from_min_size(at.clamp(Pos2::ZERO, furthest), size)),
             tabs,
             showing,
+            bar: Bar::default(),
         });
     }
 
@@ -202,6 +264,7 @@ impl Custom {
                     rect: kept(Rect::from_min_size(pos2(x, y), Vec2::new(width, height))),
                     tabs: vec![placed],
                     showing: 0,
+                    bar: Bar::default(),
                 });
                 x += width;
             }
@@ -293,12 +356,26 @@ pub(crate) enum Shift {
 }
 
 /// Which of the tab rects `tabs` (of `tabs_and_body`) the pointer at `at`
-/// is over, by its x alone: a tab dragged along the strip is still over
-/// it a little above or below.
-pub(crate) fn tab_at(tabs: &[Rect], at: Pos2) -> Option<usize> {
+/// is over, along the strip alone (`vertical`, down a side): a tab dragged
+/// along the strip is still over it a little off it.
+pub(crate) fn tab_at(tabs: &[Rect], at: Pos2, vertical: bool) -> Option<usize> {
+    let along = |rect: &Rect| {
+        if vertical {
+            rect.y_range().contains(at.y)
+        } else {
+            rect.x_range().contains(at.x)
+        }
+    };
+    let past = |rect: &Rect| {
+        if vertical {
+            at.y >= rect.min.y
+        } else {
+            at.x >= rect.min.x
+        }
+    };
     tabs.iter()
-        .position(|rect| rect.x_range().contains(at.x))
-        .or_else(|| (!tabs.is_empty() && at.x >= tabs[0].min.x).then_some(tabs.len() - 1))
+        .position(along)
+        .or_else(|| (!tabs.is_empty() && past(&tabs[0])).then_some(tabs.len() - 1))
 }
 
 /// Whether something let go at `at` stacks onto a cell at `rect`: over the
@@ -309,23 +386,46 @@ pub(crate) fn stacks_at(rect: Rect, at: Pos2) -> bool {
         .contains(at)
 }
 
-/// A cell drawn at `at` holding `tabs` widgets: a rect for each tab, side by
-/// side in a strip one line tall across its top, when it is a tab stack; and
-/// the rest, which the widget shown fills.
-pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32) -> (Vec<Rect>, Rect) {
+/// A cell drawn at `at` holding `tabs` widgets: a rect for each tab, when
+/// it is a tab stack, in a strip along the side `bar` says -- one line
+/// tall across the top or bottom, the tabs side by side; or down the left
+/// or right, the tabs one under another, each a line tall -- and the rest,
+/// which the widget shown fills.
+pub(crate) fn tabs_and_body(at: Rect, tabs: usize, height: f32, bar: Bar) -> (Vec<Rect>, Rect) {
     if tabs < 2 {
         return (Vec::new(), at);
     }
-    let (strip, body) = at.split_top_bottom_at_y(at.min.y + height);
-    let width = strip.width() / f32::from(u16::try_from(tabs).unwrap_or(u16::MAX));
-    let mut x = strip.min.x;
-    let rects = (0..tabs)
-        .map(|_| {
-            let tab = Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(width, height));
-            x += width;
-            tab
-        })
-        .collect();
+    let count = f32::from(u16::try_from(tabs).unwrap_or(u16::MAX));
+    let (strip, body) = match bar {
+        Bar::Top => at.split_top_bottom_at_y(at.min.y + height),
+        Bar::Bottom => {
+            let (body, strip) = at.split_top_bottom_at_y(at.max.y - height);
+            (strip, body)
+        }
+        Bar::Left => at.split_left_right_at_x(at.min.x + SIDE_STRIP.min(at.width() / 3.0)),
+        Bar::Right => {
+            let (body, strip) =
+                at.split_left_right_at_x(at.max.x - SIDE_STRIP.min(at.width() / 3.0));
+            (strip, body)
+        }
+    };
+    let rects = if bar.vertical() {
+        (0..tabs)
+            .map(|n| {
+                let y = strip.min.y + height * f32::from(u16::try_from(n).unwrap_or(u16::MAX));
+                Rect::from_min_size(pos2(strip.min.x, y), Vec2::new(strip.width(), height))
+            })
+            .filter(|tab| tab.max.y <= strip.max.y + 0.5)
+            .collect()
+    } else {
+        let width = strip.width() / count;
+        (0..tabs)
+            .map(|n| {
+                let x = strip.min.x + width * f32::from(u16::try_from(n).unwrap_or(u16::MAX));
+                Rect::from_min_size(pos2(x, strip.min.y), Vec2::new(width, height))
+            })
+            .collect()
+    };
     (rects, body)
 }
 /// Every widget placed in a layout, and its tabs turned.
@@ -396,6 +496,32 @@ impl Layout {
             Shift::Front => (at != 0).then_some(0),
         };
         to.is_some_and(|to| cell.move_tab(at, to))
+    }
+
+    /// Which side the strip of the cell holding tab `placed` runs along;
+    /// `None` for a widget in no cell.
+    pub(crate) fn tab_bar(&self, placed: u32) -> Option<Bar> {
+        self.holders
+            .iter()
+            .filter_map(|holder| match &holder.holds {
+                Holds::Custom(custom) => Some(custom),
+                Holds::One(_) => None,
+            })
+            .flat_map(|custom| custom.cells.iter())
+            .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
+            .map(|cell| cell.bar)
+    }
+
+    /// The strip of the cell holding tab `placed` along `bar`. Whether
+    /// there was such a cell.
+    pub(crate) fn set_tab_bar(&mut self, placed: u32, bar: Bar) -> bool {
+        match self.cell_of(placed) {
+            Some((cell, _)) => {
+                cell.bar = bar;
+                true
+            }
+            None => false,
+        }
     }
 
     /// Every widget placed here, standalone or in a custom window, showing

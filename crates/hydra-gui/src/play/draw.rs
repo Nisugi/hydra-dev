@@ -551,7 +551,8 @@ pub(super) fn holder(
                 if !at.is_positive() {
                     continue;
                 }
-                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip);
+                let bar = cell.bar;
+                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip, bar);
                 let mut reorder = None;
                 for (index, (tab, rect)) in cell.tabs.iter().zip(tabs.iter().copied()).enumerate() {
                     let showing = index == cell.showing;
@@ -590,11 +591,11 @@ pub(super) fn holder(
                     }
                     let response = response.interact(egui::Sense::drag());
                     if let Some(at) = response.interact_pointer_pos()
-                        && let Some(to) = crate::layout::tab_at(&tabs, at)
+                        && let Some(to) = crate::layout::tab_at(&tabs, at, bar.vertical())
                         && to != index
                     {
                         if response.dragged() {
-                            slot_mark(ui, &tabs, index, to);
+                            slot_mark(ui, &tabs, index, to, bar.vertical());
                         }
                         if response.drag_stopped() {
                             reorder = Some((index, to));
@@ -620,15 +621,26 @@ pub(super) fn holder(
 }
 
 /// The place in the strip a tab dragged from `from` would take at `to`,
-/// marked: a line at the edge of that tab it would go beside.
-pub(super) fn slot_mark(ui: &egui::Ui, tabs: &[egui::Rect], from: usize, to: usize) {
+/// marked: a line at the edge of that tab it would go beside, across the
+/// strip when it runs down a side (`vertical`).
+pub(super) fn slot_mark(
+    ui: &egui::Ui,
+    tabs: &[egui::Rect],
+    from: usize,
+    to: usize,
+    vertical: bool,
+) {
     let Some(rect) = tabs.get(to) else {
         return;
     };
-    let x = if to > from { rect.max.x } else { rect.min.x };
-    let accent = theme::color(ui.ctx(), T::Accent);
-    ui.painter()
-        .vline(x, rect.y_range(), egui::Stroke::new(2.0, accent));
+    let stroke = egui::Stroke::new(2.0, theme::color(ui.ctx(), T::Accent));
+    if vertical {
+        let y = if to > from { rect.max.y } else { rect.min.y };
+        ui.painter().hline(rect.x_range(), y, stroke);
+    } else {
+        let x = if to > from { rect.max.x } else { rect.min.x };
+        ui.painter().vline(x, rect.y_range(), stroke);
+    }
 }
 
 /// `placed` drawn into `ui`, showing: so what it has said is read, up to

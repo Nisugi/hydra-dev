@@ -413,6 +413,7 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "tab_words",
             "tab_unread",
             "tab_showing",
+            "tab_bar",
             "titled",
         ])
         .map(str::to_owned)

@@ -180,6 +180,57 @@ fn a_tab_dragged_along_its_strip_takes_the_place_it_is_let_go_over() {
     }
 }
 
+/// A cell's tab bar runs along the side its page says: across the top,
+/// the tabs side by side; down the left, one under another.
+#[test]
+fn a_cells_tab_bar_runs_along_the_side_its_page_says() {
+    let mut harness = stacked();
+    let rects = |harness: &Harness<'_, Scene>| {
+        (
+            harness.get_by_role_and_label(Role::Button, "Hydra").rect(),
+            harness
+                .get_by_role_and_label(Role::Button, "Injuries")
+                .rect(),
+        )
+    };
+    let (hydra, injuries) = rects(&harness);
+    assert!((hydra.min.y - injuries.min.y).abs() < 0.5, "side by side");
+    assert!(hydra.max.x <= injuries.min.x + 0.5, "Hydra first");
+    let play = &mut harness.state_mut().play;
+    let hydra_id = play
+        .layout
+        .as_ref()
+        .and_then(|layout| {
+            layout
+                .placed()
+                .into_iter()
+                .find(|one| one.widget == Widget::Hydra)
+                .map(|one| one.id)
+        })
+        .expect("hydra");
+    play.widget_change(
+        &crate::play::options::page_id(hydra_id),
+        "tab_bar",
+        Some("left"),
+    )
+    .expect("left");
+    harness.run();
+    let (hydra, injuries) = rects(&harness);
+    assert!(
+        (hydra.min.x - injuries.min.x).abs() < 0.5,
+        "one under another"
+    );
+    assert!(hydra.max.y <= injuries.min.y + 0.5, "Hydra first");
+    assert_eq!(
+        layout(&harness).tab_bar(hydra_id),
+        Some(crate::layout::Bar::Left)
+    );
+    assert!(
+        harness.query_by_label(crate::fixture::TOLD).is_some(),
+        "Hydra still shows beside the strip"
+    );
+}
+
 /// A tab is called what its page says, and a quiet one marks nothing.
 #[test]
 fn a_tab_is_named_and_quieted_from_its_page() {
