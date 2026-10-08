@@ -169,6 +169,64 @@ pub fn noun_of<'a>(thing: &str, objects: &[(&'a str, &'a str)]) -> Option<String
         .or_else(|| thing.split_whitespace().last().map(str::to_owned))
 }
 
+/// The `go` commands for the ways out `ways` names, each a thing's words
+/// and its noun, in order and without repeats. A noun named once is
+/// `go <noun>`; one that names more than one thing is told apart by the
+/// word before it (`go fieldstone shop`, `go simple shop`), as the game
+/// takes it, and by its place (`go second shop`) when those collide too.
+/// Each command with the thing's words, so the thing can be found again
+/// in the room and sent by its id.
+#[must_use]
+pub fn go_commands(ways: &[(String, String)]) -> Vec<(String, String)> {
+    let mut commands: Vec<(String, String)> = Vec::new();
+    let mut seen: Vec<(String, String)> = Vec::new();
+    for (text, noun) in ways {
+        if seen.iter().any(|(t, n)| t == text && n == noun) {
+            continue;
+        }
+        seen.push((text.clone(), noun.clone()));
+    }
+    for (i, (text, noun)) in seen.iter().enumerate() {
+        let same: Vec<usize> = seen
+            .iter()
+            .enumerate()
+            .filter(|(_, (_, n))| n == noun)
+            .map(|(j, _)| j)
+            .collect();
+        let command = if same.len() == 1 {
+            format!("go {noun}")
+        } else {
+            let qualified = |t: &str| {
+                let words: Vec<&str> = t.split_whitespace().collect();
+                let at = words.iter().rposition(|w| w.eq_ignore_ascii_case(noun))?;
+                (at > 0).then(|| format!("go {} {noun}", words[at - 1]))
+            };
+            let mine = qualified(text);
+            let alone = mine.as_ref().is_some_and(|mine| {
+                same.iter()
+                    .filter(|j| **j != i)
+                    .all(|j| qualified(&seen[*j].0).as_ref() != Some(mine))
+            });
+            if let (Some(mine), true) = (mine, alone) {
+                mine
+            } else {
+                let place = same.iter().position(|j| *j == i).unwrap_or(0);
+                format!(
+                    "go {} {noun}",
+                    ORDINALS.get(place).copied().unwrap_or("last")
+                )
+            }
+        };
+        if !commands.iter().any(|(c, _)| *c == command) {
+            commands.push((command, text.clone()));
+        }
+    }
+    commands
+}
+
+/// The game's words for the first, second... thing of a name.
+const ORDINALS: [&str; 6] = ["first", "second", "third", "fourth", "fifth", "sixth"];
+
 /// The nouns of a room's objects that are ways out of it: tried with
 /// `go`, since `anal room` leaves locked doors unlisted.
 pub const PORTAL_NOUNS: [&str; 30] = [
@@ -327,6 +385,36 @@ mod tests {
             "You carefully survey your surroundings and guess that your current location is Kraken's Fall or \nsomewhere close to it.",
         );
         assert_eq!(location(&reply).as_deref(), Some("Kraken's Fall"));
+    }
+
+    #[test]
+    fn a_noun_named_twice_is_told_apart() {
+        let ways = [
+            ("moss-draped fieldstone shop".to_owned(), "shop".to_owned()),
+            ("simple shop".to_owned(), "shop".to_owned()),
+            ("charming white granite shop".to_owned(), "shop".to_owned()),
+            ("iron gate".to_owned(), "gate".to_owned()),
+            ("simple shop".to_owned(), "shop".to_owned()),
+        ];
+        let made = go_commands(&ways);
+        let commands: Vec<&str> = made.iter().map(|(c, _)| c.as_str()).collect();
+        assert_eq!(
+            commands,
+            [
+                "go fieldstone shop",
+                "go simple shop",
+                "go granite shop",
+                "go gate"
+            ]
+        );
+        assert_eq!(made[2].1, "charming white granite shop");
+        let twins = [
+            ("wooden door".to_owned(), "door".to_owned()),
+            ("wooden door".to_owned(), "door".to_owned()),
+            ("door".to_owned(), "door".to_owned()),
+        ];
+        let commands: Vec<String> = go_commands(&twins).into_iter().map(|(c, _)| c).collect();
+        assert_eq!(commands, ["go wooden door", "go second door"]);
     }
 
     #[test]

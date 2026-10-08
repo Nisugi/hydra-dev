@@ -9,12 +9,14 @@
 //! a wait or a stand for is sent again after it. Dead, the character says
 //! `healme` and goes on from where it stands. Hurt, it rests where it is.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use hydra_model::GameState;
 use hydra_model::movement::{MoveFeedback, classify};
+use hydra_protocol::frame::LinkKind;
 use hydra_session::ask::{Listener, Lost};
 use hydra_session::{Origin, SessionHandle};
 use tokio_util::sync::CancellationToken;
@@ -172,6 +174,10 @@ struct Walk {
     cast: Option<String>,
     /// Whether SENSE is asked: a Ranger's.
     ranger: bool,
+    /// The words of the thing each `go` of a room names, by room and
+    /// command: found again in the room and sent by its id, since a
+    /// noun can name two things and an id names one.
+    names: HashMap<(Sid, String), String>,
     stop: CancellationToken,
     tell: Teller,
 }
@@ -241,6 +247,7 @@ impl Walk {
             here: String::new(),
             cast,
             ranger,
+            names: HashMap::new(),
             stop,
             tell,
         })
@@ -330,22 +337,20 @@ impl Walk {
         record.sid.clone_from(&sid);
         record.pos = self.graph.room(&sid).and_then(|room| room.pos);
 
-        let mut nouns = self.ask_verbs(&sid, &mut record, &objects).await?;
+        let mut ways = self.ask_verbs(&sid, &mut record, &objects).await?;
         // Ways out the room's objects name, locked doors among them.
-        nouns.extend(
+        ways.extend(
             objects
                 .iter()
                 .filter(|(_, noun)| probes::is_portal_noun(noun))
-                .map(|(_, noun)| noun.clone()),
+                .cloned(),
         );
-        let mut exits: Vec<String> = Vec::new();
-        for noun in nouns {
-            let cmd = format!("go {noun}");
-            if !exits.contains(&cmd) {
-                exits.push(cmd);
-            }
+        let commands = probes::go_commands(&ways);
+        for (cmd, text) in &commands {
+            self.names.insert((sid.clone(), cmd.clone()), text.clone());
         }
-        self.graph.add_exits(&sid, exits);
+        self.graph
+            .add_exits(&sid, commands.into_iter().map(|(cmd, _)| cmd));
         record.exits = self
             .graph
             .room(&sid)
@@ -369,8 +374,8 @@ impl Walk {
         sid: &str,
         record: &mut RoomRecord,
         objects: &[(String, String)],
-    ) -> Result<Vec<String>, Lost> {
-        let mut nouns: Vec<String> = Vec::new();
+    ) -> Result<Vec<(String, String)>, Lost> {
+        let mut ways: Vec<(String, String)> = Vec::new();
         let verbs: Vec<String> = [probes::SPLASH, probes::FORAGE_SENSE]
             .into_iter()
             .map(str::to_owned)
@@ -401,29 +406,44 @@ impl Walk {
                         record.animals = sensed.animals;
                         record.overhead = sensed.overhead;
                         if let Some(exit) = &sensed.exit {
-                            nouns.extend(probes::noun_of(exit, &borrowed(objects)));
+                            ways.extend(way(exit, objects));
                         }
                         record.sensed_exit = sensed.exit;
                     }
                 }
                 probes::LOCATION => record.location = probes::location(&lines),
                 probes::ANAL_ROOM => {
-                    for thing in probes::analyzed_exits(&lines) {
-                        nouns.extend(probes::noun_of(&thing, &borrowed(objects)));
+                    // The things seen, by their links when the reply has
+                    // them, else by their words.
+                    let linked: Vec<(String, String)> = reply
+                        .lines
+                        .iter()
+                        .flat_map(|line| line.objects().cloned().collect::<Vec<_>>())
+                        .filter_map(|link| match link.kind {
+                            LinkKind::Exist { noun, .. } => Some((link.text, noun)),
+                            _ => None,
+                        })
+                        .collect();
+                    if linked.is_empty() {
+                        for thing in probes::analyzed_exits(&lines) {
+                            ways.extend(way(&thing, objects));
+                        }
+                    } else {
+                        ways.extend(linked);
                     }
                 }
                 _ => {}
             }
         }
-        Ok(nouns)
+        Ok(ways)
     }
 
     /// One exit tried from here: the edge logged, and the room arrived in
     /// entered if new. Where the character now stands when it moved.
     async fn step(&mut self, cmd: &str) -> Result<Option<Sid>, Lost> {
         let from = self.here.clone();
-        let reply = self.moved(cmd).await?;
-        let texts = reply.texts();
+        let (reply, mut texts) = self.moved(cmd).await?;
+        texts.extend(reply.texts());
         if !reply.arrived {
             let result = if texts.iter().any(|line| classify(line).is_some()) {
                 EdgeResult::Failed
@@ -469,15 +489,21 @@ impl Walk {
     /// `cmd` sent until the game answers it with something other than a
     /// wait, a stand, a hide, a closed door opened once or a slip: the
     /// answer that counts.
-    async fn moved(&mut self, cmd: &str) -> Result<hydra_session::ask::Reply, Lost> {
+    async fn moved(&mut self, cmd: &str) -> Result<(hydra_session::ask::Reply, Vec<String>), Lost> {
         let mut tries = 0;
         let mut opened = false;
         let mut fell = 0;
+        // What the tries before the answer said: a closed door's opening.
+        let mut before: Vec<String> = Vec::new();
         loop {
             self.recover().await?;
-            let reply = self.listener.ask(cmd, Origin::Survey, ANSWER_WAIT).await?;
+            let sent = self.by_id(cmd);
+            let reply = self
+                .listener
+                .ask(&sent, Origin::Survey, ANSWER_WAIT)
+                .await?;
             if reply.arrived {
-                return Ok(reply);
+                return Ok((reply, before));
             }
             let texts = reply.texts();
             let feedback = texts.iter().find_map(|line| classify(line));
@@ -508,18 +534,40 @@ impl Walk {
                 }
                 Some(MoveFeedback::Closed) if !opened => {
                     opened = true;
-                    if let Some(noun) = cmd.strip_prefix("go ") {
-                        self.listener
-                            .ask(&format!("open {noun}"), Origin::Survey, ANSWER_WAIT)
+                    if let Some(noun) = self.by_id(cmd).strip_prefix("go ") {
+                        let open = format!("open {noun}");
+                        before.extend(texts);
+                        let answer = self
+                            .listener
+                            .ask(&open, Origin::Survey, ANSWER_WAIT)
                             .await?;
+                        before.push(format!(">{open}"));
+                        before.extend(answer.texts());
                     }
                 }
                 Some(MoveFeedback::FailedRoll { .. }) if fell < 2 => {
                     fell += 1;
                 }
-                Some(_) | None => return Ok(reply),
+                Some(_) | None => return Ok((reply, before)),
             }
         }
+    }
+
+    /// `cmd` as sent: a `go` at a thing of the room by the thing's id
+    /// (`go #1234`), the thing found again in the room by its words, since
+    /// a noun can name two things and an id names one. As given when the
+    /// room does not show the thing now.
+    fn by_id(&self, cmd: &str) -> String {
+        let Some(text) = self.names.get(&(self.here.clone(), cmd.to_owned())) else {
+            return cmd.to_owned();
+        };
+        self.listener
+            .state()
+            .room
+            .objects
+            .iter()
+            .find(|object| object.text == *text)
+            .map_or_else(|| cmd.to_owned(), |object| format!("go #{}", object.id))
     }
 
     /// Until the room's text has come: its description and compass.
@@ -610,6 +658,16 @@ fn health(state: &GameState) -> Option<u32> {
 /// Runs as plain text, trimmed.
 fn hydra_protocol_plain(runs: &hydra_protocol::runs::Runs) -> String {
     runs.plain().trim().to_owned()
+}
+
+/// A thing named as a way out, with its noun: the room object whose words
+/// it holds, else the words as given with their last word for the noun.
+fn way(thing: &str, objects: &[(String, String)]) -> Option<(String, String)> {
+    objects
+        .iter()
+        .find(|(text, _)| !text.is_empty() && thing.contains(text.as_str()))
+        .cloned()
+        .or_else(|| probes::noun_of(thing, &borrowed(objects)).map(|noun| (thing.to_owned(), noun)))
 }
 
 /// Objects as `noun_of` takes them.

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use egui::{Pos2, Sense, Stroke, Vec2, vec2};
-use hydra_survey::graph::{Graph, step};
+use hydra_survey::graph::{Graph, place, step};
 use hydra_survey::log::{Body, EdgeResult, Happening, Record, read};
 use hydra_survey::probes;
 
@@ -379,12 +379,13 @@ impl Picture {
             let Some(room) = graph.room(sid) else {
                 continue;
             };
-            let from = room
-                .via
-                .as_ref()
-                .and_then(|via| placed.get(&via.from).copied())
-                .unwrap_or([0, 0, 0]);
-            let slot = free_slot(from, &taken);
+            let (from, cmd) = room.via.as_ref().map_or(([0, 0, 0], ""), |via| {
+                (
+                    placed.get(&via.from).copied().unwrap_or([0, 0, 0]),
+                    via.cmd.as_str(),
+                )
+            });
+            let slot = place(from, cmd, &taken).unwrap_or_else(|| free_slot(from, &taken));
             placed.insert(sid.clone(), slot);
             taken.insert(slot);
             guessed.insert(sid.clone());
@@ -686,7 +687,7 @@ mod tests {
         assert_eq!(b.at, vec2(0.0, -1.0));
         let c = &picture.rooms["s3"];
         assert!(c.guessed);
-        assert_eq!(c.at, vec2(1.0, 0.0), "the first free slot beside A");
+        assert_eq!(c.at, vec2(1.0, 1.0), "the first diagonal slot beside A");
         assert_eq!(c.stubs, [("out".to_owned(), true)]);
         assert!(
             c.hover_text().contains("refused: out"),

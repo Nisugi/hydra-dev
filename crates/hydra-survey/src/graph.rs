@@ -196,9 +196,7 @@ impl Graph {
                 .rooms
                 .get(&via.from)
                 .and_then(|from| from.pos)
-                .zip(step(&via.cmd))
-                .map(|(from, step)| [from[0] + step[0], from[1] + step[1], from[2] + step[2]])
-                .filter(|pos| !self.taken.contains(pos)),
+                .and_then(|from| place(from, &via.cmd, &self.taken)),
             None => None,
         };
         if let Some(pos) = pos {
@@ -315,6 +313,59 @@ pub const DIRECTIONS: [(&str, &str); 12] = [
     ("in", "out"),
 ];
 
+/// Where a room reached from `from` by `cmd` is put on the grid, with
+/// `taken` the slots already filled: a direction's step away, or further
+/// along it when that slot is taken, the streets being longer than a step;
+/// a `go` into a building beside it, a diagonal slot first, since a
+/// shop's door is off the street rather than on it. `None` when nothing
+/// near is free.
+#[must_use]
+pub fn place<S: std::hash::BuildHasher>(
+    from: [i32; 3],
+    cmd: &str,
+    taken: &HashSet<[i32; 3], S>,
+) -> Option<[i32; 3]> {
+    if let Some(step) = step(cmd) {
+        for k in 1..=4 {
+            let at = [
+                from[0] + step[0] * k,
+                from[1] + step[1] * k,
+                from[2] + step[2] * k,
+            ];
+            if !taken.contains(&at) {
+                return Some(at);
+            }
+        }
+    }
+    for radius in 1_i32..=6 {
+        let mut ring: Vec<(i32, i32)> = Vec::new();
+        for dx in -radius..=radius {
+            for dy in -radius..=radius {
+                if dx.abs().max(dy.abs()) == radius {
+                    ring.push((dx, dy));
+                }
+            }
+        }
+        // Diagonals first, then the rest, each nearest the room first,
+        // and east and south before west and north.
+        ring.sort_by_key(|(dx, dy): &(i32, i32)| {
+            (
+                i32::from(dx.abs() != dy.abs()),
+                dx.abs() + dy.abs(),
+                -dx,
+                -dy,
+            )
+        });
+        for (dx, dy) in ring {
+            let at = [from[0] + dx, from[1] + dy, from[2]];
+            if !taken.contains(&at) {
+                return Some(at);
+            }
+        }
+    }
+    None
+}
+
 /// Whether `cmd` is a compass token.
 #[must_use]
 pub fn is_direction(cmd: &str) -> bool {
@@ -404,6 +455,17 @@ mod tests {
         );
         assert_eq!(graph.identify(&seen(None, "B", &["s", "e"]), None), None);
         assert_eq!(graph.room(&b).and_then(|b| b.pos), Some([0, -1, 0]));
+    }
+
+    /// A direction's slot taken, the room goes further along it; a `go`
+    /// goes beside its origin, a diagonal first.
+    #[test]
+    fn a_taken_slot_is_stepped_past_and_a_go_goes_beside() {
+        let taken: HashSet<[i32; 3]> = HashSet::from([[0, 0, 0], [0, -1, 0], [1, -1, 0]]);
+        assert_eq!(place([0, 0, 0], "n", &taken), Some([0, -2, 0]));
+        assert_eq!(place([0, 0, 0], "e", &taken), Some([1, 0, 0]));
+        assert_eq!(place([0, 0, 0], "go door", &taken), Some([1, 1, 0]));
+        assert_eq!(place([0, 0, 0], "up", &taken), Some([0, 0, 1]));
     }
 
     /// The nearest room with an exit left is found over the edges, and a
