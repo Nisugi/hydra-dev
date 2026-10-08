@@ -1,0 +1,610 @@
+//! The walk: every reachable room entered once, asked the verbs on its
+//! first arrival, and every exit of every room tried once in each
+//! direction, depth first, on the survey's own map.
+//!
+//! In a room with an exit left to try, the first is sent. In one with
+//! none, the nearest room that has one is reached over the edges already
+//! walked. When no room has one, the survey is done. A refused exit is
+//! logged with the game's words and never sent again; one the game asks
+//! a wait or a stand for is sent again after it. Dead, the character says
+//! `healme` and goes on from where it stands. Hurt, it rests where it is.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use hydra_model::GameState;
+use hydra_model::movement::{MoveFeedback, classify};
+use hydra_session::ask::{Listener, Lost};
+use hydra_session::{Origin, SessionHandle};
+use tokio_util::sync::CancellationToken;
+
+use crate::graph::{Graph, Seen, is_direction};
+use crate::log::{
+    Body, EdgeRecord, EdgeResult, EventRecord, Happening, Log, RoomRecord, Sid, VerbRecord, Via,
+    file_name, newest, read, stamp_now,
+};
+use crate::probes;
+
+/// How long a verb's or a move's answer is waited for.
+const ANSWER_WAIT: Duration = Duration::from_secs(4);
+
+/// How long after an arrival the room's text is waited for.
+const ROOM_WAIT: Duration = Duration::from_secs(2);
+
+/// Health below this and the character rests before going on.
+const REST_BELOW: u32 = 40;
+
+/// Rested up to this, or [`REST_MOST`], and the walk goes on.
+const RESTED_AT: u32 = 70;
+
+/// The longest a rest lasts.
+const REST_MOST: Duration = Duration::from_mins(3);
+
+/// The longest `healme` is waited for.
+const HEAL_WAIT: Duration = Duration::from_mins(1);
+
+/// How many times an exit the game asked a wait or a stand for is sent
+/// again.
+const RETRIES: usize = 3;
+
+/// How a survey is to run.
+#[derive(Clone, Debug)]
+pub struct Setting {
+    /// Where the run files go.
+    pub dir: PathBuf,
+    /// The game instance, for the records.
+    pub server: String,
+    /// The character, for the records and the file name.
+    pub character: String,
+    /// A run to resume: `Some(None)` the newest, `Some(Some(path))` that
+    /// one; `None` a new run.
+    pub resume: Option<Option<PathBuf>>,
+}
+
+/// What the walk tells as it goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Progress {
+    /// The run file, opened or resumed.
+    Started {
+        /// The file.
+        path: PathBuf,
+        /// Whether resumed.
+        resumed: bool,
+    },
+    /// A room first entered.
+    Room {
+        /// Its id.
+        sid: Sid,
+        /// Its title.
+        title: String,
+        /// Rooms so far.
+        rooms: usize,
+        /// Exits left to try, over every room.
+        untried: usize,
+    },
+    /// The character died, and `healme` is sent.
+    Died,
+    /// It is back.
+    Healed,
+    /// Something to know, in words.
+    Note(String),
+}
+
+/// How a run ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    /// The run file.
+    pub path: PathBuf,
+    /// Rooms seen.
+    pub rooms: usize,
+    /// Edges that arrived.
+    pub edges: usize,
+    /// Exits left to try.
+    pub untried: usize,
+    /// Whether every exit was tried.
+    pub done: bool,
+}
+
+/// Who hears the progress.
+pub type Teller = Arc<dyn Fn(Progress) + Send + Sync>;
+
+/// Run a survey on `handle`'s character as `setting` says, until it is
+/// done or `stop` is cancelled.
+///
+/// # Errors
+///
+/// The session could not be joined, the run file could not be opened or
+/// written, or the connection went.
+pub async fn survey(
+    handle: SessionHandle,
+    setting: Setting,
+    stop: CancellationToken,
+    tell: Teller,
+) -> Result<Summary, String> {
+    let listener = Listener::join(&handle, stop.clone())
+        .await
+        .ok_or_else(|| "the session has ended".to_owned())?;
+    let mut walk = Walk::open(listener, &setting, stop, tell)?;
+    let ended = walk.run().await;
+    let done = matches!(ended, Ok(()));
+    let here = walk.here.clone();
+    let _ = walk.log.write(Body::Event(EventRecord {
+        sid: here,
+        what: Happening::Stopped,
+    }));
+    let summary = Summary {
+        path: walk.log.path().to_path_buf(),
+        rooms: walk.graph.len(),
+        edges: walk.graph.edges(),
+        untried: walk.graph.untried(),
+        done,
+    };
+    match ended {
+        Ok(()) | Err(Lost::Stopped) => Ok(summary),
+        Err(Lost::Connection) => Err(format!(
+            "the connection went; {} rooms are in {}",
+            summary.rooms,
+            summary.path.display()
+        )),
+    }
+}
+
+/// The walk under way.
+struct Walk {
+    listener: Listener,
+    log: Log,
+    graph: Graph,
+    /// The room the character stands in.
+    here: Sid,
+    /// The cast that tests magic, when the character knows a spell for it.
+    cast: Option<String>,
+    /// Whether SENSE is asked: a Ranger's.
+    ranger: bool,
+    stop: CancellationToken,
+    tell: Teller,
+}
+
+impl Walk {
+    /// The run file opened, new or resumed, and the starting room known.
+    fn open(
+        listener: Listener,
+        setting: &Setting,
+        stop: CancellationToken,
+        tell: Teller,
+    ) -> Result<Self, String> {
+        std::fs::create_dir_all(&setting.dir).map_err(|why| why.to_string())?;
+        let resumed = match &setting.resume {
+            None => None,
+            Some(Some(path)) => Some(path.clone()),
+            Some(None) => Some(
+                newest(&setting.dir, &setting.character)
+                    .ok_or_else(|| "there is no run of this character's to resume".to_owned())?,
+            ),
+        };
+        let (path, run, graph) = if let Some(path) = resumed {
+            let records = read(&path)?;
+            let run = records
+                .first()
+                .map_or_else(stamp_now, |record| record.run.clone());
+            (path, run, Graph::from_records(&records))
+        } else {
+            let stamp = stamp_now();
+            (
+                setting.dir.join(file_name(&setting.character, &stamp)),
+                stamp,
+                Graph::default(),
+            )
+        };
+        let resumed = !graph.is_empty();
+        let log = Log::open(
+            path.clone(),
+            run,
+            setting.server.clone(),
+            setting.character.clone(),
+        )?;
+        let state = listener.state();
+        let ranger = state
+            .character
+            .identity
+            .profession
+            .as_deref()
+            .is_some_and(|profession| profession.eq_ignore_ascii_case("Ranger"));
+        let cast = probes::CAST_SPELLS
+            .iter()
+            .find(|number| state.known_spells.knows(**number) == Some(true))
+            .map(|number| format!("incant {number}"));
+        tell(Progress::Started {
+            path: path.clone(),
+            resumed,
+        });
+        if cast.is_none() {
+            tell(Progress::Note(
+                "no 101 or 601 in the spell list, so magic is not tested".to_owned(),
+            ));
+        }
+        Ok(Self {
+            listener,
+            log,
+            graph,
+            here: String::new(),
+            cast,
+            ranger,
+            stop,
+            tell,
+        })
+    }
+
+    /// The walk, to its end or a stop.
+    async fn run(&mut self) -> Result<(), Lost> {
+        self.settle_here().await?;
+        loop {
+            if self.stop.is_cancelled() {
+                return Err(Lost::Stopped);
+            }
+            self.recover().await?;
+            if let Some(cmd) = self.graph.next_untried(&self.here) {
+                self.step(&cmd).await?;
+                continue;
+            }
+            let Some(route) = self.graph.route_to_untried(&self.here) else {
+                return Ok(());
+            };
+            for (cmd, expected) in route {
+                let landed = self.step(&cmd).await?;
+                if landed.as_deref() != Some(expected.as_str()) {
+                    // Not where the edge led before: planned again from
+                    // wherever this is, that edge no longer trusted.
+                    self.graph.forget_edge(&self.here, &cmd);
+                    break;
+                }
+            }
+        }
+    }
+
+    /// The room the character stands in, known or new: on a resume by its
+    /// words alone, on a start the first room.
+    async fn settle_here(&mut self) -> Result<(), Lost> {
+        self.wait_for_room().await?;
+        let seen = seen(self.listener.state());
+        if let Some(sid) = self.graph.identify(&seen, None) {
+            self.here = sid;
+            let _ = self.log.write(Body::Event(EventRecord {
+                sid: self.here.clone(),
+                what: Happening::Resumed,
+            }));
+            return Ok(());
+        }
+        let resumed = !self.graph.is_empty();
+        self.here = self.enter(seen, None).await?;
+        if resumed {
+            let _ = self.log.write(Body::Event(EventRecord {
+                sid: self.here.clone(),
+                what: Happening::Resumed,
+            }));
+        }
+        Ok(())
+    }
+
+    /// A room first entered: asked the verbs, its exits listed, recorded.
+    /// Its id.
+    async fn enter(&mut self, seen: Seen, via: Option<Via>) -> Result<Sid, Lost> {
+        let mut record = RoomRecord {
+            uid: seen.uid.clone(),
+            title: seen.title.clone(),
+            desc: seen.desc.clone(),
+            compass: seen.compass.clone(),
+            via: via.clone(),
+            ..RoomRecord::default()
+        };
+        let state = self.listener.state();
+        record.paths = state
+            .room
+            .component("room exits")
+            .map(hydra_protocol_plain)
+            .unwrap_or_default();
+        record.roommeta = state
+            .room
+            .meta
+            .as_ref()
+            .map(|meta| meta.attrs.iter().cloned().collect())
+            .unwrap_or_default();
+        let objects: Vec<(String, String)> = state
+            .room
+            .objects
+            .iter()
+            .map(|object| (object.text.clone(), object.noun.clone()))
+            .collect();
+        let sid = self.graph.add_room(seen.clone(), seen.compass.clone(), via);
+        record.sid.clone_from(&sid);
+        record.pos = self.graph.room(&sid).and_then(|room| room.pos);
+
+        let mut nouns = self.ask_verbs(&sid, &mut record, &objects).await?;
+        // Ways out the room's objects name, locked doors among them.
+        nouns.extend(
+            objects
+                .iter()
+                .filter(|(_, noun)| probes::is_portal_noun(noun))
+                .map(|(_, noun)| noun.clone()),
+        );
+        let mut exits: Vec<String> = Vec::new();
+        for noun in nouns {
+            let cmd = format!("go {noun}");
+            if !exits.contains(&cmd) {
+                exits.push(cmd);
+            }
+        }
+        self.graph.add_exits(&sid, exits);
+        record.exits = self
+            .graph
+            .room(&sid)
+            .map(|room| room.exits.clone())
+            .unwrap_or_default();
+        let _ = self.log.write(Body::Room(Box::new(record)));
+        (self.tell)(Progress::Room {
+            sid: sid.clone(),
+            title: seen.title,
+            rooms: self.graph.len(),
+            untried: self.graph.untried(),
+        });
+        Ok(sid)
+    }
+
+    /// The verbs asked in a room first entered, each logged as it answers,
+    /// what they say of the room put on its record. The nouns they name as
+    /// ways out.
+    async fn ask_verbs(
+        &mut self,
+        sid: &str,
+        record: &mut RoomRecord,
+        objects: &[(String, String)],
+    ) -> Result<Vec<String>, Lost> {
+        let mut nouns: Vec<String> = Vec::new();
+        let verbs: Vec<String> = [probes::SPLASH, probes::FORAGE_SENSE]
+            .into_iter()
+            .map(str::to_owned)
+            .chain(self.ranger.then(|| probes::SENSE.to_owned()))
+            .chain(self.cast.clone())
+            .chain([probes::LOCATION.to_owned(), probes::ANAL_ROOM.to_owned()])
+            .collect();
+        for verb in verbs {
+            self.recover().await?;
+            let reply = self
+                .listener
+                .ask(&verb, Origin::Survey, ANSWER_WAIT)
+                .await?;
+            let lines = reply.texts();
+            let _ = self.log.write(Body::Verb(VerbRecord {
+                sid: sid.to_owned(),
+                verb: verb.clone(),
+                lines: lines.clone(),
+                rt: reply.roundtime,
+                cast_rt: reply.cast_time,
+                prompt_closed: reply.prompt_closed,
+            }));
+            match verb.as_str() {
+                probes::SENSE => {
+                    if let Some(sensed) = probes::sensed(&lines) {
+                        record.climate = sensed.climate;
+                        record.terrain = sensed.terrain;
+                        record.animals = sensed.animals;
+                        record.overhead = sensed.overhead;
+                        if let Some(exit) = &sensed.exit {
+                            nouns.extend(probes::noun_of(exit, &borrowed(objects)));
+                        }
+                        record.sensed_exit = sensed.exit;
+                    }
+                }
+                probes::LOCATION => record.location = probes::location(&lines),
+                probes::ANAL_ROOM => {
+                    for thing in probes::analyzed_exits(&lines) {
+                        nouns.extend(probes::noun_of(&thing, &borrowed(objects)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(nouns)
+    }
+
+    /// One exit tried from here: the edge logged, and the room arrived in
+    /// entered if new. Where the character now stands when it moved.
+    async fn step(&mut self, cmd: &str) -> Result<Option<Sid>, Lost> {
+        let from = self.here.clone();
+        let reply = self.moved(cmd).await?;
+        let texts = reply.texts();
+        if !reply.arrived {
+            let result = if texts.iter().any(|line| classify(line).is_some()) {
+                EdgeResult::Failed
+            } else {
+                EdgeResult::Stayed
+            };
+            self.graph.tried(&from, cmd);
+            let _ = self.log.write(Body::Edge(EdgeRecord {
+                from: from.clone(),
+                cmd: cmd.to_owned(),
+                to: (result == EdgeResult::Stayed).then(|| from.clone()),
+                rt: reply.roundtime,
+                dir: is_direction(cmd).then(|| cmd.to_owned()),
+                result,
+                lines: texts,
+            }));
+            return Ok(None);
+        }
+        self.wait_for_room().await?;
+        let seen = seen(self.listener.state());
+        let via = Via {
+            from: from.clone(),
+            cmd: cmd.to_owned(),
+        };
+        let to = match self.graph.identify(&seen, Some(&via)) {
+            Some(sid) => sid,
+            None => self.enter(seen, Some(via)).await?,
+        };
+        self.graph.arrived(&from, cmd, &to);
+        let _ = self.log.write(Body::Edge(EdgeRecord {
+            from,
+            cmd: cmd.to_owned(),
+            to: Some(to.clone()),
+            rt: reply.roundtime,
+            dir: is_direction(cmd).then(|| cmd.to_owned()),
+            result: EdgeResult::Arrived,
+            lines: texts,
+        }));
+        self.here.clone_from(&to);
+        Ok(Some(to))
+    }
+
+    /// `cmd` sent until the game answers it with something other than a
+    /// wait, a stand, a hide, a closed door opened once or a slip: the
+    /// answer that counts.
+    async fn moved(&mut self, cmd: &str) -> Result<hydra_session::ask::Reply, Lost> {
+        let mut tries = 0;
+        let mut opened = false;
+        let mut fell = 0;
+        loop {
+            self.recover().await?;
+            let reply = self.listener.ask(cmd, Origin::Survey, ANSWER_WAIT).await?;
+            if reply.arrived {
+                return Ok(reply);
+            }
+            let texts = reply.texts();
+            let feedback = texts.iter().find_map(|line| classify(line));
+            tries += 1;
+            match feedback {
+                Some(MoveFeedback::Wait(seconds)) if tries <= RETRIES => {
+                    self.listener
+                        .hold(Duration::from_secs(u64::from(seconds).max(1)))
+                        .await?;
+                }
+                Some(MoveFeedback::StillRecovering | MoveFeedback::TypeAhead)
+                    if tries <= RETRIES =>
+                {
+                    self.listener.hold(Duration::from_secs(2)).await?;
+                }
+                Some(MoveFeedback::Stunned) if tries <= RETRIES => {
+                    self.listener.hold(Duration::from_secs(5)).await?;
+                }
+                Some(MoveFeedback::MustStand) if tries <= RETRIES => {
+                    self.listener
+                        .ask("stand", Origin::Survey, ANSWER_WAIT)
+                        .await?;
+                }
+                Some(MoveFeedback::MustUnhide) if tries <= RETRIES => {
+                    self.listener
+                        .ask("unhide", Origin::Survey, ANSWER_WAIT)
+                        .await?;
+                }
+                Some(MoveFeedback::Closed) if !opened => {
+                    opened = true;
+                    if let Some(noun) = cmd.strip_prefix("go ") {
+                        self.listener
+                            .ask(&format!("open {noun}"), Origin::Survey, ANSWER_WAIT)
+                            .await?;
+                    }
+                }
+                Some(MoveFeedback::FailedRoll { .. }) if fell < 2 => {
+                    fell += 1;
+                }
+                Some(_) | None => return Ok(reply),
+            }
+        }
+    }
+
+    /// Until the room's text has come: its description and compass.
+    async fn wait_for_room(&mut self) -> Result<(), Lost> {
+        let until = std::time::Instant::now() + ROOM_WAIT;
+        while std::time::Instant::now() < until {
+            let room = &self.listener.state().room;
+            if room.title.is_some() && room.description.is_some() && room.exits.is_some() {
+                return Ok(());
+            }
+            self.listener.hold(Duration::from_millis(100)).await?;
+        }
+        Ok(())
+    }
+
+    /// Dead: `healme`, and on. Hurt: a rest where it stands.
+    async fn recover(&mut self) -> Result<(), Lost> {
+        if self.listener.state().status.known().dead() == Some(true) {
+            (self.tell)(Progress::Died);
+            let _ = self.log.write(Body::Event(EventRecord {
+                sid: self.here.clone(),
+                what: Happening::Died,
+            }));
+            self.listener
+                .ask("healme", Origin::Survey, ANSWER_WAIT)
+                .await?;
+            let until = std::time::Instant::now() + HEAL_WAIT;
+            while self.listener.state().status.known().dead() == Some(true)
+                && std::time::Instant::now() < until
+            {
+                self.listener.hold(Duration::from_secs(1)).await?;
+            }
+            (self.tell)(Progress::Healed);
+            let _ = self.log.write(Body::Event(EventRecord {
+                sid: self.here.clone(),
+                what: Happening::Healed,
+            }));
+        }
+        if health(self.listener.state()).is_some_and(|percent| percent < REST_BELOW) {
+            (self.tell)(Progress::Note("hurt, so resting a while".to_owned()));
+            let until = std::time::Instant::now() + REST_MOST;
+            while health(self.listener.state()).is_some_and(|percent| percent < RESTED_AT)
+                && std::time::Instant::now() < until
+            {
+                self.listener.hold(Duration::from_secs(5)).await?;
+                if self.listener.state().status.known().dead() == Some(true) {
+                    break;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The room the state tells, as the survey tells rooms apart.
+fn seen(state: &GameState) -> Seen {
+    let room = &state.room;
+    Seen {
+        uid: room.id.clone(),
+        title: room.title.as_deref().map(title_only).unwrap_or_default(),
+        desc: room
+            .component("room desc")
+            .map(hydra_protocol_plain)
+            .or_else(|| room.description.as_ref().map(hydra_protocol_plain))
+            .unwrap_or_default(),
+        compass: room.exits.clone().unwrap_or_default(),
+    }
+}
+
+/// `title` without the ` - 12345` a player showing room numbers has on
+/// it: the number is the uid's to say.
+fn title_only(title: &str) -> String {
+    match title.rsplit_once(" - ") {
+        Some((name, number))
+            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) =>
+        {
+            name.to_owned()
+        }
+        _ => title.to_owned(),
+    }
+}
+
+/// Health as a percentage, when the game has said.
+fn health(state: &GameState) -> Option<u32> {
+    state.health().map(|vital| vital.percent)
+}
+
+/// Runs as plain text, trimmed.
+fn hydra_protocol_plain(runs: &hydra_protocol::runs::Runs) -> String {
+    runs.plain().trim().to_owned()
+}
+
+/// Objects as `noun_of` takes them.
+fn borrowed(objects: &[(String, String)]) -> Vec<(&str, &str)> {
+    objects
+        .iter()
+        .map(|(text, noun)| (text.as_str(), noun.as_str()))
+        .collect()
+}

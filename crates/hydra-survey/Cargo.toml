@@ -1,0 +1,31 @@
+[package]
+name = "hydra-survey"
+description = "The room survey: every reachable room walked, asked and logged, on a map of its own"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The room as the game states it, the character's vitals, status and
+# spells, and the move refusals classified.
+hydra-model = { path = "../hydra-model" }
+# The room's text as runs.
+hydra-protocol = { path = "../hydra-protocol" }
+# A session joined and asked, line by line.
+hydra-session = { path = "../hydra-session" }
+# The log's records, JSON Lines.
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The time on every record.
+jiff = "0.2.37"
+# The walk's waits, and being stopped.
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+tokio-util = "0.7"
+
+[dev-dependencies]
+# A session over a stand-in for the game, as the walk's tests need.
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time", "test-util"] }
+
+[lints]
+workspace = true

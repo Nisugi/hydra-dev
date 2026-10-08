@@ -2048,6 +2048,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-survey"
+version = "0.1.0"
+dependencies = [
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "hydra-travel"
 version = "0.1.0"
 dependencies = [

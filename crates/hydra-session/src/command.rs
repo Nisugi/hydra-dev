@@ -21,6 +21,8 @@ pub enum Origin {
     Travel,
     /// A trigger of the player's: one of their highlights that sends.
     Trigger,
+    /// Hydra's room survey walking the character (`hydra-survey`).
+    Survey,
 }
 
 /// How a command's round trip ended.
