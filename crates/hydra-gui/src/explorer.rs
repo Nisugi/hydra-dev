@@ -22,13 +22,20 @@
 //! does the same from the command line, as the bestiary's `[map]` link
 //! sends it, and `.map <room>` finds a room.
 //!
+//! The map's one edit is where a room belongs. The room's area can be
+//! picked; an exit into another area offers *Bring here*, that one room
+//! filed in this area, and *Bring its pocket*, every room reachable from
+//! it that is filed in that other area; a room corrected offers *Reset*.
+//! The corrections are the player's (`hydra_map::Overrides`), laid over
+//! the map as it loads, and *Export for the mapper* writes them out.
+//!
 //! The sheets are the atlas's, the same the minimaps draw, drawn with the
 //! minimap's own painters (`crate::widget::minimap`).
 
 use std::sync::Arc;
 
 use egui::{Id, Pos2, Sense, Stroke, Vec2, vec2};
-use hydra_map::{Atlas, Map, MapScene, RoomId};
+use hydra_map::{Atlas, Map, MapScene, Overrides, RoomId};
 
 use hydra_model::state::creature as codex;
 
@@ -63,6 +70,20 @@ pub(crate) struct Explorer {
     tinted: Option<String>,
     /// The rooms tinted: every room of the map that creature is found in.
     tinted_rooms: std::collections::HashSet<u32>,
+    /// What the last edit or export said, shown in the finder.
+    pub(crate) said: Option<String>,
+}
+
+/// A correction the Explorer made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Edit {
+    /// `rooms` filed in `area`, or back where the map files them.
+    File {
+        rooms: Vec<u32>,
+        area: Option<String>,
+    },
+    /// The corrections written for the mapper.
+    Export,
 }
 
 /// Where a character stands, for the marker: its session, its name and
@@ -87,11 +108,13 @@ impl Explorer {
         ui: &mut egui::Ui,
         loaded: Option<&(Arc<Map>, Arc<Atlas>)>,
         standing: &[Standing],
-    ) -> Vec<Asked> {
+        overrides: &Overrides,
+    ) -> (Vec<Asked>, Vec<Edit>) {
         let mut asked = Vec::new();
+        let mut edits = Vec::new();
         let Some((map, atlas)) = loaded else {
             ui.centered_and_justified(|ui| ui.weak("Loading the map."));
-            return asked;
+            return (asked, edits);
         };
         if self.area.is_none() {
             self.area = standing
@@ -102,7 +125,10 @@ impl Explorer {
         }
         egui::Panel::left(egui::Id::new("explorer-finder"))
             .default_size(260.0)
-            .show(ui, |ui| self.finder(ui, map, atlas, standing));
+            .show(ui, |ui| {
+                self.finder(ui, map, atlas, standing);
+                edits.extend(self.corrections(ui, overrides));
+            });
         if self.chosen.is_some() {
             egui::Panel::right(egui::Id::new("explorer-details"))
                 .default_size(320.0)
@@ -110,12 +136,40 @@ impl Explorer {
                     egui::ScrollArea::vertical()
                         .id_salt("explorer-room")
                         .show(ui, |ui| {
-                            asked.extend(self.details(ui, map, atlas, standing));
+                            let (asks, made) = self.details(ui, map, atlas, standing, overrides);
+                            asked.extend(asks);
+                            edits.extend(made);
                         });
                 });
         }
         egui::CentralPanel::default().show(ui, |ui| self.sheet(ui, atlas, standing));
-        asked
+        (asked, edits)
+    }
+
+    /// The corrections so far, and the export, at the foot of the finder.
+    fn corrections(&mut self, ui: &mut egui::Ui, overrides: &Overrides) -> Vec<Edit> {
+        let mut edits = Vec::new();
+        ui.add_space(8.0);
+        if overrides.is_empty() {
+            ui.weak("No corrections to the map.");
+        } else {
+            ui.label(format!(
+                "{} room{} corrected",
+                overrides.areas.len(),
+                if overrides.areas.len() == 1 { "" } else { "s" }
+            ));
+            if ui
+                .button("Export for the mapper")
+                .on_hover_text("The corrections, with each room's game numbers, as a file")
+                .clicked()
+            {
+                edits.push(Edit::Export);
+            }
+        }
+        if let Some(said) = &self.said {
+            ui.weak(said);
+        }
+        edits
     }
 
     /// Tint every room `creature` is found in, and show the first of them.
@@ -199,14 +253,16 @@ impl Explorer {
         map: &Map,
         atlas: &Atlas,
         standing: &[Standing],
-    ) -> Vec<Asked> {
+        overrides: &Overrides,
+    ) -> (Vec<Asked>, Vec<Edit>) {
         let mut asked = Vec::new();
+        let mut edits = Vec::new();
         let Some(id) = self.chosen else {
-            return asked;
+            return (asked, edits);
         };
         let Some(room) = map.room(RoomId(id)) else {
             ui.weak(format!("The map has no room {id}."));
-            return asked;
+            return (asked, edits);
         };
         let title = room
             .title
@@ -217,9 +273,7 @@ impl Explorer {
         let uids: Vec<String> = room.uid.iter().map(|uid| format!("u{}", uid.0)).collect();
         ui.weak(format!("Room {id}  {}", uids.join(" ")));
         let area = atlas.area_of(id).map(str::to_owned);
-        if let Some(area) = &area {
-            ui.weak(format!("Area: {}", area.replace('-', " ")));
-        }
+        edits.extend(area_row(ui, atlas, id, area.as_deref(), overrides));
         for (name, value) in [
             ("Location", room.location.as_deref()),
             ("Terrain", room.terrain.as_deref()),
@@ -276,8 +330,8 @@ impl Explorer {
         } else {
             ui.weak("No character is playing.");
         }
-        self.look(ui, map, atlas, room, area.as_deref());
-        asked
+        edits.extend(self.look(ui, map, atlas, room, area.as_deref()));
+        (asked, edits)
     }
 
     /// The area picker, the search box and what it found, and who stands
@@ -430,7 +484,8 @@ impl Explorer {
         atlas: &Atlas,
         room: &hydra_map::Room,
         area: Option<&str>,
-    ) {
+    ) -> Vec<Edit> {
+        let mut edits = Vec::new();
         ui.add_space(4.0);
         if let Some(description) = room.description.last() {
             ui.add(egui::Label::new(egui::RichText::new(description).weak()).wrap());
@@ -467,14 +522,40 @@ impl Explorer {
                 {
                     go = Some(to);
                 }
-                if let Some(other) = &elsewhere {
+                if let (Some(other), Some(here)) = (&elsewhere, area) {
                     ui.weak(format!("in {}", other.replace('-', " ")));
+                    if ui
+                        .small_button("Bring here")
+                        .on_hover_text(format!("File that room in {}", here.replace('-', " ")))
+                        .clicked()
+                    {
+                        edits.push(Edit::File {
+                            rooms: vec![to],
+                            area: Some(here.to_owned()),
+                        });
+                    }
+                    if ui
+                        .small_button("Bring its pocket")
+                        .on_hover_text(format!(
+                            "File every room reachable from it that is in {} in {}",
+                            other.replace('-', " "),
+                            here.replace('-', " ")
+                        ))
+                        .clicked()
+                    {
+                        let area_of = |id: u32| atlas.area_of(id).map(str::to_owned);
+                        edits.push(Edit::File {
+                            rooms: hydra_map::pocket(map, to, other, &area_of),
+                            area: Some(here.to_owned()),
+                        });
+                    }
                 }
             });
         }
         if let Some(to) = go {
             self.go_to(to, atlas);
         }
+        edits
     }
 
     /// Show room `room`: its sheet, centred on it, chosen.
@@ -584,6 +665,49 @@ impl Explorer {
             self.chosen = Some(room);
         }
     }
+}
+
+/// The room's area, picked from the atlas's, with *Reset* when the player
+/// corrected it.
+fn area_row(
+    ui: &mut egui::Ui,
+    atlas: &Atlas,
+    id: u32,
+    area: Option<&str>,
+    overrides: &Overrides,
+) -> Vec<Edit> {
+    let mut edits = Vec::new();
+    ui.horizontal(|ui| {
+        ui.label("Area:");
+        egui::ComboBox::from_id_salt(("explorer-room-area", id))
+            .selected_text(area.unwrap_or("none").replace('-', " "))
+            .show_ui(ui, |ui| {
+                for name in atlas.area_names() {
+                    if ui
+                        .selectable_label(area == Some(name.as_str()), name.replace('-', " "))
+                        .clicked()
+                        && area != Some(name.as_str())
+                    {
+                        edits.push(Edit::File {
+                            rooms: vec![id],
+                            area: Some(name),
+                        });
+                    }
+                }
+            });
+        if overrides.areas.contains_key(&id)
+            && ui
+                .small_button("Reset")
+                .on_hover_text("Back where the map files it")
+                .clicked()
+        {
+            edits.push(Edit::File {
+                rooms: vec![id],
+                area: None,
+            });
+        }
+    });
+    edits
 }
 
 /// A crossing in words: the command, or what kind of crossing it is.

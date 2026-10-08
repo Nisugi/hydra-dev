@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use hydra_map::{Atlas, Follower, Map, MinimapView};
+use hydra_map::{Atlas, Follower, Map, MinimapView, Overrides};
 use hydra_session::Snapshot;
 
 use crate::seat::Seat;
@@ -32,8 +32,10 @@ impl super::App {
             })
             .collect();
         let loaded = self.mapped.loaded().cloned();
+        let overrides = self.mapped.overrides().clone();
         let explorer = &mut self.explorer;
         let mut asked = Vec::new();
+        let mut edits = Vec::new();
         let closed = self.placements.show(
             context,
             EXPLORER,
@@ -41,12 +43,23 @@ impl super::App {
             ([1100.0, 720.0], format!("Map — {}", super::TITLE)),
             |ui| {
                 egui::CentralPanel::default().show(ui, |ui| {
-                    asked.extend(explorer.show(ui, loaded.as_ref(), &standing));
+                    let (asks, made) = explorer.show(ui, loaded.as_ref(), &standing, &overrides);
+                    asked.extend(asks);
+                    edits.extend(made);
                 });
             },
         );
         if closed {
             self.explorer.open = false;
+        }
+        for edit in edits {
+            let said = match edit {
+                crate::explorer::Edit::File { rooms, area } => {
+                    self.mapped.reassign(&self.data, &rooms, area.as_deref())
+                }
+                crate::explorer::Edit::Export => self.mapped.export(&self.data),
+            };
+            self.explorer.said = Some(said.unwrap_or_else(|why| why));
         }
         for (session, ask) in asked {
             if let Some(seat) = seats.iter().find(|seat| seat.id == session) {
@@ -66,6 +79,10 @@ pub(super) struct Mapped {
     ready: Option<Arc<OnceLock<Ready>>>,
     /// Each character followed, by session.
     followers: HashMap<u32, Follower>,
+    /// The player's corrections to the map, laid over it as it loads.
+    overrides: Overrides,
+    /// The corrections were read from the data folder.
+    read_overrides: bool,
 }
 
 impl std::fmt::Debug for Mapped {
@@ -83,14 +100,22 @@ impl Mapped {
         if self.ready.is_some() {
             return;
         }
+        if !self.read_overrides {
+            self.overrides = Overrides::load(data);
+            self.read_overrides = true;
+        }
         let ready = Arc::new(OnceLock::new());
         let (filled, data): (_, PathBuf) = (Arc::clone(&ready), data.to_owned());
+        let overrides = self.overrides.clone();
         let started = std::thread::Builder::new()
             .name("map".to_owned())
             .spawn(move || {
                 let loaded = hydra_map::shared().clone().map(|loaded| {
-                    let atlas = Atlas::start(&loaded.map, &loaded.hash, &data);
-                    (loaded.map, atlas)
+                    // The corrections laid over the map before it is laid
+                    // out; the atlas's cache is keyed by each area's rooms.
+                    let map = Arc::new(overrides.applied(&loaded.map));
+                    let atlas = Atlas::start(&map, &loaded.hash, &data);
+                    (map, atlas)
                 });
                 let _ = filled.set(loaded);
             });
@@ -104,6 +129,59 @@ impl Mapped {
     /// minimap asked.
     pub(super) fn wanted(&mut self, data: &Path) {
         self.start(data);
+    }
+
+    /// The player's corrections, as applied.
+    pub(super) fn overrides(&self) -> &Overrides {
+        &self.overrides
+    }
+
+    /// `rooms` filed in `area`, or back where the map files them (`None`):
+    /// kept in the data folder, and the map loaded again with the
+    /// corrections laid over it. What was done, or why not.
+    pub(super) fn reassign(
+        &mut self,
+        data: &Path,
+        rooms: &[u32],
+        area: Option<&str>,
+    ) -> Result<String, String> {
+        for room in rooms {
+            match area {
+                Some(area) => {
+                    self.overrides.areas.insert(*room, area.to_owned());
+                }
+                None => {
+                    self.overrides.areas.remove(room);
+                }
+            }
+        }
+        self.overrides.save(data)?;
+        self.ready = None;
+        self.start(data);
+        Ok(match area {
+            Some(area) => format!(
+                "{} room{} filed in {}; the map is laid out again.",
+                rooms.len(),
+                if rooms.len() == 1 { "" } else { "s" },
+                area.replace('-', " ")
+            ),
+            None => format!(
+                "{} room{} filed as the map has {}; the map is laid out again.",
+                rooms.len(),
+                if rooms.len() == 1 { "" } else { "s" },
+                if rooms.len() == 1 { "it" } else { "them" }
+            ),
+        })
+    }
+
+    /// The corrections written for the mapper. Where.
+    pub(super) fn export(&self, data: &Path) -> Result<String, String> {
+        let (map, _) = self
+            .loaded()
+            .ok_or_else(|| "The map is not loaded.".to_owned())?;
+        self.overrides
+            .export(map, data)
+            .map(|path| format!("Written to {}.", path.display()))
     }
 
     /// The map and its atlas, once loaded.

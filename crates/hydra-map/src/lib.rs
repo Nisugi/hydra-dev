@@ -13,6 +13,7 @@ mod follow;
 mod lay;
 mod next_door;
 pub(crate) mod ocean;
+pub mod overrides;
 mod room;
 mod sailing;
 mod scene;
@@ -26,6 +27,7 @@ pub use cena_map::{Crossing, Map, Room, RoomId};
 pub use course::{Course, Leg};
 pub use follow::{Follower, PORTAL_NOUNS, WayOut, room_of, ways_out_of};
 pub use ocean::{Bound, Heading, Ocean, OceanRoom, Port, ocean};
+pub use overrides::{Overrides, filed_area, pocket};
 pub use room::{Found, described, found};
 pub use sailing::{Navigator, Sailing};
 pub use scene::{

@@ -327,7 +327,11 @@ impl Atlas {
         cache: Option<&Path>,
         name: &str,
     ) -> Option<MapScene> {
-        let file = cache.map(|dir| dir.join(file_name(name)));
+        // Keyed by the area's rooms as well as its name: a correction that
+        // moves a room between areas lays those two out again and no other.
+        let base = name.split('@').next().unwrap_or(name);
+        let fingerprint = areas.get(base).map_or(0, |rooms| rooms_fingerprint(rooms));
+        let file = cache.map(|dir| dir.join(file_name(name, fingerprint)));
         let Some(rooms) = areas.get(name) else {
             return self.opened(map, name, file.as_deref());
         };
@@ -421,8 +425,9 @@ fn forget_other_maps(data: &Path, keep: Option<&Path>) {
     }
 }
 
-/// An area's file name: its name, which is already a slug.
-fn file_name(area: &str) -> String {
+/// An area's file name: its name, which is already a slug, and the
+/// fingerprint of its rooms.
+fn file_name(area: &str, fingerprint: u64) -> String {
     let safe: String = area
         .chars()
         .map(|c| {
@@ -433,7 +438,15 @@ fn file_name(area: &str) -> String {
             }
         })
         .collect();
-    format!("{safe}.json")
+    format!("{safe}-{fingerprint:016x}.json")
+}
+
+/// A fingerprint of which rooms an area holds.
+fn rooms_fingerprint(rooms: &[RoomId]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::hash::DefaultHasher::new();
+    rooms.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn read<T: serde::de::DeserializeOwned>(file: &Path) -> Option<T> {
@@ -478,7 +491,10 @@ mod tests {
         assert_eq!(scene.area, "icemule-trace-ranger-guild");
         let cached = cache_dir(&dir, "0123456789abcdef")
             .expect("made")
-            .join(file_name("icemule-trace-ranger-guild"));
+            .join(file_name(
+                "icemule-trace-ranger-guild",
+                rooms_fingerprint(&atlas.rooms["icemule-trace-ranger-guild"]),
+            ));
         let engine: cena_map_layout::MapScene = read(&cached).expect("the engine's scene kept");
         assert_eq!(
             &crate::lay::convert(&map, "icemule-trace-ranger-guild", &engine),
