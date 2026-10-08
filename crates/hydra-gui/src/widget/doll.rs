@@ -37,10 +37,11 @@ pub(crate) struct DollLook {
     /// Infinite, `gs_studio`'s puppet, where this build has it.
     #[serde(default, skip_serializing_if = "Style::is_doll")]
     pub(crate) style: Style,
-    /// The skin the Infinite puppet wears, one of `gs_studio`'s for its
-    /// form, or `-` for the form's own; with none, the lay figure.
+    /// The figure the Infinite puppet is drawn as: one of the playable
+    /// races' figures `gs_studio` installed, by its form (`half_elf_male`);
+    /// with none, the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) skin: Option<String>,
+    pub(crate) figure: Option<String>,
     /// What stands behind the Infinite puppet.
     #[serde(default, skip_serializing_if = "Backdrop::is_day")]
     pub(crate) backdrop: Backdrop,
@@ -420,7 +421,7 @@ diameter = 0.1
         let look = super::DollLook {
             picture: Some(path.to_string_lossy().into_owned()),
             style: super::Style::Doll,
-            skin: None,
+            figure: None,
             backdrop: super::Backdrop::Day,
             colour: None,
             facing: None,
@@ -459,7 +460,7 @@ diameter = 0.1
         let look = super::DollLook {
             picture: Some(base.to_string_lossy().into_owned()),
             style: super::Style::Doll,
-            skin: None,
+            figure: None,
             backdrop: super::Backdrop::Day,
             colour: None,
             facing: None,

@@ -4,18 +4,21 @@
 //! `gs_studio` takes the game's words, not Hydra's types (`gs_field`'s
 //! `DollState::from_game`): each part's wound and scar by the injury
 //! window's id, and the names of what the character is under. So this is an
-//! adapter and nothing more. The feet it folds into the legs itself, and
-//! every character is `humanoid` for now; puppets for other races may come
-//! later. It wears the skin the player chose of those `gs_studio` has for
-//! the form ([`skins`]), the lay figure with none chosen.
+//! adapter and nothing more. The feet it folds into the legs itself. The
+//! character is drawn as one of the playable races' figures `gs_studio`
+//! installed in Hydra's data folder (`global/bodies` and `global/puppets`:
+//! `gs-studio --install-doll <data folder>`), the one the player chose
+//! ([`races`]), the first with none chosen: a modelled body, drawn as its
+//! trained splats.
 //!
 //! Built only with the `doll-infinite` feature, on by default. Each doll is its
 //! own view of `gs_studio`'s GPU pass, named for its widget, so two characters'
-//! dolls in one frame do not draw over each other. Where the puppet cannot be
-//! drawn the widget falls back to the Doll.
+//! dolls in one frame do not draw over each other. Where there is no figure
+//! (none installed), or it cannot be drawn, the widget falls back to the Doll.
 
 use std::sync::Arc;
 
+use gs_field::doll_roster::DollRace;
 use gs_field::doll_sky::{DollSky, display, doll_sky, hex_linear};
 use gs_field::doll_state::DollState;
 use gs_field::lighting::Sky;
@@ -29,39 +32,21 @@ use super::doll::{Backdrop, DollLook};
 /// The strip under the doll that its facing slider takes, points.
 const SLIDER_HEIGHT: f32 = 20.0;
 
-/// The puppet every character is drawn as, for now.
-const FORM: &str = "humanoid";
-
-/// The skin a doll wears when the player chose none: muted, and bare of
-/// anything a wound could be mistaken for.
-const SKIN: &str = "lay_figure";
-
-/// The skin setting that means the form's own texture, no skin over it.
-pub(crate) const BARE: &str = "-";
-
-/// The skins `gs_studio` has for the form, by name.
-pub(crate) fn skins() -> Vec<String> {
-    let set = gs_field::puppets::puppets();
-    let mut skins: Vec<String> = set
-        .skins()
-        .filter(|(form, _)| *form == FORM)
-        .map(|(_, skin)| skin.to_owned())
-        .collect();
-    skins.sort();
-    skins
+/// The playable races `gs_studio` installed in Hydra's data folder, each
+/// with its figures in their order.
+pub(crate) fn races() -> Vec<DollRace> {
+    gs_field::doll_roster::races()
 }
 
-/// The puppet `gs_studio` draws for `chosen`: the form in that skin, in the
-/// lay figure with none chosen, and the form's own texture where the player
-/// asked for it or `gs_studio` has not the skin.
-fn form(chosen: Option<&str>) -> String {
-    let skin = chosen.unwrap_or(SKIN);
-    let set = gs_field::puppets::puppets();
-    if skin == BARE || set.skin(FORM, skin).is_none() {
-        FORM.to_owned()
-    } else {
-        format!("{FORM}#{skin}")
-    }
+/// The figure (its form) drawn for `chosen`: that one where it is one of
+/// `races`', else the first race's first; none where there are none.
+pub(crate) fn figure(races: &[DollRace], chosen: Option<&str>) -> Option<String> {
+    let mut all = races.iter().flat_map(|race| &race.figures);
+    let first = all.clone().next();
+    chosen
+        .and_then(|chosen| all.find(|one| one.form == chosen))
+        .or(first)
+        .map(|one| one.form.clone())
 }
 
 /// The light and background the doll stands in, as `look` asks: a steady
@@ -126,8 +111,11 @@ pub(super) fn infinite(
     id: egui::Id,
     look: Option<&DollLook>,
 ) -> (bool, Option<Clicked>) {
-    let chosen = look.and_then(|look| look.skin.as_deref());
+    let chosen = look.and_then(|look| look.figure.as_deref());
     let Some(state) = state else {
+        return (false, None);
+    };
+    let Some(form) = figure(&races(), chosen) else {
         return (false, None);
     };
     let whole = ui.available_rect_before_wrap();
@@ -135,10 +123,9 @@ pub(super) fn infinite(
     let facing = look.and_then(|look| look.facing).unwrap_or(0);
     let context = ui.ctx().clone();
     let form: Arc<str> = context.data_mut(|data| {
-        data.get_temp_mut_or_insert_with(
-            egui::Id::new(("infinite-form", chosen)),
-            || -> Arc<str> { Arc::from(form(chosen)) },
-        )
+        data.get_temp_mut_or_insert_with(egui::Id::new(("infinite-form", &form)), || {
+            Arc::<str>::from(form.as_str())
+        })
         .clone()
     });
     let doll = doll_state(state);
@@ -228,7 +215,7 @@ pub(crate) fn open(creation: &eframe::CreationContext<'_>, data: &std::path::Pat
 
 #[cfg(test)]
 mod tests {
-    use super::{doll_state, form, skins, sky};
+    use super::{doll_state, figure, sky};
     use crate::widget::doll::{Backdrop, DollLook};
 
     /// The doll stands in the day, the display, or the display's light
@@ -256,15 +243,39 @@ mod tests {
     use hydra_model::GameState;
     use hydra_protocol::Frame;
 
-    /// The doll wears what the player chose of `gs_studio`'s skins, the
-    /// form's own texture when asked or when the skin is not to be had.
+    /// The doll is the figure the player chose of the races `gs_studio`
+    /// installed, the first when none was chosen or the chosen one is
+    /// gone, and nothing when there are none.
     #[test]
-    fn the_doll_wears_the_chosen_skin() {
-        let skins = skins();
-        let one = skins.first().expect("gs_studio has humanoid skins");
-        assert_eq!(form(Some(one)), format!("humanoid#{one}"));
-        assert_eq!(form(Some(super::BARE)), "humanoid");
-        assert_eq!(form(Some("no such skin")), "humanoid");
+    fn the_doll_is_the_chosen_figure() {
+        use gs_field::doll_roster::{DollFigure, DollRace, FigureDraw, FigureKind};
+        let one = |form: &str, variant: &str| DollFigure {
+            form: form.to_owned(),
+            label: variant.to_owned(),
+            kind: FigureKind::Race,
+            draw: FigureDraw::Splats,
+            order: 100,
+            made_splats: None,
+            race: Some("Half-elf".to_owned()),
+            variant: variant.to_owned(),
+        };
+        let races = [DollRace {
+            name: "Half-elf".to_owned(),
+            figures: vec![
+                one("half_elf_male", "Male"),
+                one("grid_figure", "Male - grid"),
+            ],
+        }];
+        assert_eq!(
+            figure(&races, Some("grid_figure")).as_deref(),
+            Some("grid_figure")
+        );
+        assert_eq!(figure(&races, None).as_deref(), Some("half_elf_male"));
+        assert_eq!(
+            figure(&races, Some("humanoid")).as_deref(),
+            Some("half_elf_male")
+        );
+        assert_eq!(figure(&[], Some("half_elf_male")), None);
     }
 
     /// The character's wounds, scars and what it is under, as `gs_studio`

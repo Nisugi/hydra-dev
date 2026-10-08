@@ -6,8 +6,6 @@ use hydra_ui::settings::{Row, RowKind, Value};
 
 use super::overlay_choice;
 use crate::widget::doll::{Backdrop, DollLook, Style};
-#[cfg(feature = "doll-infinite")]
-use crate::widget::infinite::BARE;
 
 /// The Injuries widget's rows: its picture, any in the data folder's
 /// `dolls`, or none for the body drawn in code.
@@ -53,27 +51,7 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> 
     });
     #[cfg(feature = "doll-infinite")]
     if style == Style::Infinite {
-        let skin = look.and_then(|look| look.skin.clone());
-        let mut skins = vec![
-            (String::new(), "Lay figure".to_owned()),
-            (BARE.to_owned(), "The form's own".to_owned()),
-        ];
-        skins.extend(
-            crate::widget::infinite::skins()
-                .into_iter()
-                .map(|skin| (skin.clone(), skin.replace('_', " "))),
-        );
-        rows.push(Row {
-            key: "skin".to_owned(),
-            label: "Skin".to_owned(),
-            help: "What the Infinite puppet wears: the lay figure, the form's own \
-                   texture, or any skin gs_studio has for it."
-                .to_owned(),
-            kind: RowKind::Choice(skins),
-            value: Value::Text(skin.clone().unwrap_or_default()),
-            here: skin.is_some(),
-            from: None,
-        });
+        rows.extend(figure_rows(look));
         let backdrop = look.map_or(Backdrop::Day, |look| look.backdrop);
         rows.push(Row {
             key: "backdrop".to_owned(),
@@ -107,6 +85,54 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> 
     rows
 }
 
+/// The Infinite puppet's race and figure rows: the playable races
+/// `gs_studio` installed, and the chosen race's figures.
+#[cfg(feature = "doll-infinite")]
+fn figure_rows(look: Option<&DollLook>) -> [Row; 2] {
+    let races = crate::widget::infinite::races();
+    let chosen = look.and_then(|look| look.figure.clone());
+    let shown = crate::widget::infinite::figure(&races, chosen.as_deref());
+    let race = races.iter().find(|race| {
+        race.figures
+            .iter()
+            .any(|one| Some(&one.form) == shown.as_ref())
+    });
+    [
+        Row {
+            key: "race".to_owned(),
+            label: "Race".to_owned(),
+            help: "The playable race the Infinite puppet is drawn as, of those gs_studio \
+                   has installed in Hydra's data folder."
+                .to_owned(),
+            kind: RowKind::Choice(
+                races
+                    .iter()
+                    .map(|race| (race.name.clone(), race.name.clone()))
+                    .collect(),
+            ),
+            value: Value::Text(race.map(|race| race.name.clone()).unwrap_or_default()),
+            here: chosen.is_some(),
+            from: None,
+        },
+        Row {
+            key: "figure".to_owned(),
+            label: "Figure".to_owned(),
+            help: "Which of the race's figures: painted, or on a grid that shows where \
+                   each wound lies."
+                .to_owned(),
+            kind: RowKind::Choice(race.map_or_else(Vec::new, |race| {
+                race.figures
+                    .iter()
+                    .map(|one| (one.form.clone(), one.variant.clone()))
+                    .collect()
+            })),
+            value: Value::Text(shown.unwrap_or_default()),
+            here: chosen.is_some(),
+            from: None,
+        },
+    ]
+}
+
 /// The Injuries widget's backdrops: each, how it is written, its name.
 const BACKDROPS: [(Backdrop, &str, &str); 4] = [
     (Backdrop::Day, "day", "Day sky"),
@@ -136,17 +162,32 @@ pub(super) fn doll_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Resu
             Ok(())
         }
         #[cfg(feature = "doll-infinite")]
-        "skin" => {
-            let skin = to.filter(|skin| !skin.is_empty());
-            if let Some(skin) = skin
-                && skin != BARE
-                && !crate::widget::infinite::skins()
+        "race" => {
+            look.figure = match to.filter(|race| !race.is_empty()) {
+                None => None,
+                Some(name) => Some(
+                    crate::widget::infinite::races()
+                        .iter()
+                        .find(|race| race.name == name)
+                        .and_then(|race| race.figures.first())
+                        .map(|one| one.form.clone())
+                        .ok_or_else(|| format!("Injuries has no race {name}."))?,
+                ),
+            };
+            Ok(())
+        }
+        #[cfg(feature = "doll-infinite")]
+        "figure" => {
+            let figure = to.filter(|figure| !figure.is_empty());
+            if let Some(figure) = figure
+                && !crate::widget::infinite::races()
                     .iter()
-                    .any(|one| one == skin)
+                    .flat_map(|race| &race.figures)
+                    .any(|one| one.form == figure)
             {
-                return Err(format!("Injuries has no skin {skin}."));
+                return Err(format!("Injuries has no figure {figure}."));
             }
-            look.skin = skin.map(str::to_owned);
+            look.figure = figure.map(str::to_owned);
             Ok(())
         }
         "facing" => {
