@@ -102,7 +102,6 @@ async fn two_rooms_are_walked_each_way_and_logged() {
     );
     game.answer("go #-1", &line("The door appears to be closed."));
     game.answer("open #-1", &line("It is locked."));
-    game.answer("go #-1", &line("The door appears to be closed."));
 
     let dir = temp_dir("walk");
     let told: Arc<Mutex<Vec<Progress>>> = Arc::default();
@@ -138,7 +137,6 @@ async fn two_rooms_are_walked_each_way_and_logged() {
             "s",
             "go #-1",
             "open #-1",
-            "go #-1",
         ],
         "{sent:?}"
     );
