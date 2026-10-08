@@ -547,22 +547,25 @@ fn the_injury_dolls_page_takes_a_picture() {
     let kept = layout(&harness).dolls.get(&doll).map(|look| look.style);
     assert_eq!(kept, Some(crate::widget::doll::Style::Infinite));
 
-    // Its skin, one of gs_studio's; an unknown one refused.
+    // Its race and figure, of those gs_studio installed; an unknown one
+    // refused, and no humanoid.
     #[cfg(feature = "doll-infinite")]
-    skin_kept(&mut harness, &page, doll);
+    look_kept(&mut harness, &page, doll);
 }
 
-/// The Injuries page `page` keeps the skin chosen for the doll `doll`.
+/// The Injuries page `page` keeps how the doll `doll` looks.
 #[cfg(feature = "doll-infinite")]
-fn skin_kept(harness: &mut Harness<'_, Scene>, page: &str, doll: u32) {
+fn look_kept(harness: &mut Harness<'_, Scene>, page: &str, doll: u32) {
     let play = &mut harness.state_mut().play;
-    assert!(play.widget_change(page, "skin", Some("paper")).is_err());
-    play.widget_change(page, "skin", Some("sheruvian_monk"))
-        .expect("changed");
-    let kept = layout(harness).dolls.get(&doll).cloned();
-    assert_eq!(
-        kept.and_then(|look| look.skin).as_deref(),
-        Some("sheruvian_monk")
+    assert!(play.widget_change(page, "race", Some("paper")).is_err());
+    assert!(play.widget_change(page, "figure", Some("paper")).is_err());
+    assert!(
+        play.widget_change(page, "figure", Some("humanoid"))
+            .is_err()
+    );
+    assert!(
+        play.widget_change(page, "skin", Some("lay_figure"))
+            .is_err()
     );
 
     // Its backdrop, and the colour of a solid one; nonsense refused.
