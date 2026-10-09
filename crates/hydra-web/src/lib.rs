@@ -6,11 +6,13 @@
 //! It is served while the window's *Web page* setting is on, on its port,
 //! and moved or stopped the moment that changes ([`serve`]). A device plays
 //! only once it has said the pairing ([`pairing`]), which is in the
-//! address the hub shows.
+//! address the hub shows. While it is served it is announced on the home
+//! network (`bonjour`), so the HydraFE app lists this Hydra.
 //!
 //! The page's files are plain HTML, CSS and JavaScript modules built into
 //! Hydra (`assets/`): nothing to build, nothing fetched from elsewhere.
 
+mod bonjour;
 pub mod client;
 pub mod follow;
 pub mod highlights;
@@ -57,10 +59,19 @@ pub async fn serve(sessions: Sessions, data: PathBuf) {
             None => sessions.web_at(None),
             Some(port) => match listen(port, &data).await {
                 Ok((listener, pairing)) => {
-                    let ip = lan_address().unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
+                    let lan = lan_address();
+                    let ip = lan.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
                     sessions.web_at(Some(WebAt::Listening(format!(
                         "http://{ip}:{port}/#pairing={pairing}"
                     ))));
+                    // Announced for as long as this listener is served.
+                    let _announced = bonjour::Announced::start(port, lan)
+                        .map_err(|why| {
+                            eprintln!(
+                                "[hydra] the web page is not announced on the network: {why}"
+                            );
+                        })
+                        .ok();
                     let server = Server {
                         sessions: sessions.clone(),
                         pairing: pairing.into(),

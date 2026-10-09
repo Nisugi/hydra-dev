@@ -10,3 +10,7 @@
 allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
+
+# Names that read as code to `doc_markdown` but are names: the iOS app's.
+# ".." keeps clippy's own list (GitHub, macOS, ...).
+doc-valid-idents = ["HydraFE", ".."]
