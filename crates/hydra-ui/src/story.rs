@@ -1296,7 +1296,8 @@ mod tests {
              <roundTime value='5'/><prompt time=\"3\">R&gt;</prompt>\n\
              \n<prompt time=\"4\">R&gt;</prompt>\n",
         );
-        assert_eq!(shown(&story), ["Obvious paths: north", ">", "R>"]);
+        // The blank between the last two prompts is the game's, and shown.
+        assert_eq!(shown(&story), ["Obvious paths: north", ">", "R>", ""]);
     }
 
     #[test]
