@@ -566,7 +566,7 @@ mod tests {
         // The refusal stays tried; the wrong verb and the move that did
         // nothing are owed again.
         let owed: Vec<&str> = again.room(&b).expect("b").untried().collect();
-        assert_eq!(owed, ["s", "go rock"]);
+        assert_eq!(owed, ["go rock", "s"]);
         let c = again
             .clone()
             .add_room(seen(None, "C", &[]), Vec::new(), None);
