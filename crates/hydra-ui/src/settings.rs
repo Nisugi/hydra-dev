@@ -96,6 +96,19 @@ pub enum RowKind {
     /// bar's own links, page, name and command. Edited row by row; the change
     /// is written as a JSON array of rows, each an array of its cells.
     Table(Vec<String>),
+    /// A time of day on a slider, hours from midnight (0 to 24, a quarter
+    /// hour a step), shown as a clock reads it (`14:15`).
+    TimeOfDay,
+    /// Words to toggle, each a button with its word on it, side by side
+    /// across the page under the page's other rows, the row's label a
+    /// heading over them: each on or off as it is clicked, none a default
+    /// (the Infinite puppet's statuses, put on it to see how each looks).
+    /// Each its value and what a player calls it. The row's value is the
+    /// words on, a [`Value::List`]; a click writes the list as it is then,
+    /// a comma between each (none on: back to its default, none).
+    Buttons(Vec<(String, String)>),
+    /// A heading over the rows after it.
+    Heading,
 }
 
 /// A setting's value, as written: numbers are text, so nothing is lost to a

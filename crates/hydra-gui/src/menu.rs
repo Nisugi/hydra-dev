@@ -94,6 +94,16 @@ impl Menu {
                     .show(ui, |ui| {
                         let mut table = None;
                         for row in &page.rows {
+                            // (a row of buttons is drawn under the rest,
+                            // across the page)
+                            if matches!(row.kind, RowKind::Buttons(_)) {
+                                continue;
+                            }
+                            if row.kind == RowKind::Heading {
+                                ui.strong(&row.label);
+                                ui.end_row();
+                                continue;
+                            }
                             // A heading where a page's settings are in
                             // several tables: a hunt profile's.
                             let this = row.key.split_once('.').map(|(table, _)| table);
@@ -116,6 +126,28 @@ impl Menu {
                             ui.end_row();
                         }
                     });
+                // Its rows of buttons, under the rest and across the page.
+                let mut first = true;
+                for row in &page.rows {
+                    let RowKind::Buttons(words) = &row.kind else {
+                        continue;
+                    };
+                    if first {
+                        ui.separator();
+                        first = false;
+                    }
+                    if let Some(asked) = buttons_row(ui, page, row, words) {
+                        wanted = Some(Change {
+                            character: character.to_owned(),
+                            page: page.id.clone(),
+                            key: row.key.clone(),
+                            to: match asked {
+                                Wanted::Set(value) => Some(value),
+                                Wanted::Default => None,
+                            },
+                        });
+                    }
+                }
             });
         wanted
     }
@@ -180,6 +212,9 @@ impl Menu {
             (RowKind::Slider { min, max, step }, value) => {
                 wanted = slider_row(ui, row, value, (*min, *max, *step));
             }
+            (RowKind::TimeOfDay, value) => wanted = clock_row(ui, row, value),
+            // (drawn by the page: `page_drawn`)
+            (RowKind::Buttons(_) | RowKind::Heading, _) => {}
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, fonts),
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
@@ -395,7 +430,10 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Choice(_)
         | RowKind::Color
         | RowKind::Font
-        | RowKind::Table(_) => Err("changed another way".to_owned()),
+        | RowKind::Table(_)
+        | RowKind::TimeOfDay
+        | RowKind::Buttons(_)
+        | RowKind::Heading => Err("changed another way".to_owned()),
     }
 }
 
@@ -411,6 +449,100 @@ fn slider_row(
     let slid = ui.add(egui::Slider::new(&mut n, min..=max).step_by(step));
     slid.widget_info(|| egui::WidgetInfo::slider(true, n, &row.label));
     slid.changed().then(|| Wanted::Set(n.to_string()))
+}
+
+/// How wide a button of a row of them is at least, points: four to six
+/// fit across a page.
+const BUTTON_WIDTH: f32 = 96.0;
+
+/// A row of buttons to toggle ([`RowKind::Buttons`]): its label a heading,
+/// its buttons in columns across the page, as many as fit (four to six),
+/// each as wide; a button on is lit, as the hub's *Performance* is. The
+/// words on after a click, when one was.
+fn buttons_row(
+    ui: &mut egui::Ui,
+    page: &Page,
+    row: &Row,
+    words: &[(String, String)],
+) -> Option<Wanted> {
+    let on: &[String] = match &row.value {
+        Value::List(on) => on,
+        _ => &[],
+    };
+    ui.add_space(ui.spacing().item_spacing.y);
+    ui.strong(&row.label).on_hover_text(&row.help);
+    let gap = ui.spacing().item_spacing.x;
+    let width = ui.available_width();
+    let mut columns: u8 = 6;
+    while columns > 4 && (BUTTON_WIDTH + gap) * f32::from(columns) - gap > width {
+        columns -= 1;
+    }
+    let each =
+        ((width - gap * f32::from(columns - 1)) / f32::from(columns)).max(BUTTON_WIDTH * 0.5);
+    let size = egui::vec2(each, ui.spacing().interact_size.y);
+    let mut clicked = None;
+    egui::Grid::new(("settings-buttons", &page.id, &row.key))
+        .num_columns(usize::from(columns))
+        .show(ui, |ui| {
+            for (at, (word, called)) in words.iter().enumerate() {
+                let lit = on.contains(word);
+                let button = ui
+                    .add_sized(size, egui::Button::selectable(lit, called.as_str()))
+                    .on_hover_text(&row.help);
+                if button.clicked() {
+                    clicked = Some(word.as_str());
+                }
+                if (at + 1) % usize::from(columns) == 0 {
+                    ui.end_row();
+                }
+            }
+        });
+    let clicked = clicked?;
+    // each as it was, the one clicked turned over
+    let now: Vec<&str> = words
+        .iter()
+        .map(|(word, _)| word.as_str())
+        .filter(|word| on.iter().any(|one| one.as_str() == *word) != (*word == clicked))
+        .collect();
+    Some(if now.is_empty() {
+        Wanted::Default
+    } else {
+        Wanted::Set(now.join(","))
+    })
+}
+
+/// A time of day's row ([`RowKind::TimeOfDay`]): a slider over the day, a
+/// quarter hour a step, its value shown as a clock reads it. What it asks.
+fn clock_row(ui: &mut egui::Ui, row: &Row, value: &Value) -> Option<Wanted> {
+    let mut hours = shown(value).parse::<f64>().unwrap_or(12.0).clamp(0.0, 24.0);
+    let slid = ui.add(
+        egui::Slider::new(&mut hours, 0.0..=24.0)
+            .step_by(0.25)
+            .custom_formatter(|hours, _| clock(hours))
+            .custom_parser(clock_read),
+    );
+    slid.widget_info(|| egui::WidgetInfo::slider(true, hours, &row.label));
+    slid.changed().then(|| Wanted::Set(hours.to_string()))
+}
+
+/// `hours` from midnight as a clock reads them: `14:15`.
+fn clock(hours: f64) -> String {
+    let whole = hours.floor();
+    let minutes = ((hours - whole) * 60.0).round();
+    format!("{whole:02.0}:{minutes:02.0}")
+}
+
+/// A time of day typed as a clock reads it (`14:15`) or as hours
+/// (`14.25`): hours from midnight.
+fn clock_read(text: &str) -> Option<f64> {
+    let text = text.trim();
+    match text.split_once(':') {
+        Some((hours, minutes)) => {
+            Some(hours.trim().parse::<f64>().ok()? + minutes.trim().parse::<f64>().ok()? / 60.0)
+        }
+        None => text.parse().ok(),
+    }
+    .filter(|hours| hours.is_finite())
 }
 
 /// A font's row: its value chosen from the fonts there are

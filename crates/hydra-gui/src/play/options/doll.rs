@@ -8,8 +8,11 @@ use super::overlay_choice;
 use crate::widget::doll::{Backdrop, DollLook, Style};
 
 /// The Injuries widget's rows: its picture, any in the data folder's
-/// `dolls`, or none for the body drawn in code.
-pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> {
+/// `dolls`, or none for the body drawn in code. `now`: the game's clock,
+/// unix seconds, where it is known (the time of day the sky shows).
+pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<u32>) -> Vec<Row> {
+    #[cfg(not(feature = "doll-infinite"))]
+    let _ = now;
     let picture = look.and_then(|look| look.picture.clone());
     let style = look.map(|look| look.style).unwrap_or_default();
     let mut styles = vec![
@@ -53,7 +56,7 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> 
     if style == Style::Infinite {
         rows.extend(figure_rows(look));
         let backdrop = look.map_or(Backdrop::Day, |look| look.backdrop);
-        let lit = light_rows(look, backdrop);
+        let lit = light_rows(look, backdrop, now);
         rows.push(Row {
             key: "backdrop".to_owned(),
             label: "Backdrop".to_owned(),
@@ -91,8 +94,8 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf]) -> Vec<Row> 
 
 /// The statuses the Infinite puppet can be shown under, grouped as
 /// `gs_studio`'s doll groups them: how it is posed, what is on its body, how
-/// it holds itself, how it breathes, and the rest. A group names a table of
-/// the page (a heading over its rows).
+/// it holds itself, how it breathes, and the rest. A group is a row of
+/// buttons on the page, under its name.
 #[cfg(feature = "doll-infinite")]
 const STATUS_GROUPS: [(&str, &[gs_field::doll_state::Status]); 5] = {
     use gs_field::doll_state::Status as S;
@@ -146,48 +149,59 @@ const STATUS_GROUPS: [(&str, &[gs_field::doll_state::Status]); 5] = {
     ]
 };
 
-/// A toggle a status, by group: on, the puppet shows it whatever the
-/// character is under.
+/// The statuses to put on the puppet, a row of buttons a group, each
+/// lit while it is on: on until it is clicked again, or until Settings
+/// closes. The character's own show whatever these are.
 #[cfg(feature = "doll-infinite")]
 fn status_rows(look: Option<&DollLook>) -> Vec<Row> {
     let shown = look.map_or(&[][..], |look| &look.shown);
     STATUS_GROUPS
         .iter()
-        .flat_map(|(group, statuses)| {
-            statuses.iter().map(move |status| {
-                let id = status.id();
-                let on = shown.iter().any(|one| one == id);
-                let mut label = id.to_owned();
-                if let Some(first) = label.get_mut(..1) {
-                    first.make_ascii_uppercase();
-                }
-                Row {
-                    key: format!("{group}.{id}"),
-                    label,
-                    help: format!(
-                        "Show the puppet {id} whatever your character is, to see how it looks."
-                    ),
-                    kind: RowKind::Toggle,
-                    value: Value::On(on),
-                    here: on,
-                    from: None,
-                }
-            })
+        .map(|(group, statuses)| {
+            let words: Vec<(String, String)> = statuses
+                .iter()
+                .map(|status| (status.id().to_owned(), capitalised(status.id())))
+                .collect();
+            let on: Vec<String> = words
+                .iter()
+                .filter(|(id, _)| shown.contains(id))
+                .map(|(id, _)| id.clone())
+                .collect();
+            Row {
+                key: format!("statuses_{}", group.to_ascii_lowercase()),
+                label: (*group).to_owned(),
+                help: "Put a status on the puppet to see how it looks: on until it is \
+                       clicked again, or until Settings closes. Your character's own show \
+                       whatever these are."
+                    .to_owned(),
+                kind: RowKind::Buttons(words),
+                here: !on.is_empty(),
+                value: Value::List(on),
+                from: None,
+            }
         })
         .collect()
 }
 
-/// The status a toggle's `key` is (`Body.frozen`: frozen), when it is one.
+/// `word` with its first letter a capital: a status's name on its button.
 #[cfg(feature = "doll-infinite")]
-fn shown_status(key: &str) -> Option<&'static str> {
-    let (group, id) = key.split_once('.')?;
+fn capitalised(word: &str) -> String {
+    let mut called = word.to_owned();
+    if let Some(first) = called.get_mut(..1) {
+        first.make_ascii_uppercase();
+    }
+    called
+}
+
+/// The statuses a row of buttons' `key` holds (`statuses_body`: the body's),
+/// when it is one.
+#[cfg(feature = "doll-infinite")]
+fn shown_group(key: &str) -> Option<&'static [gs_field::doll_state::Status]> {
+    let group = key.strip_prefix("statuses_")?;
     STATUS_GROUPS
         .iter()
-        .find(|(name, _)| *name == group)?
-        .1
-        .iter()
-        .map(|status| status.id())
-        .find(|one| *one == id)
+        .find(|(name, _)| name.eq_ignore_ascii_case(group))
+        .map(|(_, statuses)| *statuses)
 }
 
 /// The Infinite puppet's race and figure rows: the playable races
@@ -240,9 +254,11 @@ fn figure_rows(look: Option<&DollLook>) -> [Row; 2] {
 
 /// The Infinite puppet's light: where it comes from and how high (not
 /// under the sky, whose sun and moons stand where they are), and how
-/// strong; each a slider, at the backdrop's own until moved.
+/// strong; each a slider, at the backdrop's own until moved. Under the
+/// sky, the time of day it is lit at: the game's own now (`now`, its
+/// clock in unix seconds; noon before it is known) until moved.
 #[cfg(feature = "doll-infinite")]
-fn light_rows(look: Option<&DollLook>, backdrop: Backdrop) -> Vec<Row> {
+fn light_rows(look: Option<&DollLook>, backdrop: Backdrop, now: Option<u32>) -> Vec<Row> {
     let (from, height) = crate::widget::infinite::key_light();
     let slider = |key: &str,
                   label: &str,
@@ -285,6 +301,27 @@ fn light_rows(look: Option<&DollLook>, backdrop: Backdrop) -> Vec<Row> {
         look.and_then(|look| look.light_strength).map(f64::from),
         100.0,
     ));
+    if backdrop == Backdrop::Day {
+        let set = look
+            .and_then(|look| look.hour)
+            .map(|minutes| f64::from(minutes) / 60.0);
+        // the game's hour now, to the quarter
+        let own = now.map_or(12.0, |now| {
+            (f64::from(gs_field::elanthian_time::elanthian_hour_f(f64::from(now))) * 4.0).round()
+                / 4.0
+        });
+        rows.push(Row {
+            key: "hour".to_owned(),
+            label: "Time of day".to_owned(),
+            help: "The hour the sky lights the puppet at, the sun where it stands then: the \
+                   game's own hour until moved."
+                .to_owned(),
+            kind: RowKind::TimeOfDay,
+            value: Value::Text(set.unwrap_or(own).to_string()),
+            here: set.is_some(),
+            from: None,
+        });
+    }
     rows
 }
 
@@ -319,6 +356,25 @@ fn light_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Option<Result<
         "light_strength" => number("a strength in percent").map(|n| {
             look.light_strength = n.map(|pct| pct.clamp(0.0, 300.0).round() as u16);
         }),
+        // a time of day, as hours (`14.25`) or as a clock reads it (`14:15`)
+        "hour" => {
+            let clock = to
+                .and_then(|to| to.split_once(':'))
+                .and_then(|(hours, minutes)| {
+                    Some(
+                        hours.trim().parse::<f32>().ok()?
+                            + minutes.trim().parse::<f32>().ok()? / 60.0,
+                    )
+                })
+                .filter(|hours| hours.is_finite());
+            let hours = match clock {
+                Some(hours) => Ok(Some(hours)),
+                None => number("a time of day"),
+            };
+            hours.map(|n| {
+                look.hour = n.map(|hours| (hours.rem_euclid(24.0) * 60.0).round() as u16 % 1440);
+            })
+        }
         _ => return None,
     };
     Some(done)
@@ -348,16 +404,20 @@ fn backdrop_value(backdrop: Backdrop) -> String {
 /// Set the Injuries widget's `key` to `to`, or back to its own.
 pub(super) fn doll_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Result<(), String> {
     #[cfg(feature = "doll-infinite")]
-    if let Some(id) = shown_status(key) {
-        let on = match to.map(str::trim) {
-            None | Some("off") => false,
-            Some("on") => true,
-            Some(other) => return Err(format!("`{other}` is neither on nor off.")),
-        };
-        look.shown.retain(|one| one != id);
-        if on {
-            look.shown.push(id.to_owned());
+    if let Some(group) = shown_group(key) {
+        // the group's statuses on now, a comma between each
+        let ids: Vec<&str> = group.iter().map(|status| status.id()).collect();
+        let on: Vec<&str> = to.map_or_else(Vec::new, |to| {
+            to.split(',')
+                .map(str::trim)
+                .filter(|one| !one.is_empty())
+                .collect()
+        });
+        if let Some(other) = on.iter().find(|one| !ids.contains(*one)) {
+            return Err(format!("Injuries has no status {other} there."));
         }
+        look.shown.retain(|one| !ids.contains(&one.as_str()));
+        look.shown.extend(on.into_iter().map(str::to_owned));
         return Ok(());
     }
     match key {
@@ -395,7 +455,7 @@ pub(super) fn doll_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Resu
             Ok(())
         }
         #[cfg(feature = "doll-infinite")]
-        "light_from" | "light_height" | "light_strength" => light_set(look, key, to)
+        "light_from" | "light_height" | "light_strength" | "hour" => light_set(look, key, to)
             .unwrap_or_else(|| Err(format!("Injuries has no setting {key}."))),
         "facing" => {
             look.facing = match to.map(str::trim).filter(|to| !to.is_empty()) {

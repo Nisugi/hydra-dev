@@ -48,7 +48,13 @@ impl App {
             .shown_play()
             .and_then(|session| self.characters.get(&session));
         let widgets = shown
-            .map(|character| character.play.widget_pages(&pictures))
+            .map(|character| {
+                let now = character
+                    .seat
+                    .snapshot()
+                    .and_then(|snapshot| snapshot.state.game_time_now());
+                character.play.widget_pages_at(&pictures, now)
+            })
             .unwrap_or_default();
         // The names the title bar's game values are picked from: what the
         // character's state can work out now.
@@ -100,6 +106,10 @@ impl App {
         );
         if closed {
             self.settings.open = false;
+            // the statuses put on a puppet from its page come off with it
+            for character in self.characters.values_mut() {
+                character.play.forget_shown();
+            }
         }
         for asked in asked {
             self.menu_asked(asked);

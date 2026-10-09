@@ -608,25 +608,41 @@ fn look_kept(harness: &mut Harness<'_, Scene>, page: &str, doll: u32) {
     );
     assert!(keys(harness, page).contains(&"light_from".to_owned()));
 
-    // A status shown whatever the character is under, by its toggle; none
-    // that is not a status.
+    // Statuses shown whatever the character is under, a group's buttons
+    // at a time; none that is not of the group; never kept, and all gone
+    // as Settings closes.
     let play = &mut harness.state_mut().play;
-    play.widget_change(page, "Body.frozen", Some("on"))
+    play.widget_change(page, "statuses_body", Some("frozen,poisoned"))
         .expect("changed");
-    play.widget_change(page, "Pose.kneeling", Some("on"))
+    play.widget_change(page, "statuses_pose", Some("kneeling"))
         .expect("changed");
     assert!(
-        play.widget_change(page, "Body.nonsense", Some("on"))
+        play.widget_change(page, "statuses_body", Some("kneeling"))
             .is_err()
     );
     let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
-    assert_eq!(kept.shown, ["frozen", "kneeling"]);
-    assert!(keys(harness, page).contains(&"Body.frozen".to_owned()));
+    assert_eq!(kept.shown, ["frozen", "poisoned", "kneeling"]);
+    assert!(keys(harness, page).contains(&"statuses_body".to_owned()));
     let play = &mut harness.state_mut().play;
-    play.widget_change(page, "Body.frozen", Some("off"))
+    play.widget_change(page, "statuses_body", Some("poisoned"))
         .expect("changed");
     let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
-    assert_eq!(kept.shown, ["kneeling"]);
+    assert_eq!(kept.shown, ["kneeling", "poisoned"]);
+    harness.state_mut().play.forget_shown();
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert!(kept.shown.is_empty(), "gone as Settings closes");
+
+    // The sky's time of day, as a clock reads it, wrapped round the day.
+    let play = &mut harness.state_mut().play;
+    play.widget_change(page, "hour", Some("14:15"))
+        .expect("changed");
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert_eq!(kept.hour, Some(14 * 60 + 15));
+    let play = &mut harness.state_mut().play;
+    play.widget_change(page, "hour", Some("25"))
+        .expect("changed");
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert_eq!(kept.hour, Some(60));
 
     // Its facing, as the slider sets it, wrapped.
     let play = &mut harness.state_mut().play;

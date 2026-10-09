@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use gs_field::doll_roster::DollRace;
-use gs_field::doll_sky::{DollSky, display, doll_sky, game_doll_sky, hex_linear};
+use gs_field::doll_sky::{DollSky, display, doll_sky, game_doll_sky_at, hex_linear};
 use gs_field::doll_state::DollState;
 use gs_field::lighting::Sky;
 use gs_field_egui::creature_puppet::PuppetCache;
@@ -71,10 +71,14 @@ fn sky(look: Option<&DollLook>, now: Option<u32>) -> DollSky {
         ..display()
     };
     let mut sky = match look.backdrop {
-        Backdrop::Day => now.map_or_else(
-            || doll_sky(None, &Sky::default(), true),
-            |now| game_doll_sky(f64::from(now), SOUTH),
-        ),
+        // (at the player's hour, where one is set)
+        Backdrop::Day => {
+            let hour = look.hour.map(|minutes| f32::from(minutes) / 60.0);
+            match now {
+                Some(now) => game_doll_sky_at(f64::from(now), hour, SOUTH),
+                None => doll_sky(hour, &Sky::default(), true),
+            }
+        }
         Backdrop::Display => display(),
         Backdrop::Black => solid([0.0; 3]),
         Backdrop::Colour => solid(hex_linear(look.colour.as_deref().unwrap_or("#000000"))),

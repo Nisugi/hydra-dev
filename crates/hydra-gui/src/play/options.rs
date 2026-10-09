@@ -200,6 +200,19 @@ fn part<'a>(parts: &'a mut RoomParts, key: &str) -> Option<&'a mut bool> {
     })
 }
 
+/// A heading over the rows after it on a page.
+fn heading(label: &str) -> Row {
+    Row {
+        key: String::new(),
+        label: label.to_owned(),
+        help: String::new(),
+        kind: RowKind::Heading,
+        value: Value::Unset,
+        here: false,
+        from: None,
+    }
+}
+
 /// Whether the part a page's `key` names is on in `parts`.
 fn shows(mut parts: RoomParts, key: &str) -> bool {
     part(&mut parts, key).is_some_and(|on| *on)
@@ -228,7 +241,14 @@ const PLACES: [(Place, &str, &str); 6] = [
 impl Play {
     /// A page for each widget in this window that has one, in the order its
     /// windows are drawn; `overlays` the images a bar may lay over itself.
+    #[cfg(test)]
     pub(crate) fn widget_pages(&self, pictures: &Pictures) -> Vec<Page> {
+        self.widget_pages_at(pictures, None)
+    }
+
+    /// [`Play::widget_pages`], `now` the game's clock (unix seconds) where it
+    /// is known: the time of day a page shows as the game's own.
+    pub(crate) fn widget_pages_at(&self, pictures: &Pictures, now: Option<u32>) -> Vec<Page> {
         let Some(layout) = &self.layout else {
             return Vec::new();
         };
@@ -257,7 +277,7 @@ impl Play {
                         )
                     }
                     (Widget::Injuries, None) => {
-                        doll_rows(layout.dolls.get(&one.id), &pictures.dolls)
+                        doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now)
                     }
                     (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
                     (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
@@ -301,6 +321,11 @@ impl Play {
                     _ => Vec::new(),
                 };
                 let mut rows = rows;
+                // (the Injuries page's text and window under a heading of
+                // their own, over its statuses' buttons)
+                if one.widget == Widget::Injuries {
+                    rows.push(heading("Text and window"));
+                }
                 rows.extend(face_rows(layout.faces.get(&one.id)));
                 // Its tab's own, for what can be a tab of a stack.
                 if one.widget.tab_group() == crate::widget::Group::Streams {
@@ -323,6 +348,17 @@ impl Play {
         // The window's own page, after its widgets'.
         pages.push(layout.title.page(file));
         pages
+    }
+
+    /// Take off every status put on an Infinite puppet from its page: they
+    /// are for a look while Settings is open, and as it closes the puppet
+    /// shows the character's own again.
+    pub(crate) fn forget_shown(&mut self) {
+        if let Some(layout) = &mut self.layout {
+            for look in layout.dolls.values_mut() {
+                look.shown.clear();
+            }
+        }
     }
 
     /// Set `key` on the widget page `page` to `to`, as the page writes it,

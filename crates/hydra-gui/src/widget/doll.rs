@@ -62,9 +62,15 @@ pub(crate) struct DollLook {
     /// (0 to 300): the sky's too.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) light_strength: Option<u16>,
+    /// The hour the Infinite puppet's sky is lit at, minutes from midnight
+    /// (Elanthian): the sun where it stands then; none, the game's own hour.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) hour: Option<u16>,
     /// Statuses the Infinite puppet shows whatever the character is under,
-    /// each by its id (`webbed`): to see how one looks.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    /// each by its id (`webbed`): to see how one looks. Never kept: put on
+    /// from its page while Settings is open, all taken off as it closes
+    /// (`Play::forget_shown`).
+    #[serde(skip)]
     pub(crate) shown: Vec<String>,
     /// How far the Infinite puppet is turned, degrees: 0 faces the viewer,
     /// 90 its front to screen-right, -90 to the left, 180 away. The slider
@@ -445,6 +451,7 @@ diameter = 0.1
             light_from: None,
             light_height: None,
             light_strength: None,
+            hour: None,
             shown: Vec::new(),
             facing: None,
         };
@@ -488,6 +495,7 @@ diameter = 0.1
             light_from: None,
             light_height: None,
             light_strength: None,
+            hour: None,
             shown: Vec::new(),
             facing: None,
         };
