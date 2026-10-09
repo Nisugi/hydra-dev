@@ -304,6 +304,7 @@ impl Walk {
                 if !self.resynced().await? {
                     return Ok(false);
                 }
+                continue;
             };
             for (cmd, expected) in route {
                 let landed = self.step(&cmd).await?;
