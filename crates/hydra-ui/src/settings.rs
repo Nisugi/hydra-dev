@@ -65,6 +65,16 @@ pub enum RowKind {
         /// The most.
         max: f64,
     },
+    /// A number from `min` to `max` on a slider, in steps of `step`: a
+    /// setting best judged by eye as it moves (a light's direction).
+    Slider {
+        /// The least.
+        min: f64,
+        /// The most.
+        max: f64,
+        /// How far one step moves it.
+        step: f64,
+    },
     /// Words.
     Text,
     /// A list of whole numbers.

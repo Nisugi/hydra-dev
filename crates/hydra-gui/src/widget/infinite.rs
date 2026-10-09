@@ -19,7 +19,7 @@
 use std::sync::Arc;
 
 use gs_field::doll_roster::DollRace;
-use gs_field::doll_sky::{DollSky, display, doll_sky, hex_linear};
+use gs_field::doll_sky::{DollSky, display, doll_sky, game_doll_sky, hex_linear};
 use gs_field::doll_state::DollState;
 use gs_field::lighting::Sky;
 use gs_field_egui::creature_puppet::PuppetCache;
@@ -49,13 +49,20 @@ pub(crate) fn figure(races: &[DollRace], chosen: Option<&str>) -> Option<String>
         .map(|one| one.form.clone())
 }
 
-/// The light and background the doll stands in, as `look` asks: a steady
-/// day, `gs_studio`'s display, or the display's lights over black or one
-/// colour. The doll view draws a flat colour dimmed (its sky at 0.55, its
-/// ground at 0.7) with a vignette toward the corners, so the colour is
-/// raised by as much first: the middle of the window shows the colour as
-/// picked.
-fn sky(look: Option<&DollLook>) -> DollSky {
+/// The way the doll's sky is seen: south, where the sun and moons stand
+/// highest.
+const SOUTH: f32 = 180.0;
+
+/// The light and background the doll stands in, as `look` asks: the game's
+/// own sky now, looking south (`now`, the server's clock in unix seconds; a
+/// steady day before it is known), `gs_studio`'s display, or the display's
+/// lights over black or one colour -- and the player's own light over it:
+/// where its key light comes from and how high (not under the sky, whose
+/// sun and moons stand where they are), and how strong. The doll view draws
+/// a flat colour dimmed (its sky at 0.55, its ground at 0.7) with a vignette
+/// toward the corners, so the colour is raised by as much first: the middle
+/// of the window shows the colour as picked.
+fn sky(look: Option<&DollLook>, now: Option<u32>) -> DollSky {
     let look = look.cloned().unwrap_or_default();
     let solid = |rgb: [f32; 3]| DollSky {
         sky_top: rgb.map(|c| c / 0.55),
@@ -63,16 +70,47 @@ fn sky(look: Option<&DollLook>) -> DollSky {
         ground: rgb.map(|c| c / 0.7),
         ..display()
     };
-    match look.backdrop {
-        Backdrop::Day => doll_sky(None, &Sky::default(), true),
+    let mut sky = match look.backdrop {
+        Backdrop::Day => now.map_or_else(
+            || doll_sky(None, &Sky::default(), true),
+            |now| game_doll_sky(f64::from(now), SOUTH),
+        ),
         Backdrop::Display => display(),
         Backdrop::Black => solid([0.0; 3]),
         Backdrop::Colour => solid(hex_linear(look.colour.as_deref().unwrap_or("#000000"))),
+    };
+    if look.backdrop != Backdrop::Day
+        && let Some(key) = sky.lights.first_mut()
+    {
+        if let Some(from) = look.light_from {
+            key.azimuth = f32::from(from);
+        }
+        if let Some(height) = look.light_height {
+            key.elevation = f32::from(height);
+        }
     }
+    if let Some(strength) = look.light_strength {
+        let k = f32::from(strength) / 100.0;
+        for light in &mut sky.lights {
+            light.power *= k;
+        }
+    }
+    sky
 }
 
-/// What the character is, as `gs_studio` reads it.
-fn doll_state(state: &GameState) -> DollState {
+/// The light a backdrop has before the player moves it: its key light's
+/// direction and height, degrees ([`display`]'s, for the backdrops that
+/// light the doll as it does).
+pub(crate) fn key_light() -> (f32, f32) {
+    display()
+        .lights
+        .first()
+        .map_or((0.0, 45.0), |key| (key.azimuth, key.elevation))
+}
+
+/// What the character is, as `gs_studio` reads it, and the statuses the
+/// player asked shown whatever it is under (`shown`, by their ids).
+fn doll_state(state: &GameState, shown: &[String]) -> DollState {
     let injuries = &state.character.injuries;
     let wounds = injuries
         .iter()
@@ -96,7 +134,8 @@ fn doll_state(state: &GameState) -> DollState {
                     now.is_none_or(|now| state.effects.active_in("Debuffs", id, now) != Some(false))
                 })
                 .map(|(_, effect)| effect.text.as_str()),
-        );
+        )
+        .chain(shown.iter().map(String::as_str));
     DollState::from_game(wounds, scars, statuses)
 }
 
@@ -128,8 +167,8 @@ pub(super) fn infinite(
         })
         .clone()
     });
-    let doll = doll_state(state);
-    let sky = sky(look);
+    let doll = doll_state(state, look.map_or(&[][..], |look| &look.shown));
+    let sky = sky(look, state.game_time_now());
     let shared = PuppetCache::shared(&context);
     let mut cache = shared
         .lock()
@@ -227,18 +266,61 @@ mod tests {
             colour: colour.map(str::to_owned),
             ..DollLook::default()
         };
-        assert!(!sky(None).indoor, "a day outdoors");
-        assert!(sky(Some(&with(Backdrop::Display, None))).indoor);
-        let black = sky(Some(&with(Backdrop::Black, None)));
+        assert!(!sky(None, None).indoor, "a day outdoors");
+        assert!(sky(Some(&with(Backdrop::Display, None)), None).indoor);
+        let black = sky(Some(&with(Backdrop::Black, None)), None);
         let dark = |c: [f32; 3]| c.iter().all(|c| c.abs() < f32::EPSILON);
         assert!(dark(black.sky_top) && dark(black.ground), "{black:?}");
         assert!(!black.lights.is_empty(), "lit all the same");
-        let red = sky(Some(&with(Backdrop::Colour, Some("#ff0000"))));
+        let red = sky(Some(&with(Backdrop::Colour, Some("#ff0000"))), None);
         assert!(red.sky_top[0] > 1.0 && red.sky_top[1] == 0.0, "{red:?}");
         assert!(
-            dark(sky(Some(&with(Backdrop::Colour, None))).sky_top),
+            dark(sky(Some(&with(Backdrop::Colour, None)), None).sky_top),
             "black with no colour"
         );
+    }
+
+    /// The game's sky looking south once its clock is known; the player's
+    /// light turned, raised and dimmed over the display, and only dimmed
+    /// under the sky, whose sun stands where it is.
+    #[test]
+    fn the_players_light_moves_over_the_backdrop() {
+        let noonish = 1_790_000_000;
+        let day = sky(None, Some(noonish));
+        assert!(!day.indoor && day.floor[0] > 0.0);
+        let own = DollLook {
+            backdrop: Backdrop::Display,
+            light_from: Some(90),
+            light_height: Some(10),
+            light_strength: Some(50),
+            ..DollLook::default()
+        };
+        let lit = sky(Some(&own), None);
+        let key = lit.lights.first().expect("a key light");
+        assert!((key.azimuth - 90.0).abs() < 1e-3 && (key.elevation - 10.0).abs() < 1e-3);
+        let plain = sky(
+            Some(&DollLook {
+                backdrop: Backdrop::Display,
+                ..DollLook::default()
+            }),
+            None,
+        );
+        assert!(
+            (key.power - plain.lights[0].power * 0.5).abs() < 1e-4,
+            "half as strong"
+        );
+        let under = DollLook {
+            backdrop: Backdrop::Day,
+            ..own
+        };
+        let sun = sky(Some(&under), Some(noonish));
+        for (a, b) in sun.lights.iter().zip(&day.lights) {
+            assert!(
+                (a.azimuth - b.azimuth).abs() < 1e-3,
+                "the sun stays where it is"
+            );
+            assert!((a.power - b.power * 0.5).abs() < 1e-4, "but dims");
+        }
     }
     use hydra_model::GameState;
     use hydra_protocol::Frame;
@@ -293,7 +375,7 @@ mod tests {
         state.apply(&image("chest", "Scar1"));
         state.status.set("stunned", true);
         state.status.set("prone", false);
-        let told = doll_state(&state);
+        let told = doll_state(&state, &[]);
         assert!(
             told.wounds
                 .iter()
@@ -308,6 +390,15 @@ mod tests {
         );
         let status = |s| told.statuses.has(s);
         assert!(status(gs_field::doll_state::Status::Stunned), "{told:?}");
+        let shown = doll_state(&state, &["frozen".to_owned()]);
+        assert!(
+            shown.statuses.has(gs_field::doll_state::Status::Frozen),
+            "a status shown is on"
+        );
+        assert!(
+            shown.statuses.has(gs_field::doll_state::Status::Stunned),
+            "with the character's own"
+        );
         assert!(
             !status(gs_field::doll_state::Status::Prone),
             "not on: {told:?}"

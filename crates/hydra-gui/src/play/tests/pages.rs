@@ -588,6 +588,46 @@ fn look_kept(harness: &mut Harness<'_, Scene>, page: &str, doll: u32) {
         "a colour row only for a solid colour"
     );
 
+    // Its light: turned (wrapped), raised (to straight overhead at most) and
+    // dimmed, as its sliders set them; nonsense refused.
+    let play = &mut harness.state_mut().play;
+    assert!(
+        play.widget_change(page, "light_from", Some("left"))
+            .is_err()
+    );
+    play.widget_change(page, "light_from", Some("270"))
+        .expect("changed");
+    play.widget_change(page, "light_height", Some("120"))
+        .expect("changed");
+    play.widget_change(page, "light_strength", Some("50%"))
+        .expect("changed");
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert_eq!(
+        (kept.light_from, kept.light_height, kept.light_strength),
+        (Some(-90), Some(90), Some(50))
+    );
+    assert!(keys(harness, page).contains(&"light_from".to_owned()));
+
+    // A status shown whatever the character is under, by its toggle; none
+    // that is not a status.
+    let play = &mut harness.state_mut().play;
+    play.widget_change(page, "Body.frozen", Some("on"))
+        .expect("changed");
+    play.widget_change(page, "Pose.kneeling", Some("on"))
+        .expect("changed");
+    assert!(
+        play.widget_change(page, "Body.nonsense", Some("on"))
+            .is_err()
+    );
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert_eq!(kept.shown, ["frozen", "kneeling"]);
+    assert!(keys(harness, page).contains(&"Body.frozen".to_owned()));
+    let play = &mut harness.state_mut().play;
+    play.widget_change(page, "Body.frozen", Some("off"))
+        .expect("changed");
+    let kept = layout(harness).dolls.get(&doll).cloned().expect("kept");
+    assert_eq!(kept.shown, ["kneeling"]);
+
     // Its facing, as the slider sets it, wrapped.
     let play = &mut harness.state_mut().play;
     assert!(play.widget_change(page, "facing", Some("left")).is_err());

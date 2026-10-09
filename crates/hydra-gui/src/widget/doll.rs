@@ -49,6 +49,23 @@ pub(crate) struct DollLook {
     /// black with none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) colour: Option<String>,
+    /// Where the Infinite puppet's light comes from, degrees round it: 0 from
+    /// the front (behind the viewer), 90 from screen-right, -90 from the
+    /// left, 180 from behind; none, its backdrop's own. Not under the sky,
+    /// whose sun and moons stand where they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) light_from: Option<i16>,
+    /// How high that light stands, degrees over the horizon (0 to 90).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) light_height: Option<i16>,
+    /// How strong the light on the puppet is, percent of its backdrop's own
+    /// (0 to 300): the sky's too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) light_strength: Option<u16>,
+    /// Statuses the Infinite puppet shows whatever the character is under,
+    /// each by its id (`webbed`): to see how one looks.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) shown: Vec<String>,
     /// How far the Infinite puppet is turned, degrees: 0 faces the viewer,
     /// 90 its front to screen-right, -90 to the left, 180 away. The slider
     /// under it and `;doll face` set it; none = facing the viewer.
@@ -60,7 +77,8 @@ pub(crate) struct DollLook {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Backdrop {
-    /// A steady day: blue sky over grey ground, the sun high to the front.
+    /// The game's own sky now, looking south: its sun and moons where they
+    /// stand at this hour (a steady day before the game's clock is known).
     #[default]
     Day,
     /// `gs_studio`'s display: a plain dark backdrop under a white key
@@ -424,6 +442,10 @@ diameter = 0.1
             figure: None,
             backdrop: super::Backdrop::Day,
             colour: None,
+            light_from: None,
+            light_height: None,
+            light_strength: None,
+            shown: Vec::new(),
             facing: None,
         };
         let hurt = injuries(&[("head", 2, 0), ("chest", 0, 3), ("leftFoot", 1, 0)]);
@@ -463,6 +485,10 @@ diameter = 0.1
             figure: None,
             backdrop: super::Backdrop::Day,
             colour: None,
+            light_from: None,
+            light_height: None,
+            light_strength: None,
+            shown: Vec::new(),
             facing: None,
         };
         let hurt = injuries(&[("chest", 2, 1), ("head", 1, 0)]);

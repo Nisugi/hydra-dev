@@ -177,6 +177,9 @@ impl Menu {
                     wanted = Some(Wanted::Set(hex(rgb)));
                 }
             }
+            (RowKind::Slider { min, max, step }, value) => {
+                wanted = slider_row(ui, row, value, (*min, *max, *step));
+            }
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, fonts),
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
@@ -362,10 +365,12 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
             Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
             _ => Err(format!("a whole number from {min} to {max}")),
         },
-        RowKind::Number { min, max } => match text.parse::<f64>() {
-            Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
-            _ => Err(format!("a number from {min} to {max}")),
-        },
+        RowKind::Number { min, max } | RowKind::Slider { min, max, .. } => {
+            match text.parse::<f64>() {
+                Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
+                _ => Err(format!("a number from {min} to {max}")),
+            }
+        }
         RowKind::Text => Ok(quoted(text)),
         RowKind::Numbers => {
             let numbers: Result<Vec<u32>, _> = items().map(str::parse::<u32>).collect();
@@ -392,6 +397,20 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Font
         | RowKind::Table(_) => Err("changed another way".to_owned()),
     }
+}
+
+/// A slider's row: its value from `min` to `max` in steps of `step`,
+/// changed as it moves, so what it sets is seen at once. What it asks.
+fn slider_row(
+    ui: &mut egui::Ui,
+    row: &Row,
+    value: &Value,
+    (min, max, step): (f64, f64, f64),
+) -> Option<Wanted> {
+    let mut n = shown(value).parse::<f64>().unwrap_or(min).clamp(min, max);
+    let slid = ui.add(egui::Slider::new(&mut n, min..=max).step_by(step));
+    slid.widget_info(|| egui::WidgetInfo::slider(true, n, &row.label));
+    slid.changed().then(|| Wanted::Set(n.to_string()))
 }
 
 /// A font's row: its value chosen from the fonts there are
