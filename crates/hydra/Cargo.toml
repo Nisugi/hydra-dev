@@ -37,6 +37,13 @@ memory-stats = "1"
 # request, which `powercfg /requests` lists as Hydra's.
 [target.'cfg(windows)'.dependencies]
 insomnia = "0.1"
+# The tray icon and its menu, on an event loop of its own: eframe's runs only
+# while the windows are open. tao's Linux features are left out.
+tray-icon = { version = "0.26", default-features = false }
+tao = { version = "0.37", default-features = false }
+# The sign-in entry, in the user's Run key: the version of the registry crate
+# whose windows-rs support crates are already in the lock file.
+windows-registry = "0.6"
 
 [lints]
 workspace = true

@@ -5,9 +5,13 @@
 //! hydra login <character> [--account <account>] [--game <code>]   raw stream
 //! hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
 //! hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
-//! hydra serve [<character>... | <character> [--account <account>] [--game <code>]]   resting, no window
+//! hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>]
+//!                                                                   resting, no window
 //! hydra replay <file.bytes|file.xml> [--summary | --text]
 //! ```
+//!
+//! `--detach` leaves the console and rests in the background, its log in the
+//! data folder (`startup.rs`); `--in` runs Hydra from that directory.
 
 mod account;
 mod alias_command;
@@ -32,6 +36,7 @@ mod replay;
 mod rest;
 mod roster;
 mod sorter_command;
+mod startup;
 mod status;
 mod survey_command;
 mod table;
@@ -40,6 +45,8 @@ mod teams;
 mod theme_command;
 mod timer_command;
 mod travel_command;
+#[cfg(windows)]
+mod tray;
 
 use std::process::ExitCode;
 
@@ -48,7 +55,8 @@ const USAGE: &str = "usage:
   hydra login <character> [--account <account>] [--game <code>]   raw stream
   hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
   hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
-  hydra serve [<character>... | <character> [--account <account>] [--game <code>]]   resting, no window
+  hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>]
+                                                                    resting, no window
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
@@ -74,10 +82,7 @@ fn main() -> ExitCode {
             Ok(targets) => gui::run(&runtime, targets, true),
             Err(e) => Err(e),
         },
-        Some("serve") => match connect::Target::many(&args[1..]) {
-            Ok(targets) => gui::run(&runtime, targets, false),
-            Err(e) => Err(e),
-        },
+        Some("serve") => serve(&runtime, &args[1..]),
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))
@@ -93,4 +98,19 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// `hydra serve`: from the directory `--in` says, resting here, or started
+/// again in the background with `--detach`.
+fn serve(runtime: &tokio::runtime::Runtime, args: &[String]) -> Result<(), String> {
+    let serve = startup::Serve::read(args);
+    if let Some(dir) = &serve.dir {
+        std::env::set_current_dir(dir)
+            .map_err(|why| format!("Hydra cannot run in {}: {why}", dir.display()))?;
+    }
+    if serve.detach {
+        return startup::detach(&serve.rest);
+    }
+    let targets = connect::Target::many(&serve.rest)?;
+    gui::run(runtime, targets, false)
 }

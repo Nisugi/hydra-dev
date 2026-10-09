@@ -233,8 +233,9 @@ impl Sessions {
     }
 
     /// Ask the binary for `request` on `runtime`; its answer is shown once
-    /// it comes. Nothing answers before the binary has said what does.
-    pub(crate) fn ask(&self, request: HubRequest, runtime: &tokio::runtime::Handle) {
+    /// it comes, in the hub and on the web page. Nothing answers before the
+    /// binary has said what does. The tray asks as the hub does.
+    pub fn ask(&self, request: HubRequest, runtime: &tokio::runtime::Handle) {
         let Some(control) = self.board().control.clone() else {
             return;
         };

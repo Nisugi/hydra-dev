@@ -7,10 +7,11 @@
 //!
 //! Hydra rests between its windows: its characters play on, the web page is
 //! served while its setting is on (`hydra_web::serve`), and the computer is
-//! kept awake while a character plays (`rest`). `hydra serve` starts it
-//! resting; `hydra` and `hydra gui` open the windows at once. The windows
-//! take the main thread while they are open, so the sessions and their feeds
-//! run on the runtime's workers.
+//! kept awake while a character plays (`rest`). On Windows its icon is in
+//! the tray throughout (`tray`). `hydra serve` starts it resting; `hydra`
+//! and `hydra gui` open the windows at once. The windows take the main
+//! thread while they are open, so the sessions and their feeds run on the
+//! runtime's workers.
 //!
 //! Characters named on the command line start at once, their passwords asked
 //! at the terminal when none is kept; the hub and the web page start the
@@ -89,17 +90,21 @@ pub fn run(
     runtime.spawn(hydra_web::serve(sessions.clone(), data.clone()));
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    // Another launch asks for the windows: the open ones come to the front,
-    // or the main thread is told to open them. Held here as well, so the
-    // asking never ends while Hydra runs.
+    // Another launch, or the tray, asks for the windows: the open ones come
+    // to the front, or the main thread is told to open them. Held here as
+    // well, so the asking never ends while Hydra runs.
     let (ask, mut opens) = mpsc::unbounded_channel();
-    let wake = sessions.wake();
-    let asking = ask.clone();
-    runtime.spawn(instance::answer(asks, move || {
-        if !wake.raise() {
-            let _ = asking.send(());
+    let bring_up = {
+        let (wake, asking) = (sessions.wake(), ask.clone());
+        move || {
+            if !wake.raise() {
+                let _ = asking.send(());
+            }
         }
-    }));
+    };
+    runtime.spawn(instance::answer(asks, bring_up.clone()));
+    #[cfg(windows)]
+    let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
 
     let mut closes = sessions.closes();
@@ -133,6 +138,10 @@ pub fn run(
 
     eprintln!("[hydra] shutting down; quitting every character");
     runtime.block_on(table.stop_everything());
+    #[cfg(windows)]
+    if let Some(tray) = tray {
+        tray.close();
+    }
     drop((ask, held));
     Ok(())
 }
