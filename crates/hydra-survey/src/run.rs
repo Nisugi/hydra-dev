@@ -308,6 +308,21 @@ impl Walk {
             };
             for (cmd, expected) in route {
                 let from = self.here.clone();
+                if cmd.is_empty() {
+                    // The game does this step itself: waited for.
+                    let arrivals = self.listener.state().arrivals;
+                    let until = std::time::Instant::now() + MOVE_WAIT;
+                    while self.listener.state().arrivals == arrivals
+                        && std::time::Instant::now() < until
+                    {
+                        self.listener.hold(Duration::from_millis(200)).await?;
+                    }
+                    if !self.resynced().await? || self.here != expected {
+                        self.graph.forget_edge(&from, "");
+                        break;
+                    }
+                    continue;
+                }
                 let landed = self.step(&cmd).await?;
                 if landed.as_deref() != Some(expected.as_str()) {
                     // Not where the edge led before: planned again from
@@ -733,7 +748,19 @@ impl Walk {
             "standing in {sid}, not {} as believed; going on from here",
             self.here
         )));
-        self.here = sid;
+        // The game moved the character: an edge with no command, so the
+        // graph knows where a jump's fall or a current leads.
+        let from = std::mem::replace(&mut self.here, sid.clone());
+        self.graph.arrived(&from, "", &sid);
+        let _ = self.log.write(Body::Edge(EdgeRecord {
+            from,
+            cmd: String::new(),
+            to: Some(sid),
+            rt: None,
+            dir: None,
+            result: EdgeResult::Arrived,
+            lines: Vec::new(),
+        }));
         Ok(true)
     }
 
