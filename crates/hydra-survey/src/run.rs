@@ -50,6 +50,10 @@ const REST_MOST: Duration = Duration::from_mins(3);
 /// The longest `healme` is waited for.
 const HEAL_WAIT: Duration = Duration::from_mins(1);
 
+/// The verbs a dead end that shows no way out is tried with, after `out`
+/// and the way back: what the game has rooms leave by with nothing named.
+const ESCAPES: [&str; 7] = ["search", "jump", "dive", "lay", "swim", "crawl", "climb"];
+
 /// How many times an exit the game asked a wait or a stand for is sent
 /// again.
 const RETRIES: usize = 3;
@@ -287,11 +291,19 @@ impl Walk {
                 if self.escaped().await? {
                     continue;
                 }
+                // Stuck. The player is asked to walk the character out, and
+                // the walk goes on by itself from wherever that is.
                 (self.tell)(Progress::Note(format!(
-                    "stuck in {} with no known way out; walk out and survey resume",
+                    "stuck in {} with no known way out; walk me out and I go on from there",
                     self.here
                 )));
-                return Ok(false);
+                let arrivals = self.listener.state().arrivals;
+                while self.listener.state().arrivals == arrivals {
+                    self.listener.hold(Duration::from_secs(1)).await?;
+                }
+                if !self.resynced().await? {
+                    return Ok(false);
+                }
             };
             for (cmd, expected) in route {
                 let landed = self.step(&cmd).await?;
@@ -677,7 +689,8 @@ impl Walk {
                     .find(|(dir, _)| *dir == via.cmd)
                     .map(|(_, back)| (*back).to_owned())
             });
-        for cmd in std::iter::once("out".to_owned()).chain(back) {
+        let usual = ESCAPES.iter().map(|cmd| (*cmd).to_owned());
+        for cmd in std::iter::once("out".to_owned()).chain(back).chain(usual) {
             let tried = self
                 .graph
                 .room(&self.here)
@@ -687,6 +700,12 @@ impl Walk {
             }
             if self.step(&cmd).await?.is_some() {
                 return Ok(true);
+            }
+            // One of these can leave the character lying down.
+            if self.listener.state().status.known().standing() == Some(false) {
+                self.listener
+                    .ask("stand", Origin::Survey, ANSWER_WAIT)
+                    .await?;
             }
         }
         Ok(false)
