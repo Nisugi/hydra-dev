@@ -58,7 +58,9 @@ pub(super) fn draw(
                 .doll
                 .as_ref()
                 .is_some_and(|look| look.style == super::doll::Style::Infinite)
-                && let (true, set) = super::infinite::infinite(ui, state, id, chosen.doll.as_ref())
+                && let (true, set) = hydra_mem::part(hydra_mem::Part::Doll, || {
+                    super::infinite::infinite(ui, state, id, chosen.doll.as_ref())
+                })
             {
                 return set;
             }

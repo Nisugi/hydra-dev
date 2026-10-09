@@ -1,6 +1,7 @@
 //! The map, for the minimaps: loaded on a thread of its own the first time
 //! a play window has a minimap, every area then laid out on the spare cores
-//! (`hydra_map::Atlas`); and each character followed across it.
+//! (`hydra_map::Atlas`); and each character followed across it. The atlas
+//! is the windows': it is closed as they close, and goes.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -134,6 +135,24 @@ pub(super) struct Mapped {
     read_overrides: bool,
 }
 
+/// The atlas `ready` holds, once it does, closed: its workers stop, and it
+/// goes with the last of its owners. Every area of the map laid out would
+/// otherwise stay for the life of the process, held by its workers.
+fn close(ready: &OnceLock<Ready>) {
+    if let Some(Ok((_, atlas))) = ready.get() {
+        atlas.close();
+    }
+}
+
+/// The windows close, and their map's atlas with them.
+impl Drop for Mapped {
+    fn drop(&mut self) {
+        if let Some(ready) = &self.ready {
+            close(ready);
+        }
+    }
+}
+
 impl std::fmt::Debug for Mapped {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Mapped")
@@ -159,14 +178,21 @@ impl Mapped {
         let started = std::thread::Builder::new()
             .name("map".to_owned())
             .spawn(move || {
-                let loaded = hydra_map::shared().clone().map(|loaded| {
-                    // The corrections laid over the map before it is laid
-                    // out; the atlas's cache is keyed by each area's rooms.
-                    let map = Arc::new(overrides.applied(&loaded.map));
-                    let atlas = Atlas::start(&map, &loaded.hash, &data);
-                    (map, atlas)
+                let loaded = hydra_mem::part(hydra_mem::Part::Map, || {
+                    hydra_map::shared().clone().map(|loaded| {
+                        // The corrections laid over the map before it is laid
+                        // out; the atlas's cache is keyed by each area's rooms.
+                        let map = Arc::new(overrides.applied(&loaded.map));
+                        let atlas = Atlas::start(&map, &loaded.hash, &data);
+                        (map, atlas)
+                    })
                 });
                 let _ = filled.set(loaded);
+                // The windows closed while it loaded: nothing will draw from
+                // it, and nothing else would close it.
+                if Arc::strong_count(&filled) == 1 {
+                    close(&filled);
+                }
             });
         if let Err(why) = started {
             let _ = ready.set(Err(format!("the map could not be loaded: {why}")));
@@ -205,7 +231,9 @@ impl Mapped {
             }
         }
         self.overrides.save(data)?;
-        self.ready = None;
+        if let Some(ready) = self.ready.take() {
+            close(&ready);
+        }
         self.start(data);
         Ok(match area {
             Some(area) => format!(

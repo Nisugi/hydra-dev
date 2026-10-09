@@ -835,3 +835,52 @@ fn a_window_opens_where_its_character_left_it() {
     assert_eq!(again.inner_size, Some(egui::vec2(700.0, 900.0)));
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// The windows opened again give each character its play window as it was
+/// when they last closed: one still playing with its window open gets it
+/// back; one whose window the player closed, and one that has quit, do not.
+/// A character seated while they are open opens its window, unless it was
+/// started headless.
+#[test]
+fn opened_again_the_windows_open_only_the_play_windows_left_open() {
+    let data = data("reopened");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let sessions = Sessions::default();
+    let (open, _open) = Seat::idle(1, "Ashryn");
+    let (shut, _shut) = Seat::idle(2, "Nisugi");
+    let (quit, _quit) = Seat::idle(3, "Nerten");
+    for seat in [&open, &shut, &quit] {
+        sessions.attach(Arc::clone(seat));
+    }
+    // The windows closed with Nisugi's play window shut, and Nerten quit.
+    shut.keep_window(false);
+    quit.end();
+
+    let mut app = App::new(sessions.clone(), runtime.handle().clone(), &data);
+    app.seat(&sessions.glance(Instant::now()).seats);
+    let opened: Vec<u32> = app
+        .characters
+        .iter()
+        .filter(|(_, character)| character.open)
+        .map(|(id, _)| *id)
+        .collect();
+    assert_eq!(opened, [1]);
+
+    let (new, _new) = Seat::idle(4, "Ashryn");
+    sessions.attach(Arc::clone(&new));
+    // A team's member started headless, or for the web, opens none.
+    let (headless, _headless) = Seat::idle(5, "Ashryn");
+    headless.keep_window(false);
+    sessions.attach(Arc::clone(&headless));
+    app.seat(&sessions.glance(Instant::now()).seats);
+    assert!(app.characters[&4].open, "a character come since opens");
+    assert!(!app.characters[&5].open, "a headless one does not");
+
+    // Closing, the windows say which were open.
+    app.write_waiting();
+    assert!(open.window_kept());
+    assert!(!shut.window_kept());
+    let _ = std::fs::remove_dir_all(&data);
+}

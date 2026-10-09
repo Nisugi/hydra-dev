@@ -198,6 +198,7 @@ async fn the_teams_are_on_the_hub() {
     sessions.teams(vec![hydra_ui::TeamCard {
         name: "Hunt".to_owned(),
         members: vec!["GS3:Tester".to_owned(), "GS3:Other".to_owned()],
+        mode: hydra_ui::TeamMode::Gui,
     }]);
     let mut socket = open(port).await;
     say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;

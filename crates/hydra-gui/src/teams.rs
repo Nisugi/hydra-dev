@@ -4,9 +4,11 @@
 //! A team is roster characters started together, each of its windows kept
 //! where it was put for that team (`crate::placement::seat_key`). One
 //! character per account, since an account plays one at a time: once one is
-//! ticked, the others on its account cannot be.
+//! ticked, the others on its account cannot be. Each team starts its
+//! characters in its own mode: their play windows, headless, or for the
+//! web page (`TeamMode`).
 
-use hydra_ui::{HubRequest, RosterCard, TeamCard};
+use hydra_ui::{HubRequest, RosterCard, TeamCard, TeamMode};
 
 use crate::hub::{HubAction, HubView};
 use crate::launch::{game_name, on_table, roster_name};
@@ -26,6 +28,7 @@ struct Draft {
     name: String,
     /// The characters ticked, each as the roster names it: `GAME:Name`.
     members: Vec<String>,
+    mode: TeamMode,
 }
 
 impl Draft {
@@ -35,6 +38,7 @@ impl Draft {
             was: Some(team.name.clone()),
             name: team.name.clone(),
             members: team.members.clone(),
+            mode: team.mode,
         }
     }
 
@@ -88,6 +92,7 @@ impl Teams {
                                 team: TeamCard {
                                     name: draft.name.trim().to_owned(),
                                     members: draft.members.clone(),
+                                    mode: draft.mode,
                                 },
                             }));
                             self.draft = None;
@@ -137,7 +142,7 @@ impl Teams {
                     }
                 })
                 .collect();
-            ui.weak(members.join(", "));
+            ui.weak(format!("{} · {}", members.join(", "), team.mode.said()));
             ui.horizontal(|ui| {
                 if ui.button(format!("Launch {}", team.name)).clicked() {
                     asked = Some(HubAction::Ask(HubRequest::LaunchTeam(team.name.clone())));
@@ -170,6 +175,21 @@ fn edit(ui: &mut egui::Ui, draft: &mut Draft, roster: &[RosterCard]) -> Option<E
     if draft.name.contains(':') {
         ui.weak("A team's name cannot hold a colon.");
     }
+    ui.horizontal(|ui| {
+        ui.label("Starts with");
+        for mode in TeamMode::ALL {
+            ui.radio_value(&mut draft.mode, mode, mode.said())
+                .on_hover_text(match mode {
+                    TeamMode::Gui => {
+                        "Their play windows open; with Hydra resting, those alone, the hub left hidden"
+                    }
+                    TeamMode::Headless => "No play window: each card opens one",
+                    TeamMode::Web => {
+                        "No play window on this computer: the web page is served for them"
+                    }
+                });
+        }
+    });
     ui.weak("One character per account: an account plays one at a time.");
     let mut cards: Vec<&RosterCard> = roster.iter().collect();
     cards.sort_by_key(|card| (!card.favourite, card.character.to_lowercase()));
@@ -241,7 +261,7 @@ fn edit(ui: &mut egui::Ui, draft: &mut Draft, roster: &[RosterCard]) -> Option<E
 mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
-    use hydra_ui::{HubRequest, RosterCard, TeamCard};
+    use hydra_ui::{HubRequest, RosterCard, TeamCard, TeamMode};
 
     use super::Teams;
     use crate::hub::{HubAction, HubView};
@@ -297,7 +317,8 @@ mod tests {
     }
 
     /// A new team: once Nisugi is ticked, Nerten on the same account cannot
-    /// be; Ashryn can, and the team is kept with the two.
+    /// be; Ashryn can, and the team is kept with the two, headless as
+    /// chosen.
     #[test]
     fn a_team_takes_one_character_per_account() {
         let mut harness = harness(Vec::new());
@@ -318,6 +339,8 @@ mod tests {
         harness.run();
         harness.get_by_label("Ashryn — Prime · two").click();
         harness.run();
+        harness.get_by_label("headless").click();
+        harness.run();
         harness.get_by_label("Save team").click();
         harness.run();
         assert_eq!(
@@ -327,20 +350,27 @@ mod tests {
                 team: TeamCard {
                     name: "Hunt".to_owned(),
                     members: vec!["GS3:Nisugi".to_owned(), "GS3:Ashryn".to_owned()],
+                    mode: TeamMode::Headless,
                 },
             })]
         );
     }
 
-    /// A team kept is launched, changed and forgotten from its card.
+    /// A team kept is launched, changed and forgotten from its card, which
+    /// says how it starts.
     #[test]
     fn a_kept_team_launches_from_its_card() {
         let hunt = TeamCard {
             name: "Hunt".to_owned(),
             members: vec!["GS3:Nisugi".to_owned(), "GS3:Ashryn".to_owned()],
+            mode: TeamMode::Web,
         };
         let mut harness = harness(vec![hunt]);
-        assert!(harness.query_by_label("Nisugi, Ashryn").is_some());
+        assert!(
+            harness
+                .query_by_label("Nisugi, Ashryn · web page")
+                .is_some()
+        );
         harness.get_by_label("Launch Hunt").click();
         harness.run();
         harness.get_by_label("Forget").click();

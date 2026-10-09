@@ -140,7 +140,7 @@ fn start(handle: &SessionHandle, roster_name: &str, resume: Resume) -> Notice {
     };
     let tell = teller(handle.clone(), Arc::clone(&status));
     let handle = handle.clone();
-    tokio::spawn(async move {
+    crate::commands::spawn(async move {
         let ended = hydra_survey::survey(handle.clone(), setting, stop, tell).await;
         if let Ok(mut running) = surveys().lock() {
             running.remove(&key);

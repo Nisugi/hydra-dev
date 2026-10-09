@@ -67,7 +67,7 @@ pub fn start(handle: &SessionHandle, dir: PathBuf, (instance, name): (String, St
     let (asked, mut queue) = mpsc::unbounded_channel::<Request>();
     let caster = handle.clone();
     let read = Arc::clone(&settings);
-    tokio::spawn(async move {
+    tokio::spawn(hydra_mem::task(hydra_mem::Part::Commands, async move {
         while let Some(request) = queue.recv().await {
             let stop = caster.stopping();
             let settings = read.get();
@@ -77,7 +77,7 @@ pub fn start(handle: &SessionHandle, dir: PathBuf, (instance, name): (String, St
                 while queue.try_recv().is_ok() {}
             }
         }
-    });
+    }));
     Arc::new(move |line: &str| {
         let settings = settings.get();
         settings.on && request(line, &settings).is_some_and(|request| asked.send(request).is_ok())

@@ -69,7 +69,9 @@ impl App {
                         log.flush().await;
                     }
                     let read = tokio::task::spawn_blocking(move || {
-                        crate::logs::run(&writer::root(), &character, ask)
+                        hydra_mem::part(hydra_mem::Part::WindowThreads, || {
+                            crate::logs::run(&writer::root(), &character, ask)
+                        })
                     });
                     if let Ok(reply) = read.await {
                         crate::logs::lock(&inbox).push(reply);

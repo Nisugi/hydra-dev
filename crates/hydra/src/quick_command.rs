@@ -70,7 +70,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
             return Some(Claimed::Done);
         }
         let handle = handle.clone();
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             let Some(snapshot) = handle.snapshot().await else {
                 return;
             };

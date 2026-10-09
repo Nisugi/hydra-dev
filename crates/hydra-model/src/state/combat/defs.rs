@@ -268,8 +268,7 @@ impl Family {
     fn candidates(&self, text: &str) -> Vec<&Def> {
         match &self.gate {
             // `SetMatches` iterates ascending, and `gated` is ascending.
-            Some(gate) => gate
-                .matches(text)
+            Some(gate) => hydra_mem::part(hydra_mem::Part::CombatGates, || gate.matches(text))
                 .into_iter()
                 .filter_map(|i| self.gated.get(i).and_then(|&d| self.defs.get(d)))
                 .collect(),

@@ -177,7 +177,7 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
         let asked = asked(rest);
         let handle = handle.clone();
         let character = character.clone();
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             let say = |kind, lines: Vec<String>| {
                 handle.say_unlogged(Notice::prose(kind, lines).answering());
             };

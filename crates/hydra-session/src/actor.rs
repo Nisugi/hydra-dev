@@ -256,8 +256,13 @@ impl<S: ByteSource> SessionActor<S> {
     }
 
     /// Bytes from the game: record them, parse them, fold each frame into
-    /// the state, and publish it.
+    /// the state, and publish it. Counted as the game text's memory.
     fn ingest(&mut self, bytes: &[u8]) {
+        hydra_mem::part(hydra_mem::Part::GameText, || self.read_in(bytes));
+    }
+
+    /// [`Self::ingest`]'s work.
+    fn read_in(&mut self, bytes: &[u8]) {
         let _ = self.events.send(Event::Clock(std::time::Instant::now()));
         self.recorder.inbound(bytes);
         crate::lich::lock(&self.lich).wire(bytes);
@@ -543,12 +548,13 @@ impl<S: ByteSource> SessionActor<S> {
         }
     }
 
+    /// The whole state, copied: counted as the snapshots' memory.
     fn snapshot(&self) -> Snapshot {
-        Snapshot {
+        hydra_mem::part(hydra_mem::Part::Snapshots, || Snapshot {
             state: self.state.clone(),
             lifecycle: self.lifecycle,
             generation: self.generation,
-        }
+        })
     }
 
     /// Read the character's stored facts and the learned dictionary, once a

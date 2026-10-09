@@ -241,9 +241,9 @@ impl Lichs {
         ));
         let stop = CancellationToken::new();
         let relay = run(handle.lich_door(), launch, stop.clone());
-        let task = tokio::spawn(async move {
+        let task = tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
             let _ = relay.await;
-        });
+        }));
         running.insert(seat.character.clone(), Running { stop, task });
     }
 

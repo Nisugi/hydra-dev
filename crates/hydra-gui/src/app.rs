@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hydra_session::State;
 use hydra_ui::theme::Outfit;
 
 use crate::hub::{Hub, HubAction, HubView};
@@ -47,7 +48,7 @@ use crate::layout::Library;
 use crate::placement::{self, Placements};
 use crate::play::{Asked, Pictures, Play, PlayView};
 use crate::seat::Seat;
-use crate::sessions::Sessions;
+use crate::sessions::{Open, Sessions};
 use crate::widget::Character as Other;
 use keyed::Later;
 
@@ -264,6 +265,12 @@ impl App {
     /// a seat gone. A seat gone has closed its window: the next of its name
     /// -- the same character, connected again -- opens where that one was
     /// left, not where it had opened.
+    ///
+    /// A play window opens where the character still plays and its window
+    /// is kept (`Seat::window_kept`): a character new to the board, unless
+    /// it was started headless or for the web; and, as the windows open
+    /// again, one whose window was open as they last closed. None for a
+    /// character that has quit, none the player closed: its card opens it.
     fn seat(&mut self, seats: &[Arc<Seat>]) {
         let placements = &mut self.placements;
         self.characters.retain(|id, character| {
@@ -278,7 +285,7 @@ impl App {
             self.characters.entry(seat.id).or_insert_with(|| Character {
                 play: Play::new(seat.id, &seat.name, seat.instance.clone(), Some(layouts)),
                 seat: Arc::clone(seat),
-                open: true,
+                open: seat.window_kept() && seat.lifecycle() != State::Closed,
             });
         }
     }
@@ -436,8 +443,10 @@ impl App {
             context.send_viewport_cmd(egui::ViewportCommand::Focus);
         }
         let hidden = self.hub_shown == HubShown::Hidden;
-        // Every window eframe has open, the hub's own among them.
-        let others = context.input(|input| input.raw.viewports.len() > 1);
+        // Every window eframe has open, the hub's own among them; and a play
+        // window wanted open, which on the windows' first frame is not yet.
+        let others = context.input(|input| input.raw.viewports.len() > 1)
+            || self.characters.values().any(|character| character.open);
         let asked = context.input(|input| input.viewport().close_requested());
         if self.sessions.closing() || (!others && (asked || hidden)) {
             self.write_waiting();
@@ -460,8 +469,12 @@ impl App {
 
     /// The windows are closing: a layout change still waiting on a held
     /// button, every window's place, and whatever else waits to be written,
-    /// written first.
+    /// written first; and which play windows are open, for the windows
+    /// opened again.
     fn write_waiting(&mut self) {
+        for character in self.characters.values() {
+            character.seat.keep_window(character.open);
+        }
         for character in self
             .characters
             .values_mut()
@@ -939,11 +952,13 @@ fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     config
 }
 
-/// Open the hub over `sessions` and run until the player closes it, or the
-/// binary closes it once the run is over ([`Sessions::close`]). Each seated
-/// character's play window opens as it is seated. The hub's requests run on
-/// `runtime`; layouts, presets, keys and pictures are kept in `data`, the
-/// data folder. Blocks the calling thread, which must be the main one.
+/// Open the windows over `sessions` -- the hub as `open` says, and each
+/// character's play window it keeps -- and run until the last closes, or
+/// the binary closes them once the run is over ([`Sessions::close`]). A
+/// character seated after opens its play window unless it was started
+/// headless or for the web. The hub's requests run on `runtime`; layouts,
+/// presets, keys and pictures are kept in `data`, the data folder. Blocks
+/// the calling thread, which must be the main one.
 ///
 /// Closed, the windows can be opened again by another call, on the same
 /// thread: eframe keeps its event loop between them. What drew them is let
@@ -952,11 +967,18 @@ fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
 /// # Errors
 ///
 /// The window could not be opened: no display, or no graphics adapter.
-pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> eframe::Result {
+pub fn run(
+    sessions: Sessions,
+    runtime: tokio::runtime::Handle,
+    data: &Path,
+    open: Open,
+) -> eframe::Result {
+    let hidden = open == Open::PlayWindows;
     let options = eframe::NativeOptions {
         viewport: Placements::load(data)
             .builder(HUB, [660.0, 520.0])
-            .with_title(TITLE),
+            .with_title(TITLE)
+            .with_visible(!hidden),
         wgpu_options: graphics(),
         ..Default::default()
     };
@@ -968,8 +990,14 @@ pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> 
         Box::new(move |creation| {
             sessions.wake().opened(&creation.egui_ctx);
             #[cfg(feature = "doll-infinite")]
-            crate::widget::infinite::open(creation, &data);
-            Ok(Box::new(App::new(sessions, runtime, &data)))
+            hydra_mem::part(hydra_mem::Part::Doll, || {
+                crate::widget::infinite::open(creation, &data);
+            });
+            let mut app = App::new(sessions, runtime, &data);
+            if hidden {
+                app.hub_shown = HubShown::Hidden;
+            }
+            Ok(Box::new(app))
         }),
     );
     wake.closed();

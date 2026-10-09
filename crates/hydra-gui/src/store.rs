@@ -179,7 +179,7 @@ impl Saves {
             let writer = Arc::clone(&saves);
             let started = std::thread::Builder::new()
                 .name("hydra-saves".to_owned())
-                .spawn(move || writer.run());
+                .spawn(move || hydra_mem::part(hydra_mem::Part::WindowThreads, || writer.run()));
             if started.is_err() {
                 return Arc::new(Self {
                     state: Mutex::new(State::default()),

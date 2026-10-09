@@ -16,10 +16,10 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use hydra_gui::{Seat, Sessions};
+use hydra_gui::{Open, Seat, Sessions};
 use hydra_host::{Host, SessionId, Who, stop_all};
 use hydra_session::{Event, SessionHandle, State};
-use hydra_ui::{Account, HubRequest, Listing, Saved};
+use hydra_ui::{Account, HubRequest, Listing, Saved, TeamMode};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::account::{self, Login};
@@ -30,7 +30,15 @@ use crate::{roster, teams};
 #[derive(Clone, Debug)]
 struct Started {
     login: Login,
-    team: Option<String>,
+    team: Option<Joined>,
+}
+
+/// The team a character was started with: its windows go where the team
+/// keeps them, and it is shown as the team's mode says.
+#[derive(Clone, Debug)]
+pub(crate) struct Joined {
+    pub(crate) name: String,
+    pub(crate) mode: TeamMode,
 }
 
 /// Every character this process runs, and the windows that show them.
@@ -92,13 +100,14 @@ impl Table {
 
     /// Start `login` with `password` and seat it; its password kept in the
     /// keyring once proven when `keep`. Started with a `team`, its windows
-    /// go where that team keeps them.
+    /// go where that team keeps them, and it opens none unless the team's
+    /// mode is its play windows.
     pub(crate) async fn start(
         self: &Arc<Self>,
         login: Login,
         password: String,
         keep: bool,
-        team: Option<String>,
+        team: Option<Joined>,
     ) -> Result<SessionId, String> {
         let character = login.character.clone();
         if self.closing.load(Ordering::SeqCst) {
@@ -115,8 +124,13 @@ impl Table {
         let mut host = self.host.lock().await;
         host.may_add(&login.account)
             .map_err(|e| format!("{character} not started: {e}"))?;
-        let crit = self.crit.get_or_init(crate::play::crit_tables).clone();
-        let session = crate::play::supervised_with(&login, password.clone(), crit)?;
+        let crit = self
+            .crit
+            .get_or_init(|| hydra_mem::part(hydra_mem::Part::Combat, crate::play::crit_tables))
+            .clone();
+        let session = hydra_mem::part(hydra_mem::Part::Session, || {
+            crate::play::supervised_with(&login, password.clone(), crit)
+        })?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
         give_typing(&handle, &login.game_code, &character);
@@ -147,9 +161,13 @@ impl Table {
         if let Some(log) = log {
             seat.keep_log(log);
         }
-        // Before it is seated, so its windows open where the team keeps them.
+        // Before it is seated, so its windows open where the team keeps
+        // them, or not at all.
         if let Some(team) = &team {
-            seat.in_team(team.clone());
+            seat.in_team(team.name.clone());
+            if team.mode != TeamMode::Gui {
+                seat.keep_window(false);
+            }
         }
         self.sessions.attach(seat);
         self.started
@@ -325,7 +343,9 @@ impl Table {
     /// Start the team `name`: each of its characters not already playing,
     /// with its kept password, seated with the team so its windows go where
     /// the team keeps them. A character already playing is left as it is,
-    /// its windows where they are.
+    /// its windows where they are. As the team's mode says: its play
+    /// windows opened, the hub left hidden if Hydra rests; none, headless;
+    /// or none, and the web page served for them.
     async fn launch_team(self: &Arc<Self>, name: &str) -> String {
         let team = match teams::find(&self.dir, name) {
             Ok(Some(team)) => team,
@@ -363,17 +383,33 @@ impl Table {
                 game_code: entry.game_code,
             };
             let character = login.character.clone();
-            match self
-                .start(login, password, false, Some(team.name.clone()))
-                .await
-            {
+            let joined = Joined {
+                name: team.name.clone(),
+                mode: team.mode,
+            };
+            match self.start(login, password, false, Some(joined)).await {
                 Ok(_) => starting.push(character),
                 Err(e) => not.push(e),
             }
         }
         let mut said = Vec::new();
         if !starting.is_empty() {
-            said.push(format!("Starting {}: {}.", team.name, starting.join(", ")));
+            said.push(format!(
+                "Starting {} ({}): {}.",
+                team.name,
+                team.mode.said(),
+                starting.join(", ")
+            ));
+            match team.mode {
+                // Opened with Hydra resting, its play windows alone; with
+                // the windows open, each opens as it is seated.
+                TeamMode::Gui => self.sessions.open_windows(Open::PlayWindows),
+                TeamMode::Web => {
+                    self.sessions.serve_web(hydra_gui::web_page_port(&self.dir));
+                    said.push("The web page is served for them.".to_owned());
+                }
+                TeamMode::Headless => {}
+            }
         }
         if !playing.is_empty() {
             said.push(format!("Playing already: {}.", playing.join(", ")));

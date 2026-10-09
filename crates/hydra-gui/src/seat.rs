@@ -70,6 +70,12 @@ impl Wake {
         self.0.raise.swap(false, Ordering::Relaxed)
     }
 
+    /// Whether the windows are open.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.lock().is_some()
+    }
+
     fn lock(&self) -> MutexGuard<'_, Option<egui::Context>> {
         self.0
             .context
@@ -127,6 +133,9 @@ pub struct Seat {
     /// The team it was started with, when it was: its windows are kept where
     /// the team puts them.
     team: std::sync::OnceLock<String>,
+    /// Its play window was open as the windows last closed, or it came
+    /// since: the windows, opened again, open it.
+    keeps_window: AtomicBool,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
     /// Its skill trainer (`trainer.rs`).
@@ -173,18 +182,25 @@ impl Seat {
             typed,
             log: std::sync::OnceLock::new(),
             team: std::sync::OnceLock::new(),
+            keeps_window: AtomicBool::new(true),
             handle: Some(handle.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
             hotbar_presses: Mutex::default(),
         });
-        runtime.spawn(feed(
-            Arc::clone(&seat),
-            handle.clone(),
-            events,
-            (wake, highlights),
+        runtime.spawn(hydra_mem::task(
+            hydra_mem::Part::Feeds,
+            feed(
+                Arc::clone(&seat),
+                handle.clone(),
+                events,
+                (wake, highlights),
+            ),
         ));
-        runtime.spawn(send(handle.clone(), lines));
+        runtime.spawn(hydra_mem::task(
+            hydra_mem::Part::Feeds,
+            send(handle.clone(), lines),
+        ));
         seat
     }
 
@@ -204,6 +220,7 @@ impl Seat {
             typed,
             log: std::sync::OnceLock::new(),
             team: std::sync::OnceLock::new(),
+            keeps_window: AtomicBool::new(true),
             handle: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
@@ -229,6 +246,26 @@ impl Seat {
     #[must_use]
     pub fn team(&self) -> Option<&str> {
         self.team.get().map(String::as_str)
+    }
+
+    /// Whether the windows open its play window, as it is seated and as
+    /// they open again: it was open as they last closed, or the character
+    /// came since and was not started headless.
+    pub(crate) fn window_kept(&self) -> bool {
+        self.keeps_window.load(Ordering::Relaxed)
+    }
+
+    /// Its play window `open` or not, as the windows close; or none, said
+    /// before it is seated, for a character started headless or for the
+    /// web. Its card opens one all the same.
+    pub fn keep_window(&self, open: bool) {
+        self.keeps_window.store(open, Ordering::Relaxed);
+    }
+
+    /// It has ended, as its session's end says: for a test of the windows.
+    #[cfg(test)]
+    pub(crate) fn end(&self) {
+        *lock(&self.lifecycle) = State::Closed;
     }
 
     /// Its command symbol as its session holds it now; `None` before the
@@ -446,7 +483,7 @@ async fn feed(
                         {
                             seat.launched(url, &wake);
                         }
-                        seat.story().hear(&event);
+                        hydra_mem::part(hydra_mem::Part::Story, || seat.story().hear(&event));
                         delivered(&seat, &handle, &highlights).await;
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
@@ -461,11 +498,11 @@ async fn feed(
                     // The live prompt loses its `R` when roundtime ends,
                     // which no event says: so a roundtime keeps it asking.
                     let snapshot = Arc::new(snapshot);
-                    {
+                    hydra_mem::part(hydra_mem::Part::Story, || {
                         let mut story = seat.story();
                         story.settle(&snapshot.state);
                         story.see(Arc::clone(&snapshot));
-                    }
+                    });
                     dirty = snapshot.state.in_roundtime() == Some(true);
                     *lock(&seat.lifecycle) = snapshot.lifecycle;
                     *lock(&seat.snapshot) = Some(snapshot);

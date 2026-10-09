@@ -12,9 +12,14 @@
 //! pits) is shown with its place opened on its area's sheet where its door
 //! is, laid out when first asked for and kept the same way
 //! ([`crate::lay::open_place`]).
+//!
+//! An atlas lives as long as what drew from it: [`Atlas::close`] ends its
+//! workers, which hold it while they wait for work, and it goes with the
+//! last of its owners. [`Atlas::held`] counts the atlases still held.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, RwLock};
 
 use cena_map::{Map, RoomId};
@@ -81,6 +86,17 @@ struct Queue {
     /// Could not be laid out -- the engine gave up, or failed outright --
     /// and not asked for again: the answer would be the same.
     failed: HashSet<String>,
+    /// Closed: the workers stop, and nothing more is laid out.
+    closed: bool,
+}
+
+/// The atlases started and not yet let go of.
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+
+impl Drop for Atlas {
+    fn drop(&mut self) {
+        LIVE.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 impl Atlas {
@@ -109,15 +125,18 @@ impl Atlas {
             ready: Condvar::new(),
             asked: Condvar::new(),
         });
+        LIVE.fetch_add(1, Ordering::Relaxed);
         // Which way each walk goes, for the maps next door, worked out off
         // the window's thread before a character asks.
         let (ahead, whole) = (Arc::clone(&atlas), Arc::clone(map));
         let _ = std::thread::Builder::new()
             .name("atlas-dirs".to_owned())
             .spawn(move || {
-                ahead
-                    .dirs
-                    .get_or_init(|| cena_map_layout::DirectionMap::build(&whole));
+                hydra_mem::part(hydra_mem::Part::Map, || {
+                    ahead
+                        .dirs
+                        .get_or_init(|| cena_map_layout::DirectionMap::build(&whole));
+                });
             });
         let cache = cache_dir(data, hash);
         forget_other_maps(data, cache.as_deref());
@@ -137,7 +156,11 @@ impl Atlas {
             );
             let spawned = std::thread::Builder::new()
                 .name(format!("atlas-{n}"))
-                .spawn(move || atlas.work(&map, &areas, &placeable, cache.as_deref()));
+                .spawn(move || {
+                    hydra_mem::part(hydra_mem::Part::Map, || {
+                        atlas.work(&map, &areas, &placeable, cache.as_deref());
+                    });
+                });
             if let Err(error) = spawned {
                 eprintln!("[map] cannot start a layout worker: {error}");
             }
@@ -194,11 +217,31 @@ impl Atlas {
             .contains(name)
     }
 
+    /// How many atlases are held now, in this process: what Hydra's memory
+    /// log says beside its figures, since each holds a whole map laid out.
+    #[must_use]
+    pub fn held() -> usize {
+        LIVE.load(Ordering::Relaxed)
+    }
+
+    /// Close it: each worker stops once the sheet in its hands is laid out,
+    /// letting go of the atlas, which then goes with the last of its
+    /// owners. Whoever started it closes it when done drawing from it.
+    /// Closing again does nothing more.
+    pub fn close(&self) {
+        self.queue
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .closed = true;
+        self.asked.notify_all();
+        self.ready.notify_all();
+    }
+
     /// Put the sheet `name` first in the queue, unless it is there already
     /// or being laid out.
     pub(crate) fn ask(&self, name: &str) {
         let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
-        if queue.failed.contains(name) {
+        if queue.failed.contains(name) || queue.closed {
             return;
         }
         if let Some(at) = queue.rest.iter().position(|a| a == name) {
@@ -268,7 +311,7 @@ impl Atlas {
     /// is left, waiting for one to be asked for: a place is laid out only
     /// when someone walks in, long after the areas are done. An area's
     /// places are known before its sheet is, so a room left off it always
-    /// finds its place.
+    /// finds its place. Returns once the atlas is closed.
     fn work(
         &self,
         map: &Map,
@@ -280,6 +323,9 @@ impl Atlas {
             let name = {
                 let mut queue = self.queue.lock().unwrap_or_else(PoisonError::into_inner);
                 loop {
+                    if queue.closed {
+                        return;
+                    }
                     if let Some(name) = queue.asked.pop_front().or_else(|| queue.rest.pop_front()) {
                         queue.taken.insert(name.clone());
                         break name;
@@ -598,6 +644,28 @@ mod tests {
                 .0;
         }
         None
+    }
+
+    /// Closed and let go of, an atlas goes: its workers, which hold it while
+    /// they wait for work, stop, and nothing else keeps it.
+    #[test]
+    fn a_closed_atlas_is_let_go_of() {
+        let map = Arc::new(cena_map::binary::decode(cena_gs_map::GS_MAP).expect("decodes"));
+        let dir = std::env::temp_dir().join(format!("hydra-map-closed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let atlas = Atlas::start(&map, "2222222222222222", &dir);
+        let held = Arc::downgrade(&atlas);
+        atlas.close();
+        drop(atlas);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
+        while held.upgrade().is_some() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "a worker still holds the atlas"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Until nothing is queued or being laid out.

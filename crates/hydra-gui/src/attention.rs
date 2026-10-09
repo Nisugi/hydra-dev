@@ -81,7 +81,7 @@ pub(crate) fn start(dir: &Path) -> Sender<Called> {
     let sounds = dir.join("sounds");
     let started = std::thread::Builder::new()
         .name("attention".into())
-        .spawn(move || run(&calls, &sounds));
+        .spawn(move || hydra_mem::part(hydra_mem::Part::WindowThreads, || run(&calls, &sounds)));
     if let Err(e) = started {
         eprintln!("[attention] no sounds or notifications: {e}");
     }

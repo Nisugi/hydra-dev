@@ -5,6 +5,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
 hydra-protocol = { path = "../hydra-protocol" }
 # The crit-table matcher (`src/crit/match_index.rs`): ~2,394 crit patterns over
 # every line of every session. `regex` is the linear-time engine that makes

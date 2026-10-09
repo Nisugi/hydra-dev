@@ -76,7 +76,7 @@ impl PerfLog {
         if cfg!(test) {
             written();
         } else {
-            std::thread::spawn(written);
+            std::thread::spawn(move || hydra_mem::part(hydra_mem::Part::WindowThreads, written));
         }
         Some(EVERY)
     }

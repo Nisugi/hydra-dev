@@ -167,6 +167,37 @@ pub struct TeamCard {
     pub name: String,
     /// Its characters, each as the roster names it: `GAME:Name`.
     pub members: Vec<String>,
+    /// How its characters are shown as it starts.
+    pub mode: TeamMode,
+}
+
+/// How a team's characters are shown as it starts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TeamMode {
+    /// Their play windows open; with Hydra resting, those alone, the hub
+    /// left hidden.
+    #[default]
+    Gui,
+    /// No play window: each character's card opens one.
+    Headless,
+    /// No play window on this computer: the web page is served for them.
+    Web,
+}
+
+impl TeamMode {
+    /// Every mode, in the order offered.
+    pub const ALL: [Self; 3] = [Self::Gui, Self::Headless, Self::Web];
+
+    /// As a player reads it.
+    #[must_use]
+    pub fn said(self) -> &'static str {
+        match self {
+            Self::Gui => "play windows",
+            Self::Headless => "headless",
+            Self::Web => "web page",
+        }
+    }
 }
 
 /// What answers a hub's requests: the owner of the session table. It returns

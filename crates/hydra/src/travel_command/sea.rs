@@ -256,7 +256,7 @@ pub(super) fn set_out(
     };
     claim.set_out();
     let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
-    tokio::spawn(async move {
+    crate::commands::spawn(async move {
         let dir = crate::account::data_dir();
         let halted = Box::pin(journey(&handle, &dir, &roster_name, ocean, &passage, &stop)).await;
         if let Ok(mut walks) = walks().lock()

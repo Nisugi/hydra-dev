@@ -1,0 +1,19 @@
+[package]
+name = "hydra-mem"
+description = "Where Hydra's memory goes: what each part of Hydra holds, counted"
+edition.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[features]
+# Count every allocation against the part of Hydra that made it. Off, the
+# parts only run their code and no allocation is counted.
+measure = ["dep:tracking-allocator"]
+
+[dependencies]
+# The counting allocator: every allocation carries the group it was made in.
+# Its default feature ties groups to tracing spans, which Hydra has none of.
+tracking-allocator = { version = "0.4", default-features = false, optional = true }
+
+[lints]
+workspace = true

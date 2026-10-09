@@ -376,7 +376,7 @@ where
     W: AsyncWrite + Unpin + Send + 'static,
 {
     let (chunks, mut unwritten) = mpsc::channel::<Vec<u8>>(waiting);
-    let task = tokio::spawn(async move {
+    let task = tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
         let mut left = Vec::new();
         loop {
             let chunk = tokio::select! {
@@ -398,7 +398,7 @@ where
             left.push(chunk);
         }
         left
-    });
+    }));
     (chunks, task)
 }
 
@@ -470,7 +470,7 @@ async fn said_key(reader: &mut BufReader<OwnedReadHalf>, key: &str) -> std::io::
 /// Each line Lich writes to its game, without its line ending.
 fn read_lines(mut reader: BufReader<OwnedReadHalf>) -> mpsc::Receiver<String> {
     let (lines, receiver) = mpsc::channel(64);
-    tokio::spawn(async move {
+    tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
         let mut buf = Vec::new();
         loop {
             buf.clear();
@@ -488,7 +488,7 @@ fn read_lines(mut reader: BufReader<OwnedReadHalf>) -> mpsc::Receiver<String> {
                 }
             }
         }
-    });
+    }));
     receiver
 }
 
@@ -512,12 +512,12 @@ async fn pass_on(door: &LichDoor, line: &str) {
 /// Shows what Lich writes to its standard output, as it writes it, until
 /// it ends: read always, so Lich never waits to write it.
 fn show(mut stdout: ChildStdout, door: LichDoor) {
-    tokio::spawn(async move {
+    tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
         let mut buf = vec![0; 8 * 1024];
         while let Ok(n @ 1..) = stdout.read(&mut buf).await {
             door.show(&buf[..n]);
         }
-    });
+    }));
 }
 
 /// Lich's last lines of standard error, and the task reading them.
@@ -547,7 +547,7 @@ impl Errors {
 fn keep_errors(stderr: ChildStderr) -> Errors {
     let kept = Arc::new(Mutex::new(VecDeque::new()));
     let keeping = Arc::clone(&kept);
-    let reading = tokio::spawn(async move {
+    let reading = tokio::spawn(hydra_mem::task(hydra_mem::Part::Lich, async move {
         let mut lines = BufReader::new(stderr).lines();
         while let Ok(Some(line)) = lines.next_line().await {
             let mut kept = keeping.lock().unwrap_or_else(PoisonError::into_inner);
@@ -556,7 +556,7 @@ fn keep_errors(stderr: ChildStderr) -> Errors {
             }
             kept.push_back(line);
         }
-    });
+    }));
     Errors {
         kept,
         reading: Some(reading),

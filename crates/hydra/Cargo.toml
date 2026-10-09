@@ -21,6 +21,8 @@ hydra-cast = { path = "../hydra-cast" }
 # The room survey: every reachable room walked, asked and logged.
 hydra-survey = { path = "../hydra-survey" }
 hydra-map = { path = "../hydra-map" }
+# What each part of Hydra holds, counted in a build with `measure`.
+hydra-mem = { path = "../hydra-mem" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
@@ -44,6 +46,12 @@ tao = { version = "0.37", default-features = false }
 # The sign-in entry, in the user's Run key: the version of the registry crate
 # whose windows-rs support crates are already in the lock file.
 windows-registry = "0.6"
+
+[features]
+# Count every allocation against the part of Hydra that made it, and say
+# what each part holds on the memory line: `cargo run --release -p hydra
+# --features measure -- serve`. Off in every other build.
+measure = ["hydra-mem/measure"]
 
 [lints]
 workspace = true

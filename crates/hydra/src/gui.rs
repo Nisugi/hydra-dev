@@ -24,7 +24,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hydra_gui::{Sessions, Wake};
+use hydra_gui::{Open, Opener, Sessions, Wake};
 use hydra_ui::{HubControl, HubRequest};
 use tokio::sync::mpsc;
 
@@ -87,32 +87,44 @@ pub fn run(
 
     // Served while no window is open too, by the settings the window keeps.
     sessions.want_web(hydra_gui::web_page(&data));
-    runtime.spawn(hydra_web::serve(sessions.clone(), data.clone()));
+    let page = hydra_web::serve(sessions.clone(), data.clone());
+    runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    // Another launch, or the tray, asks for the windows: the open ones come
-    // to the front, or the main thread is told to open them. Held here as
-    // well, so the asking never ends while Hydra runs.
+    // Another launch, the tray, or a team started with its play windows
+    // asks for the windows: open ones show the hub in front, or leave it
+    // be for play windows; or the main thread is told to open them. The
+    // sender is held here as well, so the asking never ends while Hydra
+    // runs.
     let (ask, mut opens) = mpsc::unbounded_channel();
-    let bring_up = {
+    let opener: Opener = {
         let (wake, asking) = (sessions.wake(), ask.clone());
-        move || {
-            if !wake.raise() {
-                let _ = asking.send(());
+        Arc::new(move |open| {
+            let open_already = match open {
+                Open::Hub => wake.raise(),
+                // Open already, each play window opens as it is seated.
+                Open::PlayWindows => wake.is_open(),
+            };
+            if !open_already {
+                let _ = asking.send(open);
             }
-        }
+        })
     };
+    sessions.opener(Arc::clone(&opener));
+    let bring_up = move || opener(Open::Hub);
     runtime.spawn(instance::answer(asks, bring_up.clone()));
     #[cfg(windows)]
     let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
 
     let mut closes = sessions.closes();
-    let mut open_now = open;
+    let mut open_now = open.then_some(Open::Hub);
     loop {
-        if open_now {
+        if let Some(how) = open_now {
             windows.store(true, Ordering::Relaxed);
-            let shown = hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data);
+            let shown = hydra_mem::part(hydra_mem::Part::Windows, || {
+                hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data, how)
+            });
             windows.store(false, Ordering::Relaxed);
             if let Err(e) = shown {
                 eprintln!("[hydra] the windows cannot open: {e}");
@@ -127,11 +139,11 @@ pub fn run(
         eprintln!("[hydra] resting: `hydra` opens the windows, Ctrl-C shuts Hydra down");
         open_now = runtime.block_on(async {
             tokio::select! {
-                _ = opens.recv() => true,
-                _ = closes.wait_for(|closing| *closing) => false,
+                asked = opens.recv() => asked,
+                _ = closes.wait_for(|closing| *closing) => None,
             }
         });
-        if !open_now {
+        if open_now.is_none() {
             break;
         }
     }

@@ -392,7 +392,10 @@ impl Story {
         line: &[StyledRun],
     ) -> crate::highlight::Response {
         let world = self.world();
-        highlights.respond_in(line, world.as_ref())
+        // Counted on its own: each highlight's pattern keeps memory.
+        hydra_mem::part(hydra_mem::Part::Highlights, || {
+            highlights.respond_in(line, world.as_ref())
+        })
     }
 
     /// The banners still shown at `now`, oldest first.

@@ -93,7 +93,7 @@ impl Disk {
             let worker = Arc::clone(&disk);
             let started = std::thread::Builder::new()
                 .name("hydra-disk".to_owned())
-                .spawn(move || worker.run());
+                .spawn(move || hydra_mem::part(hydra_mem::Part::WindowThreads, || worker.run()));
             if started.is_err() {
                 // No thread: every look is made by the asker, as under test.
                 return Arc::new(Self {

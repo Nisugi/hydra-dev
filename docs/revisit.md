@@ -149,6 +149,45 @@ than with nothing playing is what the play window read into statics: the
 minimap's map and laid-out areas, and the Infinite doll's art. Those come
 first.
 
+By part, from a build with `measure` (`hydra-mem`), four characters
+hunting with their windows open: about 2.4 GB committed, of which the
+parts Rust allocates hold about 1.65 GB and the graphics driver and the
+system the rest, about 730 MB. Combat 348 MB, the doll 232 MB, the map
+222 MB, game text 98 MB, everything else together about 40 MB, and 726 MB
+outside every part marked so far. With the windows closed: 1.79 GB
+committed, the driver's share down to about 266 MB and the map's to
+121 MB (the laid-out areas let go; the map itself kept for travel). The
+doll's 202 MB stay with no window to draw it; combat, game text and the
+726 MB unmarked do not move. Combat climbs as a hunt shows its matching
+new lines, then levels off, the shape of the lazy-DFA caches of the
+attack, flare, outcome and crit gates filling: each up to 32 MB, a copy
+for each thread matching at once, never given back. Not yet split from
+what combat keeps between lines.
+
+Split further: the gates alone grow to about 290 MB over a hunt, the rest
+of combat to about 200 MB. The sessions, the windows' feeds, the Lich
+relay, the web page, Hydra's commands, the windows' own threads, the
+runtime's threads outside every part and the main thread each hold under
+2 MB. What stays unmarked, about 560 MB, is made on threads Hydra did not
+start: it jumps as the characters first see creatures, steps up as a hunt
+shows new families, then holds, windows closed or not. The likeliest are
+`gs_field_egui`'s own loaders (`puppet_cache.rs`, `creature_light.rs`),
+which load a creature family's figure with its 2048-pixel skins on
+threads of their own and keep it; `gs_field_egui::set_texture_detail` sets
+that size. A build with `measure` now splits *other* by the name of the
+thread that made it, not yet run. The doll would then be the most held of
+all, about 380 MB drawn plus what its loaders keep.
+
+When to let go, as the author set it: one minute after a character's
+session is over for good (not while it is reconnecting), its seat, state
+and story go; once nothing plays and no window is open for that minute,
+the shared data goes too. The minute is a setting. Open: whether Hydra
+then starts itself again fresh in the background, which gives back
+everything, the doll's library and the graphics driver's leftovers
+included, or drops each load-once table (about 25 across the model, the
+map and the windows, and the doll's cache in `gs_field_egui`). Waits on
+`gs_studio`'s crate changes, which change what the doll uses.
+
 ### Bard song costs
 
 Two sources give a different mana cost for two songs:

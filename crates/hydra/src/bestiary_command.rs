@@ -19,7 +19,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
         }
         let asked = asked(rest);
         let handle = handle.clone();
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             let notice = match asked {
                 Err(why) => Notice::line(NoticeKind::Error, format!("Bestiary: {why}")),
                 Ok(asked) => {

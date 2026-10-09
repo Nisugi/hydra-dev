@@ -35,6 +35,7 @@ mod wrayth_xml;
 pub use history::{History, MAX_HISTORY};
 pub use hub::{
     Account, HubControl, HubRequest, Listing, Login, Password, RosterCard, Saved, TeamCard,
+    TeamMode,
 };
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};

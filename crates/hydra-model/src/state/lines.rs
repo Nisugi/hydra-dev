@@ -199,7 +199,10 @@ impl super::GameState {
             self.note_incidents(super::incident::classify(&chunk));
             self.kits.read_chunk(&chunk);
             self.order_menu.read_chunk(&chunk);
-            self.combat.parse_chunk(&chunk, at)
+            // Counted on its own: its patterns' matching keeps memory.
+            hydra_mem::part(hydra_mem::Part::Combat, || {
+                self.combat.parse_chunk(&chunk, at)
+            })
         };
         self.ship.prompted();
         self.creatures.apply_chunk(&mut facts, at);

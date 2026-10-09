@@ -248,7 +248,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             }
         };
         let (handle, roster_name) = (handler.clone(), roster_name.clone());
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             // What the writer holds is the last second of play, which is the
             // part a player reading back is most likely to want.
             handle.flush_player_log().await;

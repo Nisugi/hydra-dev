@@ -55,6 +55,16 @@ pub(crate) const HELP: &[&str] = &[
 /// word is not one it knows.
 pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
 
+/// Run a command's work as a task of its own, what it holds counted as the
+/// commands' in a build that measures (`hydra_mem`).
+pub(crate) fn spawn<F>(work: F) -> tokio::task::JoinHandle<F::Output>
+where
+    F: Future + Send + 'static,
+    F::Output: Send + 'static,
+{
+    tokio::spawn(hydra_mem::task(hydra_mem::Part::Commands, work))
+}
+
 /// Install the command line on `handle`, for `login`'s character, with the
 /// symbol its settings choose; `.to` and `.all` reach the characters
 /// `characters` lists, and `.lich` runs its Lich among `lichs`.
@@ -169,7 +179,7 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
         let kill = format!("{}ka", handle.lich_symbol());
         let killed = handle.to_lich(&kill);
         let handle = handle.clone();
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             let dropped = handle.clear_queue().await;
             let lich = if killed {
                 format!("Lich's scripts are stopped ({kill})")

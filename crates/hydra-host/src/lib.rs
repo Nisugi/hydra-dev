@@ -139,7 +139,7 @@ impl Host {
         self.next += 1;
         let handle = session.handle();
         let cancel = session.cancel_token();
-        let task = tokio::spawn(session.run());
+        let task = tokio::spawn(hydra_mem::task(hydra_mem::Part::Session, session.run()));
         self.sessions.insert(
             id,
             Hosted {

@@ -69,7 +69,7 @@ pub fn load() -> Result<Loaded, String> {
 /// loads, so ask it off any thread that draws.
 pub fn shared() -> &'static Result<Loaded, String> {
     static SHARED: OnceLock<Result<Loaded, String>> = OnceLock::new();
-    SHARED.get_or_init(load)
+    SHARED.get_or_init(|| hydra_mem::part(hydra_mem::Part::Map, load))
 }
 
 /// The map in `bytes`.

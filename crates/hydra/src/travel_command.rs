@@ -72,7 +72,7 @@ pub(crate) fn family(
         let asked = parse(line)?;
         let (handle, roster_name) = (handle.clone(), roster_name.clone());
         let characters = Arc::clone(&characters);
-        tokio::spawn(async move {
+        crate::commands::spawn(async move {
             let said = match asked {
                 Ok(command) => answer(&handle, &roster_name, &characters, command).await,
                 Err(why) => Err(why),
@@ -537,7 +537,7 @@ fn set_sail(
     let (key, number, stop) = (claim.key.clone(), claim.number, claim.stop.clone());
     let (handle, character) = (handle.clone(), roster_name.to_owned());
     hydra_map::show_course(roster_name, None);
-    tokio::spawn(async move {
+    crate::commands::spawn(async move {
         let teller = handle.clone();
         let sailed = hydra_travel::sail::sail(
             &handle,
@@ -808,7 +808,7 @@ fn set_out(
     let (session, character) = (handle.clone(), roster_name.clone());
     // The walk runs in a task of its own, so one that fails outright is
     // still noticed: its route comes off and the player is told.
-    let walking = tokio::spawn(async move {
+    let walking = crate::commands::spawn(async move {
         let dir = crate::account::data_dir();
         let who = crate::pages::who(&character).ok();
         drive::walk(
@@ -834,7 +834,7 @@ fn set_out(
         )
         .await
     });
-    tokio::spawn(async move {
+    crate::commands::spawn(async move {
         let walked = walking.await;
         // Only its own: a walk that replaced it is not this one's to end.
         let ours = walks().lock().is_ok_and(|mut walks| {

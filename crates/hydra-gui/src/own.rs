@@ -494,6 +494,13 @@ pub fn web_page(data: &Path) -> Option<u16> {
     Own::load(data).web()
 }
 
+/// The port the settings kept in `data` serve the web page on, switched on
+/// or not: where a team started for the web is served.
+#[must_use]
+pub fn web_page_port(data: &Path) -> u16 {
+    Own::load(data).web_port()
+}
+
 /// Whether a session started now with `data` as its data folder keeps its
 /// player log: on unless the hub's switch turned it off.
 #[must_use]

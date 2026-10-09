@@ -227,8 +227,7 @@ impl MatchIndex {
         }
         match &self.residual_gate {
             Some(gate) => {
-                for index in gate
-                    .matches(line)
+                for index in hydra_mem::part(hydra_mem::Part::CombatGates, || gate.matches(line))
                     .into_iter()
                     .filter_map(|i| self.residual.get(i).copied())
                 {

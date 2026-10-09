@@ -60,8 +60,17 @@ const USAGE: &str = "usage:
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
+    // Counting what each part of Hydra holds, in a build with `measure`:
+    // what the main thread and the runtime's threads make outside every
+    // other part is counted as theirs.
+    hydra_mem::start();
+    hydra_mem::thread(hydra_mem::Part::MainThread);
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let runtime = match tokio::runtime::Runtime::new() {
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .on_thread_start(|| hydra_mem::thread(hydra_mem::Part::Background))
+        .build()
+    {
         Ok(rt) => rt,
         Err(e) => {
             eprintln!("cannot start the async runtime: {e}");

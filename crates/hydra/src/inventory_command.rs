@@ -171,7 +171,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
             Asked::Detail(id) => {
                 let line = format!("_inventory viewitem {} {id}", token());
                 let handle = handle.clone();
-                tokio::spawn(async move {
+                crate::commands::spawn(async move {
                     let _ = handle.send(&line, Origin::Player, ANSWER).await;
                 });
             }
@@ -184,7 +184,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
                 } else {
                     let handle = handle.clone();
                     let loading = Arc::clone(&loading);
-                    tokio::spawn(async move {
+                    crate::commands::spawn(async move {
                         let said = load(&handle).await;
                         loading.store(false, Ordering::Release);
                         handle.say_unlogged(said.answering());
@@ -203,7 +203,7 @@ async fn load(handle: &SessionHandle) -> Notice {
     let send = |lines: Vec<String>| {
         for line in lines {
             let handle = handle.clone();
-            tokio::spawn(async move {
+            crate::commands::spawn(async move {
                 let _ = handle.send(&line, Origin::Player, ANSWER).await;
             });
         }

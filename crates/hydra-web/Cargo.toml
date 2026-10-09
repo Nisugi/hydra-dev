@@ -6,6 +6,8 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
 # The board the window and the binary share, and each character's seat:
 # the page shows what the window shows, from the same story.
 hydra-gui = { path = "../hydra-gui" }

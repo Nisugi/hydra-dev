@@ -98,10 +98,9 @@ pub async fn accept(
 ) {
     while let Ok((stream, _)) = listener.accept().await {
         let _ = stream.set_nodelay(true);
-        tokio::spawn(http::answer(
-            stream,
-            server.clone(),
-            (wanted.0.clone(), wanted.1),
+        tokio::spawn(hydra_mem::task(
+            hydra_mem::Part::WebPage,
+            http::answer(stream, server.clone(), (wanted.0.clone(), wanted.1)),
         ));
     }
 }

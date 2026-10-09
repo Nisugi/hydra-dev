@@ -9,8 +9,13 @@
 //!
 //! The web page reads the same board: the colours the window wears, and
 //! whether the page is wanted and on which port, which the window sets from
-//! its own settings and the page's server follows ([`Sessions::web_wanted`]);
-//! the server says where it listens, or why it does not, for the hub.
+//! its own settings, a team started for the web asks for besides, and the
+//! page's server follows ([`Sessions::web_wanted`]); the server says where
+//! it listens, or why it does not, for the hub.
+//!
+//! The binary also says here how the windows are opened
+//! ([`Sessions::opener`]): the session table asks for them so, with or
+//! without the hub, when a team starts with its play windows.
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -45,6 +50,19 @@ impl Default for Sessions {
     }
 }
 
+/// How the windows are asked to open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Open {
+    /// The hub, in front: shown again if it was closed.
+    Hub,
+    /// The play windows the characters keep, the hub left hidden: a team
+    /// started with its play windows while Hydra rests.
+    PlayWindows,
+}
+
+/// What opens the windows, as the binary says: asked of any thread.
+pub type Opener = Arc<dyn Fn(Open) + Send + Sync>;
+
 /// Where the web page's server is, as the hub says it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WebAt {
@@ -69,6 +87,13 @@ struct Board {
     palette: Option<Palette>,
     /// Where the web page's server is; `None` while it is not wanted.
     web_at: Option<WebAt>,
+    /// The port the web page's setting wants it on; `None`, switched off.
+    web_setting: Option<u16>,
+    /// The port a team started for the web wants it on, for the rest of
+    /// the run, whatever the setting says.
+    web_team: Option<u16>,
+    /// What opens the windows, once the binary has said.
+    opener: Option<Opener>,
 }
 
 /// What the hub draws from, this frame: the web page's hub too.
@@ -192,13 +217,48 @@ impl Sessions {
         self.board().palette
     }
 
-    /// The web page is wanted on `port`, or not (`None`).
+    /// The web page's setting wants it on `port`, or not (`None`). A team
+    /// started for the web keeps it served all the same.
     pub fn want_web(&self, port: Option<u16>) {
+        let wanted = {
+            let mut board = self.board();
+            board.web_setting = port;
+            board.web_setting.or(board.web_team)
+        };
+        self.serve_on(wanted);
+    }
+
+    /// A team started for the web wants the page served on `port`, if its
+    /// setting does not already serve it, for the rest of the run.
+    pub fn serve_web(&self, port: u16) {
+        let wanted = {
+            let mut board = self.board();
+            board.web_team = Some(port);
+            board.web_setting.or(board.web_team)
+        };
+        self.serve_on(wanted);
+    }
+
+    /// The page's server follows `port`.
+    fn serve_on(&self, port: Option<u16>) {
         self.web.send_if_modified(|wanted| {
             let changed = *wanted != port;
             *wanted = port;
             changed
         });
+    }
+
+    /// What opens the windows: the binary's, which knows its main thread.
+    pub fn opener(&self, opener: Opener) {
+        self.board().opener = Some(opener);
+    }
+
+    /// Open the windows as `open` says, once the binary has said how.
+    pub fn open_windows(&self, open: Open) {
+        let opener = self.board().opener.clone();
+        if let Some(opener) = opener {
+            opener(open);
+        }
     }
 
     /// The port the web page is wanted on, as it changes: what its server
@@ -269,5 +329,27 @@ impl Sessions {
             settings: board.settings.clone(),
             web_at: board.web_at.clone(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The page is served by its setting, or for a team started for the
+    /// web, whose wish outlives the setting switched off.
+    #[test]
+    fn a_web_team_keeps_the_page_served_whatever_the_setting() {
+        let sessions = Sessions::default();
+        let wanted = sessions.web_wanted();
+        sessions.want_web(None);
+        assert_eq!(*wanted.borrow(), None);
+        sessions.serve_web(8_040);
+        assert_eq!(*wanted.borrow(), Some(8_040));
+        // The setting's own port, while it is on.
+        sessions.want_web(Some(9_000));
+        assert_eq!(*wanted.borrow(), Some(9_000));
+        sessions.want_web(None);
+        assert_eq!(*wanted.borrow(), Some(8_040), "the team's still");
     }
 }

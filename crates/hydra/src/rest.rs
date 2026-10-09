@@ -1,9 +1,11 @@
 //! Hydra between its windows: the computer kept awake while a character
 //! plays, and what Hydra holds in memory, written to the log each time what
-//! it is doing changes.
+//! it is doing changes, and every minute while characters play. A build with
+//! `measure` says what each part of Hydra holds as well (`hydra_mem`).
 //!
-//! One look every few seconds at the board: how many characters play, and
-//! whether the windows are open. Memory is said once that has held for two
+//! One look every few seconds at the board: how many characters play,
+//! whether the windows are open, and how many maps are held laid out
+//! (`hydra_map::Atlas::held`). Memory is said once that has held for two
 //! looks, so a window's first frames or a login's burst have settled.
 
 use std::sync::Arc;
@@ -16,6 +18,10 @@ use hydra_session::State;
 /// How often the board is looked at.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
 
+/// How often memory is said again while characters play and nothing else
+/// changes: what grows in play shows.
+const SAY_AGAIN: Duration = Duration::from_mins(1);
+
 /// What Hydra is doing, as memory is said against it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Doing {
@@ -23,16 +29,19 @@ struct Doing {
     playing: usize,
     /// The windows are open.
     windows: bool,
+    /// Maps held laid out, each a whole map's areas.
+    maps: usize,
 }
 
 /// Look at `sessions` for as long as the runtime runs: keep the computer
 /// awake while a character plays, and say what Hydra holds in memory as
-/// what it is doing changes. `windows` is whether they are open.
+/// what it is doing changes, and every [`SAY_AGAIN`] while characters play.
+/// `windows` is whether they are open.
 pub(crate) async fn watch(sessions: Sessions, windows: Arc<AtomicBool>) {
     let mut awake = Awake::default();
     let mut looks = tokio::time::interval(LOOK_EVERY);
     let mut seen: Option<Doing> = None;
-    let mut said: Option<Doing> = None;
+    let mut said: Option<(Doing, Instant)> = None;
     loop {
         looks.tick().await;
         let playing = sessions
@@ -45,10 +54,18 @@ pub(crate) async fn watch(sessions: Sessions, windows: Arc<AtomicBool>) {
         let now = Doing {
             playing,
             windows: windows.load(Ordering::Relaxed),
+            maps: hydra_map::Atlas::held(),
         };
-        if seen == Some(now) && said != Some(now) {
+        let due = match said {
+            None => true,
+            Some((was, at)) => was != now || (playing > 0 && at.elapsed() >= SAY_AGAIN),
+        };
+        if seen == Some(now) && due {
             eprintln!("[hydra] memory: {}, {}", memory(), doing(now));
-            said = Some(now);
+            if let Some(parts) = hydra_mem::held() {
+                eprintln!("[hydra] memory by part: {parts}");
+            }
+            said = Some((now, Instant::now()));
         }
         seen = Some(now);
     }
@@ -85,7 +102,12 @@ fn doing(now: Doing) -> String {
     } else {
         "no window open"
     };
-    format!("{playing}, {windows}")
+    let maps = match now.maps {
+        0 => String::new(),
+        1 => ", the map laid out".to_owned(),
+        n => format!(", the map laid out {n} times"),
+    };
+    format!("{playing}, {windows}{maps}")
 }
 
 /// The computer kept from sleeping while it is wanted: on Windows a power

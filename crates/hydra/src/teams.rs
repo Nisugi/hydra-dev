@@ -13,7 +13,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use hydra_ui::TeamCard;
+use hydra_ui::{TeamCard, TeamMode};
 use serde::{Deserialize, Serialize};
 
 use crate::roster;
@@ -31,6 +31,10 @@ struct Team {
     name: String,
     /// Its characters, each `GAME:Name`.
     members: Vec<String>,
+    /// How its characters are shown as it starts. Absent from a team kept
+    /// before there were modes: its play windows.
+    #[serde(default)]
+    mode: TeamMode,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -48,6 +52,7 @@ fn card(team: Team) -> TeamCard {
     TeamCard {
         name: team.name,
         members: team.members,
+        mode: team.mode,
     }
 }
 
@@ -119,6 +124,7 @@ pub(crate) fn keep(dir: &Path, was: Option<&str>, team: &TeamCard) -> Result<Str
             .iter()
             .map(|entry| format!("{}:{}", entry.game_code, entry.character))
             .collect(),
+        mode: team.mode,
     };
     changing(|| {
         let mut file = load(dir).map_err(|e| e.to_string())?;
@@ -207,7 +213,32 @@ mod tests {
         TeamCard {
             name: name.to_owned(),
             members: members.iter().map(|m| (*m).to_owned()).collect(),
+            mode: TeamMode::Gui,
         }
+    }
+
+    /// A team's mode is kept; a team kept before there were modes starts
+    /// with its play windows.
+    #[test]
+    fn a_teams_mode_is_kept_and_an_old_team_has_its_play_windows() {
+        let dir = scratch("mode");
+        roster(&dir);
+        let web = TeamCard {
+            mode: TeamMode::Web,
+            ..team("Hunt", &["GS3:Ashryn"])
+        };
+        keep(&dir, None, &web).unwrap();
+        assert_eq!(find(&dir, "Hunt").unwrap(), Some(web));
+        std::fs::write(
+            dir.join(FILENAME),
+            r#"{"schema_version":1,"teams":{"old":{"name":"Old","members":["GS3:Ashryn"]}}}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            find(&dir, "old").unwrap().map(|team| team.mode),
+            Some(TeamMode::Gui)
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
