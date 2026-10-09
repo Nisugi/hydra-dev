@@ -9,7 +9,8 @@
 //! Lines typed in the window go to the session in order, each written at
 //! once (`SessionHandle::send_typed`), as the terminal client sends them.
 
-use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use hydra_model::GameState;
@@ -24,34 +25,79 @@ use tokio::sync::{broadcast, mpsc};
 /// How often, at most, the feed asks for a fresh snapshot.
 const REFRESH: Duration = Duration::from_millis(100);
 
-/// The windows to wake when a feed has something new: set once they are
-/// open.
+/// The windows to wake when a feed has something new: the context drawing
+/// them while they are open, none while Hydra rests. They open and close
+/// again and again in one run, each time with a context of their own.
 #[derive(Clone, Debug, Default)]
-pub struct Wake(Arc<OnceLock<egui::Context>>);
+pub struct Wake(Arc<Woken>);
+
+#[derive(Debug, Default)]
+struct Woken {
+    /// What draws the windows, while they are open.
+    context: Mutex<Option<egui::Context>>,
+    /// The hub is wanted in front, shown again if it was closed: done by
+    /// its own next frame, which alone can move it.
+    raise: AtomicBool,
+}
 
 impl Wake {
     /// The windows are open, drawn by `context`.
     pub fn opened(&self, context: &egui::Context) {
-        let _ = self.0.set(context.clone());
+        *self.lock() = Some(context.clone());
+    }
+
+    /// The windows have closed: nothing to wake until they open again.
+    pub fn closed(&self) {
+        *self.lock() = None;
+        self.0.raise.store(false, Ordering::Relaxed);
+    }
+
+    /// Bring the hub to the front, shown again if it was closed, when the
+    /// windows are open: whether they were. The system may only flash it,
+    /// when another program has the focus.
+    #[must_use]
+    pub fn raise(&self) -> bool {
+        let Some(context) = self.context() else {
+            return false;
+        };
+        self.0.raise.store(true, Ordering::Relaxed);
+        context.request_repaint();
+        true
+    }
+
+    /// Whether the hub was asked to the front since this was last asked.
+    pub(crate) fn raised(&self) -> bool {
+        self.0.raise.swap(false, Ordering::Relaxed)
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Option<egui::Context>> {
+        self.0
+            .context
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn context(&self) -> Option<egui::Context> {
+        self.lock().clone()
     }
 
     /// Repaint the hub: the board changed.
     pub(crate) fn hub(&self) {
-        if let Some(context) = self.0.get() {
+        if let Some(context) = self.context() {
             context.request_repaint();
         }
     }
 
     /// Open `url` in the browser.
     fn open(&self, url: &str) {
-        if let Some(context) = self.0.get() {
+        if let Some(context) = self.context() {
             context.open_url(egui::OpenUrl::new_tab(url));
         }
     }
 
     /// Repaint the hub and the play window `viewport`.
     fn wake(&self, viewport: egui::ViewportId) {
-        if let Some(context) = self.0.get() {
+        if let Some(context) = self.context() {
             context.request_repaint();
             context.request_repaint_of(viewport);
         }
@@ -455,6 +501,22 @@ mod tests {
                 ),
             })
             .collect()
+    }
+
+    #[test]
+    fn the_hub_is_asked_to_the_front_only_while_the_windows_are_open() {
+        let wake = Wake::default();
+        assert!(!wake.raise());
+        assert!(!wake.raised());
+        wake.opened(&egui::Context::default());
+        assert!(wake.raise());
+        assert!(wake.raised(), "the hub's next frame is asked");
+        assert!(!wake.raised(), "and asked once");
+        wake.closed();
+        assert!(!wake.raise());
+        // Opened again, with a context of their own.
+        wake.opened(&egui::Context::default());
+        assert!(wake.raise());
     }
 
     #[tokio::test(start_paused = true)]

@@ -1,33 +1,66 @@
-//! `hydra` and `hydra gui`: the hub and the characters' windows, each
-//! character on a supervised session, all in one host table.
+//! `hydra`, `hydra gui` and `hydra serve`: Hydra's own process, every
+//! character on a supervised session in one host table, and its windows
+//! whenever they are wanted.
 //!
-//! The windows take the main thread, so the sessions and their feeds run on
-//! the runtime's workers. Characters named on the command line start at
-//! once, their passwords asked at the terminal when none is kept; the hub
-//! starts the roster's and new logins. Closing a character's play window
-//! leaves it running; closing the hub, or its Shut down, stops every
-//! character in order: `quit` to each, a wait for the game to close each
-//! connection, then the sessions end.
+//! One Hydra runs on a data folder at a time (`instance`). Another launch on
+//! it opens the windows of the one running, and leaves.
 //!
-//! The web page is served beside the windows, over the same board, while
-//! the hub's *Web page* setting is on (`hydra_web::serve`).
+//! Hydra rests between its windows: its characters play on, the web page is
+//! served while its setting is on (`hydra_web::serve`), and the computer is
+//! kept awake while a character plays (`rest`). `hydra serve` starts it
+//! resting; `hydra` and `hydra gui` open the windows at once. The windows
+//! take the main thread while they are open, so the sessions and their feeds
+//! run on the runtime's workers.
+//!
+//! Characters named on the command line start at once, their passwords asked
+//! at the terminal when none is kept; the hub and the web page start the
+//! roster's. Closing the hub hides it while another window is open, and
+//! once none is the windows close and Hydra rests. Its Shut down, or Ctrl-C,
+//! stops every character in order: `quit` to each, a wait for the game to
+//! close each connection, then the sessions end. A second Ctrl-C leaves at
+//! once.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use hydra_gui::{Sessions, Wake};
-use hydra_ui::HubControl;
+use hydra_ui::{HubControl, HubRequest};
+use tokio::sync::mpsc;
 
 use crate::connect::Target;
+use crate::instance::{self, Claim};
 use crate::table::Table;
 
-/// Log every target in, open the hub, and stop them all when it closes.
+/// Log every target in and run Hydra until it is shut down: its windows
+/// open at once when `open`, and whenever another launch asks for them.
 ///
 /// # Errors
 ///
-/// What failed before a named character's session could start, or the
-/// windows could not be opened.
-pub fn run(runtime: &tokio::runtime::Runtime, targets: Vec<Target>) -> Result<(), String> {
-    // Every password the command line needs, asked before the windows open.
+/// What failed before a named character's session could start, or the data
+/// folder could not be claimed.
+pub fn run(
+    runtime: &tokio::runtime::Runtime,
+    targets: Vec<Target>,
+    open: bool,
+) -> Result<(), String> {
+    let data = crate::account::data_dir();
+    let (held, asks) = match instance::claim(&data)? {
+        Claim::First(held, asks) => (held, asks),
+        Claim::Running if open => {
+            instance::ask_open(&data)?;
+            if !targets.is_empty() {
+                eprintln!("[hydra] Hydra is already running: start characters from its hub.");
+            }
+            return Ok(());
+        }
+        Claim::Running => {
+            return Err(format!(
+                "Hydra is already running on {}: `hydra` opens its windows.",
+                data.display()
+            ));
+        }
+    };
+    // Every password the command line needs, asked before anything opens.
     let mut logins = Vec::new();
     for target in targets {
         let login = target.resolve()?;
@@ -51,17 +84,69 @@ pub fn run(runtime: &tokio::runtime::Runtime, targets: Vec<Target>) -> Result<()
         table.offer().await;
     });
 
-    runtime.spawn(hydra_web::serve(
-        sessions.clone(),
-        crate::account::data_dir(),
-    ));
-    let shown = hydra_gui::run(
-        sessions,
-        runtime.handle().clone(),
-        &crate::account::data_dir(),
-    );
+    // Served while no window is open too, by the settings the window keeps.
+    sessions.want_web(hydra_gui::web_page(&data));
+    runtime.spawn(hydra_web::serve(sessions.clone(), data.clone()));
+    let windows = Arc::new(AtomicBool::new(false));
+    runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
+    // Another launch asks for the windows: the open ones come to the front,
+    // or the main thread is told to open them. Held here as well, so the
+    // asking never ends while Hydra runs.
+    let (ask, mut opens) = mpsc::unbounded_channel();
+    let wake = sessions.wake();
+    let asking = ask.clone();
+    runtime.spawn(instance::answer(asks, move || {
+        if !wake.raise() {
+            let _ = asking.send(());
+        }
+    }));
+    runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
 
-    eprintln!("[hydra] the hub closed; quitting every character");
+    let mut closes = sessions.closes();
+    let mut open_now = open;
+    loop {
+        if open_now {
+            windows.store(true, Ordering::Relaxed);
+            let shown = hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data);
+            windows.store(false, Ordering::Relaxed);
+            if let Err(e) = shown {
+                eprintln!("[hydra] the windows cannot open: {e}");
+            }
+            // An ask that came as they closed is not a reason to open them
+            // again at once.
+            while opens.try_recv().is_ok() {}
+        }
+        if *closes.borrow() {
+            break;
+        }
+        eprintln!("[hydra] resting: `hydra` opens the windows, Ctrl-C shuts Hydra down");
+        open_now = runtime.block_on(async {
+            tokio::select! {
+                _ = opens.recv() => true,
+                _ = closes.wait_for(|closing| *closing) => false,
+            }
+        });
+        if !open_now {
+            break;
+        }
+    }
+
+    eprintln!("[hydra] shutting down; quitting every character");
     runtime.block_on(table.stop_everything());
-    shown.map_err(|e| format!("cannot open the window: {e}"))
+    drop((ask, held));
+    Ok(())
+}
+
+/// Ctrl-C shuts Hydra down in order, as the hub's Shut down does; a second
+/// leaves at once.
+async fn stop_on_ctrl_c(table: Arc<Table>) {
+    if tokio::signal::ctrl_c().await.is_err() {
+        return;
+    }
+    eprintln!("[hydra] Ctrl-C: shutting down (Ctrl-C again leaves at once)");
+    table.answer(HubRequest::Shutdown).await;
+    if tokio::signal::ctrl_c().await.is_ok() {
+        eprintln!("[hydra] leaving now");
+        std::process::exit(1);
+    }
 }

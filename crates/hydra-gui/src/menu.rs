@@ -154,6 +154,10 @@ impl Menu {
 
     /// One row: its name, its value to change, and *Use default* when the
     /// file sets it. What it asks, when anything.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one row drawn in order: its name, its value by kind, its default"
+    )]
     fn row(
         &mut self,
         ui: &mut egui::Ui,

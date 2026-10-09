@@ -486,6 +486,14 @@ fn read(data: &Path) -> (File, Option<String>) {
     }
 }
 
+/// The port the web page is served on, by the settings kept in `data`, the
+/// data folder; `None` while its switch is off. What a Hydra resting with
+/// no window open serves by, as the window does once it opens.
+#[must_use]
+pub fn web_page(data: &Path) -> Option<u16> {
+    Own::load(data).web()
+}
+
 /// Whether a session started now with `data` as its data folder keeps its
 /// player log: on unless the hub's switch turned it off.
 #[must_use]

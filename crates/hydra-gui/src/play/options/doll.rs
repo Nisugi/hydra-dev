@@ -402,6 +402,13 @@ fn backdrop_value(backdrop: Backdrop) -> String {
 }
 
 /// Set the Injuries widget's `key` to `to`, or back to its own.
+#[cfg_attr(
+    feature = "doll-infinite",
+    expect(
+        clippy::too_many_lines,
+        reason = "one arm per setting of the widget, the Infinite doll's statuses with them"
+    )
+)]
 pub(super) fn doll_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Result<(), String> {
     #[cfg(feature = "doll-infinite")]
     if let Some(group) = shown_group(key) {

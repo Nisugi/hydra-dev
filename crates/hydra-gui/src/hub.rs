@@ -194,7 +194,8 @@ impl Hub {
             ui.selectable_value(&mut self.tab, Tab::NewLogin, "New login");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // With nothing playing there is nothing to lose, so it does
-                // not ask, as closing the window does not.
+                // not ask. Closing the window never asks: it only hides it,
+                // or lets Hydra rest.
                 if ui.button("Shut down").clicked() {
                     if playing {
                         self.confirming = true;
@@ -265,13 +266,6 @@ impl Hub {
             }
         });
         asked
-    }
-
-    /// Ask whether to shut Hydra down, as the Shut down button does: the
-    /// window was asked to close while characters play.
-    pub(crate) fn confirm_shutdown(&mut self) {
-        self.tab = Tab::Live;
-        self.confirming = true;
     }
 }
 

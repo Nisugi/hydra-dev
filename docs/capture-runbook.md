@@ -23,7 +23,7 @@ command. Everything, both directions, is recorded to `logs/<date>/<character>-<s
 with a small `.log` beside it holding lifecycle and errors (things that are not on the wire).
 Ctrl-C sends `quit` and waits for the game to close the connection; a second Ctrl-C drops it.
 
-### From the windows (`hydra`, `hydra gui`) or `hydra play`
+### From the windows (`hydra`, `hydra gui`, `hydra serve`) or `hydra play`
 
 Each session records its stream to the same place when **Record sessions** is on (the
 *Window* page of the settings menu). It is on in a development build and off in a release

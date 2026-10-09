@@ -122,6 +122,33 @@ ship sighted is an event and nothing more is kept of it.
 
 ## Open questions
 
+### Letting go of what Hydra holds at rest
+
+Hydra rests between its windows and can run all day, but the heavy data it
+reads on first use stays for the life of the process: the map
+(`hydra-map`'s shared load, the ocean and the courses), the bestiary, the
+spell tables, the creature prose and ally tables, all statics, and the crit
+tables once the first character has started (`Table::crit`). A Hydra that
+played in the evening holds them all night with nothing playing.
+
+To build: hold each where it can be dropped instead of in a static; drop
+it once no character has run and no window has been open for ten
+minutes, a time the player sets; read it again on next use. Begin with
+whatever is biggest: the `[hydra] memory:` lines in the log say what Hydra
+holds at rest, with each character playing, with the windows open and
+after they close.
+
+The first figures, committed memory. With nothing playing: 4 MB resting,
+about 293 MB with the windows open, about 101 MB once they closed, the same
+again after a second open and close, so nothing grows from one opening to
+the next. Those 100 MB kept are most likely the graphics driver, which stays
+loaded once the windows have started it; what is in RAM falls to about
+10 MB within a minute. With one character playing: 91 MB with no window,
+724 MB with its windows open, 452 MB once they closed. The 350 MB more kept
+than with nothing playing is what the play window read into statics: the
+minimap's map and laid-out areas, and the Infinite doll's art. Those come
+first.
+
 ### Bard song costs
 
 Two sources give a different mana cost for two songs:
@@ -292,6 +319,12 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
+- **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
+  `App::close_or_hide`): the hub closed with another window open is hidden,
+  and the play windows are drawn inside its frame. eframe repaints a hidden
+  window at most every 100 ms when only it asked, so whether a play window
+  stays smooth -- typing, the story scrolling, the roundtime bar -- with
+  its hub hidden is to be seen.
 - **Hydra's own title bar** (`hydra-gui/src/play/titlebar.rs`): the
   window without its system frame, moved by its bar and resized by its
   edges through egui's viewport commands. Not yet seen on a real window:

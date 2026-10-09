@@ -8,9 +8,11 @@
 //!
 //! The hub is eframe's own window. Each play window is another native window,
 //! opened when its character is seated; closing it leaves the character
-//! running, and its card brings it back. Closing the hub while characters
-//! play asks first, as its Shut down does; the binary then stops every
-//! character in order.
+//! running, and its card brings it back. Closing the hub while other
+//! windows are open hides it, and they play on; once none is left Hydra
+//! rests, its characters playing, until the windows are asked for again
+//! (`App::close_or_hide`). Its Shut down asks first while characters
+//! play, and the binary then stops every character in order.
 //!
 //! A play window keeps its layout and the character's tracked effects in the
 //! data folder's `layouts`, by game and name; the presets every character
@@ -36,7 +38,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hydra_session::State;
 use hydra_ui::theme::Outfit;
 
 use crate::hub::{Hub, HubAction, HubView};
@@ -172,6 +173,18 @@ struct App {
     mapped: map::Mapped,
     /// Each character's saved places, for its Travel widget.
     saved: travel::Saved,
+    /// Whether the hub shows, or was closed while other windows were open.
+    hub_shown: HubShown,
+}
+
+/// Whether the hub shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum HubShown {
+    #[default]
+    Showing,
+    /// Closed while other windows were open: hidden, and they play on until
+    /// the last of them closes.
+    Hidden,
 }
 
 impl App {
@@ -228,6 +241,7 @@ impl App {
             hotbar_editor: crate::hotbar_editor::Editor::default(),
             mapped: map::Mapped::default(),
             saved: travel::Saved::default(),
+            hub_shown: HubShown::Showing,
         };
         app.sessions.highlights().start_desk(data);
         app.read_keys();
@@ -403,16 +417,61 @@ impl App {
         }
     }
 
-    /// The hub's window was asked to close: with a character playing it
-    /// asks first, as Shut down does, and stays open.
-    fn close_asked(&mut self, seats: &[Arc<Seat>]) -> bool {
-        let playing = seats.iter().any(|seat| seat.lifecycle() != State::Closed);
-        if playing && !self.sessions.closing() {
-            self.hub.confirm_shutdown();
-            return false;
+    /// The hub hidden, shown again, or every window closed.
+    ///
+    /// Closing the hub while another window is open -- a play window, a
+    /// log, the settings, an editor -- hides it, and the others play on;
+    /// once the last of them closes, or the hub is closed with none open,
+    /// every window closes and Hydra rests. Shutting down closes them all.
+    /// `hydra` launched again shows the hub (`Wake::raise`).
+    ///
+    /// A window is hidden before eframe lets it go: on Windows a window let
+    /// go is destroyed only when its event loop runs again, which it does
+    /// not while Hydra rests, so one left showing would stay on the screen,
+    /// frozen.
+    fn close_or_hide(&mut self, context: &egui::Context) {
+        if self.sessions.wake().raised() {
+            self.hub_shown = HubShown::Showing;
+            context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+            context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        let hidden = self.hub_shown == HubShown::Hidden;
+        // Every window eframe has open, the hub's own among them.
+        let others = context.input(|input| input.raw.viewports.len() > 1);
+        let asked = context.input(|input| input.viewport().close_requested());
+        if self.sessions.closing() || (!others && (asked || hidden)) {
+            self.write_waiting();
+            context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            // A close the player asked for goes ahead on its own.
+            if !asked {
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else if asked {
+            self.write_waiting();
+            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hub_shown = HubShown::Hidden;
+        }
+        if self.hub_shown == HubShown::Hidden {
+            // A frame now and then, hidden, to see the last window close.
+            context.request_repaint_after(Duration::from_millis(250));
+        }
+    }
+
+    /// The windows are closing: a layout change still waiting on a held
+    /// button, every window's place, and whatever else waits to be written,
+    /// written first.
+    fn write_waiting(&mut self) {
+        for character in self
+            .characters
+            .values_mut()
+            .filter(|character| character.open)
+        {
+            character.play.keep_waiting_layout();
         }
         self.placements.save();
-        true
+        crate::store::flush();
     }
 
     /// Each open play window, drawn in its own native window, with the
@@ -809,16 +868,7 @@ impl App {
         }
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
-        if self.sessions.closing() {
-            self.placements.save();
-            // What waits to be written, written before Hydra goes.
-            crate::store::flush();
-            context.send_viewport_cmd(egui::ViewportCommand::Close);
-        } else if context.input(|input| input.viewport().close_requested())
-            && !self.close_asked(&glance.seats)
-        {
-            context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-        }
+        self.close_or_hide(&context);
         if glance.said.is_some() {
             // A frame when the answer is due to go.
             context.request_repaint_after(Duration::from_secs(1));
@@ -895,6 +945,10 @@ fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
 /// `runtime`; layouts, presets, keys and pictures are kept in `data`, the
 /// data folder. Blocks the calling thread, which must be the main one.
 ///
+/// Closed, the windows can be opened again by another call, on the same
+/// thread: eframe keeps its event loop between them. What drew them is let
+/// go as they close.
+///
 /// # Errors
 ///
 /// The window could not be opened: no display, or no graphics adapter.
@@ -906,8 +960,9 @@ pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> 
         wgpu_options: graphics(),
         ..Default::default()
     };
+    let wake = sessions.wake();
     let data = data.to_path_buf();
-    eframe::run_native(
+    let shown = eframe::run_native(
         TITLE,
         options,
         Box::new(move |creation| {
@@ -916,5 +971,7 @@ pub fn run(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> 
             crate::widget::infinite::open(creation, &data);
             Ok(Box::new(App::new(sessions, runtime, &data)))
         }),
-    )
+    );
+    wake.closed();
+    shown
 }

@@ -55,7 +55,7 @@ pub use app::{TITLE, run};
 pub use highlights::Highlights;
 pub use hotbars::{hotbar_command, hotbars_for, hotbars_paths};
 pub use hub::connection;
-pub use own::{RECORD_ENV, keeps_player_log, records_sessions};
+pub use own::{RECORD_ENV, keeps_player_log, records_sessions, web_page};
 pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
 pub use seat::{Seat, Wake};
 pub use sessions::{Glance, Sessions, WebAt};

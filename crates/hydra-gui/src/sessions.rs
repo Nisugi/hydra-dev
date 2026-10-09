@@ -34,6 +34,9 @@ pub struct Sessions {
     highlights: Highlights,
     /// The port the web page is wanted on; `None`, not wanted.
     web: watch::Sender<Option<u16>>,
+    /// The run is over: the window closes, if it is open, and the binary
+    /// stops every character.
+    closing: watch::Sender<bool>,
 }
 
 impl Default for Sessions {
@@ -59,7 +62,6 @@ struct Board {
     listing: Option<Listing>,
     said: Option<(String, Instant)>,
     control: Option<HubControl>,
-    closing: bool,
     /// The pages the binary last gave the settings menu, and whose.
     settings: Option<(String, Vec<Page>)>,
     /// The colours the window wears, once it wears some.
@@ -102,6 +104,7 @@ impl Sessions {
             wake,
             highlights: Highlights::default(),
             web: watch::Sender::new(None),
+            closing: watch::Sender::new(false),
         }
     }
 
@@ -202,15 +205,22 @@ impl Sessions {
         self.wake.hub();
     }
 
-    /// The run is over: the window closes.
+    /// The run is over: the window closes, if it is open.
     pub fn close(&self) {
-        self.board().closing = true;
+        self.closing.send_replace(true);
         self.wake.hub();
     }
 
     /// Whether the run is over.
     pub(crate) fn closing(&self) -> bool {
-        self.board().closing
+        *self.closing.borrow()
+    }
+
+    /// Whether the run is over, as it changes: what the binary waits on
+    /// while no window is open.
+    #[must_use]
+    pub fn closes(&self) -> watch::Receiver<bool> {
+        self.closing.subscribe()
     }
 
     /// Ask the binary for `request` on `runtime`; its answer is shown once

@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use hydra_gui::{Seat, Sessions};
 use hydra_host::{Host, SessionId, Who, stop_all};
@@ -34,8 +34,9 @@ pub(crate) struct Table {
     dir: PathBuf,
     /// Each character on the table, by session: what reconnecting it logs in.
     started: Mutex<BTreeMap<SessionId, Login>>,
-    /// The crit tables every session shares.
-    crit: Option<Arc<hydra_model::crit::CritTables>>,
+    /// The crit tables every session shares, built as the first character
+    /// starts: a Hydra resting with none playing does not hold them.
+    crit: OnceLock<Option<Arc<hydra_model::crit::CritTables>>>,
     /// Shutting down: no character starts.
     closing: AtomicBool,
     /// Each character's own Lich, while one runs.
@@ -51,7 +52,7 @@ impl Table {
             runtime,
             dir: account::data_dir(),
             started: Mutex::default(),
-            crit: crate::play::crit_tables(),
+            crit: OnceLock::new(),
             closing: AtomicBool::new(false),
             lichs: crate::lich_command::Lichs::default(),
         })
@@ -104,7 +105,8 @@ impl Table {
         let mut host = self.host.lock().await;
         host.may_add(&login.account)
             .map_err(|e| format!("{character} not started: {e}"))?;
-        let session = crate::play::supervised_with(&login, password.clone(), self.crit.clone())?;
+        let crit = self.crit.get_or_init(crate::play::crit_tables).clone();
+        let session = crate::play::supervised_with(&login, password.clone(), crit)?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
         give_typing(&handle, &login.game_code, &character);

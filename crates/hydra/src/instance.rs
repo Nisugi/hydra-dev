@@ -1,0 +1,225 @@
+//! One Hydra on a data folder at a time.
+//!
+//! The first to start holds `hydra.lock` in the data folder, locked for as
+//! long as it runs. The system lets the lock go when the process ends,
+//! however it ends, so a Hydra that crashed leaves nothing to clear away.
+//!
+//! The first also listens on a loopback port for another launch asking it to
+//! open its windows, and writes the port and a key to `hydra.port`. Not into
+//! the lock file: on Windows another process cannot read a locked file.
+//!
+//! A second launch finds the lock held, says the key and `open` on that
+//! port, and leaves: the windows open in the Hydra already running, or its
+//! hub comes to the front when they are open already, shown again if it
+//! was closed.
+
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::Write as _;
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::path::Path;
+use std::time::Duration;
+
+use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
+
+/// The file whose lock says a Hydra runs on the data folder.
+const LOCK: &str = "hydra.lock";
+/// Where the running Hydra says which port and key open its windows.
+const PORT: &str = "hydra.port";
+/// What a launch says after the key: open the windows.
+const OPEN: &str = "open";
+/// How long a launch waits on the running Hydra, which may be starting
+/// up and not have said its port yet: twenty tries a quarter second apart.
+const TRIES: u32 = 20;
+const BETWEEN_TRIES: Duration = Duration::from_millis(250);
+/// How long the running Hydra waits for a launch to say its line.
+const SAY_WAIT: Duration = Duration::from_secs(2);
+/// The longest line a launch is heard to the end of.
+const LONGEST_LINE: u64 = 128;
+
+/// What a launch found on its data folder.
+pub(crate) enum Claim {
+    /// It is the one Hydra here: the lock, and the listener for others.
+    First(Held, Asks),
+    /// Another Hydra runs here.
+    Running,
+}
+
+/// The lock, held for as long as this lives: keep it until Hydra ends.
+pub(crate) struct Held {
+    _lock: File,
+}
+
+/// Where other launches ask this Hydra for its windows, and the key they
+/// must say.
+pub(crate) struct Asks {
+    listener: std::net::TcpListener,
+    key: String,
+}
+
+/// Claim `data`, the data folder: the one Hydra on it, or another runs.
+///
+/// # Errors
+///
+/// The data folder, its lock, or a loopback port could not be had: why.
+pub(crate) fn claim(data: &Path) -> Result<Claim, String> {
+    std::fs::create_dir_all(data)
+        .map_err(|why| format!("The data folder {} cannot be made: {why}", data.display()))?;
+    let path = data.join(LOCK);
+    let lock = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|why| format!("{} cannot be opened: {why}", path.display()))?;
+    match lock.try_lock() {
+        Ok(()) => {}
+        Err(TryLockError::WouldBlock) => return Ok(Claim::Running),
+        Err(TryLockError::Error(why)) => {
+            return Err(format!("{} cannot be locked: {why}", path.display()));
+        }
+    }
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+        .map_err(|why| format!("No loopback port for other launches: {why}"))?;
+    let port = listener
+        .local_addr()
+        .map_err(|why| format!("No loopback port for other launches: {why}"))?
+        .port();
+    let key = hydra_lich::new_token().map_err(|why| format!("No key for other launches: {why}"))?;
+    let said = data.join(PORT);
+    std::fs::write(&said, format!("{port} {key}\n"))
+        .map_err(|why| format!("{} cannot be written: {why}", said.display()))?;
+    Ok(Claim::First(Held { _lock: lock }, Asks { listener, key }))
+}
+
+/// Ask the Hydra running on `data` to open its windows.
+///
+/// # Errors
+///
+/// It did not answer: its port never said, or nothing listening there.
+pub(crate) fn ask_open(data: &Path) -> Result<(), String> {
+    for _ in 0..TRIES {
+        if let Some((port, key)) = said(data) {
+            let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+            if let Ok(mut stream) = TcpStream::connect_timeout(&at, Duration::from_secs(1))
+                && stream
+                    .write_all(format!("{key} {OPEN}\n").as_bytes())
+                    .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        std::thread::sleep(BETWEEN_TRIES);
+    }
+    Err(format!(
+        "Hydra is already running on {}, but did not answer.",
+        data.display()
+    ))
+}
+
+/// The port and key the running Hydra wrote, when they read.
+fn said(data: &Path) -> Option<(u16, String)> {
+    let text = std::fs::read_to_string(data.join(PORT)).ok()?;
+    let mut words = text.split_whitespace();
+    let port = words.next()?.parse().ok()?;
+    let key = words.next()?.to_owned();
+    Some((port, key))
+}
+
+/// Answer every launch that asks for the windows: `open` is called each
+/// time. Runs for as long as the runtime does.
+pub(crate) async fn answer(asks: Asks, open: impl Fn() + Send + 'static) {
+    let Asks { listener, key } = asks;
+    let listener = match listener
+        .set_nonblocking(true)
+        .and_then(|()| tokio::net::TcpListener::from_std(listener))
+    {
+        Ok(listener) => listener,
+        Err(why) => {
+            eprintln!("[hydra] another launch cannot open the windows: {why}");
+            return;
+        }
+    };
+    let wanted = format!("{key} {OPEN}");
+    while let Ok((stream, _)) = listener.accept().await {
+        let mut line = String::new();
+        let mut heard = tokio::io::BufReader::new(stream.take(LONGEST_LINE));
+        let read = tokio::time::timeout(SAY_WAIT, heard.read_line(&mut line)).await;
+        if matches!(read, Ok(Ok(_))) && line.trim_end() == wanted {
+            open();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::AsyncWriteExt as _;
+    use tokio::sync::mpsc;
+
+    use super::*;
+
+    fn scratch(test: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-instance-{test}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn first(dir: &Path) -> (Held, Asks) {
+        match claim(dir).unwrap() {
+            Claim::First(held, asks) => (held, asks),
+            Claim::Running => panic!("nothing else holds {}", dir.display()),
+        }
+    }
+
+    #[test]
+    fn a_second_claim_finds_the_first_running_until_it_ends() {
+        let dir = scratch("second");
+        let (held, _asks) = first(&dir);
+        assert!(matches!(claim(&dir).unwrap(), Claim::Running));
+        drop(held);
+        let (held, _asks) = first(&dir);
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_second_launch_asks_the_first_for_its_windows() {
+        let dir = scratch("ask");
+        let (held, asks) = first(&dir);
+        let (told, mut heard) = mpsc::unbounded_channel();
+        tokio::spawn(answer(asks, move || {
+            let _ = told.send(());
+        }));
+        let asking = dir.clone();
+        tokio::task::spawn_blocking(move || ask_open(&asking))
+            .await
+            .unwrap()
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(5), heard.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_launch_without_the_key_is_not_heard() {
+        let dir = scratch("key");
+        let (held, asks) = first(&dir);
+        let (port, _) = said(&dir).unwrap();
+        let (told, mut heard) = mpsc::unbounded_channel();
+        tokio::spawn(answer(asks, move || {
+            let _ = told.send(());
+        }));
+        let mut stream = tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        stream.write_all(b"not-the-key open\n").await.unwrap();
+        drop(stream);
+        let waited = tokio::time::timeout(Duration::from_millis(500), heard.recv()).await;
+        assert!(waited.is_err(), "a wrong key opened the windows");
+        drop(held);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
