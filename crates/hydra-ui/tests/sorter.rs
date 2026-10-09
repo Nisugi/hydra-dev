@@ -43,7 +43,7 @@ fn heard(wire: &str) -> Option<(Vec<StyledRun>, Listed)> {
         .iter()
         .rev()
         .find_map(|(_, shown)| match shown {
-            Shown::Game(runs) => Some(runs.clone()),
+            Shown::Game(runs) if hydra_ui::story::visible(runs) => Some(runs.clone()),
             _ => None,
         })?;
     Some((line, listed))
