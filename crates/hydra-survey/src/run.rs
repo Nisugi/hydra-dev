@@ -34,6 +34,10 @@ const ANSWER_WAIT: Duration = Duration::from_secs(4);
 /// How long after an arrival the room's text is waited for.
 const ROOM_WAIT: Duration = Duration::from_secs(2);
 
+/// How long a move that has had no answer at all is waited for before it
+/// is taken to have done nothing: a slow server answers late, not never.
+const MOVE_WAIT: Duration = Duration::from_secs(20);
+
 /// Health below this and the character rests before going on.
 const REST_BELOW: u32 = 40;
 
@@ -266,6 +270,12 @@ impl Walk {
                 continue;
             }
             let Some(route) = self.graph.route_to_untried(&self.here) else {
+                // Nothing left from where the walk believes it stands:
+                // first, where it really stands. A late answer can have
+                // moved it without the walk knowing.
+                if self.resynced().await? {
+                    continue;
+                }
                 return Ok(());
             };
             for (cmd, expected) in route {
@@ -444,8 +454,18 @@ impl Walk {
     /// entered if new. Where the character now stands when it moved.
     async fn step(&mut self, cmd: &str) -> Result<Option<Sid>, Lost> {
         let from = self.here.clone();
-        let (reply, mut texts) = self.moved(cmd).await?;
+        let (mut reply, mut texts) = self.moved(cmd).await?;
         texts.extend(reply.texts());
+        if !reply.arrived && texts.is_empty() {
+            // No answer at all yet: a slow server, not a move that did
+            // nothing. Waited for, up to a point.
+            let arrivals = self.listener.state().arrivals;
+            let until = std::time::Instant::now() + MOVE_WAIT;
+            while self.listener.state().arrivals == arrivals && std::time::Instant::now() < until {
+                self.listener.hold(Duration::from_millis(200)).await?;
+            }
+            reply.arrived = self.listener.state().arrivals != arrivals;
+        }
         if !reply.arrived {
             let result = if texts.iter().any(|line| classify(line).is_some()) {
                 EdgeResult::Failed
@@ -578,6 +598,30 @@ impl Walk {
             .iter()
             .find(|object| object.text == *text)
             .map_or_else(|| cmd.to_owned(), |object| format!("go #{}", object.id))
+    }
+
+    /// Where the character really stands, when that is not where the walk
+    /// believes: the room told by the state, known or entered new. Whether
+    /// the walk's place changed.
+    async fn resynced(&mut self) -> Result<bool, Lost> {
+        self.listener.hold(ROOM_WAIT).await?;
+        let seen = seen(self.listener.state());
+        if seen.title.is_empty() && seen.uid.is_none() {
+            return Ok(false);
+        }
+        let sid = match self.graph.identify(&seen, None) {
+            Some(sid) => sid,
+            None => self.enter(seen, None).await?,
+        };
+        if sid == self.here {
+            return Ok(false);
+        }
+        (self.tell)(Progress::Note(format!(
+            "standing in {sid}, not {} as believed; going on from here",
+            self.here
+        )));
+        self.here = sid;
+        Ok(true)
     }
 
     /// Until the room's text has come: its description and compass.
