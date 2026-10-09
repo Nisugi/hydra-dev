@@ -22,13 +22,18 @@ pub mod tasks;
 pub mod wire;
 pub mod workspace;
 
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use hydra_gui::{Sessions, WebAt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
+
+/// How long after the listener fails it is listened for again.
+const LISTEN_AGAIN_AFTER: Duration = Duration::from_secs(1);
 
 /// What every connection to the page's server shares.
 #[derive(Clone, Debug)]
@@ -62,7 +67,19 @@ pub async fn serve(sessions: Sessions, data: PathBuf) {
                         data: data.as_path().into(),
                     };
                     tokio::select! {
-                        () = accept(listener, &server, (wanted.clone(), port)) => {}
+                        // The listener failed: listened for again after a
+                        // moment, unless the setting changes meanwhile.
+                        () = accept(listener, &server, (wanted.clone(), port)) => {
+                            tokio::select! {
+                                () = tokio::time::sleep(LISTEN_AGAIN_AFTER) => continue,
+                                changed = wanted.changed() => {
+                                    if changed.is_err() {
+                                        return;
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
                         changed = wanted.changed() => {
                             if changed.is_err() {
                                 return;
@@ -90,19 +107,43 @@ async fn listen(port: u16, data: &std::path::Path) -> Result<(TcpListener, Strin
     Ok((listener, pairing))
 }
 
-/// Answer each connection to `listener`, until it fails.
+/// Answer each connection to `listener`, until the listener fails. A
+/// connection that fails on its way in is passed over.
 pub async fn accept(
     listener: TcpListener,
     server: &Server,
     wanted: (watch::Receiver<Option<u16>>, u16),
 ) {
-    while let Ok((stream, _)) = listener.accept().await {
-        let _ = stream.set_nodelay(true);
-        tokio::spawn(hydra_mem::task(
-            hydra_mem::Part::WebPage,
-            http::answer(stream, server.clone(), (wanted.0.clone(), wanted.1)),
-        ));
+    loop {
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let _ = stream.set_nodelay(true);
+                tokio::spawn(hydra_mem::task(
+                    hydra_mem::Part::WebPage,
+                    http::answer(stream, server.clone(), (wanted.0.clone(), wanted.1)),
+                ));
+            }
+            Err(why) if one_connections(&why) => {}
+            Err(why) => {
+                eprintln!("[hydra] the web page stopped listening: {why}");
+                return;
+            }
+        }
     }
+}
+
+/// Whether `why` is one connection's failure on its way in, not the
+/// listener's.
+fn one_connections(why: &std::io::Error) -> bool {
+    matches!(
+        why.kind(),
+        ErrorKind::ConnectionAborted
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionRefused
+            | ErrorKind::Interrupted
+            | ErrorKind::TimedOut
+            | ErrorKind::WouldBlock
+    )
 }
 
 /// This computer's address on the home network: the one its traffic out
@@ -113,4 +154,21 @@ fn lan_address() -> Option<IpAddr> {
     socket.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
     let ip = socket.local_addr().ok()?.ip();
     (!ip.is_unspecified()).then_some(ip)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connection that fails on its way in is passed over; anything
+    /// else ends the listening, to be listened for again.
+    #[test]
+    fn only_one_connections_failure_is_passed_over() {
+        assert!(one_connections(&std::io::Error::from(
+            ErrorKind::ConnectionReset
+        )));
+        assert!(!one_connections(&std::io::Error::other(
+            "the listener is gone"
+        )));
+    }
 }

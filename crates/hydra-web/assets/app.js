@@ -5,6 +5,11 @@
 // as markup. The pairing comes once in the address (#pairing=...), is kept
 // in this browser, and is said first on every connection.
 //
+// In the HydraFE app the address also says `app=1`. The app keeps the
+// Hydras it knows and their pairings, and loads the page with them; the
+// page offers the way back to that list as a link the app catches,
+// `hydra://hydras`.
+//
 // A character is shown in one of three shapes: the workspace, its modules
 // in five zones the player arranges; the side column, the phone's page with
 // its status drawer kept open beside the story; or the phone's page. By the
@@ -35,6 +40,12 @@ import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
 
 const PAIRING_KEY = "hydra.pairing";
+/** Kept for the visit only, so a reload in the app is still in the app. */
+const APP_KEY = "hydra.app";
+/** The app's list of Hydras, where a Hydra's code is scanned. */
+const HYDRAS = "hydra://hydras";
+/** Away this long, the connection is not trusted: the page connects again. */
+const AWAY_MS = 5000;
 const SHOWN_KEY = "hydra.shown";
 const SHAPE_KEY = "hydra.shape";
 /** The shapes a device can choose, and what View calls each. */
@@ -68,21 +79,45 @@ function store(key, value) {
 }
 
 // The pairing: from the address the first time, then from this browser.
-// The address may also name the character to show (`show=4`).
+// The address may also name the character to show (`show=4`), and say the
+// HydraFE app holds the page (`app=1`).
 let pairing = stored(PAIRING_KEY);
+let inApp = visitStored(APP_KEY) === "1";
 {
   const match = location.hash.match(/pairing=([0-9a-f]+)/i);
   const show = location.hash.match(/show=(\d+)/);
+  const app = /(?:^#|&)app=1(?:&|$)/.test(location.hash);
   if (show) store(SHOWN_KEY, show[1]);
   if (match) {
     pairing = match[1];
     store(PAIRING_KEY, pairing);
   }
-  if (match || show) history.replaceState(null, "", location.pathname);
+  if (app) {
+    inApp = true;
+    visitStore(APP_KEY, "1");
+  }
+  if (match || show || app) history.replaceState(null, "", location.pathname);
+}
+
+function visitStored(key) {
+  try {
+    return sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function visitStore(key, value) {
+  try {
+    sessionStorage.setItem(key, value);
+  } catch {
+    // Kept nowhere: the page still knows for as long as it is open.
+  }
 }
 
 let socket = null;
 let retry = 0;
+let retryTimer = null;
 let refused = false;
 const wantedAtStart = stored(SHOWN_KEY);
 // The character wanted shown, by its session's number; null for the hub.
@@ -118,15 +153,27 @@ function banner(text) {
 }
 
 function connect() {
+  clearTimeout(retryTimer);
+  retryTimer = null;
   if (!pairing) {
-    banner("This device is not paired: open the address Hydra's hub shows, or scan its code.");
+    banner(
+      inApp
+        ? "This phone is not paired with this Hydra: scan its code from Hydras."
+        : "This device is not paired: open the address Hydra's hub shows, or scan its code.",
+    );
     showHub();
     return;
   }
   const scheme = location.protocol === "https:" ? "wss" : "ws";
-  socket = new WebSocket(`${scheme}://${location.host}/ws`);
-  socket.onopen = () => send({ t: "hello", pairing });
-  socket.onmessage = (event) => {
+  // Only this connection's own events are heard: one let go of for a new
+  // one ends unheard.
+  const mine = new WebSocket(`${scheme}://${location.host}/ws`);
+  socket = mine;
+  mine.onopen = () => {
+    if (socket === mine) send({ t: "hello", pairing });
+  };
+  mine.onmessage = (event) => {
+    if (socket !== mine) return;
     let message;
     try {
       message = JSON.parse(event.data);
@@ -135,17 +182,50 @@ function connect() {
     }
     heard(message);
   };
-  socket.onclose = () => {
+  mine.onclose = () => {
+    if (socket !== mine) return;
     socket = null;
-    for (const [, pending] of asked) pending.reject(new Error("Hydra is not answering"));
-    asked.clear();
+    unanswered();
     if (refused) return;
     const wait = Math.min(10000, 1000 * 2 ** retry);
     retry += 1;
     banner("Hydra is not answering: trying again…");
-    setTimeout(connect, wait);
+    retryTimer = setTimeout(connect, wait);
   };
 }
+
+/** Every question still waiting is told Hydra is not answering. */
+function unanswered() {
+  for (const [, pending] of asked) pending.reject(new Error("Hydra is not answering"));
+  asked.clear();
+}
+
+/** Connect again at once, letting go of the connection there is. */
+function reconnectNow() {
+  if (refused) return;
+  const old = socket;
+  socket = null;
+  if (old) {
+    old.close();
+    unanswered();
+  }
+  retry = 0;
+  connect();
+}
+
+// A phone that put the page away may have let its connection die without a
+// word, and the wait before the next try may have grown to ten seconds:
+// back after a while, or with no connection, the page connects at once.
+let hiddenAt = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    hiddenAt = Date.now();
+    return;
+  }
+  const away = hiddenAt === null ? 0 : Date.now() - hiddenAt;
+  hiddenAt = null;
+  if (socket === null || away >= AWAY_MS) reconnectNow();
+});
 
 function heard(message) {
   switch (message.t) {
@@ -618,6 +698,8 @@ phone.arrange(drawerSections());
 $("desktop-back").addEventListener("click", backToHub);
 
 $("bottom").addEventListener("click", () => phone.log().toBottom());
+$("hydras").hidden = !inApp;
+$("hydras").href = HYDRAS;
 $("story-bottom").addEventListener("click", () => desktopStory.toBottom());
 
 $("sheet").addEventListener("click", (event) => {
@@ -626,5 +708,29 @@ $("sheet").addEventListener("click", (event) => {
 $("sheet-close").addEventListener("click", closeMenu);
 
 window.addEventListener("pagehide", () => workspace.flush());
+
+// iOS does not shrink the page for the keyboard: it slides what is shown
+// over the page instead. The page follows what is shown (`--vvh`, and the
+// slide undone while there is one), so the command line stays above the
+// keyboard and the header on screen, and a story at its newest line stays
+// there.
+const viewport = window.visualViewport;
+function followViewport() {
+  if (!viewport) return;
+  document.documentElement.style.setProperty("--vvh", `${viewport.height}px`);
+  const slid = viewport.pageTop > 0 ? `translateY(${viewport.pageTop}px)` : "";
+  $("play").style.transform = slid;
+  $("desktop").style.transform = slid;
+  phone.log().resized();
+  desktopStory.resized();
+}
+if (viewport) {
+  viewport.addEventListener("resize", followViewport);
+  viewport.addEventListener("scroll", followViewport);
+  // A slide of the whole document (an iPad's) moves without the viewport
+  // saying so.
+  window.addEventListener("scroll", followViewport);
+  followViewport();
+}
 
 connect();

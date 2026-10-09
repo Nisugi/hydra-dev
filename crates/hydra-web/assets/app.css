@@ -97,6 +97,9 @@ button, input {
   min-height: 48px;
 }
 
+/* The way back to the app's list of Hydras, in the app only. */
+#hydras { margin-left: auto; padding: 8px 4px; color: var(--t-accent); font-weight: 600; text-decoration: none; }
+
 .cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
 .card {
   background: var(--t-surface);
@@ -145,7 +148,7 @@ button, input {
   display: flex;
   flex-direction: column;
   height: 100dvh;
-  height: calc(100dvh - env(safe-area-inset-top));
+  height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top));
 }
 #play[hidden] { display: none; }
 #play > .bar { padding: 0 8px; border-bottom: 1px solid var(--t-line); background: var(--t-surface); }

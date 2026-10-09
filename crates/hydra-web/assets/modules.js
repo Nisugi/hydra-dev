@@ -101,7 +101,18 @@ export class LineLog {
     this.el = el;
     this.tapped = tapped;
     this.drawn = [];
-    el.addEventListener("scroll", () => onScroll(this.atBottom()));
+    // Whether the reader was at the newest line when last seen, as a
+    // change of size moves the bottom away from them.
+    this.following = true;
+    el.addEventListener("scroll", () => {
+      this.following = this.atBottom();
+      onScroll(this.following);
+    });
+  }
+
+  /** The log's box changed size: back to the newest line if the reader was there. */
+  resized() {
+    if (this.following) this.toBottom();
   }
 
   atBottom() {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { Lines, clockOf } from "./modules.js";
+import { LineLog, Lines, clockOf } from "./modules.js";
 
 const line = (text) => ({ kind: "game", runs: [{ text }] });
 const texts = (lines) => lines.lines.map((l) => l.runs.map((r) => r.text).join(""));
@@ -55,4 +55,38 @@ test("a clock reads as one does", () => {
   assert.equal(clockOf(5), "0:05");
   assert.equal(clockOf(245), "4:05");
   assert.equal(clockOf(3750), "1:02:30");
+});
+
+/** A log's box, `height` tall over `content` of lines, scrolled to `top`. */
+function box(content, height, top) {
+  const heard = {};
+  return {
+    el: {
+      scrollHeight: content,
+      clientHeight: height,
+      scrollTop: top,
+      addEventListener: (kind, run) => {
+        heard[kind] = run;
+      },
+    },
+    scrolled: () => heard.scroll(),
+  };
+}
+
+test("a log read at its newest line keeps to it when its box shrinks", () => {
+  const { el, scrolled } = box(1000, 400, 600);
+  const log = new LineLog(el, () => {});
+  scrolled();
+  el.clientHeight = 200;
+  log.resized();
+  assert.equal(el.scrollTop, 1000);
+});
+
+test("a log scrolled back stays where the reader left it when its box shrinks", () => {
+  const { el, scrolled } = box(1000, 400, 100);
+  const log = new LineLog(el, () => {});
+  scrolled();
+  el.clientHeight = 200;
+  log.resized();
+  assert.equal(el.scrollTop, 100);
 });
