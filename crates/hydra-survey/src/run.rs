@@ -307,11 +307,12 @@ impl Walk {
                 continue;
             };
             for (cmd, expected) in route {
+                let from = self.here.clone();
                 let landed = self.step(&cmd).await?;
                 if landed.as_deref() != Some(expected.as_str()) {
                     // Not where the edge led before: planned again from
                     // wherever this is, that edge no longer trusted.
-                    self.graph.forget_edge(&self.here, &cmd);
+                    self.graph.forget_edge(&from, &cmd);
                     break;
                 }
             }

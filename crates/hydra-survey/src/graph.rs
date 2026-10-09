@@ -2,11 +2,12 @@
 //! exits each still has to try, and the edges walked between them. Built
 //! as the walk goes, and built again from the log when a run resumes.
 //!
-//! A room is known again by the identity rule: its uid, with its title and
-//! description the same; or, with no uid, its title, description and
-//! compass the same and reached by the same exit as before. Nothing else
-//! is trusted: a uid alone names two rooms in places, and a title alone
-//! names dozens.
+//! A room is known again by the identity rule: its uid, with its title the
+//! same (a description changes with the light of day, so it is no part of
+//! the rule when a uid is there); or, with no uid, its title, description
+//! and compass the same and reached by the same exit as before. Nothing
+//! else is trusted: a uid alone names two rooms in places, and a title
+//! alone names dozens.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
@@ -165,11 +166,7 @@ impl Graph {
             return self
                 .rooms
                 .values()
-                .find(|room| {
-                    room.seen.uid == seen.uid
-                        && room.seen.title == seen.title
-                        && room.seen.desc == seen.desc
-                })
+                .find(|room| room.seen.uid == seen.uid && room.seen.title == seen.title)
                 .map(|room| room.sid.clone());
         }
         let fits: Vec<&Known> = self
