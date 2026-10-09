@@ -104,7 +104,10 @@ impl Graph {
                         // climb) is no refusal: tried again on a resume.
                         // A locked door stays refused; rattling it again
                         // costs half a minute.
-                        if !wrong_verb(edge) {
+                        // An exit that did nothing and was refused nothing
+                        // (a late answer, a lagging server) is tried again
+                        // too.
+                        if !wrong_verb(edge) && edge.result != EdgeResult::Stayed {
                             room.tried.insert(edge.cmd.clone());
                         }
                     }
@@ -542,11 +545,28 @@ mod tests {
                 result: EdgeResult::Failed,
                 ..Default::default()
             })),
+            record(Body::Edge(crate::log::EdgeRecord {
+                from: b.clone(),
+                cmd: "go rock".to_owned(),
+                result: EdgeResult::Failed,
+                lines: vec!["You're going to have to climb that.".to_owned()],
+                ..Default::default()
+            })),
+            record(Body::Edge(crate::log::EdgeRecord {
+                from: b.clone(),
+                cmd: "s".to_owned(),
+                to: Some(b.clone()),
+                result: EdgeResult::Stayed,
+                ..Default::default()
+            })),
         ];
         let again = Graph::from_records(&records);
         assert_eq!(again.len(), 2);
         assert_eq!(again.edges(), 1);
-        assert_eq!(again.next_untried(&b), None);
+        // The refusal stays tried; the wrong verb and the move that did
+        // nothing are owed again.
+        let owed: Vec<&str> = again.room(&b).expect("b").untried().collect();
+        assert_eq!(owed, ["s", "go rock"]);
         let c = again
             .clone()
             .add_room(seen(None, "C", &[]), Vec::new(), None);
