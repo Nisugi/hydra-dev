@@ -144,7 +144,7 @@ pub async fn survey(
         .ok_or_else(|| "the session has ended".to_owned())?;
     let mut walk = Walk::open(listener, &setting, stop, tell)?;
     let ended = walk.run().await;
-    let done = matches!(ended, Ok(()));
+    let done = matches!(ended, Ok(true));
     let here = walk.here.clone();
     let _ = walk.log.write(Body::Event(EventRecord {
         sid: here,
@@ -158,7 +158,7 @@ pub async fn survey(
         done,
     };
     match ended {
-        Ok(()) | Err(Lost::Stopped) => Ok(summary),
+        Ok(_) | Err(Lost::Stopped) => Ok(summary),
         Err(Lost::Connection) => Err(format!(
             "the connection went; {} rooms are in {}",
             summary.rooms,
@@ -258,7 +258,9 @@ impl Walk {
     }
 
     /// The walk, to its end or a stop.
-    async fn run(&mut self) -> Result<(), Lost> {
+    /// `true` when every exit is tried; `false` when the walk is stuck in a
+    /// room it knows no way out of.
+    async fn run(&mut self) -> Result<bool, Lost> {
         self.settle_here().await?;
         loop {
             if self.stop.is_cancelled() {
@@ -276,7 +278,20 @@ impl Walk {
                 if self.resynced().await? {
                     continue;
                 }
-                return Ok(());
+                if self.graph.untried() == 0 {
+                    return Ok(true);
+                }
+                // Exits are left elsewhere, but no walked edge leads out of
+                // here: a dead end reached by a path that shows no way
+                // back. The obvious ways are tried before giving up.
+                if self.escaped().await? {
+                    continue;
+                }
+                (self.tell)(Progress::Note(format!(
+                    "stuck in {} with no known way out; walk out and survey resume",
+                    self.here
+                )));
+                return Ok(false);
             };
             for (cmd, expected) in route {
                 let landed = self.step(&cmd).await?;
@@ -297,6 +312,7 @@ impl Walk {
         let seen = seen(self.listener.state());
         if let Some(sid) = self.graph.identify(&seen, None) {
             self.here = sid;
+            self.refresh_exits();
             let _ = self.log.write(Body::Event(EventRecord {
                 sid: self.here.clone(),
                 what: Happening::Resumed,
@@ -337,11 +353,9 @@ impl Walk {
             .as_ref()
             .map(|meta| meta.attrs.iter().cloned().collect())
             .unwrap_or_default();
-        let objects: Vec<(String, String)> = state
-            .room
-            .objects
-            .iter()
-            .map(|object| (object.text.clone(), object.noun.clone()))
+        let objects: Vec<(String, String)> = things(state)
+            .into_iter()
+            .map(|(text, noun, _)| (text, noun))
             .collect();
         let sid = self.graph.add_room(seen.clone(), seen.compass.clone(), via);
         record.sid.clone_from(&sid);
@@ -390,6 +404,7 @@ impl Walk {
             .into_iter()
             .map(str::to_owned)
             .chain(self.ranger.then(|| probes::SENSE.to_owned()))
+            .chain(self.ranger.then(|| probes::TRACK_AREA.to_owned()))
             .chain(self.cast.clone())
             .chain([probes::LOCATION.to_owned(), probes::ANAL_ROOM.to_owned()])
             .collect();
@@ -424,6 +439,7 @@ impl Walk {
                     }
                 }
                 probes::LOCATION => record.location = probes::location(&lines),
+                probes::TRACK_AREA => record.tracked = probes::tracked(&lines),
                 probes::ANAL_ROOM => {
                     // The things seen, by their links when the reply has
                     // them, else by their words.
@@ -454,8 +470,14 @@ impl Walk {
     /// entered if new. Where the character now stands when it moved.
     async fn step(&mut self, cmd: &str) -> Result<Option<Sid>, Lost> {
         let from = self.here.clone();
-        let (mut reply, mut texts) = self.moved(cmd).await?;
+        let (mut reply, mut texts, used) = self.moved(cmd).await?;
         texts.extend(reply.texts());
+        // The exit is tried under the command the room listed it by, and
+        // the edge records the command that answered (go turned climb).
+        if used != cmd {
+            self.graph.tried(&from, cmd);
+        }
+        let cmd = used.as_str();
         if !reply.arrived && texts.is_empty() {
             // No answer at all yet: a slow server, not a move that did
             // nothing. Waited for, up to a point.
@@ -491,7 +513,11 @@ impl Walk {
             cmd: cmd.to_owned(),
         };
         let to = match self.graph.identify(&seen, Some(&via)) {
-            Some(sid) => sid,
+            Some(sid) => {
+                self.here.clone_from(&sid);
+                self.refresh_exits();
+                sid
+            }
             None => self.enter(seen, Some(via)).await?,
         };
         self.graph.arrived(&from, cmd, &to);
@@ -511,21 +537,26 @@ impl Walk {
     /// `cmd` sent until the game answers it with something other than a
     /// wait, a stand, a hide, a closed door opened once or a slip: the
     /// answer that counts.
-    async fn moved(&mut self, cmd: &str) -> Result<(hydra_session::ask::Reply, Vec<String>), Lost> {
+    async fn moved(
+        &mut self,
+        cmd: &str,
+    ) -> Result<(hydra_session::ask::Reply, Vec<String>, String), Lost> {
         let mut tries = 0;
         let mut opened = false;
         let mut fell = 0;
+        let mut cmd = cmd.to_owned();
+        let mut reworded = false;
         // What the tries before the answer said: a closed door's opening.
         let mut before: Vec<String> = Vec::new();
         loop {
             self.recover().await?;
-            let sent = self.by_id(cmd);
+            let sent = self.by_id(&cmd);
             let reply = self
                 .listener
                 .ask(&sent, Origin::Survey, ANSWER_WAIT)
                 .await?;
             if reply.arrived {
-                return Ok((reply, before));
+                return Ok((reply, before, cmd));
             }
             let texts = reply.texts();
             let feedback = texts.iter().find_map(|line| classify(line));
@@ -556,7 +587,7 @@ impl Walk {
                 }
                 Some(MoveFeedback::Closed) if !opened => {
                     opened = true;
-                    if let Some(noun) = self.by_id(cmd).strip_prefix("go ") {
+                    if let Some(noun) = self.by_id(&cmd).strip_prefix("go ") {
                         let open = format!("open {noun}");
                         before.extend(texts);
                         let answer = self
@@ -571,16 +602,48 @@ impl Walk {
                         before.extend(said);
                         if locked {
                             // Rattled and locked: the go is not sent again.
-                            return Ok((reply, before));
+                            return Ok((reply, before, cmd));
                         }
                     }
                 }
                 Some(MoveFeedback::FailedRoll { .. }) if fell < 2 => {
                     fell += 1;
                 }
-                Some(_) | None => return Ok((reply, before)),
+                // The game wants the other verb for this thing.
+                Some(MoveFeedback::NeedsClimb) if !reworded && cmd.starts_with("go ") => {
+                    reworded = true;
+                    before.extend(texts);
+                    cmd = format!("climb {}", &cmd["go ".len()..]);
+                }
+                Some(MoveFeedback::NeedsGo) if !reworded && cmd.starts_with("climb ") => {
+                    reworded = true;
+                    before.extend(texts);
+                    cmd = format!("go {}", &cmd["climb ".len()..]);
+                }
+                Some(_) | None => return Ok((reply, before, cmd)),
             }
         }
+    }
+
+    /// The ways out the room shows now that its list lacks: a thing with
+    /// a portal noun, in the objects or linked in the description, seen
+    /// on a later visit or by a later Hydra than the one that recorded
+    /// the room.
+    fn refresh_exits(&mut self) {
+        let ways: Vec<(String, String)> = things(self.listener.state())
+            .into_iter()
+            .filter(|(_, noun, _)| probes::is_portal_noun(noun))
+            .map(|(text, noun, _)| (text, noun))
+            .collect();
+        let sid = self.here.clone();
+        let commands = probes::go_commands(&ways);
+        for (cmd, text) in &commands {
+            self.names
+                .entry((sid.clone(), cmd.clone()))
+                .or_insert_with(|| text.clone());
+        }
+        self.graph
+            .add_exits(&sid, commands.into_iter().map(|(cmd, _)| cmd));
     }
 
     /// `cmd` as sent: a `go` at a thing of the room by the thing's id
@@ -588,16 +651,45 @@ impl Walk {
     /// a noun can name two things and an id names one. As given when the
     /// room does not show the thing now.
     fn by_id(&self, cmd: &str) -> String {
-        let Some(text) = self.names.get(&(self.here.clone(), cmd.to_owned())) else {
+        let Some((verb, rest)) = cmd.split_once(' ') else {
             return cmd.to_owned();
         };
-        self.listener
-            .state()
-            .room
-            .objects
-            .iter()
-            .find(|object| object.text == *text)
-            .map_or_else(|| cmd.to_owned(), |object| format!("go #{}", object.id))
+        let Some(text) = self.names.get(&(self.here.clone(), format!("go {rest}"))) else {
+            return cmd.to_owned();
+        };
+        things(self.listener.state())
+            .into_iter()
+            .find(|(words, _, _)| words == text)
+            .map_or_else(|| cmd.to_owned(), |(_, _, id)| format!("{verb} #{id}"))
+    }
+
+    /// The obvious ways out of a room that shows none: `out`, then the
+    /// way back along the direction it was entered by. Whether one moved
+    /// the character.
+    async fn escaped(&mut self) -> Result<bool, Lost> {
+        let back = self
+            .graph
+            .room(&self.here)
+            .and_then(|room| room.via.as_ref())
+            .and_then(|via| {
+                crate::graph::DIRECTIONS
+                    .iter()
+                    .find(|(dir, _)| *dir == via.cmd)
+                    .map(|(_, back)| (*back).to_owned())
+            });
+        for cmd in std::iter::once("out".to_owned()).chain(back) {
+            let tried = self
+                .graph
+                .room(&self.here)
+                .is_some_and(|room| room.tried.contains(&cmd));
+            if tried {
+                continue;
+            }
+            if self.step(&cmd).await?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Where the character really stands, when that is not where the walk
@@ -674,6 +766,31 @@ impl Walk {
         }
         Ok(())
     }
+}
+
+/// Every thing the room shows with an id: its objects, and the things
+/// linked in its description, where a path out of a dead end is named.
+/// Each as its words, its noun and its id, the objects first.
+fn things(state: &GameState) -> Vec<(String, String, String)> {
+    let mut things: Vec<(String, String, String)> = state
+        .room
+        .objects
+        .iter()
+        .map(|object| (object.text.clone(), object.noun.clone(), object.id.clone()))
+        .collect();
+    for link in state
+        .room
+        .description
+        .iter()
+        .flat_map(hydra_protocol::runs::Runs::objects)
+    {
+        if let LinkKind::Exist { id, noun } = &link.kind
+            && !things.iter().any(|(_, _, had)| had == id)
+        {
+            things.push((link.text.clone(), noun.clone(), id.clone()));
+        }
+    }
+    things
 }
 
 /// The room the state tells, as the survey tells rooms apart.

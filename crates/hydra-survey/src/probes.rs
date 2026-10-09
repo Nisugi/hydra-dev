@@ -14,6 +14,8 @@ pub const SENSE: &str = "sense";
 pub const LOCATION: &str = "location";
 /// The exits that are not the compass's.
 pub const ANAL_ROOM: &str = "anal room";
+/// A Ranger's track: the creatures that have been about.
+pub const TRACK_AREA: &str = "track area";
 
 /// The one-mana spells tried for the cast, first known first: whether
 /// magic works in the room.
@@ -133,6 +135,25 @@ pub fn sensed(lines: &[String]) -> Option<Sensed> {
         overhead,
         exit,
     })
+}
+
+/// The creatures TRACK AREA says have been about, each without its
+/// article: the indented lines after its heading. Empty for a room where
+/// nothing has been, and for town, where a Ranger cannot track.
+#[must_use]
+pub fn tracked(lines: &[String]) -> Vec<String> {
+    let Some(at) = lines
+        .iter()
+        .position(|line| line.contains("telltale signs of the following"))
+    else {
+        return Vec::new();
+    };
+    lines[at + 1..]
+        .iter()
+        .take_while(|line| line.starts_with(' ') || line.starts_with('\t'))
+        .map(|line| article_stripped(line).to_owned())
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// The name LOCATION guesses, if it guessed one.
@@ -389,6 +410,20 @@ mod tests {
             "You carefully assess your surroundings, but find no new insight to the terrain and climate of the \narea.",
         );
         assert_eq!(super::sensed(&none), None);
+    }
+
+    #[test]
+    fn track_area_lists_the_creatures_about() {
+        let reply = lines(
+            "With a careful glance around, you notice telltale signs of the following having been present in the area:
+ a triton brawler
+ a spectral triton protector",
+        );
+        assert_eq!(
+            tracked(&reply),
+            ["triton brawler", "spectral triton protector"]
+        );
+        assert!(tracked(&lines("You don't know how to track creatures within town.")).is_empty());
     }
 
     #[test]

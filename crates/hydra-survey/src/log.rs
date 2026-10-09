@@ -84,6 +84,9 @@ pub struct RoomRecord {
     pub overhead: Option<String>,
     /// From a Ranger's SENSE: the exit it tacks on.
     pub sensed_exit: Option<String>,
+    /// From a Ranger's TRACK AREA: the creatures that have been about.
+    #[serde(default)]
+    pub tracked: Vec<String>,
     /// From LOCATION: the name the game guesses.
     pub location: Option<String>,
 }

@@ -100,7 +100,13 @@ impl Graph {
                         if !room.exits.contains(&edge.cmd) {
                             room.exits.push(edge.cmd.clone());
                         }
-                        room.tried.insert(edge.cmd.clone());
+                        // A refusal that was only the wrong verb (go for a
+                        // climb) is no refusal: tried again on a resume.
+                        // A locked door stays refused; rattling it again
+                        // costs half a minute.
+                        if !wrong_verb(edge) {
+                            room.tried.insert(edge.cmd.clone());
+                        }
                     }
                     if edge.result == EdgeResult::Arrived
                         && let Some(to) = &edge.to
@@ -295,6 +301,19 @@ impl Graph {
         }
         None
     }
+}
+
+/// Whether a failed edge failed only for its verb: the game asked for a
+/// climb where a go was sent, or the other way about.
+fn wrong_verb(edge: &crate::log::EdgeRecord) -> bool {
+    use hydra_model::movement::{MoveFeedback, classify};
+    edge.result == EdgeResult::Failed
+        && edge.lines.iter().any(|line| {
+            matches!(
+                classify(line),
+                Some(MoveFeedback::NeedsClimb | MoveFeedback::NeedsGo)
+            )
+        })
 }
 
 /// The compass tokens, and the way back for each.

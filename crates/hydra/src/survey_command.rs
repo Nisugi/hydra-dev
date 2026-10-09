@@ -165,6 +165,8 @@ fn start(handle: &SessionHandle, roster_name: &str, resume: Resume) -> Notice {
 fn ended_said(summary: &Summary) -> String {
     let how = if summary.done {
         "done: every exit tried"
+    } else if summary.untried > 0 {
+        "stopped with exits left (stuck, or told to); survey resume goes on"
     } else {
         "stopped"
     };
