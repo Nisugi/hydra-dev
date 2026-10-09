@@ -57,8 +57,9 @@
 //!
 //! The game sends a prompt with every chunk, one of effects alone among them.
 //! A prompt is shown after the story has had a line with something to read,
-//! or when it changed (`R>` to `>`), never twice in a row for nothing; a
-//! blank line before anything to read since the prompt is left out. The
+//! or when it changed (`R>` to `>`), never twice in a row for nothing. A
+//! blank line the game sent is its formatting and is shown; a line left
+//! blank by a highlight hiding its words is not. The
 //! live prompt drops its `R` once roundtime has
 //! run out ([`Story::settle`]): the game sends no prompt when it ends.
 
@@ -871,11 +872,15 @@ impl Story {
         if let Some(highlights) = self.highlights.clone() {
             let mut kept = Vec::with_capacity(lines.len());
             for line in lines {
+                let had_words = visible(&line);
                 let response = self.respond(&highlights, &line);
                 if role == Role::Shown {
                     self.attend(response.fired);
                 }
-                if response.squelched {
+                // Squelched, or left blank by what a highlight hid: a blank
+                // the game sent is formatting and stays, one Hydra made is
+                // not.
+                if response.squelched || (had_words && !visible(&response.runs)) {
                     continue;
                 }
                 match response.redirect {
@@ -929,9 +934,6 @@ impl Story {
         let mut shown = false;
         for mut runs in lines {
             let visible = visible(&runs);
-            if main && !visible && !self.since_prompt {
-                continue;
-            }
             shown = true;
             self.since_prompt |= visible;
             if let Some(style) = &style {
@@ -1298,13 +1300,13 @@ mod tests {
     }
 
     #[test]
-    fn a_blank_line_inside_what_the_game_says_stays() {
+    fn a_blank_line_the_game_sent_stays() {
         let mut story = Story::default();
         heard(
             &mut story,
             "\nfirst\n\nsecond\n<prompt time=\"1\">&gt;</prompt>\n",
         );
-        assert_eq!(shown(&story), ["first", "", "second", ">"]);
+        assert_eq!(shown(&story), ["", "first", "", "second", ">"]);
     }
 
     #[test]
