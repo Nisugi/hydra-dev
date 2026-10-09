@@ -82,7 +82,7 @@ impl fmt::Debug for Launch {
 
 /// A roster character as the binary's roster reads it: `GAME:Name`, that one
 /// character whatever other game has one of the same name.
-fn roster_name(game: &str, character: &str) -> String {
+pub(crate) fn roster_name(game: &str, character: &str) -> String {
     format!("{game}:{character}")
 }
 
@@ -98,7 +98,7 @@ pub(crate) fn game_name(code: &str) -> &str {
 /// Whether `character` on `game` is on the session table, live or closed:
 /// it is not waiting to be launched. By game and name: one name on another
 /// game is another character, which by name alone would be hidden.
-fn on_table(view: &HubView<'_>, game: &str, character: &str) -> bool {
+pub(crate) fn on_table(view: &HubView<'_>, game: &str, character: &str) -> bool {
     view.seats.iter().any(|seat| {
         seat.game.eq_ignore_ascii_case(game) && seat.name.eq_ignore_ascii_case(character)
     })

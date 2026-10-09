@@ -43,6 +43,7 @@ mod settings_menu;
 mod snap;
 mod store;
 mod surveyor;
+mod teams;
 mod text;
 mod theme;
 mod theme_editor;

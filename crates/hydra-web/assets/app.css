@@ -115,6 +115,7 @@ button, input {
 .card button.play { background: var(--t-accent); color: var(--t-canvas); border-color: var(--t-accent); font-weight: 600; }
 
 .offered { display: flex; flex-wrap: wrap; gap: 8px; }
+.team { display: flex; flex-direction: column; gap: 2px; }
 
 /* Gauges, on the hub's cards and the play page. */
 .vitals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }

@@ -77,7 +77,7 @@ pub fn run(
     sessions.control(control);
     runtime.block_on(async {
         for (login, password) in logins {
-            if let Err(e) = table.start(login, password, false).await {
+            if let Err(e) = table.start(login, password, false, None).await {
                 eprintln!("[hydra] {e}");
             }
         }

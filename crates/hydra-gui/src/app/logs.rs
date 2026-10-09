@@ -14,10 +14,12 @@ use crate::seat::Seat;
 impl App {
     /// Open `seat`'s log window, making it the first time.
     pub(super) fn open_log(&mut self, seat: &Seat) {
-        self.logs
-            .entry(seat.id)
-            .or_insert_with(|| Logs::new(&format!("{}:{}", seat.game, seat.name)))
-            .open = true;
+        let logs = self.logs.entry(seat.id).or_insert_with(|| {
+            let mut logs = Logs::new(&format!("{}:{}", seat.game, seat.name));
+            logs.place = crate::placement::seat_key("log", seat);
+            logs
+        });
+        logs.open = true;
     }
 
     /// Draw each open log window, and run what each asked to read. A window
@@ -27,8 +29,8 @@ impl App {
         self.logs.retain(|session, logs| {
             let stays = seats.iter().any(|seat| seat.id == *session);
             // Closed with its character, so it opens where it was left.
-            if !stays && let Some((game, name)) = logs.character.split_once(':') {
-                placements.closed(&crate::placement::key("log", game, name));
+            if !stays && !logs.place.is_empty() {
+                placements.closed(&logs.place);
             }
             stays
         });
@@ -39,9 +41,10 @@ impl App {
             };
             logs.dropped = seat.log().map_or(0, hydra_session::PlayerLog::dropped);
             let viewport = egui::ViewportId::from_hash_of(("log", seat.id));
+            let place = logs.place.clone();
             let closed = self.placements.show(
                 context,
-                &crate::placement::key("log", &seat.game, &seat.name),
+                &place,
                 viewport,
                 ([1000.0, 640.0], format!("Log — {} — {TITLE}", seat.name)),
                 |ui| {

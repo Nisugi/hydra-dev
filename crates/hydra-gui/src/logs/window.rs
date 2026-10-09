@@ -28,6 +28,10 @@ pub(crate) enum Tab {
 pub(crate) struct Logs {
     /// Whose log, as the table named the character.
     pub(crate) character: String,
+    /// The key its window's place is kept by, as its character's seat gave
+    /// it on opening: by the time the window goes with its character, the
+    /// seat that knew its team is gone. Empty until it opens.
+    pub(crate) place: String,
     /// Whether it is showing.
     pub(crate) open: bool,
     pub(super) tab: Tab,
@@ -72,6 +76,7 @@ impl Logs {
     pub(crate) fn new(character: &str) -> Self {
         Self {
             character: character.to_owned(),
+            place: String::new(),
             open: true,
             tab: Tab::Recent,
             days: Vec::new(),

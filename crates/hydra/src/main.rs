@@ -36,6 +36,7 @@ mod status;
 mod survey_command;
 mod table;
 mod targetid_command;
+mod teams;
 mod theme_command;
 mod timer_command;
 mod travel_command;

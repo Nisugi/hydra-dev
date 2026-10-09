@@ -269,8 +269,7 @@ impl App {
         self.characters.retain(|id, character| {
             let stays = seats.iter().any(|seat| seat.id == *id);
             if !stays {
-                let (game, name) = (&character.seat.game, &character.seat.name);
-                placements.closed(&placement::key("play", game, name));
+                placements.closed(&placement::seat_key("play", &character.seat));
             }
             stays
         });
@@ -676,7 +675,7 @@ impl App {
                 .filter(|(id, _)| *id != seat.id)
                 .map(|(_, other)| other.clone())
                 .collect();
-            let place = placement::key("play", &seat.game, &seat.name);
+            let place = placement::seat_key("play", &seat);
             // With Hydra's own title bar the window has no system frame;
             // egui sends the change when the setting flips.
             let builder = self
@@ -877,6 +876,7 @@ impl App {
             seats: &glance.seats,
             offered: &glance.offered,
             roster: &glance.roster,
+            teams: &glance.teams,
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
             web_at: glance.web_at.as_ref(),

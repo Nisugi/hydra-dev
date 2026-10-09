@@ -53,6 +53,11 @@ pub enum In {
         /// The name the hub offered it by.
         name: String,
     },
+    /// Start a team by its name: each of its characters not playing.
+    LaunchTeam {
+        /// The team's name.
+        name: String,
+    },
     /// Start a character whose connection ended, again.
     Reconnect {
         /// Its session's number.
@@ -287,8 +292,19 @@ pub struct HubOut {
     /// The roster's characters that can be started, by the names they are
     /// started by, not running.
     pub offered: Vec<String>,
+    /// The teams kept, each started with one tap.
+    pub teams: Vec<TeamOut>,
     /// The binary's last answer, while the hub shows it.
     pub said: Option<String>,
+}
+
+/// A team, as the page's hub shows it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct TeamOut {
+    /// Its name, which starts it.
+    pub name: String,
+    /// Its characters, by name.
+    pub members: Vec<String>,
 }
 
 /// One character on the hub.

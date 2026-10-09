@@ -457,6 +457,23 @@ impl Page {
                 })
                 .collect(),
             offered: glance.offered,
+            teams: glance
+                .teams
+                .iter()
+                .map(|team| wire::TeamOut {
+                    name: team.name.clone(),
+                    members: team
+                        .members
+                        .iter()
+                        .map(|member| {
+                            member
+                                .split_once(':')
+                                .map_or(member.as_str(), |(_, name)| name)
+                                .to_owned()
+                        })
+                        .collect(),
+                })
+                .collect(),
             said: glance.said,
         }
     }
@@ -478,6 +495,7 @@ impl Page {
             In::Link { link } => self.link(link),
             In::Choose { command } => self.game_said(&command),
             In::Launch { name } => self.request(HubRequest::Add(name)).await,
+            In::LaunchTeam { name } => self.request(HubRequest::LaunchTeam(name)).await,
             In::Reconnect { id } => self.request(HubRequest::Reconnect(id)).await,
             In::Remove { id } => self.request(HubRequest::Remove(id)).await,
             In::Streams { ids } => {

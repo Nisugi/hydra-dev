@@ -124,6 +124,9 @@ pub struct Seat {
     /// Its session's player log, when it keeps one: the log window flushes
     /// it before it reads.
     log: std::sync::OnceLock<hydra_session::PlayerLog>,
+    /// The team it was started with, when it was: its windows are kept where
+    /// the team puts them.
+    team: std::sync::OnceLock<String>,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
     /// Its skill trainer (`trainer.rs`).
@@ -169,6 +172,7 @@ impl Seat {
             lifecycle: Mutex::new(State::Connecting),
             typed,
             log: std::sync::OnceLock::new(),
+            team: std::sync::OnceLock::new(),
             handle: Some(handle.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
@@ -199,6 +203,7 @@ impl Seat {
             lifecycle: Mutex::new(State::Ready),
             typed,
             log: std::sync::OnceLock::new(),
+            team: std::sync::OnceLock::new(),
             handle: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
@@ -211,6 +216,19 @@ impl Seat {
     /// Once; a second is ignored.
     pub fn keep_log(&self, log: hydra_session::PlayerLog) {
         let _ = self.log.set(log);
+    }
+
+    /// It was started with the team `team`: its windows are kept where the
+    /// team puts them. Said before it is seated, so its windows open there;
+    /// once, a second is ignored.
+    pub fn in_team(&self, team: String) {
+        let _ = self.team.set(team);
+    }
+
+    /// The team it was started with, when it was.
+    #[must_use]
+    pub fn team(&self) -> Option<&str> {
+        self.team.get().map(String::as_str)
     }
 
     /// Its command symbol as its session holds it now; `None` before the

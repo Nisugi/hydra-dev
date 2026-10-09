@@ -23,7 +23,15 @@ use hydra_ui::{Account, HubRequest, Listing, Saved};
 use tokio::sync::broadcast::error::RecvError;
 
 use crate::account::{self, Login};
-use crate::roster;
+use crate::{roster, teams};
+
+/// A character on the table, as it was started: what reconnecting it logs
+/// in, and the team it came with, which a reconnect keeps.
+#[derive(Clone, Debug)]
+struct Started {
+    login: Login,
+    team: Option<String>,
+}
 
 /// Every character this process runs, and the windows that show them.
 pub(crate) struct Table {
@@ -33,7 +41,7 @@ pub(crate) struct Table {
     /// The data folder: the roster, the certificate pin.
     dir: PathBuf,
     /// Each character on the table, by session: what reconnecting it logs in.
-    started: Mutex<BTreeMap<SessionId, Login>>,
+    started: Mutex<BTreeMap<SessionId, Started>>,
     /// The crit tables every session shares, built as the first character
     /// starts: a Hydra resting with none playing does not hold them.
     crit: OnceLock<Option<Arc<hydra_model::crit::CritTables>>>,
@@ -58,8 +66,6 @@ impl Table {
         })
     }
 
-    /// Start `login` with `password` and seat it; its password kept in the
-    /// keyring once proven when `keep`.
     /// Every character running, for `.to` and `.all`: a closure over the
     /// table, held weakly, so a session's command line does not keep the
     /// table alive.
@@ -84,11 +90,15 @@ impl Table {
         })
     }
 
+    /// Start `login` with `password` and seat it; its password kept in the
+    /// keyring once proven when `keep`. Started with a `team`, its windows
+    /// go where that team keeps them.
     pub(crate) async fn start(
         self: &Arc<Self>,
         login: Login,
         password: String,
         keep: bool,
+        team: Option<String>,
     ) -> Result<SessionId, String> {
         let character = login.character.clone();
         if self.closing.load(Ordering::SeqCst) {
@@ -137,11 +147,21 @@ impl Table {
         if let Some(log) = log {
             seat.keep_log(log);
         }
+        // Before it is seated, so its windows open where the team keeps them.
+        if let Some(team) = &team {
+            seat.in_team(team.clone());
+        }
         self.sessions.attach(seat);
         self.started
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(id, login.clone());
+            .insert(
+                id,
+                Started {
+                    login: login.clone(),
+                    team,
+                },
+            );
         let table = Arc::clone(self);
         self.runtime.spawn(async move {
             table
@@ -197,7 +217,12 @@ impl Table {
                 };
                 let name = typed.character.clone();
                 match self
-                    .start(typed, login.password.expose().to_owned(), login.remember)
+                    .start(
+                        typed,
+                        login.password.expose().to_owned(),
+                        login.remember,
+                        None,
+                    )
                     .await
                 {
                     Ok(_) => format!("Logging {name} in."),
@@ -205,7 +230,7 @@ impl Table {
                 }
             }
             HubRequest::Remove(id) => match self.take_off(SessionId(id)).await {
-                Some(login) => format!("{} has quit.", login.character),
+                Some(started) => format!("{} has quit.", started.login.character),
                 None => "That character is no longer on the table.".to_owned(),
             },
             HubRequest::Reconnect(id) => self.reconnect(SessionId(id)).await,
@@ -225,6 +250,13 @@ impl Table {
                 let failed = self.settings(&change.character);
                 return if failed.is_empty() { done.said } else { failed };
             }
+            HubRequest::SaveTeam { was, team } => {
+                teams::keep(&self.dir, was.as_deref(), &team).unwrap_or_else(|why| why)
+            }
+            HubRequest::ForgetTeam(name) => {
+                teams::forget(&self.dir, &name).unwrap_or_else(|e| e.to_string())
+            }
+            HubRequest::LaunchTeam(name) => self.launch_team(&name).await,
             HubRequest::Shutdown => {
                 eprintln!("[hydra] shut down from the hub");
                 self.closing.store(true, Ordering::SeqCst);
@@ -284,10 +316,72 @@ impl Table {
             game_code: entry.game_code,
         };
         let character = login.character.clone();
-        match self.start(login, password, false).await {
+        match self.start(login, password, false, None).await {
             Ok(_) => format!("Starting {character}."),
             Err(e) => e,
         }
+    }
+
+    /// Start the team `name`: each of its characters not already playing,
+    /// with its kept password, seated with the team so its windows go where
+    /// the team keeps them. A character already playing is left as it is,
+    /// its windows where they are.
+    async fn launch_team(self: &Arc<Self>, name: &str) -> String {
+        let team = match teams::find(&self.dir, name) {
+            Ok(Some(team)) => team,
+            Ok(None) => return format!("No team is called {name}."),
+            Err(e) => return e.to_string(),
+        };
+        let running = self.playing().await;
+        let (mut starting, mut playing, mut not) = (Vec::new(), Vec::new(), Vec::new());
+        for member in &team.members {
+            let entry = match roster::find(&self.dir, member) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => {
+                    not.push(format!("{member} is not on the roster"));
+                    continue;
+                }
+                Err(e) => {
+                    not.push(e.to_string());
+                    continue;
+                }
+            };
+            if running.iter().any(|(game, character)| {
+                game.eq_ignore_ascii_case(&entry.game_code)
+                    && character.eq_ignore_ascii_case(&entry.character)
+            }) {
+                playing.push(entry.character);
+                continue;
+            }
+            let Some(password) = account::kept(&entry.account) else {
+                not.push(format!("no password is kept for {}", entry.account));
+                continue;
+            };
+            let login = Login {
+                character: entry.character,
+                account: entry.account,
+                game_code: entry.game_code,
+            };
+            let character = login.character.clone();
+            match self
+                .start(login, password, false, Some(team.name.clone()))
+                .await
+            {
+                Ok(_) => starting.push(character),
+                Err(e) => not.push(e),
+            }
+        }
+        let mut said = Vec::new();
+        if !starting.is_empty() {
+            said.push(format!("Starting {}: {}.", team.name, starting.join(", ")));
+        }
+        if !playing.is_empty() {
+            said.push(format!("Playing already: {}.", playing.join(", ")));
+        }
+        if !not.is_empty() {
+            said.push(format!("Not started: {}.", not.join("; ")));
+        }
+        said.join(" ")
     }
 
     /// Start a character whose connection has ended, again.
@@ -302,7 +396,7 @@ impl Table {
             None => "That character is no longer on the table.".to_owned(),
             Some(true) => "That character is still connected.".to_owned(),
             Some(false) => {
-                let Some(login) = self.take_off(id).await else {
+                let Some(Started { login, team }) = self.take_off(id).await else {
                     return "That character is no longer on the table.".to_owned();
                 };
                 let Some(password) = account::kept(&login.account) else {
@@ -312,7 +406,8 @@ impl Table {
                     );
                 };
                 let character = login.character.clone();
-                match self.start(login, password, false).await {
+                // Still with its team, its windows where the team keeps them.
+                match self.start(login, password, false, team).await {
                     Ok(_) => format!("Reconnecting {character}."),
                     Err(e) => e,
                 }
@@ -320,8 +415,9 @@ impl Table {
         }
     }
 
-    /// Take `id` off the table and stop it: its login, if it was there.
-    async fn take_off(&self, id: SessionId) -> Option<Login> {
+    /// Take `id` off the table and stop it: how it was started, if it was
+    /// there.
+    async fn take_off(&self, id: SessionId) -> Option<Started> {
         let hosted = self.host.lock().await.take(id)?;
         self.sessions.detach(id.0);
         let character = hosted.who.character.clone();
@@ -379,16 +475,21 @@ impl Table {
         said
     }
 
-    /// Tell the hub which characters it can start, and its roster cards.
-    pub(crate) async fn offer(&self) {
-        let running: Vec<(String, String)> = self
-            .host
+    /// Each character running now, as its game and name.
+    async fn playing(&self) -> Vec<(String, String)> {
+        self.host
             .lock()
             .await
             .sessions()
             .filter(|(_, hosted)| hosted.is_running())
             .map(|(_, hosted)| (hosted.who.game.clone(), hosted.who.character.clone()))
-            .collect();
+            .collect()
+    }
+
+    /// Tell the hub which characters it can start, its roster cards, and
+    /// the teams.
+    pub(crate) async fn offer(&self) {
+        let running = self.playing().await;
         let roster = roster::all(&self.dir).unwrap_or_else(|why| {
             eprintln!("[hydra] the roster could not be read: {why}");
             Vec::new()
@@ -401,6 +502,11 @@ impl Table {
                 .map(|entry| entry.card(account::saved(&entry.account)))
                 .collect(),
         );
+        self.sessions
+            .teams(teams::all(&self.dir).unwrap_or_else(|why| {
+                eprintln!("[hydra] the teams could not be read: {why}");
+                Vec::new()
+            }));
     }
 
     /// Quit every character, in order.

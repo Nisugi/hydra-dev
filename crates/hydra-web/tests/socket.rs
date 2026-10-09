@@ -186,6 +186,27 @@ async fn a_launch_is_asked_as_the_hub_asks_it() {
     say(&mut socket, json!({"t": "launch", "name": "Other"})).await;
     let said = next(&mut socket, "said").await;
     assert_eq!(said["text"], "Asked: Add(\"Other\")");
+    say(&mut socket, json!({"t": "launch_team", "name": "Hunt"})).await;
+    let said = next(&mut socket, "said").await;
+    assert_eq!(said["text"], "Asked: LaunchTeam(\"Hunt\")");
+}
+
+/// The teams kept are on the page's hub, each character by its name.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_teams_are_on_the_hub() {
+    let (sessions, _game, port) = served().await;
+    sessions.teams(vec![hydra_ui::TeamCard {
+        name: "Hunt".to_owned(),
+        members: vec!["GS3:Tester".to_owned(), "GS3:Other".to_owned()],
+    }]);
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    let hub = next(&mut socket, "hub").await;
+    assert_eq!(
+        hub["teams"],
+        json!([{"name": "Hunt", "members": ["Tester", "Other"]}])
+    );
 }
 
 /// The page's own files are served, and nothing else.

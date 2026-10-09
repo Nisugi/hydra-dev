@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use hydra_ui::settings::Page;
 use hydra_ui::theme::Palette;
-use hydra_ui::{HubControl, HubRequest, Listing, RosterCard};
+use hydra_ui::{HubControl, HubRequest, Listing, RosterCard, TeamCard};
 use tokio::sync::watch;
 
 use crate::highlights::Highlights;
@@ -59,6 +59,7 @@ struct Board {
     seats: Vec<Arc<Seat>>,
     offered: Vec<String>,
     roster: Vec<RosterCard>,
+    teams: Vec<TeamCard>,
     listing: Option<Listing>,
     said: Option<(String, Instant)>,
     control: Option<HubControl>,
@@ -78,6 +79,8 @@ pub struct Glance {
     pub offered: Vec<String>,
     /// Every character on the roster.
     pub roster: Vec<RosterCard>,
+    /// Every team kept.
+    pub teams: Vec<TeamCard>,
     /// The last account the login service listed.
     pub listing: Option<Listing>,
     /// The binary's last answer, while it is shown.
@@ -145,6 +148,12 @@ impl Sessions {
     /// Every character on the roster.
     pub fn roster(&self, roster: Vec<RosterCard>) {
         self.board().roster = roster;
+        self.wake.hub();
+    }
+
+    /// Every team kept.
+    pub fn teams(&self, teams: Vec<TeamCard>) {
+        self.board().teams = teams;
         self.wake.hub();
     }
 
@@ -249,6 +258,7 @@ impl Sessions {
             seats: board.seats.clone(),
             offered: board.offered.clone(),
             roster: board.roster.clone(),
+            teams: board.teams.clone(),
             listing: board.listing.clone(),
             said: board
                 .said

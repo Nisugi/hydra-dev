@@ -6,6 +6,10 @@
 //! kept by game and name, as its layout is, so it comes back after a restart
 //! as well as after a close.
 //!
+//! A character started with a team keeps its windows where that team puts
+//! them, under the team's own key: `team:hunt:play:GS3:nisugi`. The first
+//! time a team starts it, a window opens where the character's own goes.
+//!
 //! # A window is placed once, as it opens
 //!
 //! egui sends a window its builder's position and size again whenever the
@@ -67,6 +71,25 @@ pub(crate) fn key(kind: &str, game: &str, name: &str) -> String {
     format!("{kind}:{game}:{}", name.to_lowercase())
 }
 
+/// The key `seat`'s window of `kind` is kept by: its character's own
+/// ([`key`]), or, started with a team, the team's: `team:hunt:play:GS3:nisugi`.
+#[must_use]
+pub(crate) fn seat_key(kind: &str, seat: &crate::seat::Seat) -> String {
+    let own = key(kind, &seat.game, &seat.name);
+    match seat.team() {
+        Some(team) => format!("team:{}:{own}", team.to_lowercase()),
+        None => own,
+    }
+}
+
+/// The character's own key under a team's (`team:hunt:play:GS3:nisugi` is
+/// `play:GS3:nisugi`): where its window opens the first time the team
+/// starts it.
+fn own_key(key: &str) -> Option<&str> {
+    let (_team, own) = key.strip_prefix("team:")?.split_once(':')?;
+    Some(own)
+}
+
 impl Placements {
     /// The places kept in `data`'s file. A missing or unreadable file keeps
     /// nothing, and every window opens at its default.
@@ -85,12 +108,16 @@ impl Placements {
     }
 
     /// The builder for the window `key`: where it was last, or `size` at the
-    /// system's choice of place the first time. Fixed while it stays open.
+    /// system's choice of place the first time. A team's window with no
+    /// place yet opens where its character's own was. Fixed while it stays
+    /// open.
     pub(crate) fn builder(&mut self, key: &str, size: [f32; 2]) -> egui::ViewportBuilder {
-        let place = *self
-            .opened
-            .entry(key.to_owned())
-            .or_insert_with(|| self.kept.get(key).copied());
+        let kept = &self.kept;
+        let place = *self.opened.entry(key.to_owned()).or_insert_with(|| {
+            kept.get(key)
+                .or_else(|| own_key(key).and_then(|own| kept.get(own)))
+                .copied()
+        });
         let builder = egui::ViewportBuilder::default();
         match place {
             Some(place) => builder
@@ -264,6 +291,48 @@ mod tests {
             "written at close"
         );
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A character started with a team keeps its windows under the team's
+    /// key. The first time, a window opens where the character's own went;
+    /// moved, it is kept for that team, and the character's own place is
+    /// left where it was.
+    #[test]
+    fn a_teams_window_opens_where_its_own_went_then_keeps_its_own_place() {
+        let (seat, _lines) = crate::seat::Seat::idle(1, "Nisugi");
+        let own = seat_key("play", &seat);
+        assert_eq!(own, "play:GS3:nisugi");
+        seat.in_team("Hunt".to_owned());
+        let team = seat_key("play", &seat);
+        assert_eq!(team, "team:hunt:play:GS3:nisugi");
+
+        let now = Instant::now();
+        let mut places = Placements::default();
+        places.builder(&own, [980.0, 680.0]);
+        places.note(&own, &seen(100.0, 50.0, 800.0, 600.0), now);
+        places.closed(&own);
+
+        let first = places.builder(&team, [980.0, 680.0]);
+        assert_eq!(
+            first.position,
+            Some(egui::pos2(100.0, 50.0)),
+            "where its own went"
+        );
+        places.note(&team, &seen(900.0, 50.0, 500.0, 400.0), now);
+        places.closed(&team);
+
+        let again = places.builder(&team, [980.0, 680.0]);
+        assert_eq!(
+            again.position,
+            Some(egui::pos2(900.0, 50.0)),
+            "the team's own"
+        );
+        let alone = places.builder(&own, [980.0, 680.0]);
+        assert_eq!(
+            alone.position,
+            Some(egui::pos2(100.0, 50.0)),
+            "its own, unmoved"
+        );
     }
 
     /// While a window stays open its builder does not follow it, or every

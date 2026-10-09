@@ -339,6 +339,20 @@ function drawHub(hub) {
     offered.append(button(`Launch ${name}`, () => send({ t: "launch", name })));
   }
   $("no-offered").hidden = hub.offered.length > 0;
+  // Teams are made in the desktop's hub; here each starts with a tap, its
+  // characters said beside it.
+  const teams = $("teams");
+  teams.replaceChildren();
+  for (const team of hub.teams) {
+    const el = document.createElement("div");
+    el.className = "team";
+    const members = document.createElement("span");
+    members.className = "small muted";
+    members.textContent = team.members.join(", ");
+    el.append(button(`Launch ${team.name}`, () => send({ t: "launch_team", name: team.name })), members);
+    teams.append(el);
+  }
+  $("teams-part").hidden = hub.teams.length === 0;
   if (hub.said) say(hub.said);
 }
 

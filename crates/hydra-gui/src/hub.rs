@@ -1,8 +1,9 @@
-//! The hub: every character this Hydra runs, at a glance, in four tabs --
+//! The hub: every character this Hydra runs, at a glance, in five tabs --
 //! *Live*, the characters whose connection is open or being retried;
 //! *Closed*, those that stopped by themselves this run, with why, to
 //! reconnect or remove; *Not launched*, the roster's characters not running;
-//! and *New login*, a login by account (`launch.rs`).
+//! *Teams*, roster characters started together (`teams.rs`); and *New
+//! login*, a login by account (`launch.rs`).
 //!
 //! A card is drawn from its seat:
 //! who, how it is connected, its four gauges, and what else a player glances
@@ -16,7 +17,7 @@
 
 use hydra_model::state::group::Leader;
 use hydra_session::State;
-use hydra_ui::{HubRequest, Listing, PlayView, RosterCard};
+use hydra_ui::{HubRequest, Listing, PlayView, RosterCard, TeamCard};
 
 use crate::bar::{Amount, Bar};
 use crate::seat::Seat;
@@ -32,6 +33,8 @@ pub(crate) enum Tab {
     Closed,
     /// The roster's characters not on the table.
     NotLaunched,
+    /// The teams kept, and their editor.
+    Teams,
     /// A login by account, and the kept passwords.
     NewLogin,
 }
@@ -111,6 +114,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) offered: &'a [String],
     /// Every character on the roster.
     pub(crate) roster: &'a [RosterCard],
+    /// Every team kept.
+    pub(crate) teams: &'a [TeamCard],
     /// The last account whose characters the login service listed.
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
@@ -129,6 +134,8 @@ pub(crate) struct Hub {
     /// What the Not launched and New login tabs are typing, and the account
     /// logged in.
     launch: crate::launch::Launch,
+    /// The team the Teams tab is making or changing.
+    teams: crate::teams::Teams,
     /// Every card's width, as the player last dragged it.
     pub(crate) card_width: CardWidth,
     /// What the window itself last had to say: a setting not kept.
@@ -190,6 +197,11 @@ impl Hub {
                 &mut self.tab,
                 Tab::NotLaunched,
                 format!("Not launched ({})", crate::launch::waiting(view).len()),
+            );
+            ui.selectable_value(
+                &mut self.tab,
+                Tab::Teams,
+                format!("Teams ({})", view.teams.len()),
             );
             ui.selectable_value(&mut self.tab, Tab::NewLogin, "New login");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -262,6 +274,7 @@ impl Hub {
                     &mut asked,
                 ),
                 Tab::NotLaunched => self.launch.show(ui, view, width, &mut asked),
+                Tab::Teams => self.teams.show(ui, view, &mut asked),
                 Tab::NewLogin => self.launch.show_login(ui, view, &mut asked),
             }
         });
@@ -640,6 +653,7 @@ mod tests {
                     seats: &[],
                     offered: &["Nisugi".to_owned()],
                     roster: &scene.roster,
+                    teams: &[],
                     listing: scene.listing.as_ref(),
                     said: None,
                     web_at: None,
@@ -670,6 +684,7 @@ mod tests {
                     seats: &seats,
                     offered: &[],
                     roster: &[],
+                    teams: &[],
                     listing: None,
                     said: None,
                     web_at: None,

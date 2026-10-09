@@ -1,7 +1,8 @@
 //! What a hub asks of whoever runs the sessions: start a character, quit
-//! one, log a stopped one back in, shut Hydra down; and, from the window's
-//! Not launched tab, log one in by what was typed, list an account's
-//! characters, and keep the roster and the kept passwords.
+//! one, log a stopped one back in, start a team, shut Hydra down; and, from
+//! the window's Not launched, New login and Teams tabs, log one in by what
+//! was typed, list an account's characters, and keep the roster, the teams
+//! and the kept passwords.
 //!
 //! One answerer, the binary, which alone knows the roster and the keyring.
 //! Here, without a toolkit, so a later web hub names the same requests.
@@ -46,6 +47,19 @@ pub enum HubRequest {
     /// Change one setting on a character's page; the binary says what it
     /// did and gives the window the pages as they are now.
     Change(crate::settings::Change),
+    /// Keep this team: a new one, or the one named `was`, perhaps renamed.
+    SaveTeam {
+        /// The name of the team it replaces, when it is an edit.
+        was: Option<String>,
+        /// The team as it is to be kept.
+        team: TeamCard,
+    },
+    /// Forget the team of this name.
+    ForgetTeam(String),
+    /// Start the team of this name: each of its characters not already
+    /// playing, with its kept password, its windows where the team keeps
+    /// them.
+    LaunchTeam(String),
 }
 
 /// An account logged in to list its characters: the Not launched tab's login,
@@ -142,6 +156,17 @@ pub struct RosterCard {
     pub kept: bool,
     /// Whether the player starred it.
     pub favourite: bool,
+}
+
+/// A team: roster characters started together, each of its windows kept
+/// where it was put for this team, apart from where the character's own
+/// go. One character per account, since an account plays one at a time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TeamCard {
+    /// Its name, as the player spells it.
+    pub name: String,
+    /// Its characters, each as the roster names it: `GAME:Name`.
+    pub members: Vec<String>,
 }
 
 /// What answers a hub's requests: the owner of the session table. It returns
