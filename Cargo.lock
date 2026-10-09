@@ -1736,7 +1736,7 @@ dependencies = [
 [[package]]
 name = "gs_field"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 dependencies = [
  "anyhow",
  "dirs",
@@ -1753,7 +1753,7 @@ dependencies = [
 [[package]]
 name = "gs_field_egui"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 dependencies = [
  "bytemuck",
  "egui",
@@ -1768,7 +1768,7 @@ dependencies = [
 [[package]]
 name = "gs_puppet"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 dependencies = [
  "egui",
  "rig",
@@ -4053,7 +4053,7 @@ dependencies = [
 [[package]]
 name = "rig"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 dependencies = [
  "png 0.17.16",
  "rig_bake",
@@ -4065,7 +4065,7 @@ dependencies = [
 [[package]]
 name = "rig_bake"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 
 [[package]]
 name = "rodio"
@@ -5284,7 +5284,7 @@ dependencies = [
 [[package]]
 name = "vellum_light"
 version = "0.1.0"
-source = "git+https://github.com/Nisugi/gs_studio?branch=main#6632eb65f8c2983b23c4ac3a7c6e46d8625a407d"
+source = "git+https://github.com/Nisugi/gs_studio?branch=main#afc99ebda3ede09b38131317013e77cf696da41b"
 
 [[package]]
 name = "version_check"
