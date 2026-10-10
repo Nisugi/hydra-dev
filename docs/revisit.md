@@ -201,15 +201,19 @@ that size. A build with `measure` now splits *other* by the name of the
 thread that made it, not yet run. The doll would then be the most held of
 all, about 380 MB drawn plus what its loaders keep.
 
-When to let go, as the author set it: one minute after a character's
-session is over for good (not while it is reconnecting), its seat, state
-and story go; once nothing plays and no window is open for that minute,
-the shared data goes too. The minute is a setting. Open: whether Hydra
-then starts itself again fresh in the background, which gives back
-everything, the doll's library and the graphics driver's leftovers
-included, or drops each load-once table (about 25 across the model, the
-map and the windows, and the doll's cache in `gs_field_egui`). Waits on
-`gs_studio`'s crate changes, which change what the doll uses.
+Built: Hydra starts fresh. Once nothing has played and no window has been
+open for a minute (the Window page's *Start fresh after*, 0 never), after
+a character has played or the windows have been open, it starts the next
+Hydra in the background, resting, and leaves; the next waits for its lock
+and the web page's port. Everything goes, the doll's library and the
+graphics driver's leftovers included. Not yet run live. To see: the
+memory line after it, the tray icon coming back, a phone on the hub
+finding the next, the log of a Hydra run from a terminal going on in the
+data folder's `hydra.log`.
+
+Not built: while other characters still play, a character whose session
+is over for good keeps its seat, state and story until it starts again or
+Hydra starts fresh.
 
 ### Bard song costs
 

@@ -20,6 +20,10 @@
 //! - **The web page**: off unless switched on, and the port it is served
 //!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
 //!   that has the pairing can play; the hub shows the address.
+//! - **Starting fresh**: how many minutes after the last character stops,
+//!   with no window open, Hydra starts itself again in the background,
+//!   giving back all the memory its play held; [`FRESH_AFTER`] unless
+//!   chosen, 0 never.
 //!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
@@ -41,6 +45,13 @@ pub const RECORD_ENV: &str = "HYDRA_RECORD";
 
 /// The port the web page is served on unless chosen.
 pub const WEB_PORT: u16 = 8040;
+
+/// How many minutes Hydra rests with nothing playing and no window open,
+/// after something has, before it starts fresh, unless chosen.
+pub const FRESH_AFTER: u32 = 1;
+
+/// The most minutes the setting takes: a day.
+const FRESH_MOST: u32 = 24 * 60;
 
 /// The least zoom: everything at half size.
 pub const ZOOM_LEAST: f32 = 0.5;
@@ -71,6 +82,8 @@ struct File {
     zoom: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     volume: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fresh_after: Option<u32>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -144,6 +157,19 @@ impl Own {
     #[must_use]
     pub fn volume(&self) -> u8 {
         self.file.volume.unwrap_or(100).min(100)
+    }
+
+    /// How long Hydra rests with nothing playing and no window open, after
+    /// something has, before it starts fresh: [`FRESH_AFTER`] minutes unless
+    /// chosen; `None`, never.
+    #[must_use]
+    pub fn fresh_after(&self) -> Option<std::time::Duration> {
+        let minutes = self.fresh_minutes();
+        (minutes > 0).then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
+    }
+
+    fn fresh_minutes(&self) -> u32 {
+        self.file.fresh_after.unwrap_or(FRESH_AFTER).min(FRESH_MOST)
     }
 
     /// How large everything is drawn: 1 unless chosen.
@@ -293,7 +319,28 @@ impl Own {
                 },
                 self.zoom_row(),
                 self.volume_row(),
+                self.fresh_row(),
             ],
+        }
+    }
+
+    /// The *Start fresh after* row of the page.
+    fn fresh_row(&self) -> Row {
+        Row {
+            key: "fresh_after".to_owned(),
+            label: "Start fresh after".to_owned(),
+            help: format!(
+                "Minutes after the last character stops, with no window open, \
+                 before Hydra starts itself again in the background, giving back \
+                 all the memory its play held. {FRESH_AFTER} unless chosen; 0 never."
+            ),
+            kind: RowKind::Whole {
+                min: 0,
+                max: FRESH_MOST,
+            },
+            value: Value::Text(self.fresh_minutes().to_string()),
+            here: self.file.fresh_after.is_some(),
+            from: None,
         }
     }
 
@@ -339,8 +386,34 @@ impl Own {
         match key {
             "volume" => Some(self.set_volume_named(named)),
             "zoom" => Some(self.set_zoom_named(named)),
+            "fresh_after" => Some(self.set_fresh_named(named)),
             _ => None,
         }
+    }
+
+    /// The minutes before starting fresh as the page writes them, or back
+    /// to their own. What was done.
+    fn set_fresh_named(&mut self, named: Option<&str>) -> Result<String, String> {
+        let minutes = match named {
+            None => None,
+            Some(typed) => Some(
+                typed
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|minutes| *minutes <= FRESH_MOST)
+                    .ok_or_else(|| {
+                        format!("Starting fresh is after 0 to {FRESH_MOST} minutes, not {typed}.")
+                    })?,
+            ),
+        };
+        let mut file = self.file.clone();
+        file.fresh_after = minutes.filter(|minutes| *minutes != FRESH_AFTER);
+        self.keep(file)?;
+        Ok(match self.fresh_minutes() {
+            0 => "Hydra never starts fresh on its own.".to_owned(),
+            1 => "Hydra starts fresh a minute after the last character stops.".to_owned(),
+            n => format!("Hydra starts fresh {n} minutes after the last character stops."),
+        })
     }
 
     /// The volume as the page writes it, or back to its own. What was done.
@@ -511,6 +584,14 @@ pub fn web_page_port(data: &Path) -> u16 {
     Own::load(data).web_port()
 }
 
+/// How long a Hydra on `data`, the data folder, rests with nothing playing
+/// and no window open, after something has, before it starts fresh; `None`,
+/// never.
+#[must_use]
+pub fn starts_fresh_after(data: &Path) -> Option<std::time::Duration> {
+    Own::load(data).fresh_after()
+}
+
 /// Whether a session started now with `data` as its data folder keeps its
 /// player log: on unless the hub's switch turned it off.
 #[must_use]
@@ -583,6 +664,29 @@ mod tests {
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some(""),
             "1 is written by leaving it out"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A minute unless chosen, 0 never, the file holding nothing of it at a
+    /// minute.
+    #[test]
+    fn starting_fresh_is_after_a_minute_unless_chosen() {
+        use std::time::Duration;
+        let data = std::env::temp_dir().join(format!("hydra-own-fresh-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert_eq!(own.fresh_after(), Some(Duration::from_mins(1)));
+        assert!(own.change("fresh_after", Some("10")).is_ok());
+        assert_eq!(starts_fresh_after(&data), Some(Duration::from_mins(10)));
+        assert!(own.change("fresh_after", Some("0")).is_ok());
+        assert_eq!(starts_fresh_after(&data), None, "0 is never");
+        assert!(own.change("fresh_after", Some("soon")).is_err());
+        assert!(own.change("fresh_after", Some("1")).is_ok());
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "a minute is written by leaving it out"
         );
         let _ = std::fs::remove_dir_all(&data);
     }

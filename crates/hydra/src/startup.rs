@@ -1,6 +1,7 @@
 //! Hydra starting on its own: `hydra serve --detach`, which leaves the
-//! console and rests in the background, and, on Windows, the sign-in entry
-//! that runs it.
+//! console and rests in the background; on Windows, the sign-in entry that
+//! runs it; and a Hydra starting fresh, which starts the next so, with
+//! `--again` (`rest`).
 //!
 //! `--in <dir>` says the working directory, which the data folder and the
 //! logs are found from: at sign-in the system starts Hydra elsewhere. The
@@ -18,11 +19,15 @@ pub(crate) const LOG: &str = "hydra.log";
 const LOG_MOST: u64 = 8 * 1024 * 1024;
 
 /// `serve`'s arguments read: whether to detach, the directory said with
-/// `--in`, and the rest, the characters to start.
+/// `--in`, whether a Hydra starting fresh started this one (`--again`), the
+/// port a team started for the web had the page on (`--web`), and the rest,
+/// the characters to start.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Serve {
     pub(crate) detach: bool,
     pub(crate) dir: Option<PathBuf>,
+    pub(crate) again: bool,
+    pub(crate) web: Option<u16>,
     pub(crate) rest: Vec<String>,
 }
 
@@ -35,21 +40,36 @@ impl Serve {
             match arg.as_str() {
                 "--detach" => serve.detach = true,
                 "--in" => serve.dir = args.next().map(PathBuf::from),
+                "--again" => serve.again = true,
+                "--web" => serve.web = args.next().and_then(|port| port.parse().ok()),
                 _ => serve.rest.push(arg.clone()),
             }
         }
         serve
     }
+
+    /// What a detached start is told: all of this but `--detach` and
+    /// `--in`, the directory being the one it starts in.
+    pub(crate) fn args(&self) -> Vec<String> {
+        let mut args = self.rest.clone();
+        if self.again {
+            args.push("--again".to_owned());
+        }
+        if let Some(port) = self.web {
+            args.extend(["--web".to_owned(), port.to_string()]);
+        }
+        args
+    }
 }
 
-/// Start `hydra serve` with `characters` again, with no console, from the
+/// Start `hydra serve` with `args` again, with no console, from the
 /// working directory, and leave it running: its log goes to the data
 /// folder's [`LOG`].
 ///
 /// # Errors
 ///
 /// The log could not be opened or Hydra could not be started again: why.
-pub(crate) fn detach(characters: &[String]) -> Result<(), String> {
+pub(crate) fn detach(args: &[String]) -> Result<(), String> {
     let data = crate::account::data_dir();
     std::fs::create_dir_all(&data)
         .map_err(|why| format!("The data folder {} cannot be made: {why}", data.display()))?;
@@ -60,7 +80,7 @@ pub(crate) fn detach(characters: &[String]) -> Result<(), String> {
     let mut command = Command::new(exe);
     command
         .arg("serve")
-        .args(characters)
+        .args(args)
         .stdin(Stdio::null())
         .stdout(
             log.try_clone()
@@ -173,8 +193,16 @@ mod tests {
                 detach: true,
                 dir: Some(PathBuf::from("G:\\dev\\hydra")),
                 rest: args("Nisugi Ashryn"),
+                ..Serve::default()
             }
         );
+        let fresh = Serve {
+            again: true,
+            web: Some(8040),
+            ..Serve::default()
+        };
+        assert_eq!(Serve::read(&args("--again --web 8040")), fresh);
+        assert_eq!(Serve::read(&fresh.args()), fresh, "passed on as read");
     }
 
     #[test]

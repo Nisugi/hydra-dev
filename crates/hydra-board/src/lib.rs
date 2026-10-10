@@ -27,7 +27,9 @@ use hydra_ui::theme::Token;
 
 pub use highlights::{Called, Highlights};
 pub use hotbars::{hotbar_command, hotbars_for, hotbars_paths};
-pub use own::{RECORD_ENV, keeps_player_log, records_sessions, web_page, web_page_port};
+pub use own::{
+    RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, web_page, web_page_port,
+};
 pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
 pub use seat::{Seat, Wake, Windows};
 pub use sessions::{Glance, Open, Opener, Sessions, WebAt};

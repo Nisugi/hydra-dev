@@ -12,12 +12,16 @@
 //! port, and leaves: the windows open in the Hydra already running, or its
 //! hub comes to the front when they are open already, shown again if it
 //! was closed.
+//!
+//! A Hydra starting fresh starts the next before it leaves, and that one
+//! waits for the lock to be let go ([`claim_once_left`]), and for the web
+//! page's port ([`until_free`]).
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
 
@@ -35,6 +39,10 @@ const BETWEEN_TRIES: Duration = Duration::from_millis(250);
 const SAY_WAIT: Duration = Duration::from_secs(2);
 /// The longest line a launch is heard to the end of.
 const LONGEST_LINE: u64 = 128;
+/// How long a Hydra started fresh waits for the one before it to leave.
+const LEAVING_WAIT: Duration = Duration::from_secs(30);
+/// How long it waits for the web page's port once it has the lock.
+const PORT_WAIT: Duration = Duration::from_secs(5);
 
 /// What a launch found on its data folder.
 pub(crate) enum Claim {
@@ -89,6 +97,38 @@ pub(crate) fn claim(data: &Path) -> Result<Claim, String> {
     std::fs::write(&said, format!("{port} {key}\n"))
         .map_err(|why| format!("{} cannot be written: {why}", said.display()))?;
     Ok(Claim::First(Held { _lock: lock }, Asks { listener, key }))
+}
+
+/// Claim `data` as [`claim`] does, for a Hydra the one before it started
+/// fresh: while that one holds the lock, it is leaving, and is waited for,
+/// up to [`LEAVING_WAIT`]. Still held after that, another Hydra runs here.
+///
+/// # Errors
+///
+/// As [`claim`].
+pub(crate) fn claim_once_left(data: &Path) -> Result<Claim, String> {
+    claim_within(data, LEAVING_WAIT)
+}
+
+fn claim_within(data: &Path, wait: Duration) -> Result<Claim, String> {
+    let until = Instant::now() + wait;
+    loop {
+        match claim(data)? {
+            Claim::Running if Instant::now() < until => std::thread::sleep(BETWEEN_TRIES),
+            claimed => return Ok(claimed),
+        }
+    }
+}
+
+/// Wait, up to [`PORT_WAIT`], until `port` can be listened on: the Hydra
+/// before this one served its web page there, and lets it go as it ends.
+pub(crate) fn until_free(port: u16) {
+    let until = Instant::now() + PORT_WAIT;
+    while std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).is_err()
+        && Instant::now() < until
+    {
+        std::thread::sleep(BETWEEN_TRIES);
+    }
 }
 
 /// Ask the Hydra running on `data` to open its windows.
@@ -180,6 +220,32 @@ mod tests {
         let (held, _asks) = first(&dir);
         drop(held);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A Hydra started fresh has the lock once the one before it lets go,
+    /// and finds another running when none does.
+    #[test]
+    fn a_fresh_start_waits_for_the_one_before_it_to_leave() {
+        let dir = scratch("fresh");
+        let (held, _asks) = first(&dir);
+        let leaving = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            drop(held);
+        });
+        assert!(matches!(
+            claim_within(&dir, Duration::from_secs(10)).unwrap(),
+            Claim::First(..)
+        ));
+        leaving.join().unwrap();
+
+        let stays = scratch("stays");
+        let (_held, _asks) = first(&stays);
+        assert!(matches!(
+            claim_within(&stays, Duration::from_millis(300)).unwrap(),
+            Claim::Running
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&stays);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

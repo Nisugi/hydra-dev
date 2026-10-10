@@ -239,6 +239,13 @@ impl Sessions {
         self.serve_on(wanted);
     }
 
+    /// The port a team started for the web wants the page on for the rest
+    /// of the run, if one did: what a Hydra starting fresh carries over.
+    #[must_use]
+    pub fn web_team(&self) -> Option<u16> {
+        self.board().web_team
+    }
+
     /// The page's server follows `port`.
     fn serve_on(&self, port: Option<u16>) {
         self.web.send_if_modified(|wanted| {
@@ -352,5 +359,6 @@ mod tests {
         assert_eq!(*wanted.borrow(), Some(9_000));
         sessions.want_web(None);
         assert_eq!(*wanted.borrow(), Some(8_040), "the team's still");
+        assert_eq!(sessions.web_team(), Some(8_040));
     }
 }

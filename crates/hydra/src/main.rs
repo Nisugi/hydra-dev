@@ -5,13 +5,16 @@
 //! hydra login <character> [--account <account>] [--game <code>]   raw stream
 //! hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
 //! hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
-//! hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>]
+//! hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
 //!                                                                   resting, no window
 //! hydra replay <file.bytes|file.xml> [--summary | --text]
 //! ```
 //!
 //! `--detach` leaves the console and rests in the background, its log in the
-//! data folder (`startup.rs`); `--in` runs Hydra from that directory.
+//! data folder (`startup.rs`); `--in` runs Hydra from that directory; `--web`
+//! serves the web page on that port for the run, whatever its setting.
+//! `--again` is for Hydra's own use: a Hydra starting fresh starts the next
+//! with it (`gui.rs`).
 
 mod connect;
 // The table and the commands, where the binary's own once were.
@@ -35,7 +38,7 @@ const USAGE: &str = "usage:
   hydra login <character> [--account <account>] [--game <code>]   raw stream
   hydra play  <character> [--account <account>] [--game <code>]   readable text, `;status`
   hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
-  hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>]
+  hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
                                                                     resting, no window
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
@@ -66,9 +69,9 @@ fn main() -> ExitCode {
             Ok(target) => runtime.block_on(play::run(target)),
             Err(e) => Err(e),
         },
-        None => gui::run(&runtime, Vec::new(), true),
+        None => gui::run(&runtime, Vec::new(), true, gui::Told::default()),
         Some("gui") => match connect::Target::many(&args[1..]) {
-            Ok(targets) => gui::run(&runtime, targets, true),
+            Ok(targets) => gui::run(&runtime, targets, true, gui::Told::default()),
             Err(e) => Err(e),
         },
         Some("serve") => serve(&runtime, &args[1..]),
@@ -98,8 +101,12 @@ fn serve(runtime: &tokio::runtime::Runtime, args: &[String]) -> Result<(), Strin
             .map_err(|why| format!("Hydra cannot run in {}: {why}", dir.display()))?;
     }
     if serve.detach {
-        return startup::detach(&serve.rest);
+        return startup::detach(&serve.args());
     }
     let targets = connect::Target::many(&serve.rest)?;
-    gui::run(runtime, targets, false)
+    let told = gui::Told {
+        again: serve.again,
+        web: serve.web,
+    };
+    gui::run(runtime, targets, false, told)
 }

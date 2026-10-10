@@ -20,7 +20,15 @@
 //! stops every character in order: `quit` to each, a wait for the game to
 //! close each connection, then the sessions end. A second Ctrl-C leaves at
 //! once.
+//!
+//! Rested long enough with nothing playing, Hydra starts fresh
+//! (`rest::until_fresh`): it starts the next Hydra in the background, resting,
+//! and leaves, the lock held to its end; the next waits for it to go. A
+//! web page a team started for the web had is served by the next as well.
+//! A page open on a phone loses its connection for a moment and finds the
+//! next by itself.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -29,8 +37,30 @@ use hydra_ui::{HubControl, HubRequest};
 use tokio::sync::mpsc;
 
 use crate::connect::Target;
-use crate::instance::{self, Claim};
+use crate::instance::{self, Asks, Claim, Held};
+use crate::startup::Serve;
 use crate::table::Table;
+
+/// What a start was told besides its characters and whether its windows
+/// open at once.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Told {
+    /// The Hydra before it started it fresh, and is leaving (`--again`).
+    pub(crate) again: bool,
+    /// The web page is served on this port for the run, whatever its
+    /// setting, as a team started for the web has it (`--web`).
+    pub(crate) web: Option<u16>,
+}
+
+/// How a rest between the windows ended.
+enum Rested {
+    /// The windows were asked for.
+    Open(Open),
+    /// Hydra is shut down.
+    Closed,
+    /// Nothing has played for long enough: Hydra starts fresh.
+    Fresh,
+}
 
 /// Log every target in and run Hydra until it is shut down: its windows
 /// open at once when `open`, and whenever another launch asks for them.
@@ -39,27 +69,15 @@ use crate::table::Table;
 ///
 /// What failed before a named character's session could start, or the data
 /// folder could not be claimed.
-pub fn run(
+pub(crate) fn run(
     runtime: &tokio::runtime::Runtime,
     targets: Vec<Target>,
     open: bool,
+    told: Told,
 ) -> Result<(), String> {
     let data = crate::account::data_dir();
-    let (held, asks) = match instance::claim(&data)? {
-        Claim::First(held, asks) => (held, asks),
-        Claim::Running if open => {
-            instance::ask_open(&data)?;
-            if !targets.is_empty() {
-                eprintln!("[hydra] Hydra is already running: start characters from its hub.");
-            }
-            return Ok(());
-        }
-        Claim::Running => {
-            return Err(format!(
-                "Hydra is already running on {}: `hydra` opens its windows.",
-                data.display()
-            ));
-        }
+    let Some((held, asks)) = claim(&data, open, told, !targets.is_empty())? else {
+        return Ok(());
     };
     // Every password the command line needs, asked before anything opens.
     let mut logins = Vec::new();
@@ -85,10 +103,7 @@ pub fn run(
         table.offer().await;
     });
 
-    // Served while no window is open too, by the settings the window keeps.
-    sessions.want_web(hydra_board::web_page(&data));
-    let page = hydra_web::serve(sessions.clone(), data.clone());
-    runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
+    serve_page(runtime, &sessions, &data, told);
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
     // Another launch, the tray, or a team started with its play windows
@@ -119,8 +134,11 @@ pub fn run(
 
     let mut closes = sessions.closes();
     let mut open_now = open.then_some(Open::Hub);
-    loop {
+    // The windows have been open in this run: theirs to give back.
+    let mut used = false;
+    let fresh = loop {
         if let Some(how) = open_now {
+            used = true;
             windows.store(true, Ordering::Relaxed);
             let shown = hydra_mem::part(hydra_mem::Part::Windows, || {
                 hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data, how)
@@ -134,28 +152,126 @@ pub fn run(
             while opens.try_recv().is_ok() {}
         }
         if *closes.borrow() {
-            break;
+            break false;
         }
         eprintln!("[hydra] resting: `hydra` opens the windows, Ctrl-C shuts Hydra down");
-        open_now = runtime.block_on(async {
+        let rested = runtime.block_on(async {
             tokio::select! {
-                asked = opens.recv() => asked,
-                _ = closes.wait_for(|closing| *closing) => None,
+                // An ask for the windows as the time comes is answered.
+                biased;
+                asked = opens.recv() => asked.map_or(Rested::Closed, Rested::Open),
+                _ = closes.wait_for(|closing| *closing) => Rested::Closed,
+                () = crate::rest::until_fresh(&sessions, &data, used) => Rested::Fresh,
             }
         });
-        if open_now.is_none() {
-            break;
+        match rested {
+            Rested::Open(how) => open_now = Some(how),
+            Rested::Closed => break false,
+            Rested::Fresh => break true,
         }
-    }
+    };
 
-    eprintln!("[hydra] shutting down; quitting every character");
+    if fresh {
+        eprintln!(
+            "[hydra] nothing has played for a while: starting fresh, giving back what play held"
+        );
+    } else {
+        eprintln!("[hydra] shutting down; quitting every character");
+    }
     runtime.block_on(table.stop_everything());
     #[cfg(windows)]
     if let Some(tray) = tray {
         tray.close();
     }
+    if fresh {
+        start_next(&sessions);
+    }
     drop((ask, held));
     Ok(())
+}
+
+/// Claim `data`, the data folder, for this Hydra: its lock, and where other
+/// launches ask it for its windows. `None` when another Hydra runs there
+/// and this one leaves: having asked it for its windows when `open`, or
+/// because it was started fresh (`told.again`) and another took its place.
+///
+/// # Errors
+///
+/// The data folder could not be claimed, or another Hydra runs there and
+/// this one was started to rest.
+fn claim(
+    data: &Path,
+    open: bool,
+    told: Told,
+    characters: bool,
+) -> Result<Option<(Held, Asks)>, String> {
+    let claimed = if told.again {
+        instance::claim_once_left(data)?
+    } else {
+        instance::claim(data)?
+    };
+    match claimed {
+        Claim::First(held, asks) => {
+            if told.again {
+                eprintln!("[hydra] started fresh by the Hydra before this one");
+            }
+            Ok(Some((held, asks)))
+        }
+        Claim::Running if told.again => {
+            eprintln!(
+                "[hydra] another Hydra runs on {} already: this one leaves",
+                data.display()
+            );
+            Ok(None)
+        }
+        Claim::Running if open => {
+            instance::ask_open(data)?;
+            if characters {
+                eprintln!("[hydra] Hydra is already running: start characters from its hub.");
+            }
+            Ok(None)
+        }
+        Claim::Running => Err(format!(
+            "Hydra is already running on {}: `hydra` opens its windows.",
+            data.display()
+        )),
+    }
+}
+
+/// Serve the web page on `runtime` while it is wanted: by the settings the
+/// window keeps, kept in `data`, so with no window open too, and on the
+/// port `told.web` says for the run.
+fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Path, told: Told) {
+    sessions.want_web(hydra_board::web_page(data));
+    if let Some(port) = told.web {
+        sessions.serve_web(port);
+    }
+    // The Hydra before lets the page's port go as it ends.
+    let wanted = *sessions.web_wanted().borrow();
+    if told.again
+        && let Some(port) = wanted
+    {
+        instance::until_free(port);
+    }
+    let page = hydra_web::serve(sessions.clone(), data.to_path_buf());
+    runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
+}
+
+/// Start the next Hydra, fresh and resting, and leave: the web page a team
+/// started for the web had served goes on being served. Said, when it
+/// cannot be started, and this one ends all the same.
+fn start_next(sessions: &Sessions) {
+    let next = Serve {
+        again: true,
+        web: sessions.web_team(),
+        ..Serve::default()
+    };
+    match crate::startup::detach(&next.args()) {
+        // The lock held to the end, so the next has it only once this one,
+        // and the web page's port, are gone.
+        Ok(()) => std::process::exit(0),
+        Err(why) => eprintln!("[hydra] {why}: Hydra has shut down"),
+    }
 }
 
 /// Ctrl-C shuts Hydra down in order, as the hub's Shut down does; a second
