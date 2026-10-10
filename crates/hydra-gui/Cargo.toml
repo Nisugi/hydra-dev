@@ -34,11 +34,12 @@ ttf-parser = "0.25"
 egui = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38" }
 eframe = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 # The injury doll's Infinite style: gs_studio's puppet, posed as the
-# character is. Optional at build time, on by default; it carries about 32 MB of puppet art. Cargo.lock holds the commit in use:
-# `cargo update -p gs_field --precise <commit>` takes another (a plain
+# character is -- `injury_doll`, gs_studio's doll crate, Hydra's only one of
+# its crates. Optional at build time, on by default. Cargo.lock holds the
+# commit in use:
+# `cargo update -p injury_doll --precise <commit>` takes another (a plain
 # update also lifts wgpu's dependencies past what builds together).
-gs_field = { git = "https://github.com/Nisugi/gs_studio", branch = "main", optional = true }
-gs_field_egui = { git = "https://github.com/Nisugi/gs_studio", branch = "main", optional = true }
+injury_doll = { git = "https://github.com/Nisugi/gs_studio", branch = "main", optional = true }
 # A play window's layout and tracked effects are saved by character name:
 # a store Hydra writes, so JSON.
 serde = { version = "1", features = ["derive"] }
@@ -82,7 +83,7 @@ gamepad = ["dep:gilrs"]
 speech = ["dep:tts"]
 # The Injuries widget's Infinite style. A build without it offers the other
 # two styles only.
-doll-infinite = ["dep:gs_field", "dep:gs_field_egui"]
+doll-infinite = ["dep:injury_doll"]
 
 [lints]
 workspace = true

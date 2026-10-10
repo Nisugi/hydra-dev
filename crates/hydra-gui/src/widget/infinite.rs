@@ -1,7 +1,7 @@
 //! The injury doll's **Infinite** style: `gs_studio`'s puppet, posed and
 //! moving as the character is.
 //!
-//! `gs_studio` takes the game's words, not Hydra's types (`gs_field`'s
+//! `gs_studio` takes the game's words, not Hydra's types (`injury_doll`'s
 //! `DollState::from_game`): each part's wound and scar by the injury
 //! window's id, and the names of what the character is under. So this is an
 //! adapter and nothing more. The feet it folds into the legs itself. The
@@ -18,13 +18,12 @@
 
 use std::sync::Arc;
 
-use gs_field::doll_roster::DollRace;
-use gs_field::doll_sky::{DollSky, display, doll_sky, game_doll_sky_at, hex_linear};
-use gs_field::doll_state::DollState;
-use gs_field::lighting::Sky;
-use gs_field_egui::creature_puppet::PuppetCache;
-use gs_field_egui::{doll_view, field_gpu};
 use hydra_model::GameState;
+use injury_doll::roster::DollRace;
+use injury_doll::sky::{DollSky, Sky, display, doll_sky, game_doll_sky_at, hex_linear};
+use injury_doll::state::DollState;
+use injury_doll::view::DollCache;
+use injury_doll::{gpu, view};
 
 use super::Clicked;
 use super::doll::{Backdrop, DollLook};
@@ -35,7 +34,7 @@ const SLIDER_HEIGHT: f32 = 20.0;
 /// The playable races `gs_studio` installed in Hydra's data folder, each
 /// with its figures in their order.
 pub(crate) fn races() -> Vec<DollRace> {
-    gs_field::doll_roster::races()
+    injury_doll::roster::races()
 }
 
 /// The figure (its form) drawn for `chosen`: that one where it is one of
@@ -173,15 +172,15 @@ pub(super) fn infinite(
     });
     let doll = doll_state(state, look.map_or(&[][..], |look| &look.shown));
     let sky = sky(look, state.game_time_now());
-    let shared = PuppetCache::shared(&context);
+    let shared = DollCache::shared(&context);
     let mut cache = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The widget's own name, for its breathing and its turns, and its own
     // view of the pass.
     let name = format!("doll:{}", id.value());
-    let key = doll_view::key_for(&doll).with_facing(f32::from(facing));
-    let drawn = doll_view::paint_in_view(
+    let key = view::key_for(&doll).with_facing(f32::from(facing));
+    let drawn = view::paint_in_view(
         ui,
         rect,
         &mut cache,
@@ -189,7 +188,7 @@ pub(super) fn infinite(
         key,
         &sky,
         Some(&name),
-        field_gpu::available(&context),
+        gpu::available(&context),
         id.value(),
     );
     drop(cache);
@@ -250,9 +249,9 @@ fn in_words(ui: &mut egui::Ui, rect: egui::Rect, state: &GameState) {
 /// puppet is drawn unlit on grey. And `gs_studio`'s own files kept in
 /// Hydra's data folder, not the library's default one.
 pub(crate) fn open(creation: &eframe::CreationContext<'_>, data: &std::path::Path) {
-    gs_field::data_dirs::set_base_dir(data.to_path_buf());
+    injury_doll::base::data_dirs::set_base_dir(data.to_path_buf());
     if let Some(render) = &creation.wgpu_render_state {
-        field_gpu::init(&creation.egui_ctx, render);
+        gpu::init(&creation.egui_ctx, render);
     }
 }
 
@@ -334,7 +333,7 @@ mod tests {
     /// gone, and nothing when there are none.
     #[test]
     fn the_doll_is_the_chosen_figure() {
-        use gs_field::doll_roster::{DollFigure, DollRace, FigureDraw, FigureKind};
+        use injury_doll::roster::{DollFigure, DollRace, FigureDraw, FigureKind};
         let one = |form: &str, variant: &str| DollFigure {
             form: form.to_owned(),
             label: variant.to_owned(),
@@ -393,18 +392,18 @@ mod tests {
             "{told:?}"
         );
         let status = |s| told.statuses.has(s);
-        assert!(status(gs_field::doll_state::Status::Stunned), "{told:?}");
+        assert!(status(injury_doll::state::Status::Stunned), "{told:?}");
         let shown = doll_state(&state, &["frozen".to_owned()]);
         assert!(
-            shown.statuses.has(gs_field::doll_state::Status::Frozen),
+            shown.statuses.has(injury_doll::state::Status::Frozen),
             "a status shown is on"
         );
         assert!(
-            shown.statuses.has(gs_field::doll_state::Status::Stunned),
+            shown.statuses.has(injury_doll::state::Status::Stunned),
             "with the character's own"
         );
         assert!(
-            !status(gs_field::doll_state::Status::Prone),
+            !status(injury_doll::state::Status::Prone),
             "not on: {told:?}"
         );
     }

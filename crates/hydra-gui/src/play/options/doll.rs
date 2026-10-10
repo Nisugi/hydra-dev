@@ -97,8 +97,8 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<
 /// it holds itself, how it breathes, and the rest. A group is a row of
 /// buttons on the page, under its name.
 #[cfg(feature = "doll-infinite")]
-const STATUS_GROUPS: [(&str, &[gs_field::doll_state::Status]); 5] = {
-    use gs_field::doll_state::Status as S;
+const STATUS_GROUPS: [(&str, &[injury_doll::state::Status]); 5] = {
+    use injury_doll::state::Status as S;
     [
         (
             "Pose",
@@ -196,7 +196,7 @@ fn capitalised(word: &str) -> String {
 /// The statuses a row of buttons' `key` holds (`statuses_body`: the body's),
 /// when it is one.
 #[cfg(feature = "doll-infinite")]
-fn shown_group(key: &str) -> Option<&'static [gs_field::doll_state::Status]> {
+fn shown_group(key: &str) -> Option<&'static [injury_doll::state::Status]> {
     let group = key.strip_prefix("statuses_")?;
     STATUS_GROUPS
         .iter()
@@ -307,7 +307,10 @@ fn light_rows(look: Option<&DollLook>, backdrop: Backdrop, now: Option<u32>) -> 
             .map(|minutes| f64::from(minutes) / 60.0);
         // the game's hour now, to the quarter
         let own = now.map_or(12.0, |now| {
-            (f64::from(gs_field::elanthian_time::elanthian_hour_f(f64::from(now))) * 4.0).round()
+            (f64::from(injury_doll::base::elanthian_time::elanthian_hour_f(
+                f64::from(now),
+            )) * 4.0)
+                .round()
                 / 4.0
         });
         rows.push(Row {
