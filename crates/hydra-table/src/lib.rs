@@ -13,6 +13,7 @@ mod bestiary_command;
 mod caster_command;
 pub mod commands;
 pub mod connector;
+mod every_command;
 mod highlight_command;
 mod history;
 mod hotbar_command;

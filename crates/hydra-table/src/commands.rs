@@ -44,11 +44,12 @@ pub const HELP: &[&str] = &[
     "savelayout <name>      this window's whole layout, every window sized and placed as it is, saved for any character",
     "loadlayout [<name>]    a layout so saved becomes this window's; alone, lists the layouts saved",
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
+    "every <time> <line>    a line sent at once and again every <time>, as if typed; every off stops it",
     "inventory help         the whole inventory for the Inventory panel, and an item's detail",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
     "survey help            the room survey: survey start, resume, status, stop",
     "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
-    "stop                   stop everything on this character: its Lich's scripts, and commands waiting to be sent",
+    "stop                   stop everything on this character: its Lich's scripts, commands waiting to be sent, a walk, a survey, an every",
 ];
 
 /// A family of commands: `Some` when the line was its own, `None` when the
@@ -92,6 +93,7 @@ pub fn install(
         crate::quick_command::family(handle.clone()),
         crate::hotbar_command::family(),
         crate::timer_command::family(handle.clone(), roster_name.clone()),
+        crate::every_command::family(handle.clone(), roster_name.clone()),
         crate::inventory_command::family(handle.clone()),
         crate::bestiary_command::family(handle.clone()),
         crate::survey_command::family(handle.clone(), roster_name.clone()),
@@ -177,6 +179,7 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
         }
         let walking = crate::travel_command::stop_walk(&roster_name);
         let surveying = crate::survey_command::stop_survey(&roster_name);
+        let repeating = crate::every_command::stop_every(&roster_name);
         let kill = format!("{}ka", handle.lich_symbol());
         let killed = handle.to_lich(&kill);
         let handle = handle.clone();
@@ -209,10 +212,15 @@ fn stop(handle: SessionHandle, roster_name: String) -> Handler {
             } else {
                 ""
             };
+            let every = if repeating {
+                " The line sent again and again is stopped."
+            } else {
+                ""
+            };
             handle.say(
                 Notice::line(
                     NoticeKind::Info,
-                    format!("Stopped. {lich}; {waiting}.{walk}{survey}"),
+                    format!("Stopped. {lich}; {waiting}.{walk}{survey}{every}"),
                 )
                 .answering(),
             );
