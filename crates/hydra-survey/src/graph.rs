@@ -98,7 +98,10 @@ impl Graph {
                 }
                 Body::Edge(edge) => {
                     if let Some(room) = graph.rooms.get_mut(&edge.from) {
-                        if !room.exits.contains(&edge.cmd) {
+                        // A command the room did not list (an escape verb
+                        // tried in a dead end, a way out the game made) is
+                        // an exit only when it arrived somewhere.
+                        if !room.exits.contains(&edge.cmd) && edge.result == EdgeResult::Arrived {
                             room.exits.push(edge.cmd.clone());
                         }
                         // A refusal that was only the wrong verb (go for a

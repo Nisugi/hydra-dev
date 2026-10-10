@@ -519,6 +519,14 @@ impl Walk {
         let from = self.here.clone();
         let (mut reply, mut texts, used) = self.moved(cmd).await?;
         texts.extend(reply.texts());
+        // A verb that can put the character down, and did not move it: stood
+        // up again regardless, since the status is told later than the
+        // prompt. One line wasted when already standing.
+        if !reply.arrived && matches!(used.as_str(), "lay" | "crawl" | "dive" | "swim" | "search") {
+            self.listener
+                .ask("stand", Origin::Survey, ANSWER_WAIT)
+                .await?;
+        }
         // The exit is tried under the command the room listed it by, and
         // the edge records the command that answered (go turned climb).
         if used != cmd {
@@ -760,14 +768,6 @@ impl Walk {
             }
             if self.step(&cmd).await?.is_some() {
                 return Ok(true);
-            }
-            // Some of these put the character down, and the status is told
-            // later than the prompt: stood up again regardless, which costs
-            // one line when already standing.
-            if matches!(cmd.as_str(), "lay" | "crawl" | "dive" | "swim" | "search") {
-                self.listener
-                    .ask("stand", Origin::Survey, ANSWER_WAIT)
-                    .await?;
             }
         }
         Ok(false)
