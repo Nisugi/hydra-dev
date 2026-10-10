@@ -81,6 +81,7 @@ use hydra_protocol::Parser;
 /// Fold a wire chunk the way the actor does.
 fn fold(wire: &[u8]) -> GameState {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let mut parser = Parser::new();
     for frame in parser.push_bytes(wire) {
         state.apply(&frame);
@@ -363,6 +364,7 @@ fn a_line_split_across_two_reads_is_still_one_line() {
     // line once the newline arrives -- and it still arrives as several runs,
     // which is what this asserts.
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let mut parser = Parser::new();
     for chunk in [
         &b"<pushStream id='inv'/>  a <a exist=\"1\" noun=\"d\">pebbled grey "[..],
@@ -392,6 +394,7 @@ fn a_line_split_across_two_reads_is_still_one_line() {
 fn stream_history_is_capped() {
     let mut parser = hydra_protocol::Parser::new();
     let mut state = hydra_model::GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let over = hydra_model::MAX_STREAM_LINES + 500;
     let mut wire = Vec::new();
     for i in 0..over {
@@ -422,6 +425,7 @@ fn stream_history_is_capped() {
 fn the_cap_drops_the_oldest_line() {
     let mut parser = hydra_protocol::Parser::new();
     let mut state = hydra_model::GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let mut wire = Vec::new();
     for i in 0..=hydra_model::MAX_STREAM_LINES {
         wire.extend_from_slice(format!("line {i}\n").as_bytes());
@@ -439,4 +443,25 @@ fn the_cap_drops_the_oldest_line() {
         Some("line 1"),
         "line 0 was dropped, line 1 is now the oldest"
     );
+}
+
+/// Unless a consumer asks, no stream text is kept at all: nothing in Hydra
+/// reads the model's copy, and a snapshot of the state copies none.
+#[test]
+fn no_stream_text_is_kept_unless_asked_for() {
+    let mut parser = hydra_protocol::Parser::new();
+    let mut state = hydra_model::GameState::default();
+    for frame in parser.push_bytes(
+        b"a line
+<pushStream id='inv'/>worn
+<popStream/>
+",
+    ) {
+        state.apply(&frame);
+    }
+    assert!(state.stream("").is_empty());
+    assert!(state.stream("inv").is_empty());
+    assert!(state.streams().next().is_none());
+    assert_eq!(state.lines_seen(), 2, "fed all the same");
+    assert_eq!(state.lines_dropped(), 0, "nothing was kept to drop");
 }

@@ -197,6 +197,9 @@ pub struct GameState {
     idle_warning: IdleWarning,
     /// Each stream's lines, bounded.
     streams: streams::StreamBuffers,
+    /// How many lines of each stream's text are kept: none unless a
+    /// consumer asks ([`Self::retain_streams`]).
+    retained: usize,
     /// What each stream's text does when its window is closed.
     stream_windows: stream_windows::Windows,
     /// How many lines were kept and dropped.

@@ -61,6 +61,7 @@ impl GameState {
             unknown_tag_counts,
             idle_warning,
             streams,
+            retained,
             stream_windows,
             tally,
             combat,
@@ -139,6 +140,8 @@ impl GameState {
             // The player's own, which the game neither ends nor restates.
             custom_timers,
             tally,
+            // A consumer's choice, which the drop does not change.
+            retained,
             incidents,
             unknown_tags,
             unknown_tag_counts,

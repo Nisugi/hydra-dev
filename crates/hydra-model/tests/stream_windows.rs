@@ -33,6 +33,7 @@ const DECLARATIONS: &str = concat!(
 
 fn fed(wire: &str) -> GameState {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     for frame in Parser::new().push_bytes(wire.as_bytes()) {
         state.apply(&frame);
     }

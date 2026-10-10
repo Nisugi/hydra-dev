@@ -46,6 +46,7 @@ fn golden() -> GameState {
         .join("../hydra-protocol/tests/fixtures/m2_model.xml");
     let bytes = std::fs::read(&path).expect("the file is read");
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let mut parser = Parser::new();
     for frame in parser.push_bytes(&bytes) {
         state.apply(&frame);

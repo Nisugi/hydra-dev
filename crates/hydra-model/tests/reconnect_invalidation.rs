@@ -23,6 +23,7 @@ use hydra_protocol::Frame;
 fn state_from(wire: &str) -> GameState {
     let mut parser = hydra_protocol::Parser::new();
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     for frame in parser.push_bytes(wire.as_bytes()) {
         state.apply(&frame);
     }
@@ -282,6 +283,7 @@ fn invalidation_is_idempotent() {
 #[test]
 fn stats_survive_a_reconnect() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     let (line, bolded) = hydra_model::StatLine::classify_with_bold(
         "   Strength (STR):   115 (32)    ...  115 (32)",
         &[],
@@ -320,6 +322,7 @@ fn stats_survive_a_reconnect() {
 #[test]
 fn identity_survives_a_reconnect() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     state.character.identity.race = Some("Half-Elf".to_owned());
     state.character.identity.profession = Some("Ranger".to_owned());
 
@@ -343,6 +346,7 @@ fn identity_survives_a_reconnect() {
 #[test]
 fn the_dialog_facts_survive_a_reconnect() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     state.character.stance = Some("offensive".to_owned());
     state.character.encumbrance.level = Some("Heavy".to_owned());
     state
@@ -377,6 +381,7 @@ fn the_dialog_facts_survive_a_reconnect() {
 #[test]
 fn the_shroud_does_not_survive_its_own_effect_list() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     state.character.shrouded = true;
     assert!(state.character.shrouded, "guard");
 
@@ -407,6 +412,7 @@ fn the_shroud_does_not_survive_its_own_effect_list() {
 #[test]
 fn persistence_and_reconnect_agree_on_what_a_command_taught() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     state.character.identity.race = Some("Half-Elf".to_owned());
     state.character.experience.level = Some("Level 100".to_owned());
     state.character.stats.insert(
@@ -476,6 +482,7 @@ fn the_login_burst_carries_the_hands() {
     let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = hydra_protocol::Parser::new();
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     for frame in parser.push_bytes(&bytes) {
         state.apply(&frame);
     }
@@ -513,6 +520,7 @@ fn the_burst_declares_negative_indicators_too() {
     let bytes = std::fs::read(&path).expect("the file is read");
     let mut parser = hydra_protocol::Parser::new();
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     for frame in parser.push_bytes(&bytes) {
         state.apply(&frame);
     }
@@ -545,6 +553,7 @@ fn a_half_finished_line_does_not_join_the_next_connections_first() {
     // what would have ended its line never did.
     let unfinished = || {
         let mut state = GameState::default();
+        state.retain_streams(hydra_model::MAX_STREAM_LINES);
         for mut frame in hydra_protocol::Parser::new().parse_line("Story ") {
             if let hydra_protocol::Frame::Text(text) = &mut frame {
                 text.ends_line = false;

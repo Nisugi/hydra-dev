@@ -37,6 +37,7 @@ fn ids(items: Option<&[hydra_model::state::containers::ItemRef]>) -> Vec<String>
 #[test]
 fn the_login_list_is_every_worn_item_kept_at_the_prompt() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     assert_eq!(state.worn.items(), None, "never stated");
     feed(&mut state, LOGIN);
     assert_eq!(
@@ -73,6 +74,7 @@ fn the_login_list_is_every_worn_item_kept_at_the_prompt() {
 #[test]
 fn an_unpopped_hunt_list_stops_at_the_rounds_prose() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(&mut state, ARCH_KILL);
     let worn = ids(state.worn.items());
     // MEASURED: `arch_kill.xml:29-59` are the 31 item lines of each block.
@@ -103,6 +105,7 @@ fn every_committed_hunt_list_holds_no_hand_item() {
         ("smithy_engage", SMITHY_ENGAGE),
     ] {
         let mut state = GameState::default();
+        state.retain_streams(hydra_model::MAX_STREAM_LINES);
         feed(&mut state, wire);
         let worn = state.worn.items().unwrap_or_default();
         assert!(!worn.is_empty(), "{name}: a list was read");
@@ -124,6 +127,7 @@ fn every_committed_hunt_list_holds_no_hand_item() {
 #[test]
 fn a_list_of_nothing_is_stated_empty() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<clearStream id='inv'/><pushStream id='inv'/>Your worn items are:\n<popStream/>\n",
@@ -136,6 +140,7 @@ fn a_list_of_nothing_is_stated_empty() {
 #[test]
 fn a_list_that_does_not_open_with_the_header_is_not_taken() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='inv'/>Something else entirely:\n  a <a exist=\"1\" noun=\"ring\">ring</a>\n<popStream/>\n",
@@ -151,6 +156,7 @@ fn a_list_that_does_not_open_with_the_header_is_not_taken() {
 #[test]
 fn a_new_list_replaces_the_last_whole() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(&mut state, LOGIN);
     feed(&mut state, PROMPT);
     feed(
@@ -165,6 +171,7 @@ fn a_new_list_replaces_the_last_whole() {
 #[test]
 fn items_after_placed_alongside_you_are_at_your_feet() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='inv'/>Your worn items are:\n  some <a exist=\"511640642\" noun=\"gloves\">darkened triton hide gloves</a> with faenor-plated knuckles\n\nPlaced alongside you:\n  a <a exist=\"511640700\" noun=\"jewel\">glimmering jewel</a>\n<popStream/>\n",
@@ -183,6 +190,7 @@ fn items_after_placed_alongside_you_are_at_your_feet() {
 fn an_indented_bold_line_is_not_an_item() {
     // A combat line indented like an item, naming a creature in bold.
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='inv'/>Your worn items are:\n  a <a exist=\"7\" noun=\"ring\">ring</a>\n  <pushBold/>a <a exist=\"8\" noun=\"troll\">troll</a><popBold/> attacks!\n  a <a exist=\"9\" noun=\"cloak\">cloak</a>\n",
@@ -196,6 +204,7 @@ fn a_line_not_indented_by_exactly_two_spaces_ends_the_list() {
     // `arch_kill.xml:68`, a line of the round's prose indented by one space
     // and naming the arrow unbolded, as if it followed the list.
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='inv'/>Your worn items are:\n  a <a exist=\"7\" noun=\"ring\">ring</a>\n ** A radiant afterimage of the <a exist=\"407647314\" noun=\"arrow\">arrow</a> appears in your ready hand, coalescing to replace its predecessor! **\n",
@@ -205,6 +214,7 @@ fn a_line_not_indented_by_exactly_two_spaces_ends_the_list() {
 
     // SYNTHETIC: four spaces, the same unbolded link.
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='inv'/>Your worn items are:\n  a <a exist=\"7\" noun=\"ring\">ring</a>\n    the <a exist=\"407647314\" noun=\"arrow\">arrow</a> falls\n",
@@ -216,6 +226,7 @@ fn a_line_not_indented_by_exactly_two_spaces_ends_the_list() {
 #[test]
 fn a_reconnect_keeps_the_list_and_drops_one_half_arrived() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(&mut state, LOGIN);
     feed(&mut state, PROMPT);
     feed(
@@ -236,6 +247,7 @@ fn a_reconnect_keeps_the_list_and_drops_one_half_arrived() {
 #[test]
 fn a_popped_reserve_list_keeps_every_object() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     assert_eq!(state.reserve.items(), None, "unknown until the first list");
     feed(
         &mut state,
@@ -254,6 +266,7 @@ fn a_reserve_list_the_prompt_closed_is_dropped() {
     // The prompt must reach the parser that holds the stream open: it is the
     // parser that force-closes it (`Frame::StreamPopForced`).
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         &format!(
@@ -286,6 +299,7 @@ fn a_reserve_list_the_prompt_closed_is_dropped() {
 #[test]
 fn a_reserve_list_of_nothing_is_stated_empty() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(&mut state, "<pushStream id='reserve'/><popStream/>\n");
     feed(&mut state, PROMPT);
     assert_eq!(state.reserve.items(), Some(&[][..]));
@@ -298,6 +312,7 @@ fn a_reserve_list_of_nothing_is_stated_empty() {
 #[test]
 fn the_round_after_an_unpopped_list_is_the_main_windows() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(&mut state, ARCH_KILL);
     let text = |stream: &str| -> Vec<String> {
         state
@@ -334,6 +349,7 @@ fn the_round_after_an_unpopped_list_is_the_main_windows() {
 #[test]
 fn the_reserve_is_unknown_after_a_reconnect() {
     let mut state = GameState::default();
+    state.retain_streams(hydra_model::MAX_STREAM_LINES);
     feed(
         &mut state,
         "<pushStream id='reserve'/>  a <a exist=\"41\" noun=\"wand\">polished oak wand</a>\n<popStream/>\n",

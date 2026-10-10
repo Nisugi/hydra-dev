@@ -55,6 +55,20 @@
 /// the moment to make it a parameter.
 pub const MAX_STREAM_LINES: usize = 2_000;
 
+impl GameState {
+    /// Keep the text of each stream, up to `lines` of it, from here on:
+    /// nothing in Hydra reads the model's copy of the stream text (the
+    /// story keeps the text every window draws), so none is kept unless a
+    /// consumer asks, and a snapshot of the state copies none. `0` keeps
+    /// none, which is the default.
+    pub fn retain_streams(&mut self, lines: usize) {
+        self.retained = lines;
+        if lines == 0 {
+            self.streams.clear();
+        }
+    }
+}
+
 /// How many completed lines were routed, and how many the cap discarded.
 ///
 /// **Seen is not retained**, and the difference is why both are counted: *"the
@@ -276,6 +290,10 @@ impl GameState {
 
     /// Keep a completed line in its stream's scrollback.
     fn keep_line(&mut self, stream: &str, line: Runs) {
+        self.tally.seen = self.tally.seen.saturating_add(1);
+        if self.retained == 0 {
+            return;
+        }
         let buffer = self.streams.entry(stream.to_owned()).or_default();
         // **Bounded.** Unbounded, every completed line would be retained
         // forever, including ordinary main-window output -- `clearStream`
@@ -288,10 +306,9 @@ impl GameState {
         // reasoning as `chunks.rs`'s cap: the recent lines are the ones a
         // reader or a renderer wants, and a scrollback that forgets its
         // beginning is a scrollback rather than a leak.
-        if buffer.push(line, MAX_STREAM_LINES) {
+        if buffer.push(line, self.retained) {
             self.tally.dropped = self.tally.dropped.saturating_add(1);
         }
-        self.tally.seen = self.tally.seen.saturating_add(1);
     }
 
     /// `<clearStream id=>`: drop one stream's buffer.
