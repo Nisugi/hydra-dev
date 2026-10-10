@@ -761,12 +761,10 @@ impl Walk {
             if self.step(&cmd).await?.is_some() {
                 return Ok(true);
             }
-            // One of these can leave the character down.
-            let status = self.listener.state().status.known();
-            if status.prone() == Some(true)
-                || status.kneeling() == Some(true)
-                || status.sitting() == Some(true)
-            {
+            // Some of these put the character down, and the status is told
+            // later than the prompt: stood up again regardless, which costs
+            // one line when already standing.
+            if matches!(cmd.as_str(), "lay" | "crawl" | "dive" | "swim" | "search") {
                 self.listener
                     .ask("stand", Origin::Survey, ANSWER_WAIT)
                     .await?;
