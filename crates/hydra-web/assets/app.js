@@ -46,6 +46,8 @@ const APP_KEY = "hydra.app";
 const HYDRAS = "hydra://hydras";
 /** Away this long, the connection is not trusted: the page connects again. */
 const AWAY_MS = 5000;
+/** Said in the app when this Hydra does not know the phone. */
+const NOT_PAIRED_IN_APP = "This phone is not paired with this Hydra: scan its code from Hydras.";
 const SHOWN_KEY = "hydra.shown";
 const SHAPE_KEY = "hydra.shape";
 /** The shapes a device can choose, and what View calls each. */
@@ -158,7 +160,7 @@ function connect() {
   if (!pairing) {
     banner(
       inApp
-        ? "This phone is not paired with this Hydra: scan its code from Hydras."
+        ? NOT_PAIRED_IN_APP
         : "This device is not paired: open the address Hydra's hub shows, or scan its code.",
     );
     showHub();
@@ -240,7 +242,9 @@ function heard(message) {
     case "refused":
       refused = true;
       store(PAIRING_KEY, null);
-      banner(message.why);
+      banner(inApp ? NOT_PAIRED_IN_APP : message.why);
+      // In the app, the hub's Hydras link is the way to pair again.
+      if (inApp) showHub();
       break;
     case "themes":
       settings.setThemes(message.names);

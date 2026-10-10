@@ -1,0 +1,46 @@
+import SwiftUI
+import UIKit
+
+/// HydraFE: the web page of a Hydra running on a computer on the home
+/// network, in a window of its own on the phone.
+///
+/// The page's connection lives in the web view. iOS freezes the app soon
+/// after it leaves the screen; the system often keeps the connection open
+/// meanwhile, and the page connects again the moment it is shown if not.
+/// The one help the app can give is the ~30 s the system grants an app
+/// that asks as it leaves, so a quick switch to another app costs nothing.
+@main
+struct HydraApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var grace: UIBackgroundTaskIdentifier = .invalid
+
+    var body: some Scene {
+        WindowGroup {
+            ContentView()
+        }
+        .onChange(of: scenePhase) { phase in
+            switch phase {
+            case .background:
+                beginGrace()
+            case .active:
+                endGrace()
+            default:
+                break
+            }
+        }
+    }
+
+    private func beginGrace() {
+        endGrace()
+        grace = UIApplication.shared.beginBackgroundTask(withName: "hydra-linger") {
+            // Out of time: ended at once, or the system ends the app.
+            endGrace()
+        }
+    }
+
+    private func endGrace() {
+        guard grace != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(grace)
+        grace = .invalid
+    }
+}

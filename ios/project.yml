@@ -1,0 +1,78 @@
+# XcodeGen spec, the source of the Xcode project: `xcodegen generate`, run
+# from ios/, writes HydraFE.xcodeproj and app/Info.plist (both ignored by
+# git; never edit them by hand).
+#
+# HydraFE attaches to a Hydra running on a computer on the home network:
+# the app lists the Hydras it hears (Bonjour, `_hydra._tcp`) and those it
+# has saved, and shows the chosen one's web page. No Hydra runs on the
+# phone yet, so there is no Rust in this build.
+name: HydraFE
+options:
+  bundleIdPrefix: dev.hydrafe
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    # The Apple team the app is signed for. Not a secret: the team ID ships
+    # inside every signed app.
+    DEVELOPMENT_TEAM: 37YA6ZBNY2
+    CODE_SIGN_STYLE: Automatic
+
+targets:
+  HydraFE:
+    type: application
+    platform: iOS
+    sources:
+      - path: app/Sources
+      - path: app/Assets.xcassets
+      - path: app/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: app/Info.plist
+      properties:
+        # The name under the icon; the App Store's is HydraFE.
+        CFBundleDisplayName: Hydra
+        # From the build settings, so a build number set for an upload
+        # reaches the uploaded build (App Store Connect refuses a repeat).
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        # No storyboard: the launch screen is the page's background colour.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
+        NSAppTransportSecurity:
+          # The page is plain http on the home network.
+          NSAllowsLocalNetworking: true
+          # A Hydra reached by a name rather than an address (a `.local`
+          # name, or a VPN's), in the web view only; the app's own requests
+          # stay under the system's rules.
+          NSAllowsArbitraryLoadsInWebContent: true
+        # Asked before the app first looks for Hydras on the network.
+        NSLocalNetworkUsageDescription: "Hydra looks for the Hydra running on your computer on your home network, and connects to it."
+        NSBonjourServices:
+          - _hydra._tcp
+        NSCameraUsageDescription: "Scan the pairing code your computer's Hydra shows in its hub."
+        # Only the system's own TLS, and none of the app's: exempt, so no
+        # export question is asked for each build.
+        ITSAppUsesNonExemptEncryption: false
+        UIRequiresFullScreen: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.hydrafe
+        PRODUCT_NAME: HydraFE
+        TARGETED_DEVICE_FAMILY: "1,2"
+        # Raised for each upload; App Store Connect refuses a repeat.
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.1.0"
+        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym

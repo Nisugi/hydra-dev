@@ -1,0 +1,5 @@
+# Written by `xcodegen generate` from project.yml: never edit by hand.
+HydraFE.xcodeproj/
+app/Info.plist
+# Where xcodebuild is told to build.
+build/
