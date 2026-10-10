@@ -140,7 +140,7 @@ const LADDER: &[(&str, MoveFeedback)] = &[
         MoveFeedback::Wait(0),
     ),
     (
-        r"will have to stand up first|must be standing first|^You'll have to get up first|^But you're already sitting!|^Shouldn't you be standing first|^That would be quite a trick from that position\.  Try standing up\.|^Perhaps you should stand up|^Standing up might help|^You should really stand up first|You can't do that while sitting|You must be standing to do that|You can't do that while lying down|^You must be standing|^You can't do that from that position",
+        r"will have to stand up first|must be standing first|^You'll have to get up first|^But you're already sitting!|^Shouldn't you be standing first|^That would be quite a trick from that position\.  Try standing up\.|^Perhaps you should stand up|^Standing up might help|^You should really stand up first|You can't do that while sitting|You must be standing to do that|You can't do that while lying down|^You must be standing|^You can't do that from that position|^You can't \w+ when you're (?:sitting|lying|kneeling) down|^You can't do that while (?:kneeling|prone)",
         MoveFeedback::MustStand,
     ),
     (
@@ -247,6 +247,10 @@ mod tests {
             ("...wait 3 seconds.", MoveFeedback::Wait(3)),
             ("Wait 1 sec.", MoveFeedback::Wait(1)),
             ("You must be standing first.", MoveFeedback::MustStand),
+            (
+                "You can't jump when you're sitting down!",
+                MoveFeedback::MustStand,
+            ),
             ("You are still stunned.", MoveFeedback::Stunned),
             (
                 "You'll need empty hands to climb that.",
