@@ -54,6 +54,13 @@ const HEAL_WAIT: Duration = Duration::from_mins(1);
 /// and the way back: what the game has rooms leave by with nothing named.
 const ESCAPES: [&str; 7] = ["search", "jump", "dive", "lay", "swim", "crawl", "climb"];
 
+/// The longest a stun is waited out.
+const STUN_WAIT: Duration = Duration::from_mins(1);
+
+/// How long a room that shows no way out is given for the game to move
+/// the character on by itself, as a fall or a current does.
+const TRANSIT_WAIT: Duration = Duration::from_secs(15);
+
 /// How long the player must have sent nothing before the walk, having
 /// yielded to them, goes on.
 const PLAYER_QUIET: Duration = Duration::from_secs(5);
@@ -193,6 +200,9 @@ struct Walk {
     /// How many lines the player had sent when the walk last looked: more
     /// means the player is moving the character, and the walk waits.
     player_sent: u64,
+    /// The model's count of arrivals the walk last acted on: more means
+    /// the character moved outside a step, and the state says where.
+    acted_on: u32,
     /// How often a route's edge led somewhere else, by room and command:
     /// forgotten at the second time, since once can be the player's doing.
     misses: HashMap<(Sid, String), u32>,
@@ -267,6 +277,7 @@ impl Walk {
             ranger,
             names: HashMap::new(),
             player_sent: 0,
+            acted_on: 0,
             misses: HashMap::new(),
             stop,
             tell,
@@ -284,6 +295,9 @@ impl Walk {
             }
             self.recover().await?;
             self.yield_to_player().await?;
+            if self.moved_outside_a_step().await? {
+                continue;
+            }
             if let Some(cmd) = self.graph.next_untried(&self.here) {
                 self.step(&cmd).await?;
                 continue;
@@ -297,6 +311,9 @@ impl Walk {
                 }
                 if self.graph.untried() == 0 {
                     return Ok(true);
+                }
+                if self.waited_for_transit().await? {
+                    continue;
                 }
                 // Exits are left elsewhere, but no walked edge leads out of
                 // here: a dead end reached by a path that shows no way
@@ -356,6 +373,7 @@ impl Walk {
     /// words alone, on a start the first room.
     async fn settle_here(&mut self) -> Result<(), Lost> {
         self.wait_for_room().await?;
+        self.acted_on = self.listener.state().arrivals;
         let seen = seen(self.listener.state());
         if let Some(sid) = self.graph.identify(&seen, None) {
             self.here = sid;
@@ -522,11 +540,6 @@ impl Walk {
         // A verb that can put the character down, and did not move it: stood
         // up again regardless, since the status is told later than the
         // prompt. One line wasted when already standing.
-        if !reply.arrived && matches!(used.as_str(), "lay" | "crawl" | "dive" | "swim" | "search") {
-            self.listener
-                .ask("stand", Origin::Survey, ANSWER_WAIT)
-                .await?;
-        }
         // The exit is tried under the command the room listed it by, and
         // the edge records the command that answered (go turned climb).
         if used != cmd {
@@ -586,6 +599,7 @@ impl Walk {
             lines: texts,
         }));
         self.here.clone_from(&to);
+        self.acted_on = self.listener.state().arrivals;
         Ok(Some(to))
     }
 
@@ -718,6 +732,35 @@ impl Walk {
             .map_or_else(|| cmd.to_owned(), |(_, _, id)| format!("{verb} #{id}"))
     }
 
+    /// The model counted an arrival the walk did not act on: the game, or
+    /// the player, moved the character. The state says where; the walk
+    /// goes on from there, the move recorded as the game's.
+    async fn moved_outside_a_step(&mut self) -> Result<bool, Lost> {
+        if self.listener.state().arrivals == self.acted_on {
+            return Ok(false);
+        }
+        self.acted_on = self.listener.state().arrivals;
+        self.resynced().await
+    }
+
+    /// A room that shows no way out at all is given a while for the game
+    /// to move the character on by itself. Whether it did.
+    async fn waited_for_transit(&mut self) -> Result<bool, Lost> {
+        let shows_nothing = self
+            .graph
+            .room(&self.here)
+            .is_some_and(|room| room.exits.is_empty());
+        if !shows_nothing {
+            return Ok(false);
+        }
+        let arrivals = self.listener.state().arrivals;
+        let until = std::time::Instant::now() + TRANSIT_WAIT;
+        while self.listener.state().arrivals == arrivals && std::time::Instant::now() < until {
+            self.listener.hold(Duration::from_millis(250)).await?;
+        }
+        Ok(self.listener.state().arrivals != arrivals)
+    }
+
     /// The player typing a line to the game takes the character over: the
     /// walk sends nothing until the player has been quiet a while, then
     /// finds where it stands and goes on.
@@ -824,6 +867,23 @@ impl Walk {
 
     /// Dead: `healme`, and on. Hurt: a rest where it stands.
     async fn recover(&mut self) -> Result<(), Lost> {
+        // Stunned: nothing is sent until it passes.
+        let until = std::time::Instant::now() + STUN_WAIT;
+        while self.listener.state().status.known().stunned() == Some(true)
+            && std::time::Instant::now() < until
+        {
+            self.listener.hold(Duration::from_millis(500)).await?;
+        }
+        // Down: stood up before anything else.
+        let status = self.listener.state().status.known();
+        if status.prone() == Some(true)
+            || status.kneeling() == Some(true)
+            || status.sitting() == Some(true)
+        {
+            self.listener
+                .ask("stand", Origin::Survey, ANSWER_WAIT)
+                .await?;
+        }
         if self.listener.state().status.known().dead() == Some(true) {
             (self.tell)(Progress::Died);
             let _ = self.log.write(Body::Event(EventRecord {
