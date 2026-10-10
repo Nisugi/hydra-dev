@@ -54,6 +54,10 @@ const HEAL_WAIT: Duration = Duration::from_mins(1);
 /// and the way back: what the game has rooms leave by with nothing named.
 const ESCAPES: [&str; 7] = ["search", "jump", "dive", "lay", "swim", "crawl", "climb"];
 
+/// How long the player must have sent nothing before the walk, having
+/// yielded to them, goes on.
+const PLAYER_QUIET: Duration = Duration::from_secs(5);
+
 /// How many times an exit the game asked a wait or a stand for is sent
 /// again.
 const RETRIES: usize = 3;
@@ -186,6 +190,12 @@ struct Walk {
     /// command: found again in the room and sent by its id, since a
     /// noun can name two things and an id names one.
     names: HashMap<(Sid, String), String>,
+    /// How many lines the player had sent when the walk last looked: more
+    /// means the player is moving the character, and the walk waits.
+    player_sent: u64,
+    /// How often a route's edge led somewhere else, by room and command:
+    /// forgotten at the second time, since once can be the player's doing.
+    misses: HashMap<(Sid, String), u32>,
     stop: CancellationToken,
     tell: Teller,
 }
@@ -256,6 +266,8 @@ impl Walk {
             cast,
             ranger,
             names: HashMap::new(),
+            player_sent: 0,
+            misses: HashMap::new(),
             stop,
             tell,
         })
@@ -271,6 +283,7 @@ impl Walk {
                 return Err(Lost::Stopped);
             }
             self.recover().await?;
+            self.yield_to_player().await?;
             if let Some(cmd) = self.graph.next_untried(&self.here) {
                 self.step(&cmd).await?;
                 continue;
@@ -326,8 +339,13 @@ impl Walk {
                 let landed = self.step(&cmd).await?;
                 if landed.as_deref() != Some(expected.as_str()) {
                     // Not where the edge led before: planned again from
-                    // wherever this is, that edge no longer trusted.
-                    self.graph.forget_edge(&from, &cmd);
+                    // wherever this is. Once can be the player's doing;
+                    // twice, the edge is no longer trusted.
+                    let misses = self.misses.entry((from.clone(), cmd.clone())).or_default();
+                    *misses += 1;
+                    if *misses >= 2 {
+                        self.graph.forget_edge(&from, &cmd);
+                    }
                     break;
                 }
             }
@@ -690,6 +708,28 @@ impl Walk {
             .into_iter()
             .find(|(words, _, _)| words == text)
             .map_or_else(|| cmd.to_owned(), |(_, _, id)| format!("{verb} #{id}"))
+    }
+
+    /// The player typing a line to the game takes the character over: the
+    /// walk sends nothing until the player has been quiet a while, then
+    /// finds where it stands and goes on.
+    async fn yield_to_player(&mut self) -> Result<(), Lost> {
+        if self.listener.player_sent() == self.player_sent {
+            return Ok(());
+        }
+        (self.tell)(Progress::Note(
+            "you are moving me; I wait until you stop".to_owned(),
+        ));
+        loop {
+            let before = self.listener.player_sent();
+            self.listener.hold(PLAYER_QUIET).await?;
+            if self.listener.player_sent() == before {
+                break;
+            }
+        }
+        self.player_sent = self.listener.player_sent();
+        self.resynced().await?;
+        Ok(())
     }
 
     /// The obvious ways out of a room that shows none: `out`, then the

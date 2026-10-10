@@ -97,6 +97,9 @@ pub struct Listener {
     state: GameState,
     /// Lines of the open chunk already looked at, the dropped counted.
     heard: usize,
+    /// How many lines the player has sent since the join: a walker reads
+    /// it to see the player taking the character over.
+    player_sent: u64,
     stop: CancellationToken,
 }
 
@@ -113,6 +116,7 @@ impl Listener {
             events,
             state: snapshot.state,
             heard: 0,
+            player_sent: 0,
             stop,
         };
         listener.heard = listener.heard_so_far();
@@ -123,6 +127,12 @@ impl Listener {
     #[must_use]
     pub const fn state(&self) -> &GameState {
         &self.state
+    }
+
+    /// How many lines the player has sent since the join.
+    #[must_use]
+    pub const fn player_sent(&self) -> u64 {
+        self.player_sent
     }
 
     /// Send `line` as `origin` and collect its answer: any roundtime is
@@ -272,7 +282,12 @@ impl Listener {
         };
         match event {
             Ok(Event::Frame(frame)) => Ok((self.fold(&frame), None)),
-            Ok(Event::Sent { line, .. }) => Ok((Fresh::default(), Some(line))),
+            Ok(Event::Sent { line, origin }) => {
+                if origin == Origin::Player {
+                    self.player_sent += 1;
+                }
+                Ok((Fresh::default(), Some(line)))
+            }
             Ok(Event::StateChanged(State::Reconnecting | State::Closed))
             | Err(RecvError::Closed) => Err(Lost::Connection),
             Ok(_) => Ok((Fresh::default(), None)),
