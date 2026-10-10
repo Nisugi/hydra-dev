@@ -543,6 +543,7 @@ mod tests {
                 title: "B".to_owned(),
                 desc: "A road.".to_owned(),
                 compass: exits(&["s", "e"]),
+                exits: exits(&["s", "e", "go rock"]),
                 ..Default::default()
             }))),
             record(Body::Edge(crate::log::EdgeRecord {
@@ -572,7 +573,7 @@ mod tests {
         // The refusal stays tried; the wrong verb and the move that did
         // nothing are owed again.
         let owed: Vec<&str> = again.room(&b).expect("b").untried().collect();
-        assert_eq!(owed, ["go rock", "s"]);
+        assert_eq!(owed, ["s", "go rock"]);
         let c = again
             .clone()
             .add_room(seen(None, "C", &[]), Vec::new(), None);
