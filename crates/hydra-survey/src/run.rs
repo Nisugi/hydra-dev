@@ -748,18 +748,25 @@ impl Walk {
             });
         let usual = ESCAPES.iter().map(|cmd| (*cmd).to_owned());
         for cmd in std::iter::once("out".to_owned()).chain(back).chain(usual) {
+            // One tried before that went nowhere is not sent again; one
+            // that arrived somewhere is a way out, wherever the graph says
+            // it leads from there (a jump's fall goes on by itself).
             let tried = self
                 .graph
                 .room(&self.here)
                 .is_some_and(|room| room.tried.contains(&cmd));
-            if tried {
+            if tried && !self.graph.leads(&self.here, &cmd) {
                 continue;
             }
             if self.step(&cmd).await?.is_some() {
                 return Ok(true);
             }
-            // One of these can leave the character lying down.
-            if self.listener.state().status.known().standing() == Some(false) {
+            // One of these can leave the character down.
+            let status = self.listener.state().status.known();
+            if status.prone() == Some(true)
+                || status.kneeling() == Some(true)
+                || status.sitting() == Some(true)
+            {
                 self.listener
                     .ask("stand", Origin::Survey, ANSWER_WAIT)
                     .await?;

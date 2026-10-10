@@ -250,6 +250,12 @@ impl Graph {
             .push((from.to_owned(), cmd.to_owned(), to.to_owned()));
     }
 
+    /// Whether `cmd` from `from` has arrived somewhere.
+    #[must_use]
+    pub fn leads(&self, from: &str, cmd: &str) -> bool {
+        self.edges.iter().any(|(a, c, _)| a == from && c == cmd)
+    }
+
     /// The edge `cmd` from `from` no longer leads where it did.
     pub fn forget_edge(&mut self, from: &str, cmd: &str) {
         self.edges.retain(|(a, c, _)| !(a == from && c == cmd));
