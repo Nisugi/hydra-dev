@@ -1,0 +1,6 @@
+# Git dependencies fetched with the `git` command rather than cargo's own:
+# gs_studio, the doll's source, is a private repository, and `git` signs in
+# to GitHub the way a clone of Hydra did. Cargo resolves the whole
+# workspace even for a crate that does not use the doll, such as hydra-ios.
+[net]
+git-fetch-with-cli = true
