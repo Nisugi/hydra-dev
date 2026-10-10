@@ -79,6 +79,8 @@ pub(crate) fn start(data: &Path) -> Result<String, String> {
     std::fs::create_dir_all(data).map_err(|why| format!("{}: {why}", data.display()))?;
     std::env::set_current_dir(data)
         .map_err(|why| format!("Hydra cannot run in {}: {why}", data.display()))?;
+    // Its messages kept in its folder from here on.
+    crate::log::keep();
     let port = free_port()?;
     let (said, heard) = mpsc::channel();
     let (stop, stopping) = watch::channel(false);

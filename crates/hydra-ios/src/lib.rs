@@ -9,8 +9,10 @@
 //! - `hydra_status()`: `{"running": ..., "url": ..., "characters": ...}`.
 //! - `hydra_asleep()`, `hydra_awake()`: the app left the screen, or came
 //!   back to it (`run`).
-//! - `hydra_log_to(log)`: Hydra's messages handed to the app line by line.
 //! - `hydra_string_free(s)`: a string these returned, given back.
+//!
+//! Hydra's messages go to the app's standard error (Xcode's console) and to
+//! `hydra.log` in its folder (`log`).
 //!
 //! Each string returned is Hydra's own; the app copies it and gives it back
 //! once. No call panics across the boundary: what fails is said in JSON.
@@ -20,7 +22,7 @@
 
 #![expect(
     unsafe_code,
-    reason = "the C calls the app makes, and the standard error handed to it"
+    reason = "the C calls the app makes, and its standard error kept"
 )]
 
 use std::ffi::{CStr, CString, c_char};
@@ -79,14 +81,6 @@ pub extern "C" fn hydra_asleep() {
 #[unsafe(no_mangle)]
 pub extern "C" fn hydra_awake() {
     run::awake();
-}
-
-/// Hand each line Hydra writes to its standard error to `log`.
-#[unsafe(no_mangle)]
-pub extern "C" fn hydra_log_to(log: Option<extern "C" fn(*const c_char)>) {
-    if let Some(log) = log {
-        log::hand_to(log);
-    }
 }
 
 /// Give back a string one of these calls returned.

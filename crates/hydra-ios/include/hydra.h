@@ -12,7 +12,8 @@ extern "C" {
 
 /* Start Hydra with everything it keeps under data_dir (a folder in the
  * app's Application Support), and wait until its page is served to this
- * phone. A second call while it runs answers as the first did.
+ * phone. A second call while it runs answers as the first did. Its
+ * messages go to the app's standard error and to data_dir/hydra.log.
  *
  * Returns UTF-8 JSON: {"url": "http://127.0.0.1:<port>/#pairing=<code>"}
  * once served, or {"error": "..."}. The app loads the url with "&app=1"
@@ -33,10 +34,6 @@ void hydra_asleep(void);
  * lets the text it catches up on be shown without firing what highlights
  * call for, and logs how the characters fared. */
 void hydra_awake(void);
-
-/* Hand each line Hydra writes to its standard error to log, from now. Once;
- * a second call is ignored. */
-void hydra_log_to(void (*log)(const char *line));
 
 /* Give back a string one of these returned. NULL is ignored. */
 void hydra_string_free(char *s);

@@ -1,14 +1,11 @@
 import Foundation
-import os
 
 /// Hydra running inside the app (`libhydra_ios.a`, `hydra.h`): the table,
 /// every character's session and the web page, served to this phone alone.
 /// Started the first time the player plays on this phone, and kept running
 /// while the app is; told when the app leaves the screen and comes back.
+/// Its messages go to Xcode's console and to `hydra.log` in its folder.
 enum HydraCore {
-    /// Hydra's messages, in the system log: Console.app's `dev.hydrafe.core`.
-    static let logger = Logger(subsystem: "dev.hydrafe.core", category: "hydra")
-
     /// How a start went: the page Hydra serves here, or why it did not
     /// start.
     enum Started: Sendable {
@@ -39,7 +36,6 @@ enum HydraCore {
     @MainActor
     static func start() async -> Started {
         let result = await Task.detached(priority: .userInitiated) { () -> Started in
-            hydra_log_to(hydraLog)
             let folder: URL
             do {
                 folder = try HydraCore.folder()
@@ -90,11 +86,4 @@ enum HydraCore {
     static func awake() {
         if started { hydra_awake() }
     }
-}
-
-/// Each line Hydra writes, into the system log. A plain C function: it
-/// holds nothing of its own.
-private let hydraLog: @convention(c) (UnsafePointer<CChar>?) -> Void = { line in
-    guard let line else { return }
-    HydraCore.logger.info("\(String(cString: line), privacy: .public)")
 }

@@ -42,8 +42,10 @@ makes them:
   answers; the text it catches up on is shown but fires no trigger send,
   sound or rumble for three seconds; and it logs how long the app was away,
   each character's connection, and how many lines each caught up on.
-- `hydra_log_to(log)`: Hydra's messages, a line at a time, into the system
-  log as `dev.hydrafe.core` (Xcode's console, or Console.app filtered on it).
+- Hydra's messages go to Xcode's console while it runs the app, and to
+  `hydra.log` in Hydra's folder (the one before kept as `hydra.log.1`). Not
+  to the system log: under a debugger it copies what it is given back to
+  standard error, which is where Hydra's lines come from.
 - `hydra_status()`, `hydra_stop()`, `hydra_string_free(s)`.
 
 ## Building on the Mac

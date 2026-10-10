@@ -22,8 +22,8 @@ hydra-session = { path = "../hydra-session" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 serde_json = "1"
 
-# Hydra's own messages, written to its standard error, handed to the app
-# line by line (`hydra_log_to`), which writes them to the system log.
+# Hydra's own messages, written to its standard error, kept: a pipe read a
+# line at a time onto the app's standard error and into `hydra.log`.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
