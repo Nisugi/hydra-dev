@@ -1,11 +1,14 @@
 # HydraFE for iOS
 
 HydraFE shows the web page of a Hydra running on a computer on the home
-network. It lists the Hydras it hears on the network (each announces itself
-as `_hydra._tcp` while its page is served) and those it has saved, pairs
-with one once by scanning the code its hub shows, and keeps each pairing in
-the Keychain. No Hydra runs on the phone yet: the app is SwiftUI around a
-web view, with no Rust in it.
+network, or runs Hydra on the phone itself. It lists the Hydras it hears on
+the network (each announces itself as `_hydra._tcp` while its page is
+served) and those it has saved, pairs with one once by scanning the code its
+hub shows, and keeps each pairing in the Keychain. **Play on this phone**
+starts Hydra inside the app (`crates/hydra-ios`, linked as
+`libhydra_ios.a`): its page is served to the phone alone, on `127.0.0.1`,
+where a character is logged in with its account and password. No Lich runs
+on the phone.
 
 Names: **HydraFE** on the App Store and in TestFlight, **Hydra** under the
 icon, bundle ID `dev.hydrafe`, on team `37YA6ZBNY2`.
@@ -22,18 +25,47 @@ icon, bundle ID `dev.hydrafe`, on team `37YA6ZBNY2`.
 - The page follows the visible part of the screen (`--vvh`) for the
   keyboard; the app keeps the web view from scrolling under it.
 - Shown again after a while away, the page connects again at once.
+- A page on the device Hydra runs on (the app's own Hydra) offers **Log
+  in**: an account's characters listed, and one logged in with a tap, its
+  password kept in the Keychain when asked. A page on another device never
+  logs in: a password would cross the home network in the clear.
+
+## Hydra on the phone
+
+`include/hydra.h` (in `crates/hydra-ios`) has the calls; `HydraCore.swift`
+makes them:
+
+- `hydra_start(folder)`: Hydra started once, keeping its data and logs in
+  Application Support/hydra; it answers the page's address once served.
+- `hydra_asleep()`, `hydra_awake()`: as the app leaves the screen and
+  comes back. On waking Hydra dials its page and listens again if nothing
+  answers; the text it catches up on is shown but fires no trigger send,
+  sound or rumble for three seconds; and it logs how long the app was away,
+  each character's connection, and how many lines each caught up on.
+- `hydra_log_to(log)`: Hydra's messages, a line at a time, into the system
+  log as `dev.hydrafe.core` (Xcode's console, or Console.app filtered on it).
+- `hydra_status()`, `hydra_stop()`, `hydra_string_free(s)`.
 
 ## Building on the Mac
 
 Needs Xcode 26 (App Store Connect takes only builds made with the iOS 26
-SDK) and XcodeGen:
+SDK), XcodeGen, and Rust with the iOS targets. Hydra's library is built
+first, from the repository's top, then the app:
 
 ```sh
 brew install xcodegen
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+cargo build --release -p hydra-ios --target aarch64-apple-ios       # a phone
+cargo build --release -p hydra-ios --target aarch64-apple-ios-sim   # the simulator
 cd ios
 xcodegen generate
 open HydraFE.xcodeproj
 ```
+
+The library is a static archive, so no Apple linker makes it: it can be
+built on Windows as well (the same `cargo build` lines) and copied to
+`target/aarch64-apple-ios/release/libhydra_ios.a` on the Mac. Built again
+after any change to Hydra's Rust or its page.
 
 Pick the iPhone as the destination and Run. Signing is automatic on the
 team. After a change to `project.yml`, run `xcodegen generate` again: the

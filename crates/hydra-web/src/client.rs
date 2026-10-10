@@ -222,6 +222,8 @@ struct Page {
     highlights: Option<Editing>,
     /// What to send it next.
     out: Vec<Out>,
+    /// It is on the device Hydra runs on: it may log a character in.
+    here: bool,
 }
 
 /// The page's highlights editor, open.
@@ -232,11 +234,13 @@ struct Editing {
 }
 
 /// Answer the page on `socket` until it goes, or the web page is no longer
-/// wanted on `port` (`wanted`): only once it has said the pairing.
+/// wanted on `port` (`wanted`): only once it has said the pairing. A page
+/// on the device Hydra runs on (`here`) may log a character in.
 pub async fn run<S>(
     socket: WebSocketStream<S>,
     server: Server,
     (mut wanted, port): (watch::Receiver<Option<u16>>, u16),
+    here: bool,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
 {
@@ -266,7 +270,8 @@ pub async fn run<S>(
         worn: None,
         menus_asked: FIRST_MENU,
         highlights: None,
-        out: vec![Out::Welcome, Out::Themes { names: themes }],
+        out: vec![Out::Welcome { login: here }, Out::Themes { names: themes }],
+        here,
     };
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -475,6 +480,14 @@ impl Page {
                 })
                 .collect(),
             said: glance.said,
+            listing: glance
+                .listing
+                .filter(|_| self.here)
+                .map(|listing| wire::ListingOut {
+                    account: listing.account,
+                    game: listing.game,
+                    characters: listing.characters,
+                }),
         }
     }
 
@@ -494,6 +507,7 @@ impl Page {
             }
             In::Link { link } => self.link(link),
             In::Choose { command } => self.game_said(&command),
+            asked @ (In::Characters { .. } | In::Login { .. }) => self.logging_in(asked).await,
             In::Launch { name } => self.request(HubRequest::Add(name)).await,
             In::LaunchTeam { name } => self.request(HubRequest::LaunchTeam(name)).await,
             In::Reconnect { id } => self.request(HubRequest::Reconnect(id)).await,
@@ -769,6 +783,58 @@ impl Page {
     }
 
     /// Ask the binary for `request`, as the hub does, and say its answer.
+    /// The login form's requests: an account's characters listed, or one
+    /// logged in. Refused for a page on another device.
+    async fn logging_in(&mut self, asked: In) {
+        if self.refused_here() {
+            return;
+        }
+        match asked {
+            In::Characters {
+                account,
+                password,
+                game,
+                remember,
+            } => {
+                let account = hydra_ui::Account {
+                    account,
+                    password: hydra_ui::Password::new(password.0),
+                    game,
+                    remember,
+                };
+                self.request(HubRequest::Characters(account)).await;
+            }
+            In::Login {
+                account,
+                password,
+                game,
+                character,
+                remember,
+            } => {
+                let login = hydra_ui::Login {
+                    account,
+                    password: hydra_ui::Password::new(password.0),
+                    game,
+                    character,
+                    remember,
+                };
+                self.request(HubRequest::Login(login)).await;
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a login is refused, as one is from a page on another
+    /// device: a password crosses the home network in the clear.
+    fn refused_here(&mut self) -> bool {
+        if !self.here {
+            self.out.push(Out::Said {
+                text: "A character is logged in from the device Hydra runs on.".to_owned(),
+            });
+        }
+        !self.here
+    }
+
     async fn request(&mut self, request: HubRequest) {
         let Some(control) = self.server.sessions.answerer() else {
             self.out.push(Out::Said {

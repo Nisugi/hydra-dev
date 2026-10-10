@@ -1,0 +1,31 @@
+[package]
+name = "hydra-ios"
+description = "Hydra inside the HydraFE app: the table and the web page served to the phone itself, through a few C calls"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+# The app links Hydra statically: `libhydra_ios.a`, its calls declared in
+# `include/hydra.h` for Swift's bridging header.
+crate-type = ["staticlib", "lib"]
+
+[dependencies]
+# Every character seated, with no window toolkit.
+hydra-board = { path = "../hydra-board" }
+# The table and the commands, without Lich: no Lich runs on a phone.
+hydra-table = { path = "../hydra-table", default-features = false }
+# The page, served to the phone itself.
+hydra-web = { path = "../hydra-web" }
+hydra-ui = { path = "../hydra-ui" }
+hydra-session = { path = "../hydra-session" }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
+serde_json = "1"
+
+# Hydra's own messages, written to its standard error, handed to the app
+# line by line (`hydra_log_to`), which writes them to the system log.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[lints]
+workspace = true

@@ -2,7 +2,8 @@ import SwiftUI
 import UIKit
 
 /// HydraFE: the web page of a Hydra running on a computer on the home
-/// network, in a window of its own on the phone.
+/// network, or of the Hydra the app runs itself, in a window of its own on
+/// the phone.
 ///
 /// The page's connection lives in the web view. iOS freezes the app soon
 /// after it leaves the screen; the system often keeps the connection open
@@ -21,9 +22,11 @@ struct HydraApp: App {
         .onChange(of: scenePhase) { phase in
             switch phase {
             case .background:
+                HydraCore.asleep()
                 beginGrace()
             case .active:
                 endGrace()
+                HydraCore.awake()
             default:
                 break
             }

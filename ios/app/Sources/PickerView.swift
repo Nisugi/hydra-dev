@@ -24,6 +24,23 @@ struct PickerView: View {
                 // The lists scroll on their own, so the buttons below are
                 // always on screen.
                 List {
+                    Section("On this phone") {
+                        Button {
+                            model.playHere()
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "iphone")
+                                    .foregroundColor(Self.accent)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Play on this phone")
+                                        .foregroundColor(.primary)
+                                    Text("Log a character in here, no computer needed")
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                        }
+                    }
                     Section("On this network") {
                         if let trouble = browser.trouble {
                             Text(trouble)

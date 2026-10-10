@@ -120,6 +120,17 @@ a sail looked at when it is not raised, a cannon loaded and fired, a room
 damaged and mended, and a boarding from the first shot to the razing. A
 ship sighted is an event and nothing more is kept of it.
 
+### Hydra on the phone (`hydra-ios`, `ios/`)
+
+Built, its Rust checked and its library built for iOS on Windows; the app
+not yet compiled or run on a phone. To see on the device: the app builds and
+links `libhydra_ios.a`; a login from the page keeps its password in the iOS
+Keychain through `keyring` (if it does not, a sealed file of Hydra's own is
+the fallback); Hydra's lines reach the system log as `dev.hydrafe.core`;
+after a long lock the page's listener is dialled and listened for again;
+and whether three seconds of hush after waking covers the text caught up
+on, as the wake lines' counts will say.
+
 ## Open questions
 
 ### Letting go of what Hydra holds at rest

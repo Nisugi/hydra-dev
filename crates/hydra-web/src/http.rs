@@ -188,8 +188,10 @@ pub async fn answer(
         if stream.write_all(accepted.as_bytes()).await.is_err() {
             return;
         }
+        // On the device Hydra runs on: it may log a character in.
+        let here = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
         let socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
-        crate::client::run(socket, server, wanted).await;
+        crate::client::run(socket, server, wanted, here).await;
         return;
     }
     let path = if request.path == "/index.html" {

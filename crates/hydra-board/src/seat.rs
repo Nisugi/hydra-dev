@@ -427,14 +427,19 @@ async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
 
 /// What `seat`'s story has called for since last asked, handed on: its
 /// commands to the game, its sounds and notices to the highlights' desk, its
-/// rumbles to the pad, and its timers to the character.
+/// rumbles to the pad, and its timers to the character. While the
+/// highlights are hushed (`Highlights::hush_for`), the commands, sounds and
+/// rumbles are let go of.
 async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights) {
     let (calls, timers, sends) = {
         let mut story = seat.story();
         (story.calls(), story.timers(), story.sends())
     };
-    triggered(handle, sends).await;
-    for call in calls {
+    let hushed = highlights.hushed();
+    if !hushed {
+        triggered(handle, sends).await;
+    }
+    for call in calls.into_iter().filter(|_| !hushed) {
         if let Some(rumble) = &call.rumble {
             lock(&seat.rumbles).push(rumble.clone());
         }

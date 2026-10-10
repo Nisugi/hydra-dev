@@ -48,6 +48,32 @@ pub enum In {
         /// What the entry sends.
         command: String,
     },
+    /// List the characters an account has on a game: the login form,
+    /// answered only for a page on the device Hydra runs on.
+    Characters {
+        /// The account.
+        account: String,
+        /// Its password.
+        password: Secret,
+        /// The game's code: `GS3` is Prime.
+        game: String,
+        /// Keep the password on this device once the service has proved it.
+        remember: bool,
+    },
+    /// Log one of an account's characters in: the login form, answered only
+    /// for a page on the device Hydra runs on.
+    Login {
+        /// The account.
+        account: String,
+        /// Its password.
+        password: Secret,
+        /// The game's code.
+        game: String,
+        /// The character, by name.
+        character: String,
+        /// Keep the password on this device once the login is proven.
+        remember: bool,
+    },
     /// Start a roster character by its name, with its kept password.
     Launch {
         /// The name the hub offered it by.
@@ -162,12 +188,28 @@ pub enum In {
     },
 }
 
+/// A password the page typed, which says it is hidden when printed.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[serde(transparent)]
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(hidden)")
+    }
+}
+
 /// What the page is told.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum Out {
-    /// The pairing was right: the page is answered from now.
-    Welcome,
+    /// The pairing was right: the page is answered from now. `login`:
+    /// whether it may log a character in, which a page on the device Hydra
+    /// runs on may.
+    Welcome {
+        /// The login form is answered.
+        login: bool,
+    },
     /// The pairing was wrong, or never said: the socket closes.
     Refused {
         /// Why, for the page to say.
@@ -296,6 +338,20 @@ pub struct HubOut {
     pub teams: Vec<TeamOut>,
     /// The binary's last answer, while the hub shows it.
     pub said: Option<String>,
+    /// The characters the last account logged in to has, for the login
+    /// form; sent only to a page on the device Hydra runs on.
+    pub listing: Option<ListingOut>,
+}
+
+/// An account's characters on one game, as the login service listed them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ListingOut {
+    /// The account.
+    pub account: String,
+    /// The game's code.
+    pub game: String,
+    /// The characters, by name, in the service's order.
+    pub characters: Vec<String>,
 }
 
 /// A team, as the page's hub shows it.

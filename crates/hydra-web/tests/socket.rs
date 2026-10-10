@@ -191,6 +191,43 @@ async fn a_launch_is_asked_as_the_hub_asks_it() {
     assert_eq!(said["text"], "Asked: LaunchTeam(\"Hunt\")");
 }
 
+/// A page on the device Hydra runs on may log a character in: told so as
+/// it is welcomed, its account's characters listed and one logged in as
+/// the window's hub asks, the password never printed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_here_logs_a_character_in() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    let welcome = next(&mut socket, "welcome").await;
+    assert_eq!(welcome["login"], true, "on this device");
+    let typed = json!({"account": "acct", "password": "hunter2", "game": "GS3", "remember": true});
+    let mut asked = typed.clone();
+    asked["t"] = json!("characters");
+    say(&mut socket, asked).await;
+    let said = next(&mut socket, "said").await;
+    let text = said["text"].as_str().unwrap_or_default();
+    assert!(
+        text.starts_with("Asked: Characters(Account { account: \"acct\""),
+        "{text}"
+    );
+    let mut login = typed;
+    login["t"] = json!("login");
+    login["character"] = json!("Tester");
+    say(&mut socket, login).await;
+    let said = next(&mut socket, "said").await;
+    let text = said["text"].as_str().unwrap_or_default();
+    assert!(
+        text.starts_with("Asked: Login(Login { account: \"acct\""),
+        "{text}"
+    );
+    assert!(text.contains("character: \"Tester\""), "{text}");
+    assert!(
+        !text.contains("hunter2"),
+        "the password is never printed: {text}"
+    );
+}
+
 /// The teams kept are on the page's hub, each character by its name.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_teams_are_on_the_hub() {

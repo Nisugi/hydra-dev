@@ -5,10 +5,14 @@ import SwiftUI
 final class Model: ObservableObject {
     enum Shown: Equatable {
         case list
+        /// Hydra starting on this phone.
+        case starting
         case page(HydraStore.Saved)
     }
 
     @Published private(set) var shown: Shown = .list
+    /// Why Hydra did not start on this phone, to say.
+    @Published var trouble: String?
     @Published private(set) var saved: [HydraStore.Saved] = HydraStore.list()
     let browser = HydraBrowser()
 
@@ -23,6 +27,21 @@ final class Model: ObservableObject {
         HydraStore.save(hydra)
         saved = HydraStore.list()
         open(saved.first(where: { $0.name == hydra.name }) ?? hydra)
+    }
+
+    /// Play on this phone: Hydra started here (once), and its page shown,
+    /// where a character is logged in.
+    func playHere() {
+        shown = .starting
+        Task {
+            switch await HydraCore.start() {
+            case let .serving(here):
+                shown = .page(here)
+            case let .failed(why):
+                trouble = why
+                shown = .list
+            }
+        }
     }
 
     /// Forget the Hydra saved as `id`.
@@ -58,6 +77,9 @@ struct ContentView: View {
             switch model.shown {
             case .list:
                 PickerView(model: model, browser: model.browser)
+            case .starting:
+                ProgressView("Starting Hydra…")
+                    .tint(PickerView.accent)
             case let .page(hydra):
                 if let url = hydra.pageURL {
                     WebViewContainer(url: url, host: hydra.host, onAppLink: { model.appLink($0) })
@@ -66,5 +88,13 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .alert(
+            "Hydra did not start",
+            isPresented: Binding(get: { model.trouble != nil }, set: { if !$0 { model.trouble = nil } })
+        ) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(model.trouble ?? "")
+        }
     }
 }

@@ -118,6 +118,19 @@ button, input {
 .card button.play { background: var(--t-accent); color: var(--t-canvas); border-color: var(--t-accent); font-weight: 600; }
 
 .offered { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The login form: on the device Hydra runs on only. */
+.login { display: flex; flex-direction: column; gap: 8px; max-width: 420px; margin-bottom: 10px; }
+.login input:not([type="checkbox"]), .login select {
+  font: inherit;
+  color: inherit;
+  background: var(--t-inset);
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  min-height: 40px;
+}
+.login .check { display: flex; align-items: center; gap: 8px; }
 .team { display: flex; flex-direction: column; gap: 2px; }
 
 /* Gauges, on the hub's cards and the play page. */

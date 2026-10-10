@@ -9,6 +9,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 use hydra_ui::highlight::{HighlightFile, Matcher};
 use hydra_ui::story::Call;
@@ -39,6 +40,9 @@ struct Shared {
     desk: OnceLock<Desk>,
     /// The window's volume, a percent, which every sound is scaled by.
     volume: AtomicU8,
+    /// Until when what the highlights call for is let go of rather than
+    /// done: the text a phone catches up on as it wakes.
+    hushed_until: Mutex<Option<Instant>>,
 }
 
 impl Default for Shared {
@@ -48,6 +52,7 @@ impl Default for Shared {
             file: Mutex::default(),
             desk: OnceLock::new(),
             volume: AtomicU8::new(100),
+            hushed_until: Mutex::default(),
         }
     }
 }
@@ -127,6 +132,27 @@ impl Highlights {
         self.0.volume.store(volume.min(100), Ordering::Relaxed);
     }
 
+    /// What the highlights call for, sends, sounds and rumbles alike, let
+    /// go of for `long` from now: the text that comes as a phone wakes is
+    /// shown, and nothing it says is done twice or late.
+    pub fn hush_for(&self, long: Duration) {
+        *self
+            .0
+            .hushed_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + long);
+    }
+
+    /// Whether what the highlights call for is let go of now.
+    #[must_use]
+    pub fn hushed(&self) -> bool {
+        self.0
+            .hushed_until
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_some_and(|until| Instant::now() < until)
+    }
+
     /// `character`'s highlight called for `call`.
     pub fn call(&self, character: &str, call: Call) {
         if let Some(desk) = self.0.desk.get() {
@@ -195,5 +221,21 @@ impl Watched {
             }
             Err(why) => Some(format!("The highlights were not read: {why}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the highlights call for is done but for while they are hushed.
+    #[test]
+    fn the_highlights_are_hushed_for_as_long_as_asked() {
+        let highlights = Highlights::default();
+        assert!(!highlights.hushed());
+        highlights.hush_for(Duration::from_mins(1));
+        assert!(highlights.hushed());
+        highlights.hush_for(Duration::ZERO);
+        assert!(!highlights.hushed(), "a hush runs out");
     }
 }

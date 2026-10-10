@@ -35,6 +35,21 @@
     <h2>Teams</h2>
     <div id="teams" class="offered"></div>
   </section>
+  <section id="login-part" hidden>
+    <h2>Log in</h2>
+    <form id="login-form" class="login" autocomplete="on">
+      <input id="login-account" name="username" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="Account" required>
+      <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+      <select id="login-game" aria-label="Game">
+        <option value="GS3">GemStone IV</option>
+        <option value="GSF">Shattered</option>
+        <option value="GST">Test</option>
+      </select>
+      <label class="check"><input id="login-remember" type="checkbox" checked> Keep the password on this device</label>
+      <button type="submit">List characters</button>
+    </form>
+    <div id="login-characters" class="offered"></div>
+  </section>
 </section>
 
 <section id="play" hidden>

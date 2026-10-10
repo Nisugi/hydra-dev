@@ -3,10 +3,11 @@
 <plist version="1.0">
 <dict>
 	<!-- The app collects nothing and tracks no one: it shows the page of a
-	     Hydra on the player's own computer. It keeps its saved Hydras in
-	     the Keychain and calls no required-reason API of its own. If App
-	     Store Connect mails an ITMS-91053 naming a category after an
-	     upload, add it here as that mail says. -->
+	     Hydra on the player's own computer, or runs Hydra itself, which
+	     talks to the game for the player. Hydra reads its own files' times
+	     (inside the app's folder) and the clock that measures how long
+	     things take. If App Store Connect mails an ITMS-91053 naming a
+	     category after an upload, add it here as that mail says. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
@@ -14,6 +15,23 @@
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
 	<key>NSPrivacyAccessedAPITypes</key>
-	<array/>
+	<array>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

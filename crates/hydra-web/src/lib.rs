@@ -48,30 +48,53 @@ pub struct Server {
     pub data: Arc<Path>,
 }
 
+/// Who the page is served to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    /// Every device on the home network, the page announced there.
+    HomeNetwork,
+    /// The device Hydra runs on alone (`127.0.0.1`), not announced: the
+    /// app on a phone that runs Hydra itself.
+    ThisDevice,
+}
+
 /// Serve the page while it is wanted, on the port it is wanted on, to the
 /// home network; the pairing kept in `data`. Where it is, or why it is
 /// not, is told to the board for the hub. Returns when the board is gone.
 pub async fn serve(sessions: Sessions, data: PathBuf) {
+    serve_to(sessions, data, Reach::HomeNetwork).await;
+}
+
+/// [`serve`], to the devices `reach` says.
+pub async fn serve_to(sessions: Sessions, data: PathBuf, reach: Reach) {
     let mut wanted = sessions.web_wanted();
     loop {
         let port = *wanted.borrow_and_update();
         match port {
             None => sessions.web_at(None),
-            Some(port) => match listen(port, &data).await {
+            Some(port) => match listen(port, &data, reach).await {
                 Ok((listener, pairing)) => {
-                    let lan = lan_address();
+                    let lan = match reach {
+                        Reach::HomeNetwork => lan_address(),
+                        Reach::ThisDevice => None,
+                    };
                     let ip = lan.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST));
                     sessions.web_at(Some(WebAt::Listening(format!(
                         "http://{ip}:{port}/#pairing={pairing}"
                     ))));
-                    // Announced for as long as this listener is served.
-                    let _announced = bonjour::Announced::start(port, lan)
-                        .map_err(|why| {
-                            eprintln!(
-                                "[hydra] the web page is not announced on the network: {why}"
-                            );
+                    // Announced on the home network for as long as this
+                    // listener is served.
+                    let _announced = (reach == Reach::HomeNetwork)
+                        .then(|| {
+                            bonjour::Announced::start(port, lan)
+                                .map_err(|why| {
+                                    eprintln!(
+                                        "[hydra] the web page is not announced on the network: {why}"
+                                    );
+                                })
+                                .ok()
                         })
-                        .ok();
+                        .flatten();
                     let server = Server {
                         sessions: sessions.clone(),
                         pairing: pairing.into(),
@@ -108,11 +131,19 @@ pub async fn serve(sessions: Sessions, data: PathBuf) {
     }
 }
 
-/// A listener on every address of this computer at `port`, and the
-/// pairing kept in `data`.
-async fn listen(port: u16, data: &std::path::Path) -> Result<(TcpListener, String), String> {
+/// A listener at `port` on every address of this computer, or on this
+/// device alone, as `reach` says; and the pairing kept in `data`.
+async fn listen(
+    port: u16,
+    data: &std::path::Path,
+    reach: Reach,
+) -> Result<(TcpListener, String), String> {
     let pairing = pairing::pairing(data)?;
-    let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port))
+    let on = match reach {
+        Reach::HomeNetwork => Ipv4Addr::UNSPECIFIED,
+        Reach::ThisDevice => Ipv4Addr::LOCALHOST,
+    };
+    let listener = TcpListener::bind((on, port))
         .await
         .map_err(|why| format!("The web page cannot be served on port {port}: {why}"))?;
     Ok((listener, pairing))

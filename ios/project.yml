@@ -4,8 +4,11 @@
 #
 # HydraFE attaches to a Hydra running on a computer on the home network:
 # the app lists the Hydras it hears (Bonjour, `_hydra._tcp`) and those it
-# has saved, and shows the chosen one's web page. No Hydra runs on the
-# phone yet, so there is no Rust in this build.
+# has saved, and shows the chosen one's web page. It also runs Hydra on the
+# phone itself (`crates/hydra-ios`, linked as `libhydra_ios.a`), which must
+# be built before Xcode links:
+#   cargo build --release -p hydra-ios --target aarch64-apple-ios       (a phone)
+#   cargo build --release -p hydra-ios --target aarch64-apple-ios-sim   (the simulator)
 name: HydraFE
 options:
   bundleIdPrefix: dev.hydrafe
@@ -71,8 +74,27 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.hydrafe
         PRODUCT_NAME: HydraFE
+        # Hydra's calls, from Swift.
+        SWIFT_OBJC_BRIDGING_HEADER: app/BridgingHeader.h
+        HEADER_SEARCH_PATHS:
+          - "$(SRCROOT)/../crates/hydra-ios/include"
+        OTHER_LDFLAGS:
+          - "-lhydra_ios"
+        # The phone's build and the simulator's, each from its own folder, so
+        # an archive never links the simulator's.
+        "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]":
+          - "$(SRCROOT)/../target/aarch64-apple-ios/release"
+        "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]":
+          - "$(SRCROOT)/../target/aarch64-apple-ios-sim/release"
+        # Hydra is built for Apple silicon simulators only.
+        "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         TARGETED_DEVICE_FAMILY: "1,2"
         # Raised for each upload; App Store Connect refuses a repeat.
         CURRENT_PROJECT_VERSION: "1"
         MARKETING_VERSION: "0.1.0"
         DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+    dependencies:
+      # The game's TLS, the Keychain and the random numbers Hydra asks for.
+      - sdk: Security.framework
+      - sdk: CoreFoundation.framework
+      - sdk: SystemConfiguration.framework

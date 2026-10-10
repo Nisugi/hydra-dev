@@ -117,6 +117,11 @@ function visitStore(key, value) {
   }
 }
 
+// The login form's account and password, held while the form is in use
+// and never kept: the password goes to Hydra, which keeps it on this
+// device when asked to, once the game has proved it.
+let loginTyped = null;
+
 let socket = null;
 let retry = 0;
 let retryTimer = null;
@@ -234,6 +239,8 @@ function heard(message) {
     case "welcome":
       retry = 0;
       banner("");
+      // Only a page on the device Hydra runs on logs a character in.
+      $("login-part").hidden = !message.login;
       send({ t: "theme", name: chosenTheme() });
       highlighter.reopened();
       if (wanted !== null) send({ t: "attach", id: wanted });
@@ -437,8 +444,33 @@ function drawHub(hub) {
     teams.append(el);
   }
   $("teams-part").hidden = hub.teams.length === 0;
+  drawListing(hub.listing);
   if (hub.said) say(hub.said);
 }
+
+/** The characters the account typed in the login form has, each logged in
+ * with a tap. */
+function drawListing(listing) {
+  const characters = $("login-characters");
+  characters.replaceChildren();
+  if (!listing || !loginTyped || listing.account.toLowerCase() !== loginTyped.account.toLowerCase()) return;
+  for (const character of listing.characters) {
+    characters.append(
+      button(`Log in ${character}`, () => send({ t: "login", ...loginTyped, character })),
+    );
+  }
+}
+
+$("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  loginTyped = {
+    account: $("login-account").value.trim(),
+    password: $("login-password").value,
+    game: $("login-game").value,
+    remember: $("login-remember").checked,
+  };
+  send({ t: "characters", ...loginTyped });
+});
 
 // ---- The workspace's saving, over the socket. ----
 

@@ -2447,6 +2447,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-ios"
+version = "0.1.0"
+dependencies = [
+ "hydra-board",
+ "hydra-session",
+ "hydra-table",
+ "hydra-ui",
+ "hydra-web",
+ "libc",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "hydra-lich"
 version = "0.1.0"
 dependencies = [
