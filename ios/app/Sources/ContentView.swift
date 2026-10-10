@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// What the app shows: the list of Hydras, or one Hydra's page.
 @MainActor
@@ -68,8 +69,14 @@ final class Model: ObservableObject {
     }
 }
 
+/// The setting that keeps the screen from turning itself off while a
+/// character's page is showing: iOS closes a frozen app's game connections
+/// once the screen is off.
+let keepScreenOnKey = "keepScreenOn"
+
 struct ContentView: View {
     @StateObject private var model = Model()
+    @AppStorage(keepScreenOnKey) private var keepScreenOn = true
 
     var body: some View {
         ZStack {
@@ -88,6 +95,9 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onAppear { stayAwake() }
+        .onChange(of: model.shown) { _ in stayAwake() }
+        .onChange(of: keepScreenOn) { _ in stayAwake() }
         .alert(
             "Hydra did not start",
             isPresented: Binding(get: { model.trouble != nil }, set: { if !$0 { model.trouble = nil } })
@@ -96,5 +106,18 @@ struct ContentView: View {
         } message: {
             Text(model.trouble ?? "")
         }
+    }
+
+    /// The screen kept on while a page shows and the setting says so; left
+    /// to Auto-Lock otherwise. iOS goes by Auto-Lock whenever another app
+    /// is in front.
+    private func stayAwake() {
+        let onPage: Bool
+        if case .page = model.shown {
+            onPage = true
+        } else {
+            onPage = false
+        }
+        UIApplication.shared.isIdleTimerDisabled = keepScreenOn && onPage
     }
 }

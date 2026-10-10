@@ -15,6 +15,7 @@ struct PickerView: View {
     @State private var scanningFor: HydraBrowser.Heard?
     @State private var adding = false
     @State private var trouble: String?
+    @AppStorage(keepScreenOnKey) private var keepScreenOn = true
 
     static let accent = Color(red: 0xD7 / 255.0, green: 0xAD / 255.0, blue: 0x63 / 255.0)
 
@@ -40,6 +41,15 @@ struct PickerView: View {
                                 }
                             }
                         }
+                        Toggle(isOn: $keepScreenOn) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Keep the screen on")
+                                Text("While a character's page shows. With the screen off, iOS drops the phone's game connections.")
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        .tint(Self.accent)
                     }
                     Section("On this network") {
                         if let trouble = browser.trouble {

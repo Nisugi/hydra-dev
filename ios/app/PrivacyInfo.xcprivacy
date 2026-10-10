@@ -6,7 +6,8 @@
 	     Hydra on the player's own computer, or runs Hydra itself, which
 	     talks to the game for the player. Hydra reads its own files' times
 	     (inside the app's folder) and the clock that measures how long
-	     things take. If App Store Connect mails an ITMS-91053 naming a
+	     things take. The app keeps one setting of its own (whether the
+	     screen stays on) in its defaults. If App Store Connect mails an ITMS-91053 naming a
 	     category after an upload, add it here as that mail says. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
@@ -22,6 +23,14 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>C617.1</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>CA92.1</string>
 			</array>
 		</dict>
 		<dict>
