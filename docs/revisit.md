@@ -131,6 +131,18 @@ after a long lock the page's listener is dialled and listened for again;
 and whether three seconds of hush after waking covers the text caught up
 on, as the wake lines' counts will say.
 
+Seen on an iPhone 12 Pro (the author, 2026-10-09; two characters on the
+phone, `.every 30` whispering): under Xcode's debugger the app is never
+frozen. Without it, Hydra runs about 30 seconds after leaving the screen
+(the grace it asks for), then is frozen. Frozen with the screen on, another
+app in front, the game connection lived on (10.5 minutes, until the screen
+went off) and the overdue whisper went the moment Hydra came back. With the
+screen off, the connection was gone shortly after the grace, and Hydra
+reconnected quickly on waking and sent it then. So the screen being on, not
+the length of the freeze, keeps a connection: iOS closes a frozen app's
+sockets once the screen is off. Not yet read from the log: the error the
+connection ended with, which would say iOS closed it rather than the game.
+
 ## Open questions
 
 ### Letting go of what Hydra holds at rest
