@@ -759,6 +759,11 @@ function followViewport() {
   $("desktop").style.transform = slid;
   phone.log().resized();
   desktopStory.resized();
+  // A field the keyboard came up for stays in sight in the hub's own scroll.
+  const typing = document.activeElement;
+  if (typing && $("hub").contains(typing) && typing.matches("input, select")) {
+    typing.scrollIntoView({ block: "nearest" });
+  }
 }
 if (viewport) {
   viewport.addEventListener("resize", followViewport);

@@ -1351,13 +1351,14 @@ input:focus-visible {
 }
 
 @media (max-width: 1050px) {
-  body.wide-play {
-    overflow: auto;
-  }
-
+  /* Too narrow for every zone at once: the workspace scrolls in its own
+     box, the height of what is shown, rather than the page scrolling, which
+     the app holds still so the keyboard cannot push it off the screen. */
   .desktop-shell {
-    height: auto;
-    min-height: 100dvh;
+    height: var(--vvh, 100dvh);
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
   }
 
   .workspace {

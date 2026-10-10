@@ -86,7 +86,17 @@ button, input {
 }
 
 /* The hub. */
-#hub { padding: 0 16px 24px; max-width: 900px; margin: 0 auto; }
+/* The hub scrolls in a box of its own, the height of what is shown, as the
+   play page is sized: the page itself never scrolls, which the app holds it
+   to so the keyboard cannot push it off the screen. Its content stays 900
+   pixels wide at most, in the middle. */
+#hub {
+  height: 100dvh;
+  height: calc(var(--vvh, 100dvh) - env(safe-area-inset-top));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 max(16px, calc((100% - 900px) / 2)) calc(24px + env(safe-area-inset-bottom));
+}
 #hub h1 { margin: 0; font-size: 20px; }
 #hub h2 { font-size: 14px; color: var(--t-muted); margin: 18px 0 8px; text-transform: uppercase; letter-spacing: 0.05em; }
 
