@@ -599,17 +599,7 @@ fn group_text(state: &hydra_model::GameState) -> Option<String> {
     }
 }
 
-/// What a card calls a connection, and the colour it says it in.
-#[must_use]
-pub const fn connection(lifecycle: State) -> (&'static str, T) {
-    match lifecycle {
-        State::Connecting => ("Connecting", T::Accent),
-        State::Syncing => ("Logging in", T::Accent),
-        State::Ready => ("Connected", T::Stamina),
-        State::Reconnecting => ("Reconnecting", T::Warning),
-        State::Closed => ("Closed", T::Wrong),
-    }
-}
+pub use hydra_board::connection;
 
 #[cfg(test)]
 mod tests {

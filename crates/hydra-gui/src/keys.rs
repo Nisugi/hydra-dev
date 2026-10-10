@@ -461,7 +461,7 @@ pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str)
     crate::layout::character_file(layouts, instance, name).with_extension("keys.toml")
 }
 
-pub(crate) mod binding;
+pub(crate) use hydra_board::binding;
 mod defaults;
 pub(crate) mod file;
 mod names;

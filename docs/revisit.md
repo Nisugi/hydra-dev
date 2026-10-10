@@ -254,7 +254,7 @@ chart for a player who sails, taken afresh from where the ship is. A click on a 
 the course there, and a click on the port the course rings sails it.
 
 `.go2` to a place no way by land reaches goes by the ship
-(`hydra/src/travel_command/sea.rs`): a walk to the nearest port, the ship
+(`hydra-table/src/travel_command/sea.rs`): a walk to the nearest port, the ship
 asked of its dock handler when no pier is known for it, each room of the
 pier named walked until the ship is seen, the voyage to the port from which
 the place can be walked to with the shortest voyage, and the walk on. It

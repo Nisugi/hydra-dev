@@ -11,7 +11,7 @@
 
 /// One step of a send macro: a command, or a wait before the rest; read as
 /// an alias's are (`hydra_session::steps`).
-pub(crate) use hydra_session::steps::Step;
+pub use hydra_session::steps::Step;
 
 /// What a key does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -294,7 +294,8 @@ impl Action {
     }
 
     /// The action named `name` in the keybinds file.
-    pub(crate) fn named(name: &str) -> Option<Self> {
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|action| action.name().eq_ignore_ascii_case(name.trim()))
@@ -308,7 +309,7 @@ impl Macro {
     ///
     /// Why it cannot be sent, in words for the player: a command that is not
     /// one line, a wait too long, or nothing to send.
-    pub(crate) fn steps(&self) -> Result<Vec<Step>, String> {
+    pub fn steps(&self) -> Result<Vec<Step>, String> {
         let Self::Send(text) = self else {
             return Ok(Vec::new());
         };
@@ -326,7 +327,7 @@ impl Macro {
     /// # Errors
     ///
     /// Why not, in words for the player.
-    pub(crate) fn check(&self) -> Result<(), String> {
+    pub fn check(&self) -> Result<(), String> {
         match self {
             Self::Send(_) => self.steps().map(|_| ()),
             Self::Fill(text) => hydra_ui::validate_line(text).map_err(|why| why.to_string()),
@@ -350,7 +351,8 @@ impl Macro {
 
     /// It as the keybinds file writes it, a TOML value: a send macro a
     /// string, the others an inline table.
-    pub(crate) fn written(&self) -> String {
+    #[must_use]
+    pub fn written(&self) -> String {
         let quoted = |text: &str| toml::Value::String(text.to_owned()).to_string();
         match self {
             Self::Send(text) => quoted(text),
@@ -372,7 +374,7 @@ impl Macro {
     /// # Errors
     ///
     /// What is wrong with it, in words for the player.
-    pub(crate) fn read(value: &toml::Value) -> Result<Option<Self>, String> {
+    pub fn read(value: &toml::Value) -> Result<Option<Self>, String> {
         let made = match value {
             toml::Value::String(text) if text.trim().is_empty() => return Ok(None),
             toml::Value::String(text) => Self::Send(text.clone()),
@@ -402,13 +404,15 @@ const KINDS: &str = "a key is bound to \"commands\", { fill = \"text\" } or { ac
 
 /// A send macro's text as the Keys page shows it and a player types it:
 /// each `\r` written as the two characters `\r`.
-pub(crate) fn shown(text: &str) -> String {
+#[must_use]
+pub fn shown(text: &str) -> String {
     text.replace('\r', "\\r")
 }
 
 /// Text a player typed on the Keys page, each `\r` they wrote as two
 /// characters made the one.
-pub(crate) fn typed(text: &str) -> String {
+#[must_use]
+pub fn typed(text: &str) -> String {
     text.replace("\\r", "\r")
 }
 

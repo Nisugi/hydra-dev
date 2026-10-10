@@ -25,25 +25,45 @@ use tokio::sync::{broadcast, mpsc};
 /// How often, at most, the feed asks for a fresh snapshot.
 const REFRESH: Duration = Duration::from_millis(100);
 
-/// The windows to wake when a feed has something new: the context drawing
-/// them while they are open, none while Hydra rests. They open and close
-/// again and again in one run, each time with a context of their own.
-#[derive(Clone, Debug, Default)]
+/// What draws the board while it is open, as a window toolkit fills it
+/// in: asked to draw again when a feed has something new, and to open a
+/// link.
+pub trait Windows: Send + Sync {
+    /// Draw the hub again: the board changed.
+    fn repaint(&self);
+    /// Draw the hub and the play window of the seat `id` again.
+    fn repaint_seat(&self, id: u32);
+    /// Open `url` in the browser.
+    fn open_url(&self, url: &str);
+}
+
+/// The windows to wake when a feed has something new: what draws them
+/// while they are open, nothing while Hydra rests. They open and close
+/// again and again in one run, each time drawn anew.
+#[derive(Clone, Default)]
 pub struct Wake(Arc<Woken>);
 
-#[derive(Debug, Default)]
+#[derive(Default)]
 struct Woken {
     /// What draws the windows, while they are open.
-    context: Mutex<Option<egui::Context>>,
+    windows: Mutex<Option<Arc<dyn Windows>>>,
     /// The hub is wanted in front, shown again if it was closed: done by
     /// its own next frame, which alone can move it.
     raise: AtomicBool,
 }
 
+impl std::fmt::Debug for Wake {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Wake")
+            .field("open", &self.is_open())
+            .finish_non_exhaustive()
+    }
+}
+
 impl Wake {
-    /// The windows are open, drawn by `context`.
-    pub fn opened(&self, context: &egui::Context) {
-        *self.lock() = Some(context.clone());
+    /// The windows are open, drawn by `windows`.
+    pub fn opened(&self, windows: Arc<dyn Windows>) {
+        *self.lock() = Some(windows);
     }
 
     /// The windows have closed: nothing to wake until they open again.
@@ -57,16 +77,17 @@ impl Wake {
     /// when another program has the focus.
     #[must_use]
     pub fn raise(&self) -> bool {
-        let Some(context) = self.context() else {
+        let Some(windows) = self.windows() else {
             return false;
         };
         self.0.raise.store(true, Ordering::Relaxed);
-        context.request_repaint();
+        windows.repaint();
         true
     }
 
     /// Whether the hub was asked to the front since this was last asked.
-    pub(crate) fn raised(&self) -> bool {
+    #[must_use]
+    pub fn raised(&self) -> bool {
         self.0.raise.swap(false, Ordering::Relaxed)
     }
 
@@ -76,36 +97,35 @@ impl Wake {
         self.lock().is_some()
     }
 
-    fn lock(&self) -> MutexGuard<'_, Option<egui::Context>> {
+    fn lock(&self) -> MutexGuard<'_, Option<Arc<dyn Windows>>> {
         self.0
-            .context
+            .windows
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn context(&self) -> Option<egui::Context> {
+    fn windows(&self) -> Option<Arc<dyn Windows>> {
         self.lock().clone()
     }
 
     /// Repaint the hub: the board changed.
-    pub(crate) fn hub(&self) {
-        if let Some(context) = self.context() {
-            context.request_repaint();
+    pub fn hub(&self) {
+        if let Some(windows) = self.windows() {
+            windows.repaint();
         }
     }
 
     /// Open `url` in the browser.
     fn open(&self, url: &str) {
-        if let Some(context) = self.context() {
-            context.open_url(egui::OpenUrl::new_tab(url));
+        if let Some(windows) = self.windows() {
+            windows.open_url(url);
         }
     }
 
-    /// Repaint the hub and the play window `viewport`.
-    fn wake(&self, viewport: egui::ViewportId) {
-        if let Some(context) = self.context() {
-            context.request_repaint();
-            context.request_repaint_of(viewport);
+    /// Repaint the hub and the play window of the seat `id`.
+    fn wake(&self, id: u32) {
+        if let Some(windows) = self.windows() {
+            windows.repaint_seat(id);
         }
     }
 }
@@ -205,9 +225,10 @@ impl Seat {
     }
 
     /// A seat over no session, the character `name` on GS3 as session
-    /// `id`, and what is sent on it, for a test of the windows.
-    #[cfg(test)]
-    pub(crate) fn idle(id: u32, name: &str) -> (Arc<Self>, mpsc::UnboundedReceiver<String>) {
+    /// `id`, and what is sent on it, for a frontend's tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn idle(id: u32, name: &str) -> (Arc<Self>, mpsc::UnboundedReceiver<String>) {
         let (typed, lines) = mpsc::unbounded_channel();
         let seat = Arc::new(Self {
             id,
@@ -251,7 +272,7 @@ impl Seat {
     /// Whether the windows open its play window, as it is seated and as
     /// they open again: it was open as they last closed, or the character
     /// came since and was not started headless.
-    pub(crate) fn window_kept(&self) -> bool {
+    pub fn window_kept(&self) -> bool {
         self.keeps_window.load(Ordering::Relaxed)
     }
 
@@ -262,9 +283,9 @@ impl Seat {
         self.keeps_window.store(open, Ordering::Relaxed);
     }
 
-    /// It has ended, as its session's end says: for a test of the windows.
-    #[cfg(test)]
-    pub(crate) fn end(&self) {
+    /// It has ended, as its session's end says: for a frontend's tests.
+    #[doc(hidden)]
+    pub fn end(&self) {
         *lock(&self.lifecycle) = State::Closed;
     }
 
@@ -294,7 +315,7 @@ impl Seat {
     }
 
     /// Its session's player log, when it keeps one.
-    pub(crate) fn log(&self) -> Option<&hydra_session::PlayerLog> {
+    pub fn log(&self) -> Option<&hydra_session::PlayerLog> {
         self.log.get()
     }
 
@@ -321,36 +342,36 @@ impl Seat {
     }
 
     /// The rumbles its highlights called for since last taken.
-    pub(crate) fn rumbles(&self) -> Vec<String> {
+    pub fn rumbles(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.rumbles))
     }
 
     /// The `.hotbar` lines claimed since last taken, each with its command
     /// symbol.
-    pub(crate) fn hotbar_presses(&self) -> Vec<String> {
+    pub fn hotbar_presses(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.hotbar_presses))
     }
 
     /// What its skill trainer shows.
-    pub(crate) fn trainer(&self) -> crate::trainer::TrainerView {
+    pub fn trainer(&self) -> crate::trainer::TrainerView {
         lock(&self.trainer).view.clone()
     }
 
     /// `goals` was typed, for `asked`: the link the game answers with goes
     /// there.
-    pub(crate) fn ask_goals(&self, asked: crate::trainer::Asked) {
+    pub fn ask_goals(&self, asked: crate::trainer::Asked) {
         lock(&self.trainer).ask(asked);
     }
 
     /// A change to its trainer's goals: `id` stepped up or down `times`
     /// ranks, every goal put back, or a profile's aimed at.
-    pub(crate) fn change_goals(&self, change: crate::trainer::Change) {
+    pub fn change_goals(&self, change: crate::trainer::Change) {
         lock(&self.trainer).change(change);
     }
 
     /// Apply its trainer's goals on the website, on `runtime`, waking
     /// `wake` with what came of it.
-    pub(crate) fn apply_goals(self: &Arc<Self>, runtime: &tokio::runtime::Handle, wake: Wake) {
+    pub fn apply_goals(self: &Arc<Self>, runtime: &tokio::runtime::Handle, wake: Wake) {
         let (session, goals) = {
             let mut trainer = lock(&self.trainer);
             let (Some(session), Some(goals)) =
@@ -365,7 +386,7 @@ impl Seat {
         runtime.spawn(async move {
             let applied = session.apply(&goals).await;
             lock(&seat.trainer).applied(applied);
-            wake.wake(seat.viewport());
+            wake.wake(seat.id);
         });
     }
 
@@ -385,16 +406,10 @@ impl Seat {
                         Err(why) => Err(why),
                     };
                     lock(&seat.trainer).read(read);
-                    wake.wake(seat.viewport());
+                    wake.wake(seat.id);
                 });
             }
         }
-    }
-
-    /// Its play window's own native window.
-    #[must_use]
-    pub fn viewport(&self) -> egui::ViewportId {
-        egui::ViewportId::from_hash_of(("play", self.id))
     }
 }
 
@@ -471,7 +486,7 @@ async fn feed(
                             && is_hotbar_press(line)
                         {
                             lock(&seat.hotbar_presses).push(line.clone());
-                            wake.wake(seat.viewport());
+                            wake.wake(seat.id);
                         }
                         if highlights.generation() != built {
                             let (generation, matcher) = highlights.for_character(&character);
@@ -490,7 +505,7 @@ async fn feed(
                     Err(RecvError::Closed) => ended = true,
                 }
                 dirty = true;
-                wake.wake(seat.viewport());
+                wake.wake(seat.id);
             }
             _ = tick.tick(), if dirty => {
                 dirty = false;
@@ -514,7 +529,7 @@ async fn feed(
                     *lock(&seat.lifecycle) = State::Closed;
                     ended = true;
                 }
-                wake.wake(seat.viewport());
+                wake.wake(seat.id);
             }
             else => return,
         }
@@ -558,19 +573,28 @@ mod tests {
             .collect()
     }
 
+    /// Windows that draw nothing, for a test.
+    struct Drawn;
+
+    impl Windows for Drawn {
+        fn repaint(&self) {}
+        fn repaint_seat(&self, _id: u32) {}
+        fn open_url(&self, _url: &str) {}
+    }
+
     #[test]
     fn the_hub_is_asked_to_the_front_only_while_the_windows_are_open() {
         let wake = Wake::default();
         assert!(!wake.raise());
         assert!(!wake.raised());
-        wake.opened(&egui::Context::default());
+        wake.opened(Arc::new(Drawn));
         assert!(wake.raise());
         assert!(wake.raised(), "the hub's next frame is asked");
         assert!(!wake.raised(), "and asked once");
         wake.closed();
         assert!(!wake.raise());
         // Opened again, with a context of their own.
-        wake.opened(&egui::Context::default());
+        wake.opened(Arc::new(Drawn));
         assert!(wake.raise());
     }
 

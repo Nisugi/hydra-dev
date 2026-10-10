@@ -23,6 +23,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 
 | Crate | Layer |
 |---|---|
+| `hydra-mem` | what each part of Hydra holds, counted in a build with `measure` |
 | `hydra-net` | eAccess login, game connection, recording and replay |
 | `hydra-protocol` | bytes → `Frame` (stateful parser) |
 | `hydra-model` | `GameState`: what each character knows, from the frames |
@@ -34,9 +35,11 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-cast` | typed spells cast: a spell number or spell alias typed becomes a cast (`.ec`) |
 | `hydra-survey` | the room survey: every reachable room walked, asked and logged on a map of its own (`.survey`) |
 | `hydra-ui` | toolkit-free views |
+| `hydra-board` | what the windows, the page and the table share: every character seated, the highlights, the hotbars and wheel as their files say; no window toolkit |
+| `hydra-table` | the session table, roster, teams, accounts, and Hydra's commands; Lich behind the `lich` feature (default) |
 | `hydra-gui` | the egui front end |
 | `hydra-web` | the web page for a phone or another browser on the home network, over a running Hydra |
-| `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, the GUI |
+| `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, `hydra serve`, the windows, the tray |
 
 ## Known issues
 

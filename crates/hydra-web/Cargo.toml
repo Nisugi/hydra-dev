@@ -9,8 +9,9 @@ publish.workspace = true
 # What this crate holds, counted in a build that measures (`hydra-mem`).
 hydra-mem = { path = "../hydra-mem" }
 # The board the window and the binary share, and each character's seat:
-# the page shows what the window shows, from the same story.
-hydra-gui = { path = "../hydra-gui" }
+# the page shows what the window shows, from the same story. No window
+# toolkit comes with it, so the page serves where no window is drawn.
+hydra-board = { path = "../hydra-board" }
 hydra-ui = { path = "../hydra-ui" }
 hydra-model = { path = "../hydra-model" }
 # The inventory's items, as the game's inventory manager gives them.

@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use hydra_gui::{Open, Seat, Sessions};
+use hydra_board::{Open, Seat, Sessions};
 use hydra_host::{Host, SessionId, Who, stop_all};
 use hydra_session::{Event, SessionHandle, State};
 use hydra_ui::{Account, HubRequest, Listing, Saved, TeamMode};
@@ -36,13 +36,13 @@ struct Started {
 /// The team a character was started with: its windows go where the team
 /// keeps them, and it is shown as the team's mode says.
 #[derive(Clone, Debug)]
-pub(crate) struct Joined {
-    pub(crate) name: String,
-    pub(crate) mode: TeamMode,
+pub struct Joined {
+    pub name: String,
+    pub mode: TeamMode,
 }
 
 /// Every character this process runs, and the windows that show them.
-pub(crate) struct Table {
+pub struct Table {
     host: tokio::sync::Mutex<Host>,
     sessions: Sessions,
     runtime: tokio::runtime::Handle,
@@ -61,7 +61,8 @@ pub(crate) struct Table {
 
 impl Table {
     /// A table over `sessions`, running on `runtime`.
-    pub(crate) fn new(sessions: Sessions, runtime: tokio::runtime::Handle) -> Arc<Self> {
+    #[must_use]
+    pub fn new(sessions: Sessions, runtime: tokio::runtime::Handle) -> Arc<Self> {
         Arc::new(Self {
             host: tokio::sync::Mutex::new(Host::new()),
             sessions,
@@ -102,7 +103,12 @@ impl Table {
     /// keyring once proven when `keep`. Started with a `team`, its windows
     /// go where that team keeps them, and it opens none unless the team's
     /// mode is its play windows.
-    pub(crate) async fn start(
+    ///
+    /// # Errors
+    ///
+    /// Hydra is shutting down, the account is already playing, or the
+    /// session could not be made.
+    pub async fn start(
         self: &Arc<Self>,
         login: Login,
         password: String,
@@ -126,10 +132,10 @@ impl Table {
             .map_err(|e| format!("{character} not started: {e}"))?;
         let crit = self
             .crit
-            .get_or_init(|| hydra_mem::part(hydra_mem::Part::Combat, crate::play::crit_tables))
+            .get_or_init(|| hydra_mem::part(hydra_mem::Part::Combat, crate::session::crit_tables))
             .clone();
         let session = hydra_mem::part(hydra_mem::Part::Session, || {
-            crate::play::supervised_with(&login, password.clone(), crit)
+            crate::session::supervised_with(&login, password.clone(), crit)
         })?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
@@ -224,7 +230,7 @@ impl Table {
     }
 
     /// The hub asked for something; say what came of it.
-    pub(crate) async fn answer(self: &Arc<Self>, request: HubRequest) -> String {
+    pub async fn answer(self: &Arc<Self>, request: HubRequest) -> String {
         let said = match request {
             HubRequest::Add(name) => self.add(&name).await,
             HubRequest::Login(login) => {
@@ -405,7 +411,8 @@ impl Table {
                 // the windows open, each opens as it is seated.
                 TeamMode::Gui => self.sessions.open_windows(Open::PlayWindows),
                 TeamMode::Web => {
-                    self.sessions.serve_web(hydra_gui::web_page_port(&self.dir));
+                    self.sessions
+                        .serve_web(hydra_board::web_page_port(&self.dir));
                     said.push("The web page is served for them.".to_owned());
                 }
                 TeamMode::Headless => {}
@@ -524,7 +531,7 @@ impl Table {
 
     /// Tell the hub which characters it can start, its roster cards, and
     /// the teams.
-    pub(crate) async fn offer(&self) {
+    pub async fn offer(&self) {
         let running = self.playing().await;
         let roster = roster::all(&self.dir).unwrap_or_else(|why| {
             eprintln!("[hydra] the roster could not be read: {why}");
@@ -546,7 +553,7 @@ impl Table {
     }
 
     /// Quit every character, in order.
-    pub(crate) async fn stop_everything(&self) {
+    pub async fn stop_everything(&self) {
         self.closing.store(true, Ordering::SeqCst);
         let all = {
             let mut host = self.host.lock().await;
@@ -638,7 +645,7 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
 /// What is typed on the character `name` on the game `game_code` expands
 /// through its aliases (`hydra_session::alias`), and a spell typed is cast
 /// by its caster (`hydra_cast`), each from the data folder.
-pub(crate) fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
+pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name: &str) {
     let dir = crate::account::data_dir();
     if let Some(aliases) =
         hydra_session::alias::Aliases::for_character(dir.clone(), game_code, name)

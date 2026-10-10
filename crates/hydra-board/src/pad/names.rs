@@ -2,7 +2,7 @@
 //! then the button pressed, `l2+r1+dpad_down`.
 
 /// Every button that can be bound, in the order a key writes its modifiers.
-pub(crate) const BUTTONS: [&str; 17] = [
+pub const BUTTONS: [&str; 17] = [
     "south",
     "east",
     "north",
@@ -34,14 +34,14 @@ fn rank(name: &str) -> usize {
 /// A bind's key: the modifiers held, in [`BUTTONS`]' order and each once,
 /// and the button pressed. Written `l2+south`, or the button alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct BindKey {
-    pub(crate) mods: Vec<String>,
-    pub(crate) button: String,
+pub struct BindKey {
+    pub mods: Vec<String>,
+    pub button: String,
 }
 
 impl BindKey {
     /// `button` pressed with `mods` held, the button itself not among them.
-    pub(crate) fn new(button: &str, mods: impl IntoIterator<Item = String>) -> Self {
+    pub fn new(button: &str, mods: impl IntoIterator<Item = String>) -> Self {
         let mut mods: Vec<String> = mods.into_iter().filter(|held| held != button).collect();
         mods.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.cmp(b)));
         mods.dedup();
@@ -53,7 +53,7 @@ impl BindKey {
 
     /// The key `written`: the last of its `+` pieces the button, the rest
     /// the modifiers, in any order. None for an empty one.
-    pub(crate) fn parse(written: &str) -> Option<Self> {
+    pub fn parse(written: &str) -> Option<Self> {
         let mut parts: Vec<&str> = written
             .split('+')
             .map(str::trim)
@@ -64,7 +64,8 @@ impl BindKey {
     }
 
     /// As written: the modifiers in order, then the button.
-    pub(crate) fn canonical(&self) -> String {
+    #[must_use]
+    pub fn canonical(&self) -> String {
         if self.mods.is_empty() {
             self.button.clone()
         } else {
@@ -73,7 +74,8 @@ impl BindKey {
     }
 
     /// Whether every button it names is one of [`BUTTONS`].
-    pub(crate) fn known(&self) -> bool {
+    #[must_use]
+    pub fn known(&self) -> bool {
         std::iter::once(&self.button)
             .chain(&self.mods)
             .all(|name| BUTTONS.contains(&name.as_str()))

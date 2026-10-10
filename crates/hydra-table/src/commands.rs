@@ -20,7 +20,7 @@ use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
 /// What `.help` says: a line for each family, its word first. A table: the
 /// words make one column and what they do another, so it is said in fixed
 /// width, as every list of Hydra's with columns is.
-pub(crate) const HELP: &[&str] = &[
+pub const HELP: &[&str] = &[
     "Hydra's commands start with . and none of them reaches the game.",
     "help                   this list",
     "version                which Hydra this is: its version and the commit it was built from",
@@ -53,11 +53,11 @@ pub(crate) const HELP: &[&str] = &[
 
 /// A family of commands: `Some` when the line was its own, `None` when the
 /// word is not one it knows.
-pub(crate) type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
+pub type Handler = Arc<dyn Fn(&str, Origin) -> Option<Claimed> + Send + Sync>;
 
 /// Run a command's work as a task of its own, what it holds counted as the
 /// commands' in a build that measures (`hydra_mem`).
-pub(crate) fn spawn<F>(work: F) -> tokio::task::JoinHandle<F::Output>
+pub fn spawn<F>(work: F) -> tokio::task::JoinHandle<F::Output>
 where
     F: Future + Send + 'static,
     F::Output: Send + 'static,
@@ -68,7 +68,7 @@ where
 /// Install the command line on `handle`, for `login`'s character, with the
 /// symbol its settings choose; `.to` and `.all` reach the characters
 /// `characters` lists, and `.lich` runs its Lich among `lichs`.
-pub(crate) fn install(
+pub fn install(
     handle: &SessionHandle,
     login: &crate::account::Login,
     characters: crate::relay::Characters,
@@ -112,7 +112,7 @@ pub(crate) fn install(
 /// Every command's first word, as `.help` lists them and the window
 /// does its own (`controller`), with the words that stand in for one:
 /// what the window completes after the symbol.
-pub(crate) fn words() -> Vec<String> {
+pub fn words() -> Vec<String> {
     let mut words: Vec<String> = HELP
         .iter()
         .skip(1)
@@ -144,7 +144,8 @@ fn help(handle: SessionHandle) -> Handler {
 
 /// Which Hydra this is: its version, and the commit it was built from when
 /// git could say, `+` after it when the build had changes not committed.
-pub(crate) fn version_said() -> String {
+#[must_use]
+pub fn version_said() -> String {
     let version = env!("CARGO_PKG_VERSION");
     match env!("HYDRA_COMMIT") {
         "" => format!("Hydra {version}"),

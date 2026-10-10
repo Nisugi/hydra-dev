@@ -35,79 +35,81 @@ use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// The narrowest a slice is laid out.
-pub(crate) const MIN_SPAN: f32 = 30.0;
+pub const MIN_SPAN: f32 = 30.0;
 
 /// The wheel bound with no name.
-pub(crate) const DEFAULT: &str = "default";
+pub const DEFAULT: &str = "default";
 
 /// The wheel of the room's ways out, made as it opens.
-pub(crate) const PORTALS: &str = "portals";
+pub const PORTALS: &str = "portals";
 
 /// One slice of a wheel.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
-pub(crate) struct Slice {
-    pub(crate) label: String,
+pub struct Slice {
+    pub label: String,
     /// What it sends; empty for a folder.
     #[serde(default)]
-    pub(crate) command: String,
+    pub command: String,
     /// A tint, `#rrggbb`: faint at rest, strong while aimed.
     #[serde(default)]
-    pub(crate) color: Option<String>,
+    pub color: Option<String>,
     /// Its width in degrees; none, a share of what is left.
     #[serde(default)]
-    pub(crate) span: Option<f32>,
+    pub span: Option<f32>,
     /// How far, in percent, the stick is pushed before it can be aimed.
     #[serde(default)]
-    pub(crate) inner: Option<u8>,
+    pub inner: Option<u8>,
     /// Its own slices: a folder.
     #[serde(default)]
-    pub(crate) slices: Vec<Slice>,
+    pub slices: Vec<Slice>,
     /// Aimed, it goes up out of the folder.
     #[serde(default)]
-    pub(crate) back: bool,
+    pub back: bool,
     /// How it fires: `release`, `edge`, `retract`, or `none`.
     #[serde(default)]
-    pub(crate) fire_type: Option<String>,
+    pub fire_type: Option<String>,
     /// Its command is one of Hydra's own, sent with the command symbol
     /// before it: the portals wheel's `go2` for a scripted way.
     #[serde(skip)]
-    pub(crate) hydra: bool,
+    pub hydra: bool,
 }
 
 impl Slice {
-    pub(crate) fn is_folder(&self) -> bool {
+    #[must_use]
+    pub fn is_folder(&self) -> bool {
         !self.slices.is_empty()
     }
 
     /// One that only holds its place.
-    pub(crate) fn is_none_type(&self) -> bool {
+    #[must_use]
+    pub fn is_none_type(&self) -> bool {
         self.fire_type.as_deref() == Some("none")
     }
 }
 
 /// A wheel's own settings.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
-pub(crate) struct Meta {
+pub struct Meta {
     /// The stick that aims it, `left` or `right`; none, the one that does
     /// not walk.
     #[serde(default)]
-    pub(crate) stick: Option<String>,
+    pub stick: Option<String>,
     /// Where its first slice sits, in degrees from straight up, clockwise.
     #[serde(default)]
-    pub(crate) start: Option<f32>,
+    pub start: Option<f32>,
 }
 
 /// The wheels a controller file holds.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Wheels {
+pub struct Wheels {
     /// Each by name, the default as [`DEFAULT`].
-    pub(crate) rings: BTreeMap<String, Vec<Slice>>,
-    pub(crate) meta: BTreeMap<String, Meta>,
+    pub rings: BTreeMap<String, Vec<Slice>>,
+    pub meta: BTreeMap<String, Meta>,
 }
 
 impl Wheels {
     /// The wheels in `table`, and what is wrong with them.
-    pub(crate) fn read(table: &toml::Table) -> (Self, Vec<String>) {
+    pub fn read(table: &toml::Table) -> (Self, Vec<String>) {
         let mut wheels = Self::default();
         let mut problems = Vec::new();
         let mut ring = |name: &str, value: &toml::Value| match value.clone().try_into() {
@@ -149,7 +151,7 @@ impl Wheels {
     }
 
     /// `own`'s wheels over these, name by name.
-    pub(crate) fn over(&mut self, own: &Self) {
+    pub fn over(&mut self, own: &Self) {
         self.rings.extend(
             own.rings
                 .iter()
@@ -163,7 +165,8 @@ impl Wheels {
     }
 
     /// The slices of wheel `name` at the folder `path`.
-    pub(crate) fn level(&self, name: &str, path: &[usize]) -> Option<&[Slice]> {
+    #[must_use]
+    pub fn level(&self, name: &str, path: &[usize]) -> Option<&[Slice]> {
         let mut level = self.rings.get(name)?.as_slice();
         for at in path {
             level = &level.get(*at)?.slices;
@@ -174,7 +177,7 @@ impl Wheels {
 
 /// How a committed leaf fires.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum FireMode {
+pub enum FireMode {
     /// When the wheel's button is let go.
     #[default]
     Release,
@@ -187,7 +190,8 @@ pub(crate) enum FireMode {
 impl FireMode {
     /// As written; anything else is [`Self::Release`], so a slip never
     /// leaves a wheel that cannot fire.
-    pub(crate) fn named(name: &str) -> Self {
+    #[must_use]
+    pub fn named(name: &str) -> Self {
         match name {
             "edge" => Self::Edge,
             "retract" => Self::Retract,
@@ -209,13 +213,14 @@ fn fire_mode(slice: &Slice, default: FireMode) -> Option<FireMode> {
 /// One slice's place on the ring, in degrees from straight up, clockwise:
 /// its leading edge and its width.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Seat {
-    pub(crate) start: f32,
-    pub(crate) span: f32,
+pub struct Seat {
+    pub start: f32,
+    pub span: f32,
 }
 
 impl Seat {
-    pub(crate) fn centre(self) -> f32 {
+    #[must_use]
+    pub fn centre(self) -> f32 {
         self.start + self.span / 2.0
     }
 }
@@ -223,7 +228,7 @@ impl Seat {
 /// The widths `spans` ask for, none a share of what is left, laid out as
 /// abutting seats closing at 360, the first centred at `start`.
 #[must_use]
-pub(crate) fn lay_out(spans: &[Option<f32>], start: f32) -> Vec<Seat> {
+pub fn lay_out(spans: &[Option<f32>], start: f32) -> Vec<Seat> {
     let count = spans.len();
     if count == 0 {
         return Vec::new();
@@ -266,7 +271,7 @@ pub(crate) fn lay_out(spans: &[Option<f32>], start: f32) -> Vec<Seat> {
 /// The seat whose arc the stick at `(x, y)` (y up) points into, whatever
 /// how far out; none with no seats.
 #[must_use]
-pub(crate) fn seat_at_angle(x: f32, y: f32, seats: &[Seat]) -> Option<usize> {
+pub fn seat_at_angle(x: f32, y: f32, seats: &[Seat]) -> Option<usize> {
     let first = seats.first()?;
     let rel = (x.atan2(y).to_degrees() - first.start).rem_euclid(360.0);
     let mut reached = 0.0;
@@ -295,7 +300,8 @@ fn anchor(side: &str) -> f32 {
 
 /// The smallest gap between two angles, 0 to 180.
 #[cfg(test)]
-pub(crate) fn gap(a: f32, b: f32) -> f32 {
+#[must_use]
+pub fn gap(a: f32, b: f32) -> f32 {
     let between = (a - b).rem_euclid(360.0);
     between.min(360.0 - between)
 }
@@ -311,7 +317,7 @@ fn is_back(slice: &Slice) -> bool {
 /// What a ring shows at a place: a real slice, by its place among them,
 /// or the Back added inside a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Place {
+pub enum Place {
     Real(usize),
     Back,
 }
@@ -319,7 +325,8 @@ pub(crate) enum Place {
 impl Place {
     /// The real slice's place; none for the added Back.
     #[cfg(test)]
-    pub(crate) fn real(self) -> Option<usize> {
+    #[must_use]
+    pub fn real(self) -> Option<usize> {
         match self {
             Self::Real(at) => Some(at),
             Self::Back => None,
@@ -331,10 +338,10 @@ impl Place {
 /// slice's place among the real ones (none for the added Back), and the
 /// seats.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct View {
-    pub(crate) slices: Vec<Slice>,
+pub struct View {
+    pub slices: Vec<Slice>,
     real: Vec<Option<usize>>,
-    pub(crate) seats: Vec<Seat>,
+    pub seats: Vec<Seat>,
 }
 
 impl View {
@@ -343,7 +350,7 @@ impl View {
     /// sits toward `back_side`, unless that is `none` or a slice is marked
     /// `back` already.
     #[must_use]
-    pub(crate) fn build(real: &[Slice], in_folder: bool, back_side: &str, start: f32) -> Self {
+    pub fn build(real: &[Slice], in_folder: bool, back_side: &str, start: f32) -> Self {
         let spans: Vec<Option<f32>> = real.iter().map(|slice| slice.span).collect();
         if !in_folder || back_side == "none" || real.iter().any(|slice| slice.back) {
             return Self {
@@ -373,7 +380,8 @@ impl View {
 
     /// What is shown at `shown`: a real slice, by its place, or the added
     /// Back.
-    pub(crate) fn real(&self, shown: usize) -> Option<Place> {
+    #[must_use]
+    pub fn real(&self, shown: usize) -> Option<Place> {
         self.real
             .get(shown)
             .map(|real| real.map_or(Place::Back, Place::Real))
@@ -396,7 +404,8 @@ impl View {
 
     /// What the leaf shown at `shown` sends: none for Back, a folder, a
     /// slice that only holds its place, or one with nothing to send.
-    pub(crate) fn leaf(&self, shown: usize) -> Option<&Slice> {
+    #[must_use]
+    pub fn leaf(&self, shown: usize) -> Option<&Slice> {
         if !matches!(self.real(shown), Some(Place::Real(_))) {
             return None;
         }
@@ -415,30 +424,30 @@ impl View {
 
 /// The feel the wheel is aimed with.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Timing {
+pub struct Timing {
     /// How far out, 0 to 1, the stick is pushed before a slice is aimed.
-    pub(crate) deadzone: f32,
+    pub deadzone: f32,
     /// Milliseconds on a leaf before it is committed.
-    pub(crate) aim_ms: u128,
+    pub aim_ms: u128,
     /// On a folder or Back before the wheel goes into it or out.
-    pub(crate) nav_ms: u128,
+    pub nav_ms: u128,
     /// How a leaf with no fire type of its own fires.
-    pub(crate) fire_mode: FireMode,
+    pub fire_mode: FireMode,
     /// How far out, 0 to 1, an edge leaf fires.
-    pub(crate) edge_threshold: f32,
+    pub edge_threshold: f32,
     /// How far back from its furthest, 0 to 1, a retract leaf fires.
-    pub(crate) retract_delta: f32,
+    pub retract_delta: f32,
 }
 
 /// A wheel open: which, the folders gone into, and what is aimed.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Open {
+pub struct Open {
     /// The wheel's name.
-    pub(crate) name: String,
+    pub name: String,
     /// The folders gone into, by their real places.
-    pub(crate) path: Vec<usize>,
+    pub path: Vec<usize>,
     /// The slice shown committed: what a release fires.
-    pub(crate) aimed: Option<usize>,
+    pub aimed: Option<usize>,
     /// The slice shown under the stick, and since when.
     candidate: Option<usize>,
     since: Option<Instant>,
@@ -452,7 +461,8 @@ pub(crate) struct Open {
 impl Open {
     /// The wheel `name` opened; `spent`, nothing aimed until the stick is
     /// back in the middle.
-    pub(crate) fn new(name: &str, spent: bool) -> Self {
+    #[must_use]
+    pub fn new(name: &str, spent: bool) -> Self {
         Self {
             name: name.to_owned(),
             path: Vec::new(),
@@ -465,7 +475,7 @@ impl Open {
     }
 
     /// Gone up out of a folder: whether there was one.
-    pub(crate) fn up(&mut self) -> bool {
+    pub fn up(&mut self) -> bool {
         if self.path.pop().is_none() {
             return false;
         }
@@ -484,7 +494,7 @@ impl Open {
     /// The stick at `(x, y)` at `now`, over `view`: a folder or Back gone
     /// into or out of, a leaf committed; the leaf shown that fires now,
     /// for an edge or retract one.
-    pub(crate) fn aim(
+    pub fn aim(
         &mut self,
         view: &View,
         timing: &Timing,
@@ -551,7 +561,7 @@ impl Open {
     /// South, while the wheel is open: on what the stick is over now, with
     /// no wait -- a leaf fired, a folder gone into, Back gone up out of.
     /// The leaf shown that fires.
-    pub(crate) fn south(&mut self, view: &View) -> Option<usize> {
+    pub fn south(&mut self, view: &View) -> Option<usize> {
         let shown = self.candidate.or(self.aimed)?;
         if view.is_back_seat(shown) {
             self.up();

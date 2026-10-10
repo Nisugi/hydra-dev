@@ -24,7 +24,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use hydra_gui::{Open, Opener, Sessions, Wake};
+use hydra_board::{Open, Opener, Sessions, Wake};
 use hydra_ui::{HubControl, HubRequest};
 use tokio::sync::mpsc;
 
@@ -86,7 +86,7 @@ pub fn run(
     });
 
     // Served while no window is open too, by the settings the window keeps.
-    sessions.want_web(hydra_gui::web_page(&data));
+    sessions.want_web(hydra_board::web_page(&data));
     let page = hydra_web::serve(sessions.clone(), data.clone());
     runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
     let windows = Arc::new(AtomicBool::new(false));

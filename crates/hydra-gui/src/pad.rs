@@ -40,22 +40,22 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 pub(crate) use file::{Bound, ControllerFile};
+#[cfg(test)]
 pub(crate) use names::BindKey;
 
 mod designer;
 mod drive;
-mod file;
-mod interact;
+pub(crate) use hydra_board::pad::file;
+pub(crate) use hydra_board::pad::interact;
 mod legend;
-mod names;
+pub(crate) use hydra_board::pad::names;
 mod page;
 #[cfg(feature = "gamepad")]
 mod reader;
-mod rumble;
+pub(crate) use hydra_board::pad::rumble;
 mod stick;
-pub(crate) mod touch;
-mod tuning;
-mod wheel;
+pub(crate) use hydra_board::pad::tuning;
+pub(crate) use hydra_board::pad::wheel;
 mod wheel_page;
 mod wheeling;
 mod write;
@@ -67,124 +67,7 @@ pub(crate) use page::{ControllerPage, ControllerView, PAGE, PageAsked};
 pub(crate) use wheel::Slice;
 pub(crate) use write::ControllerChange;
 
-/// Every character's controller file, in the data folder.
-pub(crate) const FILE: &str = "controller.toml";
-
-/// The controller file of the character `name` on `instance`, beside its
-/// layout.
-pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> PathBuf {
-    crate::layout::character_file(layouts, instance, name).with_extension("controller.toml")
-}
-
-/// The binds in force for one character: every character's, its own taken
-/// over them key by key, and the legend's entries.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Binds {
-    by_key: std::collections::BTreeMap<String, Bound>,
-    overlay: Vec<String>,
-    tuning: tuning::Tuning,
-    wheels: wheel::Wheels,
-    rumble: rumble::Rumble,
-}
-
-impl Binds {
-    /// `every` character's binds, with `own`'s over them; `own`'s legend,
-    /// when it names one, in place of `every`'s.
-    #[must_use]
-    pub(crate) fn of(every: &ControllerFile, own: Option<&ControllerFile>) -> Self {
-        let mut binds = every.binds.clone();
-        let mut overlay = every.overlay.clone().unwrap_or_default();
-        let mut tuning = every.tuning.clone().unwrap_or_default();
-        let mut wheels = every.wheels.clone();
-        let mut rumble = every.rumble.clone().unwrap_or_default();
-        if let Some(own) = own {
-            binds.extend(
-                own.binds
-                    .iter()
-                    .map(|(key, bound)| (key.clone(), bound.clone())),
-            );
-            if let Some(own) = &own.overlay {
-                overlay.clone_from(own);
-            }
-            if let Some(own) = &own.tuning {
-                tuning = own.clone();
-            }
-            wheels.over(&own.wheels);
-            if let Some(own) = &own.rumble {
-                rumble = own.clone();
-            }
-        }
-        Self {
-            by_key: binds,
-            overlay,
-            tuning,
-            wheels,
-            rumble,
-        }
-    }
-
-    /// The buttons bound to `controller_modifier`.
-    #[must_use]
-    pub(crate) fn modifiers(&self) -> BTreeSet<&str> {
-        self.by_key
-            .iter()
-            .filter(|(_, bound)| **bound == Bound::Modifier)
-            .map(|(key, _)| key.as_str())
-            .collect()
-    }
-
-    /// What pressing `button` does with `held` held: the bind of `button`
-    /// with exactly the held modifiers; none for a modifier itself, or no
-    /// such bind.
-    #[must_use]
-    pub(crate) fn pressed(&self, button: &str, held: &BTreeSet<&str>) -> Option<&Bound> {
-        let modifiers = self.modifiers();
-        if modifiers.contains(button) {
-            return None;
-        }
-        let mods = held
-            .iter()
-            .filter(|held| modifiers.contains(**held))
-            .map(|held| (*held).to_owned());
-        let key = BindKey::new(button, mods);
-        self.by_key.get(&key.canonical())
-    }
-
-    /// The modifiers held, of `held`, in the order a key writes them.
-    #[must_use]
-    pub(crate) fn held_modifiers(&self, held: &BTreeSet<&str>) -> Vec<String> {
-        let modifiers = self.modifiers();
-        BindKey::new(
-            "",
-            held.iter()
-                .filter(|held| modifiers.contains(**held))
-                .map(|held| (*held).to_owned()),
-        )
-        .mods
-    }
-
-    /// The legend's lines, each with whether its modifiers are those held:
-    /// `south - look`, `[l2] south - stand`. An entry naming no bind is
-    /// left out.
-    #[must_use]
-    pub(crate) fn legend(&self, held: &BTreeSet<&str>) -> Vec<(String, bool)> {
-        let held = self.held_modifiers(held);
-        self.overlay
-            .iter()
-            .filter_map(|entry| {
-                let key = BindKey::parse(entry)?;
-                let bound = self.by_key.get(&key.canonical())?;
-                let what = bound.said();
-                let line = if key.mods.is_empty() {
-                    format!("{} - {what}", key.button)
-                } else {
-                    format!("[{}] {} - {what}", key.mods.join("+"), key.button)
-                };
-                Some((line, key.mods == held))
-            })
-            .collect()
-    }
-}
+pub(crate) use hydra_board::pad::{Binds, FILE, character_path};
 
 /// A button pressed, and what was held as it was.
 #[derive(Clone, Debug, PartialEq, Eq)]

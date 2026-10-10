@@ -59,7 +59,7 @@ impl Surveyor {
                 .kept(
                     &format!("survey:{}", path.display()),
                     &path,
-                    Some(ui.ctx()),
+                    Some(&crate::repaint(ui.ctx())),
                     move |path| {
                         read(path)
                             .ok()

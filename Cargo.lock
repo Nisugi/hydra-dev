@@ -2340,6 +2340,7 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 name = "hydra"
 version = "0.1.0"
 dependencies = [
+ "hydra-board",
  "hydra-cast",
  "hydra-gui",
  "hydra-host",
@@ -2351,6 +2352,7 @@ dependencies = [
  "hydra-protocol",
  "hydra-session",
  "hydra-survey",
+ "hydra-table",
  "hydra-travel",
  "hydra-ui",
  "hydra-web",
@@ -2365,6 +2367,23 @@ dependencies = [
  "tokio-util",
  "tray-icon",
  "windows-registry",
+]
+
+[[package]]
+name = "hydra-board"
+version = "0.1.0"
+dependencies = [
+ "hydra-mem",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "hydra-ui",
+ "serde",
+ "serde_json",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
+ "toml_edit 0.25.15+spec-1.1.0",
 ]
 
 [[package]]
@@ -2392,6 +2411,7 @@ dependencies = [
  "gilrs",
  "gs_field",
  "gs_field_egui",
+ "hydra-board",
  "hydra-map",
  "hydra-mem",
  "hydra-model",
@@ -2525,6 +2545,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-table"
+version = "0.1.0"
+dependencies = [
+ "hydra-board",
+ "hydra-cast",
+ "hydra-host",
+ "hydra-lich",
+ "hydra-map",
+ "hydra-mem",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "hydra-survey",
+ "hydra-travel",
+ "hydra-ui",
+ "keyring",
+ "rpassword",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "hydra-travel"
 version = "0.1.0"
 dependencies = [
@@ -2563,7 +2608,7 @@ version = "0.1.0"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",
- "hydra-gui",
+ "hydra-board",
  "hydra-mem",
  "hydra-model",
  "hydra-net",

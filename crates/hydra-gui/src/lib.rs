@@ -14,7 +14,6 @@ mod attention;
 pub mod bar;
 mod calibration;
 mod carry;
-mod disk;
 mod doll_art;
 mod doll_import;
 mod explorer;
@@ -22,7 +21,6 @@ mod explorer;
 mod fixture;
 mod fonts;
 mod highlight_editor;
-mod highlights;
 mod hotbar_editor;
 mod hotbars;
 mod hub;
@@ -31,17 +29,13 @@ mod launch;
 mod layout;
 mod logs;
 mod menu;
-mod own;
 mod pad;
 mod perf_log;
 mod pictures;
 mod placement;
 mod play;
-mod seat;
-mod sessions;
 mod settings_menu;
 mod snap;
-mod store;
 mod surveyor;
 mod teams;
 mod text;
@@ -49,14 +43,52 @@ mod theme;
 mod theme_editor;
 mod titlebar_page;
 mod tracked;
-mod trainer;
 mod widget;
 
+// The board's modules, where the window's own once were: what the window
+// shares with the web page and the binary.
+use hydra_board::{disk, highlights, own, seat, sessions, store, trainer};
+
 pub use app::{TITLE, run};
-pub use highlights::Highlights;
-pub use hotbars::{hotbar_command, hotbars_for, hotbars_paths};
-pub use hub::connection;
-pub use own::{RECORD_ENV, keeps_player_log, records_sessions, web_page, web_page_port};
-pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
-pub use seat::{Seat, Wake};
-pub use sessions::{Glance, Open, Opener, Sessions, WebAt};
+use hydra_board::{Seat, WebAt};
+
+/// A seat's play window, as egui knows it: a native window of its own.
+pub(crate) trait PlayWindow {
+    /// Its play window's own native window.
+    fn viewport(&self) -> egui::ViewportId;
+}
+
+impl PlayWindow for Seat {
+    fn viewport(&self) -> egui::ViewportId {
+        play_viewport(self.id)
+    }
+}
+
+/// The play window of the seat `id`.
+pub(crate) fn play_viewport(id: u32) -> egui::ViewportId {
+    egui::ViewportId::from_hash_of(("play", id))
+}
+
+/// The windows as egui draws them, for the board to wake.
+pub(crate) struct EguiWindows(pub(crate) egui::Context);
+
+impl hydra_board::Windows for EguiWindows {
+    fn repaint(&self) {
+        self.0.request_repaint();
+    }
+
+    fn repaint_seat(&self, id: u32) {
+        self.0.request_repaint();
+        self.0.request_repaint_of(play_viewport(id));
+    }
+
+    fn open_url(&self, url: &str) {
+        self.0.open_url(egui::OpenUrl::new_tab(url));
+    }
+}
+
+/// What the board's disk calls to draw `context` again.
+pub(crate) fn repaint(context: &egui::Context) -> disk::Repaint {
+    let context = context.clone();
+    std::sync::Arc::new(move || context.request_repaint())
+}

@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use hydra_gui::{Sessions, WebAt};
+use hydra_board::{Sessions, WebAt};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 

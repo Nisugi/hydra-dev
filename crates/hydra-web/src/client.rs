@@ -21,7 +21,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
-use hydra_gui::Seat;
+use hydra_board::Seat;
 use hydra_session::Generation;
 use hydra_ui::{HubRequest, RunLink, game_line, link_command, object_menu};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -188,7 +188,7 @@ impl Hotbars {
         }
         self.looked = Some(Instant::now());
         let changed: Vec<Option<std::time::SystemTime>> =
-            hydra_gui::hotbars_paths(data, seat.instance.as_deref(), &seat.name)
+            hydra_board::hotbars_paths(data, seat.instance.as_deref(), &seat.name)
                 .iter()
                 .map(|path| {
                     std::fs::metadata(path)
@@ -200,7 +200,7 @@ impl Hotbars {
             return;
         }
         self.changed = changed;
-        let (file, problems) = hydra_gui::hotbars_for(data, seat.instance.as_deref(), &seat.name);
+        let (file, problems) = hydra_board::hotbars_for(data, seat.instance.as_deref(), &seat.name);
         self.file = file;
         self.problems = problems;
         self.sent = None;
@@ -577,7 +577,11 @@ impl Page {
         });
         self.out.push(Out::Doll(Box::new(crate::injuries::doll())));
         self.out.push(Out::Wheel {
-            wheel: hydra_gui::touch_wheel(&self.server.data, seat.instance.as_deref(), &seat.name),
+            wheel: hydra_board::touch_wheel(
+                &self.server.data,
+                seat.instance.as_deref(),
+                &seat.name,
+            ),
         });
         self.shown = Some(Shown {
             seat,
@@ -635,7 +639,7 @@ impl Page {
         let pressed = {
             let story = shown.seat.story();
             match story.world() {
-                Some(world) => hydra_gui::hotbar_command(
+                Some(world) => hydra_board::hotbar_command(
                     &shown.hotbars.file,
                     (bar, button),
                     &world,
@@ -730,7 +734,7 @@ impl Page {
             return;
         };
         let seat = &shown.seat;
-        match hydra_gui::touch_command(
+        match hydra_board::touch_command(
             &self.server.data,
             (seat.instance.as_deref(), &seat.name),
             wheel,

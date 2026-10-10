@@ -1,0 +1,37 @@
+[package]
+name = "hydra-board"
+description = "What Hydra's windows, web page and binary share: every character seated, with no window toolkit"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The games a login may name, and the instance each calls itself; the
+# skill trainer's website.
+hydra-net = { path = "../hydra-net" }
+hydra-model = { path = "../hydra-model" }
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-session = { path = "../hydra-session" }
+hydra-ui = { path = "../hydra-ui" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The controller file and the window's settings, written by hand.
+toml = "1"
+# The controller file written a change at a time, its comments kept.
+toml_edit = "0.25"
+# Each character's feed runs on the binary's runtime, beside its session.
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[features]
+# Saves and reads made at once on the caller's thread rather than off it:
+# for a frontend's tests, which look at a file the moment it is written.
+inline = []
+
+[dev-dependencies]
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

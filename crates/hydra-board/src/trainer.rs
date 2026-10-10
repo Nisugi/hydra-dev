@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 /// What the next link is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Asked {
+pub enum Asked {
     /// The trainer.
     Trainer,
     /// The browser.
@@ -30,7 +30,7 @@ pub(crate) enum Asked {
 
 /// Where the trainer is.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Status {
+pub enum Status {
     /// Nothing asked yet.
     #[default]
     Idle,
@@ -44,25 +44,25 @@ pub(crate) enum Status {
 
 /// What the trainer shows: where it is, and the skill manager read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct TrainerView {
-    pub(crate) status: Status,
-    pub(crate) goals: Option<SkillGoals>,
+pub struct TrainerView {
+    pub status: Status,
+    pub goals: Option<SkillGoals>,
 }
 
 /// One character's trainer.
 #[derive(Debug, Default)]
-pub(crate) struct Trainer {
+pub struct Trainer {
     /// What the next link is for, when `goals` was typed.
     asked: Option<Asked>,
-    pub(crate) view: TrainerView,
+    pub view: TrainerView,
     /// The website's session the page was read in, which applying needs.
-    pub(crate) session: Option<hydra_net::trainer::Trainer>,
+    pub session: Option<hydra_net::trainer::Trainer>,
 }
 
 /// What a line typed for the game becomes: the line to send, and what the
 /// link it brings is for, when it is `goals` or `goals web`.
 #[must_use]
-pub(crate) fn typed(line: &str) -> (String, Option<Asked>) {
+pub fn typed(line: &str) -> (String, Option<Asked>) {
     let words: Vec<&str> = line.split_whitespace().collect();
     match words.as_slice() {
         [goals] if goals.eq_ignore_ascii_case("goals") => (line.to_owned(), Some(Asked::Trainer)),
@@ -75,7 +75,7 @@ pub(crate) fn typed(line: &str) -> (String, Option<Asked>) {
 
 /// What to do with a link the game sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Link {
+pub enum Link {
     /// Read it as the skill manager.
     Read(String),
     /// Open it in the browser.
@@ -96,7 +96,7 @@ fn play_net(url: &str) -> Option<String> {
 
 /// What the trainer's widget asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Ask {
+pub enum Ask {
     /// Send `goals`, for the trainer.
     Load,
     /// Send `goals`, for the browser.
@@ -111,7 +111,7 @@ pub(crate) enum Ask {
 
 /// What is done with a profile.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Profiled {
+pub enum Profiled {
     /// The goals now, saved as `name`.
     Save {
         name: String,
@@ -125,7 +125,7 @@ pub(crate) enum Profiled {
 
 /// A change to the goals asked from the trainer's widget.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Change {
+pub enum Change {
     /// `id` up or down `times` ranks.
     Step { id: u32, up: bool, times: u32 },
     /// Every goal back to the ranks it has.
@@ -142,10 +142,10 @@ const VERSION: u32 = 1;
 
 /// A character's profiles: each a goal by the id it is set on, by name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GoalProfiles {
+pub struct GoalProfiles {
     version: u32,
     #[serde(default)]
-    pub(crate) profiles: BTreeMap<String, BTreeMap<u32, i64>>,
+    pub profiles: BTreeMap<String, BTreeMap<u32, i64>>,
 }
 
 impl Default for GoalProfiles {
@@ -159,13 +159,15 @@ impl Default for GoalProfiles {
 
 impl GoalProfiles {
     /// The profiles' names, in order.
-    pub(crate) fn names(&self) -> Vec<String> {
+    #[must_use]
+    pub fn names(&self) -> Vec<String> {
         self.profiles.keys().cloned().collect()
     }
 
     /// Read from `dir`, as `character` on `instance` keeps them; none when
     /// there is no file, or one of another version.
-    pub(crate) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Self {
+    #[must_use]
+    pub fn load(dir: &Path, instance: Option<&str>, character: &str) -> Self {
         std::fs::read_to_string(file(dir, instance, character))
             .ok()
             .and_then(|text| serde_json::from_str::<Self>(&text).ok())
@@ -179,12 +181,7 @@ impl GoalProfiles {
     /// # Errors
     ///
     /// The file could not be written, or an unread file could not be kept.
-    pub(crate) fn save(
-        &self,
-        dir: &Path,
-        instance: Option<&str>,
-        character: &str,
-    ) -> std::io::Result<()> {
+    pub fn save(&self, dir: &Path, instance: Option<&str>, character: &str) -> std::io::Result<()> {
         let path = file(dir, instance, character);
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         // With the next batch of saves, an unreadable file kept aside first.
@@ -197,13 +194,13 @@ impl GoalProfiles {
 
 /// The file `character` on `instance` keeps its profiles in.
 fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
-    let layout = crate::layout::character_file(dir, instance, character);
+    let layout = crate::kept::file(dir, instance, character);
     layout.with_extension("goals.json")
 }
 
 impl Trainer {
     /// The page was read, in `session`, or why not.
-    pub(crate) fn read(&mut self, read: Result<(hydra_net::trainer::Trainer, SkillGoals), String>) {
+    pub fn read(&mut self, read: Result<(hydra_net::trainer::Trainer, SkillGoals), String>) {
         match read {
             Ok((session, goals)) => {
                 self.session = Some(session);
@@ -216,7 +213,7 @@ impl Trainer {
 
     /// The goals were applied, or why not. Saved, they are the ranks the
     /// character is to have: the trainer starts from them.
-    pub(crate) fn applied(&mut self, applied: Result<hydra_net::trainer::Applied, String>) {
+    pub fn applied(&mut self, applied: Result<hydra_net::trainer::Applied, String>) {
         let said = match applied {
             Ok(applied) => {
                 if let Some(goals) = &mut self.view.goals {
@@ -242,7 +239,7 @@ impl Trainer {
 
     /// A change to the goals: `id` stepped up or down `times` ranks, every
     /// goal put back, or a profile's aimed at.
-    pub(crate) fn change(&mut self, change: Change) {
+    pub fn change(&mut self, change: Change) {
         let Some(goals) = self.view.goals.as_mut() else {
             return;
         };
@@ -266,7 +263,7 @@ impl Trainer {
     }
 
     /// `goals` was typed, for `asked`.
-    pub(crate) fn ask(&mut self, asked: Asked) {
+    pub fn ask(&mut self, asked: Asked) {
         self.asked = Some(asked);
         if asked == Asked::Trainer {
             self.view.status = Status::Loading;
@@ -274,7 +271,7 @@ impl Trainer {
     }
 
     /// The game sent the link `url`: what to do with it.
-    pub(crate) fn launched(&mut self, url: &str) -> Link {
+    pub fn launched(&mut self, url: &str) -> Link {
         let asked = self.asked.take();
         let Some(url) = play_net(url) else {
             if asked == Some(Asked::Trainer) {

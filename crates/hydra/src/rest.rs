@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use hydra_gui::Sessions;
+use hydra_board::Sessions;
 use hydra_session::State;
 
 /// How often the board is looked at.

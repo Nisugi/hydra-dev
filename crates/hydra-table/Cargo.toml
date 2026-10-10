@@ -1,0 +1,47 @@
+[package]
+name = "hydra-table"
+description = "Hydra's table: every character's session, the roster, the teams, and Hydra's commands"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+hydra-net = { path = "../hydra-net" }
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-model = { path = "../hydra-model" }
+hydra-session = { path = "../hydra-session" }
+hydra-ui = { path = "../hydra-ui" }
+hydra-host = { path = "../hydra-host" }
+# Every character seated, for whatever shows them; no window toolkit.
+hydra-board = { path = "../hydra-board" }
+# Lich behind each character (`lich`).
+hydra-lich = { path = "../hydra-lich", optional = true }
+hydra-travel = { path = "../hydra-travel" }
+# Typed spells cast: a spell number or spell alias typed becomes a cast.
+hydra-cast = { path = "../hydra-cast" }
+# The room survey: every reachable room walked, asked and logged.
+hydra-survey = { path = "../hydra-survey" }
+hydra-map = { path = "../hydra-map" }
+tokio-util = "0.7"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Passwords: the OS keyring first (service "hydra", keyed by lowercase account),
+# then HYDRA_PASSWORD_<ACCOUNT>, then a prompt.
+keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "vendored"] }
+rpassword = "7"
+
+[features]
+default = ["lich"]
+# Lich run behind each character, and `.lich` to start and stop it. A build
+# without it (a phone's) runs no Lich.
+lich = ["dep:hydra-lich"]
+
+[dev-dependencies]
+# Tests run on paused time.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "signal", "time", "test-util"] }
+
+[lints]
+workspace = true

@@ -64,7 +64,7 @@ struct Place {
 
 /// Every character's Lich that runs, by roster name (`GAME:Name`).
 #[derive(Clone, Default)]
-pub(crate) struct Lichs(Arc<Mutex<BTreeMap<String, Running>>>);
+pub struct Lichs(Arc<Mutex<BTreeMap<String, Running>>>);
 
 /// One character's Lich: how to stop it, and the relay's task.
 struct Running {
@@ -84,7 +84,8 @@ struct Seat {
 /// `.lich` on the command line of the character the roster calls
 /// `roster_name`, its Lich among `lichs`. Only the player's own typing
 /// switches it: a line Lich itself writes is not taken.
-pub(crate) fn family(
+#[must_use]
+pub fn family(
     handle: SessionHandle,
     roster_name: String,
     lichs: Lichs,
@@ -114,7 +115,7 @@ pub(crate) fn family(
 impl Lichs {
     /// As `character` (`GAME:Name`) starts: its Lich too, if it is kept on.
     /// Attached before the game speaks, so it sees the login as it comes.
-    pub(crate) fn at_start(&self, handle: &SessionHandle, character: &str) {
+    pub fn at_start(&self, handle: &SessionHandle, character: &str) {
         self.kept_on(
             handle,
             &Seat {
@@ -143,7 +144,7 @@ impl Lichs {
 
     /// `character` left the table: its Lich stops, by the time this
     /// returns.
-    pub(crate) async fn close(&self, character: &str) {
+    pub async fn close(&self, character: &str) {
         let running = self.lock().remove(character);
         if let Some(running) = running {
             running.stop.cancel();
@@ -152,7 +153,7 @@ impl Lichs {
     }
 
     /// Hydra is stopping: every Lich.
-    pub(crate) async fn shutdown(&self) {
+    pub async fn shutdown(&self) {
         let running = std::mem::take(&mut *self.lock());
         for one in running.values() {
             one.stop.cancel();

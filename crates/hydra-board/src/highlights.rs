@@ -8,13 +8,25 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
-use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use hydra_ui::highlight::{HighlightFile, Matcher};
 use hydra_ui::story::Call;
 
-use crate::attention::Called;
+/// One call for attention, and whose.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Called {
+    /// The character whose highlight called.
+    pub character: String,
+    /// What it called for.
+    pub call: Call,
+    /// The window's volume, a percent, when the call was made.
+    pub master: u8,
+}
+
+/// What plays a highlight's sounds and shows its notifications, given each
+/// call: the window's, which has the speakers and the desktop.
+pub type Desk = Arc<dyn Fn(Called) + Send + Sync>;
 
 /// The highlights, shared: clones are the same.
 #[derive(Clone, Default)]
@@ -24,7 +36,7 @@ struct Shared {
     /// How many times the highlights have been set; 0, never.
     generation: AtomicU64,
     file: Mutex<Arc<HighlightFile>>,
-    desk: OnceLock<Sender<Called>>,
+    desk: OnceLock<Desk>,
     /// The window's volume, a percent, which every sound is scaled by.
     volume: AtomicU8,
 }
@@ -50,7 +62,7 @@ impl std::fmt::Debug for Highlights {
 
 impl Highlights {
     /// Every character's feed builds its own from `file` at its next line.
-    pub(crate) fn set(&self, file: HighlightFile) {
+    pub fn set(&self, file: HighlightFile) {
         *self.0.file.lock().unwrap_or_else(PoisonError::into_inner) = Arc::new(file);
         self.0.generation.fetch_add(1, Ordering::Release);
     }
@@ -90,7 +102,7 @@ impl Highlights {
 
     /// The highlights `character` (`GAME:Name`) has now, built, and the
     /// generation they are.
-    pub(crate) fn for_character(&self, character: &str) -> (u64, Arc<Matcher>) {
+    pub fn for_character(&self, character: &str) -> (u64, Arc<Matcher>) {
         let generation = self.generation();
         let file = Arc::clone(&self.0.file.lock().unwrap_or_else(PoisonError::into_inner));
         (generation, Arc::new(Matcher::new(&file, character).0))
@@ -102,23 +114,23 @@ impl Highlights {
         Arc::clone(&self.0.file.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
-    /// Start the desk, the sounds under the data folder `dir`. Once.
-    pub(crate) fn start_desk(&self, dir: &Path) {
+    /// The desk `start` makes, the first time: a second is not made.
+    pub fn start_desk(&self, start: impl FnOnce() -> Desk) {
         if self.0.desk.get().is_none() {
-            let _ = self.0.desk.set(crate::attention::start(dir));
+            let _ = self.0.desk.set(start());
         }
     }
 
     /// Every sound from now at `volume` percent of its own loudness: the
     /// Window page's.
-    pub(crate) fn set_volume(&self, volume: u8) {
+    pub fn set_volume(&self, volume: u8) {
         self.0.volume.store(volume.min(100), Ordering::Relaxed);
     }
 
     /// `character`'s highlight called for `call`.
-    pub(crate) fn call(&self, character: &str, call: Call) {
+    pub fn call(&self, character: &str, call: Call) {
         if let Some(desk) = self.0.desk.get() {
-            let _ = desk.send(Called {
+            desk(Called {
                 character: character.to_owned(),
                 call,
                 master: self.0.volume.load(Ordering::Relaxed),
@@ -130,7 +142,7 @@ impl Highlights {
 /// The highlights file as the window last read it: off its thread
 /// (`crate::disk`), once a second at most.
 #[derive(Debug, Default)]
-pub(crate) struct Watched {
+pub struct Watched {
     /// The read last set, by its generation; `None`, none yet, or one is
     /// wanted at once.
     seen: Option<u64>,
@@ -141,11 +153,11 @@ impl Watched {
     /// gone or changed, once a second at most; `repaint` drawn again when a
     /// read is made. What to tell the player: why it did not read, or which
     /// highlights cannot be used.
-    pub(crate) fn read_again(
+    pub fn read_again(
         &mut self,
         dir: &Path,
         highlights: &Highlights,
-        repaint: Option<&egui::Context>,
+        repaint: Option<&crate::disk::Repaint>,
     ) -> Option<String> {
         let path: PathBuf = dir.join(hydra_ui::highlight::FILE);
         let key = format!("highlights:{}", path.display());

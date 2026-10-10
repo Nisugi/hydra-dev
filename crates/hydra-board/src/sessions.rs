@@ -207,7 +207,7 @@ impl Sessions {
     }
 
     /// The window wears `palette`: the web page wears it too.
-    pub(crate) fn wore(&self, palette: Palette) {
+    pub fn wore(&self, palette: Palette) {
         self.board().palette = Some(palette);
     }
 
@@ -281,7 +281,8 @@ impl Sessions {
     }
 
     /// Whether the run is over.
-    pub(crate) fn closing(&self) -> bool {
+    #[must_use]
+    pub fn closing(&self) -> bool {
         *self.closing.borrow()
     }
 

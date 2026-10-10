@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::roster;
 
 /// The file, in the data directory.
-pub(crate) const FILENAME: &str = "teams.json";
+pub const FILENAME: &str = "teams.json";
 
 /// The schema this code writes.
 const SCHEMA_VERSION: u32 = 1;
@@ -70,7 +70,7 @@ fn load(dir: &Path) -> io::Result<File> {
 /// # Errors
 ///
 /// The file cannot be read.
-pub(crate) fn all(dir: &Path) -> io::Result<Vec<TeamCard>> {
+pub fn all(dir: &Path) -> io::Result<Vec<TeamCard>> {
     Ok(load(dir)?.teams.into_values().map(card).collect())
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn all(dir: &Path) -> io::Result<Vec<TeamCard>> {
 /// # Errors
 ///
 /// The file cannot be read.
-pub(crate) fn find(dir: &Path, name: &str) -> io::Result<Option<TeamCard>> {
+pub fn find(dir: &Path, name: &str) -> io::Result<Option<TeamCard>> {
     Ok(load(dir)?.teams.remove(&key(name)).map(card))
 }
 
@@ -91,7 +91,7 @@ pub(crate) fn find(dir: &Path, name: &str) -> io::Result<Option<TeamCard>> {
 /// The team cannot be kept as it is -- no name, a colon in it, no
 /// character, a character not on the roster, two on one account, the name
 /// another team's -- or the files cannot be read or written: why, in words.
-pub(crate) fn keep(dir: &Path, was: Option<&str>, team: &TeamCard) -> Result<String, String> {
+pub fn keep(dir: &Path, was: Option<&str>, team: &TeamCard) -> Result<String, String> {
     let name = team.name.trim();
     if name.is_empty() {
         return Err("A team needs a name.".to_owned());
@@ -147,7 +147,7 @@ pub(crate) fn keep(dir: &Path, was: Option<&str>, team: &TeamCard) -> Result<Str
 /// # Errors
 ///
 /// The file cannot be read or written.
-pub(crate) fn forget(dir: &Path, name: &str) -> io::Result<String> {
+pub fn forget(dir: &Path, name: &str) -> io::Result<String> {
     changing(|| {
         let mut file = load(dir)?;
         match file.teams.remove(&key(name)) {

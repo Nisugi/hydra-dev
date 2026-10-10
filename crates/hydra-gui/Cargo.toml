@@ -13,6 +13,9 @@ hydra-model = { path = "../hydra-model" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
 hydra-ui = { path = "../hydra-ui" }
+# The board the window draws (every character seated, the highlights, the
+# files kept per character), with no window toolkit in it.
+hydra-board = { path = "../hydra-board" }
 # The minimap: the map built in, its areas laid out, each character followed.
 hydra-map = { path = "../hydra-map" }
 # The Travel widget: the names `.go2 save` keeps, read from the travel file.
@@ -85,6 +88,9 @@ doll-infinite = ["dep:gs_field", "dep:gs_field_egui"]
 workspace = true
 
 [dev-dependencies]
+# The board's saves and reads made at once, as the window's tests look at
+# a file the moment it is written.
+hydra-board = { path = "../hydra-board", features = ["inline"] }
 # `wgpu` renders a frame in a test and `snapshot` compares it with the image
 # committed under `tests/snapshots/`: the GUI is checked through tests.
 # The fork's, as egui is.

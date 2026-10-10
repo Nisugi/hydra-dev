@@ -8,6 +8,7 @@ use std::sync::Arc;
 use hydra_session::player_log::writer;
 
 use super::{App, TITLE};
+use crate::PlayWindow as _;
 use crate::logs::Logs;
 use crate::seat::Seat;
 

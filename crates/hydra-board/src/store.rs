@@ -22,21 +22,21 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-pub(crate) use hydra_session::store::save_bytes;
+pub use hydra_session::store::save_bytes;
 #[cfg(test)]
-pub(crate) use hydra_session::store::save_json;
+pub use hydra_session::store::save_json;
 
 /// How long a batch gathers changes before they are written: a minute,
 /// so a disk is written to at most once a minute while Hydra is played.
 /// What a crash or a pulled plug takes is at most that minute's changes;
 /// Hydra closing writes them first.
-pub(crate) const BATCH: Duration = Duration::from_mins(1);
+pub const BATCH: Duration = Duration::from_mins(1);
 
 /// Whether a file's text reads as what is about to be written over it.
-pub(crate) type Reads = fn(&str) -> bool;
+pub type Reads = fn(&str) -> bool;
 
 /// An edit to a file's text: what it becomes, or why it cannot.
-pub(crate) type Edit = Box<dyn FnOnce(&str) -> Result<String, String> + Send>;
+pub type Edit = Box<dyn FnOnce(&str) -> Result<String, String> + Send>;
 
 /// An edit to a file's bytes: a picture's.
 type Bytes = Box<dyn FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send>;
@@ -80,7 +80,7 @@ struct State {
 }
 
 /// The batches, and the thread that writes them.
-pub(crate) struct Saves {
+pub struct Saves {
     state: Mutex<State>,
     wake: Condvar,
     /// How long a batch gathers.
@@ -94,36 +94,36 @@ fn lock<T>(held: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 /// Hydra's batches, their thread started the first time one is asked for.
-pub(crate) fn saves() -> &'static Arc<Saves> {
+pub fn saves() -> &'static Arc<Saves> {
     static SAVES: OnceLock<Arc<Saves>> = OnceLock::new();
-    SAVES.get_or_init(|| Saves::start(BATCH, cfg!(test)))
+    SAVES.get_or_init(|| Saves::start(BATCH, cfg!(any(test, feature = "inline"))))
 }
 
 /// `bytes` written to `path` in `dir`, with the batch.
-pub(crate) fn whole(dir: &Path, path: &Path, bytes: Vec<u8>) {
+pub fn whole(dir: &Path, path: &Path, bytes: Vec<u8>) {
     saves().change(dir, path, Change::Whole { bytes, reads: None });
 }
 
 /// [`whole`], the file there first kept aside when it does not `reads`.
-pub(crate) fn whole_keeping_unread(dir: &Path, path: &Path, bytes: Vec<u8>, reads: Reads) {
+pub fn whole_keeping_unread(dir: &Path, path: &Path, bytes: Vec<u8>, reads: Reads) {
     let reads = Some(reads);
     saves().change(dir, path, Change::Whole { bytes, reads });
 }
 
 /// `edit` made to the file at `path` in `dir`, with the batch.
-pub(crate) fn edit(dir: &Path, path: &Path, edit: Edit) {
+pub fn edit(dir: &Path, path: &Path, edit: Edit) {
     saves().change(dir, path, text(edit));
 }
 
 /// [`edit`], made holding the file as the binary's commands that change it
 /// do (`hydra_session::store::changing`), so neither's change is lost.
-pub(crate) fn edit_locked(dir: &Path, path: &Path, edit: Edit) {
+pub fn edit_locked(dir: &Path, path: &Path, edit: Edit) {
     saves().changed(dir, path, text(edit), true);
 }
 
 /// `edit` made to the bytes of the file at `path` in `dir`, with the batch:
 /// a picture's.
-pub(crate) fn edit_bytes(
+pub fn edit_bytes(
     dir: &Path,
     path: &Path,
     edit: impl FnOnce(Vec<u8>) -> Result<Vec<u8>, String> + Send + 'static,
@@ -139,36 +139,40 @@ fn text(edit: Edit) -> Change {
 }
 
 /// The file at `from` copied to `path` in `dir`, with the batch.
-pub(crate) fn copy(dir: &Path, path: &Path, from: PathBuf) {
+pub fn copy(dir: &Path, path: &Path, from: PathBuf) {
     saves().change(dir, path, Change::Copy(from));
 }
 
 /// Whether a change to `path` waits to be written, or is being.
-pub(crate) fn pending(path: &Path) -> bool {
+#[must_use]
+pub fn pending(path: &Path) -> bool {
     let state = lock(&saves().state);
     state.waiting.contains_key(path) || state.writing.contains(path)
 }
 
 /// Why the last write of `path` failed, while it has.
-pub(crate) fn failed(path: &Path) -> Option<String> {
+#[must_use]
+pub fn failed(path: &Path) -> Option<String> {
     lock(&saves().state).failed.get(path).cloned()
 }
 
 /// Each write that failed since last asked, said: whatever asked for it
 /// may have moved on, so the hub says it.
-pub(crate) fn untold() -> Vec<String> {
+#[must_use]
+pub fn untold() -> Vec<String> {
     std::mem::take(&mut lock(&saves().state).untold)
 }
 
 /// Everything waiting written now, waited for: Hydra closing.
-pub(crate) fn flush() {
+pub fn flush() {
     saves().flush();
 }
 
 impl Saves {
     /// Batches gathering for `batch`, written on a thread of their own, or
     /// each change at once when `inline`.
-    pub(crate) fn start(batch: Duration, inline: bool) -> Arc<Self> {
+    #[must_use]
+    pub fn start(batch: Duration, inline: bool) -> Arc<Self> {
         let saves = Arc::new(Self {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),
@@ -233,7 +237,7 @@ impl Saves {
     }
 
     /// Everything waiting written now, waited for.
-    pub(crate) fn flush(&self) {
+    pub fn flush(&self) {
         if self.inline {
             return;
         }
@@ -314,7 +318,7 @@ fn write(path: &Path, dir: &Path, changes: Vec<Change>) -> Result<(), String> {
                 if let Some(reads) = reads
                     && text.is_none()
                 {
-                    crate::layout::keep_unread(path, reads).map_err(|why| why.to_string())?;
+                    crate::kept::keep_unread(path, reads).map_err(|why| why.to_string())?;
                 }
                 text = Some(bytes);
             }
@@ -349,20 +353,20 @@ fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
 
 /// One owner's writes: the file it last wrote, to say why that failed.
 #[derive(Debug, Default)]
-pub(crate) struct Later {
+pub struct Later {
     last: Option<PathBuf>,
 }
 
 impl Later {
     /// `bytes` written to `path` in `dir`, with the batch.
-    pub(crate) fn write(&mut self, dir: &Path, path: PathBuf, bytes: Vec<u8>) {
+    pub fn write(&mut self, dir: &Path, path: PathBuf, bytes: Vec<u8>) {
         whole(dir, &path, bytes);
         self.last = Some(path);
     }
 
     /// [`Self::write`], the file there first kept aside when it does not
     /// `reads`: a layout.
-    pub(crate) fn write_keeping_unread(
+    pub fn write_keeping_unread(
         &mut self,
         dir: &Path,
         path: PathBuf,
@@ -374,13 +378,14 @@ impl Later {
     }
 
     /// Why the last write failed, while it has.
-    pub(crate) fn failed(&self) -> Option<String> {
+    pub fn failed(&self) -> Option<String> {
         self.last.as_deref().and_then(failed)
     }
 
-    /// Everything waiting written, and why the last write failed, if it did.
-    #[cfg(test)]
-    pub(crate) fn finish(&mut self) -> Option<String> {
+    /// Everything waiting written, and why the last write failed, if it did:
+    /// for a frontend's tests.
+    #[doc(hidden)]
+    pub fn finish(&mut self) -> Option<String> {
         flush();
         self.failed()
     }

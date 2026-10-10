@@ -81,7 +81,7 @@ fn kept_watching_at<T: Clone + Send + Sync + 'static>(
         .kept_at(
             &format!("{kind}:{key}"),
             Path::new(path),
-            (now, Some(context)),
+            (now, Some(&crate::repaint(context))),
             move |path| read(&path.to_string_lossy()),
         )
         .map(|(_, made)| made)

@@ -21,11 +21,14 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+#[cfg(test)]
 use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile, SHEETS};
 use toml_edit::{DocumentMut, Item, Value};
 
 use crate::keys::{Chord, Macro};
+
+pub(crate) use hydra_board::hotbars::{character_path, named, press};
 
 /// The icons folder's name in the data folder.
 pub(crate) const ICONS: &str = "icons";
@@ -33,11 +36,6 @@ pub(crate) const ICONS: &str = "icons";
 /// What the disk keeps a hotbars file, or the icons folder's sheets, under.
 fn key(path: &Path) -> String {
     format!("hotbars:{}", path.display())
-}
-
-/// The file of the character `name` on `instance`, beside its layout.
-pub(crate) fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> PathBuf {
-    crate::layout::character_file(layouts, instance, name).with_extension("hotbars.toml")
 }
 
 /// One character's hotbars, as its files have them.
@@ -118,12 +116,13 @@ impl Hotbars {
     /// read is made.
     pub(crate) fn fresh(&mut self, repaint: Option<&egui::Context>) {
         let disk = crate::disk::Disk::hydras();
+        let repaint = repaint.map(crate::repaint);
         let mut changed = false;
         for text in [Text::Every, Text::Own, Text::Sheets] {
             let Some(path) = self.path(text) else {
                 return;
             };
-            let read = disk.kept(&key(&path), &path, repaint, |path| {
+            let read = disk.kept(&key(&path), &path, repaint.as_ref(), |path| {
                 Some(read_or_empty(path))
             });
             let Some((generation, read)) = read else {
@@ -690,93 +689,6 @@ fn capital(word: &str) -> String {
     chars.next().map_or_else(String::new, |first| {
         first.to_ascii_uppercase().to_string() + chars.as_str()
     })
-}
-
-/// What pressing the bar `bar`'s button `key` (an id or a nickname) sends
-/// in `world`; or why nothing is.
-///
-/// # Errors
-///
-/// No such bar or button, or a button that sends nothing.
-pub(crate) fn press(
-    file: &HotbarFile,
-    bar: &str,
-    key: &str,
-    world: &World<'_>,
-) -> Result<String, String> {
-    let found: &Bar = file
-        .bar(bar)
-        .ok_or_else(|| format!("There is no hotbar {bar}."))?;
-    let button = found
-        .button(key)
-        .ok_or_else(|| format!("The hotbar {} has no button {key}.", found.name))?;
-    let command = button.look(world).command;
-    if command.trim().is_empty() {
-        return Err(format!("The button {} sends nothing.", button.id));
-    }
-    Ok(command)
-}
-
-/// A character's hotbars as its files have them now, for the web page:
-/// every character's in `data`, the character `name`'s own (on `instance`)
-/// over it; a file that does not read gives none, and says why.
-#[must_use]
-pub fn hotbars_for(data: &Path, instance: Option<&str>, name: &str) -> (HotbarFile, Vec<String>) {
-    let mut problems = Vec::new();
-    let mut read = |path: &Path| {
-        HotbarFile::load(path).unwrap_or_else(|why| {
-            problems.push(why);
-            HotbarFile::default()
-        })
-    };
-    let [every, own] = hotbars_paths(data, instance, name);
-    let every = read(&every);
-    let own = read(&own);
-    (every.merged(own), problems)
-}
-
-/// The files [`hotbars_for`] reads: every character's, then the
-/// character's own.
-#[must_use]
-pub fn hotbars_paths(data: &Path, instance: Option<&str>, name: &str) -> [PathBuf; 2] {
-    [
-        data.join(FILE),
-        character_path(&data.join("layouts"), instance, name),
-    ]
-}
-
-/// What pressing the bar `bar`'s button `key` sends in `world`, for the
-/// web page as for `.hotbar`; never a press of another button, `symbol`
-/// being the character's command symbol.
-///
-/// # Errors
-///
-/// No such bar or button, one that sends nothing, or one that would press
-/// another.
-pub fn hotbar_command(
-    file: &HotbarFile,
-    (bar, key): (&str, &str),
-    world: &World<'_>,
-    symbol: char,
-) -> Result<String, String> {
-    let command = press(file, bar, key, world)?;
-    let presses_another = command
-        .trim()
-        .strip_prefix(symbol)
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"));
-    if presses_another {
-        return Err("Not sent: a hotbar button never presses another.".to_owned());
-    }
-    Ok(command)
-}
-
-/// The bar and the button a `.hotbar` line names, its command symbol and
-/// word taken off already: the bar, then the button, which may be words.
-pub(crate) fn named(rest: &str) -> Option<(&str, &str)> {
-    let (bar, key) = rest.trim().split_once(char::is_whitespace)?;
-    let key = key.trim();
-    (!key.is_empty()).then_some((bar, key))
 }
 
 #[cfg(test)]

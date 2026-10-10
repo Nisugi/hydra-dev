@@ -25,7 +25,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
+use hydra_board::Called;
 use hydra_ui::highlight::sound;
+#[cfg(test)]
 use hydra_ui::story::Call;
 
 /// How long one thing seen by several characters counts as one.
@@ -33,17 +35,6 @@ const SAME: Duration = Duration::from_secs(1);
 
 /// The extensions a sound named without one is tried with.
 const EXTENSIONS: [&str; 4] = ["wav", "mp3", "ogg", "flac"];
-
-/// One call for attention, and whose.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Called {
-    /// The character whose highlight called.
-    pub(crate) character: String,
-    /// What it called for.
-    pub(crate) call: Call,
-    /// The window's volume, a percent, when the call was made.
-    pub(crate) master: u8,
-}
 
 /// How loud `called`'s sound plays: the highlight's percent of the
 /// window's percent, as a factor of the sound's own loudness.

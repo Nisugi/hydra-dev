@@ -1,5 +1,5 @@
 // The page's wheel against the window's truth table: the same golden file
-// drives hydra-gui's pad/wheel.rs, so the two aim alike.
+// drives hydra-board's pad/wheel.rs, so the two aim alike.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -8,7 +8,7 @@ import test from "node:test";
 const require = createRequire(import.meta.url);
 const core = require("./wheel-core.js");
 const golden = JSON.parse(
-  await readFile(new URL("../../hydra-gui/src/pad/wheel/golden.json", import.meta.url), "utf8"),
+  await readFile(new URL("../../hydra-board/src/pad/wheel/golden.json", import.meta.url), "utf8"),
 );
 
 const leaf = (label) => ({ label, command: label, slices: [] });

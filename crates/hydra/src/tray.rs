@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use hydra_gui::Sessions;
+use hydra_board::Sessions;
 use hydra_session::State;
 use hydra_ui::HubRequest;
 use tao::event::{Event, StartCause};

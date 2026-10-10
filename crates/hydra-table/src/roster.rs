@@ -22,28 +22,29 @@ use std::sync::{Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 
 /// The file, in the data directory.
-pub(crate) const FILENAME: &str = "roster.json";
+pub const FILENAME: &str = "roster.json";
 
 /// The schema this code writes.
 const SCHEMA_VERSION: u32 = 1;
 
 /// One character, and where it lives.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Entry {
+pub struct Entry {
     /// As the player spells it.
-    pub(crate) character: String,
+    pub character: String,
     /// The account it is on.
-    pub(crate) account: String,
+    pub account: String,
     /// The game code it logs in to (`GS3` is Prime).
-    pub(crate) game_code: String,
+    pub game_code: String,
     /// Starred in the window's launcher, which lists it first. Absent from a roster written before there were favourites.
     #[serde(default)]
-    pub(crate) favourite: bool,
+    pub favourite: bool,
 }
 
 impl Entry {
     /// The entry for a login about to be made.
-    pub(crate) fn of(login: &crate::account::Login) -> Self {
+    #[must_use]
+    pub fn of(login: &crate::account::Login) -> Self {
         Self {
             character: login.character.clone(),
             account: login.account.clone(),
@@ -54,7 +55,8 @@ impl Entry {
 
     /// This character as the window's launcher shows it, with `kept`, whether its account's password is: never the
     /// password.
-    pub(crate) fn card(&self, kept: bool) -> hydra_ui::RosterCard {
+    #[must_use]
+    pub fn card(&self, kept: bool) -> hydra_ui::RosterCard {
         hydra_ui::RosterCard {
             character: self.character.clone(),
             account: self.account.clone(),
@@ -91,7 +93,7 @@ fn load(dir: &Path) -> io::Result<File> {
 ///
 /// The file cannot be read, or the name is on more than one game and did
 /// not say which.
-pub(crate) fn find(dir: &Path, name: &str) -> io::Result<Option<Entry>> {
+pub fn find(dir: &Path, name: &str) -> io::Result<Option<Entry>> {
     find_in(&load(dir)?, name)
 }
 
@@ -127,7 +129,7 @@ fn find_in(file: &File, name: &str) -> io::Result<Option<Entry>> {
 /// # Errors
 ///
 /// The file cannot be read.
-pub(crate) fn all(dir: &Path) -> io::Result<Vec<Entry>> {
+pub fn all(dir: &Path) -> io::Result<Vec<Entry>> {
     Ok(load(dir)?.characters.into_values().collect())
 }
 
@@ -137,7 +139,7 @@ pub(crate) fn all(dir: &Path) -> io::Result<Vec<Entry>> {
 /// # Errors
 ///
 /// The file cannot be read or written.
-pub(crate) fn record(dir: &Path, mut entry: Entry) -> io::Result<()> {
+pub fn record(dir: &Path, mut entry: Entry) -> io::Result<()> {
     changing(dir, || {
         let mut file = load(dir)?;
         let key = key(&entry.game_code, &entry.character);
@@ -156,7 +158,7 @@ pub(crate) fn record(dir: &Path, mut entry: Entry) -> io::Result<()> {
 /// # Errors
 ///
 /// The file cannot be read or written, or the name is ambiguous.
-pub(crate) fn forget(dir: &Path, name: &str) -> io::Result<Option<Entry>> {
+pub fn forget(dir: &Path, name: &str) -> io::Result<Option<Entry>> {
     changing(dir, || {
         let mut file = load(dir)?;
         let Some(entry) = find_in(&file, name)? else {
@@ -175,7 +177,7 @@ pub(crate) fn forget(dir: &Path, name: &str) -> io::Result<Option<Entry>> {
 /// # Errors
 ///
 /// The file cannot be read or written, or the name is ambiguous.
-pub(crate) fn favourite(dir: &Path, name: &str, star: bool) -> io::Result<Option<Entry>> {
+pub fn favourite(dir: &Path, name: &str, star: bool) -> io::Result<Option<Entry>> {
     changing(dir, || {
         let mut file = load(dir)?;
         let Some(mut entry) = find_in(&file, name)? else {
@@ -194,7 +196,7 @@ pub(crate) fn favourite(dir: &Path, name: &str, star: bool) -> io::Result<Option
 /// its name, or as `GAME:Name` when the roster has the name on more than one
 /// game. Running is by game and name: a character of one name on another
 /// game is not this one, and is still offered.
-pub(crate) fn available(
+pub fn available(
     roster: &[Entry],
     running: &[(String, String)],
     saved: impl Fn(&str) -> bool,

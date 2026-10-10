@@ -3,6 +3,10 @@
 
 use std::path::{Path, PathBuf};
 
+pub(crate) use hydra_board::kept::file;
+#[cfg(test)]
+pub(crate) use hydra_board::kept::{keep_unread, unread};
+
 use super::{Layout, VERSION};
 
 impl Layout {
@@ -42,7 +46,7 @@ impl Layout {
     ) -> std::io::Result<()> {
         let path = file(dir, instance, character);
         keep_unread(&path, Self::reads)?;
-        crate::store::save_json(dir, &path, self)
+        hydra_session::store::save_json(dir, &path, self)
     }
 
     /// Kept under the character's name soon, off the window's thread, by
@@ -122,54 +126,6 @@ fn named_file(dir: &Path, name: &str) -> Option<PathBuf> {
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | ' '));
     plain.then(|| dir.join(NAMED).join(format!("{name}.json")))
-}
-
-/// The file at `path` moved beside itself when it is there and does not
-/// read as this build's: the layout's, the preset library's and the tracked
-/// effects'.
-pub(crate) fn keep_unread(path: &Path, reads: impl Fn(&str) -> bool) -> std::io::Result<()> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(why) if why.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(why) => return Err(why),
-    };
-    if reads(&text) {
-        return Ok(());
-    }
-    let aside = unread(path);
-    if aside.exists() {
-        return Err(std::io::Error::other(format!(
-            "{} cannot be read, and neither could the one kept as {}: move one away",
-            path.display(),
-            aside.display()
-        )));
-    }
-    std::fs::rename(path, aside)
-}
-
-/// Where a layout that could not be read is kept: `prime_nisugi.json.unread`.
-pub(crate) fn unread(path: &Path) -> PathBuf {
-    let mut name = path.as_os_str().to_owned();
-    name.push(".unread");
-    PathBuf::from(name)
-}
-
-/// `character`'s layout file on `instance`, `prime_nisugi.json`, or under
-/// its name alone with no instance: each in lower case, letters and digits
-/// only, so the same character is one file on every filesystem (the
-/// character store's lesson: one file on NTFS was two on ext4).
-pub(crate) fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
-    let clean = |words: &str| -> String {
-        words
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .map(|c| c.to_ascii_lowercase())
-            .collect()
-    };
-    match instance {
-        Some(instance) => dir.join(format!("{}_{}.json", clean(instance), clean(character))),
-        None => dir.join(format!("{}.json", clean(character))),
-    }
 }
 
 #[cfg(test)]

@@ -52,6 +52,7 @@ pub fn password(account: &str) -> std::io::Result<String> {
 
 /// `account`'s password where Hydra can read it without asking: the OS
 /// keyring, then `HYDRA_PASSWORD_<ACCOUNT>`.
+#[must_use]
 pub fn kept(account: &str) -> Option<String> {
     let usable = |password: &String| !password.is_empty();
     entry(account)
@@ -63,6 +64,7 @@ pub fn kept(account: &str) -> Option<String> {
 
 /// Whether `account`'s password is kept where Hydra can read it without
 /// asking: what the hub needs to know before it offers to start a character.
+#[must_use]
 pub fn saved(account: &str) -> bool {
     kept(account).is_some()
 }
@@ -99,6 +101,7 @@ fn entry(account: &str) -> keyring::Result<keyring::Entry> {
 
 /// `HYDRA_PASSWORD_` and the account uppercased, anything not a letter or digit
 /// as `_` (an account name is not always a legal variable name).
+#[must_use]
 pub fn env_name(account: &str) -> String {
     let tail: String = account
         .trim()

@@ -18,6 +18,7 @@ pub struct LiveConnector {
 
 impl LiveConnector {
     /// A connector for `login`, with its password and the certificate pin.
+    #[must_use]
     pub const fn new(login: Login, password: String, pin: std::path::PathBuf) -> Self {
         Self {
             login,

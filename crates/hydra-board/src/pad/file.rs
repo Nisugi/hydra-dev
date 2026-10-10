@@ -26,14 +26,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use super::names::BindKey;
-use crate::keys::{Action, Macro};
+use crate::binding::{Action, Macro};
 
 /// Hydra's own binds, used while the data folder has no controller file.
-pub(crate) const HYDRAS: &str = include_str!("default.toml");
+pub const HYDRAS: &str = include_str!("default.toml");
 
 /// A menu's key, pressed with the pad while a menu is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Menu {
+pub enum Menu {
     Up,
     Down,
     Left,
@@ -43,7 +43,7 @@ pub(crate) enum Menu {
 
 /// What a bind does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Bound {
+pub enum Bound {
     /// What a key's macro does: commands sent, or one of Hydra's actions.
     Does(Macro),
     /// Nothing alone: held, it makes another button's chord.
@@ -62,7 +62,8 @@ pub(crate) enum Bound {
 
 impl Bound {
     /// What it does, for the legend: a macro's text, or the action's name.
-    pub(crate) fn said(&self) -> String {
+    #[must_use]
+    pub fn said(&self) -> String {
         match self {
             Self::Does(Macro::Send(text) | Macro::Fill(text)) => {
                 text.replace(['\r', '\n'], " ").trim().to_owned()
@@ -122,23 +123,24 @@ fn named(name: &str) -> Result<Bound, String> {
 /// One controller file: its binds by key, and the legend's entries when it
 /// names them.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct ControllerFile {
+pub struct ControllerFile {
     /// What each key does, by its key as written in order (`l2+south`).
-    pub(crate) binds: BTreeMap<String, Bound>,
+    pub binds: BTreeMap<String, Bound>,
     /// The keys the legend lists; `None` when the file names none.
-    pub(crate) overlay: Option<Vec<String>>,
+    pub overlay: Option<Vec<String>>,
     /// How the controller feels; `None` when the file says nothing of it.
-    pub(crate) tuning: Option<super::tuning::Tuning>,
+    pub tuning: Option<super::tuning::Tuning>,
     /// Its wheels (`wheel.rs`).
-    pub(crate) wheels: super::wheel::Wheels,
+    pub wheels: super::wheel::Wheels,
     /// Its rumble; `None` when the file says nothing of it.
-    pub(crate) rumble: Option<super::rumble::Rumble>,
+    pub rumble: Option<super::rumble::Rumble>,
 }
 
 impl ControllerFile {
     /// Read `path`; `None` when there is no file. What is wrong in it is
     /// said, and that bind left out.
-    pub(crate) fn load(path: &Path) -> Option<(Self, Vec<String>)> {
+    #[must_use]
+    pub fn load(path: &Path) -> Option<(Self, Vec<String>)> {
         let text = std::fs::read_to_string(path).ok()?;
         let (file, problems) = Self::read(&text);
         let problems = problems
@@ -149,12 +151,13 @@ impl ControllerFile {
     }
 
     /// Hydra's own binds.
-    pub(crate) fn hydras() -> (Self, Vec<String>) {
+    #[must_use]
+    pub fn hydras() -> (Self, Vec<String>) {
         Self::read(HYDRAS)
     }
 
     /// The file `text`, and what is wrong in it.
-    pub(crate) fn read(text: &str) -> (Self, Vec<String>) {
+    pub fn read(text: &str) -> (Self, Vec<String>) {
         let mut file = Self::default();
         let table: toml::Table = match text.parse() {
             Ok(table) => table,

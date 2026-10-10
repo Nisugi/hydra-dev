@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 use hydra_session::State;
 use hydra_ui::theme::Outfit;
 
+use crate::PlayWindow as _;
 use crate::hub::{Hub, HubAction, HubView};
 use crate::keys::page::KeyChange;
 use crate::keys::{self, KeyFile, Keybinds, Macro};
@@ -244,7 +245,12 @@ impl App {
             saved: travel::Saved::default(),
             hub_shown: HubShown::Showing,
         };
-        app.sessions.highlights().start_desk(data);
+        app.sessions.highlights().start_desk(|| {
+            let desk = crate::attention::start(data);
+            std::sync::Arc::new(move |called| {
+                let _ = desk.send(called);
+            })
+        });
         app.read_keys();
         // What is wrong in the controller file, or why no pad is read.
         if !app.pad.said.is_empty() {
@@ -869,10 +875,11 @@ impl App {
         if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
             context.set_zoom_factor(self.own.zoom());
         }
-        if let Some(said) =
-            self.highlights
-                .read_again(&self.data, &self.sessions.highlights(), Some(&context))
-        {
+        if let Some(said) = self.highlights.read_again(
+            &self.data,
+            &self.sessions.highlights(),
+            Some(&crate::repaint(&context)),
+        ) {
             self.hub.tell(said);
         }
         for why in crate::store::untold() {
@@ -988,7 +995,11 @@ pub fn run(
         TITLE,
         options,
         Box::new(move |creation| {
-            sessions.wake().opened(&creation.egui_ctx);
+            sessions
+                .wake()
+                .opened(std::sync::Arc::new(crate::EguiWindows(
+                    creation.egui_ctx.clone(),
+                )));
             #[cfg(feature = "doll-infinite")]
             hydra_mem::part(hydra_mem::Part::Doll, || {
                 crate::widget::infinite::open(creation, &data);

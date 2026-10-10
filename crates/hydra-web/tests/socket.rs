@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
-use hydra_gui::{Highlights, Seat, Sessions, Wake};
+use hydra_board::{Highlights, Seat, Sessions, Wake};
 use hydra_net::AnsweringSource;
 use hydra_session::Session;
 use hydra_ui::HubControl;

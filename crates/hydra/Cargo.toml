@@ -11,6 +11,10 @@ hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
 hydra-session = { path = "../hydra-session" }
 hydra-gui = { path = "../hydra-gui" }
+# The table and the commands; Lich behind each character (its default).
+hydra-table = { path = "../hydra-table" }
+# Every character seated, shared by the windows, the page and the table.
+hydra-board = { path = "../hydra-board" }
 hydra-web = { path = "../hydra-web" }
 hydra-ui = { path = "../hydra-ui" }
 hydra-host = { path = "../hydra-host" }

@@ -25,7 +25,7 @@ use hydra_ui::sorter::Sorting;
 use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
-pub(crate) const GENERAL: &str = "general";
+pub const GENERAL: &str = "general";
 /// The *General* page's sorter switch, its width and its long names.
 const SORTER: &str = "sorter";
 const SORTER_WIDTH: &str = "sorter_width";
@@ -34,11 +34,11 @@ const SORTER_WIDTH: &str = "sorter_width";
 const HISTORY_MIN: &str = "history_min";
 const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
-pub(crate) const LOG: &str = "log";
+pub const LOG: &str = "log";
 /// The *Theme* page's id.
-pub(crate) const THEME: &str = "theme";
+pub const THEME: &str = "theme";
 /// The *Travel* page's id.
-pub(crate) const TRAVEL: &str = "travel";
+pub const TRAVEL: &str = "travel";
 
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
@@ -59,7 +59,7 @@ const TEXT_FEEDS: &[(&str, &str)] = &[
 /// # Errors
 ///
 /// It is not a roster name, or names a game Hydra does not know.
-pub(crate) fn who(character: &str) -> Result<(&'static str, &str), String> {
+pub fn who(character: &str) -> Result<(&'static str, &str), String> {
     let (game, name) = character
         .split_once(':')
         .ok_or_else(|| format!("{character} is not a roster name (GAME:Name)."))?;
@@ -73,7 +73,7 @@ pub(crate) fn who(character: &str) -> Result<(&'static str, &str), String> {
 /// # Errors
 ///
 /// As [`who`].
-pub(crate) fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
+pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     let (instance, name) = who(character)?;
     let file_name = settings_store::settings_path(dir, instance, name).map_or_else(
         || format!("{instance}_{name}.settings.json"),
@@ -150,27 +150,32 @@ fn read<T: serde::de::DeserializeOwned + Default>(dir: &Path, character: &str, n
 }
 
 /// `character`'s player log settings.
-pub(crate) fn log_settings(dir: &Path, character: &str) -> LogSettings {
+#[must_use]
+pub fn log_settings(dir: &Path, character: &str) -> LogSettings {
     read(dir, character, LOG_SECTION)
 }
 
 /// `character`'s own theme and accent.
-pub(crate) fn chosen(dir: &Path, character: &str) -> Chosen {
+#[must_use]
+pub fn chosen(dir: &Path, character: &str) -> Chosen {
     read(dir, character, Chosen::SECTION)
 }
 
 /// Whether `character`'s creatures' tags are shown.
-pub(crate) fn targetid(dir: &Path, character: &str) -> Shown {
+#[must_use]
+pub fn targetid(dir: &Path, character: &str) -> Shown {
     read(dir, character, Shown::SECTION)
 }
 
 /// Whether `character`'s container looks are sorted, and how wide.
-pub(crate) fn sorting(dir: &Path, character: &str) -> Sorting {
+#[must_use]
+pub fn sorting(dir: &Path, character: &str) -> Sorting {
     read(dir, character, Sorting::SECTION)
 }
 
 /// `character`'s travel settings.
-pub(crate) fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
+#[must_use]
+pub fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
     read(dir, character, travel::SECTION)
 }
 
@@ -205,7 +210,8 @@ fn travel_rows(settings: &TravelSettings) -> Vec<Row> {
 }
 
 /// `character`'s command symbols: Hydra's, and its Lich's.
-pub(crate) fn symbols(dir: &Path, character: &str) -> (char, char) {
+#[must_use]
+pub fn symbols(dir: &Path, character: &str) -> (char, char) {
     let commands = read::<claimant::Settings>(dir, character, claimant::SECTION);
     (commands.symbol(), commands.lich_symbol())
 }
@@ -494,15 +500,19 @@ fn switch(key: &str, to: Option<&str>) -> Result<Option<bool>, String> {
 /// What a change did, and, when it changed a command symbol, both symbols
 /// now: for a running character to take at once.
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct Done {
+pub struct Done {
     /// What was done, or why nothing was.
-    pub(crate) said: String,
+    pub said: String,
     /// Hydra's command symbol and Lich's, when the change set one.
-    pub(crate) symbols: Option<(char, char)>,
+    pub symbols: Option<(char, char)>,
 }
 
 /// Make `wanted` to its character's file. What was done.
-pub(crate) fn apply(dir: &Path, wanted: &Change) -> Done {
+#[expect(
+    clippy::must_use_candidate,
+    reason = "made for its writes; what it says is not always wanted"
+)]
+pub fn apply(dir: &Path, wanted: &Change) -> Done {
     let failed = |said: String| Done {
         said,
         symbols: None,

@@ -33,18 +33,18 @@ use hydra_session::{Notice, NoticeKind, Origin, Outcome, SessionHandle};
 
 /// The characters running now: what a relay may send on. A closure, so the
 /// session table stays the binary's.
-pub(crate) type Characters =
+pub type Characters =
     Arc<dyn Fn() -> Pin<Box<dyn Future<Output = Vec<Running>> + Send>> + Send + Sync>;
 
 /// A character running now.
 #[derive(Clone)]
-pub(crate) struct Running {
+pub struct Running {
     /// The game it is on, by its code (`GS3`).
-    pub(crate) game: String,
+    pub game: String,
     /// Its name.
-    pub(crate) name: String,
+    pub name: String,
     /// Its session.
-    pub(crate) handle: SessionHandle,
+    pub handle: SessionHandle,
 }
 
 impl Running {
@@ -138,7 +138,7 @@ fn parse(line: &str) -> Option<Result<Relay, &'static str>> {
 
 /// `.to` and `.all` on `handle`'s command line, sending on the characters
 /// `characters` lists.
-pub(crate) fn family(handle: SessionHandle, characters: Characters) -> crate::commands::Handler {
+pub fn family(handle: SessionHandle, characters: Characters) -> crate::commands::Handler {
     Arc::new(move |line: &str, origin: Origin| {
         let relay = parse(line)?;
         if origin != Origin::Player {
@@ -160,7 +160,8 @@ pub(crate) fn family(handle: SessionHandle, characters: Characters) -> crate::co
 }
 
 /// The characters running where only `handle`'s does: the terminal client.
-pub(crate) fn alone(handle: &SessionHandle, game: &str, name: &str) -> Characters {
+#[must_use]
+pub fn alone(handle: &SessionHandle, game: &str, name: &str) -> Characters {
     let me = Running {
         game: game.to_owned(),
         name: name.to_owned(),

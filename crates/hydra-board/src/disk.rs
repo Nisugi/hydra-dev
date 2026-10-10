@@ -22,8 +22,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
+/// What to call when something new is made: whatever draws asks itself to
+/// draw again.
+pub type Repaint = Arc<dyn Fn() + Send + Sync>;
+
 /// How often a kept file is looked at again.
-pub(crate) const LOOK_AGAIN: Duration = Duration::from_secs(1);
+pub const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 /// What a file was made into.
 type Made = Arc<dyn Any + Send + Sync>;
@@ -53,7 +57,7 @@ struct Job {
     at: Instant,
     path: PathBuf,
     make: Make,
-    repaint: Option<egui::Context>,
+    repaint: Option<Repaint>,
 }
 
 #[derive(Default)]
@@ -63,7 +67,7 @@ struct State {
 }
 
 /// The files the windows read, and the thread that reads them.
-pub(crate) struct Disk {
+pub struct Disk {
     state: Mutex<State>,
     wake: Condvar,
     /// The looks made on the asker's thread: under test.
@@ -76,14 +80,15 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Disk {
     /// Hydra's one, its thread started the first time it is asked for.
-    pub(crate) fn hydras() -> &'static Arc<Self> {
+    pub fn hydras() -> &'static Arc<Self> {
         static DISK: OnceLock<Arc<Disk>> = OnceLock::new();
-        DISK.get_or_init(|| Self::start(cfg!(test)))
+        DISK.get_or_init(|| Self::start(cfg!(any(test, feature = "inline"))))
     }
 
     /// A disk whose looks are made on its own thread, or on the asker's
     /// when `inline`.
-    pub(crate) fn start(inline: bool) -> Arc<Self> {
+    #[must_use]
+    pub fn start(inline: bool) -> Arc<Self> {
         let disk = Arc::new(Self {
             state: Mutex::new(State::default()),
             wake: Condvar::new(),
@@ -110,22 +115,22 @@ impl Disk {
     /// generation: at once what was last made, none before the first; the
     /// file looked at again, off the window's thread, when a second has
     /// passed. `repaint` is asked to draw again when something new is made.
-    pub(crate) fn kept<T: Clone + Send + Sync + 'static>(
+    pub fn kept<T: Clone + Send + Sync + 'static>(
         &self,
         key: &str,
         path: &Path,
-        repaint: Option<&egui::Context>,
+        repaint: Option<&Repaint>,
         make: impl FnOnce(&Path) -> Option<T> + Send + 'static,
     ) -> Option<(u64, T)> {
         self.kept_at(key, path, (Instant::now(), repaint), make)
     }
 
     /// [`Self::kept`], as if asked at `now`.
-    pub(crate) fn kept_at<T: Clone + Send + Sync + 'static>(
+    pub fn kept_at<T: Clone + Send + Sync + 'static>(
         &self,
         key: &str,
         path: &Path,
-        (now, repaint): (Instant, Option<&egui::Context>),
+        (now, repaint): (Instant, Option<&Repaint>),
         make: impl FnOnce(&Path) -> Option<T> + Send + 'static,
     ) -> Option<(u64, T)> {
         let job = {
@@ -174,16 +179,18 @@ impl Disk {
 
     /// What is kept under `key` made again when next asked for, whether
     /// its file changed or not; what was made is given until then.
-    pub(crate) fn look_again(&self, key: &str) {
+    pub fn look_again(&self, key: &str) {
         if let Some(entry) = lock(&self.state).kept.get_mut(key) {
             entry.looked = None;
             entry.again = true;
         }
     }
 
-    /// Whether something has been made of what is kept under `key`.
-    #[cfg(test)]
-    pub(crate) fn made(&self, key: &str) -> bool {
+    /// Whether something has been made of what is kept under `key`: for a
+    /// frontend's tests.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn made(&self, key: &str) -> bool {
         lock(&self.state)
             .kept
             .get(key)
@@ -219,8 +226,8 @@ impl Disk {
                 entry.modified = modified;
                 entry.generation += 1;
                 drop(state);
-                if let Some(context) = job.repaint {
-                    context.request_repaint();
+                if let Some(repaint) = job.repaint {
+                    repaint();
                 }
             }
         }

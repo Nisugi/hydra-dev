@@ -14,7 +14,7 @@ use hydra_model::GameState;
 
 /// The kinds of thing, in the order a kind step takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind {
+pub enum Kind {
     Creatures,
     Objects,
     Players,
@@ -36,7 +36,7 @@ impl Kind {
 
 /// What acting on a thing does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Act {
+pub enum Act {
     /// Its menu, asked of the game: by its id and noun.
     Menu { exist: String, noun: String },
     /// This command sent: a way out walked.
@@ -45,12 +45,12 @@ pub(crate) enum Act {
 
 /// One thing that can have the focus.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Thing {
+pub struct Thing {
     /// As it is shown: `a muddy hog`, `north`.
-    pub(crate) label: String,
+    pub label: String,
     /// What keeps the focus on it: its id, a way out's direction.
     key: String,
-    pub(crate) act: Act,
+    pub act: Act,
 }
 
 /// The command a compass token walks: `n` is `north`; `up`, `down` and
@@ -104,7 +104,7 @@ fn things(state: &GameState, kind: Kind) -> Vec<Thing> {
 
 /// Interact mode, on: the kind and the thing with the focus.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Interact {
+pub struct Interact {
     kind: Kind,
     at: usize,
     key: Option<String>,
@@ -113,7 +113,8 @@ pub(crate) struct Interact {
 impl Interact {
     /// Begun on the room `state` knows: on the first thing of the first
     /// kind that has any; none in an empty room.
-    pub(crate) fn begin(state: &GameState) -> Option<Self> {
+    #[must_use]
+    pub fn begin(state: &GameState) -> Option<Self> {
         let kind = Kind::ORDER
             .into_iter()
             .find(|kind| !things(state, *kind).is_empty())?;
@@ -150,14 +151,14 @@ impl Interact {
 
     /// The thing with the focus, its kind, where it is among them and how
     /// many there are.
-    pub(crate) fn focus(&mut self, state: &GameState) -> Option<(Kind, usize, usize, Thing)> {
+    pub fn focus(&mut self, state: &GameState) -> Option<(Kind, usize, usize, Thing)> {
         let things = self.settle(state);
         let thing = things.get(self.at)?.clone();
         Some((self.kind, self.at, things.len(), thing))
     }
 
     /// The focus moved `by` things within its kind, wrapping.
-    pub(crate) fn step(&mut self, state: &GameState, by: isize) {
+    pub fn step(&mut self, state: &GameState, by: isize) {
         let things = self.settle(state);
         if things.is_empty() {
             return;
@@ -173,7 +174,7 @@ impl Interact {
 
     /// The focus moved to the next kind `by` that has anything, wrapping,
     /// on its first thing.
-    pub(crate) fn step_kind(&mut self, state: &GameState, by: isize) {
+    pub fn step_kind(&mut self, state: &GameState, by: isize) {
         let start = Kind::ORDER
             .iter()
             .position(|kind| *kind == self.kind)
@@ -192,7 +193,7 @@ impl Interact {
 
     /// The id of the thing with the focus, for its link to be marked; none
     /// for a way out.
-    pub(crate) fn exist(&mut self, state: &GameState) -> Option<String> {
+    pub fn exist(&mut self, state: &GameState) -> Option<String> {
         match self.focus(state)?.3.act {
             Act::Menu { exist, .. } => Some(exist),
             Act::Walk(_) => None,
@@ -200,7 +201,7 @@ impl Interact {
     }
 
     /// The line the overlay shows: `Creatures 2/5: a muddy hog`.
-    pub(crate) fn line(&mut self, state: &GameState) -> String {
+    pub fn line(&mut self, state: &GameState) -> String {
         self.focus(state).map_or_else(
             || "Nothing here.".to_owned(),
             |(kind, at, of, thing)| format!("{} {}/{of}: {}", kind.label(), at + 1, thing.label),
@@ -212,7 +213,7 @@ impl Interact {
 /// unchanged with neither. None when it names them and no thing with an id
 /// has the focus.
 #[must_use]
-pub(crate) fn placed(text: &str, focus: Option<&Thing>) -> Option<String> {
+pub fn placed(text: &str, focus: Option<&Thing>) -> Option<String> {
     if !text.contains("<target_id>") && !text.contains("<target_noun>") {
         return Some(text.to_owned());
     }

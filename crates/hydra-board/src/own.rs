@@ -34,7 +34,7 @@ use hydra_ui::theme::Theme;
 pub const FILE: &str = "window.toml";
 
 /// The *Window* page's id.
-pub(crate) const PAGE: &str = "window";
+pub const PAGE: &str = "window";
 
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
@@ -43,11 +43,11 @@ pub const RECORD_ENV: &str = "HYDRA_RECORD";
 pub const WEB_PORT: u16 = 8040;
 
 /// The least zoom: everything at half size.
-pub(crate) const ZOOM_LEAST: f32 = 0.5;
+pub const ZOOM_LEAST: f32 = 0.5;
 /// The most zoom: everything at three times its size.
-pub(crate) const ZOOM_MOST: f32 = 3.0;
+pub const ZOOM_MOST: f32 = 3.0;
 /// What a step of the − or + button changes the zoom by.
-pub(crate) const ZOOM_STEP: f32 = 0.1;
+pub const ZOOM_STEP: f32 = 0.1;
 
 /// The file as written: a key it leaves out is at its default.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
@@ -75,7 +75,7 @@ struct File {
 
 /// Hydra's own settings, and where they are kept.
 #[derive(Debug, Default)]
-pub(crate) struct Own {
+pub struct Own {
     file: File,
     /// The data folder; `None`, and nothing is kept.
     data: Option<PathBuf>,
@@ -85,7 +85,8 @@ pub(crate) struct Own {
 
 impl Own {
     /// Read from `data`, the data folder; no file there is every default.
-    pub(crate) fn load(data: &Path) -> Self {
+    #[must_use]
+    pub fn load(data: &Path) -> Self {
         let (file, problem) = read(data);
         Self {
             file,
@@ -96,34 +97,40 @@ impl Own {
 
     /// Whether a session started now records its raw stream: the file's
     /// switch, or the build's default.
-    pub(crate) fn record_sessions(&self) -> bool {
+    #[must_use]
+    pub fn record_sessions(&self) -> bool {
         self.file.record_sessions.unwrap_or(RECORD_BY_DEFAULT)
     }
 
     /// Whether a session started now keeps its player log: on unless
     /// switched off.
-    pub(crate) fn player_log(&self) -> bool {
+    #[must_use]
+    pub fn player_log(&self) -> bool {
         self.file.player_log.unwrap_or(true)
     }
 
     /// The theme worn: Despana unless chosen.
-    pub(crate) fn theme(&self) -> &str {
+    #[must_use]
+    pub fn theme(&self) -> &str {
         self.file.theme.as_deref().unwrap_or(Theme::DEFAULT)
     }
 
     /// The theme worn while the computer is in light mode, when following
     /// it: Light unless chosen.
-    pub(crate) fn light_theme(&self) -> &str {
+    #[must_use]
+    pub fn light_theme(&self) -> &str {
         self.file.light_theme.as_deref().unwrap_or(Theme::LIGHT)
     }
 
     /// Whether the theme follows the computer's dark or light mode.
-    pub(crate) fn follow_computer(&self) -> bool {
+    #[must_use]
+    pub fn follow_computer(&self) -> bool {
         self.file.follow_computer.unwrap_or(false)
     }
 
     /// The port the web page is served on, when it is switched on.
-    pub(crate) fn web(&self) -> Option<u16> {
+    #[must_use]
+    pub fn web(&self) -> Option<u16> {
         self.file.web_page.unwrap_or(false).then(|| self.web_port())
     }
 
@@ -134,12 +141,14 @@ impl Own {
     }
 
     /// How loud every sound plays, a percent: 100 unless chosen.
-    pub(crate) fn volume(&self) -> u8 {
+    #[must_use]
+    pub fn volume(&self) -> u8 {
         self.file.volume.unwrap_or(100).min(100)
     }
 
     /// How large everything is drawn: 1 unless chosen.
-    pub(crate) fn zoom(&self) -> f32 {
+    #[must_use]
+    pub fn zoom(&self) -> f32 {
         self.file.zoom.unwrap_or(1.0)
     }
 
@@ -149,7 +158,7 @@ impl Own {
     /// # Errors
     ///
     /// As [`Self::set_record_sessions`].
-    pub(crate) fn set_zoom(&mut self, zoom: f32) -> Result<f32, String> {
+    pub fn set_zoom(&mut self, zoom: f32) -> Result<f32, String> {
         let zoom = (zoom.clamp(ZOOM_LEAST, ZOOM_MOST) * 100.0).round() / 100.0;
         let mut file = self.file.clone();
         file.zoom = ((zoom - 1.0).abs() > f32::EPSILON).then_some(zoom);
@@ -158,7 +167,8 @@ impl Own {
     }
 
     /// Why the file does not read, if it does not.
-    pub(crate) fn problem(&self) -> Option<&str> {
+    #[must_use]
+    pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
     }
 
@@ -168,7 +178,7 @@ impl Own {
     ///
     /// Why it was not kept: the file does not read, so nothing is written
     /// over it, or it could not be written.
-    pub(crate) fn set_record_sessions(&mut self, on: bool) -> Result<(), String> {
+    pub fn set_record_sessions(&mut self, on: bool) -> Result<(), String> {
         let mut file = self.file.clone();
         file.record_sessions = (on != RECORD_BY_DEFAULT).then_some(on);
         self.keep(file)
@@ -179,7 +189,7 @@ impl Own {
     /// # Errors
     ///
     /// As [`Self::set_record_sessions`].
-    pub(crate) fn set_player_log(&mut self, on: bool) -> Result<(), String> {
+    pub fn set_player_log(&mut self, on: bool) -> Result<(), String> {
         let mut file = self.file.clone();
         file.player_log = (!on).then_some(false);
         self.keep(file)
@@ -187,7 +197,7 @@ impl Own {
 
     /// The *Window* page, as the menu draws it: `themes` are the names to
     /// choose from, and `theme_problem` why the theme chosen is not worn.
-    pub(crate) fn page(&self, themes: &[String], theme_problem: Option<&str>) -> Page {
+    pub fn page(&self, themes: &[String], theme_problem: Option<&str>) -> Page {
         let choice = |key: &str, label: &str, help: String, value: &str, set: bool| Row {
             key: key.to_owned(),
             label: label.to_owned(),
@@ -371,7 +381,7 @@ impl Own {
     /// # Errors
     ///
     /// Why nothing was changed.
-    pub(crate) fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
+    pub fn change(&mut self, key: &str, to: Option<&str>) -> Result<String, String> {
         let named = to.map(str::trim).filter(|name| !name.is_empty());
         if let Some(done) = self.drawn_change(key, named) {
             return done;

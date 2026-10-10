@@ -13,38 +13,18 @@
 //! `--detach` leaves the console and rests in the background, its log in the
 //! data folder (`startup.rs`); `--in` runs Hydra from that directory.
 
-mod account;
-mod alias_command;
-mod bestiary_command;
-mod caster_command;
-mod commands;
 mod connect;
-mod connector;
+// The table and the commands, where the binary's own once were.
+use hydra_table::{account, commands, connector, lich_command, relay, session, table};
+
 mod gui;
-mod highlight_command;
-mod history;
-mod hotbar_command;
 mod instance;
-mod inventory_command;
-mod lich_command;
-mod pages;
 mod play;
-mod quick_command;
-mod relay;
 mod render;
 mod replay;
 mod rest;
-mod roster;
-mod sorter_command;
 mod startup;
 mod status;
-mod survey_command;
-mod table;
-mod targetid_command;
-mod teams;
-mod theme_command;
-mod timer_command;
-mod travel_command;
 #[cfg(windows)]
 mod tray;
 

@@ -235,7 +235,7 @@ pub enum Out {
     /// controller files have no wheel.
     Wheel {
         /// The wheel.
-        wheel: Option<hydra_gui::TouchWheel>,
+        wheel: Option<hydra_board::TouchWheel>,
     },
     /// A stream's lines from line `from` on, as [`Out::Lines`] are.
     Stream {
@@ -625,7 +625,7 @@ pub fn card(
     lifecycle: State,
     snapshot: Option<&Snapshot>,
 ) -> Card {
-    let (state, token) = hydra_gui::connection(lifecycle);
+    let (state, token) = hydra_board::connection(lifecycle);
     let state_of = snapshot.map(|snapshot| &snapshot.state);
     let view = state_of.map(|state| PlayView::project(state, lifecycle, state.game_time_now()));
     Card {
@@ -646,7 +646,7 @@ pub fn card(
 pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
     let state = &snapshot.state;
     let projected = PlayView::project(state, lifecycle, state.game_time_now());
-    let (said, token) = hydra_gui::connection(lifecycle);
+    let (said, token) = hydra_board::connection(lifecycle);
     View {
         state: said,
         state_token: token.name(),

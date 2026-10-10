@@ -1,0 +1,45 @@
+//! The board: what Hydra's windows, its web page and its binary share, with
+//! no window toolkit in it.
+//!
+//! Every character seated ([`Sessions`], [`Seat`]): what its feed heard and
+//! its last snapshot, and the way to send it a line; the highlights its
+//! story looks through; the hotbars and the controller's wheel as their
+//! files say, which the window and the page both resolve; and the files
+//! Hydra keeps for each character, read and written off the caller's
+//! thread. Whatever draws the board wakes through [`Wake`], which it fills
+//! in while it is open.
+//!
+//!
+pub mod binding;
+pub mod disk;
+pub mod highlights;
+pub mod hotbars;
+pub mod kept;
+pub mod own;
+pub mod pad;
+pub mod seat;
+pub mod sessions;
+pub mod store;
+pub mod trainer;
+
+use hydra_session::State;
+use hydra_ui::theme::Token;
+
+pub use highlights::{Called, Highlights};
+pub use hotbars::{hotbar_command, hotbars_for, hotbars_paths};
+pub use own::{RECORD_ENV, keeps_player_log, records_sessions, web_page, web_page_port};
+pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
+pub use seat::{Seat, Wake, Windows};
+pub use sessions::{Glance, Open, Opener, Sessions, WebAt};
+
+/// What a card calls a connection, and the colour it says it in.
+#[must_use]
+pub const fn connection(lifecycle: State) -> (&'static str, Token) {
+    match lifecycle {
+        State::Connecting => ("Connecting", Token::Accent),
+        State::Syncing => ("Logging in", Token::Accent),
+        State::Ready => ("Connected", Token::Stamina),
+        State::Reconnecting => ("Reconnecting", Token::Warning),
+        State::Closed => ("Closed", Token::Wrong),
+    }
+}

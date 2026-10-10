@@ -27,38 +27,38 @@ use std::time::{Duration, Instant};
 use hydra_model::GameState;
 
 /// The least between two highlights' rumbles.
-pub(crate) const HIGHLIGHT_GAP: Duration = Duration::from_millis(1500);
+pub const HIGHLIGHT_GAP: Duration = Duration::from_millis(1500);
 
 /// A rumble: `pulses` pulses of `strength`, each `pulse_ms` long, `gap_ms`
 /// apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Buzz {
-    pub(crate) strength: f32,
-    pub(crate) pulse_ms: u32,
-    pub(crate) pulses: u32,
-    pub(crate) gap_ms: u32,
+pub struct Buzz {
+    pub strength: f32,
+    pub pulse_ms: u32,
+    pub pulses: u32,
+    pub gap_ms: u32,
 }
 
 impl Buzz {
     /// How long it plays, end to end.
-    #[cfg_attr(not(feature = "gamepad"), expect(dead_code))]
-    pub(crate) fn length(self) -> Duration {
+    #[must_use]
+    pub fn length(self) -> Duration {
         Duration::from_millis(u64::from(self.pulses * (self.pulse_ms + self.gap_ms)))
     }
 }
 
 /// A pattern of the file's own.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-pub(crate) struct Pattern {
-    pub(crate) name: String,
+pub struct Pattern {
+    pub name: String,
     #[serde(default = "strength")]
-    pub(crate) strength: f32,
+    pub strength: f32,
     #[serde(default = "pulse_ms")]
-    pub(crate) pulse_ms: u32,
+    pub pulse_ms: u32,
     #[serde(default = "pulses")]
-    pub(crate) pulses: u32,
+    pub pulses: u32,
     #[serde(default = "gap_ms")]
-    pub(crate) gap_ms: u32,
+    pub gap_ms: u32,
 }
 
 const fn strength() -> f32 {
@@ -76,17 +76,17 @@ const fn gap_ms() -> u32 {
 
 /// `[controller_rumble]`.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
-pub(crate) struct Rumble {
+pub struct Rumble {
     #[serde(default = "on")]
-    pub(crate) enabled: bool,
+    pub enabled: bool,
     #[serde(default = "short")]
-    pub(crate) roundtime_end: String,
+    pub roundtime_end: String,
     #[serde(default = "long")]
-    pub(crate) stunned: String,
+    pub stunned: String,
     #[serde(default = "double")]
-    pub(crate) death: String,
+    pub death: String,
     #[serde(default)]
-    pub(crate) patterns: Vec<Pattern>,
+    pub patterns: Vec<Pattern>,
 }
 
 const fn on() -> bool {
@@ -117,7 +117,8 @@ impl Default for Rumble {
 impl Rumble {
     /// `[controller_rumble]` in `table`, or why it cannot be read; none when
     /// there is none.
-    pub(crate) fn read(table: &toml::Table) -> Option<Result<Self, String>> {
+    #[must_use]
+    pub fn read(table: &toml::Table) -> Option<Result<Self, String>> {
         let written = table.get("controller_rumble")?;
         Some(
             written
@@ -129,7 +130,8 @@ impl Rumble {
 
     /// The pattern `name`: Hydra's, else the file's, its numbers held to
     /// what a pad can play; none for `off` or one unknown.
-    pub(crate) fn pattern(&self, name: &str) -> Option<Buzz> {
+    #[must_use]
+    pub fn pattern(&self, name: &str) -> Option<Buzz> {
         let pulses = |strength, pulse_ms, pulses| Buzz {
             strength,
             pulse_ms,
@@ -156,7 +158,7 @@ impl Rumble {
 
 /// What the game said of the character the last time it was looked at.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Watch {
+pub struct Watch {
     /// Whose: its session.
     session: Option<u32>,
     busy: bool,
@@ -166,7 +168,7 @@ pub(crate) struct Watch {
 
 /// A moment the pad rumbles at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Moment {
+pub enum Moment {
     /// Roundtime or casttime over: the hands free again.
     Free,
     Stunned,
@@ -177,7 +179,7 @@ impl Watch {
     /// The moments since the character of `session` was last looked at, as
     /// `state` says it is now: none the first time it is looked at, so a
     /// window gaining the keyboard does not rumble for what was already so.
-    pub(crate) fn moments(&mut self, session: u32, state: &GameState) -> Vec<Moment> {
+    pub fn moments(&mut self, session: u32, state: &GameState) -> Vec<Moment> {
         let now = Self {
             session: Some(session),
             busy: state.in_roundtime() == Some(true) || state.in_casttime() == Some(true),
@@ -204,14 +206,14 @@ impl Watch {
 
 /// When a highlight's rumble last played, for the gap between them.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Highlighted {
+pub struct Highlighted {
     last: Option<Instant>,
 }
 
 impl Highlighted {
     /// The first of `named` to play at `now`, if the last was long enough
     /// ago; the rest let go.
-    pub(crate) fn take(&mut self, named: Vec<String>, now: Instant) -> Option<String> {
+    pub fn take(&mut self, named: Vec<String>, now: Instant) -> Option<String> {
         let first = named.into_iter().next()?;
         if self
             .last

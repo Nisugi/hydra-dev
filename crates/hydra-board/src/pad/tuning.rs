@@ -23,26 +23,26 @@ use super::wheel::{FireMode, Timing};
 
 /// The controller's feel.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Tuning {
+pub struct Tuning {
     /// The right stick walks, and the left aims and scrolls.
-    pub(crate) walk_right: bool,
+    pub walk_right: bool,
     /// The stick that does not walk scrolls the window in use, or steps
     /// through interact mode.
-    pub(crate) other_scrolls: bool,
+    pub other_scrolls: bool,
     /// Where Back sits in a folder: `down`, `up-left` and the rest, or
     /// `none`.
-    pub(crate) back_slice: String,
-    pub(crate) deadzone: u8,
-    pub(crate) aim_dwell_ms: u32,
-    pub(crate) nav_dwell_ms: u32,
-    pub(crate) fire_debounce_ms: u32,
-    pub(crate) release_grace_ms: u32,
-    pub(crate) fire_mode: FireMode,
-    pub(crate) edge_threshold: u8,
-    pub(crate) retract_delta: u8,
-    pub(crate) trigger_open_pct: u8,
-    pub(crate) trigger_close_pct: u8,
-    pub(crate) wheel_min_open_ms: u32,
+    pub back_slice: String,
+    pub deadzone: u8,
+    pub aim_dwell_ms: u32,
+    pub nav_dwell_ms: u32,
+    pub fire_debounce_ms: u32,
+    pub release_grace_ms: u32,
+    pub fire_mode: FireMode,
+    pub edge_threshold: u8,
+    pub retract_delta: u8,
+    pub trigger_open_pct: u8,
+    pub trigger_close_pct: u8,
+    pub wheel_min_open_ms: u32,
 }
 
 impl Default for Tuning {
@@ -68,7 +68,7 @@ impl Default for Tuning {
 
 impl Tuning {
     /// What `[controller_tuning]` in `table` says, over Hydra's.
-    pub(crate) fn read(table: &toml::Table) -> Self {
+    pub fn read(table: &toml::Table) -> Self {
         let mut tuning = Self::default();
         let Some(written) = table
             .get("controller_tuning")
@@ -116,7 +116,8 @@ impl Tuning {
     }
 
     /// The feel the wheel is aimed with.
-    pub(crate) fn timing(&self) -> Timing {
+    #[must_use]
+    pub fn timing(&self) -> Timing {
         Timing {
             deadzone: (f32::from(self.deadzone) / 100.0).min(0.99),
             aim_ms: u128::from(self.aim_dwell_ms),
@@ -129,7 +130,8 @@ impl Tuning {
 
     /// How far, 0 to 1, an analog trigger opens its wheel, and falls under
     /// to let go: the second always under the first.
-    pub(crate) fn trigger(&self) -> (f32, f32) {
+    #[must_use]
+    pub fn trigger(&self) -> (f32, f32) {
         let open = (f32::from(self.trigger_open_pct) / 100.0).clamp(0.05, 1.0);
         let close = (f32::from(self.trigger_close_pct) / 100.0).clamp(0.0, open - 0.01);
         (open, close)

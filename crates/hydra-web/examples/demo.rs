@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use hydra_gui::{Seat, Sessions, Wake};
+use hydra_board::{Seat, Sessions, Wake};
 use hydra_net::AnsweringSource;
 use hydra_session::Session;
 use hydra_ui::highlight::HighlightFile;

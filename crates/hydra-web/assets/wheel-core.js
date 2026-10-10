@@ -1,6 +1,6 @@
 // The wheel's core — the radial wheel's geometry and dwell/commit/fire
 // state machine, state-free and app-independent. This file is the JS
-// mirror of the window's wheel in hydra-gui's pad/wheel.rs (resolveSpans
+// mirror of the window's wheel in hydra-board's pad/wheel.rs (resolveSpans
 // <-> lay_out, buildWheelView <-> View::build, wheelAimStep <-> Open::aim,
 // leafRealAt <-> View::leaf); keep the two line-for-line parallel — the
 // golden table pad/wheel/golden.json drives both (wheel-core.test.mjs).
