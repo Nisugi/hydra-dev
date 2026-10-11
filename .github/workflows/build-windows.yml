@@ -22,6 +22,12 @@ jobs:
   windows:
     name: Build (Windows x86_64)
     runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "Windows"]') || inputs.runner }}
+    # A step with no shell of its own runs under PowerShell on Windows,
+    # whose default policy on the author's machine refuses script files:
+    # Git's bash instead, once the first step has put it on the PATH.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       # The runner service on the author's Windows machine has Git's

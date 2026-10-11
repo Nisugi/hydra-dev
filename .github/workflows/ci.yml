@@ -28,6 +28,12 @@ jobs:
             runs-on: [self-hosted, Windows]
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
+    # A step with no shell of its own runs under PowerShell on Windows,
+    # whose default policy on the author's machine refuses script files:
+    # bash on both systems, Git's on Windows once it is on the PATH.
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       # The runner service on the author's Windows machine has Git's
