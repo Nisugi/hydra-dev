@@ -76,7 +76,9 @@ pub enum NoticeLink {
 /// A piece of a linked line: its words, and what a click on them does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Span {
+    /// The words.
     pub text: String,
+    /// What a click on them does; none for plain words.
     pub link: Option<NoticeLink>,
 }
 

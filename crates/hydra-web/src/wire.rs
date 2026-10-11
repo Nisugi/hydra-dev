@@ -348,12 +348,20 @@ pub enum Out {
     Tasks(Box<crate::tasks::TasksOut>),
     /// The highlights file as this computer keeps it, and when it last
     /// changed, seconds since the epoch.
-    HighlightsText { text: String, changed: Option<u64> },
+    HighlightsText {
+        /// The file's text.
+        text: String,
+        /// When it last changed, seconds since the epoch; none, never.
+        changed: Option<u64>,
+    },
     /// What this computer keeps as the phone's `kind`, and when it last
     /// changed, seconds since the epoch; nothing, with none kept.
     Phone {
+        /// Which of the phone's files: `buttons`, `wheel` or `ui`.
         kind: String,
+        /// The file's text; none, with none kept.
         text: Option<String>,
+        /// When it last changed, seconds since the epoch; none, with none kept.
         changed: Option<u64>,
     },
     /// What a change the page asked of the highlights did.

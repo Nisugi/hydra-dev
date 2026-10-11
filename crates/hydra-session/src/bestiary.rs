@@ -36,13 +36,24 @@ pub const HELP: &[&str] = &[
 /// What a `.bestiary` line asks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Asked {
+    /// `bestiary help`: how the command is used.
     Help,
+    /// `bestiary <name>`: one creature's entry, by its name, its noun, or
+    /// words of its name.
     Entry(String),
+    /// `bestiary here`: what spawns around this room.
     Here,
+    /// `bestiary level <n|a-b>`: every creature of a level, or in a band
+    /// from the first level to the second.
     Level(i32, i32),
+    /// `bestiary area <name>`: every creature of a ground whose name holds
+    /// the words.
     Area(String),
+    /// `bestiary family <name>`: every creature of a family.
     Family(String),
+    /// `bestiary undead`: every undead creature.
     Undead,
+    /// `bestiary search <text>`: every creature whose name holds the text.
     Search(String),
 }
 

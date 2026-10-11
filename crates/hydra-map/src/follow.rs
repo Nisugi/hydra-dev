@@ -128,8 +128,11 @@ impl Follower {
 /// the room it leads to (`.go2` there).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WayOut {
+    /// The way as the minimap shows it: `go gate`, `climb rope`.
     pub label: String,
+    /// The game command that walks it; none for a crossing Hydra walks itself.
     pub command: Option<String>,
+    /// The room it leads to.
     pub to: u32,
 }
 

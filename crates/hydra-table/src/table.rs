@@ -37,7 +37,9 @@ struct Started {
 /// keeps them, and it is shown as the team's mode says.
 #[derive(Clone, Debug)]
 pub struct Joined {
+    /// The team's name.
     pub name: String,
+    /// How the team's characters are shown.
     pub mode: TeamMode,
 }
 

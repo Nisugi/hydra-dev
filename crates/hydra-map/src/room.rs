@@ -5,8 +5,11 @@ use cena_map::{Map, RoomId};
 /// A room a find turned up: its number, its title and its area.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
+    /// The room's number on the map.
     pub id: u32,
+    /// The room's title.
     pub title: String,
+    /// The name of the area the room is in.
     pub area: String,
 }
 

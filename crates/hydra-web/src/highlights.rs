@@ -94,6 +94,7 @@ pub struct Form {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MarkForm {
+    /// The flag's or status's name.
     pub name: String,
     /// Set for this long; none, until cleared.
     pub seconds: Option<u32>,
