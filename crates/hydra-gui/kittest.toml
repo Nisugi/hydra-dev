@@ -1,0 +1,18 @@
+# The snapshot tests' tolerances, per operating system.
+#
+# The snapshots are drawn on the author's Windows machine, so Windows is
+# held to the pixel. Another GPU rasterises the edges of text a few pixels
+# differently, which is not a change to what is drawn: the other systems
+# get a looser per-pixel threshold and a few pixels' leeway. A real change
+# moves hundreds.
+output_path = "tests/snapshots"
+threshold = 0.6
+failed_pixel_count_threshold = 0
+
+[linux]
+threshold = 2.0
+failed_pixel_count_threshold = 20
+
+[mac]
+threshold = 2.0
+failed_pixel_count_threshold = 20
