@@ -30,6 +30,14 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+      # The runner service on the author's Windows machine has Git's
+      # commands on its PATH but not Git's bash, which the toolchain action
+      # and every bash step run under: put on the job's PATH here, whatever
+      # the machine's says.
+      - name: Git's bash on the PATH
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\Git\bin"
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
       # The author's machine keeps its target folder between runs.

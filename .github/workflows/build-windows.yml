@@ -24,6 +24,12 @@ jobs:
     runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "Windows"]') || inputs.runner }}
     steps:
       - uses: actions/checkout@v4
+      # The runner service on the author's Windows machine has Git's
+      # commands on its PATH but not Git's bash, which the toolchain action
+      # runs under: put on the job's PATH here, whatever the machine's says.
+      - name: Git's bash on the PATH
+        shell: powershell
+        run: Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\Git\bin"
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
       # The author's machine keeps its target folder between runs.
@@ -37,7 +43,7 @@ jobs:
       # Without the secrets the exe ships unsigned, with a warning.
       - name: Decide whether signing secrets exist
         id: winsign
-        shell: pwsh
+        shell: powershell
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
@@ -52,7 +58,7 @@ jobs:
       # runner images no longer register.
       - name: Register PSGallery
         if: steps.winsign.outputs.enabled == 'true'
-        shell: pwsh
+        shell: powershell
         run: |
           if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
             Register-PSRepository -Default
@@ -76,7 +82,7 @@ jobs:
           timestamp-digest: SHA256
 
       - name: Package
-        shell: pwsh
+        shell: powershell
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Compress-Archive -Path target/release/hydra.exe -DestinationPath dist/hydra-windows-x86_64.zip -Force
