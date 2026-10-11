@@ -360,9 +360,84 @@ pub fn save(
     Ok(format!("{} saved.", name.trim()))
 }
 
+/// `text`, a highlights file from a phone, merged into `file`: each of its
+/// highlights kept by name in place of one of that name, or added; each of
+/// its categories' switches kept; nothing of `file` taken away. What was
+/// done, or why not: a highlight that cannot be built stops the whole.
+///
+/// # Errors
+///
+/// The text does not read as a highlights file, or a highlight in it
+/// cannot be built.
+pub fn merge(file: &mut HighlightFile, text: &str) -> Result<String, String> {
+    let from =
+        HighlightFile::parse(text).map_err(|why| format!("The copy does not read: {why}"))?;
+    let (mut replaced, mut added) = (0, 0);
+    for (name, rule) in from.rules {
+        let was = file.named(&name).map(str::to_owned);
+        if was.is_some() {
+            replaced += 1;
+        } else {
+            added += 1;
+        }
+        file.put(was.as_deref(), &name, rule)?;
+    }
+    for (category, on) in from.categories {
+        file.categories.insert(category, on);
+    }
+    Ok(format!(
+        "{added} highlight{} added, {replaced} replaced; none taken away.",
+        if added == 1 { "" } else { "s" }
+    ))
+}
+
+/// When the highlights file in `data` last changed, seconds since the
+/// epoch; `None` with no file.
+#[must_use]
+pub fn changed(data: &Path) -> Option<u64> {
+    std::fs::metadata(data.join(hydra_ui::highlight::FILE))
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|since| since.as_secs())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone's copy merged in replaces what it names, adds the rest, and
+    /// takes nothing away; a copy that does not read changes nothing.
+    #[test]
+    fn a_copy_merged_in_replaces_by_name_and_takes_nothing_away() {
+        let mut file = HighlightFile::parse(
+            "[categories]\nFriends = false\n[highlight.Bob]\ntext = 'Bob'\ncolor = '#ff0000'\n\
+             [highlight.Kobold]\ntext = 'kobold'\n",
+        )
+        .unwrap();
+        let said = merge(
+            &mut file,
+            "[categories]\nFriends = true\n[highlight.bob]\ntext = 'Bob'\ncolor = '#00ff00'\n\
+             [highlight.Rat]\ntext = 'rat'\n",
+        )
+        .unwrap();
+        assert_eq!(said, "1 highlight added, 1 replaced; none taken away.");
+        assert_eq!(
+            file.rules["bob"].color.as_deref(),
+            Some("#00ff00"),
+            "replaced, by its new spelling"
+        );
+        assert!(!file.rules.contains_key("Bob"));
+        assert!(file.rules.contains_key("Kobold"), "kept");
+        assert!(file.rules.contains_key("Rat"), "added");
+        assert!(file.category_on("Friends"), "the switch copied");
+        assert!(merge(&mut file, "not = [toml").is_err());
+        assert_eq!(
+            file.rules.len(),
+            3,
+            "nothing changed by a copy that does not read"
+        );
+    }
 
     /// A highlight's trigger parts come to the page in its form, and go
     /// back as the file keeps them: a send kept is still approved, one

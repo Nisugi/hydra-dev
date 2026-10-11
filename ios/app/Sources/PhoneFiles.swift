@@ -2,13 +2,14 @@ import Foundation
 import WebKit
 
 /// What the phone keeps as its own for the page, whichever Hydra it is on:
-/// its buttons, its wheel, and how the page is laid out. Each is a JSON
+/// its buttons, its wheel, how the page is laid out, and its copy of the
+/// highlights, to carry between computers. Each is a JSON
 /// file in Application Support/phone, written by the page through the
 /// `hydra` message handler and handed to every page as it loads, as
 /// `window.hydraPhone`.
 enum PhoneFiles {
     /// What may be kept, each its own file.
-    static let kinds = ["buttons", "wheel", "ui"]
+    static let kinds = ["buttons", "wheel", "ui", "highlights"]
 
     /// The name the page posts its saves to.
     static let handler = "hydra"

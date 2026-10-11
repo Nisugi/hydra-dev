@@ -533,14 +533,10 @@ impl Page {
                     shown.inventory = open.then(Inventory::default);
                 }
             }
+            In::HighlightsText => self.highlights_text(),
+            In::HighlightsMerge { text } => self.highlights_merge(text),
             In::PhoneGet { kind } => self.phone(&kind),
-            In::PhonePut { kind, text } => {
-                match crate::phone::keep(&self.server.data, &kind, &text) {
-                    Ok(said) => self.out.push(Out::Said { text: said }),
-                    Err(why) => self.out.push(Out::Said { text: why }),
-                }
-                self.phone(&kind);
-            }
+            In::PhonePut { kind, text } => self.phone_put(&kind, &text),
             In::Tasks { open } => {
                 if let Some(shown) = &mut self.shown {
                     shown.tasks = open.then(Watched::default);
@@ -676,6 +672,37 @@ impl Page {
             Ok(command) => shown.seat.send(&command),
             Err(why) => self.out.push(Out::Said { text: why }),
         }
+    }
+
+    /// A phone's highlights merged into this computer's, and the file said
+    /// again.
+    fn highlights_merge(&mut self, text: String) {
+        if text.len() > 1024 * 1024 {
+            self.out.push(Out::Said {
+                text: "The copy is too big to merge.".to_owned(),
+            });
+            return;
+        }
+        self.highlight(None, move |file| crate::highlights::merge(file, &text));
+        self.highlights_text();
+    }
+
+    /// The phone's `kind` kept on this computer, and said again.
+    fn phone_put(&mut self, kind: &str, text: &str) {
+        let said = match crate::phone::keep(&self.server.data, kind, text) {
+            Ok(said) | Err(said) => said,
+        };
+        self.out.push(Out::Said { text: said });
+        self.phone(kind);
+    }
+
+    /// The highlights file as this computer keeps it, said.
+    fn highlights_text(&mut self) {
+        let text = self.server.sessions.highlights().file().to_toml();
+        self.out.push(Out::HighlightsText {
+            text,
+            changed: crate::highlights::changed(&self.server.data),
+        });
     }
 
     /// What this computer keeps as the phone's `kind`, said.

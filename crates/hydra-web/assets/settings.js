@@ -471,7 +471,12 @@ export class Settings {
       if (ago < 86400) return `${Math.floor(ago / 3600)} h ago`;
       return new Date(seconds * 1000).toLocaleDateString();
     };
-    for (const [kind, name] of [["buttons", "Buttons"], ["wheel", "Wheel"], ["ui", "Layout"]]) {
+    for (const [kind, name, note] of [
+      ["buttons", "Buttons", ""],
+      ["wheel", "Wheel", ""],
+      ["ui", "Layout", ""],
+      ["highlights", "Highlights and triggers", "To this computer: each kept by name, the rest added, none taken away."],
+    ]) {
       const row = document.createElement("div");
       row.className = "set-sync-row";
       const head = document.createElement("div");
@@ -484,6 +489,12 @@ export class Settings {
       const there = kept[kind]?.changed ?? 0;
       times.textContent = `This phone: ${when(here)} · This computer: ${when(there)}`;
       head.append(title, times);
+      if (note) {
+        const said = document.createElement("span");
+        said.className = "muted small";
+        said.textContent = note;
+        head.append(said);
+      }
       const buttons = document.createElement("div");
       buttons.className = "set-sync-buttons";
       const copy = (text, direction, disabled) => {
@@ -494,7 +505,7 @@ export class Settings {
         button.addEventListener("click", () => this.actions.sync(kind, direction));
         buttons.append(button);
       };
-      copy("Copy to this computer", "to", false);
+      copy("Copy to this computer", "to", !here && kind === "highlights");
       copy("Copy from this computer", "from", !kept[kind]?.text);
       row.append(head, buttons);
       el.append(row);

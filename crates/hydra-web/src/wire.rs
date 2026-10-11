@@ -168,6 +168,15 @@ pub enum In {
         /// Its name.
         name: String,
     },
+    /// The highlights file as this computer keeps it, asked for: answered
+    /// with [`Out::HighlightsText`].
+    HighlightsText,
+    /// A phone's highlights merged into this computer's: each kept by
+    /// name, the rest added, none taken away.
+    HighlightsMerge {
+        /// The file's text, TOML.
+        text: String,
+    },
     /// What this computer keeps as the phone's `kind` -- its buttons, its
     /// wheel, its layout -- asked for: answered with [`Out::Phone`].
     PhoneGet {
@@ -337,6 +346,9 @@ pub enum Out {
     /// The shown character's bounty and objectives, while the page's tasks
     /// are open.
     Tasks(Box<crate::tasks::TasksOut>),
+    /// The highlights file as this computer keeps it, and when it last
+    /// changed, seconds since the epoch.
+    HighlightsText { text: String, changed: Option<u64> },
     /// What this computer keeps as the phone's `kind`, and when it last
     /// changed, seconds since the epoch; nothing, with none kept.
     Phone {

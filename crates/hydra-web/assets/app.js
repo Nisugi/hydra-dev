@@ -339,6 +339,15 @@ function heard(message) {
     case "highlighted":
       highlighter.done(message);
       break;
+    case "highlights_text":
+      synced.highlights = { text: message.text, changed: message.changed };
+      if (copying === "highlights") {
+        copying = null;
+        write("highlights", { text: message.text });
+        say("The highlights are this phone's copy now.");
+      }
+      settings.resync();
+      break;
     case "phone":
       synced[message.kind] = { text: message.text, changed: message.changed };
       if (copying === message.kind && message.text) {
@@ -685,6 +694,20 @@ function takeFromComputer(kind, text) {
 
 /** Copy `kind` `to` this computer, or `from` it. */
 function sync(kind, direction) {
+  if (kind === "highlights") {
+    if (direction === "to") {
+      const copy = read("highlights");
+      if (typeof copy?.text !== "string") {
+        say("This phone has no copy of the highlights yet: copy from a computer first.");
+        return;
+      }
+      send({ t: "highlights_merge", text: copy.text });
+    } else {
+      copying = "highlights";
+      send({ t: "highlights_text" });
+    }
+    return;
+  }
   if (direction === "to") {
     const value = read(kind);
     if (value === null) {
@@ -702,6 +725,7 @@ function attached(message) {
   play = newPlay(message);
   synced = synced ?? {};
   for (const kind of ["buttons", "wheel", "ui"]) send({ t: "phone_get", kind });
+  send({ t: "highlights_text" });
   wanted = message.id;
   store(SHOWN_KEY, String(message.id));
   known = Array.isArray(message.streams) ? message.streams : [];

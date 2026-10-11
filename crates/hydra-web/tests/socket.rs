@@ -404,6 +404,35 @@ async fn the_phones_own_are_kept_on_the_computer_and_read_back() {
     );
 }
 
+/// A phone's highlights merged into the computer's are kept by name and
+/// read back as the file; the merge is said as done.
+#[tokio::test]
+async fn a_phones_highlights_merge_into_the_computers() {
+    let (sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(
+        &mut socket,
+        json!({"t": "highlights_merge", "text": "[highlight.Rat]\ntext = 'rat'\ncolor = '#ff0000'\n"}),
+    )
+    .await;
+    let done = next(&mut socket, "highlighted").await;
+    assert_eq!(done["done"], true, "{done}");
+    assert_eq!(
+        done["text"],
+        "1 highlight added, 0 replaced; none taken away."
+    );
+    let text = next(&mut socket, "highlights_text").await;
+    assert!(
+        text["text"]
+            .as_str()
+            .unwrap_or("")
+            .contains("[highlight.Rat]")
+    );
+    assert!(sessions.highlights().file().rules.contains_key("Rat"));
+}
+
 /// The page's highlights editor is given the highlights; one it saves is
 /// made at once to the highlights every story looks through, and the
 /// editor is given them again.
