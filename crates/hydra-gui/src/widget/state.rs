@@ -8,32 +8,20 @@
 //! its top; a filter finds any line and shows where it is; and *Copy* takes
 //! the whole print for a report.
 //!
-//! The committed fixtures, folded together, print about 600 KB: 15,676
-//! lines, formatted in 6 ms in a debug build. So the print is taken at most
-//! twice a second, not every frame, and kept where whatever reads it finds
-//! it by one key ([`printed`]): a hub card's fields share their character's
+//! The print is taken at most twice a second, not every frame
+//! (`hydra_ui::printed`), and kept where whatever reads it finds it by one
+//! key ([`printed`]): a hub card's fields share their character's
 //! (`field.rs`).
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use egui::{Id, RichText};
 use hydra_model::GameState;
-use hydra_ui::printed::{Line, top, tree};
-
-/// How often the print is taken again: often enough to watch, rarely
-/// enough to cost nothing.
-pub(super) const EVERY: Duration = Duration::from_millis(500);
+use hydra_ui::printed::{EVERY, Line, Printed, top};
 
 /// The most lines the filter lists.
 const FOUND: usize = 500;
-
-/// The print, as text and as a tree, and when it was taken.
-pub(super) struct Printed {
-    at: Instant,
-    text: String,
-    pub(super) tree: Vec<Line>,
-}
 
 /// `state`'s print, kept under `key` and taken again once it is [`EVERY`]
 /// old.
@@ -41,14 +29,9 @@ pub(super) fn printed(ui: &egui::Ui, state: &GameState, key: Id) -> Arc<Printed>
     let now = Instant::now();
     let kept = ui
         .data(|data| data.get_temp::<Arc<Printed>>(key))
-        .filter(|printed| now.saturating_duration_since(printed.at) < EVERY);
+        .filter(|printed| printed.fresh(now));
     kept.unwrap_or_else(|| {
-        let text = format!("{state:#?}");
-        let printed = Arc::new(Printed {
-            at: now,
-            tree: tree(&text),
-            text,
-        });
+        let printed = Arc::new(Printed::of(state, now));
         ui.data_mut(|data| data.insert_temp(key, Arc::clone(&printed)));
         printed
     })

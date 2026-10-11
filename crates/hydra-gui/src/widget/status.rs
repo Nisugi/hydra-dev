@@ -135,20 +135,7 @@ pub(super) fn world_events(ui: &mut egui::Ui, state: Option<&GameState>) {
         ui.weak("World events unknown");
         return;
     };
-    let now = state.game_time_now();
-    let events: Vec<(Option<&str>, &str, Option<u32>)> = state
-        .world
-        .events(now)
-        .map(|event| {
-            (
-                event.realm.as_deref(),
-                event.text.as_str(),
-                now.zip(event.expires_at)
-                    .map(|(now, at)| at.saturating_sub(now)),
-            )
-        })
-        .collect();
-    events_listed(ui, &events);
+    events_listed(ui, &hydra_ui::sheet::world_events(state));
 }
 
 /// `events` -- where, what, and seconds left when the game gave an expiry
@@ -158,14 +145,7 @@ pub(super) fn events_listed(ui: &mut egui::Ui, events: &[(Option<&str>, &str, Op
         ui.weak("No world events.");
     }
     for (realm, text, left) in events {
-        let mut line = match realm {
-            Some(realm) => format!("{realm}: {text}"),
-            None => (*text).to_owned(),
-        };
-        if let Some(left) = left {
-            line = format!("{line} ({} left)", clock(*left));
-        }
-        ui.label(line);
+        ui.label(hydra_ui::sheet::event_line(*realm, text, *left));
     }
 }
 

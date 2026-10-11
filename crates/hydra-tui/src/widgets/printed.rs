@@ -12,11 +12,10 @@
 //! A print is taken at most twice a second for each character, and every
 //! widget drawing that character's shares it.
 
-use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use hydra_ui::printed::{Line, found, step, top, tree, value};
+use hydra_ui::printed::{Line, Printed, found, step, top, value};
 use hydra_ui::theme::Token;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -24,31 +23,18 @@ use ratatui::layout::Rect;
 use super::{Row, Seen, State, button, line, note, word};
 use crate::text::Piece;
 
-/// How often a print is taken again: often enough to watch, rarely enough
-/// to cost nothing.
-const EVERY: Duration = Duration::from_millis(500);
-
 /// The most lines *Find* lists.
 const FOUND: usize = 500;
 
 /// The prints kept, by character.
-pub(super) type Prints = HashMap<String, (Instant, Arc<Vec<Line>>)>;
+pub(super) type Prints = hydra_ui::printed::Prints<String>;
 
 /// The print of the character `seen` draws, kept in `prints` and taken
-/// again once it is [`EVERY`] old; `None` before the game has said
-/// anything.
-pub(super) fn print(seen: &Seen<'_>, prints: &mut Prints) -> Option<Arc<Vec<Line>>> {
+/// again once it is old; `None` before the game has said anything.
+pub(super) fn print(seen: &Seen<'_>, prints: &mut Prints) -> Option<Arc<Printed>> {
     let state = seen.state()?;
     let key = seen.key().unwrap_or_default();
-    let now = Instant::now();
-    if let Some((at, kept)) = prints.get(&key)
-        && now.saturating_duration_since(*at) < EVERY
-    {
-        return Some(Arc::clone(kept));
-    }
-    let printed = Arc::new(tree(&format!("{state:#?}")));
-    prints.insert(key, (now, Arc::clone(&printed)));
-    Some(printed)
+    Some(prints.print(key, state, Instant::now()))
 }
 
 /// The Game state widget's rows: Find, Copy, and the tree or what was
@@ -56,7 +42,7 @@ pub(super) fn print(seen: &Seen<'_>, prints: &mut Prints) -> Option<Arc<Vec<Line
 pub(super) fn game_state(
     seen: &Seen<'_>,
     state: &mut State,
-    print: Option<Arc<Vec<Line>>>,
+    print: Option<Arc<Printed>>,
 ) -> Vec<Row> {
     let colors = seen.colors;
     if let Some(words) = state.take_typed() {
@@ -82,7 +68,7 @@ pub(super) fn game_state(
         head.push(word(format!("  {}", state.filter), colors.muted()));
     }
     rows.push(head);
-    let lines = top(&print);
+    let lines = top(&print.tree);
     let needle = state.filter.trim().to_lowercase();
     if needle.is_empty() {
         branches(lines, (&mut Vec::new(), &state.open), (seen, &mut rows));
@@ -140,10 +126,10 @@ pub(super) fn field(
     buf: &mut Buffer,
     area: Rect,
     seen: &Seen<'_>,
-    (path, print): (&[String], Option<Arc<Vec<Line>>>),
+    (path, print): (&[String], Option<Arc<Printed>>),
 ) {
     let said = match print {
-        Some(print) => value(top(&print), path).unwrap_or_else(|| "not found".to_owned()),
+        Some(print) => value(top(&print.tree), path).unwrap_or_else(|| "not found".to_owned()),
         None => "—".to_owned(),
     };
     line(
@@ -176,11 +162,11 @@ mod tests {
             text[1..].iter().all(|row| !row.starts_with("    ")),
             "shut: {text:?}"
         );
-        let mut prints = Prints::new();
+        let mut prints = Prints::default();
         let print = print(&seen, &mut prints).expect("printed");
         let path: Vec<String> = ["room", "title"].map(str::to_owned).to_vec();
         assert_eq!(
-            value(top(&print), &path).as_deref(),
+            value(top(&print.tree), &path).as_deref(),
             Some("Rawknuckle's, Watering Hole")
         );
         let (text, _) = drawn(&Widget::Field(path), &seen, (40, 1));
@@ -198,7 +184,7 @@ mod tests {
         let seen = seen_of(&story, Some(&snapshot), &colors);
         let mut state = State::default();
         *state.typed.lock().expect("held") = Some("watering".to_owned());
-        let mut prints = Prints::new();
+        let mut prints = Prints::default();
         let print = print(&seen, &mut prints);
         let rows = game_state(&seen, &mut state, print);
         let text: Vec<String> = rows

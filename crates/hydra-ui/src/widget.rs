@@ -1033,4 +1033,32 @@ mod tests {
         assert_eq!(field_name(&path(&["effects", "[1]", "name"])), "name");
         assert_eq!(field_name(&path(&["tags", "\"rm\""])), "rm");
     }
+
+    /// The next creature after the one targeted, round; the one before;
+    /// the first or the last with none targeted; nothing with none listed.
+    #[test]
+    fn targets_go_round_the_games_list() {
+        let ids = [11, 22, 33];
+        let next = |current, forward| target(&ids, current, forward);
+        assert_eq!(next(Some(11), true).as_deref(), Some("target #22"));
+        assert_eq!(next(Some(33), true).as_deref(), Some("target #11"), "round");
+        assert_eq!(next(Some(22), false).as_deref(), Some("target #11"));
+        assert_eq!(
+            next(Some(11), false).as_deref(),
+            Some("target #33"),
+            "round back"
+        );
+        assert_eq!(next(None, true).as_deref(), Some("target #11"));
+        assert_eq!(
+            next(Some(99), false).as_deref(),
+            Some("target #33"),
+            "gone: the last"
+        );
+        assert_eq!(target(&[], Some(11), true), None);
+        assert_eq!(
+            target(&[-5], None, true).as_deref(),
+            Some("target #-5"),
+            "a player's id is negative"
+        );
+    }
 }

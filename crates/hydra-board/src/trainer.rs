@@ -49,6 +49,53 @@ pub struct TrainerView {
     pub goals: Option<SkillGoals>,
 }
 
+impl TrainerView {
+    /// What the trainer says of where it is, under its buttons: a hint of
+    /// Hydra's own (`false`), or what was said of the goals saved (`true`);
+    /// nothing once read and at rest.
+    #[must_use]
+    pub fn said(&self) -> Option<(&str, bool)> {
+        match &self.status {
+            Status::Idle if self.goals.is_none() => {
+                Some(("Load reads your skills from play.net.", false))
+            }
+            Status::Idle => None,
+            Status::Loading => Some(("Reading the skill manager…", false)),
+            Status::Applying => Some(("Applying…", false)),
+            Status::Said(said) => Some((said.as_str(), true)),
+        }
+    }
+}
+
+/// How many ranks a press of − or + may move, chosen above the skills.
+pub const STEPS: [u32; 3] = [1, 10, 100];
+
+/// The character the skill manager is for: `Nisugi, level 100 Half-Elf
+/// Ranger`.
+#[must_use]
+pub fn heading(goals: &SkillGoals) -> String {
+    format!(
+        "{}, level {} {} {}",
+        goals.name, goals.level, goals.race, goals.profession
+    )
+}
+
+/// The training points left and converted, physical then mental, as the
+/// website's arithmetic leaves them.
+#[must_use]
+pub fn points(goals: &SkillGoals) -> [String; 2] {
+    [
+        format!(
+            "Physical points: {} left, {} converted to mental",
+            goals.physical_left, goals.physical_converted
+        ),
+        format!(
+            "Mental points: {} left, {} converted to physical",
+            goals.mental_left, goals.mental_converted
+        ),
+    ]
+}
+
 /// One character's trainer.
 #[derive(Debug, Default)]
 pub struct Trainer {
@@ -289,6 +336,32 @@ impl Trainer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The trainer says where it is, and once read, the character and its
+    /// points as the page leaves them.
+    #[test]
+    fn the_sheet_says_the_character_and_its_points() {
+        let mut view = TrainerView::default();
+        assert_eq!(
+            view.said(),
+            Some(("Load reads your skills from play.net.", false))
+        );
+        view.status = Status::Said("Saved.".to_owned());
+        assert_eq!(view.said(), Some(("Saved.", true)));
+        let goals = hydra_net::trainer::read_page(
+            include_str!("../../hydra-net/tests/fixtures/skill_manager.html"),
+            "https://www.play.net/gs4/play/cm/skills.asp",
+        )
+        .expect("the page");
+        assert_eq!(heading(&goals), "Nisugi, level 100 Half-Elf Ranger");
+        assert_eq!(
+            points(&goals)[0],
+            "Physical points: 2817 left, 888 converted to mental"
+        );
+        view.status = Status::Idle;
+        view.goals = Some(goals);
+        assert_eq!(view.said(), None, "read and at rest");
+    }
 
     #[test]
     fn goals_is_the_trainers_and_goals_web_the_browsers() {

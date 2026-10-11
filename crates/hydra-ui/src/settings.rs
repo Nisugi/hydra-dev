@@ -143,6 +143,124 @@ pub struct Change {
     pub to: Option<String>,
 }
 
+/// A value as a field shows it: a list's items joined by commas, a map's
+/// pairs `name = value`, a table's rows with their cells between bars.
+#[must_use]
+pub fn shown(value: &Value) -> String {
+    match value {
+        Value::Unset => String::new(),
+        Value::On(on) => on.to_string(),
+        Value::Text(text) => text.clone(),
+        Value::List(items) => items.join(", "),
+        Value::Map(pairs) => pairs
+            .iter()
+            .map(|(name, value)| format!("{name} = {value}"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Table(rows) => rows
+            .iter()
+            .map(|cells| cells.join(" | "))
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+/// What was typed for a setting of `kind`, written as it would be typed
+/// after the setting's own command (`;heal set <key>`): a number as it is,
+/// words quoted, a list in brackets.
+///
+/// # Errors
+///
+/// What was typed is not of that kind, in words for the player; a kind
+/// changed another way than by typing.
+pub fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
+    let text = text.trim();
+    let items = || {
+        text.split([',', ' '])
+            .map(str::trim)
+            .filter(|item| !item.is_empty())
+    };
+    match kind {
+        RowKind::Whole { min, max } => match text.parse::<u32>() {
+            Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
+            _ => Err(format!("a whole number from {min} to {max}")),
+        },
+        RowKind::Number { min, max } | RowKind::Slider { min, max, .. } => {
+            match text.parse::<f64>() {
+                Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
+                _ => Err(format!("a number from {min} to {max}")),
+            }
+        }
+        RowKind::Text => Ok(quoted(text)),
+        RowKind::Numbers => {
+            let numbers: Result<Vec<u32>, _> = items().map(str::parse::<u32>).collect();
+            numbers
+                .map(|numbers| {
+                    let listed: Vec<String> = numbers.iter().map(u32::to_string).collect();
+                    format!("[{}]", listed.join(", "))
+                })
+                .map_err(|_| "whole numbers, separated by commas".to_owned())
+        }
+        RowKind::Words => {
+            let words: Vec<String> = text
+                .split(',')
+                .map(str::trim)
+                .filter(|word| !word.is_empty())
+                .map(quoted)
+                .collect();
+            Ok(format!("[{}]", words.join(", ")))
+        }
+        RowKind::Toggle
+        | RowKind::Map
+        | RowKind::Choice(_)
+        | RowKind::Color
+        | RowKind::Font
+        | RowKind::Table(_)
+        | RowKind::TimeOfDay
+        | RowKind::Buttons(_)
+        | RowKind::Heading => Err("changed another way".to_owned()),
+    }
+}
+
+/// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
+fn quoted(text: &str) -> String {
+    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+/// `hours` from midnight as a clock reads them: `14:15`.
+#[must_use]
+pub fn clock(hours: f64) -> String {
+    let whole = hours.floor();
+    let minutes = ((hours - whole) * 60.0).round();
+    format!("{whole:02.0}:{minutes:02.0}")
+}
+
+/// A time of day typed as a clock reads it (`14:15`) or as hours
+/// (`14.25`): hours from midnight.
+#[must_use]
+pub fn clock_read(text: &str) -> Option<f64> {
+    let text = text.trim();
+    match text.split_once(':') {
+        Some((hours, minutes)) => {
+            Some(hours.trim().parse::<f64>().ok()? + minutes.trim().parse::<f64>().ok()? / 60.0)
+        }
+        None => text.parse().ok(),
+    }
+    .filter(|hours| hours.is_finite())
+}
+
+/// A colour written `#rrggbb`, as a colour row holds it: six digits, no
+/// other way of writing one.
+#[must_use]
+pub fn rgb(written: &str) -> Option<crate::theme::Rgb> {
+    let digits = written.trim().strip_prefix('#')?;
+    if digits.len() != 6 {
+        return None;
+    }
+    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
+    Some([byte(0)?, byte(2)?, byte(4)?])
+}
+
 /// Bytes as a person reads them: `980 KB`, `56.8 MB`, `1.2 GB`. What the
 /// *Player log* page, `;history` and the log window say a log takes.
 #[must_use]
@@ -166,7 +284,82 @@ pub fn size(bytes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::size;
+    use super::*;
+
+    /// A value is shown as a field has it.
+    #[test]
+    fn a_value_is_shown_as_a_field_has_it() {
+        assert_eq!(shown(&Value::Unset), "");
+        assert_eq!(shown(&Value::On(true)), "true");
+        assert_eq!(
+            shown(&Value::List(vec!["a".to_owned(), "b".to_owned()])),
+            "a, b"
+        );
+        assert_eq!(
+            shown(&Value::Map(vec![("x".to_owned(), "1".to_owned())])),
+            "x = 1"
+        );
+        assert_eq!(
+            shown(&Value::Table(vec![
+                vec!["a".to_owned(), "b".to_owned()],
+                vec!["c".to_owned()],
+            ])),
+            "a | b, c"
+        );
+    }
+
+    /// What is typed is written as the setting's command takes it, or
+    /// refused in words for the player.
+    #[test]
+    fn what_is_typed_is_written_or_refused() {
+        let whole = RowKind::Whole { min: 1, max: 10 };
+        assert_eq!(typed(&whole, " 7 ").as_deref(), Ok("7"));
+        assert_eq!(
+            typed(&whole, "11"),
+            Err("a whole number from 1 to 10".to_owned())
+        );
+        let number = RowKind::Number { min: 0.0, max: 1.0 };
+        assert_eq!(typed(&number, "0.5").as_deref(), Ok("0.5"));
+        assert!(typed(&number, "2").is_err());
+        assert_eq!(
+            typed(&RowKind::Text, r#"say "hi" \o/"#).as_deref(),
+            Ok(r#""say \"hi\" \\o/""#)
+        );
+        assert_eq!(
+            typed(&RowKind::Numbers, "1, 2 3").as_deref(),
+            Ok("[1, 2, 3]")
+        );
+        assert!(typed(&RowKind::Numbers, "1, x").is_err());
+        assert_eq!(
+            typed(&RowKind::Words, "a kobold, a rat,").as_deref(),
+            Ok(r#"["a kobold", "a rat"]"#)
+        );
+        assert_eq!(
+            typed(&RowKind::Toggle, "on"),
+            Err("changed another way".to_owned())
+        );
+    }
+
+    /// A time of day reads as a clock, and is read back from one or from
+    /// hours.
+    #[test]
+    fn a_time_of_day_reads_as_a_clock() {
+        assert_eq!(clock(14.25), "14:15");
+        assert_eq!(clock(0.0), "00:00");
+        assert_eq!(clock_read("14:15"), Some(14.25));
+        assert_eq!(clock_read(" 6.5 "), Some(6.5));
+        assert_eq!(clock_read("noon"), None);
+        assert_eq!(clock_read("inf"), None);
+    }
+
+    /// A colour row's colour is six digits after `#`, and nothing else.
+    #[test]
+    fn a_colour_is_six_digits() {
+        assert_eq!(rgb(" #12abFF "), Some([0x12, 0xab, 0xff]));
+        assert_eq!(rgb("#fff"), None);
+        assert_eq!(rgb("12abff"), None);
+        assert_eq!(rgb("#12abfg"), None);
+    }
 
     #[test]
     fn sizes_read_as_a_person_reads_them() {

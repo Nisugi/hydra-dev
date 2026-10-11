@@ -4,10 +4,9 @@
 //! of it in words -- its level, training points, experience, society,
 //! resources, objectives, the world's events, and the lag of its answers.
 
-use std::fmt::Write as _;
-
 use hydra_model::{GameState, Hand, Vital};
 use hydra_ui::RunLink;
+use hydra_ui::sheet::{self, Resource, grouped, worded};
 use hydra_ui::theme::Token;
 use hydra_ui::widget::{Indicator, Widget, clock};
 use ratatui::buffer::Buffer;
@@ -20,15 +19,6 @@ use crate::text::{Piece, draw_row};
 
 /// How many of the newest answers the Lag widget says the median of.
 const LAG_OF: usize = 10;
-
-/// The weekly cap on a profession's resource.
-const WEEKLY_CAP: u64 = 50_000;
-/// The cap on a profession's resource in all.
-const TOTAL_CAP: u64 = 200_000;
-/// The most Covert Arts charges held.
-const COVERT_ARTS_CAP: u64 = 200;
-/// The most shadow essence held.
-const SHADOW_ESSENCE_CAP: u64 = 5;
 
 /// A vital's numbers, as its bar says them.
 fn vital_said(vital: Option<&Vital>) -> String {
@@ -43,47 +33,6 @@ fn vital_said(vital: Option<&Vital>) -> String {
     }
 }
 
-/// `current` of `max` as a vital is: its percent, and the pair.
-fn out_of(current: u64, max: u64) -> Option<Vital> {
-    let percent = current.saturating_mul(100).checked_div(max)?;
-    Some(Vital {
-        percent: u32::try_from(percent.min(100)).unwrap_or(100),
-        current: i32::try_from(current).ok(),
-        max: i32::try_from(max).ok(),
-    })
-}
-
-/// Field experience against its most.
-fn field_experience(state: &GameState) -> Option<Vital> {
-    let experience = &state.character.experience;
-    out_of(
-        experience.field_experience?.into(),
-        experience.field_experience_max?.into(),
-    )
-}
-
-/// The Betrayer panel's Blood Points, out of 100.
-fn blood_points(state: &GameState) -> Option<Vital> {
-    let panel = state.dialogs.get("BetrayerPanel")?;
-    let points = panel.parts.iter().find_map(|(id, part)| match part {
-        hydra_model::state::dialogs::Part::Label(text) if id == "lblBPs" => text
-            .strip_prefix("Blood Points:")?
-            .trim()
-            .parse::<u64>()
-            .ok(),
-        _ => None,
-    })?;
-    out_of(points, 100)
-}
-
-/// The game's words for a state, its percent left to the bar.
-pub(super) fn worded(text: &str) -> &str {
-    match text.rsplit_once(" (") {
-        Some((words, rest)) if rest.ends_with("%)") => words,
-        _ => text,
-    }
-}
-
 /// A bar of the character's: a vital, a gauge the game words, the pulse.
 pub(super) fn gauges(widget: &Widget, buf: &mut Buffer, area: Rect, seen: &Seen<'_>) {
     let colors = seen.colors;
@@ -95,8 +44,8 @@ pub(super) fn gauges(widget: &Widget, buf: &mut Buffer, area: Rect, seen: &Seen<
         Widget::Mana => Some(("MP", vital(GameState::mana))),
         Widget::Stamina => Some(("SP", vital(GameState::stamina))),
         Widget::Spirit => Some(("Sp", vital(GameState::spirit))),
-        Widget::FieldExperience => Some(("Field", state.and_then(field_experience))),
-        Widget::BloodPoints => Some(("Blood", state.and_then(blood_points))),
+        Widget::FieldExperience => Some(("Field", state.and_then(sheet::field_experience))),
+        Widget::BloodPoints => Some(("Blood", state.and_then(sheet::blood_points))),
         _ => None,
     };
     if let Some((label, amount)) = amount {
@@ -352,53 +301,17 @@ pub(super) fn statuses(buf: &mut Buffer, area: Rect, seen: &Seen<'_>) {
     super::rows(buf, area, &[row], (seen, &mut Hits::default()), &mut state);
 }
 
-/// `n` with its thousands grouped by commas, as the game writes them.
-pub(super) fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (at, digit) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
-}
-
 /// What a one-line widget of words says of the character: its level, its
 /// training points, those converted, its society, its encumbrance in the
 /// game's sentence, its lag.
 pub(super) fn said(widget: &Widget, buf: &mut Buffer, area: Rect, seen: &Seen<'_>) {
     let colors = seen.colors;
     let state = seen.state();
-    let experience = state.map(|state| &state.character.experience);
     let (text, style) = match widget {
-        Widget::Level => (
-            experience
-                .and_then(|e| e.level.clone())
-                .unwrap_or_else(|| "Level ?".to_owned()),
-            colors.canvas(),
-        ),
-        Widget::TrainingPoints => {
-            let points =
-                |value: Option<u32>| value.map_or_else(|| "?".to_owned(), |n| grouped(n.into()));
-            (
-                format!(
-                    "PTPs {} · MTPs {}",
-                    points(experience.and_then(|e| e.physical_training)),
-                    points(experience.and_then(|e| e.mental_training)),
-                ),
-                colors.canvas(),
-            )
-        }
-        Widget::ConvertedTrainingPoints => (
-            match experience.and_then(|e| e.converted_training) {
-                Some(n) => format!("Converted {} Phy to Mnt", grouped(n.into())),
-                None => "Converted ?".to_owned(),
-            },
-            colors.canvas(),
-        ),
-        Widget::Society => (society(state), colors.canvas()),
+        Widget::Level => (sheet::level(state), colors.canvas()),
+        Widget::TrainingPoints => (sheet::training(state), colors.canvas()),
+        Widget::ConvertedTrainingPoints => (sheet::converted_training(state), colors.canvas()),
+        Widget::Society => (sheet::society(state), colors.canvas()),
         Widget::EncumbranceDetail => (
             state
                 .and_then(|state| state.character.encumbrance.detail.clone())
@@ -408,19 +321,6 @@ pub(super) fn said(widget: &Widget, buf: &mut Buffer, area: Rect, seen: &Seen<'_
         _ => return lag(buf, area, seen),
     };
     line(buf, area, &[Piece::new(seen.named(&text), style)]);
-}
-
-/// The society and its rank.
-fn society(state: Option<&GameState>) -> String {
-    let standing = state.map(|state| &state.character.standing);
-    match standing.and_then(|standing| standing.society.as_ref()) {
-        None => "Society unknown".to_owned(),
-        Some(None) => "Society: none".to_owned(),
-        Some(Some(society)) => match standing.and_then(|standing| standing.society_rank) {
-            Some(rank) => format!("{society}, rank {rank}"),
-            None => society.to_string(),
-        },
-    }
 }
 
 /// The game's lag, as its last [`LAG_OF`] answers to what was typed had
@@ -462,7 +362,7 @@ pub(super) fn listed(widget: &Widget, seen: &Seen<'_>, width: u16) -> Vec<Row> {
     let plain = |text: String| vec![word(text, colors.canvas())];
     match widget {
         Widget::ExperienceTotals => {
-            let lines = state.map(experience).unwrap_or_default();
+            let lines = state.map(sheet::experience).unwrap_or_default();
             if lines.is_empty() {
                 rows.push(note("Experience unknown", colors));
             }
@@ -480,38 +380,14 @@ pub(super) fn listed(widget: &Widget, seen: &Seen<'_>, width: u16) -> Vec<Row> {
         },
         Widget::Objectives => match state {
             Some(state) if state.objectives.is_empty() => rows.push(note("No objectives", colors)),
-            Some(state) => rows.extend(state.objectives.all().map(|objective| {
-                let name = objective.name.as_deref().unwrap_or(&objective.id);
-                let mut said = format!("{name} ({})", objective.kind.to_lowercase());
-                if let Some(location) = &objective.location {
-                    let _ = write!(said, " — {location}");
-                }
-                if let Some(state) = &objective.state {
-                    let _ = write!(said, " [{state}]");
-                }
-                plain(said)
-            })),
+            Some(state) => rows.extend(sheet::objectives(state).into_iter().map(plain)),
             None => rows.push(note("Objectives unknown", colors)),
         },
         _ => match state {
             Some(state) => {
-                let now = state.game_time_now();
-                let events: Vec<String> = state
-                    .world
-                    .events(now)
-                    .map(|event| {
-                        let mut said = match &event.realm {
-                            Some(realm) => format!("{realm}: {}", event.text),
-                            None => event.text.clone(),
-                        };
-                        let left = now
-                            .zip(event.expires_at)
-                            .map(|(now, at)| at.saturating_sub(now));
-                        if let Some(left) = left {
-                            said = format!("{said} ({} left)", clock(left));
-                        }
-                        said
-                    })
+                let events: Vec<String> = sheet::world_events(state)
+                    .into_iter()
+                    .map(|(realm, text, left)| sheet::event_line(realm, text, left))
                     .collect();
                 if events.is_empty() {
                     rows.push(note("No world events.", colors));
@@ -524,78 +400,23 @@ pub(super) fn listed(widget: &Widget, seen: &Seen<'_>, width: u16) -> Vec<Row> {
     rows
 }
 
-/// The experience numbers the game has told, one a line.
-fn experience(state: &GameState) -> Vec<String> {
-    let experience = &state.character.experience;
-    let mut lines = Vec::new();
-    if let Some(total) = experience.total_experience {
-        lines.push(format!("Total {}", grouped(total)));
-    }
-    if let (Some(field), Some(max)) = (experience.field_experience, experience.field_experience_max)
-    {
-        lines.push(format!(
-            "Field {}/{}",
-            grouped(field.into()),
-            grouped(max.into())
-        ));
-    }
-    if let Some(ascension) = experience.ascension_experience {
-        lines.push(format!("Ascension {}", grouped(ascension)));
-    }
-    if let Some(long_term) = experience.long_term_experience {
-        lines.push(format!("Long-term {}", grouped(long_term.into())));
-    }
-    if let Some(deeds) = experience.deeds {
-        lines.push(format!("Deeds {deeds}"));
-    }
-    lines
-}
-
 /// The resource the character's profession gathers, and its kin, each a
 /// bar `width` wide against its cap.
 fn resources(state: &GameState, seen: &Seen<'_>, width: u16) -> Vec<Row> {
     let colors = seen.colors;
-    let standing = &state.character.standing;
     let fill = colors.color(Token::Mind);
-    let bar = |label: &str, amount: u64, cap: u64| {
-        let percent = u32::try_from(amount.saturating_mul(100) / cap.max(1)).unwrap_or(100);
-        gauge_row(
-            width,
-            (label, &format!("{}/{}", grouped(amount), grouped(cap))),
-            Some(percent.min(100)),
-            (fill, colors),
-        )
-    };
-    let mut rows = Vec::new();
-    if let (Some(kind), Some(amounts)) = (standing.resource_type, standing.resources.as_ref()) {
-        rows.push(bar(
-            &format!("{kind} this week"),
-            amounts.weekly.into(),
-            WEEKLY_CAP,
-        ));
-        rows.push(bar(
-            &format!("{kind} in all"),
-            amounts.total.into(),
-            TOTAL_CAP,
-        ));
-    }
-    if let Some(suffused) = standing.suffused {
-        rows.push(vec![word(
-            format!("Suffused: {}", grouped(suffused.into())),
-            colors.canvas(),
-        )]);
-    }
-    if let Some(charges) = standing.covert_arts_charges {
-        rows.push(bar(
-            "Covert Arts charges",
-            u64::try_from(charges).unwrap_or(0),
-            COVERT_ARTS_CAP,
-        ));
-    }
-    if let Some(essence) = standing.shadow_essence {
-        rows.push(bar("Shadow essence", essence.into(), SHADOW_ESSENCE_CAP));
-    }
-    rows
+    sheet::resources(state)
+        .into_iter()
+        .map(|resource| match resource {
+            Resource::Gauge { label, amount, cap } => gauge_row(
+                width,
+                (&label, &format!("{}/{}", grouped(amount), grouped(cap))),
+                Some(sheet::percent_of(amount, cap)),
+                (fill, colors),
+            ),
+            Resource::Line(line) => vec![word(line, colors.canvas())],
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -603,20 +424,6 @@ mod tests {
     use super::*;
     use crate::theme::Colors;
     use crate::widgets::tests::{drawn, seen_of};
-
-    /// The game's words lose the percent the bar shows.
-    #[test]
-    fn the_games_words_lose_their_percent() {
-        assert_eq!(worded("defensive (100%)"), "defensive");
-        assert_eq!(worded("Clear as a bell"), "Clear as a bell");
-    }
-
-    /// Thousands are grouped as the game writes them.
-    #[test]
-    fn thousands_are_grouped() {
-        assert_eq!(grouped(1_234_567), "1,234,567");
-        assert_eq!(grouped(999), "999");
-    }
 
     /// The fixture's vitals, roundtime and hands, each on its row.
     #[test]

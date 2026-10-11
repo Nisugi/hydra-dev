@@ -4,98 +4,22 @@
 //!
 //! A tracked row wears its colour and label, and its name runs its command
 //! when clicked. A row that is a spell wears its circle's colour
-//! (`super::circles`) when it has no colour of its own. A tracked effect with missing on that is not up is listed in
-//! an amber Missing box at the top. Right-click a row to track it, untrack
-//! it, or change what it carries; *Track all listed* tracks every row.
-
-use std::borrow::Cow;
+//! (`hydra_ui::effects`) when it has no colour of its own. A tracked effect
+//! with missing on that is not up is listed in an amber Missing box at the
+//! top. Right-click a row to track it, untrack it, or change what it
+//! carries; *Track all listed* tracks every row.
 
 use egui::{Color32, RichText, Sense};
 use hydra_model::state::custom_timers::List;
 use hydra_model::{Effect, GameState};
+use hydra_ui::effects::{Circles, Up, circle_color, own_timers, up};
 use serde::{Deserialize, Serialize};
 
 use super::Clicked;
-use super::circles::{self, Circles};
 use super::status::{Category, clock};
 use crate::bar::{Amount, Bar, Says};
 use crate::theme::{self, T};
 use crate::tracked::{self, Change, Tracked, TrackedEffects};
-
-/// One row of a list: an effect that is up, and its time left. A timer of
-/// the player's own is a row too, made an effect of its list.
-struct Up<'a> {
-    category: Category,
-    effect: Cow<'a, Effect>,
-    left: Option<u32>,
-}
-
-/// The player's own timers in `list` that are running at the game's
-/// second `now`: each as an effect of the list `game_id`, filled by how
-/// much of it is left, and its seconds left.
-fn own_timers(state: &GameState, list: List, game_id: &str) -> Vec<(Effect, u32)> {
-    let Some(now) = state.game_time_now() else {
-        return Vec::new();
-    };
-    state
-        .custom_timers
-        .timers()
-        .filter(|(_, timer)| timer.list == list)
-        .filter_map(|(name, timer)| {
-            let left = timer.ends.checked_sub(now).filter(|left| *left > 0)?;
-            let whole = timer
-                .set_at
-                .and_then(|set_at| timer.ends.checked_sub(set_at))
-                .filter(|whole| *whole >= left);
-            let percent = whole.map_or(100, |whole| left * 100 / whole);
-            Some((
-                Effect {
-                    category: game_id.to_owned(),
-                    text: name.to_owned(),
-                    ends_at: Some(timer.ends),
-                    percent,
-                },
-                left,
-            ))
-        })
-        .collect()
-}
-
-/// The effects of `category` that are up, one per name: the one with the
-/// most time left, in the game's order.
-fn up(state: &GameState, category: Category) -> Vec<Up<'_>> {
-    let now = state.game_time_now();
-    let mut rows: Vec<Up<'_>> = Vec::new();
-    for (id, effect) in state.effects.in_category(category.game_id()) {
-        // Still listed, but run out by the clock: down, as Missing has it.
-        if now.is_some_and(|now| state.effects.active(id, now) == Some(false)) {
-            continue;
-        }
-        let left = now.and_then(|now| state.effects.remaining(id, now));
-        match rows.iter_mut().find(|row| row.effect.text == effect.text) {
-            Some(row) if left > row.left => {
-                row.effect = Cow::Borrowed(effect);
-                row.left = left;
-            }
-            Some(_) => {}
-            None => rows.push(Up {
-                category,
-                effect: Cow::Borrowed(effect),
-                left,
-            }),
-        }
-    }
-    // The player's own timers filed with this list, after the game's.
-    let list = List::named(category.game_id()).unwrap_or_default();
-    for (effect, left) in own_timers(state, list, category.game_id()) {
-        rows.push(Up {
-            category,
-            effect: Cow::Owned(effect),
-            left: Some(left),
-        });
-    }
-    rows
-}
 
 /// One of the four lists: its Missing box, then its rows, a bar each.
 pub(super) fn list(
@@ -299,7 +223,7 @@ fn bar(
     };
     let fill = entry
         .and_then(|entry| entry.color)
-        .or_else(|| circles.and_then(|circles| circles::color(circles, &row.effect.text)))
+        .or_else(|| circles.and_then(|circles| circle_color(circles, &row.effect.text)))
         .map_or_else(
             || theme::color(ui.ctx(), row.category.token()),
             |[r, g, b]| Color32::from_rgb(r, g, b),

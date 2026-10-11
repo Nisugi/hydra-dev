@@ -190,6 +190,16 @@ pub fn load(dir: &Path, instance: &str, character: &str) -> Result<Notes, Refuse
     })
 }
 
+/// The places `.go2 save` keeps that `character` on `instance` sees, as a
+/// widget lists them: everyone's, and its own over them; none when the
+/// file is not there or does not read.
+#[must_use]
+pub fn places(dir: &Path, instance: &str, character: &str) -> Targets {
+    load(dir, instance, character)
+        .map(|notes| notes.targets)
+        .unwrap_or_default()
+}
+
 /// Read the file afresh, change it, and write it back, with nobody else in
 /// this process doing the same in between.
 fn change(dir: &Path, with: impl FnOnce(&mut Shared) -> Result<(), Refused>) -> io::Result<()> {
@@ -371,6 +381,21 @@ mod tests {
             Some(&vec![100]),
             "everyone's shows again"
         );
+    }
+
+    /// The places a widget lists are a character's, everyone's under its
+    /// own; none when the file does not read.
+    #[test]
+    fn the_places_listed_are_everyones_and_its_own() {
+        let dir = dir("places");
+        assert!(places(&dir, "GS3", "Nerten").is_empty(), "no file");
+        save_target(&dir, Whose::Everyone, "den", &[100]).expect("saved");
+        save_target(&dir, Whose::Own("GS3", "Nerten"), "shop", &[7]).expect("saved");
+        let listed = places(&dir, "GS3", "Nerten");
+        assert_eq!(listed.get("den"), Some(&vec![100]));
+        assert_eq!(listed.get("shop"), Some(&vec![7]));
+        fs::write(travel_path(&dir), "{ not json").expect("written");
+        assert!(places(&dir, "GS3", "Nerten").is_empty(), "unreadable");
     }
 
     /// One room is replaced, several are added to.

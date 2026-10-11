@@ -2,7 +2,8 @@
 //! fighting in it -- friends and foes with their statuses and health.
 
 use egui::{Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2, pos2, vec2};
-use hydra_model::{CreatureInstance, GameState};
+use hydra_model::GameState;
+use hydra_ui::room::Fighter;
 
 use crate::bar::{Amount, Bar, Says};
 use crate::theme::{self, T, readable_on};
@@ -84,56 +85,6 @@ pub(super) fn compass(ui: &mut egui::Ui, state: Option<&GameState>, goes: bool) 
     went
 }
 
-/// One creature as the combat list shows it: read off the model's creature,
-/// so the list is drawn from what it says and nothing else.
-#[derive(Clone, Debug, PartialEq)]
-pub(super) struct Fighter {
-    /// Its name.
-    pub(super) name: String,
-    /// Its id, which its link is to.
-    pub(super) id: i64,
-    /// Its noun, when the game named one.
-    pub(super) noun: Option<String>,
-    /// Whether it is on the character's side.
-    pub(super) friend: bool,
-    /// Whether it is dead.
-    pub(super) dead: bool,
-    /// Its statuses, in words.
-    pub(super) statuses: Vec<String>,
-    /// Its health, 0-100, when the server states it.
-    pub(super) health: Option<u32>,
-}
-
-impl Fighter {
-    /// `creature` as the list shows it at `now`. A creature the game has
-    /// not said is friendly is a foe.
-    fn of(creature: &CreatureInstance, now: Option<u32>) -> Self {
-        let health = creature.hp_is_stated().then(|| {
-            // Rounded and clamped to 0-100 first, so the cast cannot truncate.
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "rounded and clamped to 0-100 in the same expression"
-            )]
-            let percent = creature.hp_percent().clamp(0.0, 100.0).round() as u32;
-            percent
-        });
-        Self {
-            name: creature.name.clone(),
-            id: creature.id,
-            noun: creature.noun.clone(),
-            friend: creature.hostile() == Some(false),
-            dead: creature.dead(),
-            statuses: creature
-                .statuses(now)
-                .into_iter()
-                .map(|status| status.as_str().replace('_', " "))
-                .collect(),
-            health,
-        }
-    }
-}
-
 /// Who is fighting here: the character and its friends, then its foes;
 /// each a link to it, live when `own`, the window's own character's.
 pub(super) fn combat(
@@ -145,12 +96,7 @@ pub(super) fn combat(
         ui.weak("Combat unknown");
         return None;
     };
-    let now = state.game_time_now();
-    let fighters: Vec<Fighter> = state
-        .creatures()
-        .in_room()
-        .map(|creature| Fighter::of(creature, now))
-        .collect();
+    let fighters = hydra_ui::room::fighters(state);
     fighting(ui, state.character.stance.as_deref(), &fighters, own)
 }
 
@@ -196,10 +142,10 @@ fn fighter(
 ) -> Option<super::Clicked> {
     let clicked = ui.horizontal_wrapped(|ui| {
         let id = fighter.id.to_string();
-        let name = super::described::object_run(
+        let name = hydra_ui::room::object_run(
             &fighter.name,
             (&id, fighter.noun.as_deref().unwrap_or_default()),
-            color,
+            super::described::rgb_of(color),
         );
         let clicked = super::described::say(ui, &[name], own);
         if fighter.dead {

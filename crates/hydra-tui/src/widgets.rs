@@ -34,7 +34,6 @@ mod travel;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
 
 use hydra_board::Seat;
 use hydra_model::GameState;
@@ -175,13 +174,14 @@ impl State {
 /// whether its creatures' tags show, and where it is on the map.
 #[derive(Default)]
 pub struct Shared {
-    /// Each character's game state as it prints, by `GAME:Name`, and when
-    /// it was printed.
-    prints: HashMap<String, (Instant, Arc<Vec<hydra_ui::printed::Line>>)>,
+    /// Each character's game state as it prints, by `GAME:Name`.
+    prints: printed::Prints,
     /// Each character's settings, for its creatures' tags.
     looks: hydra_board::looks::Looks,
     /// Each character followed across the map, by `GAME:Name`.
     followers: HashMap<String, hydra_map::Follower>,
+    /// The map laid out, held while the screen draws a minimap.
+    map: Option<Arc<hydra_map::Laid>>,
 }
 
 impl std::fmt::Debug for Shared {
@@ -630,7 +630,12 @@ pub fn draw(
             printed::field(buf, area, seen, (path, print));
         }
         Widget::Travel => return listed(travel::travel(seen), buf, hits, state),
-        Widget::Minimap => minimap::draw(buf, area, (seen, hits), (state, &mut shared.followers)),
+        Widget::Minimap => minimap::draw(
+            buf,
+            area,
+            (seen, hits),
+            (state, &mut shared.followers, &mut shared.map),
+        ),
         Widget::Injuries => return injuries::draw(buf, area, (seen, hits), state),
         Widget::Hunt => line(
             buf,

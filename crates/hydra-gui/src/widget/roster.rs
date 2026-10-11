@@ -20,11 +20,12 @@ use std::collections::BTreeMap;
 use egui::Color32;
 use hydra_model::{GameState, StatusName};
 use hydra_session::Snapshot;
+use hydra_ui::room::{Target, object_run, player_runs, status_word as word, targets};
 use hydra_ui::settings::{Row, RowKind, Value};
 use serde::{Deserialize, Serialize};
 
 use super::Clicked;
-use super::described::{object_run, player_runs, say};
+use super::described::{rgb_of, say};
 use crate::bar::{Amount, Bar, Says, Threshold};
 use crate::theme::{self, T};
 
@@ -99,11 +100,6 @@ const BOSS: &str = "boss";
 const DIM_DEAD: &str = "dim_dead";
 const STATUSES: &str = "statuses";
 
-/// A status's word as the game says it: `natures_decay` as `natures decay`.
-fn word(status: StatusName) -> String {
-    status.as_str().replace('_', " ")
-}
-
 impl RosterLook {
     /// What stands for `status`: what the player chose, or its word.
     pub(crate) fn status_shown(&self, status: StatusName) -> String {
@@ -124,12 +120,10 @@ impl RosterLook {
             let [r, g, b] = threshold.color;
             return Color32::from_rgb(r, g, b);
         }
-        if !self.thresholds.is_empty() || percent > 50 {
-            theme::color(ctx, T::Health)
-        } else if percent > 25 {
-            theme::color(ctx, T::Warning)
+        if self.thresholds.is_empty() {
+            theme::color(ctx, hydra_ui::room::health_band(percent))
         } else {
-            theme::color(ctx, T::Wrong)
+            theme::color(ctx, T::Health)
         }
     }
 
@@ -317,9 +311,10 @@ pub(crate) fn set(look: &mut RosterLook, key: &str, to: Option<&str>) -> Result<
         BOSS => {
             look.boss = match to.map(str::trim).filter(|to| !to.is_empty()) {
                 None => None,
-                Some(to) => {
-                    Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?)
-                }
+                Some(to) => Some(
+                    hydra_ui::settings::rgb(to)
+                        .ok_or_else(|| format!("`{to}` is not a colour."))?,
+                ),
             };
         }
         THRESHOLDS => {
@@ -331,9 +326,10 @@ pub(crate) fn set(look: &mut RosterLook, key: &str, to: Option<&str>) -> Result<
         CURRENT => {
             look.current = match to.map(str::trim).filter(|to| !to.is_empty()) {
                 None => None,
-                Some(to) => {
-                    Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?)
-                }
+                Some(to) => Some(
+                    hydra_ui::settings::rgb(to)
+                        .ok_or_else(|| format!("`{to}` is not a colour."))?,
+                ),
             };
         }
         STATUSES => {
@@ -347,101 +343,6 @@ pub(crate) fn set(look: &mut RosterLook, key: &str, to: Option<&str>) -> Result<
     Ok(())
 }
 
-/// One creature as the Targets list shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Target {
-    pub(crate) name: String,
-    pub(crate) id: i64,
-    pub(crate) noun: Option<String>,
-    /// Its tag (`.targetid`), when shown.
-    pub(crate) tag: Option<String>,
-    /// The one targeted now.
-    pub(crate) current: bool,
-    /// One the bestiary calls a boss.
-    pub(crate) boss: bool,
-    /// What the bestiary says of it, for a hint and its entry: its
-    /// template's name, level and hit points.
-    pub(crate) codex: Option<(String, Option<i32>, Option<String>)>,
-    /// Its statuses, as the look says them.
-    pub(crate) statuses: Vec<String>,
-    /// Its health, 0-100, when the game states it.
-    pub(crate) health: Option<u32>,
-}
-
-/// The targets in the room, in the game's order, and how many appendages
-/// were left out; `None` until the game has said what is here.
-pub(crate) fn targets(
-    snapshot: &Snapshot,
-    tags: Option<hydra_model::targetid::Style>,
-    look: &RosterLook,
-) -> Option<(Vec<Target>, usize)> {
-    let state = &snapshot.state;
-    state.room.component("room objs")?;
-    let now = state.game_time_now();
-    let current = state.targeting.current();
-    let mut arms = 0;
-    let mut listed = Vec::new();
-    for creature in state.creatures().in_room() {
-        if creature.hostile_when_first_seen() != Some(true) {
-            continue;
-        }
-        if creature.appendage() {
-            arms += 1;
-            continue;
-        }
-        if !creature.valid_target() {
-            continue;
-        }
-        let tag = tags.and_then(|style| {
-            let (mark, health) = hydra_model::targetid::of(creature)?;
-            Some(hydra_model::targetid::tag(mark, style, Some(health)))
-        });
-        let health = creature.hp_is_stated().then(|| {
-            #[allow(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "rounded and clamped to 0-100 in the same expression"
-            )]
-            let percent = creature.hp_percent().clamp(0.0, 100.0).round() as u32;
-            percent
-        });
-        // Named as the room's line names it, `a kobold`, article and all,
-        // where it does; by its link's words alone otherwise.
-        let said = state
-            .room
-            .creatures
-            .iter()
-            .find(|item| item.id.parse::<i64>().ok() == Some(creature.id));
-        listed.push(Target {
-            name: said.map_or_else(|| creature.name.clone(), |item| item.text.clone()),
-            id: creature.id,
-            noun: creature.noun.clone(),
-            tag,
-            current: current == Some(creature.id),
-            boss: creature.is_boss(),
-            codex: creature.template().map(|template| {
-                (
-                    template.name.clone(),
-                    template.level,
-                    template.max_hp.map(|hp| match hp {
-                        hydra_model::state::creature::Stat::Exact(hp) => hp.to_string(),
-                        hydra_model::state::creature::Stat::Range(low, high) => {
-                            format!("{low}-{high}")
-                        }
-                    }),
-                )
-            }),
-            statuses: creature
-                .statuses(now)
-                .into_iter()
-                .map(|status| look.status_shown(status))
-                .collect(),
-            health,
-        });
-    }
-    Some((listed, arms))
-}
-
 /// Draw the Targets list for `snapshot`; links live when `own`.
 pub(super) fn draw_targets(
     ui: &mut egui::Ui,
@@ -450,7 +351,9 @@ pub(super) fn draw_targets(
     look: &RosterLook,
     own: bool,
 ) -> Option<Clicked> {
-    let Some((listed, arms)) = snapshot.and_then(|snapshot| targets(snapshot, tags, look)) else {
+    let shown = |status: StatusName| look.status_shown(status);
+    let listed = snapshot.and_then(|snapshot| targets(&snapshot.state, tags, &shown));
+    let Some((listed, arms)) = listed else {
         ui.weak("Targets unknown");
         return None;
     };
@@ -495,7 +398,7 @@ fn draw_target(
             let name = object_run(
                 &target.name,
                 (&id, target.noun.as_deref().unwrap_or_default()),
-                color,
+                rgb_of(color),
             );
             let mut clicked = say(ui, &[name], own);
             if let Some(tag) = &target.tag {
@@ -582,7 +485,7 @@ pub(super) fn draw_players(
                 if grouped {
                     ui.colored_label(theme::color(ui.ctx(), T::Accent), "[G]");
                 }
-                let clicked = say(ui, &player_runs(player, color), own);
+                let clicked = say(ui, &player_runs(player, rgb_of(color)), own);
                 if let Some(status) = &player.status {
                     ui.weak(status.as_str());
                 }

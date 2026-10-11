@@ -13,257 +13,38 @@
 //! The Timers panel merges the buffs, debuffs and cooldowns, each row
 //! marked with its list's glyph, after the player's own custom timers.
 
-use std::collections::BTreeMap;
-use std::path::Path;
-
+use hydra_board::tracked::{self, Tracked, TrackedEffects};
+use hydra_model::GameState;
 use hydra_model::state::custom_timers::List;
-use hydra_model::{Effect, GameState};
+use hydra_ui::effects::{Up, circle_color, circle_palette, own_timers, up};
 use hydra_ui::theme::Token;
 use hydra_ui::widget::{Category, clock};
 use ratatui::style::Color;
-use serde::Deserialize;
 
 use super::{Row, Seen, button, gauge_row, note, tinted, word};
 use crate::theme::rgb;
 
-/// The tracked effects' file's version: one of another is not read.
-const VERSION: u32 = 1;
-
-/// A character's tracked effects, as the windows keep them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-struct Tracking {
-    version: u32,
-    /// Each, in the order tracked.
-    #[serde(default)]
-    effects: Vec<Tracked>,
-}
-
-/// One tracked effect.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-struct Tracked {
-    /// The list it is in.
-    category: Category,
-    /// Its name, as the game said it when tracked.
-    name: String,
-    /// What its row says in place of the name.
-    #[serde(default)]
-    label: Option<String>,
-    /// Its row's colour.
-    #[serde(default)]
-    color: Option<[u8; 3]>,
-    /// What clicking its name sends; without one, a missing spell the
-    /// character knows is incanted.
-    #[serde(default)]
-    command: Option<String>,
-    /// Listed as missing while it is not up.
-    #[serde(default = "yes")]
-    missing: bool,
-}
-
-const fn yes() -> bool {
-    true
-}
-
-/// The base of an effect's name: without a trailing `(…)` or ` - …`.
-fn base(name: &str) -> &str {
-    let name = name.trim();
-    let name = match name.rfind(" (") {
-        Some(at) if name.ends_with(')') => &name[..at],
-        _ => name,
-    };
-    name.split(" - ").next().unwrap_or(name).trim()
-}
-
-/// The spell an effect's name is, when the spell table knows it.
-fn spell_number(name: &str) -> Option<u16> {
-    hydra_model::spell_named(base(name)).map(|spell| spell.number)
-}
-
-/// Whether two names are the same effect: by spell number when both are
-/// spells, else by the base of their names.
-fn same(one: &str, other: &str) -> bool {
-    match (spell_number(one), spell_number(other)) {
-        (Some(one), Some(other)) => one == other,
-        _ => base(one).eq_ignore_ascii_case(base(other)),
-    }
-}
-
-impl Tracking {
-    /// The tracked entry for `name` in `category`.
-    fn find(&self, category: Category, name: &str) -> Option<&Tracked> {
-        self.effects
-            .iter()
-            .find(|tracked| tracked.category == category && same(&tracked.name, name))
-    }
-
-    /// The tracked effects of `category` with missing on that are not up
-    /// now; none while the game has not yet listed the category.
-    fn missing(&self, category: Category, state: &GameState) -> Vec<&Tracked> {
-        if !state.effects.saw_category(category.game_id()) {
-            return Vec::new();
-        }
-        let now = state.game_time_now();
-        let up: Vec<&str> = state
-            .effects
-            .in_category(category.game_id())
-            .filter(|(id, _)| now.is_none_or(|now| state.effects.active(id, now) != Some(false)))
-            .map(|(_, effect)| effect.text.as_str())
-            .collect();
-        self.effects
-            .iter()
-            .filter(|tracked| tracked.category == category && tracked.missing)
-            .filter(|tracked| !up.iter().any(|name| same(name, &tracked.name)))
-            .collect()
-    }
-}
-
-/// What clicking `tracked`'s name sends: its command, or, for a spell the
-/// character knows, `incant <number>`.
-fn command(tracked: &Tracked, state: &GameState) -> Option<String> {
-    if let Some(command) = &tracked.command {
-        return Some(command.clone());
-    }
-    let number = spell_number(&tracked.name)?;
-    (state.known_spells.knows(u32::from(number)) == Some(true)).then(|| format!("incant {number}"))
-}
-
 /// The character's tracked effects, read from its file in `data` off the
 /// drawing thread and kept until the file changes; none before the first
 /// read, with no file, or one of another version.
-fn tracking(seen: &Seen<'_>) -> Tracking {
+fn tracking(seen: &Seen<'_>) -> TrackedEffects {
     let Some((seat, data)) = seen.seated else {
-        return Tracking::default();
+        return TrackedEffects::default();
     };
-    let path = file(data, seat.instance.as_deref(), &seat.name);
+    let path = tracked::file(&data.join("layouts"), seat.instance.as_deref(), &seat.name);
     let key = format!("tui-tracked:{}", path.display());
     hydra_board::disk::Disk::hydras()
-        .kept(&key, &path, None, |path| {
-            std::fs::read_to_string(path)
-                .ok()
-                .and_then(|text| serde_json::from_str::<Tracking>(&text).ok())
-                .filter(|kept| kept.version == VERSION)
-        })
+        .kept(&key, &path, None, TrackedEffects::read)
         .map(|(_, tracking)| tracking)
         .unwrap_or_default()
-}
-
-/// The file the character `name` on `instance` keeps its tracked effects
-/// in, under the data folder `data`.
-fn file(data: &Path, instance: Option<&str>, name: &str) -> std::path::PathBuf {
-    hydra_board::kept::file(&data.join("layouts"), instance, name).with_extension("tracked.json")
-}
-
-/// The circles' colours an effect's bar wears for its spell: Hydra's own.
-fn circles() -> BTreeMap<u16, [u8; 3]> {
-    [
-        (1, [0x8f, 0xb8, 0xde]),  // Minor Spirit
-        (2, [0x4f, 0x7f, 0xc0]),  // Major Spirit
-        (3, [0xe0, 0xd0, 0x80]),  // Cleric
-        (4, [0x9f, 0xd4, 0x9f]),  // Minor Elemental
-        (5, [0x4f, 0xa8, 0x5f]),  // Major Elemental
-        (6, [0x8f, 0x6f, 0x3f]),  // Ranger
-        (7, [0x9f, 0x5f, 0xbf]),  // Sorcerer
-        (9, [0xd0, 0x70, 0x40]),  // Wizard
-        (10, [0xe0, 0x90, 0xc0]), // Bard
-        (11, [0x60, 0xc0, 0xc0]), // Empath
-        (12, [0xa0, 0xa0, 0xe0]), // Minor Mental
-        (16, [0xf0, 0xf0, 0xf0]), // Paladin
-        (17, [0xb0, 0xb0, 0xb0]), // Arcane
-        (97, [0xc0, 0x40, 0x40]), // Guardians of Sunfist
-        (98, [0x70, 0x70, 0x90]), // Order of Voln
-        (99, [0xd0, 0xd0, 0x60]), // Council of Light
-    ]
-    .into_iter()
-    .collect()
-}
-
-/// The colour `effect` wears for its spell's circle, when it names a spell.
-fn circle_color(effect: &str) -> Option<[u8; 3]> {
-    let name = effect.split(" (").next().unwrap_or(effect).trim();
-    let spell = hydra_model::spell_named(name)?;
-    circles().get(&spell.circle()).copied()
-}
-
-/// One effect up, and its seconds left.
-struct Up {
-    category: Category,
-    effect: Effect,
-    left: Option<u32>,
-}
-
-/// The player's own timers in `list` running now, each as an effect of the
-/// list `game_id`, filled by how much of it is left, and its seconds left.
-fn own_timers(state: &GameState, list: List, game_id: &str) -> Vec<(Effect, u32)> {
-    let Some(now) = state.game_time_now() else {
-        return Vec::new();
-    };
-    state
-        .custom_timers
-        .timers()
-        .filter(|(_, timer)| timer.list == list)
-        .filter_map(|(name, timer)| {
-            let left = timer.ends.checked_sub(now).filter(|left| *left > 0)?;
-            let whole = timer
-                .set_at
-                .and_then(|set_at| timer.ends.checked_sub(set_at))
-                .filter(|whole| *whole >= left);
-            let percent = whole.map_or(100, |whole| left * 100 / whole);
-            Some((
-                Effect {
-                    category: game_id.to_owned(),
-                    text: name.to_owned(),
-                    ends_at: Some(timer.ends),
-                    percent,
-                },
-                left,
-            ))
-        })
-        .collect()
-}
-
-/// The effects of `category` that are up, one per name, the one with the
-/// most time left; the player's own timers filed with it after.
-fn up(state: &GameState, category: Category) -> Vec<Up> {
-    let now = state.game_time_now();
-    let mut rows: Vec<Up> = Vec::new();
-    for (id, effect) in state.effects.in_category(category.game_id()) {
-        // Still listed, but run out by the clock: down, as Missing has it.
-        if now.is_some_and(|now| state.effects.active(id, now) == Some(false)) {
-            continue;
-        }
-        let left = now.and_then(|now| state.effects.remaining(id, now));
-        match rows.iter_mut().find(|row| row.effect.text == effect.text) {
-            Some(row) if left > row.left => {
-                row.effect = effect.clone();
-                row.left = left;
-            }
-            Some(_) => {}
-            None => rows.push(Up {
-                category,
-                effect: effect.clone(),
-                left,
-            }),
-        }
-    }
-    let list = List::named(category.game_id()).unwrap_or_default();
-    rows.extend(
-        own_timers(state, list, category.game_id())
-            .into_iter()
-            .map(|(effect, left)| Up {
-                category,
-                effect,
-                left: Some(left),
-            }),
-    );
-    rows
 }
 
 /// An effect up as a bar `width` wide, after `mark` in the Timers panel:
 /// its label or name and its time left, in its colour; a button running
 /// its tracked command, on the window's own character's.
 fn effect_row(
-    row: &Up,
-    (state, tracking): (&GameState, &Tracking),
+    row: &Up<'_>,
+    (state, tracking): (&GameState, &TrackedEffects),
     (seen, width): (&Seen<'_>, u16),
     mark: Option<(&str, Token)>,
 ) -> Row {
@@ -275,7 +56,7 @@ fn effect_row(
     let said = row.left.map_or_else(String::new, clock);
     let fill = entry
         .and_then(|entry| entry.color)
-        .or_else(|| circle_color(&row.effect.text))
+        .or_else(|| circle_color(&circle_palette(), &row.effect.text))
         .map_or_else(|| colors.color(row.category.token()), rgb);
     let mut bits = Vec::new();
     let mut width = width;
@@ -290,7 +71,7 @@ fn effect_row(
         (fill, colors),
     );
     if seen.own
-        && let Some(command) = entry.and_then(|entry| command(entry, state))
+        && let Some(command) = entry.and_then(|entry| tracked::command(entry, state))
         && let Some(label) = gauge.first_mut()
     {
         label.press = Some(format!("typed:{command}"));
@@ -314,10 +95,12 @@ fn missing_rows(gone: &[&Tracked], (state, seen): (&GameState, &Seen<'_>)) -> Ve
             |color| tinted(rgb(color), colors),
         );
         let shown = format!("  {name}");
-        rows.push(vec![match command(entry, state).filter(|_| seen.own) {
-            Some(command) => button(shown, style, format!("typed:{command}")),
-            None => word(shown, style),
-        }]);
+        rows.push(vec![
+            match tracked::command(entry, state).filter(|_| seen.own) {
+                Some(command) => button(shown, style, format!("typed:{command}")),
+                None => word(shown, style),
+            },
+        ]);
     }
     rows
 }
@@ -410,6 +193,7 @@ pub(super) fn timers(seen: &Seen<'_>, width: u16) -> Vec<Row> {
 #[cfg(test)]
 mod tests {
     use hydra_board::Seat;
+    use hydra_model::Effect;
     use hydra_ui::Story;
     use hydra_ui::widget::Widget;
 
@@ -439,15 +223,6 @@ mod tests {
         state
     }
 
-    /// An effect's name loses what the game adds to it; a spell is the
-    /// same spell by its number.
-    #[test]
-    fn an_effect_is_known_by_its_base() {
-        assert_eq!(base("Resist Nature (50%)"), "Resist Nature");
-        assert_eq!(base("Mage Armor - Fire"), "Mage Armor");
-        assert!(same("Spirit Warding I", "spirit warding i"));
-    }
-
     /// The tracked effects are read from the character's file: a tracked
     /// one up wears its label and runs its command; one not up is missing,
     /// in its list and in the Missing widget.
@@ -458,7 +233,7 @@ mod tests {
         std::fs::create_dir_all(data.join("layouts")).expect("made");
         let (seat, _typed) = Seat::idle(1, "Ashryn");
         std::fs::write(
-            file(&data, seat.instance.as_deref(), &seat.name),
+            tracked::file(&data.join("layouts"), seat.instance.as_deref(), &seat.name),
             r#"{"version":1,"effects":[
                 {"category":"buffs","name":"Rapid Fire","label":"RF","command":"incant 515"},
                 {"category":"buffs","name":"Mobility"}]}"#,

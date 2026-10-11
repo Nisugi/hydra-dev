@@ -29,7 +29,7 @@ use hydra_ui::inventory::{
 };
 
 use super::Clicked;
-use super::described::{object_run, say};
+use super::described::{rgb_of, say};
 use crate::theme::{self, T};
 
 /// The width of the count column, and of the pounds column.
@@ -236,7 +236,8 @@ impl Rows<'_> {
                 _ => T::Object,
             };
             let colour = theme::color(ui.ctx(), token);
-            let link = object_run(&item.name, (&item.id, &item.noun), colour);
+            let link =
+                hydra_ui::room::object_run(&item.name, (&item.id, &item.noun), rgb_of(colour));
             if let Some(now) = say(ui, &[link], self.own) {
                 self.clicked = Some(now);
             }

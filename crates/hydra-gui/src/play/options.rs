@@ -289,16 +289,16 @@ impl Play {
                         let mut rows =
                             crate::widget::effects::timers_rows(layout.timers.get(&one.id));
                         rows.push(crate::tracked::table(&self.tracked));
-                        rows.push(crate::widget::circles::row(layout.circles.as_ref()));
+                        rows.push(hydra_ui::effects::circles_row(layout.circles.as_ref()));
                         rows
                     }
                     (Widget::Effects(_) | Widget::Missing, None) => {
                         vec![
                             crate::tracked::table(&self.tracked),
-                            crate::widget::circles::row(layout.circles.as_ref()),
+                            hydra_ui::effects::circles_row(layout.circles.as_ref()),
                         ]
                     }
-                    (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
+                    (Widget::Quick, None) => hydra_ui::quick::rows(layout.quicks.get(&one.id)),
                     (Widget::Hotbar, None) => crate::widget::hotbar::rows(
                         layout.hotbars.get(&one.id),
                         &self.hotbars.names(),
@@ -421,9 +421,9 @@ impl Play {
             .as_mut()
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
         // The character's too: the circles' colours every effect list wears.
-        if key == crate::widget::circles::TABLE {
+        if key == hydra_ui::effects::CIRCLES {
             layout.circles = match to {
-                Some(written) => Some(crate::widget::circles::read(written)?),
+                Some(written) => Some(hydra_ui::effects::read_circles(written)?),
                 None => None,
             };
             self.save();
@@ -542,8 +542,8 @@ fn layout_change(
         Widget::Quick => keep(
             &mut layout.quicks,
             placed,
-            &crate::widget::quick::QuickLook::default(),
-            |look| crate::widget::quick::set(look, key, to),
+            &hydra_ui::quick::QuickLook::default(),
+            |look| hydra_ui::quick::set(look, key, to),
         )?,
         Widget::Hotbar => keep(
             &mut layout.hotbars,

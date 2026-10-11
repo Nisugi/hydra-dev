@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::settings::{Change, Page, Row, RowKind, Value, clock, clock_read, rgb, shown, typed};
 
 /// What a row asks for.
 enum Wanted {
@@ -366,81 +366,6 @@ impl Menu {
     }
 }
 
-/// A value as a field shows it: a list's items joined by commas.
-fn shown(value: &Value) -> String {
-    match value {
-        Value::Unset => String::new(),
-        Value::On(on) => on.to_string(),
-        Value::Text(text) => text.clone(),
-        Value::List(items) => items.join(", "),
-        Value::Map(pairs) => pairs
-            .iter()
-            .map(|(name, value)| format!("{name} = {value}"))
-            .collect::<Vec<_>>()
-            .join(", "),
-        Value::Table(rows) => rows
-            .iter()
-            .map(|cells| cells.join(" | "))
-            .collect::<Vec<_>>()
-            .join(", "),
-    }
-}
-
-/// What was typed for a setting of `kind`, written as it would be typed after
-/// `;heal set <key>`: a number as it is, words quoted, a list in brackets.
-///
-/// # Errors
-///
-/// What was typed is not of that kind, in words for the player.
-pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
-    let text = text.trim();
-    let items = || {
-        text.split([',', ' '])
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-    };
-    match kind {
-        RowKind::Whole { min, max } => match text.parse::<u32>() {
-            Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
-            _ => Err(format!("a whole number from {min} to {max}")),
-        },
-        RowKind::Number { min, max } | RowKind::Slider { min, max, .. } => {
-            match text.parse::<f64>() {
-                Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
-                _ => Err(format!("a number from {min} to {max}")),
-            }
-        }
-        RowKind::Text => Ok(quoted(text)),
-        RowKind::Numbers => {
-            let numbers: Result<Vec<u32>, _> = items().map(str::parse::<u32>).collect();
-            numbers
-                .map(|numbers| {
-                    let listed: Vec<String> = numbers.iter().map(u32::to_string).collect();
-                    format!("[{}]", listed.join(", "))
-                })
-                .map_err(|_| "whole numbers, separated by commas".to_owned())
-        }
-        RowKind::Words => {
-            let words: Vec<String> = text
-                .split(',')
-                .map(str::trim)
-                .filter(|word| !word.is_empty())
-                .map(quoted)
-                .collect();
-            Ok(format!("[{}]", words.join(", ")))
-        }
-        RowKind::Toggle
-        | RowKind::Map
-        | RowKind::Choice(_)
-        | RowKind::Color
-        | RowKind::Font
-        | RowKind::Table(_)
-        | RowKind::TimeOfDay
-        | RowKind::Buttons(_)
-        | RowKind::Heading => Err("changed another way".to_owned()),
-    }
-}
-
 /// A slider's row: its value from `min` to `max` in steps of `step`,
 /// changed as it moves, so what it sets is seen at once. What it asks.
 fn slider_row(
@@ -529,26 +454,6 @@ fn clock_row(ui: &mut egui::Ui, row: &Row, value: &Value) -> Option<Wanted> {
     slid.changed().then(|| Wanted::Set(hours.to_string()))
 }
 
-/// `hours` from midnight as a clock reads them: `14:15`.
-fn clock(hours: f64) -> String {
-    let whole = hours.floor();
-    let minutes = ((hours - whole) * 60.0).round();
-    format!("{whole:02.0}:{minutes:02.0}")
-}
-
-/// A time of day typed as a clock reads it (`14:15`) or as hours
-/// (`14.25`): hours from midnight.
-fn clock_read(text: &str) -> Option<f64> {
-    let text = text.trim();
-    match text.split_once(':') {
-        Some((hours, minutes)) => {
-            Some(hours.trim().parse::<f64>().ok()? + minutes.trim().parse::<f64>().ok()? / 60.0)
-        }
-        None => text.parse().ok(),
-    }
-    .filter(|hours| hours.is_finite())
-}
-
 /// A font's row: its value chosen from the fonts there are
 /// ([`crate::fonts::picker`]); none, the default. What it asks.
 fn font_row(
@@ -567,26 +472,10 @@ fn font_row(
         .then(|| chosen.map_or(Wanted::Default, Wanted::Set))
 }
 
-/// A colour written `#rrggbb`, as a colour row holds it.
-#[must_use]
-pub(crate) fn rgb(written: &str) -> Option<[u8; 3]> {
-    let digits = written.trim().strip_prefix('#')?;
-    if digits.len() != 6 {
-        return None;
-    }
-    let byte = |at: usize| u8::from_str_radix(digits.get(at..at + 2)?, 16).ok();
-    Some([byte(0)?, byte(2)?, byte(4)?])
-}
-
 /// A colour as a colour row writes it: `#rrggbb`.
 #[must_use]
 pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
     format!("#{red:02x}{green:02x}{blue:02x}")
-}
-
-/// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 #[cfg(test)]

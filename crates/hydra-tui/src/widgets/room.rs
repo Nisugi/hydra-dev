@@ -8,12 +8,12 @@
 //! Every creature, object and player is a link to it, as in the story;
 //! only in the window's own character's widget, whose ids are its to send.
 
+use hydra_model::Room;
 use hydra_model::targetid::Style as Tags;
-use hydra_model::{CreatureInstance, GameState, RoomItem};
-use hydra_protocol::runs::Runs;
-use hydra_ui::RunLink;
+use hydra_ui::room::{self as said, WaysOut};
 use hydra_ui::theme::Token;
 use hydra_ui::widget::Widget;
+use hydra_ui::{RunLink, StyledRun};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 use ratatui::style::Modifier;
@@ -34,62 +34,10 @@ pub(super) fn tags(seen: &Seen<'_>, looks: &mut hydra_board::looks::Looks) -> Op
     looks.tags(data, who)
 }
 
-/// A link to the room's `item` by its id, as the game's own link to it is.
-fn object(item: &RoomItem) -> RunLink {
-    RunLink::Object {
-        exist: item.id.clone(),
-        noun: item.noun.clone(),
-        coord: None,
-    }
-}
-
-/// The room's name without the number the game adds to it when the player
-/// has room numbers shown: `Rawknuckle's, Watering Hole - 7503251`.
-fn bare(title: &str) -> &str {
-    match title.rsplit_once(" - ") {
-        Some((name, number))
-            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) =>
-        {
-            name
-        }
-        _ => title,
-    }
-}
-
-/// One of the game's components, drawn as the story draws it: its bold a
-/// creature's colour, its links the game's.
-fn component(runs: &Runs, colors: &Colors) -> Row {
-    super::of_line(runs_line(&hydra_ui::styled(&runs.runs), colors))
-}
-
-/// A creature's tag after its name, `.targetid`'s, when shown.
-fn tag_of(state: &GameState, id: &str, tags: Option<Tags>) -> Option<String> {
-    let style = tags?;
-    let creature = state.creatures().get(id.parse().ok()?)?;
-    let (mark, health) = hydra_model::targetid::of(creature)?;
-    Some(hydra_model::targetid::tag(mark, style, Some(health)))
-}
-
-/// `item` in `token`'s colour, a link to it; its tag and what it is doing
-/// after it, when the game says (`dead`, `lying down`).
-fn item_bits(
-    item: &RoomItem,
-    token: Token,
-    (state, tags): (&GameState, Option<Tags>),
-    colors: &Colors,
-) -> Row {
-    let mut row = vec![link(
-        item.text.clone(),
-        colors.text(token),
-        Some(object(item)),
-    )];
-    if let Some(tag) = tag_of(state, &item.id, tags) {
-        row.push(word(format!(" ({tag})"), colors.muted()));
-    }
-    if let Some(status) = &item.status {
-        row.push(word(format!(" ({status})"), colors.muted()));
-    }
-    row
+/// `runs` as a row, drawn as the story draws them: a bold run a
+/// creature's colour, a link the game's.
+fn runs_row(runs: &[StyledRun], colors: &Colors) -> Row {
+    super::of_line(runs_line(runs, colors))
 }
 
 /// The room as the game describes it: `[name] (number)`, its description
@@ -101,72 +49,29 @@ pub(super) fn room(seen: &Seen<'_>) -> Vec<Row> {
     };
     let room = &state.room;
     let mut rows: Vec<Row> = seen.who.map(|who| note(who, colors)).into_iter().collect();
-    let title = room.title.as_deref().map_or("Room unknown", bare);
-    let number = room
-        .id
-        .as_deref()
-        .map_or_else(String::new, |id| format!(" ({id})"));
     rows.push(vec![word(
-        format!("[{title}]{number}"),
+        said::heading(room),
         colors.text(Token::RoomName).add_modifier(Modifier::BOLD),
     )]);
-    let mut prose: Row = Vec::new();
-    if let Some(description) = &room.description {
-        prose.extend(component(description, colors));
-    }
-    if let Some(here) = room.component("room objs") {
-        if !prose.is_empty() {
-            prose.push(word("  ", colors.canvas()));
-        }
-        prose.extend(component(here, colors));
-    }
+    let prose = said::prose(room, (true, true));
     if !prose.is_empty() {
-        rows.push(prose);
+        rows.push(runs_row(&prose, colors));
     }
     if !room.players.is_empty() {
-        let mut players = vec![word("Also here: ", colors.canvas())];
-        for (at, player) in room.players.iter().enumerate() {
-            if at > 0 {
-                players.push(word(", ", colors.canvas()));
-            }
-            players.push(link(
-                player.text.clone(),
-                colors.text(Token::Player),
-                Some(object(player)),
-            ));
-        }
-        rows.push(players);
+        let player = colors.palette().get(Token::Player);
+        rows.push(runs_row(&said::players(room, player), colors));
     }
-    rows.push(ways_out(state, colors));
+    rows.push(ways_out(Some(room), colors));
     rows
 }
 
 /// The ways out as the game gave them, or as the model holds them, each a
 /// link that goes there; that they are not known, when they are not.
-fn ways_out(state: &GameState, colors: &Colors) -> Row {
-    let room = &state.room;
-    match (room.component("room exits"), &room.exits) {
-        (Some(exits), _) => component(exits, colors),
-        (None, Some(exits)) if exits.is_empty() => {
-            vec![word("Obvious exits: none", colors.canvas())]
-        }
-        (None, Some(exits)) => {
-            let mut row = vec![word("Obvious exits: ", colors.canvas())];
-            for (at, exit) in exits.iter().enumerate() {
-                if at > 0 {
-                    row.push(word(", ", colors.canvas()));
-                }
-                row.push(link(
-                    exit.clone(),
-                    colors.text(Token::Link),
-                    Some(RunLink::Command {
-                        command: exit.clone(),
-                    }),
-                ));
-            }
-            row
-        }
-        (None, None) => note("Exits unknown", colors),
+fn ways_out(room: Option<&Room>, colors: &Colors) -> Row {
+    match said::ways_out(room) {
+        WaysOut::Runs(runs) => runs_row(&runs, colors),
+        WaysOut::None => vec![word(said::NO_EXITS, colors.canvas())],
+        WaysOut::Unknown => note("Exits unknown", colors),
     }
 }
 
@@ -205,10 +110,7 @@ pub(super) fn exits(buf: &mut Buffer, area: Rect, (seen, hits): (&Seen<'_>, &mut
         .map(|who| word(format!("{who} "), colors.canvas()))
         .into_iter()
         .collect();
-    match seen.state() {
-        Some(state) => row.extend(ways_out(state, colors)),
-        None => row.extend(note("Exits unknown", colors)),
-    }
+    row.extend(ways_out(seen.state().map(|state| &state.room), colors));
     super::draw_bits(buf, (area.x, area.y, area.width), &row, hits, seen.linked());
 }
 
@@ -281,37 +183,25 @@ pub(super) fn compass(buf: &mut Buffer, area: Rect, (seen, hits): (&Seen<'_>, &m
     }
 }
 
-/// A creature's health, 0-100, when the game states it.
-fn health(creature: &CreatureInstance) -> Option<u32> {
-    creature.hp_is_stated().then(|| {
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "rounded and clamped to 0-100 in the same expression"
-        )]
-        let percent = creature.hp_percent().clamp(0.0, 100.0).round() as u32;
-        percent
-    })
-}
-
 /// A thin bar of a creature's health, eight cells, in the colour its
-/// percent reads in: the health colour above half, the warning colour to a
-/// quarter, the wound colour below.
+/// percent reads in.
 fn health_bar(percent: u32, colors: &Colors) -> Vec<super::Bit> {
-    let token = if percent > 50 {
-        Token::Health
-    } else if percent > 25 {
-        Token::Warning
-    } else {
-        Token::Wrong
-    };
     let mut row = vec![word(" ", colors.canvas())];
     row.extend(
-        super::bar_in(8, percent, colors.color(token), colors)
+        super::bar_in(8, percent, colors.color(said::health_band(percent)), colors)
             .into_iter()
             .map(bit),
     );
     row
+}
+
+/// A link to the creature `id`, its `noun`.
+fn creature_link(id: i64, noun: Option<&str>) -> RunLink {
+    RunLink::Object {
+        exist: id.to_string(),
+        noun: noun.unwrap_or_default().to_owned(),
+        coord: None,
+    }
 }
 
 /// The Targets list: the hostile creatures, each a link to it, the one
@@ -321,68 +211,45 @@ fn health_bar(percent: u32, colors: &Colors) -> Vec<super::Bit> {
 pub(super) fn targets(seen: &Seen<'_>, tags: Option<Tags>) -> Vec<Row> {
     let colors = seen.colors;
     let mut rows: Vec<Row> = seen.who.map(|who| note(who, colors)).into_iter().collect();
-    let Some(state) = seen
+    let listed = seen
         .state()
-        .filter(|state| state.room.component("room objs").is_some())
-    else {
+        .and_then(|state| said::targets(state, tags, &said::status_word));
+    let Some((listed, _)) = listed else {
         rows.push(note("Targets unknown", colors));
         return rows;
     };
-    let now = state.game_time_now();
-    let current = state.targeting.current();
-    let before = rows.len();
-    for creature in state.creatures().in_room() {
-        if creature.hostile_when_first_seen() != Some(true)
-            || creature.appendage()
-            || !creature.valid_target()
-        {
-            continue;
-        }
-        let targeted = current == Some(creature.id);
-        let style = if targeted {
+    if listed.is_empty() {
+        rows.push(note("No targets", colors));
+    }
+    for target in listed {
+        let style = if target.current {
             colors.text(Token::Accent).add_modifier(Modifier::BOLD)
         } else {
             colors.text(Token::Creature)
         };
-        // Named as the room's line names it, `a kobold`, where it does.
-        let said = state
-            .room
-            .creatures
-            .iter()
-            .find(|item| item.id.parse::<i64>().ok() == Some(creature.id));
-        let name = said.map_or_else(|| creature.name.clone(), |item| item.text.clone());
         let mut row = Vec::new();
-        if targeted {
+        if target.current {
             row.push(word("► ", style));
         }
         row.push(link(
-            name,
+            target.name,
             style,
-            Some(RunLink::Object {
-                exist: creature.id.to_string(),
-                noun: creature.noun.clone().unwrap_or_default(),
-                coord: None,
-            }),
+            Some(creature_link(target.id, target.noun.as_deref())),
         ));
-        if let Some(tag) = tag_of(state, &creature.id.to_string(), tags) {
+        if let Some(tag) = target.tag {
             row.push(word(format!(" ({tag})"), colors.muted()));
         }
-        let statuses: Vec<String> = creature
-            .statuses(now)
-            .into_iter()
-            .map(|status| status.as_str().replace('_', " "))
-            .collect();
-        if !statuses.is_empty() {
-            row.push(word(format!(" {}", statuses.join(", ")), colors.muted()));
+        if !target.statuses.is_empty() {
+            row.push(word(
+                format!(" {}", target.statuses.join(", ")),
+                colors.muted(),
+            ));
         }
-        if let Some(percent) = health(creature) {
+        if let Some(percent) = target.health {
             row.push(word(format!(" {percent}%"), colors.muted()));
             row.extend(health_bar(percent, colors));
         }
         rows.push(row);
-    }
-    if rows.len() == before {
-        rows.push(note("No targets", colors));
     }
     rows
 }
@@ -399,42 +266,30 @@ pub(super) fn listed(widget: &Widget, seen: &Seen<'_>, tags: Option<Tags>) -> Ve
         rows.push(note("unknown", colors));
         return rows;
     };
-    // Hostile when the game first said, whatever it says now: a sympathied
-    // creature still is, and is the Targets list's.
-    let hostile = |item: &RoomItem| {
-        item.id
-            .parse()
-            .ok()
-            .and_then(|id| state.creatures().get(id))
-            .and_then(CreatureInstance::hostile_when_first_seen)
-            == Some(true)
-    };
-    let (items, token): (Vec<&RoomItem>, Token) = if *widget == Widget::Objects {
+    let (items, token) = if *widget == Widget::Objects {
         (state.room.objects.iter().collect(), Token::Object)
     } else {
-        (
-            state
-                .room
-                .creatures
-                .iter()
-                .filter(|item| !hostile(item))
-                .collect(),
-            Token::Creature,
-        )
+        (said::npcs(state), Token::Creature)
     };
     if items.is_empty() {
         rows.push(note("none", colors));
         return rows;
     }
     let tags = (*widget == Widget::Npcs).then_some(tags).flatten();
+    let palette = colors.palette();
     let mut across = Vec::new();
     for (at, item) in items.into_iter().enumerate() {
         if at > 0 {
-            across.push(word(", ", colors.canvas()));
+            across.push(StyledRun::plain(", "));
         }
-        across.extend(item_bits(item, token, (state, tags), colors));
+        across.extend(said::item_runs(
+            item,
+            palette.get(token),
+            tags.map(|style| (state, style)),
+            Some(palette.get(Token::Muted)),
+        ));
     }
-    rows.push(across);
+    rows.push(runs_row(&across, colors));
     rows
 }
 
@@ -451,16 +306,12 @@ pub(super) fn players(seen: &Seen<'_>) -> Vec<Row> {
         rows.push(note("No players", colors));
     }
     for player in &state.room.players {
-        let dead = player
-            .status
-            .as_ref()
-            .is_some_and(|status| status.as_str().contains("dead"));
-        let style = if dead {
+        let style = if said::appears_dead(player) {
             colors.muted()
         } else {
             colors.text(Token::Player)
         };
-        let mut row = vec![link(player.text.clone(), style, Some(object(player)))];
+        let mut row = vec![link(player.text.clone(), style, Some(said::object(player)))];
         if let Some(status) = &player.status {
             row.push(word(format!(" {}", status.as_str()), colors.muted()));
         }
@@ -479,53 +330,45 @@ pub(super) fn combat(seen: &Seen<'_>) -> Vec<Row> {
         rows.push(note("Combat unknown", colors));
         return rows;
     };
-    let now = state.game_time_now();
-    let (friends, foes): (Vec<&CreatureInstance>, Vec<&CreatureInstance>) = state
-        .creatures()
-        .in_room()
-        .partition(|creature| creature.hostile() == Some(false));
+    let (friends, foes): (Vec<said::Fighter>, Vec<said::Fighter>) = said::fighters(state)
+        .into_iter()
+        .partition(|fighter| fighter.friend);
     rows.push(note("FRIENDLY", colors));
     let mut you = vec![word("You", colors.text(Token::Player))];
     if let Some(stance) = &state.character.stance {
         you.push(word(format!(" {stance}"), colors.muted()));
     }
     rows.push(you);
-    for creature in friends {
-        rows.push(fighter(creature, Token::Player, now, colors));
+    for friend in &friends {
+        rows.push(fighter(friend, Token::Player, colors));
     }
     rows.push(note("FOES", colors));
     if foes.is_empty() {
         rows.push(note("No foes.", colors));
     }
-    for creature in foes {
-        rows.push(fighter(creature, Token::Creature, now, colors));
+    for foe in &foes {
+        rows.push(fighter(foe, Token::Creature, colors));
     }
     rows
 }
 
 /// One fighter, in `token`'s colour.
-fn fighter(creature: &CreatureInstance, token: Token, now: Option<u32>, colors: &Colors) -> Row {
+fn fighter(fighter: &said::Fighter, token: Token, colors: &Colors) -> Row {
     let mut row = vec![link(
-        creature.name.clone(),
+        fighter.name.clone(),
         colors.text(token),
-        Some(RunLink::Object {
-            exist: creature.id.to_string(),
-            noun: creature.noun.clone().unwrap_or_default(),
-            coord: None,
-        }),
+        Some(creature_link(fighter.id, fighter.noun.as_deref())),
     )];
-    if creature.dead() {
+    if fighter.dead {
         row.push(word(" dead", colors.muted()));
     }
-    let statuses: Vec<String> = creature
-        .statuses(now)
-        .into_iter()
-        .map(|status| status.as_str().replace('_', " "))
-        .collect();
-    if !statuses.is_empty() {
-        row.push(word(format!(" {}", statuses.join(", ")), colors.muted()));
+    if !fighter.statuses.is_empty() {
+        row.push(word(
+            format!(" {}", fighter.statuses.join(", ")),
+            colors.muted(),
+        ));
     }
-    if let Some(percent) = health(creature) {
+    if let Some(percent) = fighter.health {
         row.extend(health_bar(percent, colors));
     }
     row
@@ -558,10 +401,6 @@ mod tests {
             hits.at(u16::try_from(kobold).expect("narrow"), 1),
             Some(Target::Link { link: RunLink::Object { exist, .. }, .. }) if exist == "-6"
         ));
-        assert_eq!(
-            bare("Rawknuckle's, Watering Hole - 7503251"),
-            "Rawknuckle's, Watering Hole"
-        );
     }
 
     /// The kobold is a target, hostile when first seen; it is no NPC; the

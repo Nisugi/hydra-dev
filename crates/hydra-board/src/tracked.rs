@@ -13,25 +13,25 @@
 //! number when the spell table knows that name.
 //!
 //! Kept per character beside its layout, in `<game>_<name>.tracked.json`: a
-//! layout laid out afresh keeps them.
+//! layout laid out afresh keeps them. The windows track and change them;
+//! a terminal reads them.
 
 use std::path::{Path, PathBuf};
 
 use hydra_model::GameState;
+use hydra_ui::widget::Category;
 use serde::{Deserialize, Serialize};
-
-use crate::widget::status::Category;
 
 /// The file's version: one that reads another is not this one's.
 const VERSION: u32 = 1;
 
 /// A character's tracked effects.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct TrackedEffects {
+pub struct TrackedEffects {
     version: u32,
     /// Each, in the order tracked.
     #[serde(default)]
-    pub(crate) effects: Vec<Tracked>,
+    pub effects: Vec<Tracked>,
 }
 
 impl Default for TrackedEffects {
@@ -45,24 +45,24 @@ impl Default for TrackedEffects {
 
 /// One tracked effect.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Tracked {
+pub struct Tracked {
     /// The list it is in.
-    pub(crate) category: Category,
+    pub category: Category,
     /// Its name, as the game said it when tracked.
-    pub(crate) name: String,
+    pub name: String,
     /// What its row says in place of the name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) label: Option<String>,
+    pub label: Option<String>,
     /// Its row's colour.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) color: Option<[u8; 3]>,
+    pub color: Option<[u8; 3]>,
     /// What clicking its name sends; without one, a missing spell the
     /// character knows is incanted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) command: Option<String>,
+    pub command: Option<String>,
     /// Listed as missing while it is not up.
     #[serde(default = "yes")]
-    pub(crate) missing: bool,
+    pub missing: bool,
 }
 
 fn yes() -> bool {
@@ -71,7 +71,7 @@ fn yes() -> bool {
 
 /// A change to the tracked effects, from a right-click or a settings page.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Change {
+pub enum Change {
     /// Track this effect, missing on.
     Track(Category, String),
     /// Track every effect the list shows now.
@@ -91,7 +91,8 @@ pub(crate) enum Change {
 }
 
 /// The base of an effect's name: without a trailing `(…)` or ` - …`.
-pub(crate) fn base(name: &str) -> &str {
+#[must_use]
+pub fn base(name: &str) -> &str {
     let name = name.trim();
     let name = match name.rfind(" (") {
         Some(at) if name.ends_with(')') => &name[..at],
@@ -101,12 +102,15 @@ pub(crate) fn base(name: &str) -> &str {
 }
 
 /// The spell an effect's name is, when the spell table knows it.
-pub(crate) fn spell_number(name: &str) -> Option<u16> {
+#[must_use]
+pub fn spell_number(name: &str) -> Option<u16> {
     hydra_model::spell_named(base(name)).map(|spell| spell.number)
 }
 
-/// Whether two names are the same effect.
-pub(crate) fn same(one: &str, other: &str) -> bool {
+/// Whether two names are the same effect: by spell number when both are
+/// spells, else by the base of their names.
+#[must_use]
+pub fn same(one: &str, other: &str) -> bool {
     match (spell_number(one), spell_number(other)) {
         (Some(one), Some(other)) => one == other,
         _ => base(one).eq_ignore_ascii_case(base(other)),
@@ -115,7 +119,8 @@ pub(crate) fn same(one: &str, other: &str) -> bool {
 
 impl TrackedEffects {
     /// The tracked entry for `name` in `category`.
-    pub(crate) fn find(&self, category: Category, name: &str) -> Option<&Tracked> {
+    #[must_use]
+    pub fn find(&self, category: Category, name: &str) -> Option<&Tracked> {
         self.effects
             .iter()
             .find(|tracked| tracked.category == category && same(&tracked.name, name))
@@ -128,7 +133,7 @@ impl TrackedEffects {
     }
 
     /// Apply `change`; whether anything changed.
-    pub(crate) fn apply(&mut self, change: Change) -> bool {
+    pub fn apply(&mut self, change: Change) -> bool {
         let before = self.clone();
         match change {
             Change::Track(category, name) => self.track(category, &name),
@@ -182,7 +187,8 @@ impl TrackedEffects {
     /// now, as `state` has it: not listed, or listed and run out by the
     /// clock. None while the game has not yet listed the category, which
     /// would call everything missing.
-    pub(crate) fn missing<'a>(&'a self, category: Category, state: &GameState) -> Vec<&'a Tracked> {
+    #[must_use]
+    pub fn missing<'a>(&'a self, category: Category, state: &GameState) -> Vec<&'a Tracked> {
         if !state.effects.saw_category(category.game_id()) {
             return Vec::new();
         }
@@ -203,12 +209,18 @@ impl TrackedEffects {
 
     /// Read from `dir`, as `character` on `instance` keeps them; none when
     /// there is no file, or one of another version.
-    pub(crate) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Self {
-        std::fs::read_to_string(file(dir, instance, character))
+    #[must_use]
+    pub fn load(dir: &Path, instance: Option<&str>, character: &str) -> Self {
+        Self::read(&file(dir, instance, character)).unwrap_or_default()
+    }
+
+    /// The file at `path`, when it is there and of this version.
+    #[must_use]
+    pub fn read(path: &Path) -> Option<Self> {
+        std::fs::read_to_string(path)
             .ok()
             .and_then(|text| serde_json::from_str::<Self>(&text).ok())
             .filter(|kept| kept.version == VERSION)
-            .unwrap_or_default()
     }
 
     /// Write to `dir`. **A file already there that [`Self::load`] could not
@@ -219,12 +231,7 @@ impl TrackedEffects {
     ///
     /// The file could not be written, or an unread file could not be kept:
     /// one kept earlier is still there.
-    pub(crate) fn save(
-        &self,
-        dir: &Path,
-        instance: Option<&str>,
-        character: &str,
-    ) -> std::io::Result<()> {
+    pub fn save(&self, dir: &Path, instance: Option<&str>, character: &str) -> std::io::Result<()> {
         let path = file(dir, instance, character);
         let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
         // With the next batch of saves, an unreadable file kept aside first.
@@ -237,7 +244,8 @@ impl TrackedEffects {
 
 /// What clicking `tracked`'s name sends: its command, or, for a spell the
 /// character knows, `incant <number>`.
-pub(crate) fn command(tracked: &Tracked, state: &GameState) -> Option<String> {
+#[must_use]
+pub fn command(tracked: &Tracked, state: &GameState) -> Option<String> {
     if let Some(command) = &tracked.command {
         return Some(command.clone());
     }
@@ -246,13 +254,14 @@ pub(crate) fn command(tracked: &Tracked, state: &GameState) -> Option<String> {
 }
 
 /// The settings page's key for the tracked effects' table.
-pub(crate) const TABLE: &str = "tracked";
+pub const TABLE: &str = "tracked";
 
 /// The table's headings.
 const HEADINGS: [&str; 6] = ["List", "Name", "Label", "Colour", "Command", "Missing"];
 
 /// The tracked effects as a settings row: a table, a row each.
-pub(crate) fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
+#[must_use]
+pub fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
     use hydra_ui::settings::{Row, RowKind, Value};
     let rows = tracked
         .effects
@@ -262,7 +271,7 @@ pub(crate) fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
                 entry.category.name().to_owned(),
                 entry.name.clone(),
                 entry.label.clone().unwrap_or_default(),
-                entry.color.map(crate::menu::hex).unwrap_or_default(),
+                entry.color.map(hydra_ui::theme::hex).unwrap_or_default(),
                 entry.command.clone().unwrap_or_default(),
                 if entry.missing { "yes" } else { "no" }.to_owned(),
             ]
@@ -287,7 +296,7 @@ pub(crate) fn table(tracked: &TrackedEffects) -> hydra_ui::settings::Row {
 /// # Errors
 ///
 /// A row naming no list, a colour not `#rrggbb`, or Missing not yes or no.
-pub(crate) fn from_table(written: &str) -> Result<Vec<Tracked>, String> {
+pub fn from_table(written: &str) -> Result<Vec<Tracked>, String> {
     let rows: Vec<Vec<String>> =
         serde_json::from_str(written).map_err(|_| "not rows of cells".to_owned())?;
     rows.into_iter()
@@ -304,7 +313,7 @@ pub(crate) fn from_table(written: &str) -> Result<Vec<Tracked>, String> {
             let color = match cell(3) {
                 none if none.is_empty() => None,
                 written => Some(
-                    crate::menu::rgb(&written)
+                    hydra_ui::settings::rgb(&written)
                         .ok_or_else(|| format!("{written:?} is not a colour #rrggbb"))?,
                 ),
             };
@@ -327,10 +336,11 @@ pub(crate) fn from_table(written: &str) -> Result<Vec<Tracked>, String> {
         .collect()
 }
 
-/// The file `character` on `instance` keeps its tracked effects in.
-fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
-    let layout = crate::layout::character_file(dir, instance, character);
-    layout.with_extension("tracked.json")
+/// The file `character` on `instance` keeps its tracked effects in, in
+/// `dir`, the layouts' folder: beside its layout.
+#[must_use]
+pub fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
+    crate::kept::file(dir, instance, character).with_extension("tracked.json")
 }
 
 #[cfg(test)]

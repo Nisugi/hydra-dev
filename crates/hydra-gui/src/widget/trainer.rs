@@ -14,7 +14,7 @@ use hydra_net::trainer::SkillGoals;
 
 use super::Clicked;
 use crate::theme::{self, T};
-use crate::trainer::{Ask, Change, Profiled, Status, TrainerView};
+use crate::trainer::{self as sheet, Ask, Change, Profiled, Status, TrainerView};
 
 /// Ranks a step with Shift or Ctrl held.
 const MANY: u32 = 10;
@@ -49,18 +49,14 @@ pub(super) fn trainer(
         }
     });
     // On a line of its own, wrapped: a long one never holds the window wide.
-    let said = match &view.status {
-        Status::Idle if view.goals.is_none() => Some("Load reads your skills from play.net."),
-        Status::Idle => None,
-        Status::Loading => Some("Reading the skill manager…"),
-        Status::Applying => Some("Applying…"),
-        Status::Said(said) => {
-            ui.add(egui::Label::new(said.as_str()).wrap());
-            None
+    match view.said() {
+        Some((said, true)) => {
+            ui.add(egui::Label::new(said).wrap());
         }
-    };
-    if let Some(said) = said {
-        ui.add(egui::Label::new(RichText::new(said).weak()).wrap());
+        Some((hint, false)) => {
+            ui.add(egui::Label::new(RichText::new(hint).weak()).wrap());
+        }
+        None => {}
     }
     if let Some(goals) = &view.goals {
         let applying = view.status == Status::Applying;
@@ -133,21 +129,10 @@ fn saved(
 /// and Reset; `applying`, Apply is held.
 fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
     let mut asked = None;
-    ui.label(
-        RichText::new(format!(
-            "{}, level {} {} {}",
-            goals.name, goals.level, goals.race, goals.profession
-        ))
-        .strong(),
-    );
-    ui.label(format!(
-        "Physical points: {} left, {} converted to mental",
-        goals.physical_left, goals.physical_converted
-    ));
-    ui.label(format!(
-        "Mental points: {} left, {} converted to physical",
-        goals.mental_left, goals.mental_converted
-    ));
+    ui.label(RichText::new(sheet::heading(goals)).strong());
+    for points in sheet::points(goals) {
+        ui.label(points);
+    }
     ui.horizontal(|ui| {
         let changed = goals.changed();
         if ui
@@ -172,7 +157,7 @@ fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
     let mut step: u32 = ui.ctx().data(|data| data.get_temp(step_id)).unwrap_or(1);
     ui.horizontal(|ui| {
         ui.weak("Step");
-        for size in [1_u32, 10, 100] {
+        for size in sheet::STEPS {
             if ui
                 .selectable_label(step == size, size.to_string())
                 .on_hover_text(format!("− and + move {size} rank(s) at a time"))

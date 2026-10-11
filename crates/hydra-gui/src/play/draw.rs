@@ -29,7 +29,7 @@ pub(super) struct Drawing<'a> {
     /// (`Layout::lines`).
     pub(super) lines: &'a BTreeMap<u32, crate::widget::Lines>,
     /// The spell circles' colours, when chosen (`Layout::circles`).
-    pub(super) circles: Option<&'a crate::widget::circles::Circles>,
+    pub(super) circles: Option<&'a hydra_ui::effects::Circles>,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Aim widget's look, by id (`Layout::aims`).
@@ -46,7 +46,7 @@ pub(super) struct Drawing<'a> {
     /// How each room list lays out its names, by id (`Layout::lists`).
     pub(super) lists: &'a BTreeMap<u32, crate::widget::Listing>,
     /// Each Quick widget's links and page picked, by id (`Layout::quicks`).
-    pub(super) quicks: &'a BTreeMap<u32, crate::widget::quick::QuickLook>,
+    pub(super) quicks: &'a BTreeMap<u32, hydra_ui::quick::QuickLook>,
     /// Each Hotbar widget's bar, by id (`Layout::hotbars`).
     pub(super) hotbar_looks: &'a BTreeMap<u32, crate::widget::hotbar::HotbarLook>,
     /// The window's character's hotbars.
@@ -121,7 +121,7 @@ impl Drawing<'_> {
             circles: widget.is_effects().then(|| {
                 self.circles
                     .cloned()
-                    .unwrap_or_else(crate::widget::circles::palette)
+                    .unwrap_or_else(hydra_ui::effects::circle_palette)
             }),
             timers: self.timers.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),

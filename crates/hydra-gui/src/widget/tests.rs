@@ -246,19 +246,6 @@ fn the_characters_widgets_say_what_is_not_known() {
     }
 }
 
-/// Numbers are grouped by thousands, as the game writes them.
-#[test]
-fn numbers_are_grouped_as_the_game_writes_them() {
-    for (n, said) in [
-        (0, "0"),
-        (999, "999"),
-        (1_000, "1,000"),
-        (68_809_898, "68,809,898"),
-    ] {
-        assert_eq!(character::grouped(n), said);
-    }
-}
-
 /// Each indicator says whether it is on, off, or not yet told.
 #[test]
 fn an_indicator_says_whether_it_is_on() {
@@ -473,7 +460,8 @@ fn another_characters_compass_goes_nowhere() {
 /// their statuses, or that there are none.
 #[test]
 fn the_combat_list_sorts_friends_from_foes() {
-    use super::room::{Fighter, fighting};
+    use super::room::fighting;
+    use hydra_ui::room::Fighter;
     let fighter = |name: &str, friend, dead, statuses: &[&str], health| Fighter {
         name: name.to_owned(),
         id: 1,
@@ -520,7 +508,8 @@ fn the_combat_list_sorts_friends_from_foes() {
 /// another's it only shows.
 #[test]
 fn a_fighter_is_a_link() {
-    use super::room::{Fighter, fighting};
+    use super::room::fighting;
+    use hydra_ui::room::Fighter;
     let clicked = |own: bool| {
         let fighters = vec![Fighter {
             name: "a kobold".to_owned(),
@@ -572,7 +561,8 @@ fn a_fighter_is_a_link() {
 /// A compass and a combat list as drawn.
 #[test]
 fn the_compass_and_combat_as_drawn() {
-    use super::room::{Fighter, fighting};
+    use super::room::fighting;
+    use hydra_ui::room::Fighter;
     let mut ashryn = snapshot();
     ashryn.state.room.exits = Some(["north", "east", "up", "out"].map(str::to_owned).to_vec());
     let story = story();

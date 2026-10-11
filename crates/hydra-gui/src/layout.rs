@@ -98,9 +98,9 @@ pub(crate) struct Layout {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) lines: BTreeMap<u32, crate::widget::Lines>,
     /// The spell circles' colours the effect lists wear, when the player
-    /// chose them; none, Hydra's palette (`crate::widget::circles`).
+    /// chose them; none, Hydra's palette (`hydra_ui::effects`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) circles: Option<crate::widget::circles::Circles>,
+    pub(crate) circles: Option<hydra_ui::effects::Circles>,
     /// Each Injuries widget's picture, by the widget's id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) dolls: BTreeMap<u32, crate::widget::doll::DollLook>,
@@ -126,7 +126,7 @@ pub(crate) struct Layout {
     pub(crate) lists: BTreeMap<u32, crate::widget::Listing>,
     /// Each Quick widget's own links and page picked, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) quicks: BTreeMap<u32, crate::widget::quick::QuickLook>,
+    pub(crate) quicks: BTreeMap<u32, hydra_ui::quick::QuickLook>,
     /// Each Hotbar widget's bar, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) hotbars: BTreeMap<u32, crate::widget::hotbar::HotbarLook>,

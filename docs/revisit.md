@@ -383,32 +383,6 @@ what the review said, to be confirmed first:
   send, since a look at an item has no fixed answer to wait for; a missed
   answer can still lead to a second ticket bought.
 
-### The windows and the terminal each work some things out alike
-
-The terminal (`hydra-tui`) works out for itself what the windows
-(`hydra-gui`) also work out, in code the windows keep where only egui can
-reach it; each should have one home in `hydra-ui` or `hydra-board`, both
-front ends calling it:
-- the vitals' field experience and blood points, and the game's words for a
-  gauge (`widget/draw.rs`, `widget/character.rs`): `hydra-tui` `widgets/bars.rs`;
-- the society, experience, resources and training-point lines, `grouped`
-  (`widget/character.rs`): `widgets/character.rs`;
-- the room's description and its parts, `bare`, the targets roster, combat's
-  fighters (`widget/described.rs`, `roster.rs`, `room.rs`): `widgets/room.rs`;
-- the tracked effects file, circle colours, `up` and `own_timers`
-  (`tracked.rs`, `widget/circles.rs`, `widget/effects.rs`):
-  `widgets/effects.rs`;
-- the Quick bar's pages (`widget/quick.rs`), container naming
-  (`widget/lists.rs`), the trainer sheet (`widget/trainer.rs`), the travel
-  file read (`app/travel.rs`), the map holder (`app/map.rs`): the matching
-  files under `hydra-tui/src/widgets/`;
-- the game state's print kept for half a second (`widget/state.rs`, and a
-  third copy in `hydra-tui/src/card.rs`);
-- how a settings value is written and read back (`menu.rs` `typed`,
-  `shown`, `clock`): `hydra-tui/src/form.rs`;
-- the next target (`play/keyed.rs` `target`): `hydra_ui::widget::target`,
-  which the windows should call.
-
 ## Built, not yet run live
 
 - **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
@@ -417,6 +391,12 @@ front ends calling it:
   window at most every 100 ms when only it asked, so whether a play window
   stays smooth -- typing, the story scrolling, the roundtime bar -- with
   its hub hidden is to be seen.
+- **One map laid out for every front end** (`hydra-map/src/laid.rs`): the
+  windows and every terminal draw their minimaps from one atlas, closed
+  when the last of them lets it go. A map laid out again from the Map
+  Explorer is to be seen reaching a terminal's minimap on its next draw,
+  and the atlas to be seen closing once the windows and the terminals are
+  all shut.
 - **Hydra's own title bar** (`hydra-gui/src/play/titlebar.rs`): the
   window without its system frame, moved by its bar and resized by its
   edges through egui's viewport commands. Not yet seen on a real window:
@@ -483,8 +463,7 @@ front ends calling it:
   on a character. A `%` in Hydra's folder or exe path would be expanded by
   `cmd` as a terminal is opened. The hotbar editor writes a bar through
   `HotbarFile`, losing the file's comments, where the windows' writer
-  keeps them. A terminal's minimap holds an atlas of its own beside the
-  windows'. Per-widget options the windows keep in their layouts (the
+  keeps them. Per-widget options the windows keep in their layouts (the
   Quick bar's pages, a hotbar chosen on its page, the Timers' options, the
   room's parts, roster thresholds, reserve labels) have no page in a
   terminal yet; nor do right-click tracking of effects, moving hotbar

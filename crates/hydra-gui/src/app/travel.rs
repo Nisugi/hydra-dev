@@ -33,11 +33,7 @@ impl Saved {
             .filter(|(at, _)| now.duration_since(*at) < READ_EVERY)
             .map(|(_, places)| Arc::clone(places));
         let places = kept.unwrap_or_else(|| {
-            let places = Arc::new(
-                file::load(data, instance, &seat.name)
-                    .map(|notes| notes.targets)
-                    .unwrap_or_default(),
-            );
+            let places = Arc::new(file::places(data, instance, &seat.name));
             self.read.insert(seat.id, (now, Arc::clone(&places)));
             places
         });

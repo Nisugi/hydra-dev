@@ -11,7 +11,7 @@
 //! trainer shows; the goal profiles are the windows'.
 
 use hydra_board::Seat;
-use hydra_board::trainer::{Change, Status, TrainerView};
+use hydra_board::trainer::{self as sheet, Change, Status, TrainerView};
 use hydra_ui::theme::Token;
 use ratatui::style::Modifier;
 
@@ -70,40 +70,22 @@ fn sheet(view: &TrainerView, colors: &Colors, state: &State, width: u16) -> Vec<
     }
     top.push(button("[Website]", accent, "typed:goals web"));
     rows.push(top);
-    match &view.status {
-        Status::Idle if view.goals.is_none() => {
-            rows.push(note("Load reads your skills from play.net.", colors));
-        }
-        Status::Idle => {}
-        Status::Loading => rows.push(note("Reading the skill manager…", colors)),
-        Status::Applying => rows.push(note("Applying…", colors)),
-        Status::Said(said) => rows.push(vec![word(said.clone(), colors.canvas())]),
+    match view.said() {
+        Some((said, true)) => rows.push(vec![word(said, colors.canvas())]),
+        Some((hint, false)) => rows.push(note(hint, colors)),
+        None => {}
     }
     let Some(goals) = &view.goals else {
         return rows;
     };
     let applying = view.status == Status::Applying;
     rows.push(vec![word(
-        format!(
-            "{}, level {} {} {}",
-            goals.name, goals.level, goals.race, goals.profession
-        ),
+        sheet::heading(goals),
         colors.canvas().add_modifier(Modifier::BOLD),
     )]);
-    rows.push(vec![word(
-        format!(
-            "Physical points: {} left, {} converted to mental",
-            goals.physical_left, goals.physical_converted
-        ),
-        colors.canvas(),
-    )]);
-    rows.push(vec![word(
-        format!(
-            "Mental points: {} left, {} converted to physical",
-            goals.mental_left, goals.mental_converted
-        ),
-        colors.canvas(),
-    )]);
+    for points in sheet::points(goals) {
+        rows.push(vec![word(points, colors.canvas())]);
+    }
     let mut doing = Vec::new();
     if goals.changed() && !applying {
         doing.push(button("[Apply]", accent, "apply"));
@@ -113,7 +95,7 @@ fn sheet(view: &TrainerView, colors: &Colors, state: &State, width: u16) -> Vec<
     }
     let step = state.step.max(1);
     doing.push(word("Step", colors.muted()));
-    for size in [1_u32, 10, 100] {
+    for size in sheet::STEPS {
         doing.push(word(" ", colors.canvas()));
         doing.push(if size == step {
             word(format!(" {size} "), colors.chosen())

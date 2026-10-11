@@ -34,11 +34,7 @@ pub(super) fn travel(seen: &Seen<'_>) -> Vec<Row> {
     let key = format!("tui-travel:{instance}:{}", name.to_lowercase());
     let places: Arc<Targets> = hydra_board::disk::Disk::hydras()
         .kept(&key, &file::travel_path(data), None, move |_| {
-            Some(Arc::new(
-                file::load(&dir, &instance, &name)
-                    .map(|notes| notes.targets)
-                    .unwrap_or_default(),
-            ))
+            Some(Arc::new(file::places(&dir, &instance, &name)))
         })
         .map(|(_, places)| places)
         .unwrap_or_default();

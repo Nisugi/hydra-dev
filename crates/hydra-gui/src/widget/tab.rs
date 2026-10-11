@@ -208,7 +208,7 @@ pub(crate) fn set(look: &mut TabLook, key: &str, to: Option<&str>) -> Result<(),
     let named = to.map(str::trim).filter(|to| !to.is_empty());
     let color = |named: Option<&str>| -> Result<Option<[u8; 3]>, String> {
         named
-            .map(|to| crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour.")))
+            .map(|to| hydra_ui::settings::rgb(to).ok_or_else(|| format!("`{to}` is not a colour.")))
             .transpose()
     };
     match key {

@@ -14,7 +14,6 @@
 pub(crate) mod aim;
 mod bestiary;
 mod character;
-pub(crate) mod circles;
 mod described;
 mod dialog;
 pub(crate) mod doll;
@@ -261,14 +260,14 @@ pub(crate) struct Chosen {
     /// The Targets or Players list's own: its arm count, its group marks.
     pub(crate) roster: Option<roster::RosterLook>,
     /// The quick bar's own links and the page picked.
-    pub(crate) quick: Option<quick::QuickLook>,
+    pub(crate) quick: Option<hydra_ui::quick::QuickLook>,
     /// The hotbar a Hotbar widget shows.
     pub(crate) hotbar: Option<hotbar::Shown>,
     /// The character's tracked effects, for an effect list of its own: none
     /// for another character's.
     pub(crate) tracked: Option<crate::tracked::TrackedEffects>,
     /// The spell circles' colours, for an effect list.
-    pub(crate) circles: Option<circles::Circles>,
+    pub(crate) circles: Option<hydra_ui::effects::Circles>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
     /// The minimap's zooms and how many maps out it draws.

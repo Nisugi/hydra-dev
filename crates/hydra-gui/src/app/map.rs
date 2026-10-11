@@ -1,19 +1,17 @@
-//! The map, for the minimaps: loaded on a thread of its own the first time
-//! a play window has a minimap, every area then laid out on the spare cores
-//! (`hydra_map::Atlas`); and each character followed across it. The atlas
-//! is the windows': it is closed as they close, and goes.
+//! The map, for the minimaps: laid out the first time a play window has a
+//! minimap (`hydra_map::laid`), on a thread of its own, every area then on
+//! the spare cores (`hydra_map::Atlas`); and each character followed across
+//! it. The windows hold it while they are open; it closes with the last of
+//! its holders.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::path::Path;
+use std::sync::Arc;
 
-use hydra_map::{Atlas, Follower, Map, MinimapView, Overrides};
+use hydra_map::{Atlas, Follower, Laid, Map, MinimapView, Overrides};
 use hydra_session::Snapshot;
 
 use crate::seat::Seat;
-
-/// The map and its areas, or why there is none.
-type Ready = Result<(Arc<Map>, Arc<Atlas>), String>;
 
 /// The Map Explorer's window, while it is open: any area, a room found,
 /// and where every character stands.
@@ -34,7 +32,7 @@ impl super::App {
             })
             .collect();
         let loaded = self.mapped.loaded().cloned();
-        let overrides = self.mapped.overrides().clone();
+        let overrides = self.mapped.overrides();
         let explorer = &mut self.explorer;
         let mut asked = Vec::new();
         let mut edits = Vec::new();
@@ -122,82 +120,23 @@ impl super::App {
     }
 }
 
-/// The map, once asked for, and each character's follower.
-#[derive(Default)]
+/// The map, once asked for, and each character's follower. The map laid
+/// out is the process's (`hydra_map::laid`), shared with every terminal:
+/// the windows hold it while they are open, and its atlas closes with the
+/// last of its holders.
+#[derive(Debug, Default)]
 pub(super) struct Mapped {
-    /// Set by the loading thread; `None` until the map is asked for.
-    ready: Option<Arc<OnceLock<Ready>>>,
+    /// The map laid out; `None` until it is asked for.
+    held: Option<Arc<Laid>>,
     /// Each character followed, by session.
     followers: HashMap<u32, Follower>,
-    /// The player's corrections to the map, laid over it as it loads.
-    overrides: Overrides,
-    /// The corrections were read from the data folder.
-    read_overrides: bool,
-}
-
-/// The atlas `ready` holds, once it does, closed: its workers stop, and it
-/// goes with the last of its owners. Every area of the map laid out would
-/// otherwise stay for the life of the process, held by its workers.
-fn close(ready: &OnceLock<Ready>) {
-    if let Some(Ok((_, atlas))) = ready.get() {
-        atlas.close();
-    }
-}
-
-/// The windows close, and their map's atlas with them.
-impl Drop for Mapped {
-    fn drop(&mut self) {
-        if let Some(ready) = &self.ready {
-            close(ready);
-        }
-    }
-}
-
-impl std::fmt::Debug for Mapped {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Mapped")
-            .field("asked", &self.ready.is_some())
-            .finish_non_exhaustive()
-    }
 }
 
 impl Mapped {
-    /// Load the map on a thread of its own, its areas' layouts kept in the
-    /// data folder `data`. Once.
-    fn start(&mut self, data: &Path) {
-        if self.ready.is_some() {
-            return;
-        }
-        if !self.read_overrides {
-            self.overrides = Overrides::load(data);
-            self.read_overrides = true;
-        }
-        let ready = Arc::new(OnceLock::new());
-        let (filled, data): (_, PathBuf) = (Arc::clone(&ready), data.to_owned());
-        let overrides = self.overrides.clone();
-        let started = std::thread::Builder::new()
-            .name("map".to_owned())
-            .spawn(move || {
-                let loaded = hydra_mem::part(hydra_mem::Part::Map, || {
-                    hydra_map::shared().clone().map(|loaded| {
-                        // The corrections laid over the map before it is laid
-                        // out; the atlas's cache is keyed by each area's rooms.
-                        let map = Arc::new(overrides.applied(&loaded.map));
-                        let atlas = Atlas::start(&map, &loaded.hash, &data);
-                        (map, atlas)
-                    })
-                });
-                let _ = filled.set(loaded);
-                // The windows closed while it loaded: nothing will draw from
-                // it, and nothing else would close it.
-                if Arc::strong_count(&filled) == 1 {
-                    close(&filled);
-                }
-            });
-        if let Err(why) = started {
-            let _ = ready.set(Err(format!("the map could not be loaded: {why}")));
-        }
-        self.ready = Some(ready);
+    /// The map laid out, its areas' layouts kept in the data folder
+    /// `data`: asked for once.
+    fn start(&mut self, data: &Path) -> &Arc<Laid> {
+        self.held.get_or_insert_with(|| hydra_map::laid(data))
     }
 
     /// Load the map if it is not yet: the Explorer opened before any
@@ -206,9 +145,13 @@ impl Mapped {
         self.start(data);
     }
 
-    /// The player's corrections, as applied.
-    pub(super) fn overrides(&self) -> &Overrides {
-        &self.overrides
+    /// The player's corrections, as applied; none before the map is asked
+    /// for.
+    pub(super) fn overrides(&self) -> Overrides {
+        self.held
+            .as_ref()
+            .map(|held| held.overrides().clone())
+            .unwrap_or_default()
     }
 
     /// `rooms` filed in `area`, or back where the map files them (`None`):
@@ -220,21 +163,18 @@ impl Mapped {
         rooms: &[u32],
         area: Option<&str>,
     ) -> Result<String, String> {
+        let mut overrides = self.start(data).overrides().clone();
         for room in rooms {
             match area {
                 Some(area) => {
-                    self.overrides.areas.insert(*room, area.to_owned());
+                    overrides.areas.insert(*room, area.to_owned());
                 }
                 None => {
-                    self.overrides.areas.remove(room);
+                    overrides.areas.remove(room);
                 }
             }
         }
-        self.overrides.save(data)?;
-        if let Some(ready) = self.ready.take() {
-            close(&ready);
-        }
-        self.start(data);
+        self.held = Some(hydra_map::laid_again(data, overrides)?);
         Ok(match area {
             Some(area) => format!(
                 "{} room{} filed in {}; the map is laid out again.",
@@ -256,17 +196,14 @@ impl Mapped {
         let (map, _) = self
             .loaded()
             .ok_or_else(|| "The map is not loaded.".to_owned())?;
-        self.overrides
+        self.overrides()
             .export(map, data)
             .map(|path| format!("Written to {}.", path.display()))
     }
 
     /// The map and its atlas, once loaded.
     pub(super) fn loaded(&self) -> Option<&(Arc<Map>, Arc<Atlas>)> {
-        self.ready
-            .as_ref()
-            .and_then(|ready| ready.get())
-            .and_then(|ready| ready.as_ref().ok())
+        self.held.as_deref().and_then(Laid::loaded)
     }
 
     /// Where `session`'s character was last found, by the map's number.
@@ -279,10 +216,7 @@ impl Mapped {
     /// crossing Hydra walks itself is its `go2` there. None before the map
     /// is loaded.
     pub(super) fn portals(&self, session: u32) -> Vec<crate::pad::Slice> {
-        let (Some(Some(Ok((map, _)))), Some(follower)) = (
-            self.ready.as_ref().map(|ready| ready.get()),
-            self.followers.get(&session),
-        ) else {
+        let (Some((map, _)), Some(follower)) = (self.loaded(), self.followers.get(&session)) else {
             return Vec::new();
         };
         follower
@@ -315,25 +249,15 @@ impl Mapped {
         if wanted {
             self.start(data);
         }
-        let Some(ready) = &self.ready else {
+        let Some(held) = &self.held else {
             return BTreeMap::new();
         };
         self.followers
             .retain(|id, _| seen.iter().any(|(session, _)| session == id));
         seen.iter()
             .map(|(id, snapshot)| {
-                let view = match (ready.get(), snapshot) {
-                    (None, _) => MinimapView::Waiting("Loading the map.".to_owned()),
-                    (Some(Err(why)), _) => MinimapView::Waiting(format!("No map: {why}.")),
-                    (Some(Ok(_)), None) => {
-                        MinimapView::Waiting("Where you are is not known yet.".to_owned())
-                    }
-                    (Some(Ok((map, atlas))), Some(snapshot)) => self
-                        .followers
-                        .entry(*id)
-                        .or_default()
-                        .view(map, atlas, &snapshot.state),
-                };
+                let follower = self.followers.entry(*id).or_default();
+                let view = held.view(follower, snapshot.as_deref().map(|seen| &seen.state));
                 (*id, view)
             })
             .collect()
@@ -342,7 +266,7 @@ impl Mapped {
     /// Room `id` of the map in words, as the story says it; `None` before
     /// the map is loaded, or when it has no such room.
     pub(super) fn described(&self, id: u32, brief: bool) -> Option<Vec<String>> {
-        let (map, _) = self.ready.as_ref()?.get()?.as_ref().ok()?;
+        let (map, _) = self.loaded()?;
         hydra_map::described(map, id, brief)
     }
 }

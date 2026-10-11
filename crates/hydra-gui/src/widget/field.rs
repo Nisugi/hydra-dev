@@ -19,9 +19,9 @@
 
 use egui::{Id, RichText};
 use hydra_model::GameState;
-use hydra_ui::printed::{Line, step, top, value};
+use hydra_ui::printed::{EVERY, Line, step, top, value};
 
-use super::state::{EVERY, printed};
+use super::state::printed;
 
 /// The most fields the picker's filter lists.
 const FOUND: usize = 200;

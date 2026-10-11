@@ -19,71 +19,15 @@
 use std::path::{Path, PathBuf};
 
 use hydra_model::GameState;
-use hydra_model::state::dialogs::Part;
 use hydra_ui::RunLink;
 use hydra_ui::condition::{Flags, World};
 use hydra_ui::hotbar::{FILE, HotbarFile};
+use hydra_ui::quick::{self, BarLink, BarPart, QuickLook};
 use hydra_ui::theme::{Token, parse_hex};
 use ratatui::style::Style;
 
 use super::{Bit, Row, Seen, State, button, link, note, word};
 use crate::theme::{Colors, rgb};
-
-/// The game's quick bars, in the menu's order: dialog id, and its name
-/// when the game gives it no title.
-const GAME_PAGES: [(&str, &str); 3] = [
-    ("quick", "Main"),
-    ("quick-combat", "Combat"),
-    ("quick-simu", "Information"),
-];
-
-/// Where a game link's `url:` path is.
-const SITE: &str = "https://www.play.net";
-
-/// `words` with a capital.
-fn capitalised(words: &str) -> String {
-    let mut chars = words.chars();
-    chars
-        .next()
-        .map(|first| first.to_uppercase().chain(chars).collect())
-        .unwrap_or_default()
-}
-
-/// Every page there is to show: the game's bars it has sent, then a
-/// script's that are open; each its dialog id and its name.
-fn pages(state: &GameState) -> Vec<(String, String)> {
-    let mut pages: Vec<(String, String)> = GAME_PAGES
-        .iter()
-        .filter_map(|(id, name)| {
-            let dialog = state.dialogs.get(id)?;
-            let name = dialog
-                .title
-                .as_deref()
-                .filter(|title| !title.is_empty() && *id != "quick")
-                .map_or_else(|| (*name).to_owned(), capitalised);
-            Some(((*id).to_owned(), name))
-        })
-        .collect();
-    pages.extend(
-        state
-            .dialogs
-            .iter()
-            .filter(|(id, dialog)| {
-                dialog.open
-                    && dialog.location() == Some("quickBar")
-                    && !GAME_PAGES.iter().any(|(game, _)| game == id)
-            })
-            .map(|(id, dialog)| {
-                let name = dialog
-                    .title
-                    .as_deref()
-                    .filter(|title| !title.is_empty())
-                    .map_or_else(|| id.to_owned(), capitalised);
-                (id.to_owned(), name)
-            }),
-    );
-    pages
-}
 
 /// The quick bar: its pages along the top, then the page shown.
 pub(super) fn quick(seen: &Seen<'_>) -> Vec<Row> {
@@ -91,23 +35,24 @@ pub(super) fn quick(seen: &Seen<'_>) -> Vec<Row> {
     let Some(state) = seen.state() else {
         return vec![note("Not sent yet", colors)];
     };
-    let shown = state
-        .dialogs
-        .quick_bar
-        .clone()
-        .unwrap_or_else(|| "quick".to_owned());
-    let pages = pages(state);
+    let look = QuickLook::default();
+    let shown = quick::showing(Some(state), &look);
+    let pages = quick::pages(Some(state), &look);
     let mut rows = Vec::new();
     if pages.is_empty() {
         rows.push(note("No pages yet", colors));
     } else {
         let mut top: Row = Vec::new();
-        for (id, name) in &pages {
-            let text = format!(" {name} ");
-            top.push(if *id == shown {
+        for page in &pages {
+            let text = format!(" {} ", page.name);
+            top.push(if page.key == shown {
                 word(text, colors.chosen())
             } else if seen.own {
-                button(text, colors.muted(), format!("quiet:_qlink change {id}"))
+                button(
+                    text,
+                    colors.muted(),
+                    format!("quiet:_qlink change {}", page.key),
+                )
             } else {
                 word(text, colors.muted())
             });
@@ -132,54 +77,31 @@ fn parts(state: &GameState, id: &str, seen: &Seen<'_>) -> Row {
         }
         row.push(bit);
     };
-    for (_, part) in &dialog.parts {
-        let (kind, attrs) = match part {
-            Part::Label(words) => {
-                put(word(words.trim().to_owned(), colors.canvas()), &mut row);
-                continue;
+    let style = colors.text(Token::Link);
+    for part in quick::parts(dialog) {
+        let bit = match part {
+            BarPart::Label(words) => word(words, colors.canvas()),
+            BarPart::Separator(words) => {
+                word(words.unwrap_or_else(|| "│".to_owned()), colors.muted())
             }
-            Part::Widget { kind, attrs } => (kind, attrs),
-            Part::Bar { .. } => continue,
-        };
-        let get = |name: &str| {
-            attrs
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.as_str())
-        };
-        if kind == "sep" {
-            let words = get("value")
-                .filter(|words| !words.is_empty())
-                .unwrap_or("│");
-            put(word(words.to_owned(), colors.muted()), &mut row);
-            continue;
-        }
-        let (Some(words), Some(command), true) = (get("value"), get("cmd"), kind == "link") else {
-            continue;
-        };
-        let style = colors.text(Token::Link);
-        let bit = if dialog.scripted {
-            // A script's link is the player's own, a Lich command among them.
-            if seen.own {
-                button(words.to_owned(), style, format!("typed:{command}"))
-            } else {
-                word(words.to_owned(), style)
+            BarPart::Link {
+                words,
+                does: BarLink::Typed(command),
+            } => {
+                if seen.own {
+                    button(words, style, format!("typed:{command}"))
+                } else {
+                    word(words, style)
+                }
             }
-        } else if let Some(path) = command.strip_prefix("url:") {
-            let href = if path.starts_with("http") {
-                path.to_owned()
-            } else {
-                format!("{SITE}{path}")
-            };
-            link(words.to_owned(), style, Some(RunLink::Url { href }))
-        } else {
-            link(
-                words.to_owned(),
-                style,
-                Some(RunLink::Command {
-                    command: command.to_owned(),
-                }),
-            )
+            BarPart::Link {
+                words,
+                does: BarLink::Url(href),
+            } => link(words, style, Some(RunLink::Url { href })),
+            BarPart::Link {
+                words,
+                does: BarLink::Game(command),
+            } => link(words, style, Some(RunLink::Command { command })),
         };
         put(bit, &mut row);
     }

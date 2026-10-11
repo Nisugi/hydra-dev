@@ -133,3 +133,22 @@ fn every_line_the_picker_finds_is_found_by_its_path() {
         assert!(value(lines, &path).is_some(), "{path:?}");
     }
 }
+
+/// A print is kept for its character and shared until it is [`EVERY`] old,
+/// then taken again; each character has its own.
+#[test]
+fn a_print_is_kept_until_it_is_old() {
+    let state = GameState::default();
+    let mut prints = Prints::default();
+    let now = std::time::Instant::now();
+    let first = prints.print("GS3:Ashryn", &state, now);
+    let again = prints.print("GS3:Ashryn", &state, now + EVERY / 2);
+    assert!(Arc::ptr_eq(&first, &again), "shared while fresh");
+    let later = prints.print("GS3:Ashryn", &state, now + EVERY);
+    assert!(!Arc::ptr_eq(&first, &later), "taken again once old");
+    assert_eq!(later.text, format!("{state:#?}"));
+    prints.print("GS3:Maravel", &state, now);
+    assert_eq!(prints.len(), 2, "one print a character");
+    prints.retain(|key| *key == "GS3:Maravel");
+    assert_eq!(prints.len(), 1);
+}

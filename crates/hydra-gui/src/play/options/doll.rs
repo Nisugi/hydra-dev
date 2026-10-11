@@ -501,7 +501,7 @@ pub(super) fn doll_set(look: &mut DollLook, key: &str, to: Option<&str>) -> Resu
             look.colour = match to.filter(|colour| !colour.is_empty()) {
                 None => None,
                 Some(to) => Some(
-                    crate::menu::rgb(to)
+                    hydra_ui::settings::rgb(to)
                         .map(crate::menu::hex)
                         .ok_or_else(|| format!("`{to}` is not a colour."))?,
                 ),

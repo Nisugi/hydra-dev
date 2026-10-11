@@ -9,7 +9,7 @@ use hydra_model::GameState;
 use hydra_ui::{RunLink, StyledRun};
 
 use super::Clicked;
-use super::described::{object_run, plain, say};
+use super::described::{plain, rgb_of, say};
 use crate::theme::{self, T};
 
 /// One spell as the spellbook lists it: number, name, circle, and the
@@ -113,7 +113,10 @@ pub(super) fn reserved(
             let mut clicked = None;
             for (at, (words, id, noun)) in items.iter().enumerate() {
                 let before = super::labels::before(label, Some(at + 1), "");
-                let runs = [plain(&before), object_run(words, (id, noun), object)];
+                let runs = [
+                    plain(&before),
+                    hydra_ui::room::object_run(words, (id, noun), rgb_of(object)),
+                ];
                 clicked = clicked.or(say(ui, &runs, own));
             }
             return clicked;
@@ -142,26 +145,14 @@ pub(super) fn containers(
         ui.weak("Containers unknown");
         return None;
     };
-    let worn = state.worn.items().unwrap_or_default();
-    let containers: Vec<Listed<'_>> = state
-        .inventory
-        .containers()
-        .map(|(id, container)| {
-            // The container object's id, which the window's is not
-            // always: `stow` is a name (`Container::target`).
-            let target = container.target.clone().unwrap_or_else(|| id.to_owned());
-            let worn_as = worn.iter().find(|item| item.id == target);
-            let title = container.title.clone().unwrap_or_else(|| id.to_owned());
-            let name = worn_as.map_or(title.clone(), |item| item.text.clone());
-            let noun = worn_as.map_or_else(
-                || title.rsplit(' ').next().unwrap_or_default().to_lowercase(),
-                |item| item.noun.clone(),
-            );
+    let containers: Vec<Listed<'_>> = hydra_ui::inventory::containers_shown(state)
+        .into_iter()
+        .map(|shown| {
             (
-                name,
-                target,
-                noun,
-                container
+                shown.name,
+                shown.target,
+                shown.noun,
+                shown
                     .items
                     .iter()
                     .map(|item| (item.text.as_str(), item.id.as_str(), item.noun.as_str()))
@@ -195,7 +186,11 @@ pub(super) fn containers_listed(
         let mut toggled = false;
         let shown = state
             .show_header(ui, |ui| {
-                let runs: [StyledRun; 1] = [object_run(name, (target, noun), object)];
+                let runs: [StyledRun; 1] = [hydra_ui::room::object_run(
+                    name,
+                    (target, noun),
+                    rgb_of(object),
+                )];
                 put = put.take().or(say(ui, &runs, own));
                 // The count opens and shuts it, as the arrow does: the name
                 // is the object's link.
@@ -211,7 +206,11 @@ pub(super) fn containers_listed(
                 for (words, item, noun) in items {
                     // A link: a click is the object's, and with the drag key
                     // held it is carried, and what is let go on it goes in.
-                    let runs: [StyledRun; 1] = [object_run(words, (item, noun), object)];
+                    let runs: [StyledRun; 1] = [hydra_ui::room::object_run(
+                        words,
+                        (item, noun),
+                        rgb_of(object),
+                    )];
                     // Asked for even after a click, so every item is drawn.
                     put = put.take().or(say(ui, &runs, own));
                 }

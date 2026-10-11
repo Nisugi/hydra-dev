@@ -2,8 +2,8 @@
 //! the game's inventory manager gave (`.inventory`) falls, how full a
 //! container is, and what can be done with an item.
 
-use hydra_model::GameState;
 use hydra_model::state::inventory_snapshot::InventorySnapshot;
+use hydra_model::{GameState, RoomItem};
 use hydra_protocol::InventoryItem;
 
 /// How full a container is, of its weight or its count, to be filling.
@@ -325,6 +325,50 @@ impl Act {
     }
 }
 
+/// A container the game has shown (`<container>`), as a list names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ContainerShown<'a> {
+    /// Its name: in full as the worn list names it, `a shaggy dark grey
+    /// wolf fur satchel`, where that list has it; by its window's title,
+    /// `Satchel`, otherwise.
+    pub name: String,
+    /// The container object's id, which the window's is not always:
+    /// `stow`'s is a name (`Container::target`). Its link is to it, and
+    /// what is put into it goes into it.
+    pub target: String,
+    /// Its noun: the worn list's, else the last word of its title.
+    pub noun: String,
+    /// What it holds, in the game's order.
+    pub items: &'a [RoomItem],
+}
+
+/// Every container the game has shown, each named as a list names it, in
+/// the model's order.
+#[must_use]
+pub fn containers_shown(state: &GameState) -> Vec<ContainerShown<'_>> {
+    let worn = state.worn.items().unwrap_or_default();
+    state
+        .inventory
+        .containers()
+        .map(|(id, container)| {
+            let target = container.target.clone().unwrap_or_else(|| id.to_owned());
+            let worn_as = worn.iter().find(|item| item.id == target);
+            let title = container.title.clone().unwrap_or_else(|| id.to_owned());
+            let name = worn_as.map_or_else(|| title.clone(), |item| item.text.clone());
+            let noun = worn_as.map_or_else(
+                || title.rsplit(' ').next().unwrap_or_default().to_lowercase(),
+                |item| item.noun.clone(),
+            );
+            ContainerShown {
+                name,
+                target,
+                noun,
+                items: &container.items,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use hydra_protocol::Parser;
@@ -337,6 +381,37 @@ mod tests {
             state.apply(&frame);
         }
         state
+    }
+
+    /// A container the worn list does not name is named by its window's
+    /// title, its noun the title's last word, its link to its target.
+    #[test]
+    fn a_container_is_named_by_its_title_or_the_worn_list() {
+        let mut state = GameState::default();
+        for frame in Parser::new().push_bytes(
+            concat!(
+                "<container id='stow' title='My Backpack' target='#9'/>\n",
+                "<clearContainer id='stow'/>\n",
+                "<inv id='stow'>In the <a exist='9' noun='backpack'>backpack</a>:</inv>\n",
+                "<inv id='stow'> <a exist='12' noun='gem'>a blue gem</a></inv>\n",
+            )
+            .as_bytes(),
+        ) {
+            state.apply(&frame);
+        }
+        let shown = containers_shown(&state);
+        let [backpack] = shown.as_slice() else {
+            panic!("one container: {shown:?}");
+        };
+        assert_eq!(
+            (
+                backpack.name.as_str(),
+                backpack.target.as_str(),
+                backpack.noun.as_str()
+            ),
+            ("My Backpack", "9", "backpack")
+        );
+        assert!(backpack.items.iter().any(|item| item.text == "a blue gem"));
     }
 
     /// Each root falls in its group, a worn container apart from what is

@@ -1,7 +1,9 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{found, game_state, tree};
+use hydra_ui::printed::tree;
+
+use super::{found, game_state};
 use crate::fixture::snapshot;
 
 /// A print as `{:#?}` writes one, cut down to its shapes.

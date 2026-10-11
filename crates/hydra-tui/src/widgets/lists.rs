@@ -4,6 +4,7 @@
 //! own character, shown on another's.
 
 use hydra_ui::RunLink;
+use hydra_ui::inventory::{ContainerShown, containers_shown};
 use hydra_ui::theme::Token;
 
 use super::{Row, Seen, State, button, link, note, word};
@@ -17,19 +18,15 @@ pub(super) fn containers(seen: &Seen<'_>, state: &State) -> Vec<Row> {
     let Some(game) = seen.state() else {
         return vec![note("Containers unknown", colors)];
     };
-    let worn = game.worn.items().unwrap_or_default();
     let mut rows: Vec<Row> = seen.who.map(|who| note(who, colors)).into_iter().collect();
     let object = colors.text(Token::Object);
-    for (id, container) in game.inventory.containers() {
-        // The container object's id, which the window's is not always.
-        let target = container.target.clone().unwrap_or_else(|| id.to_owned());
-        let worn_as = worn.iter().find(|item| item.id == target);
-        let title = container.title.clone().unwrap_or_else(|| id.to_owned());
-        let name = worn_as.map_or_else(|| title.clone(), |item| item.text.clone());
-        let noun = worn_as.map_or_else(
-            || title.rsplit(' ').next().unwrap_or_default().to_lowercase(),
-            |item| item.noun.clone(),
-        );
+    for container in containers_shown(game) {
+        let ContainerShown {
+            name,
+            target,
+            noun,
+            items,
+        } = container;
         let open = state.open.contains(&target);
         rows.push(vec![
             button(
@@ -47,7 +44,7 @@ pub(super) fn containers(seen: &Seen<'_>, state: &State) -> Vec<Row> {
                 }),
             ),
             button(
-                format!(" ({})", container.items.len()),
+                format!(" ({})", items.len()),
                 colors.muted(),
                 format!("toggle:{target}"),
             ),
@@ -55,10 +52,10 @@ pub(super) fn containers(seen: &Seen<'_>, state: &State) -> Vec<Row> {
         if !open {
             continue;
         }
-        if container.items.is_empty() {
+        if items.is_empty() {
             rows.push(note("    empty", colors));
         }
-        for item in &container.items {
+        for item in items {
             rows.push(vec![
                 word("    ", colors.canvas()),
                 link(

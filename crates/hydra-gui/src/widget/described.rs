@@ -22,9 +22,12 @@
 //! whose ids are its to send.
 
 use egui::{Color32, RichText};
-use hydra_model::RoomItem;
+use hydra_model::targetid::Style as Tags;
+use hydra_model::{GameState, RoomItem};
 use hydra_session::Snapshot;
-use hydra_ui::{RunLink, StyledRun};
+use hydra_ui::StyledRun;
+use hydra_ui::room::WaysOut;
+use hydra_ui::theme::Rgb;
 use serde::{Deserialize, Serialize};
 
 use crate::text;
@@ -77,7 +80,7 @@ pub(super) fn room(
     ui: &mut egui::Ui,
     snapshot: Option<&Snapshot>,
     parts: RoomParts,
-    (own, tags): (bool, Option<hydra_model::targetid::Style>),
+    (own, tags): (bool, Option<Tags>),
 ) -> Option<super::Clicked> {
     let Some(snapshot) = snapshot else {
         ui.weak("Room unknown");
@@ -89,37 +92,17 @@ pub(super) fn room(
     };
     let room = &snapshot.state.room;
     if parts.title {
-        let title = room.title.as_deref().map_or("Room unknown", bare);
-        let number = room
-            .id
-            .as_deref()
-            .map_or_else(String::new, |id| format!(" ({id})"));
         ui.label(
-            RichText::new(format!("[{title}]{number}"))
+            RichText::new(hydra_ui::room::heading(room))
                 .color(theme::color(ui.ctx(), T::RoomName))
                 .strong(),
         );
     }
-    let mut prose: Vec<StyledRun> = Vec::new();
-    if parts.description
-        && let Some(description) = &room.description
-    {
-        prose.extend(styled(description, false));
-    }
-    let seen = room.component("room objs");
-    if parts.objects
-        && !parts.apart
-        && let Some(seen) = seen
-    {
-        if !prose.is_empty() {
-            prose.push(plain("  "));
-        }
-        prose.extend(styled(seen, true));
-    }
+    let prose = hydra_ui::room::prose(room, (parts.description, parts.objects && !parts.apart));
     if !prose.is_empty() {
         said(ui, &prose);
     }
-    if parts.apart && seen.is_some() {
+    if parts.apart && room.component("room objs").is_some() {
         if parts.objects {
             let object = theme::color(ui.ctx(), T::Object);
             listed(&mut said, ui, "You also see", &room.objects, (object, None));
@@ -131,22 +114,21 @@ pub(super) fn room(
                 ui,
                 "Creatures",
                 &room.creatures,
-                (creature, tags.map(|style| (snapshot, style))),
+                (creature, tags.map(|style| (&snapshot.state, style))),
             );
         }
     }
     if parts.players && !room.players.is_empty() {
-        let player = theme::color(ui.ctx(), T::Player);
-        said(ui, &players(snapshot, player));
+        let player = rgb_of(theme::color(ui.ctx(), T::Player));
+        said(ui, &hydra_ui::room::players(room, player));
     }
     if parts.exits {
-        match (room.component("room exits"), &room.exits) {
-            (Some(exits), _) => said(ui, &styled(exits, false)),
-            (None, Some(exits)) if exits.is_empty() => {
-                ui.label("Obvious exits: none");
+        match hydra_ui::room::ways_out(Some(room)) {
+            WaysOut::Runs(runs) => said(ui, &runs),
+            WaysOut::None => {
+                ui.label(hydra_ui::room::NO_EXITS);
             }
-            (None, Some(exits)) => said(ui, &ways_out(exits)),
-            (None, None) => {
+            WaysOut::Unknown => {
                 ui.weak("Exits unknown");
             }
         }
@@ -170,7 +152,7 @@ pub(super) fn say(ui: &mut egui::Ui, runs: &[StyledRun], own: bool) -> Option<su
 /// live when `own`.
 pub(super) fn description(
     ui: &mut egui::Ui,
-    state: Option<&hydra_model::GameState>,
+    state: Option<&GameState>,
     own: bool,
 ) -> Option<super::Clicked> {
     let Some(description) = state.and_then(hydra_ui::room_description) else {
@@ -185,7 +167,7 @@ pub(super) fn description(
 /// when `own`. One line, cut short where it does not fit.
 pub(super) fn exits(
     ui: &mut egui::Ui,
-    state: Option<&hydra_model::GameState>,
+    state: Option<&GameState>,
     who: Option<&str>,
     own: bool,
 ) -> Option<super::Clicked> {
@@ -199,23 +181,18 @@ pub(super) fn exits(
 /// [`exits`], in a `ui` that keeps it to one line.
 fn ways_out_line(
     ui: &mut egui::Ui,
-    state: Option<&hydra_model::GameState>,
+    state: Option<&GameState>,
     who: Option<&str>,
     own: bool,
 ) -> Option<super::Clicked> {
-    let room = state.map(|state| &state.room);
     let mut runs: Vec<StyledRun> = who
         .map(|who| plain(&format!("{who} ")))
         .into_iter()
         .collect();
-    match (
-        room.and_then(|room| room.component("room exits")),
-        room.and_then(|room| room.exits.as_ref()),
-    ) {
-        (Some(exits), _) => runs.extend(styled(exits, false)),
-        (None, Some(exits)) if exits.is_empty() => runs.push(plain("Obvious exits: none")),
-        (None, Some(exits)) => runs.extend(ways_out(exits)),
-        (None, None) => {
+    match hydra_ui::room::ways_out(state.map(|state| &state.room)) {
+        WaysOut::Runs(exits) => runs.extend(exits),
+        WaysOut::None => runs.push(plain(hydra_ui::room::NO_EXITS)),
+        WaysOut::Unknown => {
             runs.push(plain("Exits unknown"));
             ui.weak(runs.iter().map(|run| run.text.as_str()).collect::<String>());
             return None;
@@ -224,140 +201,9 @@ fn ways_out_line(
     say(ui, &runs, own)
 }
 
-/// Who else is here, each a link to them, painted as the triggers paint a
-/// name.
-fn players(snapshot: &Snapshot, color: Color32) -> Vec<StyledRun> {
-    let mut runs = vec![plain("Also here: ")];
-    for (at, player) in snapshot.state.room.players.iter().enumerate() {
-        if at > 0 {
-            runs.push(plain(", "));
-        }
-        runs.extend(player_runs(player, color));
-    }
-    runs
-}
-
-/// A player in the room, a link to them, in `color`, the palette's for a
-/// player.
-pub(super) fn player_runs(player: &RoomItem, color: Color32) -> Vec<StyledRun> {
-    vec![StyledRun {
-        text: player.text.clone(),
-        color: Some(colour(color)),
-        link: Some(object(player)),
-        ..StyledRun::default()
-    }]
-}
-
-/// What a creature's tag needs: the snapshot its mark is in, and the look
-/// the player chose (`.targetid`).
-pub(super) type Tags<'a> = Option<(&'a Snapshot, hydra_model::targetid::Style)>;
-
-/// A creature or an object in the room, in `color`, a link to it, its
-/// tag after it when `tags` (`.targetid`), and what it is doing when the
-/// game says (`dead`, `lying down`).
-pub(super) fn item_runs(item: &RoomItem, (color, tags): (Color32, Tags<'_>)) -> Vec<StyledRun> {
-    let mut runs = vec![StyledRun {
-        text: item.text.clone(),
-        color: Some(colour(color)),
-        link: Some(object(item)),
-        ..StyledRun::default()
-    }];
-    let marked = tags.and_then(|(snapshot, style)| {
-        let creature = snapshot.state.creatures().get(item.id.parse().ok()?)?;
-        let (mark, health) = hydra_model::targetid::of(creature)?;
-        Some(hydra_model::targetid::tag(mark, style, Some(health)))
-    });
-    if let Some(tag) = marked {
-        runs.push(plain(&format!(" ({tag})")));
-    }
-    if let Some(status) = &item.status {
-        runs.push(plain(&format!(" ({status})")));
-    }
-    runs
-}
-
-/// An object the game named, its `words`, in `color`, a link to it by its
-/// `exist` id and `noun`, as the game's own link to it is.
-pub(super) fn object_run(words: &str, (exist, noun): (&str, &str), color: Color32) -> StyledRun {
-    StyledRun {
-        text: words.to_owned(),
-        color: Some(colour(color)),
-        link: Some(RunLink::Object {
-            exist: exist.to_owned(),
-            noun: noun.to_owned(),
-            coord: None,
-        }),
-        ..StyledRun::default()
-    }
-}
-
-/// The ways out the model holds, when the game sent no line of them, each
-/// a link that goes there.
-fn ways_out(exits: &[String]) -> Vec<StyledRun> {
-    let mut runs = vec![plain("Obvious exits: ")];
-    for (at, exit) in exits.iter().enumerate() {
-        if at > 0 {
-            runs.push(plain(", "));
-        }
-        runs.push(StyledRun {
-            text: exit.clone(),
-            link: Some(RunLink::Command {
-                command: exit.clone(),
-            }),
-            ..StyledRun::default()
-        });
-    }
-    runs
-}
-
-/// A link to `item` by its id, as the game's own link to it is.
-fn object(item: &RoomItem) -> RunLink {
-    RunLink::Object {
-        exist: item.id.clone(),
-        noun: item.noun.clone(),
-        coord: None,
-    }
-}
-
 /// `color` as a run's colour.
-fn colour(color: Color32) -> String {
-    crate::menu::hex([color.r(), color.g(), color.b()])
-}
-
-/// The room's name without the number the game adds to it when the player
-/// has room numbers shown: `Rawknuckle's, Watering Hole - 7503251`.
-fn bare(title: &str) -> &str {
-    match title.rsplit_once(" - ") {
-        Some((name, number))
-            if !number.is_empty() && number.chars().all(|c| c.is_ascii_digit()) =>
-        {
-            name
-        }
-        _ => title,
-    }
-}
-
-/// A component's runs as the window draws them; `creatures`, its bold runs
-/// in the creatures' colour, as the game's bold marks them.
-fn styled(runs: &hydra_protocol::runs::Runs, creatures: bool) -> Vec<StyledRun> {
-    runs.runs
-        .iter()
-        .map(|run| {
-            let bold = run.style.bold_depth > 0;
-            StyledRun {
-                text: run.text.clone(),
-                bold,
-                monospace: run.style.mono,
-                preset: if creatures && bold {
-                    Some("monsterbold".to_owned())
-                } else {
-                    run.style.preset.clone()
-                },
-                link: run.link.as_ref().and_then(RunLink::of),
-                ..StyledRun::default()
-            }
-        })
-        .collect()
+pub(super) fn rgb_of(color: Color32) -> Rgb {
+    [color.r(), color.g(), color.b()]
 }
 
 /// Words with no style of their own.
@@ -368,14 +214,14 @@ pub(super) fn plain(text: &str) -> StyledRun {
     }
 }
 
-/// `items` on one line after `label`, in `color`, each a link to it, drawn
-/// by `said`; nothing when there are none.
+/// `items` on one line after `label`, in `color`, each a link to it, its
+/// tag after it when `tags`; drawn by `said`; nothing when there are none.
 fn listed(
     said: &mut impl FnMut(&mut egui::Ui, &[StyledRun]),
     ui: &mut egui::Ui,
     label: &str,
     items: &[RoomItem],
-    look: (Color32, Tags<'_>),
+    (color, tags): (Color32, Option<(&GameState, Tags)>),
 ) {
     if items.is_empty() {
         return;
@@ -385,7 +231,7 @@ fn listed(
         if at > 0 {
             runs.push(plain(", "));
         }
-        runs.extend(item_runs(item, look));
+        runs.extend(hydra_ui::room::item_runs(item, rgb_of(color), tags, None));
     }
     said(ui, &runs);
 }
@@ -398,6 +244,7 @@ mod tests {
     use hydra_protocol::Frame;
     use hydra_protocol::frame::Style;
     use hydra_protocol::runs::{Run, Runs};
+    use hydra_ui::RunLink;
 
     /// Text in runs, each bold (a creature) or not.
     fn runs(parts: &[(&str, bool)]) -> Runs {

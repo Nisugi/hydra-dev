@@ -2,7 +2,8 @@
 //! areas laid out by hydra-mapper's engine and kept ([`Atlas`]), each
 //! character followed across them ([`Follower`]), and what the minimap
 //! draws ([`MinimapView`], [`MapScene`]). Loaded once for everyone who
-//! asks ([`shared`]): the minimaps, and travel (`hydra-travel`).
+//! asks ([`shared`]): the minimaps, and travel (`hydra-travel`); laid out
+//! once for every window and terminal that draws it ([`laid`]).
 //!
 //! The map, its decoder and its locator come from the `cena-map` crate,
 //! which the layout engine reads too.
@@ -10,6 +11,7 @@
 mod atlas;
 mod course;
 mod follow;
+mod laid;
 mod lay;
 mod next_door;
 pub(crate) mod ocean;
@@ -26,6 +28,7 @@ pub use atlas::{Atlas, Waiting};
 pub use cena_map::{Crossing, Map, Room, RoomId};
 pub use course::{Course, Leg};
 pub use follow::{Follower, PORTAL_NOUNS, WayOut, room_of, ways_out_of};
+pub use laid::{Laid, Ready, laid, laid_again};
 pub use ocean::{Bound, Heading, Ocean, OceanRoom, Port, ocean};
 pub use overrides::{Overrides, filed_area, pocket};
 pub use room::{Found, described, found};

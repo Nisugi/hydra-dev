@@ -219,14 +219,14 @@ pub(super) fn draw(
         Widget::FieldExperience => vital(
             ui,
             &named("Field"),
-            state.and_then(field_experience),
+            state.and_then(hydra_ui::sheet::field_experience),
             T::Mind,
             look,
         ),
         Widget::BloodPoints => vital(
             ui,
             &named("Blood Points"),
-            state.and_then(blood_points),
+            state.and_then(hydra_ui::sheet::blood_points),
             T::Blood,
             look,
         ),
@@ -345,17 +345,17 @@ pub(super) fn draw(
         ),
         Widget::Mind => character::mind(ui, state, &named, look),
         Widget::NextLevel => character::next_level(ui, state, &named, look),
-        Widget::Level => line(ui, named(&character::level(state))),
-        Widget::TrainingPoints => line(ui, named(&character::training(state))),
+        Widget::Level => line(ui, named(&hydra_ui::sheet::level(state))),
+        Widget::TrainingPoints => line(ui, named(&hydra_ui::sheet::training(state))),
         Widget::ConvertedTrainingPoints => {
-            line(ui, named(&character::converted_training(state)));
+            line(ui, named(&hydra_ui::sheet::converted_training(state)));
         }
         Widget::ExperienceTotals => scrolled(ui, &mut |ui| character::experience(ui, state)),
         Widget::Prepared => {
             let label = named(&labels::label(widget, chosen.label.as_ref()));
             return spell_hand(ui, &label, state, seen.who.is_none());
         }
-        Widget::Society => line(ui, named(&character::society(state))),
+        Widget::Society => line(ui, named(&hydra_ui::sheet::society(state))),
         Widget::Resources => scrolled(ui, &mut |ui| character::resources(ui, state)),
         Widget::Objectives => scrolled(ui, &mut |ui| character::objectives(ui, state)),
         Widget::Indicator(indicator) => {
@@ -461,41 +461,6 @@ fn vital(ui: &mut egui::Ui, label: &str, vital: Option<Vital>, token: T, look: O
     let color = theme::color(ui.ctx(), token);
     let drawn = as_looks(ui, Bar::new(label, amount).fill(color), look);
     ui.add(drawn.fitted(ui));
-}
-
-/// `current` of `max` as a vital is: its percent, and the pair.
-fn out_of(current: u64, max: u64) -> Option<Vital> {
-    let percent = current.saturating_mul(100).checked_div(max)?;
-    Some(Vital {
-        percent: u32::try_from(percent.min(100)).unwrap_or(100),
-        current: i32::try_from(current).ok(),
-        max: i32::try_from(max).ok(),
-    })
-}
-
-/// Field experience against its most, as the mind bar's `field_exp` and
-/// `max_field_exp` say.
-fn field_experience(state: &GameState) -> Option<Vital> {
-    let experience = &state.character.experience;
-    out_of(
-        experience.field_experience?.into(),
-        experience.field_experience_max?.into(),
-    )
-}
-
-/// The Betrayer panel's `Blood Points: 50`, out of 100: a label in the
-/// game's `BetrayerPanel` dialog, seen in game logs from 0 to 100.
-fn blood_points(state: &GameState) -> Option<Vital> {
-    let panel = state.dialogs.get("BetrayerPanel")?;
-    let points = panel.parts.iter().find_map(|(id, part)| match part {
-        hydra_model::state::dialogs::Part::Label(text) if id == "lblBPs" => text
-            .strip_prefix("Blood Points:")?
-            .trim()
-            .parse::<u64>()
-            .ok(),
-        _ => None,
-    })?;
-    out_of(points, 100)
 }
 
 /// `bar` as `look` says, its images among it.
@@ -665,37 +630,25 @@ fn room_list(
     snapshot: Option<&Snapshot>,
     tags: Option<hydra_model::targetid::Style>,
 ) -> Option<Vec<Vec<StyledRun>>> {
-    let snapshot = snapshot?;
-    let room = &snapshot.state.room;
-    let things = |items: &[RoomItem], look| {
-        room.component("room objs").is_some().then(|| {
-            items
-                .iter()
-                .map(|item| super::described::item_runs(item, look))
-                .collect()
-        })
-    };
-    // Hostile when the game first said, whatever it says now: a sympathied
-    // creature still is, and is the Targets list's.
-    let hostile = |item: &RoomItem| {
-        item.id
-            .parse()
-            .ok()
-            .and_then(|id| snapshot.state.creatures().get(id))
-            .and_then(hydra_model::CreatureInstance::hostile_when_first_seen)
-            == Some(true)
+    let state = &snapshot?.state;
+    state.room.component("room objs")?;
+    let things = |items: Vec<&RoomItem>, token, tags| {
+        let color = super::described::rgb_of(theme::color(ctx, token));
+        items
+            .into_iter()
+            .map(|item| hydra_ui::room::item_runs(item, color, tags, None))
+            .collect()
     };
     if *widget == Widget::Objects {
-        return things(&room.objects, (theme::color(ctx, T::Object), None));
+        return Some(things(state.room.objects.iter().collect(), T::Object, None));
     }
-    let npcs: Vec<RoomItem> = room
-        .creatures
-        .iter()
-        .filter(|item| !hostile(item))
-        .cloned()
-        .collect();
-    let creature = theme::color(ctx, T::Creature);
-    things(&npcs, (creature, tags.map(|style| (snapshot, style))))
+    // Hostile when the game first said, whatever it says now: a sympathied
+    // creature still is, and is the Targets list's.
+    Some(things(
+        hydra_ui::room::npcs(state),
+        T::Creature,
+        tags.map(|style| (state, style)),
+    ))
 }
 
 /// Hydra's own messages, the newest at the bottom.

@@ -38,8 +38,9 @@ pub(super) fn set(
         ("words", to) => look.says.words = to.map_or(Ok(default.says.words), on)?,
         ("clock", to) => look.clock = to.map_or(Ok(default.clock), on)?,
         ("color", Some(to)) => {
-            look.color =
-                Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?);
+            look.color = Some(
+                hydra_ui::settings::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?,
+            );
         }
         ("color", None) => look.color = None,
         ("ring", Some(to)) => {
@@ -86,7 +87,7 @@ pub(crate) fn thresholds(written: &str) -> Result<Vec<Threshold>, String> {
                     .filter(|from| *from <= 100)
                     .ok_or_else(|| format!("{from:?} is not a percent from 0 to 100"))
                     .and_then(|from| {
-                        crate::menu::rgb(&color)
+                        hydra_ui::settings::rgb(&color)
                             .map(|color| Threshold { from, color })
                             .ok_or_else(|| format!("{color:?} is not a colour #rrggbb"))
                     }),

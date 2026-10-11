@@ -10,15 +10,14 @@
 //! scale, as they are laid out at half it. Aboard a ship it says where the
 //! ship is, its heading and its wheel.
 //!
-//! The map is loaded once for every terminal, on a thread of its own the
-//! first time a minimap is drawn, and every area then laid out on the
-//! spare cores; until then the widget says it is loading.
+//! The map is laid out once for the process (`hydra_map::laid`), the
+//! windows and every terminal drawing from the same, the first time a
+//! minimap asks; until then the widget says it is loading.
 
 use std::collections::HashMap;
-use std::path::Path;
-use std::sync::{Arc, Once, OnceLock};
+use std::sync::Arc;
 
-use hydra_map::{Atlas, EdgeKind, Follower, Map, MapScene, MinimapView, Sailing};
+use hydra_map::{EdgeKind, Follower, Laid, MapScene, MinimapView, Sailing};
 use hydra_ui::theme::Token;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -28,9 +27,6 @@ use super::{PRESS, Seen, State, line};
 use crate::hits::{Hits, Target};
 use crate::text::Piece;
 use crate::theme::Colors;
-
-/// The map and its areas, or why there is none.
-type Ready = Result<(Arc<Map>, Arc<Atlas>), String>;
 
 /// Dots a cell of the map's sheet outdoors, at the zoom of its own.
 const SCALE: f32 = 1.5;
@@ -72,38 +68,6 @@ impl Rank {
     }
 }
 
-/// The map, loaded the first time it is asked for, its areas' layouts kept
-/// in the data folder `data`: `None` while it loads.
-fn loaded(data: &Path) -> Option<&'static Ready> {
-    static READY: OnceLock<Ready> = OnceLock::new();
-    static ASKED: Once = Once::new();
-    if let Some(ready) = READY.get() {
-        return Some(ready);
-    }
-    ASKED.call_once(|| {
-        let data = data.to_owned();
-        let started = std::thread::Builder::new()
-            .name("tui-map".to_owned())
-            .spawn(move || {
-                let loaded = hydra_mem::part(hydra_mem::Part::Map, || {
-                    hydra_map::shared().clone().map(|loaded| {
-                        // The player's corrections laid over the map before
-                        // it is laid out.
-                        let overrides = hydra_map::Overrides::load(&data);
-                        let map = Arc::new(overrides.applied(&loaded.map));
-                        let atlas = Atlas::start(&map, &loaded.hash, &data);
-                        (map, atlas)
-                    })
-                });
-                let _ = READY.set(loaded);
-            });
-        if let Err(why) = started {
-            let _ = READY.set(Err(format!("the map could not be loaded: {why}")));
-        }
-    });
-    READY.get()
-}
-
 /// The step of zoom after `zoom`, in or out, within its bounds.
 pub(super) fn zoomed(zoom: i8, inward: bool) -> i8 {
     let next = if inward { zoom + 1 } else { zoom - 1 };
@@ -111,29 +75,29 @@ pub(super) fn zoomed(zoom: i8, inward: bool) -> i8 {
 }
 
 /// Draw the minimap of the character `seen` draws, followed by its
-/// follower in `followers`, zoomed as `state` keeps it.
+/// follower in `followers`, zoomed as `state` keeps it; the map laid out
+/// held in `map` while the screen draws from it, asked for again each time
+/// so a map laid out again is drawn from at once.
 pub(super) fn draw(
     buf: &mut Buffer,
     area: Rect,
     (seen, hits): (&Seen<'_>, &mut Hits),
-    (state, followers): (&mut State, &mut HashMap<String, Follower>),
+    (state, followers, map): (
+        &mut State,
+        &mut HashMap<String, Follower>,
+        &mut Option<Arc<Laid>>,
+    ),
 ) {
     let colors = seen.colors;
     let Some((_, data)) = seen.seated else {
         return line(buf, area, &[Piece::new("No map here.", colors.muted())]);
     };
     let key = seen.key().unwrap_or_default();
-    let view = match (loaded(data), seen.snapshot) {
-        (None, _) => MinimapView::Waiting("The map is loading…".to_owned()),
-        (Some(Err(why)), _) => MinimapView::Waiting(format!("No map: {why}.")),
-        (Some(Ok(_)), None) => MinimapView::Waiting("Where you are is not known yet.".to_owned()),
-        (Some(Ok((map, atlas))), Some(snapshot)) => {
-            followers
-                .entry(key.clone())
-                .or_default()
-                .view(map, atlas, &snapshot.state)
-        }
-    };
+    let laid = map.insert(hydra_map::laid(data));
+    let view = laid.view(
+        followers.entry(key.clone()).or_default(),
+        seen.snapshot.map(|snapshot| &snapshot.state),
+    );
     drawn(
         buf,
         area,

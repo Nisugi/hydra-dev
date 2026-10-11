@@ -13,10 +13,9 @@
 //! The four vitals say their label and percent over their bar: a card is
 //! small.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use hydra_board::Seat;
 use hydra_board::card::Custom;
@@ -46,9 +45,6 @@ pub const NARROWEST: u16 = 24;
 
 /// The fewest rows a card's inside has.
 pub const SHORTEST: u16 = 4;
-
-/// How long a character's printed game state is kept for its fields.
-const PRINT_KEPT: Duration = Duration::from_millis(500);
 
 /// `points` of the design as cells, `per` points to a cell.
 fn cells(points: f32, per: f32) -> u16 {
@@ -161,30 +157,20 @@ impl Button {
 }
 
 /// What the cards keep between frames: each character's game state as
-/// printed, for its card's fields -- one print for every field of a card,
-/// made again once it is [`PRINT_KEPT`] old -- and what each card's
+/// printed, by its seat, for its card's fields -- one print for every
+/// field of a card, taken again once it is old -- and what each card's
 /// widgets keep of their own.
 #[derive(Debug, Default)]
 pub struct Kept {
-    prints: HashMap<u32, (Instant, Vec<printed::Line>)>,
+    prints: printed::Prints<u32>,
     widgets: States,
 }
 
 impl Kept {
-    /// Seat `id`'s print of `state`, as kept or made now.
-    fn print(&mut self, id: u32, state: &GameState, now: Instant) -> &[printed::Line] {
-        let print = || printed::tree(&format!("{state:#?}"));
-        let kept = self.prints.entry(id).or_insert_with(|| (now, print()));
-        if now.saturating_duration_since(kept.0) >= PRINT_KEPT {
-            *kept = (now, print());
-        }
-        &kept.1
-    }
-
     /// Only the prints of `seats` kept: the others have left.
     pub fn keep_only(&mut self, seats: &[Arc<Seat>]) {
         self.prints
-            .retain(|id, _| seats.iter().any(|seat| seat.id == *id));
+            .retain(|id| seats.iter().any(|seat| seat.id == *id));
     }
 }
 
@@ -221,7 +207,8 @@ pub fn draw(
                 let said = state.map_or_else(
                     || "—".to_owned(),
                     |state| {
-                        printed::value(printed::top(kept.print(seat.id, state, now)), path)
+                        let print = kept.prints.print(seat.id, state, now);
+                        printed::value(printed::top(&print.tree), path)
                             .unwrap_or_else(|| "not found".to_owned())
                     },
                 );

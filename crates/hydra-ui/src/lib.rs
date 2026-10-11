@@ -17,10 +17,18 @@
 //!   prompts and echoes left out, Hydra's answers.
 //! - [`printed`]: the game state's print as a tree, and a value found in it.
 //! - [`complete`]: a line typed finished, by the ghost and by Tab.
+//! - [`sheet`]: the character sheet in words: the gauges' words, field
+//!   experience, blood points, and the lines the sheet's widgets say.
+//! - [`room`]: the room's parts as runs, its targets, its fighters.
+//! - [`effects`]: the effect lists' rows, the player's own timers, and the
+//!   spell circles' colours.
+//! - [`quick`]: the quick bar's pages and the parts of the one shown.
+//! - [`settings`]: a settings page, and how a value is shown and typed.
 
 pub mod bounty;
 pub mod complete;
 pub mod condition;
+pub mod effects;
 pub mod emoji;
 #[doc(hidden)]
 pub mod fixture;
@@ -37,8 +45,11 @@ pub mod merge;
 mod object_menu;
 pub mod perf;
 pub mod printed;
+pub mod quick;
+pub mod room;
 mod run;
 pub mod settings;
+pub mod sheet;
 pub mod sorter;
 pub mod story;
 pub mod theme;

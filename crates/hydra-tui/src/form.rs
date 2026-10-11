@@ -19,7 +19,7 @@
 //! is typed that is not of its kind is refused here, before anything is
 //! asked, and why is said under the rows.
 
-use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::settings::{Change, Page, Row, RowKind, Value, clock, clock_read, shown, typed};
 use hydra_ui::theme::{Token, hex, parse_hex};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -964,27 +964,6 @@ fn gauge(part: f64, colors: &Colors) -> [(String, Style); 2] {
     ]
 }
 
-/// A value as a field shows it: a list's items joined by commas.
-#[must_use]
-fn shown(value: &Value) -> String {
-    match value {
-        Value::Unset => String::new(),
-        Value::On(on) => on.to_string(),
-        Value::Text(text) => text.clone(),
-        Value::List(items) => items.join(", "),
-        Value::Map(pairs) => pairs
-            .iter()
-            .map(|(name, value)| format!("{name} = {value}"))
-            .collect::<Vec<_>>()
-            .join(", "),
-        Value::Table(rows) => rows
-            .iter()
-            .map(|cells| cells.join(" | "))
-            .collect::<Vec<_>>()
-            .join(", "),
-    }
-}
-
 /// What was typed for a setting of `kind`, as the change writes it: a
 /// colour `#rrggbb`, a font by its name or none for the theme's, a time of
 /// day as hours, and the rest as [`typed`] writes them.
@@ -1012,67 +991,6 @@ fn value_typed(kind: &RowKind, text: &str) -> Result<Option<String>, String> {
             .ok_or_else(|| "a time of day, as 14:15".to_owned()),
         kind => typed(kind, text).map(Some),
     }
-}
-
-/// What was typed for a setting of `kind`, written as it would be typed
-/// after the setting's own command: a number as it is, words quoted, a list
-/// in brackets.
-///
-/// # Errors
-///
-/// What was typed is not of that kind, in words for the player.
-fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
-    let text = text.trim();
-    let items = || {
-        text.split([',', ' '])
-            .map(str::trim)
-            .filter(|item| !item.is_empty())
-    };
-    match kind {
-        RowKind::Whole { min, max } => match text.parse::<u32>() {
-            Ok(n) if (*min..=*max).contains(&n) => Ok(n.to_string()),
-            _ => Err(format!("a whole number from {min} to {max}")),
-        },
-        RowKind::Number { min, max } | RowKind::Slider { min, max, .. } => {
-            match text.parse::<f64>() {
-                Ok(n) if (*min..=*max).contains(&n) => Ok(text.to_owned()),
-                _ => Err(format!("a number from {min} to {max}")),
-            }
-        }
-        RowKind::Text => Ok(quoted(text)),
-        RowKind::Numbers => {
-            let numbers: Result<Vec<u32>, _> = items().map(str::parse::<u32>).collect();
-            numbers
-                .map(|numbers| {
-                    let listed: Vec<String> = numbers.iter().map(u32::to_string).collect();
-                    format!("[{}]", listed.join(", "))
-                })
-                .map_err(|_| "whole numbers, separated by commas".to_owned())
-        }
-        RowKind::Words => {
-            let words: Vec<String> = text
-                .split(',')
-                .map(str::trim)
-                .filter(|word| !word.is_empty())
-                .map(quoted)
-                .collect();
-            Ok(format!("[{}]", words.join(", ")))
-        }
-        RowKind::Toggle
-        | RowKind::Map
-        | RowKind::Choice(_)
-        | RowKind::Color
-        | RowKind::Font
-        | RowKind::Table(_)
-        | RowKind::TimeOfDay
-        | RowKind::Buttons(_)
-        | RowKind::Heading => Err("changed another way".to_owned()),
-    }
-}
-
-/// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
-fn quoted(text: &str) -> String {
-    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
 /// A number's value `from` moved a step up or down (`up`), ten steps when
@@ -1142,26 +1060,6 @@ fn hours(value: &Value) -> f64 {
         .filter(|hours| hours.is_finite())
         .unwrap_or(12.0)
         .clamp(0.0, 24.0)
-}
-
-/// `hours` from midnight as a clock reads them: `14:15`.
-fn clock(hours: f64) -> String {
-    let whole = hours.floor();
-    let minutes = ((hours - whole) * 60.0).round();
-    format!("{whole:02.0}:{minutes:02.0}")
-}
-
-/// A time of day typed as a clock reads it (`14:15`) or as hours
-/// (`14.25`): hours from midnight.
-fn clock_read(text: &str) -> Option<f64> {
-    let text = text.trim();
-    match text.split_once(':') {
-        Some((hours, minutes)) => {
-            Some(hours.trim().parse::<f64>().ok()? + minutes.trim().parse::<f64>().ok()? / 60.0)
-        }
-        None => text.parse().ok(),
-    }
-    .filter(|hours| hours.is_finite())
 }
 
 #[cfg(test)]

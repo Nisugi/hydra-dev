@@ -10,7 +10,8 @@
 //! in while it is open.
 //!
 //! What a frontend keeps in files besides: the keybinds ([`keys`]), the hub
-//! card's design ([`card`]) and what each character typed ([`history`]).
+//! card's design ([`card`]), what each character typed ([`history`]) and
+//! the effects it tracks ([`tracked`]).
 //!
 //!
 pub mod binding;
@@ -27,6 +28,7 @@ pub mod pad;
 pub mod seat;
 pub mod sessions;
 pub mod store;
+pub mod tracked;
 pub mod trainer;
 pub mod upkeep;
 
