@@ -13,25 +13,35 @@ on:
 env:
   RUST_BACKTRACE: 1
 
+# Linux runs on the author's own Ubuntu machine, registered as a runner:
+# its libraries, its Vulkan device and its cargo target are there to stay,
+# so the steps that fit out one of GitHub's machines are skipped on it.
+# Windows runs on GitHub's machine for now.
 jobs:
   check:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - name: linux
+            runs-on: [self-hosted, Linux]
+          - name: windows
+            runs-on: windows-latest
+    runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       # The Linux runner has some fourteen gigabytes free, and the
       # workspace's debug test binaries are more: the toolchains Hydra never
       # uses make room.
       - name: Free disk space
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
           df -h /
@@ -41,7 +51,7 @@ jobs:
       # through wgpu, and the runner has no GPU: Mesa's lavapipe is a Vulkan
       # device on the CPU, which egui_kittest prefers when it is there.
       - name: Install libraries
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.environment == 'github-hosted'
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev libspeechd-dev libclang-dev \
@@ -51,7 +61,7 @@ jobs:
       # Vulkan loader from the SDK, since a runner has no GPU driver to
       # bring one. VK_DRIVER_FILES points the loader at lavapipe alone.
       - name: Install a Vulkan device on the CPU
-        if: runner.os == 'Windows'
+        if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         shell: bash
         env:
           VULKAN_SDK_VERSION: "1.4.357.0"
@@ -80,7 +90,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: snapshot-diffs-${{ matrix.os }}
+          name: snapshot-diffs-${{ matrix.name }}
           path: |
             crates/hydra-gui/tests/snapshots/*.diff.png
             crates/hydra-gui/tests/snapshots/*.new.png
