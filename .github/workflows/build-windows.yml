@@ -1,0 +1,75 @@
+# Hydra for Windows: hydra.exe built in release, signed when the Azure
+# Trusted Signing secrets are set, and zipped. Called by release.yml, or run
+# by hand to try one platform alone.
+name: build-windows
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Build (Windows x86_64)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      # rust-toolchain.toml pins the version; rustup's file override wins.
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release -p hydra
+
+      # An unsigned Rust exe with few downloads trips Defender's heuristics.
+      # Without the secrets the exe ships unsigned, with a warning.
+      - name: Decide whether signing secrets exist
+        id: winsign
+        shell: pwsh
+        env:
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+        run: |
+          if ($env:AZURE_CLIENT_ID) {
+            "enabled=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "enabled=false" >> $env:GITHUB_OUTPUT
+            Write-Output "::warning::AZURE_CLIENT_ID not set - shipping an unsigned hydra.exe"
+          }
+
+      # The signing action installs a module from PSGallery, which newer
+      # runner images no longer register.
+      - name: Register PSGallery
+        if: steps.winsign.outputs.enabled == 'true'
+        shell: pwsh
+        run: |
+          if (-not (Get-PSRepository -Name PSGallery -ErrorAction SilentlyContinue)) {
+            Register-PSRepository -Default
+          }
+          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+
+      - name: Sign hydra.exe
+        if: steps.winsign.outputs.enabled == 'true'
+        uses: azure/trusted-signing-action@v0.5.1
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.AZURE_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.AZURE_CODE_SIGNING_NAME }}
+          certificate-profile-name: ${{ secrets.AZURE_CERT_PROFILE_NAME }}
+          files-folder: target/release
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path target/release/hydra.exe -DestinationPath dist/hydra-windows-x86_64.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-dist
+          path: dist/*.zip
+          if-no-files-found: error

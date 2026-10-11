@@ -1,0 +1,162 @@
+# A release: a tag v0.1.0 or v0.1.0-beta.1 pushed builds every platform and
+# publishes a GitHub release of whatever built, with checksums and notes
+# from the commits since the previous tag. A beta tag makes a prerelease.
+# The iOS build goes to TestFlight, not to the release's files.
+#
+# The macOS and iOS jobs run on GitHub's Mac runners, which the private
+# repository's free minutes pay for at ten times the rate. Point them at a
+# runner of your own by dispatching with the runner inputs, or by changing
+# the defaults below.
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The tag to release, such as v0.1.0-beta.1"
+        required: true
+        type: string
+      mac_runner:
+        description: "Runner for macOS: macos-latest, or self-hosted"
+        type: string
+        default: macos-latest
+      ios_runner:
+        description: "Runner for iOS: macos-26, or self-hosted"
+        type: string
+        default: macos-26
+
+jobs:
+  # The binary reports the version in Cargo.toml, so a tag that disagrees
+  # with it would ship a release that lies about itself.
+  version:
+    name: Tag matches Cargo.toml
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      plain: ${{ steps.v.outputs.plain }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag || github.ref_name }}"
+          [[ "$TAG" =~ ^v[0-9] ]] || { echo "::error::'$TAG' is not a version tag"; exit 1; }
+          VERSION="${TAG#v}"
+          CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "$VERSION" != "$CARGO" ]; then
+            echo "::error::Tag $TAG does not match the workspace version $CARGO; bump Cargo.toml before tagging."
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          # x.y.z with any -beta.N dropped, for the Apple bundles.
+          echo "plain=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/build-windows.yml
+    secrets: inherit
+
+  macos:
+    needs: version
+    uses: ./.github/workflows/build-macos.yml
+    secrets: inherit
+    with:
+      runner: ${{ inputs.mac_runner || 'macos-latest' }}
+      version: ${{ needs.version.outputs.plain }}
+
+  ios:
+    needs: version
+    uses: ./.github/workflows/build-ios.yml
+    secrets: inherit
+    with:
+      runner: ${{ inputs.ios_runner || 'macos-26' }}
+      version: ${{ needs.version.outputs.plain }}
+
+  release:
+    name: Publish the release
+    runs-on: ubuntu-latest
+    needs: [version, windows, macos, ios]
+    # Publish what built rather than lose every file to one platform's
+    # failure; the notes name what is missing, and a re-run of the failed
+    # jobs adds their files to this same release.
+    if: ${{ !cancelled() && needs.version.result == 'success' && contains(needs.*.result, 'success') }}
+    permissions:
+      contents: write
+    steps:
+      # Full history and tags: the notes need the previous tag.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        shell: bash
+        run: |
+          cd dist
+          shopt -s nullglob
+          files=(*.zip *.dmg)
+          if [ ${#files[@]} -gt 0 ]; then
+            sha256sum "${files[@]}" | tee SHA256SUMS.txt
+          else
+            : > SHA256SUMS.txt
+          fi
+
+      - name: Notes from the commits
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          WINDOWS: ${{ needs.windows.result }}
+          MACOS: ${{ needs.macos.result }}
+          IOS: ${{ needs.ios.result }}
+        run: |
+          set -euo pipefail
+          PREV=$(git describe --tags --abbrev=0 "$TAG^" 2>/dev/null || true)
+          RANGE="${PREV:+$PREV..}$TAG"
+          {
+            missing=()
+            [ "$WINDOWS" = success ] || missing+=("Windows")
+            [ "$MACOS" = success ] || missing+=("macOS")
+            [ "$IOS" = success ] || missing+=("iOS (TestFlight)")
+            if [ ${#missing[@]} -gt 0 ]; then
+              echo "> [!WARNING]"
+              echo "> Incomplete: these builds failed and their files are absent."
+              echo "> A re-run of the failed jobs adds them to this release."
+              for m in "${missing[@]}"; do echo "> - $m"; done
+              echo
+            fi
+            echo "HydraFE for the phone ships through TestFlight, not as a file here."
+            echo
+            if [ -n "$PREV" ]; then
+              echo "### Changes since $PREV"
+            else
+              echo "### Changes"
+            fi
+            git log "$RANGE" --no-merges --format='- %s'
+          } > notes.md
+          cat notes.md
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: Hydra ${{ needs.version.outputs.tag }}
+          body_path: notes.md
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          files: |
+            dist/*.zip
+            dist/*.dmg
+            dist/SHA256SUMS.txt
+          fail_on_unmatched_files: false

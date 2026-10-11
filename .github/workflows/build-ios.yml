@@ -1,0 +1,144 @@
+# HydraFE for the phone: Hydra built for aarch64-apple-ios, the Xcode project
+# generated from ios/project.yml, archived and uploaded to TestFlight. The
+# app signs automatically on the team, with the App Store Connect key
+# allowed to make and renew the profile. Called by release.yml, or run by
+# hand to send one build.
+#
+# Secrets: APPLE_DISTRIBUTION_P12_BASE64 and APPLE_DISTRIBUTION_P12_PASSWORD
+# (an "Apple Distribution" certificate exported as p12), and the App Store
+# Connect key: APPSTORE_API_PRIVATE_KEY, APPSTORE_API_KEY_ID,
+# APPSTORE_ISSUER_ID. Without them the job stops before the archive, with a
+# warning, so a release without them still publishes the other platforms.
+name: build-ios
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: "Runner label: macos-26, or self-hosted"
+        type: string
+        default: macos-26
+      version:
+        description: "Plain x.y.z for the app; empty keeps project.yml's"
+        type: string
+        default: ""
+  workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner label: macos-26, or self-hosted"
+        type: string
+        default: macos-26
+      version:
+        description: "Plain x.y.z for the app; empty keeps project.yml's"
+        type: string
+        default: ""
+
+jobs:
+  ios:
+    name: Build (iOS, TestFlight upload)
+    # App Store Connect takes only builds made with the current iOS SDK, so
+    # the runner is pinned to the Xcode that has it.
+    runs-on: ${{ inputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Hydra for the phone
+        run: cargo build --release -p hydra-ios --target aarch64-apple-ios
+
+      - name: Generate the Xcode project
+        run: |
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      - name: Decide whether the Apple secrets exist
+        id: apple
+        env:
+          P12: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          ASC: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          if [ -n "$P12" ] && [ -n "$ASC" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Apple signing secrets not set - no TestFlight upload"
+          fi
+
+      - name: Import the distribution certificate into a temporary keychain
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.APPLE_DISTRIBUTION_P12_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          echo "$P12_BASE64" | base64 -d > "$RUNNER_TEMP/distribution.p12"
+          security import "$RUNNER_TEMP/distribution.p12" -k "$KEYCHAIN" \
+            -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/distribution.p12"
+          # Without this codesign waits forever on a keychain prompt no one can answer.
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+
+      - name: Write the App Store Connect key
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          ASC_PRIVATE_KEY: ${{ secrets.APPSTORE_API_PRIVATE_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_PRIVATE_KEY" > "$RUNNER_TEMP/asc/AuthKey.p8"
+
+      - name: Archive
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          # CFBundleShortVersionString is plain x.y.z; anything else keeps
+          # project.yml's. The build number is the run number: App Store
+          # Connect refuses a repeat.
+          MARKETING=()
+          if [[ "$VERSION" =~ ^[0-9]+(\.[0-9]+){2}$ ]]; then
+            MARKETING=("MARKETING_VERSION=$VERSION")
+          fi
+          xcodebuild archive \
+            -project ios/HydraFE.xcodeproj \
+            -scheme HydraFE \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/HydraFE.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$APPSTORE_API_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID" \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            "${MARKETING[@]}"
+
+      - name: Upload to TestFlight
+        if: steps.apple.outputs.enabled == 'true'
+        env:
+          APPSTORE_API_KEY_ID: ${{ secrets.APPSTORE_API_KEY_ID }}
+          APPSTORE_ISSUER_ID: ${{ secrets.APPSTORE_ISSUER_ID }}
+        run: |
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/HydraFE.xcarchive" \
+            -exportOptionsPlist ios/ExportOptions.plist \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/asc/AuthKey.p8" \
+            -authenticationKeyID "$APPSTORE_API_KEY_ID" \
+            -authenticationKeyIssuerID "$APPSTORE_ISSUER_ID"
+
+      - name: Delete the temporary keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" 2>/dev/null || true
