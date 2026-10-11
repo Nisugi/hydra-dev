@@ -17,8 +17,9 @@ jobs:
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      # ALSA for the audio crate, udev for the gamepad crate, clang for bindgen.
-      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libclang-dev
+      # ALSA for the audio crate, udev for the gamepad crate, speech-dispatcher
+      # for text to speech, clang for bindgen.
+      - run: sudo apt-get update && sudo apt-get install -y pkg-config libasound2-dev libudev-dev libspeechd-dev libclang-dev
         if: runner.os == 'Linux'
       - run: cargo fmt --check
         if: matrix.os == 'ubuntu-latest'
