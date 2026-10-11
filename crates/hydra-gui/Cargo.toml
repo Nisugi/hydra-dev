@@ -55,6 +55,13 @@ winit = { version = "0.30", default-features = false }
 image = { version = "0.25", default-features = false, features = ["png"] }
 # The web page's address as a code a phone's camera opens, drawn by the hub.
 qrcode = { version = "0.14", default-features = false }
+# A frame pack fetched on a click from the studio's catalogue: the HTTP
+# stack hydra-net already builds, blocking on a thread of its own. The pack
+# is installed by gs_studio's own pack module (`gs_base::packs`), which
+# checks its SHA-256, keeps a ledger and updates safely; the same commit as
+# `injury_doll`, since both come from the one repository.
+reqwest = { version = "0.12", default-features = false, features = ["native-tls", "blocking"] }
+gs_base = { git = "https://github.com/Nisugi/gs_studio", branch = "main" }
 # A highlight's sound and notification, played on a thread of their own:
 # rodio with four common audio formats; notify-rust on tokio for Linux's
 # D-Bus, where its default would bring a second executor.

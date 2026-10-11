@@ -788,12 +788,20 @@ impl App {
                     symbol: seat.symbol(),
                     commands: &commands,
                 };
+                // The theme's frame, when it names one: the content keeps
+                // inside it, and it is painted over the panel after.
+                let framed = crate::frames::worn(ui.ctx());
+                let margin = framed.as_deref().map_or(0.0, crate::frames::margin);
                 asked.extend(
                     egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
+                        .frame(egui::Frame::NONE.inner_margin(margin))
                         .show(ui, |ui| play.show(ui, &view))
                         .inner,
                 );
+                if let Some(framed) = &framed {
+                    let bound = ui.max_rect().shrink(crate::frames::inset(framed));
+                    crate::frames::paint(ui.ctx(), ui.painter(), framed, &[bound]);
+                }
                 if let Some(binds) = pad_here {
                     if pad.legend {
                         crate::pad::legend(ui.ctx(), binds, &pad_held);
@@ -888,6 +896,8 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let began = Instant::now();
         let context = ui.ctx().clone();
+        // Where every window finds the frames its theme names.
+        crate::frames::keep_frames(&context, &self.data);
         // What every window opening this frame is made at; the zoom set
         // below takes from the next.
         self.placements.drawn_at(context.zoom_factor());

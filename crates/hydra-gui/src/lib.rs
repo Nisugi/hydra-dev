@@ -22,6 +22,7 @@ mod explorer;
 #[cfg(test)]
 mod fixture;
 mod fonts;
+mod frames;
 mod highlight_editor;
 mod hotbar_editor;
 mod hotbars;

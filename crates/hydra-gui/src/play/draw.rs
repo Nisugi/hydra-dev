@@ -530,8 +530,22 @@ pub(super) fn holder(
 ) -> egui::Rect {
     let inside = ui.available_rect_before_wrap();
     ui.set_min_size(inside.size());
+    // The theme's frame, when it names one: the room it takes inside the
+    // window's bound, so its outline and stickers are not clipped.
+    let framed = crate::frames::worn(ui.ctx());
+    let room = framed.as_deref().map_or(0.0, crate::frames::margin);
+    let area = inside.shrink(room);
     match holds {
-        Holds::One(placed) => shown(ui, placed, drawing),
+        Holds::One(placed) => {
+            if let Some(framed) = &framed {
+                let mut child = ui.new_child(UiBuilder::new().max_rect(area));
+                shown(&mut child, placed, drawing);
+                ui.advance_cursor_after_rect(inside);
+                crate::frames::paint(ui.ctx(), ui.painter(), framed, &[area]);
+            } else {
+                shown(ui, placed, drawing);
+            }
+        }
         Holds::Custom(custom) => {
             // Not to the pass egui lays a window out in at its narrowest as
             // a resize begins, then discards: kept to it, a narrow cell came
@@ -541,77 +555,33 @@ pub(super) fn holder(
             // scale with the window.
             if ui.is_sizing_pass() {
             } else if drawing.arranging {
-                custom.keep(inside.size());
+                custom.keep(area.size());
             } else {
-                custom.fit(inside.size());
+                custom.fit(area.size());
             }
             if custom.cells.is_empty() {
-                ui.new_child(UiBuilder::new().max_rect(inside.shrink(4.0)))
+                ui.new_child(UiBuilder::new().max_rect(area.shrink(4.0)))
                     .weak("Empty. With Arrange on, in the Layout menu, drop widgets here.");
             }
             let shape = theme::shape(ui.ctx());
+            // With a frame, the cells are set apart by its thickness and the
+            // edge fills the gap; the cells as they touch are what it is
+            // laid on.
+            let gap = framed
+                .as_deref()
+                .map_or(shape.pane_gap, hydra_ui::frame::Frame::gap);
+            let mut touching = Vec::with_capacity(custom.cells.len());
             let strip = theme::tab_height(ui.ctx(), crate::widget::LINE);
             for cell in &mut custom.cells {
-                // Half the theme's gap off each side: the gap between two.
-                let at = cell
-                    .rect()
-                    .translate(inside.min.to_vec2())
-                    .intersect(inside)
-                    .shrink(shape.pane_gap / 2.0);
+                let whole = cell.rect().translate(area.min.to_vec2()).intersect(area);
+                // Half the gap off each side: the gap between two.
+                let at = whole.shrink(gap / 2.0);
                 if !at.is_positive() {
                     continue;
                 }
-                let bar = cell.bar;
-                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip, bar);
-                let mut reorder = None;
-                for (index, (tab, rect)) in cell.tabs.iter().zip(tabs.iter().copied()).enumerate() {
-                    let showing = index == cell.showing;
-                    let look = drawing.tabs.get(&tab.id);
-                    let quiet = look.is_some_and(|look| look.quiet);
-                    // A tab showing is read; a quiet one is never counted.
-                    let unread =
-                        unread(drawing.read, tab, &drawing.seen).filter(|_| !showing && !quiet);
-                    if unread.is_some() {
-                        drawing.unread.push(tab.id);
-                    }
-                    let name = crate::widget::tab::name(look, &tab.widget.name(), unread);
-                    let color = match (showing, unread.is_some()) {
-                        (true, _) => look.and_then(|look| look.showing),
-                        (false, true) => look.and_then(|look| look.unread),
-                        (false, false) => None,
-                    };
-                    let name = match color {
-                        Some([r, g, b]) => {
-                            egui::RichText::new(name).color(egui::Color32::from_rgb(r, g, b))
-                        }
-                        None => egui::RichText::new(name),
-                    };
-                    let mut child =
-                        ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
-                    let button = egui::Button::selectable(showing, name)
-                        .wrap_mode(egui::TextWrapMode::Truncate);
-                    let response = child.add_sized(rect.size(), button);
-                    if response.clicked() {
-                        cell.showing = index;
-                    }
-                    // Dragged along the strip, a tab takes the place it is
-                    // let go over. With Arrange on the strip is arranging's.
-                    if drawing.arranging {
-                        continue;
-                    }
-                    let response = response.interact(egui::Sense::drag());
-                    if let Some(at) = response.interact_pointer_pos()
-                        && let Some(to) = crate::layout::tab_at(&tabs, at, bar.vertical())
-                        && to != index
-                    {
-                        if response.dragged() {
-                            slot_mark(ui, &tabs, index, to, bar.vertical());
-                        }
-                        if response.drag_stopped() {
-                            reorder = Some((index, to));
-                        }
-                    }
-                }
+                touching.push(whole);
+                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip, cell.bar);
+                let reorder = tab_strip(ui, cell, &tabs, drawing);
                 if let Some((at, to)) = reorder
                     && cell.move_tab(at, to)
                 {
@@ -625,9 +595,70 @@ pub(super) fn holder(
                 shown(&mut child, placed, drawing);
             }
             ui.advance_cursor_after_rect(inside);
+            if let Some(framed) = &framed
+                && !touching.is_empty()
+            {
+                crate::frames::paint(ui.ctx(), ui.painter(), framed, &touching);
+            }
         }
     }
     inside
+}
+
+/// `cell`'s tab strip drawn, a tab for each of its widgets at `tabs`: a
+/// click shows that tab, and a tab dragged along the strip and let go asks
+/// to move, as (from, to). With Arrange on the strip is arranging's.
+fn tab_strip(
+    ui: &mut egui::Ui,
+    cell: &mut crate::layout::Cell,
+    tabs: &[egui::Rect],
+    drawing: &mut Drawing<'_>,
+) -> Option<(usize, usize)> {
+    let bar = cell.bar;
+    let mut reorder = None;
+    for (index, (tab, rect)) in cell.tabs.iter().zip(tabs.iter().copied()).enumerate() {
+        let showing = index == cell.showing;
+        let look = drawing.tabs.get(&tab.id);
+        let quiet = look.is_some_and(|look| look.quiet);
+        // A tab showing is read; a quiet one is never counted.
+        let unread = unread(drawing.read, tab, &drawing.seen).filter(|_| !showing && !quiet);
+        if unread.is_some() {
+            drawing.unread.push(tab.id);
+        }
+        let name = crate::widget::tab::name(look, &tab.widget.name(), unread);
+        let color = match (showing, unread.is_some()) {
+            (true, _) => look.and_then(|look| look.showing),
+            (false, true) => look.and_then(|look| look.unread),
+            (false, false) => None,
+        };
+        let name = match color {
+            Some([r, g, b]) => egui::RichText::new(name).color(egui::Color32::from_rgb(r, g, b)),
+            None => egui::RichText::new(name),
+        };
+        let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
+        let button =
+            egui::Button::selectable(showing, name).wrap_mode(egui::TextWrapMode::Truncate);
+        let response = child.add_sized(rect.size(), button);
+        if response.clicked() {
+            cell.showing = index;
+        }
+        if drawing.arranging {
+            continue;
+        }
+        let response = response.interact(egui::Sense::drag());
+        if let Some(at) = response.interact_pointer_pos()
+            && let Some(to) = crate::layout::tab_at(tabs, at, bar.vertical())
+            && to != index
+        {
+            if response.dragged() {
+                slot_mark(ui, tabs, index, to, bar.vertical());
+            }
+            if response.drag_stopped() {
+                reorder = Some((index, to));
+            }
+        }
+    }
+    reorder
 }
 
 /// The place in the strip a tab dragged from `from` would take at `to`,

@@ -48,6 +48,36 @@ fn sample() -> Vec<Vec<StyledRun>> {
     ]
 }
 
+/// The frame the draft names, round a window of four cells, so the edge,
+/// the stickers at every kind of junction and the ornaments are seen.
+fn framed(ui: &mut egui::Ui, outfit: &Outfit) {
+    let Some(name) = outfit.frame.as_deref() else {
+        return;
+    };
+    let Some(frame) = crate::frames::recipe(ui.ctx(), name) else {
+        return;
+    };
+    let of = |token| crate::theme::rgb(outfit.palette.get(token));
+    let width = ui.available_width().max(120.0);
+    let (whole, _) = ui.allocate_exact_size(egui::vec2(width, 180.0), egui::Sense::hover());
+    ui.painter().rect_filled(whole, 0.0, of(Token::Canvas));
+    let area = whole.shrink(crate::frames::margin(&frame));
+    let (mid_x, mid_y) = (area.center().x, area.center().y);
+    let cells = [
+        egui::Rect::from_min_max(area.min, egui::pos2(mid_x, mid_y)),
+        egui::Rect::from_min_max(egui::pos2(mid_x, area.min.y), egui::pos2(area.max.x, mid_y)),
+        egui::Rect::from_min_max(egui::pos2(area.min.x, mid_y), egui::pos2(mid_x, area.max.y)),
+        egui::Rect::from_min_max(egui::pos2(mid_x, mid_y), area.max),
+    ];
+    let gap = frame.gap() / 2.0;
+    for cell in &cells {
+        ui.painter()
+            .rect_filled(cell.shrink(gap), 0.0, of(Token::Surface));
+    }
+    crate::frames::paint(ui.ctx(), ui.painter(), &frame, &cells);
+    ui.add_space(6.0);
+}
+
 /// Draw the preview into `ui`. Its fonts are those egui has now: one the
 /// draft names is drawn once the draft is worn.
 pub(super) fn show(ui: &mut egui::Ui, outfit: &Outfit) {
@@ -103,6 +133,7 @@ pub(super) fn show(ui: &mut egui::Ui, outfit: &Outfit) {
             });
         });
     ui.add_space(6.0);
+    framed(ui, outfit);
     for group in [
         Group::Surfaces,
         Group::Text,

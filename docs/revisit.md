@@ -417,6 +417,20 @@ what the review said, to be confirmed first:
   none of a play window's own -- its options, hotbars, map, travel -- and
   draws as it does with none; a click on one sends only a plain line (a
   compass's direction), not a link's menu.
+- **Frames** (`hydra-ui/src/frame.rs`, `hydra-gui/src/frames.rs`): a theme
+  names a recipe (`frame = "name"`), composed from the parts in
+  `data/global/images/frames/` (the player's `parts/`, and each installed
+  pack's); drawn round the play window, the hub's cards and a holder's
+  cells, with per-slot tint, glow and emission; the editor's *Frame* header
+  picks one and lists the studio catalogue's packs (`frames/packs.rs`,
+  installed by `gs_base::packs`). Not yet seen on a screen: the tiling's
+  seams, the turned stickers, the additive bloom, the cost of a pulse on
+  the Mac, the cells set apart by the thickness, the plain frame seeded on
+  start, and a pack fetched. egui's own window stroke still draws outside a
+  framed holder; the header's *Hide it* sets `stroke = 0`. Still to build:
+  per-window frames; a drop shadow and a plain alpha per slot; a sheen
+  sweep; frames on the web page, where an edge and a corner fit CSS
+  border-image but a tee or a cross does not.
 
 ## The swims of Sailor's Grief
 

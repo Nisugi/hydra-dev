@@ -26,6 +26,9 @@ pub struct Outfit {
     pub shape: Shape,
     /// The fonts and their sizes.
     pub kind: Type,
+    /// The frame drawn round its windows, by its recipe's name; none, a
+    /// plain edge.
+    pub frame: Option<String>,
 }
 
 impl Default for Outfit {
@@ -35,6 +38,7 @@ impl Default for Outfit {
             palette: Palette::bare(),
             shape: Shape::default(),
             kind: Type::default(),
+            frame: None,
         }
     }
 }
@@ -72,6 +76,9 @@ pub struct Theme {
     pub shape: ShapeFile,
     /// The parts of the type it sets.
     pub kind: TypeFile,
+    /// The frame round its windows, by its recipe's name; left out, the
+    /// base's; empty, none though the base has one.
+    pub frame: Option<String>,
 }
 
 /// The recipe as a file writes it: a dial left out is the base's.
@@ -117,6 +124,8 @@ struct File {
     shape: ShapeFile,
     #[serde(default, rename = "type", skip_serializing_if = "TypeFile::is_empty")]
     kind: TypeFile,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    frame: Option<String>,
 }
 
 impl RecipeFile {
@@ -203,6 +212,7 @@ impl Theme {
             pins,
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
+            frame: None,
         }
     }
 
@@ -221,6 +231,7 @@ impl Theme {
             pins: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
+            frame: None,
         }
     }
 
@@ -247,6 +258,7 @@ impl Theme {
             pins,
             shape: file.shape,
             kind: file.kind,
+            frame: file.frame,
         })
     }
 
@@ -264,6 +276,7 @@ impl Theme {
                 .collect(),
             shape: self.shape.clone(),
             kind: self.kind.clone(),
+            frame: self.frame.clone(),
         };
         toml::to_string(&file).unwrap_or_default()
     }
@@ -347,18 +360,7 @@ impl Themes {
     /// No theme of that name, a base that is missing or circular, or a
     /// value that does not read.
     pub fn resolve(&self, name: &str) -> Result<(Recipe, Shape, Type), String> {
-        let mut chain: Vec<&Theme> = Vec::new();
-        let mut next = Some(name);
-        while let Some(name) = next {
-            if chain.len() >= 8 {
-                return Err(format!("`{name}`'s bases go round in a circle"));
-            }
-            let theme = self
-                .get(name)
-                .ok_or_else(|| format!("there is no theme `{name}`"))?;
-            next = theme.base.as_deref();
-            chain.push(theme);
-        }
+        let chain = self.chain(name)?;
         let mut recipe = Recipe::default();
         let mut shape = Shape::default();
         let mut kind = Type::default();
@@ -374,6 +376,38 @@ impl Themes {
         Ok((recipe, shape, kind))
     }
 
+    /// The theme named `name` and its bases after it, the root last.
+    fn chain(&self, name: &str) -> Result<Vec<&Theme>, String> {
+        let mut chain: Vec<&Theme> = Vec::new();
+        let mut next = Some(name);
+        while let Some(name) = next {
+            if chain.len() >= 8 {
+                return Err(format!("`{name}`'s bases go round in a circle"));
+            }
+            let theme = self
+                .get(name)
+                .ok_or_else(|| format!("there is no theme `{name}`"))?;
+            next = theme.base.as_deref();
+            chain.push(theme);
+        }
+        Ok(chain)
+    }
+
+    /// The frame the theme named `name` wears: the nearest in its chain
+    /// that says, an empty name being none.
+    ///
+    /// # Errors
+    ///
+    /// As [`Themes::resolve`].
+    pub fn frame(&self, name: &str) -> Result<Option<String>, String> {
+        Ok(self
+            .chain(name)?
+            .iter()
+            .find_map(|theme| theme.frame.as_deref())
+            .filter(|frame| !frame.trim().is_empty())
+            .map(str::to_owned))
+    }
+
     /// What the theme named `name` is worn as.
     ///
     /// # Errors
@@ -385,6 +419,7 @@ impl Themes {
             palette: generate(&recipe),
             shape,
             kind,
+            frame: self.frame(name)?,
         })
     }
 
@@ -395,7 +430,8 @@ impl Themes {
     ///
     /// As [`Themes::resolve`], or an accent that is not a colour.
     pub fn outfit_for(&self, hydras: &str, chosen: &Chosen) -> Result<Outfit, String> {
-        let (mut recipe, shape, kind) = self.resolve(chosen.theme.as_deref().unwrap_or(hydras))?;
+        let name = chosen.theme.as_deref().unwrap_or(hydras);
+        let (mut recipe, shape, kind) = self.resolve(name)?;
         if let Some(accent) = &chosen.accent {
             let rgb =
                 parse_hex(accent).ok_or_else(|| format!("accent `{accent}` is not a colour"))?;
@@ -405,6 +441,7 @@ impl Themes {
             palette: generate(&recipe),
             shape,
             kind,
+            frame: self.frame(name)?,
         })
     }
 }
@@ -500,6 +537,7 @@ mod tests {
             pins: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
+            frame: None,
         });
         themes.add(Theme {
             name: "b".to_owned(),
@@ -508,8 +546,31 @@ mod tests {
             pins: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
+            frame: None,
         });
         assert!(themes.resolve("a").unwrap_err().contains("circle"));
+    }
+
+    #[test]
+    fn a_frame_is_the_nearest_said_and_an_empty_one_is_none() {
+        let mut themes = Themes::built_in();
+        let framed = Theme::parse("base = \"Despana\"\nframe = \"rangerly\"\n", "framed").unwrap();
+        assert_eq!(framed.frame.as_deref(), Some("rangerly"));
+        assert!(framed.to_toml().contains("frame = \"rangerly\""));
+        themes.add(framed);
+        themes.add(Theme::parse("base = \"framed\"\n", "quiet").unwrap());
+        themes.add(Theme::parse("base = \"framed\"\nframe = \"\"\n", "bare").unwrap());
+        assert_eq!(
+            themes.outfit("framed").unwrap().frame.as_deref(),
+            Some("rangerly")
+        );
+        assert_eq!(
+            themes.outfit("quiet").unwrap().frame.as_deref(),
+            Some("rangerly"),
+            "the base's"
+        );
+        assert_eq!(themes.outfit("bare").unwrap().frame, None, "said empty");
+        assert_eq!(themes.outfit(Theme::DEFAULT).unwrap().frame, None);
     }
 
     #[test]

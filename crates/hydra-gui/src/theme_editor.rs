@@ -20,6 +20,7 @@ use hydra_ui::theme::{
 
 pub(crate) use typeface::Names;
 
+mod frame;
 mod generate;
 mod pins;
 mod preview;
@@ -63,6 +64,8 @@ pub(crate) struct Editor {
     shape: Shape,
     /// The draft's type, whole.
     kind: Type,
+    /// The frame the draft names, as its file says; kept through a save.
+    frame: Option<String>,
     /// Whether the draft is worn on every window as it changes.
     wearing: bool,
     /// What the editor has to say: why a save did nothing, or that it did.
@@ -87,6 +90,7 @@ impl Default for Editor {
             recipe: Recipe::default(),
             shape: Shape::default(),
             kind: Type::default(),
+            frame: None,
             wearing: false,
             notice: None,
             sent: None,
@@ -134,6 +138,7 @@ impl Editor {
         self.recipe = recipe;
         self.shape = shape;
         self.kind = kind;
+        self.frame.clone_from(&theme.frame);
         self.notice = None;
         self.sent = None;
     }
@@ -157,6 +162,7 @@ impl Editor {
             pins: self.recipe.pins.clone(),
             shape: ShapeFile::differing(&self.shape, &base_shape),
             kind: TypeFile::differing(&self.kind, &base_kind),
+            frame: self.frame.clone(),
         }
     }
 
@@ -259,6 +265,8 @@ impl Editor {
                         }
                         egui::CollapsingHeader::new("Shape")
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
+                        egui::CollapsingHeader::new("Frame")
+                            .show(ui, |ui| frame::show(ui, &mut self.frame, &mut self.shape));
                         egui::CollapsingHeader::new("Type")
                             .show(ui, |ui| typeface::show(ui, &mut self.kind, names));
                         egui::CollapsingHeader::new("Import from Wrayth")

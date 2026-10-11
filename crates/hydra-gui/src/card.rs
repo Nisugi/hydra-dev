@@ -325,22 +325,40 @@ pub(crate) fn card(
     design: &Custom,
     perf: bool,
 ) -> Option<HubAction> {
-    egui::Frame::group(ui.style())
-        .show(ui, |ui| {
-            let (inside, _) = ui.allocate_exact_size(design.inside(), egui::Sense::hover());
-            let asked = cells(ui, seat, design, inside, true);
-            if perf {
-                let (perf, lichs_text) = {
-                    let story = seat.story();
-                    let lichs_text =
-                        story.lich_running() && story.view() == hydra_session::lich::View::Lich;
-                    (story.perf.clone(), lichs_text)
-                };
-                crate::hub::stages(ui, seat.id, &perf, lichs_text);
-            }
-            asked
-        })
-        .inner
+    let (frame, framed) = surround(ui);
+    let shown = frame.show(ui, |ui| {
+        let (inside, _) = ui.allocate_exact_size(design.inside(), egui::Sense::hover());
+        let asked = cells(ui, seat, design, inside, true);
+        if perf {
+            let (perf, lichs_text) = {
+                let story = seat.story();
+                let lichs_text =
+                    story.lich_running() && story.view() == hydra_session::lich::View::Lich;
+                (story.perf.clone(), lichs_text)
+            };
+            crate::hub::stages(ui, seat.id, &perf, lichs_text);
+        }
+        asked
+    });
+    if let Some(framed) = framed {
+        let bound = shown.response.rect.shrink(crate::frames::inset(&framed));
+        crate::frames::paint(ui.ctx(), ui.painter(), &framed, &[bound]);
+    }
+    shown.inner
+}
+
+/// What a card is drawn in: the theme's frame round it, with the room it
+/// needs, when the theme names one; egui's group frame otherwise.
+pub(crate) fn surround(
+    ui: &egui::Ui,
+) -> (egui::Frame, Option<std::sync::Arc<hydra_ui::frame::Frame>>) {
+    match crate::frames::worn(ui.ctx()) {
+        Some(framed) => {
+            let margin = crate::frames::margin(&framed);
+            (egui::Frame::new().inner_margin(margin), Some(framed))
+        }
+        None => (egui::Frame::group(ui.style()), None),
+    }
 }
 
 /// `design`'s cells drawn for `seat` at `inside`, each kept to its own rect.

@@ -417,7 +417,7 @@ pub(crate) fn tiled<I>(
     width: CardWidth,
     mut card: impl FnMut(&mut egui::Ui, &I),
 ) {
-    let outer = width.0 + egui::Frame::group(ui.style()).total_margin().sum().x;
+    let outer = width.0 + crate::card::surround(ui).0.total_margin().sum().x;
     let gap = ui.spacing().item_spacing.x;
     let room = ui.available_width();
     let (mut per_row, mut used) = (1, outer);

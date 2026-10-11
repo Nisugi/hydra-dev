@@ -409,6 +409,7 @@ pub fn import(folder: &Path, file: &Path, name: Option<&str>) -> Result<(String,
         pins,
         shape: ShapeFile::default(),
         kind: TypeFile::default(),
+        frame: None,
     };
     hydra_session::store::save_bytes(folder, &path, theme.to_toml().as_bytes())
         .map_err(|why| format!("{} was not written: {why}.", path.display()))?;
