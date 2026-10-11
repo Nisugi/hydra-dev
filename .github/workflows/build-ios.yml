@@ -46,7 +46,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Build Hydra for the phone
         run: cargo build --release -p hydra-ios --target aarch64-apple-ios
