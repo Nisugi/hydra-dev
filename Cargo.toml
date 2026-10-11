@@ -13,8 +13,8 @@ publish = false
 unsafe_code = "deny"
 # Rustdoc is the API reference, and it says only what has a comment: every
 # public item carries one. A rustc lint, so clippy reports a gap without a
-# docs build. Warn until the items that predate it are written, then deny.
-missing_docs = "warn"
+# docs build.
+missing_docs = "deny"
 
 # A doc link that resolves to nothing is a claim with no source behind it.
 [workspace.lints.rustdoc]

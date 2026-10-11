@@ -8,8 +8,8 @@
 //! command, or an object menu's entry, is checked as a line from the game
 //! is ([`hydra_ui::game_line`]).
 //!
-//! What changed is looked for every [`TICK`] while the page shows a
-//! character, and every [`HUB_TICK`] on the hub: each message is sent only
+//! What changed is looked for every `TICK` while the page shows a
+//! character, and every `HUB_TICK` on the hub: each message is sent only
 //! when it differs from the last of its kind. The streams the page shows
 //! (`thoughts`, `familiar`) are followed as the story is, once it names them.
 //! Its workspace is kept with the character's ([`crate::workspace`]).

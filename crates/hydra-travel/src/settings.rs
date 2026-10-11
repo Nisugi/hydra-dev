@@ -8,7 +8,7 @@
 //! (`Map::setting_names`, held to this table by a test); the walker's own are
 //! the ones Hydra's walk reads and the map never asks. The map spells two of
 //! its names two ways (`keysack`, `Mularos_Lover`): one row answers to both
-//! ([`Key::also`]).
+//! (`Key::also`).
 //!
 //! # Unset is not unknown
 //!

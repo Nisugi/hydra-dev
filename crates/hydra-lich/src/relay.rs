@@ -37,7 +37,7 @@
 //! **A Lich that stops reading is let go, never waited on** (as the
 //! session's copy is): one whose script's hook never returns reads neither
 //! its game nor its standard input. Each write to it is a task of its own
-//! ([`feed`]), so a stop, its exit, and the [`WIRE_CHUNKS`] chunks it has
+//! (`feed`), so a stop, its exit, and the [`WIRE_CHUNKS`] chunks it has
 //! left unread are always seen, and end it.
 //!
 //! # Hydra is `stormfront`
@@ -46,7 +46,7 @@
 //! come out unescaped and the many scripts that ask for `stormfront` would
 //! take another branch. Hydra speaks Wrayth's protocol, which Lich calls
 //! `stormfront`: Lich is started with `--stormfront`, and, for a Lich release
-//! that drops that flag in pipe mode, [`STORMFRONT`] puts `unknown` back to
+//! that drops that flag in pipe mode, `STORMFRONT` puts `unknown` back to
 //! `stormfront` whenever Lich sets it.
 
 use std::collections::VecDeque;

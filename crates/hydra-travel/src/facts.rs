@@ -27,8 +27,8 @@
 //! | `exits`, `sees` | the room |
 //! | `encumbrance` | `character.encumbrance.percent` |
 //! | `active_spells` | effects still running at the game's clock |
-//! | `skills` | the 46 by name, and the circles by theirs ([`crate::knows`]) |
-//! | `known_spells`, `affordable_spells` | the circles' ranks and the gauges ([`crate::knows`]) |
+//! | `skills` | the 46 by name, and the circles by theirs (`crate::knows`) |
+//! | `known_spells`, `affordable_spells` | the circles' ranks and the gauges (`crate::knows`) |
 //! | `society`, `society_rank`, `citizenship` | `character.standing` |
 //! | `worn`, `worn_nouns` | what the inventory lists `worn` on the player |
 //! | `month` | the game's clock |

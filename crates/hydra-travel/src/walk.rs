@@ -7,7 +7,7 @@
 //! It crosses plain exits, passes through an urchin hub, **every list of
 //! steps** the map gives an exit, and **every named routine**: the
 //! searches, puzzles and errands no list of steps can say. A routine is a
-//! pure solver ([`routines`]); the driver runs it, and its moves come back
+//! pure solver (`routines`); the driver runs it, and its moves come back
 //! through the trip as steps beside the plan ([`Trip::aside`]).
 //!
 //! # Arrival is where the walker *is*, not what the game said
@@ -23,7 +23,7 @@
 //! tick, **so that a room change is always looked at first**. A failure
 //! line that raced an arrival belongs to a move that worked, and acting on
 //! one sends the walker somewhere it never meant to go. The remedies and
-//! their budgets are in [`recovery`]; the rules round them:
+//! their budgets are in `recovery`; the rules round them:
 //!
 //! - **what is sent again is what was sent**, never the map's text, since a
 //!   remedy may have rewritten it;
@@ -36,7 +36,7 @@
 //!
 //! # Crossings that are lists of steps
 //!
-//! [`run`] runs them, and a plain exit is the one-step list `[move]`, so
+//! `run` runs them, and a plain exit is the one-step list `[move]`, so
 //! there is one way across. What the trip cannot spell as a command it hands
 //! to the driver as a [`Deed`]. **Whatever a crossing changed is owed back
 //! before the trip says it is over** -- hands, stance, language, a key -- on

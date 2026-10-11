@@ -11,10 +11,10 @@
 //!
 //! What a cast does is worked out here, from the line, the character's
 //! settings ([`settings`]), the spell table and what the character is and
-//! has ([`plan`]); the game's answers are read by [`answers`].
+//! has ([`mod@plan`]); the game's answers are read by [`answers`].
 //!
-//! - [`request`]: a typed line as a cast asked for, or not.
-//! - [`plan`]: the checks a cast passes or is refused by, its stance, its
+//! - [`mod@request`]: a typed line as a cast asked for, or not.
+//! - [`mod@plan`]: the checks a cast passes or is refused by, its stance, its
 //!   verb, and the commands it sends.
 //! - [`answers`]: what the game says to a prepare, a cast, a release and a
 //!   stance, as each needs to know.

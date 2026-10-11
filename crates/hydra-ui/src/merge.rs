@@ -11,7 +11,7 @@
 //! - **A line said to one of them reads as the others read it.** `Kiyna
 //!   says to you, "hi"` to Nisugi is `Kiyna says to Nisugi, "hi"` to
 //!   Dicate: one line, matched by putting each copy said to its receiver
-//!   into that third-person form ([`addressed`]), which is also the form
+//!   into that third-person form (`addressed`), which is also the form
 //!   shown, since "you" on a shared card names nobody. Own speech (`You
 //!   say`) stays its own line.
 //!

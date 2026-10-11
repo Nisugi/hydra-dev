@@ -1,5 +1,5 @@
 //! A character's caster, running: the typed casts it takes, one at a time
-//! in the order typed, each worked out ([`crate::plan`]) when its turn comes
+//! in the order typed, each worked out ([`fn@crate::plan`]) when its turn comes
 //! and then cast, reading the game's answers as it goes.
 //!
 //! **A cast**, step by step:
