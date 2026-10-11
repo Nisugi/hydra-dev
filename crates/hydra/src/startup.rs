@@ -107,7 +107,7 @@ pub(crate) fn detach(args: &[String]) -> Result<(), String> {
 }
 
 /// The log, to add to; begun afresh once it has grown past [`LOG_MOST`].
-fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
+pub(crate) fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
     let long = std::fs::metadata(path).is_ok_and(|kept| kept.len() > LOG_MOST);
     let mut options = OpenOptions::new();
     options.create(true);

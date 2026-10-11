@@ -79,6 +79,7 @@ pub(crate) fn run(
     let Some((held, asks)) = claim(&data, open, told, !targets.is_empty())? else {
         return Ok(());
     };
+    crate::started::log_in(&data);
     // Every password the command line needs, asked before anything opens.
     let mut logins = Vec::new();
     for target in targets {
@@ -86,24 +87,11 @@ pub(crate) fn run(
         let password = crate::account::password(&login.account).map_err(|e| e.to_string())?;
         logins.push((login, password));
     }
-    let sessions = Sessions::new(Wake::default());
-    let table = Table::new(sessions.clone(), runtime.handle().clone());
-    let answering = Arc::clone(&table);
-    let control: HubControl = Arc::new(move |request| {
-        let table = Arc::clone(&answering);
-        Box::pin(async move { table.answer(request).await })
-    });
-    sessions.control(control);
-    runtime.block_on(async {
-        for (login, password) in logins {
-            if let Err(e) = table.start(login, password, false, None).await {
-                eprintln!("[hydra] {e}");
-            }
-        }
-        table.offer().await;
-    });
+    let (sessions, table) = seat(runtime, logins);
+    crate::started::stage("the roster is read and its passwords looked for");
 
     serve_page(runtime, &sessions, &data, told);
+    crate::started::stage("the web page is served");
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
     // Another launch, the tray, a character started or shown again, or a
@@ -132,6 +120,7 @@ pub(crate) fn run(
     runtime.spawn(instance::answer(asks, bring_up.clone()));
     #[cfg(windows)]
     let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
+    crate::started::stage("the tray is up");
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
 
     let mut closes = sessions.closes();
@@ -142,6 +131,8 @@ pub(crate) fn run(
         if let Some(how) = open_now {
             used = true;
             windows.store(true, Ordering::Relaxed);
+            crate::started::stage("the windows are opening");
+            hydra_gui::first_frame(|| crate::started::stage("the first frame is drawn"));
             let shown = hydra_mem::part(hydra_mem::Part::Windows, || {
                 hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data, how)
             });
@@ -244,6 +235,31 @@ fn claim(
 /// Serve the web page on `runtime` while it is wanted: by the settings the
 /// window keeps, kept in `data`, so with no window open too, and on the
 /// port `told.web` says for the run.
+/// The sessions and the table over them, answering the hub, with each
+/// character of `logins` started and the roster offered.
+fn seat(
+    runtime: &tokio::runtime::Runtime,
+    logins: Vec<(crate::account::Login, String)>,
+) -> (Sessions, Arc<Table>) {
+    let sessions = Sessions::new(Wake::default());
+    let table = Table::new(sessions.clone(), runtime.handle().clone());
+    let answering = Arc::clone(&table);
+    let control: HubControl = Arc::new(move |request| {
+        let table = Arc::clone(&answering);
+        Box::pin(async move { table.answer(request).await })
+    });
+    sessions.control(control);
+    runtime.block_on(async {
+        for (login, password) in logins {
+            if let Err(e) = table.start(login, password, false, None).await {
+                eprintln!("[hydra] {e}");
+            }
+        }
+        table.offer().await;
+    });
+    (sessions, table)
+}
+
 fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Path, told: Told) {
     sessions.want_web(hydra_board::web_page(data));
     if let Some(port) = told.web {

@@ -31,6 +31,8 @@ tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# The wall clock on the start-up log's first line.
+jiff = "0.2.37"
 # Passwords: the OS keyring first (service "hydra", keyed by lowercase account),
 # then HYDRA_PASSWORD_<ACCOUNT>, then a prompt.
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "vendored"] }
@@ -50,6 +52,9 @@ tao = { version = "0.37", default-features = false }
 # The sign-in entry, in the user's Run key: the version of the registry crate
 # whose windows-rs support crates are already in the lock file.
 windows-registry = "0.6"
+# The terminal Hydra was started from, attached in `main`: the one Win32
+# call of the binary's own.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [features]
 # Count every allocation against the part of Hydra that made it, and say

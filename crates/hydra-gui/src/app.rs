@@ -887,6 +887,7 @@ impl eframe::App for App {
             cfg!(target_os = "macos"),
         );
         self.draw(ui);
+        crate::frame_drawn();
     }
 }
 

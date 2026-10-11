@@ -53,6 +53,27 @@ mod widget;
 use hydra_board::{disk, highlights, own, seat, sessions, store, trainer};
 
 pub use app::{TITLE, run};
+
+/// What is told once the windows have drawn their first frame, by the run
+/// that opens them next: the end of a start, for its log.
+static FIRST_FRAME: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
+    std::sync::Mutex::new(None);
+
+/// Call `told` once, when the windows next draw their first frame.
+pub fn first_frame(told: impl FnOnce() + Send + 'static) {
+    if let Ok(mut first) = FIRST_FRAME.lock() {
+        *first = Some(Box::new(told));
+    }
+}
+
+/// A frame is drawn: whoever waited for the first is told.
+pub(crate) fn frame_drawn() {
+    if let Ok(mut first) = FIRST_FRAME.lock()
+        && let Some(told) = first.take()
+    {
+        told();
+    }
+}
 use hydra_board::{Seat, WebAt};
 
 /// A seat's play window, as egui knows it: a native window of its own.

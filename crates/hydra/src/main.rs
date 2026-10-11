@@ -16,6 +16,11 @@
 //! `--again` is for Hydra's own use: starting fresh, it starts the next
 //! process with it (`gui.rs`).
 
+// No console window of Hydra's own: started from a shortcut or by a double
+// click, only the hub or a play window appears. Started from a terminal, the
+// typed modes write to that terminal, attached in `main`.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod connect;
 // The table and the commands, where the binary's own once were.
 use hydra_table::{account, commands, connector, lich_command, relay, session, table};
@@ -26,6 +31,7 @@ mod play;
 mod render;
 mod replay;
 mod rest;
+mod started;
 mod startup;
 mod status;
 #[cfg(windows)]
@@ -43,6 +49,8 @@ const USAGE: &str = "usage:
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
+    started::begin();
+    attach_console();
     // Counting what each part of Hydra holds, in a build with `measure`:
     // what the main thread and the runtime's threads make outside every
     // other part is counted as theirs.
@@ -110,3 +118,20 @@ fn serve(runtime: &tokio::runtime::Runtime, args: &[String]) -> Result<(), Strin
     };
     gui::run(runtime, targets, false, told)
 }
+
+/// The terminal Hydra was started from, if any, taken as its own: without
+/// a console of its own, `login`, `play` and `replay` would say nothing.
+/// Started by a double click there is none, and nothing is opened.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    // SAFETY: a plain call with no pointers; failure only means no parent
+    // console, which is the double-click case.
+    unsafe {
+        AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+#[cfg(not(windows))]
+fn attach_console() {}
