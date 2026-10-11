@@ -152,6 +152,11 @@ impl<T: Clone> Menu<T> {
         let Some(at) = row.checked_sub(first).map(usize::from) else {
             return Done::Open;
         };
+        let rows = usize::from(self.drawn.height.saturating_sub(2));
+        let at = at
+            + self
+                .marked
+                .map_or(0, |marked| (marked + 1).saturating_sub(rows));
         match self.entries.get(at).and_then(|entry| entry.does.clone()) {
             Some(does) => Done::Chose(does),
             None => Done::Open,
@@ -198,13 +203,37 @@ impl<T: Clone> Menu<T> {
             area.width.saturating_sub(2),
             area.height.saturating_sub(2),
         );
-        for (at, entry) in self
+        self.list(buf, inner, colors, hits);
+    }
+
+    /// Its entries drawn in `area`, with no frame of its own: in an overlay
+    /// that has one. A click is found among them as in a framed menu.
+    pub fn draw_list(&mut self, buf: &mut Buffer, area: Rect, colors: &Colors, hits: &mut Hits) {
+        self.drawn = Rect::new(
+            area.x.saturating_sub(1),
+            area.y.saturating_sub(1),
+            area.width + 2,
+            area.height + 2,
+        );
+        self.list(buf, area, colors, hits);
+    }
+
+    /// The entries, from the top of `inner`, scrolled so the marked one
+    /// shows.
+    fn list(&self, buf: &mut Buffer, inner: Rect, colors: &Colors, hits: &mut Hits) {
+        let rows = usize::from(inner.height);
+        let skip = self
+            .marked
+            .map_or(0, |marked| (marked + 1).saturating_sub(rows));
+        for (row, (at, entry)) in self
             .entries
             .iter()
             .enumerate()
-            .take(usize::from(inner.height))
+            .skip(skip)
+            .take(rows)
+            .enumerate()
         {
-            let y = inner.y + u16::try_from(at).unwrap_or(0);
+            let y = inner.y + u16::try_from(row).unwrap_or(0);
             let (text, style) = if entry.heading {
                 (
                     entry.label.clone(),

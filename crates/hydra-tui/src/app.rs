@@ -2,7 +2,8 @@
 //! that names every character and goes between them; and a menu over either
 //! when one is open.
 //!
-//! Keys everywhere: Ctrl+Q leaves, the characters playing on; Alt+Home
+//! Keys everywhere: Ctrl+Q leaves, the characters playing on; F10 opens
+//! the main menu (`overlay.rs`), as does the Menu at the foot; Alt+Home
 //! shows the hub; Alt+Page Up and Alt+Page Down the screen before and
 //! after, the hub first; a key bound to a character's screen (the keybinds'
 //! `Character` action) shows that character's. On a character's screen
@@ -26,6 +27,7 @@ use crate::hits::{Hits, Target};
 use crate::hub::HubScreen;
 use crate::keys::Keys;
 use crate::menu::{Done, Menu};
+use crate::overlay::{MainMenu, Next, Overlay};
 use crate::seat::SeatScreen;
 use crate::text::{Piece, draw_row};
 use crate::theme::Colors;
@@ -72,6 +74,9 @@ pub struct App {
     seats: BTreeMap<u32, SeatScreen>,
     keys: Keys,
     menu: Option<Showing>,
+    /// What shows over the screen, the last on top, each with its place as
+    /// last drawn.
+    overlays: Vec<(Box<dyn Overlay>, Rect)>,
     hits: Hits,
     /// What to send the terminal besides the frame.
     out: Vec<Down>,
@@ -101,6 +106,7 @@ impl App {
             seats: BTreeMap::new(),
             keys,
             menu: None,
+            overlays: Vec::new(),
             hits: Hits::default(),
             out: Vec::new(),
             leaving: false,
@@ -158,7 +164,10 @@ impl App {
         match up {
             Up::Key(key) => self.key(&key),
             Up::Paste(text) => {
-                if let Screen::Seat(id) = self.screen {
+                if let Some((overlay, _)) = self.overlays.last_mut() {
+                    let next = overlay.paste(&text, &self.context);
+                    self.next(next);
+                } else if let Screen::Seat(id) = self.screen {
                     self.seat_screen(id).paste(&text);
                 }
             }
@@ -218,10 +227,50 @@ impl App {
         }
     }
 
+    /// What the overlay on top asked, done.
+    fn next(&mut self, next: Next) {
+        match next {
+            Next::Stay => {}
+            Next::Close => {
+                self.overlays.pop();
+            }
+            Next::Open(overlay) => self.overlays.push((overlay, Rect::default())),
+            Next::Instead(overlay) => {
+                self.overlays.pop();
+                self.overlays.push((overlay, Rect::default()));
+            }
+            Next::Tell(said) => self.told = Some((Instant::now(), said)),
+            Next::CloseTelling(said) => {
+                self.overlays.pop();
+                self.told = Some((Instant::now(), said));
+            }
+            Next::Copy(text) => self.out.push(Down::Copy(text)),
+        }
+    }
+
+    /// The main menu, over the screen shown.
+    fn main_menu(&mut self) {
+        let seat = match self.screen {
+            Screen::Seat(id) => Some(id),
+            Screen::Hub => None,
+        };
+        self.overlays
+            .push((Box::new(MainMenu::new(seat)), Rect::default()));
+    }
+
     /// A key pressed.
     fn key(&mut self, key: &Key) {
+        if let Some((overlay, _)) = self.overlays.last_mut() {
+            let next = overlay.key(key, &self.context);
+            self.next(next);
+            return;
+        }
         if self.menu.is_some() {
             self.menu_key(key);
+            return;
+        }
+        if key.name == "F10" && key.mods == Mods::default() {
+            self.main_menu();
             return;
         }
         let alt = key.mods == Mods(Mods::ALT);
@@ -304,6 +353,26 @@ impl App {
     /// The mouse.
     fn mouse(&mut self, mouse: Mouse) {
         let (col, row) = (mouse.col, mouse.row);
+        if let Some((overlay, place)) = self.overlays.last_mut() {
+            let inside = col >= place.x
+                && col < place.x + place.width
+                && row >= place.y
+                && row < place.y + place.height;
+            match mouse.kind {
+                MouseKind::Down(Button::Left) if inside => {
+                    let next = overlay.click(col, row, &self.context);
+                    self.next(next);
+                }
+                MouseKind::Down(Button::Left) => {
+                    self.overlays.pop();
+                }
+                MouseKind::ScrollUp | MouseKind::ScrollDown if inside => {
+                    overlay.wheel(mouse.kind == MouseKind::ScrollUp);
+                }
+                _ => {}
+            }
+            return;
+        }
         if self.menu.is_some() {
             if mouse.kind == MouseKind::Down(Button::Left) {
                 self.menu_click(col, row);
@@ -424,6 +493,7 @@ impl App {
                 }
             }
             Some(Target::Hub) => self.screen = Screen::Hub,
+            Some(Target::Button(button)) if button == "main-menu" => self.main_menu(),
             Some(Target::Button(_)) | None => {}
         }
     }
@@ -531,6 +601,16 @@ impl App {
             }
             None => {}
         }
+        for (overlay, place) in &mut self.overlays {
+            let (inside, drawn) = crate::overlay::draw(
+                overlay.as_mut(),
+                buf,
+                area,
+                (&self.context, &colors, &mut self.hits),
+            );
+            *place = drawn;
+            cursor = inside;
+        }
         if let Some((x, y)) = cursor {
             frame.set_cursor_position((x, y));
         }
@@ -592,6 +672,18 @@ impl App {
                 Target::Seat(seat.id),
             );
         }
+        // The main menu, at the bar's end.
+        let menu = " ≡ Menu (F10) ";
+        let width = u16::try_from(menu.chars().count()).unwrap_or(0);
+        let menu_x = area.x + area.width.saturating_sub(width);
+        if menu_x > x {
+            buf.set_string(menu_x, area.y, menu, bar(Token::Accent));
+            self.hits.add(
+                Rect::new(menu_x, area.y, width, 1),
+                Target::Button("main-menu".to_owned()),
+            );
+        }
+        let area = Rect::new(area.x, area.y, menu_x.saturating_sub(area.x), 1);
         if let Some((at, said)) = &self.told {
             if now.saturating_duration_since(*at) < TOLD_FOR {
                 let width = area.width.saturating_sub(x - area.x + 1);
@@ -618,6 +710,11 @@ impl App {
                 .and_then(|seat| self.seats.get(&id).map(|screen| screen.due(&seat)))
                 .unwrap_or(Duration::from_secs(1)),
         };
+        let soonest = self
+            .overlays
+            .iter()
+            .filter_map(|(overlay, _)| overlay.due())
+            .fold(soonest, Duration::min);
         if self.told.is_some() {
             soonest.min(Duration::from_secs(1))
         } else {

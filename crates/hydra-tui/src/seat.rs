@@ -978,17 +978,7 @@ impl SeatScreen {
         }
         self.placed = placed;
         if self.arranging {
-            let help = " Arranging: arrows move · Shift+arrows size · Tab next · a add · t tab · \
-                        x drop tab · d delete · b frame · f fit · r afresh · Enter done ";
-            let style = colors.text(Token::Canvas).bg(colors.color(Token::Accent));
-            buf.set_style(input_area, style);
-            buf.set_stringn(
-                input_area.x,
-                input_area.y,
-                help,
-                usize::from(input_area.width),
-                style,
-            );
+            arranging_help(buf, input_area, colors);
             return None;
         }
         Some(self.input_line(buf, input_area, seat, colors))
@@ -1141,6 +1131,14 @@ fn arranging_marks(buf: &mut Buffer, placed: &[Rect], focus: usize, colors: &Col
             buf.set_stringn(rect.x, rect.y, said, usize::from(rect.width), mark);
         }
     }
+}
+
+/// The foot while arranging: what the keys do.
+fn arranging_help(buf: &mut Buffer, area: Rect, colors: &Colors) {
+    let help = " Arranging: arrows move · Shift+arrows size · Tab next · a add · t tab ·                 x drop tab · d delete · b frame · f fit · r afresh · Enter done ";
+    let style = colors.text(Token::Canvas).bg(colors.color(Token::Accent));
+    buf.set_style(area, style);
+    buf.set_stringn(area.x, area.y, help, usize::from(area.width), style);
 }
 
 /// A framed window's inside.
