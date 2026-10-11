@@ -5,3 +5,6 @@ target/
 /logs/
 /data/
 *.bytes
+
+# The guide as mdBook builds it; docs.ps1 builds it into target/ anyway.
+/guide/book/

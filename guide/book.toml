@@ -1,0 +1,30 @@
+# The guide: how Hydra is used, built by mdBook into the docs site's root
+# (docs.ps1), with the API reference under /api/.
+[book]
+title = "Hydra"
+authors = ["Nisugi"]
+description = "A multi-session GemStone IV client: the guide."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+# A SUMMARY line with no page is an error, not a blank page.
+create-missing = false
+
+[output.html]
+default-theme = "navy"
+preferred-dark-theme = "navy"
+additional-css = ["theme/hydra.css"]
+# Served at nisugi.github.io/hydra.
+site-url = "/hydra/"
+
+[output.html.search]
+enable = true
+limit-results = 20
+
+[output.html.fold]
+enable = true
+level = 1
+
+[preprocessor.tabs]

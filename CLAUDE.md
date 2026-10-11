@@ -11,6 +11,8 @@ every companion's state. Hydra's own travel (`.go2`, `.route2`) walks the built-
 - [docs/](docs/): protocol knowledge (eAccess login, the Wrayth XML stream).
 - [docs/revisit.md](docs/revisit.md): built but not yet used, and open questions. Keep it
   current: add what is left for later, take off what is done.
+- [guide/](guide/): the player's guide, mdBook; `docs.ps1` builds it with rustdoc into the
+  public site. Guide pictures are drawn by `hydra-gui`'s tests from the fixture scenes.
 - The plan: `C:\Users\shawn\.claude\plans\ok-i-think-we-polished-mitten.md`.
 
 ## Code comments
@@ -39,7 +41,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-table` | the session table, roster, teams, accounts, and Hydra's commands; Lich behind the `lich` feature (default) |
 | `hydra-gui` | the egui front end |
 | `hydra-web` | the web page for a phone or another browser on the home network, over a running Hydra |
-| `hydra-ios` | Hydra inside the HydraFE app (`ios/`): the table and the page served to the phone, through C calls; the one crate with `unsafe` |
+| `hydra-ios` | Hydra inside the HydraFE app (`ios/`): the table and the page served to the phone, through C calls; `unsafe` here and in the binary's one console call |
 | `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, `hydra serve`, the windows, the tray |
 
 ## Known issues
