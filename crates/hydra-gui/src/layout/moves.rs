@@ -10,7 +10,7 @@
 
 use egui::{Pos2, Rect, Vec2, pos2, vec2};
 
-use super::{CHROME, Custom, Holder, Holds, Layout, Placed, Zones};
+use super::{CHROME, Custom, CustomGeometry, Holder, Holds, Layout, Placed, Zones};
 use crate::widget::{LINE, Widget};
 
 /// Where a new custom window first sits, from the main area's top left.
@@ -51,7 +51,7 @@ impl Layout {
     /// that is another character, placed down and right of the last one so
     /// several added in a row stay apart; its id.
     pub(crate) fn add_widget(&mut self, widget: Widget, follows: Option<String>) -> u32 {
-        let size = widget.size() + CHROME;
+        let size = Vec2::from(widget.size()) + CHROME;
         let placed = self.place(widget);
         let id = placed.id;
         let corner = self.next_corner();
@@ -292,7 +292,7 @@ impl Layout {
             return;
         };
         let strip = if tabs.len() > 1 { LINE } else { 0.0 };
-        let size = shown.widget.size() + CHROME + vec2(0.0, strip);
+        let size = Vec2::from(shown.widget.size()) + CHROME + vec2(0.0, strip);
         let corner = at - vec2(size.x / 2.0, CHROME.y / 2.0);
         let zone = zones.at(at);
         let holds = if tabs.len() == 1 {

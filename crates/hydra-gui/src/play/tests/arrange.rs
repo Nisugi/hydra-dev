@@ -3,7 +3,7 @@
 //! things.
 
 use super::*;
-use crate::layout::Holds;
+use crate::layout::{CellRect, CustomGeometry, Holds};
 use crate::widget::Widget;
 
 /// Press at `from`, move to `to` frame by frame, and let go.

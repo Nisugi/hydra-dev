@@ -27,6 +27,7 @@ struct Seen<'a> {
     folder: &'a Folder,
 }
 use crate::highlight_editor::when::{Live, pick_name, when_live};
+use crate::keys::ChordOf;
 
 /// The card *Otherwise* is, among the states.
 const OTHERWISE: usize = usize::MAX;

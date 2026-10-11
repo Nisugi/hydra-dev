@@ -21,82 +21,10 @@
 
 use std::collections::HashMap;
 
+pub(crate) use hydra_board::keys::{KeyChange, KeyRow, Place};
+
 use super::binding::{self, Action, Macro};
-use super::file::Whose;
-use super::{Chord, SETS, winit_name};
-
-/// A key on the page: what it does now, from whose file, and what Hydra's
-/// default is.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KeyRow {
-    /// The key, as the file writes it: `Ctrl+F1`, `Numpad8`.
-    pub key: String,
-    /// What it does now; `None` where a file unbinds it.
-    pub does: Option<Macro>,
-    /// What Hydra binds it to, if anything.
-    pub default: Option<Macro>,
-    /// Whose file binds or unbinds it; `None` for Hydra's default.
-    pub from: Option<Whose>,
-    /// What it would do without its file's line, if anything.
-    pub beneath: Option<Macro>,
-}
-
-/// Where a change to a key is made: which set, in every character's file or
-/// in the character's the page shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Place {
-    /// The macro set, 0 to 9.
-    pub set: u8,
-    /// Every character's file; otherwise the character's own.
-    pub every: bool,
-}
-
-/// A change the Keys page asks for, a key written as the file writes it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum KeyChange {
-    /// `key` does `does`.
-    Bind {
-        /// The key.
-        key: String,
-        /// What it does.
-        does: Macro,
-        /// The key the macro moved from, which does nothing now.
-        was: Option<String>,
-        /// Where.
-        place: Place,
-    },
-    /// `key` does nothing, even where something beneath the file binds it.
-    Unbind {
-        /// The key.
-        key: String,
-        /// Where.
-        place: Place,
-    },
-    /// `key`'s line is taken out of the file, so it does what it does
-    /// beneath it again: Hydra's default, or every character's.
-    Restore {
-        /// The key.
-        key: String,
-        /// Where.
-        place: Place,
-    },
-    /// `key`, doing `does` in set `set`, moved to every character's file,
-    /// or to the character's own.
-    Share {
-        /// The key.
-        key: String,
-        /// What it does.
-        does: Macro,
-        /// The macro set.
-        set: u8,
-        /// To every character's file; otherwise to the character's.
-        every: bool,
-    },
-    /// Whether the numpad sends its keys with `NumLock` on too.
-    NumpadAlways(bool),
-    /// The macro set the character uses over set 0; 0 for set 0 alone.
-    Choose(u8),
-}
+use super::{Chord, ChordOf, SETS, Whose, winit_name};
 
 /// What the Keys page draws from this frame.
 #[derive(Clone, Copy, Debug, Default)]

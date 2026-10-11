@@ -11,10 +11,19 @@
 //! - [`object_menu`]: an object's menu, labelled from the game's dictionary.
 //! - [`theme`]: every colour by its meaning, and the palette Hydra draws in.
 //! - [`bounty`]: a bounty in brief, for a bounty window kept small.
+//! - [`widget`]: the catalog of widgets a player places, each kind's name,
+//!   group and size.
+//! - [`lines`]: how the story and a stream show their lines: times, the
+//!   prompts and echoes left out, Hydra's answers.
+//! - [`printed`]: the game state's print as a tree, and a value found in it.
+//! - [`complete`]: a line typed finished, by the ghost and by Tab.
 
 pub mod bounty;
+pub mod complete;
 pub mod condition;
 pub mod emoji;
+#[doc(hidden)]
+pub mod fixture;
 pub mod frame;
 pub mod highlight;
 pub mod history;
@@ -23,15 +32,18 @@ mod hub;
 pub mod injuries;
 mod input;
 pub mod inventory;
+pub mod lines;
 pub mod merge;
 mod object_menu;
 pub mod perf;
+pub mod printed;
 mod run;
 pub mod settings;
 pub mod sorter;
 pub mod story;
 pub mod theme;
 mod view;
+pub mod widget;
 mod wrayth_xml;
 
 pub use history::{History, MAX_HISTORY};

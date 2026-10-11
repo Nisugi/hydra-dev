@@ -26,7 +26,7 @@ use super::App;
 use crate::PlayWindow as _;
 use crate::keys::binding::Step;
 use crate::keys::page::{KeyChange, Place};
-use crate::keys::{self, Action, KeyFile, Macro, Whose};
+use crate::keys::{self, Action, EguiKeys, KeyFile, Macro, Whose};
 use crate::play::{Asked, Play};
 use crate::seat::Seat;
 

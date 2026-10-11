@@ -8,7 +8,7 @@ use egui_kittest::kittest::Queryable as _;
 use crate::fixture::said;
 
 use super::Split;
-use crate::widget::{Chosen, Seen, Widget};
+use crate::widget::{Chosen, Drawn, Seen, Widget};
 use hydra_ui::story::{MAX_STORY, Story};
 
 /// A story widget 300 points tall over a story of `lines` lines.

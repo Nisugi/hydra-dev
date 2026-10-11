@@ -1,7 +1,7 @@
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
-use super::{Line, found, game_state, tree};
+use super::{found, game_state, tree};
 use crate::fixture::snapshot;
 
 /// A print as `{:#?}` writes one, cut down to its shapes.
@@ -20,47 +20,6 @@ const PRINTED: &str = "GameState {
     },
     roundtime_ends: None,
 }";
-
-fn leaf(text: &str) -> Line {
-    Line::Leaf(text.to_owned())
-}
-
-/// The print read as a tree: a struct or a list opens a branch, a value is a
-/// line of its own, and a branch holding one value is that value on one
-/// line. A print cut short still reads.
-#[test]
-fn the_print_reads_as_a_tree() {
-    let players = Line::Branch(
-        "players:".to_owned(),
-        vec![Line::Branch(
-            "RoomItem".to_owned(),
-            vec![leaf("noun: \"Aldric\","), leaf("id: \"-1\",")],
-        )],
-    );
-    assert_eq!(
-        tree(PRINTED),
-        [Line::Branch(
-            "GameState".to_owned(),
-            vec![
-                Line::Branch(
-                    "room: Room".to_owned(),
-                    vec![leaf("id: Some(\"8213304\"),"), leaf("exits: [],"), players],
-                ),
-                leaf("roundtime_ends: None,"),
-            ],
-        )]
-    );
-    assert_eq!(
-        tree("GameState {\n    hands: Hands {\n        left: 1,\n        right: 2,"),
-        [Line::Branch(
-            "GameState".to_owned(),
-            vec![Line::Branch(
-                "hands: Hands".to_owned(),
-                vec![leaf("left: 1,"), leaf("right: 2,")]
-            )]
-        )]
-    );
-}
 
 /// The filter finds a line whatever its case, and says where it is.
 #[test]

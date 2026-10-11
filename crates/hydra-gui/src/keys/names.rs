@@ -1,85 +1,14 @@
-//! The keys' names: each key by the name winit gives its
-//! physical code, which keys type, the numpad's names in the fork, and the
-//! keys egui has no name for, which the fork catches for Hydra.
+//! The keys' names as the window sees them: each egui key by the name winit
+//! gives its physical code, and the keys egui has no name for, which the
+//! fork catches for Hydra, by their codes. The names themselves, which keys
+//! type and the numpad's are `hydra_board::keys`'s.
 
 use std::collections::HashSet;
 
 use egui::Key;
 use winit::keyboard::KeyCode;
 
-use super::Chord;
-
-/// The keys that type, by winit name.
-pub(super) const TYPING: &[&str] = &[
-    "KeyA",
-    "KeyB",
-    "KeyC",
-    "KeyD",
-    "KeyE",
-    "KeyF",
-    "KeyG",
-    "KeyH",
-    "KeyI",
-    "KeyJ",
-    "KeyK",
-    "KeyL",
-    "KeyM",
-    "KeyN",
-    "KeyO",
-    "KeyP",
-    "KeyQ",
-    "KeyR",
-    "KeyS",
-    "KeyT",
-    "KeyU",
-    "KeyV",
-    "KeyW",
-    "KeyX",
-    "KeyY",
-    "KeyZ",
-    "Digit0",
-    "Digit1",
-    "Digit2",
-    "Digit3",
-    "Digit4",
-    "Digit5",
-    "Digit6",
-    "Digit7",
-    "Digit8",
-    "Digit9",
-    "Minus",
-    "Equal",
-    "Comma",
-    "Period",
-    "Slash",
-    "Backslash",
-    "Semicolon",
-    "Quote",
-    "Backquote",
-    "BracketLeft",
-    "BracketRight",
-    "Space",
-];
-
-/// The sixteen numpad keys: winit's name, and the fork's.
-pub(super) const NUMPAD: &[(&str, &str)] = &[
-    ("Numpad0", "num_0"),
-    ("Numpad1", "num_1"),
-    ("Numpad2", "num_2"),
-    ("Numpad3", "num_3"),
-    ("Numpad4", "num_4"),
-    ("Numpad5", "num_5"),
-    ("Numpad6", "num_6"),
-    ("Numpad7", "num_7"),
-    ("Numpad8", "num_8"),
-    ("Numpad9", "num_9"),
-    ("NumpadAdd", "num_plus"),
-    ("NumpadSubtract", "num_minus"),
-    ("NumpadMultiply", "num_multiply"),
-    ("NumpadDivide", "num_divide"),
-    ("NumpadEnter", "num_enter"),
-    ("NumpadDecimal", "num_decimal"),
-];
+use super::{Chord, ChordOf};
 
 /// Keys egui has no name for, which Hydra's eframe fork catches before egui
 /// sees them when Hydra asks (`eframe::Frame::set_key_capture`): their
@@ -96,37 +25,6 @@ pub(super) const CAPTURED: [(&str, KeyCode); 5] = [
 /// switch for the numpad, on Windows and Linux; macOS's Clear key, which is
 /// Hydra's switch for it there. Bound to nothing either way.
 pub(crate) const NUM_LOCK: KeyCode = KeyCode::NumLock;
-
-/// The winit name `key` is written as, checked: a key this build can see.
-pub(super) fn known(key: &str) -> Result<String, String> {
-    if let Some((winit, _)) = NUMPAD
-        .iter()
-        .find(|(winit, fork)| winit.eq_ignore_ascii_case(key) || fork.eq_ignore_ascii_case(key))
-    {
-        return Ok((*winit).to_owned());
-    }
-    if let Some(name) = Key::ALL
-        .iter()
-        .filter_map(|key| winit_name(*key))
-        .find(|name| name.eq_ignore_ascii_case(key))
-    {
-        return Ok(name);
-    }
-    if let Some((name, _)) = CAPTURED
-        .iter()
-        .find(|(name, _)| name.eq_ignore_ascii_case(key))
-    {
-        return Ok((*name).to_owned());
-    }
-    if key.eq_ignore_ascii_case("NumLock") || key.eq_ignore_ascii_case("Clear") {
-        return Err(format!(
-            "{key} switches the numpad between typing and its keys (NumLock; Clear on a Mac), and is bound to nothing."
-        ));
-    }
-    Err(format!(
-        "{key} is not a key winit names; a key is named by its winit code, such as Numpad8, F13 or KeyA."
-    ))
-}
 
 /// winit's name for the physical key egui calls `key`: `KeyA` for `A`,
 /// `Digit1` for `Num1`, the same name for the function keys, the arrows and
@@ -160,14 +58,6 @@ pub(crate) fn winit_name(key: Key) -> Option<String> {
         _ => return Some(name),
     };
     Some(renamed.to_owned())
-}
-
-/// Whether the key of this name types something when pressed. A bound
-/// key that does is taken with what it typed: egui sends a letter's text
-/// beside its press unless Ctrl or Cmd is held, so Alt+C did its macro and
-/// typed a `c` as well.
-pub(crate) fn types(key: &str) -> bool {
-    TYPING.contains(&key)
 }
 
 /// The chord a numpad press is, its key named as winit names it; `None` for

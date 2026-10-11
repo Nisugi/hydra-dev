@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use super::*;
-use crate::widget::LINE;
+use crate::widget::{BarLook, LINE};
 use std::path::Path;
 
 mod looks;
@@ -103,7 +103,7 @@ fn a_custom_window_lays_its_rows() {
             vec![placed(1, Widget::RightHand)],
             vec![placed(2, Widget::Roundtime), placed(3, Widget::CastTime)],
         ],
-        Vec2::new(200.0, 70.0),
+        Vec2::new(200.0, 70.0).into(),
     );
     let rects: Vec<Rect> = custom.cells.iter().map(Cell::rect).collect();
     assert_eq!(
@@ -125,7 +125,7 @@ fn rows_that_ask_too_much_share_what_is_left() {
         .zip(1..)
         .map(|(widget, id)| vec![Placed { id, widget }])
         .collect();
-    let custom = Custom::rows("Room", rows, Vec2::new(200.0, 60.0));
+    let custom = Custom::rows("Room", rows, Vec2::new(200.0, 60.0).into());
     let heights: Vec<f32> = custom
         .cells
         .iter()
@@ -145,7 +145,7 @@ fn a_resized_custom_window_keeps_its_cells_to_it() {
             vec![placed(1, Widget::RightHand)],
             vec![placed(2, Widget::Roundtime), placed(3, Widget::CastTime)],
         ],
-        Vec2::new(200.0, 60.0),
+        Vec2::new(200.0, 60.0).into(),
     );
     assert!(
         !custom.fit(Vec2::new(200.0, 60.0)),

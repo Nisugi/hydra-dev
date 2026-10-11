@@ -34,9 +34,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::widget::Widget;
 pub(crate) use custom::{
-    Bar, Cell, Custom, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tab_at, tabs_and_body,
+    CellRect, CustomGeometry, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tab_at, tabs_and_body,
 };
 pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
+pub(crate) use hydra_board::card::{Bar, Cell, Custom, Placed};
 #[cfg(test)]
 use kept::file;
 pub(crate) use kept::file as character_file;
@@ -179,15 +180,6 @@ pub(crate) enum Holds {
     One(Placed),
     /// Widgets held bare, with one frame for all: a custom window.
     Custom(Custom),
-}
-
-/// A widget placed somewhere, with the id it was given there.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct Placed {
-    /// Its own id.
-    pub(crate) id: u32,
-    /// What it shows.
-    pub(crate) widget: Widget,
 }
 
 impl Holder {
@@ -364,7 +356,7 @@ impl Layout {
             })
             .collect();
         let inside = (at.size() - CHROME).max(Vec2::ZERO);
-        self.add(at, Holds::Custom(Custom::rows(title, rows, inside)))
+        self.add(at, Holds::Custom(Custom::rows(title, rows, inside.into())))
     }
 
     /// The window `id`, if it is here.

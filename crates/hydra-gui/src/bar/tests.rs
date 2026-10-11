@@ -5,6 +5,7 @@ use egui::Rect;
 use super::overlay::nine_slice;
 use super::shape::{Paint, filled, frame, paint, segment, share};
 use super::*;
+use crate::widget::BarLook;
 
 fn amount(percent: u32) -> Amount {
     Amount {

@@ -51,8 +51,9 @@ use hydra_session::Snapshot;
 use hydra_ui::Story;
 
 pub(crate) use described::RoomParts;
-pub(crate) use kind::{CardPart, Group, Widget};
-pub(crate) use lines::{Lines, Stamps};
+pub(crate) use hydra_ui::lines::{Lines, Stamps};
+pub(crate) use hydra_ui::widget::LINE;
+pub(crate) use kind::{BarLook, CardPart, Group, Widget};
 pub(crate) use listed::Listing;
 pub(crate) use status::{Category, Indicator};
 
@@ -128,11 +129,33 @@ impl Character {
     }
 }
 
-impl Widget {
+/// A widget as a play window draws it: what it has said, and itself.
+pub(crate) trait Drawn {
     /// How much it has said, ever, when it is a stream of lines: a tab not
     /// showing counts what came since it last did. `None`
     /// for the rest, which have nothing to count.
-    pub(crate) fn count(&self, seen: &Seen<'_>) -> Option<u64> {
+    fn count(&self, seen: &Seen<'_>) -> Option<u64>;
+
+    /// Draw it into `ui`, bare, filling what it is given. `id` is its own,
+    /// so two of one kind keep apart what they remember -- a scroll, say.
+    /// A line the player asked it to send, as if typed -- a compass's
+    /// direction -- if one was.
+    #[cfg(test)]
+    fn draw(&self, ui: &mut egui::Ui, seen: &Seen<'_>, id: Id) -> Option<Clicked>;
+
+    /// [`Self::draw`], as the player chose on its own page (each kind's own
+    /// otherwise).
+    fn draw_with(
+        &self,
+        ui: &mut egui::Ui,
+        seen: &Seen<'_>,
+        id: Id,
+        chosen: &Chosen,
+    ) -> Option<Clicked>;
+}
+
+impl Drawn for Widget {
+    fn count(&self, seen: &Seen<'_>) -> Option<u64> {
         match self {
             Widget::Story => Some(seen.story.heard),
             Widget::Hydra => Some(seen.story.told),
@@ -141,18 +164,12 @@ impl Widget {
         }
     }
 
-    /// Draw it into `ui`, bare, filling what it is given. `id` is its own,
-    /// so two of one kind keep apart what they remember -- a scroll, say.
-    /// A line the player asked it to send, as if typed -- a compass's
-    /// direction -- if one was.
     #[cfg(test)]
-    pub(crate) fn draw(&self, ui: &mut egui::Ui, seen: &Seen<'_>, id: Id) -> Option<Clicked> {
+    fn draw(&self, ui: &mut egui::Ui, seen: &Seen<'_>, id: Id) -> Option<Clicked> {
         draw::draw(self, ui, seen, id, &Chosen::default())
     }
 
-    /// [`Self::draw`], as the player chose on its own page (each kind's own
-    /// otherwise).
-    pub(crate) fn draw_with(
+    fn draw_with(
         &self,
         ui: &mut egui::Ui,
         seen: &Seen<'_>,
@@ -260,9 +277,6 @@ pub(crate) struct Chosen {
     /// none for another character's.
     pub(crate) profiles: Option<Vec<String>>,
 }
-
-/// One line of text, or a bar: what a one-line widget asks for.
-pub(crate) const LINE: f32 = 20.0;
 
 #[cfg(test)]
 mod tests;

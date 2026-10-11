@@ -26,7 +26,7 @@ fn drawn<'a>(snapshot: Option<Snapshot>) -> Harness<'a, ()> {
                 hydra: true,
             };
             for widget in Widget::all() {
-                let height = widget.size().y.min(120.0);
+                let height = widget.size()[1].min(120.0);
                 ui.allocate_ui(egui::vec2(500.0, height), |ui| {
                     widget.draw(ui, &seen, Id::new(("widget-test", widget.name())));
                 });

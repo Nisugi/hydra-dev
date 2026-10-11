@@ -2,10 +2,11 @@
 //! troubleshooting.
 //!
 //! It shows everything the model holds for the character, as the model
-//! prints itself (`GameState`'s `Debug`). So no field is left off, and a
-//! field added to the model shows here with no change to this file. It is a
-//! tree, closed below its top; a filter finds any line and shows where it
-//! is; and *Copy* takes the whole print for a report.
+//! prints itself (`GameState`'s `Debug`, read as a tree by
+//! `hydra_ui::printed`). So no field is left off, and a field added to the
+//! model shows here with no change to this file. It is a tree, closed below
+//! its top; a filter finds any line and shows where it is; and *Copy* takes
+//! the whole print for a report.
 //!
 //! The committed fixtures, folded together, print about 600 KB: 15,676
 //! lines, formatted in 6 ms in a debug build. So the print is taken at most
@@ -18,6 +19,7 @@ use std::time::{Duration, Instant};
 
 use egui::{Id, RichText};
 use hydra_model::GameState;
+use hydra_ui::printed::{Line, top, tree};
 
 /// How often the print is taken again: often enough to watch, rarely
 /// enough to cost nothing.
@@ -25,15 +27,6 @@ pub(super) const EVERY: Duration = Duration::from_millis(500);
 
 /// The most lines the filter lists.
 const FOUND: usize = 500;
-
-/// One line of the print: a value, or a branch that opens onto its lines.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Line {
-    /// A value, as printed.
-    Leaf(String),
-    /// A struct, list or wrapper, by the line that opens it.
-    Branch(String, Vec<Line>),
-}
 
 /// The print, as text and as a tree, and when it was taken.
 pub(super) struct Printed {
@@ -59,70 +52,6 @@ pub(super) fn printed(ui: &egui::Ui, state: &GameState, key: Id) -> Arc<Printed>
         ui.data_mut(|data| data.insert_temp(key, Arc::clone(&printed)));
         printed
     })
-}
-
-/// The fields of the print's one top branch, `GameState { .. }`: the tree's
-/// top as a reader sees it.
-pub(super) fn top(tree: &[Line]) -> &[Line] {
-    match tree {
-        [Line::Branch(_, fields)] => fields.as_slice(),
-        all => all,
-    }
-}
-
-/// `{:#?}`'s print as a tree. A line ending `{`, `[` or `(` opens a
-/// branch, and one starting `}`, `]` or `)` closes it. A branch holding one
-/// value is that value on one line: `id: Some("8213304")`, not three lines.
-pub(super) fn tree(text: &str) -> Vec<Line> {
-    // The open branches: each's label, its bracket, and its lines so far.
-    let mut open: Vec<(String, char, Vec<Line>)> = vec![(String::new(), ' ', Vec::new())];
-    for line in text.lines().map(str::trim) {
-        if line.starts_with(['}', ']', ')']) {
-            close(&mut open, line.ends_with(','));
-        } else if let Some(bracket) = line.chars().last().filter(|c| matches!(c, '{' | '[' | '(')) {
-            let label = line[..line.len() - 1].trim_end().to_owned();
-            open.push((label, bracket, Vec::new()));
-        } else if let Some((_, _, lines)) = open.last_mut() {
-            lines.push(Line::Leaf(line.to_owned()));
-        }
-    }
-    // A print cut short leaves branches open; they close where it stops.
-    while open.len() > 1 {
-        close(&mut open, false);
-    }
-    open.pop().map(|(_, _, lines)| lines).unwrap_or_default()
-}
-
-/// Close the innermost open branch into its parent.
-fn close(open: &mut Vec<(String, char, Vec<Line>)>, comma: bool) {
-    if open.len() < 2 {
-        return;
-    }
-    let Some((label, bracket, mut lines)) = open.pop() else {
-        return;
-    };
-    let line = match (lines.len(), lines.first()) {
-        (1, Some(Line::Leaf(only))) => {
-            let closing = match bracket {
-                '{' => '}',
-                '[' => ']',
-                _ => ')',
-            };
-            let only = only.trim_end_matches(',');
-            let comma = if comma { "," } else { "" };
-            let text = if bracket == '{' {
-                format!("{label} {{ {only} }}{comma}")
-            } else {
-                format!("{label}{bracket}{only}{closing}{comma}")
-            };
-            lines.clear();
-            Line::Leaf(text)
-        }
-        _ => Line::Branch(label, lines),
-    };
-    if let Some((_, _, parent)) = open.last_mut() {
-        parent.push(line);
-    }
 }
 
 /// Every line whose text holds `needle` (ignoring case), each with the

@@ -1,9 +1,8 @@
-//! A field found by its path through the state's print, said plainly, and
-//! named.
+//! The print read as a tree, and a field found in it by its path and said
+//! plainly.
 
 use hydra_model::GameState;
 
-use super::super::state::{top, tree};
 use super::*;
 
 /// A print as the model's `{:#?}` gives one: a record, a list of records, a
@@ -34,8 +33,66 @@ const PRINT: &str = r#"GameState {
     },
 }"#;
 
+/// A print as `{:#?}` writes one, cut down to its shapes.
+const PRINTED: &str = "GameState {
+    room: Room {
+        id: Some(
+            \"8213304\",
+        ),
+        exits: [],
+        players: [
+            RoomItem {
+                noun: \"Aldric\",
+                id: \"-1\",
+            },
+        ],
+    },
+    roundtime_ends: None,
+}";
+
 fn path(steps: &[&str]) -> Vec<String> {
     steps.iter().map(|step| (*step).to_owned()).collect()
+}
+
+fn leaf(text: &str) -> Line {
+    Line::Leaf(text.to_owned())
+}
+
+/// The print read as a tree: a struct or a list opens a branch, a value is a
+/// line of its own, and a branch holding one value is that value on one
+/// line. A print cut short still reads.
+#[test]
+fn the_print_reads_as_a_tree() {
+    let players = Line::Branch(
+        "players:".to_owned(),
+        vec![Line::Branch(
+            "RoomItem".to_owned(),
+            vec![leaf("noun: \"Aldric\","), leaf("id: \"-1\",")],
+        )],
+    );
+    assert_eq!(
+        tree(PRINTED),
+        [Line::Branch(
+            "GameState".to_owned(),
+            vec![
+                Line::Branch(
+                    "room: Room".to_owned(),
+                    vec![leaf("id: Some(\"8213304\"),"), leaf("exits: [],"), players],
+                ),
+                leaf("roundtime_ends: None,"),
+            ],
+        )]
+    );
+    assert_eq!(
+        tree("GameState {\n    hands: Hands {\n        left: 1,\n        right: 2,"),
+        [Line::Branch(
+            "GameState".to_owned(),
+            vec![Line::Branch(
+                "hands: Hands".to_owned(),
+                vec![leaf("left: 1,"), leaf("right: 2,")]
+            )]
+        )]
+    );
 }
 
 #[test]
@@ -63,17 +120,6 @@ fn a_field_is_found_by_its_path_and_said_plainly() {
     assert_eq!(at(&["character", "level", "deeper"]), None);
 }
 
-/// The name is for the editor and the hover text; the card shows the value
-/// alone.
-#[test]
-fn a_field_is_named_by_its_last_step() {
-    assert_eq!(name(&path(&["character", "level"])), "level");
-    assert_eq!(name(&path(&["character", "silver_coins"])), "silver coins");
-    assert_eq!(name(&path(&["effects", "[1]"])), "effects 1");
-    assert_eq!(name(&path(&["effects", "[1]", "name"])), "name");
-    assert_eq!(name(&path(&["tags", "\"rm\""])), "rm");
-}
-
 /// Every line the picker finds in a real state's print is found again by
 /// its path: a path chosen is one a card can show.
 #[test]
@@ -81,8 +127,7 @@ fn every_line_the_picker_finds_is_found_by_its_path() {
     let print = format!("{:#?}", GameState::default());
     let printed = tree(&print);
     let lines = top(&printed);
-    let mut found = Vec::new();
-    finding(lines, "", &mut Vec::new(), &mut found);
+    let found = found(lines, "", 200);
     assert!(found.len() > 20, "a real state has many fields");
     for (path, _) in found {
         assert!(value(lines, &path).is_some(), "{path:?}");

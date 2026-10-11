@@ -5,17 +5,72 @@
 //! change in place, a `[keys]` written as an inline table say, is refused
 //! rather than mangled.
 //!
-//! The app makes a change to the text it holds at once, and the same
-//! change to the file with the next batch of saves (`crate::store`).
+//! A frontend makes a change to the text it holds at once, and the same
+//! change to the file with the next batch of saves ([`crate::store`]).
 
 #[cfg(test)]
 use std::path::Path;
 
-#[cfg(test)]
-use super::Macro;
 use super::file::{self, KeyFile, Whose};
-use super::page::{KeyChange, Place};
 use super::{Chord, Keybinds};
+use crate::binding::Macro;
+
+/// Where a change to a key is made: which set, in every character's file or
+/// in the character's the page shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Place {
+    /// The macro set, 0 to 9.
+    pub set: u8,
+    /// Every character's file; otherwise the character's own.
+    pub every: bool,
+}
+
+/// A change the Keys page asks for, a key written as the file writes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeyChange {
+    /// `key` does `does`.
+    Bind {
+        /// The key.
+        key: String,
+        /// What it does.
+        does: Macro,
+        /// The key the macro moved from, which does nothing now.
+        was: Option<String>,
+        /// Where.
+        place: Place,
+    },
+    /// `key` does nothing, even where something beneath the file binds it.
+    Unbind {
+        /// The key.
+        key: String,
+        /// Where.
+        place: Place,
+    },
+    /// `key`'s line is taken out of the file, so it does what it does
+    /// beneath it again: Hydra's default, or every character's.
+    Restore {
+        /// The key.
+        key: String,
+        /// Where.
+        place: Place,
+    },
+    /// `key`, doing `does` in set `set`, moved to every character's file,
+    /// or to the character's own.
+    Share {
+        /// The key.
+        key: String,
+        /// What it does.
+        does: Macro,
+        /// The macro set.
+        set: u8,
+        /// To every character's file; otherwise to the character's.
+        every: bool,
+    },
+    /// Whether the numpad sends its keys with `NumLock` on too.
+    NumpadAlways(bool),
+    /// The macro set the character uses over set 0; 0 for set 0 alone.
+    Choose(u8),
+}
 
 /// Whether the keys file `name`'s text `old` reads, for `said`'s keys.
 ///
@@ -36,7 +91,7 @@ fn readable(old: &str, name: &str, said: &str) -> Result<(), String> {
 /// # Errors
 ///
 /// Why nothing was changed.
-pub(crate) fn made(
+pub fn made(
     old: &str,
     (name, whose): (&str, Whose),
     change: &KeyChange,
@@ -55,7 +110,7 @@ pub(crate) fn made(
 /// # Errors
 ///
 /// The file does not read: nothing was changed.
-pub(crate) fn made_all(
+pub fn made_all(
     old: &str,
     (name, whose): (&str, Whose),
     changes: &[KeyChange],
@@ -82,7 +137,7 @@ pub(crate) fn made_all(
 /// # Errors
 ///
 /// Why nothing was changed.
-pub(crate) fn made_pair(
+pub fn made_pair(
     (to, to_whose, bound): ((&str, &str), Whose, &KeyChange),
     (from, from_whose, taken): ((&str, &str), Whose, &KeyChange),
     (keys, said): (&Keybinds, &str),
@@ -558,7 +613,7 @@ Numpad8 = \"north\"
         for made_to in [
             Macro::Send("stance off\rincant 610".to_owned()),
             Macro::Fill("prep 111 ".to_owned()),
-            Macro::Act(crate::keys::Action::Lock),
+            Macro::Act(crate::binding::Action::Lock),
         ] {
             let change = KeyChange::Bind {
                 key: "F9".to_owned(),

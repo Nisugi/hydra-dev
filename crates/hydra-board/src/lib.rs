@@ -9,12 +9,18 @@
 //! thread. Whatever draws the board wakes through [`Wake`], which it fills
 //! in while it is open.
 //!
+//! What a frontend keeps in files besides: the keybinds ([`keys`]), the hub
+//! card's design ([`card`]) and what each character typed ([`history`]).
+//!
 //!
 pub mod binding;
+pub mod card;
 pub mod disk;
 pub mod highlights;
+pub mod history;
 pub mod hotbars;
 pub mod kept;
+pub mod keys;
 pub mod looks;
 pub mod own;
 pub mod pad;

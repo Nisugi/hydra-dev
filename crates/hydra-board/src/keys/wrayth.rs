@@ -14,18 +14,18 @@
 //!   the line first) is dropped, since a sent command never touches the
 //!   input; `@` and `\?` are said, since Hydra has no cursor mark or prompt.
 
-use super::binding::{Action, Macro};
 use super::{Chord, SETS};
+use crate::binding::{Action, Macro};
 
 /// A key of a Wrayth set, made Hydra's: its set, its key and what it does.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Imported {
+pub struct Imported {
     /// The set, 0 to 9.
-    pub(crate) set: u8,
+    pub set: u8,
     /// The key.
-    pub(crate) chord: Chord,
+    pub chord: Chord,
     /// What it does.
-    pub(crate) does: Macro,
+    pub does: Macro,
 }
 
 /// Wrayth's tokens Hydra has an action for.
@@ -82,7 +82,8 @@ const KEYS: [(&str, &str); 30] = [
 
 /// Read `text`, a Wrayth settings file: every key of its `<macros>` Hydra
 /// can bind, and what it could not, in words for the player.
-pub(crate) fn read(text: &str) -> (Vec<Imported>, Vec<String>) {
+#[must_use]
+pub fn read(text: &str) -> (Vec<Imported>, Vec<String>) {
     let mut keys = Vec::new();
     let mut said = Vec::new();
     let Some(macros) = between(text, "<macros", "</macros>") else {

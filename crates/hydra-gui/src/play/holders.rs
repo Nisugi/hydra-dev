@@ -31,7 +31,7 @@ use egui::{Id, LayerId, Order, Pos2, Rect, Stroke};
 use super::drawers::backdrop;
 
 use super::{Play, PlayView, arrange, draw};
-use crate::layout::{Holds, Layout, SMALLEST, Zone, Zones};
+use crate::layout::{CellRect, Holds, Layout, SMALLEST, Zone, Zones};
 use crate::snap::{self, Guide};
 use crate::theme::{self, T};
 use crate::widget::{Clicked, Seen};

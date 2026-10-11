@@ -18,14 +18,15 @@ use std::collections::BTreeMap;
 #[cfg(test)]
 use std::path::Path;
 
-use super::{Chord, Macro};
+use super::Chord;
+use crate::binding::Macro;
 
 /// How many macro sets there are: 0 to 9, as Wrayth has.
-pub(crate) const SETS: u8 = 10;
+pub const SETS: u8 = 10;
 
 /// One set's keys in one file: a macro, or `None` where `""` unbinds what
 /// would bind beneath it.
-pub(crate) type Layer = BTreeMap<Chord, Option<Macro>>;
+pub type Layer = BTreeMap<Chord, Option<Macro>>;
 
 /// Whose keys a file holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,14 +39,14 @@ pub enum Whose {
 
 /// A keys file, read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct KeyFile {
+pub struct KeyFile {
     /// Its ten sets, set 0 first.
-    pub(crate) sets: [Layer; SETS as usize],
+    pub sets: [Layer; SETS as usize],
     /// Every character's: the numpad sends its keys with `NumLock` on too,
     /// `numpad = "always"`.
-    pub(crate) numpad_always: bool,
+    pub numpad_always: bool,
     /// A character's: the set it has chosen, 0 for set 0 alone.
-    pub(crate) chosen: u8,
+    pub chosen: u8,
 }
 
 /// The table set `set` is written under: `keys` for set 0, `set1` to
@@ -70,7 +71,8 @@ fn set_of(name: &str) -> Option<u8> {
 impl KeyFile {
     /// Read `text`, a keys file of `whose`. Every binding that is wrong is
     /// said, and the rest still bind; a file that is not TOML binds nothing.
-    pub(crate) fn read(text: &str, whose: Whose) -> (Self, Vec<String>) {
+    #[must_use]
+    pub fn read(text: &str, whose: Whose) -> (Self, Vec<String>) {
         let mut file = Self::default();
         let table = match toml::from_str::<toml::Table>(text) {
             Ok(table) => table,
@@ -142,7 +144,12 @@ impl KeyFile {
     }
 
     /// How many keys it binds or unbinds, in every set.
-    pub(crate) fn len(&self) -> usize {
+    #[must_use]
+    #[expect(
+        clippy::len_without_is_empty,
+        reason = "a count said to the player; nothing asks whether it is empty"
+    )]
+    pub fn len(&self) -> usize {
         self.sets.iter().map(BTreeMap::len).sum()
     }
 }

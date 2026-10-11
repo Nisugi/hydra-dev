@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use egui::Vec2;
 
 use super::*;
-use crate::layout::{Custom, Holds, Layout, Placed};
+use crate::layout::{CellRect, Custom, Holds, Layout, Placed};
 use crate::widget::Widget;
 
 /// The widgets of a custom window, in its cells' order.
@@ -110,7 +110,7 @@ fn a_preset_placed_for_another_follows_but_its_story() {
             vec![placed(0, Widget::Story)],
             vec![placed(0, Widget::Health)],
         ],
-        Vec2::new(200.0, 200.0),
+        Vec2::new(200.0, 200.0).into(),
     );
     let window = layout.add_preset(&Preset::of("Mixed", &custom), Some("Baelor"));
     let Some(Holds::Custom(custom)) = layout.holder(window).map(|holder| &holder.holds) else {

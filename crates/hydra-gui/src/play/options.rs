@@ -18,7 +18,7 @@ use hydra_ui::settings::{Page, Row, RowKind, Value};
 use super::Play;
 use crate::bar::{Fills, Place};
 use crate::widget::doll::DollLook;
-use crate::widget::{Lines, Listing, RoomParts, Stamps, Widget};
+use crate::widget::{BarLook, Lines, Listing, RoomParts, Stamps, Widget};
 pub(crate) use bar::thresholds;
 use bar::{bar_rows, set};
 use doll::{doll_rows, doll_set};

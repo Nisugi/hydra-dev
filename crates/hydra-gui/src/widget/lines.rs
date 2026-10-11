@@ -1,129 +1,36 @@
-//! The widgets of lines, the story and a stream, and how each draws them as
-//! its own page says: a time on each line, at its start or its end, with
-//! seconds or not, on a 12- or 24-hour clock (`XX:XX`, `XX:XX:XX`,
-//! `XX:XX:XX AM/PM`); word wrap; and the story's prompts and what the player
-//! typed, each shown or not.
-
-use std::borrow::Cow;
+//! The widgets of lines, the story and a stream, drawn as each one's own
+//! page says (`hydra_ui::lines`): a time on each line, at its start or its
+//! end, with seconds or not, on a 12- or 24-hour clock; word wrap; and the
+//! story's prompts and what the player typed, each shown or not.
 
 use egui::Id;
 use hydra_ui::StyledRun;
-use serde::{Deserialize, Serialize};
-
-use hydra_ui::story::{Hours, Shown, Stamp, Story};
+use hydra_ui::lines::{Lines, Prompts, find_text, plain};
+use hydra_ui::story::{Shown, Stamp, Story};
 
 use super::find::Seek;
 use super::{Clicked, Seen};
 use crate::text;
 use crate::theme::{self, T};
 
-/// Where a line's time goes.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum Stamps {
-    /// No time.
-    #[default]
-    None,
-    /// Before the line: `[7:08 PM] You swing ...`.
-    Start,
-    /// After it: `You swing ... [7:08 PM]`.
-    End,
-}
-
-/// How a widget of lines draws them: the story's, or a stream's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(default)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "a page of switches: each on or off on its own, as the player picks"
-)]
-pub(crate) struct Lines {
-    /// Where each line's time goes, if anywhere.
-    pub(crate) stamps: Stamps,
-    /// A time says its seconds.
-    pub(crate) seconds: bool,
-    /// The clock a time is said on.
-    pub(crate) hours: Hours,
-    /// A long line wraps; unwrapped, the widget scrolls sideways.
-    pub(crate) wrap: bool,
-    /// The story shows the game's prompts.
-    pub(crate) prompts: bool,
-    /// The story shows what the player typed.
-    pub(crate) echo: bool,
-    /// The bounty stream's widget says the task in brief
-    /// (`hydra_ui::bounty::brief`), not as the game words it.
-    pub(crate) summary: bool,
-}
-
-impl Default for Lines {
-    /// As the story has always drawn: no times, wrapped, prompts and what
-    /// was typed shown.
-    fn default() -> Self {
-        Self {
-            stamps: Stamps::None,
-            seconds: false,
-            hours: Hours::Twelve,
-            wrap: true,
-            prompts: true,
-            echo: true,
-            summary: false,
+/// A line of the game's as `options` draw it: its runs, with the time `at`
+/// where they put it; the link clicked in it, if one was.
+fn label(options: Lines, ui: &mut egui::Ui, at: Stamp, runs: &[StyledRun]) -> Option<Clicked> {
+    let all = options.stamped_runs(at, runs);
+    let job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
+    let drawn = ui.scope(|ui| {
+        if all.iter().any(|run| run.link.is_some()) {
+            return text::linked(ui, job, &all).map(Clicked::from);
         }
-    }
-}
-
-impl Lines {
-    /// `text` with the time `at` where this puts it.
-    fn stamped(self, at: Stamp, text: &str) -> String {
-        let said = at.said(self.seconds, self.hours);
-        match self.stamps {
-            Stamps::None => text.to_owned(),
-            Stamps::Start => format!("[{said}] {text}"),
-            Stamps::End => format!("{text} [{said}]"),
-        }
-    }
-
-    /// A line of the game's as this draws it: its runs, with the time `at`
-    /// where this puts it; the link clicked in it, if one was.
-    fn label(self, ui: &mut egui::Ui, at: Stamp, runs: &[StyledRun]) -> Option<Clicked> {
-        let run = |text: String| StyledRun {
-            text,
-            ..StyledRun::default()
-        };
-        let said = || at.said(self.seconds, self.hours);
-        let all: Cow<'_, [StyledRun]> = match self.stamps {
-            Stamps::None => Cow::Borrowed(runs),
-            Stamps::Start => {
-                let mut all = vec![run(format!("[{}] ", said()))];
-                all.extend_from_slice(runs);
-                Cow::Owned(all)
-            }
-            Stamps::End => {
-                let mut all = runs.to_vec();
-                all.push(run(format!(" [{}]", said())));
-                Cow::Owned(all)
-            }
-        };
-        let job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
-        let drawn = ui.scope(|ui| {
-            if all.iter().any(|run| run.link.is_some()) {
-                return text::linked(ui, job, &all).map(Clicked::from);
-            }
-            ui.label(job);
-            None
-        });
-        drawn.inner
-    }
+        ui.label(job);
+        None
+    });
+    drawn.inner
 }
 
 /// The story, a stream's lines left out while a widget of it is `open`
 /// and Hydra's messages while a Hydra widget is (`hydra`), split when the player scrolls back (`split.rs`); the link clicked in it,
-/// if one was.
-///
-/// A prompt is drawn only when a line was drawn since the last one drawn, or
-/// when it changed (`R>` to `>`). It is kept here, where what is left out is
-/// known, because a thought whose Thoughts widget is open is not drawn, and
-/// the prompt after it would be: a lone `>` in the story for every line
-/// another widget showed.
+/// if one was. Which lines and prompts are drawn is [`Prompts`]'s to say.
 pub(super) fn story(
     ui: &mut egui::Ui,
     story: &Story,
@@ -139,7 +46,7 @@ pub(super) fn story(
         story
             .lines
             .iter()
-            .filter_map(|(_, shown)| said(shown, (open, hydra), options)),
+            .filter_map(|(_, shown)| find_text(shown, (open, hydra), options)),
     );
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         tops.look(&options);
@@ -152,41 +59,15 @@ pub(super) fn story(
             // Whether the line draws anything, decided -- and the prompts'
             // count kept -- before it is drawn, since a line out of sight is
             // not; and a line that draws nothing takes no room.
-            let draws = match shown {
-                Shown::Game(runs) => {
-                    prompts.line(runs);
-                    true
-                }
-                Shown::From(stream, runs) => {
-                    let draws = !open.contains(stream);
-                    if draws {
-                        prompts.line(runs);
-                    }
-                    draws
-                }
-                Shown::Typed { .. } => options.echo,
-                Shown::Prompt(prompt) => prompts.draws(prompt) && options.prompts,
-                Shown::Gap => true,
-                Shown::Hydra(_) => {
-                    if !hydra {
-                        prompts.said();
-                    }
-                    !hydra
-                }
-                Shown::Said(_) => {
-                    prompts.said();
-                    true
-                }
-            };
-            if !draws {
+            if !prompts.shows(shown, (open, hydra), options) {
                 continue;
             }
             let text = finder
                 .as_ref()
-                .and_then(|_| said(shown, (open, hydra), options));
+                .and_then(|_| find_text(shown, (open, hydra), options));
             let line = |ui: &mut egui::Ui| match shown {
                 Shown::Game(runs) | Shown::From(_, runs) => {
-                    clicked = clicked.take().or(options.label(ui, *at, runs));
+                    clicked = clicked.take().or(label(options, ui, *at, runs));
                 }
                 Shown::Typed { prompt, line } => {
                     ui.weak(options.stamped(*at, &format!("{prompt}{line}")));
@@ -233,41 +114,13 @@ pub(super) fn story(
         .or_else(|| crate::carry::target(ui, id.with("story"), "drop", None).map(Clicked::Quietly))
 }
 
-/// The text of a line of the story that Find looks through: one drawn --
-/// the game's, an echo, Hydra's own while the story shows them -- never a
-/// prompt.
-fn said<'a>(
-    shown: &'a Shown,
-    (open, hydra): (&[String], bool),
-    options: Lines,
-) -> Option<Cow<'a, str>> {
-    match shown {
-        Shown::Game(runs) => Some(plain(runs)),
-        Shown::From(stream, runs) if !open.contains(stream) => Some(plain(runs)),
-        Shown::Hydra(text) if !hydra => Some(Cow::Owned(format!("[Hydra] {text}"))),
-        Shown::Said(notice) => Some(Cow::Owned(notice.lines().join(
-            "
-",
-        ))),
-        Shown::Typed { prompt, line } if options.echo => {
-            Some(Cow::Owned(format!("{prompt}{line}")))
-        }
-        _ => None,
-    }
-}
-
 /// Hydra's answer, coloured by what it is about, a table in fixed width;
 /// a linked table drawn as a line with links is, so a click on one is the
 /// link's: one of Hydra's own commands, the game's, or a web page.
 pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) -> Option<Clicked> {
-    use hydra_session::NoticeKind;
-    use hydra_session::notice::{Body, NoticeLink};
+    use hydra_session::notice::Body;
     use hydra_ui::RunLink;
-    let color = match notice.kind {
-        NoticeKind::Error => theme::color(ui.ctx(), T::Wrong),
-        NoticeKind::Warn => theme::color(ui.ctx(), T::Warning),
-        NoticeKind::Info | NoticeKind::Debug => theme::color(ui.ctx(), T::Hydra),
-    };
+    let color = theme::color(ui.ctx(), hydra_ui::lines::notice_token(notice.kind));
     let mut clicked = None;
     match &notice.body {
         Body::Lines(lines) => {
@@ -285,33 +138,14 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
             for line in spans {
                 // Hydra's own command goes with its symbol before it; the
                 // game's as the game's own link; a page as a page.
-                let runs: Vec<StyledRun> = line
-                    .iter()
-                    .map(|span| StyledRun {
-                        text: span.text.clone(),
-                        monospace: true,
-                        color: Some(hex.clone()),
-                        link: span.link.as_ref().map(|link| match link {
-                            NoticeLink::Hydra(command) | NoticeLink::Game(command) => {
-                                RunLink::Command {
-                                    command: command.clone(),
-                                }
-                            }
-                            NoticeLink::Url(href) => RunLink::Url { href: href.clone() },
-                        }),
-                        ..StyledRun::default()
-                    })
-                    .collect();
+                let runs = hydra_ui::lines::notice_runs(line, &hex);
                 let job = text::job(&runs, ui.style(), &theme::palette(ui.ctx()));
                 let acted = ui.scope(|ui| text::linked(ui, job, &runs)).inner;
                 let Some(text::Acted::Clicked(RunLink::Command { command }, _)) = &acted else {
                     clicked = clicked.or(acted.map(Clicked::from));
                     continue;
                 };
-                let hydras = line.iter().any(
-                    |span| matches!(&span.link, Some(NoticeLink::Hydra(own)) if own == command),
-                );
-                clicked = Some(if hydras {
+                clicked = Some(if hydra_ui::lines::hydras_command(line, command) {
                     Clicked::Command(command.clone())
                 } else {
                     Clicked::FromGame(command.clone())
@@ -320,47 +154,6 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
         }
     }
     clicked
-}
-
-/// A line's runs as the text they say.
-fn plain(runs: &[StyledRun]) -> Cow<'_, str> {
-    match runs {
-        [one] => Cow::Borrowed(one.text.as_str()),
-        _ => Cow::Owned(runs.iter().map(|run| run.text.as_str()).collect()),
-    }
-}
-
-/// Which of the story's prompts are drawn, walking it in order.
-#[derive(Default)]
-struct Prompts<'a> {
-    /// A line was drawn since the last prompt drawn.
-    since: bool,
-    /// The last prompt drawn; none yet.
-    last: Option<&'a str>,
-}
-
-impl<'a> Prompts<'a> {
-    /// A line was drawn: it earns the next prompt if it has something to
-    /// read (`hydra_ui::story::visible`).
-    fn line(&mut self, runs: &[StyledRun]) {
-        self.since |= hydra_ui::story::visible(runs);
-    }
-
-    /// Hydra said something: that earns the next prompt as a line does.
-    fn said(&mut self) {
-        self.since = true;
-    }
-
-    /// Whether `prompt`, next, is drawn: after a line drawn, or changed.
-    fn draws(&mut self, prompt: &'a str) -> bool {
-        let changed = self.last.is_none_or(|last| last.trim() != prompt.trim());
-        let draws = self.since || changed;
-        if draws {
-            self.last = Some(prompt);
-        }
-        self.since = false;
-        draws
-    }
 }
 
 /// One of the game's streams, split when the player scrolls back; the link
@@ -406,7 +199,7 @@ pub(super) fn stream(
                         return;
                     };
                     for (at, runs) in &kept.lines {
-                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                        clicked = clicked.take().or(label(options, ui, *at, runs));
                     }
                 });
             });
@@ -434,7 +227,7 @@ pub(super) fn stream(
                 for (index, (at, runs)) in kept.lines.iter().enumerate() {
                     tops.mark(ui);
                     let draw = |ui: &mut egui::Ui| {
-                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                        clicked = clicked.take().or(label(options, ui, *at, runs));
                     };
                     if let Some(finder) = &mut finder {
                         finder.line(ui, (&plain(runs), tops.player()), draw);
@@ -456,10 +249,12 @@ pub(super) fn stream(
 mod tests {
     use super::*;
     use crate::fixture::{said, typed};
-    use crate::widget::{Chosen, Widget};
+    use crate::widget::{Chosen, Drawn, Widget};
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use hydra_session::Event;
+    use hydra_ui::lines::Stamps;
+    use hydra_ui::story::Hours;
 
     /// A story that heard a swing, its prompt, and a thought, and the player
     /// typing `look`: every line at 7:08:05 in the evening.

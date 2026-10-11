@@ -14,6 +14,7 @@ use egui_kittest::kittest::Queryable as _;
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::keys::EguiKeys;
 use crate::keys::page::Place;
 
 /// Set 0 of every character's keys.
@@ -598,7 +599,8 @@ mod settings;
 fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     let data = data("import");
     std::fs::create_dir_all(data.join("layouts")).expect("a folder");
-    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/wrayth_macros.xml");
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../hydra-board/tests/fixtures/wrayth_macros.xml");
     let (mut app, seat, mut lines, _runtime) = ashryn(&data);
     app.asked(
         &egui::Context::default(),

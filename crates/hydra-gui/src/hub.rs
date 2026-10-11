@@ -20,6 +20,7 @@
 use hydra_session::State;
 use hydra_ui::{HubRequest, Listing, RosterCard, TeamCard};
 
+use crate::layout::CustomGeometry;
 use crate::seat::Seat;
 use crate::theme::{self, T};
 

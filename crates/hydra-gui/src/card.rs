@@ -17,30 +17,25 @@
 //! a field picked from the game state among it, the card's size, and the card itself, drawn for a character chosen and
 //! arranged as a custom window is (`play::arrange`): a cell dragged moves,
 //! an edge dragged sizes it, and one let go off the card is taken away.
-//! The design is kept in the data folder's [`FILE`] as it changes; with no
-//! file, or one that does not read, the card is Hydra's own ([`hydras`]).
+//! The design is kept in the data folder's `cards.json` as it changes; with
+//! no file, or one that does not read, the card is Hydra's own
+//! (`hydra_board::card`, which keeps it).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use egui::{Id, Rect, Vec2, pos2};
+pub(crate) use hydra_board::card::hydras;
 use hydra_model::state::group::Leader;
 use hydra_session::{Snapshot, State};
 use hydra_ui::{HubRequest, PlayView};
-use serde::{Deserialize, Serialize};
 
 use crate::hub::HubAction;
-use crate::layout::{Custom, Placed, Taking};
+use crate::layout::{CellRect, Custom, CustomGeometry, Placed, Taking};
 use crate::play::arrange::CellGesture;
 use crate::seat::Seat;
 use crate::theme;
-use crate::widget::{CardPart, Chosen, Clicked, Group, Seen, Widget};
-
-/// The design's file, in the data folder.
-pub(crate) const FILE: &str = "cards.json";
-
-/// The file's version.
-const VERSION: u32 = 1;
+use crate::widget::{BarLook, CardPart, Chosen, Clicked, Drawn, Group, Seen, Widget};
 
 /// The grid a cell snaps to while it is arranged, in points.
 const GRID: f32 = 4.0;
@@ -48,13 +43,6 @@ const GRID: f32 = 4.0;
 /// The smallest and largest a card is made, across and down.
 const SMALLEST: Vec2 = Vec2::new(120.0, 20.0);
 const LARGEST: Vec2 = Vec2::new(1600.0, 1200.0);
-
-/// The design as its file holds it.
-#[derive(Serialize, Deserialize)]
-struct Kept {
-    version: u32,
-    card: Custom,
-}
 
 /// The design every card is drawn from, where it is kept, and its editor.
 #[derive(Debug)]
@@ -91,48 +79,14 @@ impl Default for Cards {
     }
 }
 
-/// Hydra's own card: the name and how it is connected; the four vitals;
-/// where it is and who with; its buttons.
-pub(crate) fn hydras() -> Custom {
-    let rows = [
-        vec![Widget::Card(CardPart::Name)],
-        vec![
-            Widget::Health,
-            Widget::Mana,
-            Widget::Stamina,
-            Widget::Spirit,
-        ],
-        vec![Widget::Card(CardPart::Whereabouts)],
-        vec![Widget::Card(CardPart::Buttons)],
-    ];
-    let mut id = 0;
-    let rows = rows
-        .into_iter()
-        .map(|row| {
-            row.into_iter()
-                .map(|widget| {
-                    id += 1;
-                    Placed { id, widget }
-                })
-                .collect()
-        })
-        .collect();
-    Custom::rows("Card", rows, Vec2::new(312.0, 84.0))
-}
-
 impl Cards {
     /// The design kept in `data`, the data folder; Hydra's own card with
     /// none, or one that does not read.
     #[must_use]
     pub(crate) fn load(data: &Path) -> Self {
-        let file = data.join(FILE);
-        let design = std::fs::read_to_string(&file)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
-            .map_or_else(hydras, |kept| kept.card);
         Self {
-            design,
-            file: Some(file),
+            design: hydra_board::card::load(data),
+            file: Some(data.join(hydra_board::card::FILE)),
             ..Self::default()
         }
     }
@@ -141,13 +95,7 @@ impl Cards {
     fn save(&mut self) {
         let Some(file) = &self.file else { return };
         let Some(data) = file.parent() else { return };
-        let kept = Kept {
-            version: VERSION,
-            card: self.design.clone(),
-        };
-        if let Ok(text) = serde_json::to_string_pretty(&kept) {
-            self.saves.write(data, file.clone(), text.into_bytes());
-        }
+        hydra_board::card::save(&mut self.saves, data, &self.design);
     }
 
     /// The editor's inside, over the characters `seats`, the first of them
@@ -307,7 +255,7 @@ impl Cards {
             .map(|cell| cell.rect().max.y)
             .fold(0.0, f32::max);
         let inside = design.inside();
-        let asks = widget.size();
+        let asks = Vec2::from(widget.size());
         let grown = Vec2::new(
             inside.x.max(asks.x.min(LARGEST.x)),
             inside.y.max(bottom + asks.y).min(LARGEST.y),

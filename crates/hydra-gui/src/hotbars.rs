@@ -26,7 +26,7 @@ use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile, SHEETS};
 use toml_edit::{DocumentMut, Item, Value};
 
-use crate::keys::{Chord, Macro};
+use crate::keys::{Chord, ChordOf, Macro};
 
 pub(crate) use hydra_board::hotbars::{character_path, named, press};
 

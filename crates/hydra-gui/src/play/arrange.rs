@@ -18,7 +18,9 @@
 
 use egui::{Align2, CursorIcon, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2};
 
-use crate::layout::{Cell, Custom, SMALLEST_CELL, Taking, stacks_at, tab_at, tabs_and_body};
+use crate::layout::{
+    Cell, CellRect, Custom, CustomGeometry, SMALLEST_CELL, Taking, stacks_at, tab_at, tabs_and_body,
+};
 use crate::snap;
 use crate::theme::{self, T, readable_on};
 

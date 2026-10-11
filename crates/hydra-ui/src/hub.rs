@@ -25,9 +25,10 @@ pub enum HubRequest {
     Reconnect(u32),
     /// Shut Hydra down in order, as Ctrl-C does.
     Shutdown,
-    /// Log a character in by what the player typed. Only the window's hub
-    /// asks it: no wire message carries it, so a password never crosses a
-    /// socket.
+    /// Log a character in by what the player typed: the window's hub asks
+    /// it, and so does the web page's login form, answered only for a page
+    /// on the device Hydra runs on, so a password crosses only a connection
+    /// from that device.
     Login(Login),
     /// Take this character off the roster, named as the roster names it.
     Forget(String),
@@ -39,8 +40,8 @@ pub enum HubRequest {
     /// nickname where it is tagged; empty, by its name.
     Nickname(String, String),
     /// List the characters an account has on one game. The binary answers
-    /// with a line and gives the window the [`Listing`]. Only the window's
-    /// hub asks it, as it does [`HubRequest::Login`].
+    /// with a line and gives the window the [`Listing`]. Asked as
+    /// [`HubRequest::Login`] is, a password with it.
     Characters(Account),
     /// Put this character on the roster without playing it.
     Remember(Saved),
@@ -201,6 +202,18 @@ impl TeamMode {
             Self::Gui => "play windows",
             Self::Headless => "headless",
             Self::Web => "web page",
+        }
+    }
+
+    /// What it does, in words for the player: a choice's hover text.
+    #[must_use]
+    pub fn help(self) -> &'static str {
+        match self {
+            Self::Gui => {
+                "Their play windows open; with Hydra resting, those alone, the hub left hidden"
+            }
+            Self::Headless => "No play window: each card opens one",
+            Self::Web => "No play window on this computer: the web page is served for them",
         }
     }
 }

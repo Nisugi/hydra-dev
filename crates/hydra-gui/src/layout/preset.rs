@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use egui::{Rect, Vec2};
 use serde::{Deserialize, Serialize};
 
-use super::{CHROME, Custom, Holds, Layout, Placed};
+use super::{CHROME, Custom, CustomGeometry, Holds, Layout, Placed};
 use crate::widget::{Category, Indicator, Widget};
 
 /// The version of the library file this build writes and reads.
@@ -118,7 +118,7 @@ fn shipped(name: &str, rows: &[Vec<Widget>], inside: Vec2) -> Preset {
         .collect();
     Preset {
         name: name.to_owned(),
-        custom: Custom::rows(name, rows, inside),
+        custom: Custom::rows(name, rows, inside.into()),
     }
 }
 

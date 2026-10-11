@@ -20,7 +20,7 @@ use std::collections::HashSet;
 use egui::{Id, Order, Pos2, Rect, RichText, vec2};
 
 use super::{Asked, Play};
-use crate::layout::{Holds, Layout, Library, Preset};
+use crate::layout::{CellRect, Holds, Layout, Library, Preset};
 use crate::widget::{Character, Group, Widget};
 
 /// The Add-a-widget list, open.

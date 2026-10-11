@@ -133,7 +133,7 @@ mod tests {
     use egui_kittest::kittest::Queryable as _;
 
     use crate::fixture::{snapshot, story};
-    use crate::widget::{Seen, Widget};
+    use crate::widget::{Drawn, Seen, Widget};
 
     /// A game dialog shows its title and parts in the order they came; its
     /// button sends its command, and one starting `_` goes without an echo.

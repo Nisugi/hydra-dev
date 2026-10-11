@@ -11,11 +11,12 @@
 //! so, and each Tab after the next, round again at the end. With neither
 //! to do, Tab is the next-target key as it was.
 
-use hydra_ui::History;
+use crate::History;
 
 /// The rest of the newest line of `history` that begins with `typed` and
 /// says more: the ghost. None for nothing typed, or no such line.
-pub(crate) fn ghost(typed: &str, history: &History) -> Option<String> {
+#[must_use]
+pub fn ghost(typed: &str, history: &History) -> Option<String> {
     if typed.is_empty() {
         return None;
     }
@@ -43,11 +44,11 @@ struct Round {
 /// What finishes the input: the character's symbol, its commands' first
 /// words, and the round of Tabs under way.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Completing {
+pub struct Completing {
     /// The command symbol, once the session has one.
-    pub(crate) symbol: Option<char>,
+    pub symbol: Option<char>,
     /// The commands' first words.
-    pub(crate) words: Vec<String>,
+    pub words: Vec<String>,
     round: Option<Round>,
 }
 
@@ -55,7 +56,7 @@ impl Completing {
     /// Tab pressed with `input` typed: the input finished, when there is a
     /// way to: a command's word, or the ghost from `history`. Whether it
     /// was, so the key does nothing else.
-    pub(crate) fn tab(&mut self, input: &mut String, history: &History) -> bool {
+    pub fn tab(&mut self, input: &mut String, history: &History) -> bool {
         if self.command(input) {
             return true;
         }

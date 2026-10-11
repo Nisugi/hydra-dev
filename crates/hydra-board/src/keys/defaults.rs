@@ -17,8 +17,8 @@
 
 use std::collections::BTreeMap;
 
-use super::binding::{Action, Macro};
 use super::{ALT, CTRL, Chord, SHIFT};
+use crate::binding::{Action, Macro};
 
 /// Each numpad key that walks, and where.
 const WALKS: [(&str, &str); 11] = [
@@ -79,7 +79,7 @@ const TABS: [(&str, u8, Action); 7] = [
 ];
 
 /// Every key Hydra binds, and what each does.
-pub(crate) fn defaults() -> BTreeMap<Chord, Macro> {
+pub(super) fn defaults() -> BTreeMap<Chord, Macro> {
     let chord = |key: &str, held: u8| Chord {
         key: key.to_owned(),
         held,

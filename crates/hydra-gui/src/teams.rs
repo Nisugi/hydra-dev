@@ -179,15 +179,7 @@ fn edit(ui: &mut egui::Ui, draft: &mut Draft, roster: &[RosterCard]) -> Option<E
         ui.label("Starts with");
         for mode in TeamMode::ALL {
             ui.radio_value(&mut draft.mode, mode, mode.said())
-                .on_hover_text(match mode {
-                    TeamMode::Gui => {
-                        "Their play windows open; with Hydra resting, those alone, the hub left hidden"
-                    }
-                    TeamMode::Headless => "No play window: each card opens one",
-                    TeamMode::Web => {
-                        "No play window on this computer: the web page is served for them"
-                    }
-                });
+                .on_hover_text(mode.help());
         }
     });
     ui.weak("One character per account: an account plays one at a time.");

@@ -6,7 +6,7 @@ use hydra_model::{GameState, RoomItem, Vital};
 use hydra_session::Snapshot;
 use hydra_ui::StyledRun;
 
-use super::{Seen, Widget, character, labels, lists, room, status};
+use super::{BarLook, Seen, Widget, character, labels, lists, room, status};
 use crate::bar::{self, Amount, Bar};
 use crate::theme::{self, T};
 

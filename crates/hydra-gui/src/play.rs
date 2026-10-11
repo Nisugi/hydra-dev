@@ -18,7 +18,6 @@
 
 pub(crate) mod arrange;
 mod calibrator;
-mod complete;
 mod draw;
 mod drawers;
 mod find;
@@ -35,7 +34,7 @@ use std::path::PathBuf;
 
 use egui::Id;
 use hydra_session::{Snapshot, State};
-use hydra_ui::{History, Story};
+use hydra_ui::{History, Story, complete};
 
 use crate::layout::{Drawers, GRID, Layout, Zones};
 use crate::widget::Widget;
@@ -198,7 +197,7 @@ pub(crate) struct Play {
     /// end.
     walked: bool,
     /// What finishes the input on Tab, and the ghost after it
-    /// (`complete.rs`).
+    /// (`hydra_ui::complete`).
     completing: complete::Completing,
     /// The window in use, by its placed id: the widget last clicked in,
     /// which the scrolling and tab keys act on (`keyed.rs`).
@@ -727,7 +726,7 @@ impl Play {
         self.enter()
     }
 
-    /// The ghost after what is typed (`complete.rs`), in the weak colour,
+    /// The ghost after what is typed (`hydra_ui::complete`), in the weak colour,
     /// while the cursor stands at the end with nothing selected.
     fn ghost(&self, ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
         let Some(range) = output.cursor_range else {

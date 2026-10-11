@@ -7,9 +7,9 @@ use std::collections::{BTreeMap, HashMap};
 use egui::{Id, UiBuilder};
 
 use super::PlayView;
-use crate::layout::{Holds, Placed, tabs_and_body};
+use crate::layout::{CellRect, CustomGeometry, Holds, Placed, tabs_and_body};
 use crate::theme::{self, T};
-use crate::widget::{Character, Seen};
+use crate::widget::{Character, Drawn, Seen};
 
 use super::titlebar::{Item, Side, TitleBar};
 
