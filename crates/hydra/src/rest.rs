@@ -4,7 +4,8 @@
 //! `measure` says what each part of Hydra holds as well (`hydra_mem`).
 //!
 //! One look every few seconds at the board: how many characters play,
-//! whether the windows are open, and how many maps are held laid out
+//! whether the windows are open, how many terminals are attached, and how
+//! many maps are held laid out
 //! (`hydra_map::Atlas::held`). Memory is said once that has held for two
 //! looks, so a window's first frames or a login's burst have settled.
 //!
@@ -14,7 +15,8 @@
 //! ([`until_fresh`]): what play read in, the graphics driver the windows
 //! started, and what the allocator kept are given back only when the
 //! process ends. A process that has done neither since it started holds
-//! nothing to give back, and rests on.
+//! nothing to give back, and rests on. Nor does it start fresh while a
+//! terminal is attached: that is a window too.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -38,6 +40,8 @@ struct Doing {
     playing: usize,
     /// The windows are open.
     windows: bool,
+    /// Terminals attached.
+    terminals: usize,
     /// Maps held laid out, each a whole map's areas.
     maps: usize,
 }
@@ -58,6 +62,7 @@ pub(crate) async fn watch(sessions: Sessions, windows: Arc<AtomicBool>) {
         let now = Doing {
             playing,
             windows: windows.load(Ordering::Relaxed),
+            terminals: sessions.wake().terminals(),
             maps: hydra_map::Atlas::held(),
         };
         let due = match said {
@@ -97,7 +102,7 @@ pub(crate) async fn until_fresh(sessions: &Sessions, data: &Path, used: bool) {
     loop {
         looks.tick().await;
         let seats = sessions.glance(Instant::now()).seats;
-        let looked = (seats.len(), playing(&seats));
+        let looked = (seats.len(), playing(&seats), sessions.wake().terminals());
         if fresh.due(looked, Instant::now(), || {
             hydra_board::starts_fresh_after(data)
         }) {
@@ -109,24 +114,26 @@ pub(crate) async fn until_fresh(sessions: &Sessions, data: &Path, used: bool) {
 /// When Hydra starts fresh, as the looks at the board go.
 #[derive(Debug)]
 struct Fresh {
-    /// A character has been seated, or the windows open, in this run.
+    /// A character has been seated, or the windows open, or a terminal
+    /// attached, in this run.
     used: bool,
     /// Since when nothing has played.
     idle_since: Option<Instant>,
 }
 
 impl Fresh {
-    /// Whether it is time, at `now`, with `seated` characters on the board
-    /// and `playing` of them not yet closed: once nothing has played for
-    /// what `after` says (`None`, never), after something has.
+    /// Whether it is time, at `now`, with `seated` characters on the board,
+    /// `playing` of them not yet closed, and `attached` terminals: once
+    /// nothing has played and no terminal has been attached for what
+    /// `after` says (`None`, never), after something has.
     fn due(
         &mut self,
-        (seated, playing): (usize, usize),
+        (seated, playing, attached): (usize, usize, usize),
         now: Instant,
         after: impl FnOnce() -> Option<Duration>,
     ) -> bool {
-        self.used |= seated > 0;
-        if playing > 0 {
+        self.used |= seated > 0 || attached > 0;
+        if playing > 0 || attached > 0 {
             self.idle_since = None;
             return false;
         }
@@ -169,12 +176,17 @@ fn doing(now: Doing) -> String {
     } else {
         "no window open"
     };
+    let terminals = match now.terminals {
+        0 => String::new(),
+        1 => ", 1 terminal attached".to_owned(),
+        n => format!(", {n} terminals attached"),
+    };
     let maps = match now.maps {
         0 => String::new(),
         1 => ", the map laid out".to_owned(),
         n => format!(", the map laid out {n} times"),
     };
-    format!("{playing}, {windows}{maps}")
+    format!("{playing}, {windows}{terminals}{maps}")
 }
 
 /// The computer kept from sleeping while it is wanted: on Windows a power
@@ -252,12 +264,15 @@ mod tests {
         let start = Instant::now();
         let at = |seconds| start + Duration::from_secs(seconds);
         let mut fresh = fresh(false);
-        assert!(!fresh.due((2, 2), at(0), || MINUTE), "playing");
-        assert!(!fresh.due((2, 0), at(10), || MINUTE), "closed just now");
-        assert!(!fresh.due((2, 1), at(40), || MINUTE), "one started again");
-        assert!(!fresh.due((2, 0), at(50), || MINUTE));
-        assert!(!fresh.due((2, 0), at(105), || MINUTE), "55 seconds");
-        assert!(fresh.due((2, 0), at(110), || MINUTE), "a minute");
+        assert!(!fresh.due((2, 2, 0), at(0), || MINUTE), "playing");
+        assert!(!fresh.due((2, 0, 0), at(10), || MINUTE), "closed just now");
+        assert!(
+            !fresh.due((2, 1, 0), at(40), || MINUTE),
+            "one started again"
+        );
+        assert!(!fresh.due((2, 0, 0), at(50), || MINUTE));
+        assert!(!fresh.due((2, 0, 0), at(105), || MINUTE), "55 seconds");
+        assert!(fresh.due((2, 0, 0), at(110), || MINUTE), "a minute");
     }
 
     /// A process that has had no character and no window holds nothing to
@@ -266,11 +281,26 @@ mod tests {
     fn only_a_hydra_that_was_used_starts_fresh() {
         let start = Instant::now();
         let mut unused = fresh(false);
-        assert!(!unused.due((0, 0), start, || MINUTE));
-        assert!(!unused.due((0, 0), start + Duration::from_hours(1), || MINUTE));
+        assert!(!unused.due((0, 0, 0), start, || MINUTE));
+        assert!(!unused.due((0, 0, 0), start + Duration::from_hours(1), || MINUTE));
         let mut windows_were_open = fresh(true);
-        assert!(!windows_were_open.due((0, 0), start, || MINUTE));
-        assert!(windows_were_open.due((0, 0), start + Duration::from_mins(1), || MINUTE));
+        assert!(!windows_were_open.due((0, 0, 0), start, || MINUTE));
+        assert!(windows_were_open.due((0, 0, 0), start + Duration::from_mins(1), || MINUTE));
+    }
+
+    /// Never while a terminal is attached, characters playing or not; a
+    /// terminal attached counts as having been used.
+    #[test]
+    fn never_while_a_terminal_is_attached() {
+        let start = Instant::now();
+        let mut fresh = fresh(false);
+        assert!(!fresh.due((0, 0, 1), start, || MINUTE));
+        assert!(!fresh.due((0, 0, 1), start + Duration::from_hours(1), || MINUTE));
+        assert!(
+            !fresh.due((0, 0, 0), start + Duration::from_hours(1), || MINUTE),
+            "just left"
+        );
+        assert!(fresh.due((0, 0, 0), start + Duration::from_mins(61), || MINUTE));
     }
 
     /// The setting at 0, never.
@@ -278,7 +308,7 @@ mod tests {
     fn never_while_the_setting_says_never() {
         let start = Instant::now();
         let mut fresh = fresh(true);
-        assert!(!fresh.due((1, 0), start, || None));
-        assert!(!fresh.due((1, 0), start + Duration::from_hours(5), || None));
+        assert!(!fresh.due((1, 0, 0), start, || None));
+        assert!(!fresh.due((1, 0, 0), start + Duration::from_hours(5), || None));
     }
 }

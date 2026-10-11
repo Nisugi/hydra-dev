@@ -7,6 +7,7 @@
 //! hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
 //! hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
 //!                                                                   resting, no window
+//! hydra tui   [GAME:Name] [--in <dir>] [--kitty]                  this terminal, attached
 //! hydra replay <file.bytes|file.xml> [--summary | --text]
 //! ```
 //!
@@ -31,6 +32,7 @@ mod startup;
 mod status;
 #[cfg(windows)]
 mod tray;
+mod tui;
 
 use std::process::ExitCode;
 
@@ -41,6 +43,7 @@ const USAGE: &str = "usage:
   hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
   hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
                                                                     resting, no window
+  hydra tui   [GAME:Name] [--in <dir>] [--kitty]                  this terminal, attached
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
@@ -76,6 +79,7 @@ fn main() -> ExitCode {
             Err(e) => Err(e),
         },
         Some("serve") => serve(&runtime, &args[1..]),
+        Some("tui") => tui::run(&args[1..]),
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))

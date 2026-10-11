@@ -37,7 +37,7 @@ use hydra_ui::{HubControl, HubRequest};
 use tokio::sync::mpsc;
 
 use crate::connect::Target;
-use crate::instance::{self, Asks, Claim, Held};
+use crate::instance::{self, Asked, Asks, Claim, Held};
 use crate::startup::Serve;
 use crate::table::Table;
 
@@ -129,7 +129,7 @@ pub(crate) fn run(
     };
     sessions.opener(Arc::clone(&opener));
     let bring_up = move || opener(Open::Hub);
-    runtime.spawn(instance::answer(asks, bring_up.clone()));
+    answer(runtime, asks, (&sessions, &data), bring_up.clone());
     #[cfg(windows)]
     let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
@@ -239,6 +239,26 @@ fn claim(
             data.display()
         )),
     }
+}
+
+/// Answer every other launch on `runtime`: one asking for the windows
+/// brings them up as `bring_up` does; a terminal attaching gets a screen
+/// of its own, drawn here over `sessions`, kept in `data`.
+fn answer(
+    runtime: &tokio::runtime::Runtime,
+    asks: Asks,
+    (sessions, data): (&Sessions, &Path),
+    bring_up: impl Fn() + Send + 'static,
+) {
+    let context = hydra_tui::Context {
+        sessions: sessions.clone(),
+        runtime: runtime.handle().clone(),
+        data: data.to_path_buf(),
+    };
+    runtime.spawn(instance::answer(asks, move |asked| match asked {
+        Asked::Open => bring_up(),
+        Asked::Tui(stream, seat) => hydra_tui::relay::serve(stream, seat, context.clone()),
+    }));
 }
 
 /// The board over the data folder `data`: Hydra's own settings read, the

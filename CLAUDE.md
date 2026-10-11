@@ -39,6 +39,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-table` | the session table, roster, teams, accounts, and Hydra's commands; Lich behind the `lich` feature (default) |
 | `hydra-gui` | the egui front end |
 | `hydra-web` | the web page for a phone or another browser on the home network, over a running Hydra |
+| `hydra-tui` | Hydra in a terminal: each attached terminal's screen drawn here, and `hydra tui`'s own side |
 | `hydra-ios` | Hydra inside the HydraFE app (`ios/`): the table and the page served to the phone, through C calls; the one crate with `unsafe` |
 | `hydra` | the binary: `hydra login`, `hydra play`, `hydra replay`, `hydra serve`, the windows, the tray |
 

@@ -1,0 +1,44 @@
+[package]
+name = "hydra-tui"
+description = "Hydra in a terminal: the hub and every character, drawn by Hydra and shown in any terminal that attaches"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The board the windows, the page and the terminals share: every character
+# seated, its story and snapshot, the hub's requests. No window toolkit.
+hydra-board = { path = "../hydra-board" }
+hydra-ui = { path = "../hydra-ui" }
+hydra-model = { path = "../hydra-model" }
+hydra-protocol = { path = "../hydra-protocol" }
+hydra-session = { path = "../hydra-session" }
+# The screen drawn as cells, then said to the terminal by Hydra's own
+# backend (`backend.rs`): no backend of ratatui's, so no console is asked
+# for in a process that may have none.
+ratatui = { version = "0.29", default-features = false }
+unicode-width = "0.2"
+unicode-segmentation = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+# The runtime the hub's requests run on, the binary's.
+tokio = { version = "1", features = ["rt"] }
+# The terminal's own side (`client.rs`): its keys, mouse and size read, its
+# screen raw. The author's fork: the numpad's keys told apart in the Windows
+# console and through ConPTY in terminals that speak the kitty protocol.
+crossterm = { git = "https://github.com/Nisugi/crossterm.git", rev = "3bbac9bd30c3837eebfda42c87c237393e88b6f6", features = ["osc52"] }
+# Text the screen asks copied, on the terminal's own computer.
+arboard = { version = "3", default-features = false }
+# The web page's address as a code a phone's camera opens.
+qrcode = { version = "0.14", default-features = false }
+
+[dev-dependencies]
+hydra-board = { path = "../hydra-board", features = ["inline"] }
+hydra-net = { path = "../hydra-net" }
+tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
+
+[lints]
+workspace = true

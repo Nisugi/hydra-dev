@@ -40,6 +40,10 @@ pub trait Windows: Send + Sync {
 /// The windows to wake when a feed has something new: what draws them
 /// while they are open, nothing while Hydra rests. They open and close
 /// again and again in one run, each time drawn anew.
+///
+/// The terminals attached (`hydra tui`) are woken too, each its own screen,
+/// as many as are attached; raising and the windows' being open are the
+/// windows' alone.
 #[derive(Clone, Default)]
 pub struct Wake(Arc<Woken>);
 
@@ -47,6 +51,10 @@ pub struct Wake(Arc<Woken>);
 struct Woken {
     /// What draws the windows, while they are open.
     windows: Mutex<Option<Arc<dyn Windows>>>,
+    /// What draws each terminal attached, by the number it was given.
+    terminals: Mutex<Vec<(u64, Arc<dyn Windows>)>>,
+    /// The number the next terminal attached is given.
+    next_terminal: std::sync::atomic::AtomicU64,
     /// The hub is wanted in front, shown again if it was closed: done by
     /// its own next frame, which alone can move it.
     raise: AtomicBool,
@@ -67,6 +75,39 @@ impl Wake {
     /// The windows are open, drawn by `windows`.
     pub fn opened(&self, windows: Arc<dyn Windows>) {
         *self.lock() = Some(windows);
+    }
+
+    /// A terminal attached, drawn by `screen`: the number to say it left by.
+    pub fn attached(&self, screen: Arc<dyn Windows>) -> u64 {
+        let number = self.0.next_terminal.fetch_add(1, Ordering::Relaxed);
+        self.screens().push((number, screen));
+        number
+    }
+
+    /// The terminal numbered `number` has left.
+    pub fn detached(&self, number: u64) {
+        self.screens().retain(|(each, _)| *each != number);
+    }
+
+    /// How many terminals are attached.
+    #[must_use]
+    pub fn terminals(&self) -> usize {
+        self.screens().len()
+    }
+
+    fn screens(&self) -> MutexGuard<'_, Vec<(u64, Arc<dyn Windows>)>> {
+        self.0
+            .terminals
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every terminal's screen attached now.
+    fn attached_now(&self) -> Vec<Arc<dyn Windows>> {
+        self.screens()
+            .iter()
+            .map(|(_, screen)| Arc::clone(screen))
+            .collect()
     }
 
     /// The windows have closed: nothing to wake until they open again.
@@ -139,24 +180,34 @@ impl Wake {
         self.lock().clone()
     }
 
-    /// Repaint the hub: the board changed.
+    /// Repaint the hub, and every terminal: the board changed.
     pub fn hub(&self) {
         if let Some(windows) = self.windows() {
             windows.repaint();
         }
-    }
-
-    /// Open `url` in the browser.
-    fn open(&self, url: &str) {
-        if let Some(windows) = self.windows() {
-            windows.open_url(url);
+        for screen in self.attached_now() {
+            screen.repaint();
         }
     }
 
-    /// Repaint the hub and the play window of the seat `id`.
+    /// Open `url` in the browser: the windows', while they are open; else
+    /// the terminal attached last, on its own computer.
+    fn open(&self, url: &str) {
+        if let Some(windows) = self.windows() {
+            windows.open_url(url);
+        } else if let Some(screen) = self.attached_now().pop() {
+            screen.open_url(url);
+        }
+    }
+
+    /// Repaint the hub and the play window of the seat `id`, and every
+    /// terminal.
     pub(crate) fn wake(&self, id: u32) {
         if let Some(windows) = self.windows() {
             windows.repaint_seat(id);
+        }
+        for screen in self.attached_now() {
+            screen.repaint_seat(id);
         }
     }
 }
@@ -663,6 +714,42 @@ mod tests {
         fn repaint(&self) {}
         fn repaint_seat(&self, _id: u32) {}
         fn open_url(&self, _url: &str) {}
+    }
+
+    /// A screen that counts what woke it.
+    #[derive(Default)]
+    struct Counted(std::sync::atomic::AtomicUsize);
+
+    impl Windows for Counted {
+        fn repaint(&self) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        fn repaint_seat(&self, _id: u32) {
+            self.0.fetch_add(1, Ordering::Relaxed);
+        }
+        fn open_url(&self, _url: &str) {}
+    }
+
+    /// Every terminal attached is woken, with the windows closed or open,
+    /// until it leaves; none of them opens the windows.
+    #[test]
+    fn every_terminal_attached_is_woken_until_it_leaves() {
+        let wake = Wake::default();
+        let (one, two) = (Arc::new(Counted::default()), Arc::new(Counted::default()));
+        let first = wake.attached(Arc::clone(&one) as Arc<dyn Windows>);
+        let second = wake.attached(Arc::clone(&two) as Arc<dyn Windows>);
+        assert_ne!(first, second);
+        assert_eq!(wake.terminals(), 2);
+        assert!(!wake.is_open(), "a terminal is not the windows");
+        wake.hub();
+        wake.wake(3);
+        assert_eq!(one.0.load(Ordering::Relaxed), 2);
+        assert_eq!(two.0.load(Ordering::Relaxed), 2);
+        wake.detached(first);
+        wake.hub();
+        assert_eq!(one.0.load(Ordering::Relaxed), 2, "gone");
+        assert_eq!(two.0.load(Ordering::Relaxed), 3);
+        assert_eq!(wake.terminals(), 1);
     }
 
     #[test]

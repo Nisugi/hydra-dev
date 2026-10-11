@@ -11,6 +11,8 @@ hydra-protocol = { path = "../hydra-protocol" }
 hydra-model = { path = "../hydra-model" }
 hydra-session = { path = "../hydra-session" }
 hydra-gui = { path = "../hydra-gui" }
+# The terminal's screen, drawn here for each that attaches (`hydra tui`).
+hydra-tui = { path = "../hydra-tui" }
 # The table and the commands; Lich behind each character (its default).
 hydra-table = { path = "../hydra-table" }
 # Every character seated, shared by the windows, the page and the table.
