@@ -94,11 +94,19 @@ impl Play {
             let fitted = Layout::fitted(area.size());
             self.layout = Some(fitted);
         }
-        let mut changed = self.drawers(&context, area);
+        // A layout from a file that kept no area is arranged for this one.
+        let adopted = self.layout.as_mut().is_some_and(|layout| {
+            let none = layout.arranged().is_none();
+            if none {
+                layout.arranged_for(area.size());
+            }
+            none
+        });
+        let mut changed = self.drawers(&context, area) || adopted;
         let zones = self
             .layout
             .as_ref()
-            .map(|layout| Zones::of(&layout.drawers, area.size()))
+            .map(|layout| Zones::of(&layout.drawers, area.size(), layout.arranged()))
             .unwrap_or_default();
         // egui grows a window to the size it is pinned to a frame late, so
         // a drawer opened, shut or sized asks for the frame that settles it.
@@ -150,6 +158,19 @@ impl Play {
         if self.arranging && on_cell(context, layout, &self.insides, area, origin, self.session) {
             return;
         }
+        // A press while the layout is drawn scaled for this size makes the
+        // size the arranged one, every window kept where it is drawn: what
+        // is arranged now is arranged for the window as it is.
+        if self.zones.scaled()
+            && let Some(layout) = self.layout.as_mut()
+        {
+            layout.fit_to(area.size(), &self.zones);
+            self.zones = Zones::of(&layout.drawers, area.size(), layout.arranged());
+            context.request_repaint();
+        }
+        let Some(layout) = self.layout.as_ref() else {
+            return;
+        };
         let zones = &self.zones;
         self.engaged = reached(context, layout, zones, area, origin, self.session)
             .into_iter()

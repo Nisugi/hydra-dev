@@ -18,13 +18,14 @@
 //!   however clear it is ([`Zones::at`]).
 //!
 //! A window's rect is kept from its zone's top left, so the windows in a
-//! drawer travel with it. **A push drawer squeezes the main area**: its
-//! windows are drawn in what is left, in proportion, so windows that tiled
-//! it still tile it; moving each over instead would push the right-hand
-//! column back across the story. What is kept is not changed, so shutting
-//! the drawer puts every window back: a window made narrow for a moment
-//! must not lose its layout. A window is always drawn inside its zone
-//! ([`Zones::fit`]).
+//! drawer travel with it. **A push drawer squeezes the main area**, as a
+//! play window sized away from the area the layout was arranged for does:
+//! its windows are drawn in what is left, in proportion, so windows that
+//! tiled it still tile it; moving each over instead would push the
+//! right-hand column back across the story. What is kept is not changed, so
+//! shutting the drawer, or sizing the window back, puts every window back:
+//! a window made narrow for a moment must not lose its layout. A window is
+//! always drawn inside its zone ([`Zones::fit`]).
 
 use egui::{Pos2, Rect, Vec2, pos2};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,10 @@ pub(crate) const CLEAR: f32 = 0.2;
 
 /// The narrowest a drawer is drawn, whatever it was dragged to.
 pub(crate) const THINNEST: f32 = 40.0;
+
+/// How far, in points, a play area may be from the one its layout was
+/// arranged for and still be it.
+const SETTLED: f32 = 4.0;
 
 /// Where a window lives.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -192,9 +197,12 @@ impl Drawers {
 pub(crate) struct Zones {
     /// The main area.
     main: Rect,
-    /// How much of the play area the main area is, across and down: its
-    /// windows are drawn at this share of their kept size.
+    /// How much of the play area the layout was arranged for the main area
+    /// is, across and down: its windows are drawn at this share of their
+    /// kept size.
     squeeze: Vec2,
+    /// The part of the squeeze that is the drawers', not the window's size.
+    by_drawers: Vec2,
     /// Each open drawer.
     open: Vec<(Zone, Rect)>,
 }
@@ -206,18 +214,20 @@ impl Default for Zones {
         Self {
             main: Rect::from_min_max(Pos2::ZERO, pos2(f32::INFINITY, f32::INFINITY)),
             squeeze: Vec2::splat(1.0),
+            by_drawers: Vec2::splat(1.0),
             open: Vec::new(),
         }
     }
 }
 
 impl Zones {
-    /// The zones of a play area `area` across with `drawers`. The drawers
-    /// across it run its width; those down its sides, between them. Open
-    /// drawers are drawn narrower when they would leave the main area less
-    /// than the smallest window, keeping their proportions, and never
-    /// narrower than [`THINNEST`]; what is kept is not changed.
-    pub(crate) fn of(drawers: &Drawers, area: Vec2) -> Self {
+    /// The zones of a play area `area` across with `drawers`, for a layout
+    /// arranged for an area `arranged` across (`None`, this one). The
+    /// drawers across it run its width; those down its sides, between
+    /// them. Open drawers are drawn narrower when they would leave the main
+    /// area less than the smallest window, keeping their proportions, and
+    /// never narrower than [`THINNEST`]; what is kept is not changed.
+    pub(crate) fn of(drawers: &Drawers, area: Vec2, arranged: Option<Vec2>) -> Self {
         let shown = |drawer: &Drawer| {
             if drawer.open && drawer.size.is_finite() {
                 drawer.size.max(THINNEST)
@@ -278,10 +288,24 @@ impl Zones {
             open.push((zone, rect));
         }
         let share = |part: f32, whole: f32| if whole > 0.0 { part / whole } else { 1.0 };
-        let squeeze = Vec2::new(share(main.width(), area.x), share(main.height(), area.y));
+        // An area a pixel or two off the arranged one is the arranged one:
+        // a panel settling as the window opens is no reason to scale.
+        let settled = |now: f32, arranged: f32| {
+            if arranged > 0.0 && (now - arranged).abs() > SETTLED {
+                arranged
+            } else {
+                now
+            }
+        };
+        let whole = arranged.map_or(area, |arranged| {
+            Vec2::new(settled(area.x, arranged.x), settled(area.y, arranged.y))
+        });
+        let squeeze = Vec2::new(share(main.width(), whole.x), share(main.height(), whole.y));
+        let by_drawers = Vec2::new(share(main.width(), area.x), share(main.height(), area.y));
         Self {
             main,
             squeeze,
+            by_drawers,
             open,
         }
     }
@@ -341,6 +365,27 @@ impl Zones {
         let corner = self.rect(zone).map_or(Pos2::ZERO, |rect| rect.min);
         let share = self.share(zone);
         Rect::from_min_size(((at.min - corner) / share).to_pos2(), at.size() / share)
+    }
+
+    /// The play area these are the zones of; without end for the default.
+    pub(crate) fn area(&self) -> Vec2 {
+        self.main.size() / self.by_drawers
+    }
+
+    /// Whether the layout is drawn scaled for a play area not the one it
+    /// was arranged for.
+    pub(crate) fn scaled(&self) -> bool {
+        self.squeeze != self.by_drawers
+    }
+
+    /// A main-area rect `at`, drawn, as it would be kept for a layout
+    /// arranged for this very area: only the drawers' squeeze undone.
+    pub(crate) fn unsqueezed_by_drawers(&self, at: Rect) -> Rect {
+        let corner = self.main.min;
+        Rect::from_min_size(
+            ((at.min - corner) / self.by_drawers).to_pos2(),
+            at.size() / self.by_drawers,
+        )
     }
 
     /// The share of its kept size a window in zone `zone` is drawn at.
@@ -457,10 +502,43 @@ mod tests {
         }
     }
 
+    /// A layout arranged for a bigger area is drawn at its share of that
+    /// area: a window that tiled the right half still does, and one kept
+    /// for the very area is drawn as kept.
+    #[test]
+    fn a_layout_arranged_for_another_area_is_drawn_at_its_share() {
+        let arranged = Some(Vec2::new(1600.0, 1000.0));
+        let zones = Zones::of(&Drawers::default(), AREA, arranged);
+        let right_half = Rect::from_min_size(pos2(800.0, 0.0), Vec2::new(800.0, 1000.0));
+        assert_eq!(
+            zones.fit(right_half, Zone::Main),
+            Some(Rect::from_min_size(
+                pos2(AREA.x / 2.0, 0.0),
+                Vec2::new(AREA.x / 2.0, AREA.y)
+            ))
+        );
+        // Kept again from where it is drawn, it is as it was.
+        let drawn = zones.fit(right_half, Zone::Main).expect("drawn");
+        assert_eq!(zones.keep(drawn, Zone::Main), right_half);
+        // Arranged for this very area, or one a pixel off, as kept; so too
+        // with no area known.
+        let kept = Rect::from_min_size(pos2(500.0, 0.0), Vec2::new(500.0, 700.0));
+        for arranged in [Some(AREA), Some(AREA + Vec2::new(0.0, -1.0)), None] {
+            let same = Zones::of(&Drawers::default(), AREA, arranged);
+            assert_eq!(same.fit(kept, Zone::Main), Some(kept), "{arranged:?}");
+            assert!(!same.scaled());
+        }
+        assert!(zones.scaled());
+        // Fitted to this window, a window is kept where it was drawn, with
+        // only a push drawer's squeeze undone.
+        assert_eq!(zones.unsqueezed_by_drawers(drawn), drawn);
+        assert_eq!(zones.area(), AREA);
+    }
+
     /// Shut, the drawers take nothing: the main area is the play area.
     #[test]
     fn shut_drawers_leave_the_main_area_whole() {
-        let zones = Zones::of(&Drawers::default(), AREA);
+        let zones = Zones::of(&Drawers::default(), AREA, None);
         assert_eq!(
             zones.rect(Zone::Main),
             Some(Rect::from_min_size(Pos2::ZERO, AREA))
@@ -479,7 +557,7 @@ mod tests {
             top: open(100.0, Mode::Push),
             ..Drawers::default()
         };
-        let zones = Zones::of(&drawers, AREA);
+        let zones = Zones::of(&drawers, AREA, None);
         assert_eq!(
             zones.rect(Zone::Main),
             Some(Rect::from_min_max(pos2(300.0, 100.0), pos2(1000.0, 700.0)))
@@ -509,7 +587,7 @@ mod tests {
             right: open(600.0, Mode::Push),
             ..Drawers::default()
         };
-        let zones = Zones::of(&drawers, AREA);
+        let zones = Zones::of(&drawers, AREA, None);
         let main = zones.rect(Zone::Main).unwrap_or(Rect::NOTHING);
         assert!((main.width() - SMALLEST.x).abs() < 0.01, "{main:?}");
         let left = zones.rect(Zone::Left).unwrap_or(Rect::NOTHING);
@@ -529,7 +607,7 @@ mod tests {
             },
             ..Drawers::default()
         };
-        let zones = Zones::of(&drawers, AREA);
+        let zones = Zones::of(&drawers, AREA, None);
         assert_eq!(zones.at(pos2(900.0, 300.0)), Zone::Right);
         assert_eq!(zones.at(pos2(500.0, 300.0)), Zone::Main);
     }
@@ -548,7 +626,7 @@ mod tests {
             left: open(300.0, Mode::Push),
             ..Drawers::default()
         };
-        let zones = Zones::of(&drawers, AREA);
+        let zones = Zones::of(&drawers, AREA, None);
         let story = Rect::from_min_size(pos2(0.0, 0.0), vec2(660.0, 700.0));
         let side = Rect::from_min_size(pos2(660.0, 0.0), vec2(340.0, 200.0));
         let (drawn_story, drawn_side) = (zones.fit(story, Zone::Main), zones.fit(side, Zone::Main));
@@ -575,7 +653,7 @@ mod tests {
             right: open(300.0, Mode::Clip),
             ..Drawers::default()
         };
-        let zones = Zones::of(&drawers, AREA);
+        let zones = Zones::of(&drawers, AREA, None);
         let kept = Rect::from_min_size(pos2(20.0, 30.0), vec2(200.0, 100.0));
         assert!(same(
             zones.fit(kept, Zone::Right),

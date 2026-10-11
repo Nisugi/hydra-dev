@@ -10,6 +10,13 @@
 //! play window moved across the screen keeps its layout; a custom window's
 //! cells are kept from its inside's top left (`custom.rs`).
 //!
+//! The layout remembers the play area it was arranged for. Drawn in a play
+//! window of another size, its windows are drawn at the share of their kept
+//! size that the area is of the arranged one, so windows that tiled it
+//! still tile it and none overlaps; what is kept is not changed, and the
+//! window sized back shows the layout as it was. *Fit to this window* in
+//! the Layout menu makes the size now the arranged one.
+//!
 //! Every window and every placed widget has an id of its own, given when it
 //! is placed and never derived from what it shows, so two of
 //! one kind can live side by side.
@@ -135,6 +142,12 @@ pub(crate) struct Layout {
     /// Its four drawers (`drawers.rs`).
     #[serde(default, skip_serializing_if = "Drawers::is_default")]
     pub(crate) drawers: Drawers,
+    /// The play area it was arranged for, across and down: its windows are
+    /// drawn at the share of their kept size the area now is of it. `None`
+    /// in a file written before this was kept: the area it is first drawn
+    /// in then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arranged: Option<[f32; 2]>,
 }
 
 /// One window in a play window: a standalone window or a custom window.
@@ -259,6 +272,7 @@ impl Layout {
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
             drawers: Drawers::default(),
+            arranged: Some([area.x, area.y]),
         };
         let story = layout.place(Widget::Story);
         layout.add(
@@ -371,3 +385,32 @@ fn kept(at: Rect) -> [f32; 4] {
 
 #[cfg(test)]
 mod tests;
+
+impl Layout {
+    /// The play area it was arranged for, once known.
+    pub(crate) fn arranged(&self) -> Option<Vec2> {
+        self.arranged.map(|[x, y]| Vec2::new(x, y))
+    }
+
+    /// It is arranged for a play area `area` across, its windows kept as
+    /// they are: for a layout from a file that kept no area.
+    pub(crate) fn arranged_for(&mut self, area: Vec2) {
+        self.arranged = Some([area.x, area.y]);
+    }
+
+    /// Make the play area `area` across, which it is drawn in through
+    /// `zones`, the one it is arranged for: each main-area window kept
+    /// where it is drawn now, so nothing moves, and from now on it is drawn
+    /// at its kept size there.
+    pub(crate) fn fit_to(&mut self, area: Vec2, zones: &Zones) {
+        for holder in &mut self.holders {
+            if holder.zone != Zone::Main {
+                continue;
+            }
+            if let Some(drawn) = zones.fit(holder.rect(), Zone::Main) {
+                holder.set(zones.unsqueezed_by_drawers(drawn));
+            }
+        }
+        self.arranged = Some([area.x, area.y]);
+    }
+}

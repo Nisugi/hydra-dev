@@ -392,6 +392,17 @@ impl Play {
                 self.layout = None;
                 return (true, None);
             }
+            Some(draw::Top::FitHere) => {
+                // Through the zones the windows were last drawn by: the
+                // frame before, in the same area.
+                let area = self.zones.area();
+                let done = area.is_finite()
+                    && self.layout.as_mut().is_some_and(|layout| {
+                        layout.fit_to(area, &self.zones);
+                        true
+                    });
+                return (done, None);
+            }
             Some(draw::Top::Grid) => {
                 let layout = self.layout.as_mut();
                 return (layout.map(|layout| layout.grid = grid).is_some(), None);

@@ -48,7 +48,7 @@ impl Play {
         let Some(layout) = self.layout.as_mut() else {
             return false;
         };
-        let zones = Zones::of(&layout.drawers, area.size());
+        let zones = Zones::of(&layout.drawers, area.size(), layout.arranged());
         let mut ended = false;
         for &(zone, rect) in zones.drawers() {
             let Some(drawer) = layout.drawers.get_mut(zone) else {

@@ -137,6 +137,8 @@ impl Drawing<'_> {
 pub(super) enum Top {
     /// The layout was to be fitted afresh.
     Fit,
+    /// The window's size now was to be the one the layout is arranged for.
+    FitHere,
     /// The grid's pitch was changed.
     Grid,
     /// A drawer was opened, shut, or changed.
@@ -397,6 +399,14 @@ fn bar_item(
                             }
                             if ui.button("New custom window").clicked() {
                                 asked = Some(Top::NewCustom);
+                                ui.close();
+                            }
+                            if ui
+                                .button("Fit to this window")
+                                .on_hover_text("Keep the windows where they are drawn now, at this size: sized away from it, the layout scales")
+                                .clicked()
+                            {
+                                asked = Some(Top::FitHere);
                                 ui.close();
                             }
                             if ui.button("Lay out afresh").clicked() {

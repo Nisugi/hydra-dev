@@ -328,7 +328,7 @@ fn a_widget_let_go_in_the_open_gets_a_window_of_its_own() {
         Taking::Cell(exits),
         pos2(890.0, 300.0),
         &[],
-        &Zones::of(&Drawers::default(), area),
+        &Zones::of(&Drawers::default(), area, None),
     );
     let window = layout.titled("Exits").expect("a window of its own");
     assert!(matches!(&window.holds, Holds::One(placed) if placed.id == exits));
@@ -351,7 +351,7 @@ fn a_widget_let_go_on_a_custom_window_joins_it() {
         Taking::Tab(exits),
         pos2(50.0, 80.0),
         &[(fresh, inside)],
-        &Zones::of(&Drawers::default(), area),
+        &Zones::of(&Drawers::default(), area, None),
     );
     assert_eq!(widgets_in(&layout, "Custom window"), [Widget::Exits]);
     let Some(Holds::Custom(custom)) = layout.holder(fresh).map(|holder| &holder.holds) else {
@@ -364,7 +364,7 @@ fn a_widget_let_go_on_a_custom_window_joins_it() {
         Taking::Cell(exits),
         pos2(890.0, 590.0),
         &[],
-        &Zones::of(&Drawers::default(), area),
+        &Zones::of(&Drawers::default(), area, None),
     );
     assert!(
         layout.holder(fresh).is_none(),
@@ -618,7 +618,7 @@ fn a_stack_let_go_in_the_open_keeps_together() {
         Taking::Cell(hydra_id),
         pos2(300.0, 300.0),
         &[],
-        &Zones::of(&Drawers::default(), area),
+        &Zones::of(&Drawers::default(), area, None),
     );
     let window = layout.titled("Thoughts").expect("a window of the stack");
     let Holds::Custom(custom) = &window.holds else {
