@@ -4,8 +4,9 @@
 //! A click on it opens the hub. Its menu opens the hub, starts a roster
 //! character or a team, keeps Hydra starting at sign-in, and shuts Hydra
 //! down. A character or team started here has its play windows opened,
-//! the hub left as it is; one already playing has its window shown. Its
-//! tooltip says how many characters play.
+//! the hub left as it is; one already playing is listed with a `*`, and
+//! chosen, has its window shown. Its tooltip says how many characters
+//! play.
 //!
 //! The icon runs on a thread of its own, on an event loop of its own (tao):
 //! eframe's runs only while the windows are open, and an icon whose loop is
@@ -56,6 +57,9 @@ enum Does {
 struct Offer {
     /// Roster characters that can be started, by the names they start by.
     characters: Vec<String>,
+    /// Characters playing, each by its name and the name it is found by:
+    /// chosen, its play window is shown.
+    shown: Vec<(String, String)>,
     /// The teams, by name.
     teams: Vec<String>,
     /// Characters not yet closed: connecting, playing or reconnecting.
@@ -67,14 +71,19 @@ struct Offer {
 impl Offer {
     fn of(sessions: &Sessions) -> Self {
         let glance = sessions.glance(Instant::now());
+        let live: Vec<_> = glance
+            .seats
+            .iter()
+            .filter(|seat| seat.lifecycle() != State::Closed)
+            .collect();
         Self {
             characters: glance.offered,
-            teams: glance.teams.into_iter().map(|team| team.name).collect(),
-            playing: glance
-                .seats
+            shown: live
                 .iter()
-                .filter(|seat| seat.lifecycle() != State::Closed)
-                .count(),
+                .map(|seat| (seat.name.clone(), format!("{}:{}", seat.game, seat.name)))
+                .collect(),
+            teams: glance.teams.into_iter().map(|team| team.name).collect(),
+            playing: live.len(),
             sign_in: crate::startup::starts_at_sign_in(),
         }
     }
@@ -239,9 +248,20 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
     put(&entry(&mut entries, "Open hub", Does::Open));
     put(&PredefinedMenuItem::separator());
 
-    let characters = Submenu::new("Start a character", !offer.characters.is_empty());
+    let characters = Submenu::new(
+        "Start a character",
+        !offer.characters.is_empty() || !offer.shown.is_empty(),
+    );
     for name in &offer.characters {
         let _ = characters.append(&entry(&mut entries, name, Does::Start(name.clone())));
+    }
+    // Those playing, marked: chosen, the play window is shown.
+    for (name, key) in &offer.shown {
+        let _ = characters.append(&entry(
+            &mut entries,
+            &format!("* {name}"),
+            Does::Start(key.clone()),
+        ));
     }
     put(&characters);
     let teams = Submenu::new("Start a team", !offer.teams.is_empty());

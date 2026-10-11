@@ -762,6 +762,10 @@ body.shape-medium .veil {
 .set-panel { gap: 6px; }
 .set-panel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .set-sides { display: flex; }
+.set-sync-row { display: flex; flex-direction: column; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--t-line); }
+.set-sync-head { display: flex; flex-direction: column; gap: 2px; }
+.set-sync-buttons { display: flex; gap: 8px; }
+.set-sync-buttons button { flex: 1; min-height: 40px; font-size: 13px; }
 .set-stream .set-check { display: flex; align-items: center; gap: 4px; flex: none; font-size: 13px; }
 .set-row .set-sides button { padding: 4px 8px; font-size: 13px; border-radius: 0; }
 .set-row .set-sides button:first-child { border-radius: 6px 0 0 6px; }
@@ -839,6 +843,22 @@ body.shape-medium .veil {
   font: inherit;
 }
 .hl-input:disabled { opacity: 0.5; }
+textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15px; }
+.hl-mark { align-items: center; }
+.hl-mark .hl-input { flex: 1; min-width: 0; }
+.when { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 8px; }
+.when select, .when input { font-size: 14px; padding: 6px 8px; color: var(--t-text); background: var(--t-inset); border: 1px solid var(--t-line); border-radius: 6px; }
+.when-head { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--t-muted); }
+.when-rows { display: flex; flex-direction: column; gap: 6px; }
+.when-row { display: flex; align-items: flex-start; gap: 6px; padding: 6px; border: 1px solid var(--t-line); border-radius: 8px; }
+.when-row .when-row { border-style: dashed; }
+.when-not { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--t-muted); flex: none; padding-top: 6px; }
+.when-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.when-test { display: flex; flex-wrap: wrap; gap: 6px; }
+.when-test input[type="text"] { flex: 1; min-width: 120px; }
+.when-test input[type="number"] { width: 80px; }
+.when-adders { display: flex; gap: 6px; }
+.when-adders button { font-size: 13px; }
 .set-row .hl-input { flex: 1; margin: 0; }
 .highlights .hl-new { width: auto; min-width: 72px; margin: 0; text-align: center; }
 .hl-field { display: block; margin: 8px 0; color: var(--t-muted); font-size: 13px; }

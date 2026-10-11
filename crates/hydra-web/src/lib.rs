@@ -20,6 +20,7 @@ pub mod http;
 pub mod injuries;
 pub mod inventory;
 pub mod pairing;
+pub mod phone;
 pub mod tasks;
 pub mod wire;
 pub mod workspace;

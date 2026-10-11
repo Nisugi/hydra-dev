@@ -37,9 +37,23 @@ export function read(kind) {
   }
 }
 
+/** When `kind` was last written on this device, seconds since the epoch; 0 for never. */
+export function changedAt(kind) {
+  try {
+    return Number(localStorage.getItem(`${PREFIX}${kind}.at`)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
 /** Keep `value` as `kind`. */
 export function write(kind, value) {
   const text = JSON.stringify(value);
+  try {
+    localStorage.setItem(`${PREFIX}${kind}.at`, String(Math.floor(Date.now() / 1000)));
+  } catch {
+    // Not known when, then.
+  }
   const app = bridge();
   if (app) {
     // The page's own copy for this visit: a read before the app has

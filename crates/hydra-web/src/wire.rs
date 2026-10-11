@@ -18,7 +18,7 @@ use hydra_ui::{MenuGroup, PlayView, RunLink, Shown, StyledRun, run_token};
 use serde::{Deserialize, Serialize};
 
 /// What the page says.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(tag = "t", rename_all = "snake_case")]
 pub enum In {
     /// The pairing, said first: nothing else is answered before it.
@@ -154,7 +154,7 @@ pub enum In {
         /// Its name.
         name: String,
         /// What the page edits of it.
-        form: crate::highlights::Form,
+        form: Box<crate::highlights::Form>,
     },
     /// Switch the highlight or category called `name` on or off.
     HighlightSwitch {
@@ -167,6 +167,19 @@ pub enum In {
     HighlightRemove {
         /// Its name.
         name: String,
+    },
+    /// What this computer keeps as the phone's `kind` -- its buttons, its
+    /// wheel, its layout -- asked for: answered with [`Out::Phone`].
+    PhoneGet {
+        /// `buttons`, `wheel` or `ui`.
+        kind: String,
+    },
+    /// The phone's `kind` copied to this computer, as the page keeps it.
+    PhonePut {
+        /// `buttons`, `wheel` or `ui`.
+        kind: String,
+        /// The file's text, JSON.
+        text: String,
     },
     /// The page's inventory opened or closed: while it is open, the shown
     /// character's inventory is sent, and again whenever it changes.
@@ -324,6 +337,13 @@ pub enum Out {
     /// The shown character's bounty and objectives, while the page's tasks
     /// are open.
     Tasks(Box<crate::tasks::TasksOut>),
+    /// What this computer keeps as the phone's `kind`, and when it last
+    /// changed, seconds since the epoch; nothing, with none kept.
+    Phone {
+        kind: String,
+        text: Option<String>,
+        changed: Option<u64>,
+    },
     /// What a change the page asked of the highlights did.
     Highlighted {
         /// It was made.

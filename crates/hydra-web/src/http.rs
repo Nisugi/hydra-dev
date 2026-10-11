@@ -83,6 +83,11 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/buttons.js"),
     ),
     (
+        "/when.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/when.js"),
+    ),
+    (
         "/wheel-editor.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/wheel-editor.js"),

@@ -71,6 +71,13 @@ export class WheelEditor {
     this.wheel = normaliseWheel(read("wheel"));
   }
 
+  /** `file`, a wheel from elsewhere, made the phone's and kept. */
+  replace(file) {
+    this.wheel = normaliseWheel(file);
+    write("wheel", this.wheel);
+    this.actions.changed();
+  }
+
   /** The wheel, to show; `null` with no slice. */
   shown() {
     return this.wheel.slices.length ? this.wheel : null;

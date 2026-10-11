@@ -4,6 +4,8 @@
 // once and to its highlights file. What the form does not show of a
 // highlight (a send, a condition, a timer) Hydra keeps as it was.
 
+import { WhenEditor } from "./when.js";
+
 const $ = (id) => document.getElementById(id);
 
 /** What a new highlight's form starts as. */
@@ -76,6 +78,10 @@ export class HighlightEditor {
     // while the list shows.
     this.chosen = undefined;
     $("hl-close").addEventListener("click", () => this.close());
+    this.when = new WhenEditor($("hl-when"));
+    $("hl-speak-on").addEventListener("change", () => {
+      $("hl-speak").disabled = !$("hl-speak-on").checked;
+    });
     $("hl-back").addEventListener("click", () => this.#showList());
     $("hl-new").addEventListener("click", () => this.#showForm(null));
     $("hl-filter").addEventListener("input", () => this.#drawList());
@@ -287,9 +293,33 @@ export class HighlightEditor {
     }
     $("hl-on").checked = !form.off;
     $("hl-remove").hidden = name === null;
-    const more = rule?.more ?? [];
-    $("hl-more").textContent = `It also has: ${more.join(", ")}. Change those in the window; saving here keeps them.`;
-    $("hl-more").hidden = more.length === 0;
+    $("hl-send").value = (form.send ?? "").replace(/\r/g, "\n");
+    this.when.set(form.when ?? null);
+    const numbered = (id, value) => {
+      $(id).value = value == null ? "" : String(value);
+    };
+    numbered("hl-rearm", form.rearm);
+    $("hl-timer").value = form.timer ?? "";
+    numbered("hl-seconds", form.seconds);
+    $("hl-caught").value = form.caught ?? "";
+    numbered("hl-times", form.times);
+    $("hl-down").value = form.down ?? "";
+    $("hl-list-in").value = form.list ?? "";
+    for (const [key, name, seconds, clear] of [
+      ["flag", "hl-flag", "hl-flag-seconds", "hl-flag-clear"],
+      ["status", "hl-status", "hl-status-seconds", "hl-status-clear"],
+    ]) {
+      $(name).value = form[key]?.name ?? "";
+      numbered(seconds, form[key]?.seconds);
+      $(clear).checked = form[key]?.clear === true;
+    }
+    $("hl-rumble").value = form.rumble ?? "";
+    numbered("hl-cooldown", form.cooldown);
+    numbered("hl-volume", form.volume);
+    $("hl-speak-on").checked = form.speak != null;
+    $("hl-speak").value = form.speak ?? "";
+    $("hl-speak").disabled = form.speak == null;
+    $("hl-characters").value = form.characters ?? "";
     $("hl-problem").textContent = rule?.problem ? `Not used: ${rule.problem}` : "";
     $("hl-problem").hidden = !rule?.problem;
     this.#drawChoices(form.sound);
@@ -345,6 +375,12 @@ export class HighlightEditor {
       return;
     }
     const given = (box, input) => ($(box).checked ? $(input).value.trim() : null);
+    const number = (id) => {
+      const value = $(id).value.trim();
+      return value === "" || !Number.isFinite(Number(value)) ? null : Number(value);
+    };
+    const mark = (name, seconds, clear) =>
+      $(name).value.trim() ? { name: $(name).value.trim(), seconds: number(seconds), clear: $(clear).checked } : null;
     const color = (box, input) => ($(box).checked ? ($(input).dataset.kept ?? $(input).value) : "");
     const form = {
       category: $("hl-category").value.trim(),
@@ -362,6 +398,22 @@ export class HighlightEditor {
       sound: $("hl-sound").value,
       alert: given("hl-alert-on", "hl-alert"),
       notify: given("hl-notify-on", "hl-notify"),
+      send: $("hl-send").value.replace(/\r?\n/g, "\r").replace(/\r+$/, ""),
+      when: this.when.get(),
+      rearm: number("hl-rearm"),
+      timer: $("hl-timer").value.trim(),
+      seconds: number("hl-seconds"),
+      caught: $("hl-caught").value.trim(),
+      times: number("hl-times"),
+      down: $("hl-down").value.trim(),
+      list: $("hl-list-in").value,
+      flag: mark("hl-flag", "hl-flag-seconds", "hl-flag-clear"),
+      status: mark("hl-status", "hl-status-seconds", "hl-status-clear"),
+      rumble: $("hl-rumble").value.trim(),
+      cooldown: number("hl-cooldown"),
+      volume: number("hl-volume"),
+      speak: given("hl-speak-on", "hl-speak"),
+      characters: $("hl-characters").value.trim(),
       off: !$("hl-on").checked,
     };
     this.send({

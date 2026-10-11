@@ -37,7 +37,7 @@ import { TouchWheel } from "./wheel.js";
 import { Settings, chosenTheme, keepUi, panels, streams, ui, wearTextSize, wearUi } from "./settings.js";
 import { Buttons } from "./buttons.js";
 import { WheelEditor } from "./wheel-editor.js";
-import { where } from "./store.js";
+import { read, where, write } from "./store.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
@@ -339,6 +339,14 @@ function heard(message) {
     case "highlighted":
       highlighter.done(message);
       break;
+    case "phone":
+      synced[message.kind] = { text: message.text, changed: message.changed };
+      if (copying === message.kind && message.text) {
+        copying = null;
+        takeFromComputer(message.kind, message.text);
+      }
+      settings.resync();
+      break;
     case "workspace":
       asked.get(message.ask)?.resolve(message);
       asked.delete(message.ask);
@@ -639,8 +647,61 @@ function restream() {
   send({ t: "streams", ids: [...new Set([...chips.map(({ id }) => id), ...STREAMS])] });
 }
 
+/** What this computer keeps of the phone's own, by kind, once asked. */
+let synced = null;
+/** The kind being copied from this computer, taken up when its text comes. */
+let copying = null;
+
+/** `text`, this computer's copy of `kind`, made the phone's and worn. */
+function takeFromComputer(kind, text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    say(`The ${kind} from this computer do not read.`);
+    return;
+  }
+  switch (kind) {
+    case "buttons":
+      buttons.keep(value);
+      break;
+    case "wheel":
+      wheelEditor.replace(value);
+      showWheel();
+      break;
+    case "ui":
+      write("ui", value);
+      wearUi();
+      drawButtons();
+      restream();
+      drawRail();
+      showWheel();
+      break;
+    default:
+      return;
+  }
+  say(`The ${kind} are this phone's now.`);
+}
+
+/** Copy `kind` `to` this computer, or `from` it. */
+function sync(kind, direction) {
+  if (direction === "to") {
+    const value = read(kind);
+    if (value === null) {
+      say(`This phone has no ${kind} to copy.`);
+      return;
+    }
+    send({ t: "phone_put", kind, text: JSON.stringify(value) });
+    return;
+  }
+  copying = kind;
+  send({ t: "phone_get", kind });
+}
+
 function attached(message) {
   play = newPlay(message);
+  synced = synced ?? {};
+  for (const kind of ["buttons", "wheel", "ui"]) send({ t: "phone_get", kind });
   wanted = message.id;
   store(SHOWN_KEY, String(message.id));
   known = Array.isArray(message.streams) ? message.streams : [];
@@ -969,6 +1030,8 @@ const settings = new Settings(SHAPES, {
   rail: drawRail,
   known: () => known,
   restream,
+  synced: () => synced,
+  sync,
   wheel: showWheel,
   editWheel: () => wheelEditor.open(),
 });

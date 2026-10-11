@@ -4,7 +4,7 @@
 // in, left or right or hidden, in what order, and the rail above the input.
 // Each is applied at once.
 
-import { read, write } from "./store.js";
+import { changedAt, read, write } from "./store.js";
 
 const KEYS = {
   shape: "hydra.shape",
@@ -226,6 +226,8 @@ function readKey(key) {
  * `actions`: `shape()` the shape chosen now, `roomy()` whether the screen
  * fits every shape, `reshape()` after the shape changed, `wear(name)` the
  * theme chosen, `arrange(panels)` where the panels are changed,
+ * `synced()` what this computer keeps of the phone's own, by kind, and
+ * `sync(kind, direction)` copies one `to` or `from` this computer;
  * `groups()` the names of the phone's button groups, `addButton()` opens
  * the editor for a new one, `rail()` the rail changed, `known()` the
  * streams Hydra lists and `restream()` the streams' setting changed, `wheel()` which wheel to show changed, `editWheel()` opens the
@@ -267,6 +269,7 @@ export class Settings {
     this.#drawRail();
     this.#drawWheel();
     this.#drawLooks();
+    this.#drawSync();
     $("settings").hidden = false;
   }
 
@@ -442,6 +445,60 @@ export class Settings {
       this.actions.editWheel();
     });
     el.append(edit);
+  }
+
+  /** The computer's copies changed: the Sync section drawn again, if open. */
+  resync() {
+    if (!$("settings").hidden) this.#drawSync();
+  }
+
+  #drawSync() {
+    const el = $("set-sync");
+    el.replaceChildren();
+    const kept = this.actions.synced();
+    if (!kept) {
+      const said = document.createElement("p");
+      said.className = "muted small";
+      said.textContent = "Shown once a character is attached.";
+      el.append(said);
+      return;
+    }
+    const when = (seconds) => {
+      if (!seconds) return "never";
+      const ago = Math.max(0, Math.floor(Date.now() / 1000) - seconds);
+      if (ago < 60) return "just now";
+      if (ago < 3600) return `${Math.floor(ago / 60)} min ago`;
+      if (ago < 86400) return `${Math.floor(ago / 3600)} h ago`;
+      return new Date(seconds * 1000).toLocaleDateString();
+    };
+    for (const [kind, name] of [["buttons", "Buttons"], ["wheel", "Wheel"], ["ui", "Layout"]]) {
+      const row = document.createElement("div");
+      row.className = "set-sync-row";
+      const head = document.createElement("div");
+      head.className = "set-sync-head";
+      const title = document.createElement("strong");
+      title.textContent = name;
+      const times = document.createElement("span");
+      times.className = "muted small";
+      const here = changedAt(kind);
+      const there = kept[kind]?.changed ?? 0;
+      times.textContent = `This phone: ${when(here)} · This computer: ${when(there)}`;
+      head.append(title, times);
+      const buttons = document.createElement("div");
+      buttons.className = "set-sync-buttons";
+      const copy = (text, direction, disabled) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = text;
+        button.disabled = disabled;
+        button.addEventListener("click", () => this.actions.sync(kind, direction));
+        buttons.append(button);
+      };
+      copy("Copy to this computer", "to", false);
+      copy("Copy from this computer", "from", !kept[kind]?.text);
+      row.append(head, buttons);
+      el.append(row);
+    }
   }
 
   #drawLooks() {

@@ -300,6 +300,9 @@
     <div id="set-rail"></div>
     <h2>Looks</h2>
     <div id="set-looks"></div>
+    <h2>Sync</h2>
+    <p class="muted small">The phone's own, copied to this computer or from it: the way to share them with another phone, through the computer. Nothing is copied unasked.</p>
+    <div id="set-sync"></div>
     <h2>Wheel</h2>
     <p class="muted small">The phone has a wheel of its own; this Hydra's, from its controller file, can come first.</p>
     <div id="set-wheel"></div>
@@ -350,9 +353,42 @@
       <input id="hl-alert" class="hl-input" placeholder="Its words; none, the line" aria-label="The banner's words">
       <label class="hl-check"><input id="hl-notify-on" type="checkbox"> A notification</label>
       <input id="hl-notify" class="hl-input" placeholder="Its words; none, the line" aria-label="The notification's words">
+      <h2>What it does</h2>
+      <label class="hl-field">Sends to the game <textarea id="hl-send" class="hl-input" rows="2" placeholder="One command a line; $1 is a pattern's first group" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></label>
+      <p class="muted small">Only when this holds of the character:</p>
+      <div id="hl-when" class="when"></div>
+      <label class="hl-field">With no words to find, acts again after seconds <input id="hl-rearm" class="hl-input" type="number" min="0" step="0.5" placeholder="3"></label>
+      <h2>A timer</h2>
+      <label class="hl-field">Timer's name <input id="hl-timer" class="hl-input" placeholder="None" autocapitalize="off" spellcheck="false"></label>
+      <div class="set-row">
+        <label class="hl-field">Seconds <input id="hl-seconds" class="hl-input" type="number" min="0" placeholder="As the words say"></label>
+        <label class="hl-field">Caught from <input id="hl-caught" class="hl-input" placeholder="$1" autocapitalize="off" spellcheck="false"></label>
+        <label class="hl-field">Times <input id="hl-times" class="hl-input" type="number" min="1" placeholder="1"></label>
+      </div>
+      <label class="hl-field">Ended by the words <input id="hl-down" class="hl-input" placeholder="None" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Shown in the list <select id="hl-list-in"><option value="">Custom</option><option value="active spell">Active spells</option><option value="buff">Buffs</option><option value="debuff">Debuffs</option><option value="cooldown">Cooldowns</option></select></label>
+      <h2>A flag and a status</h2>
+      <div class="set-row hl-mark">
+        <input id="hl-flag" class="hl-input" placeholder="Flag" autocapitalize="off" spellcheck="false" aria-label="Flag's name">
+        <input id="hl-flag-seconds" class="hl-input" type="number" min="1" placeholder="Until cleared" aria-label="Flag's seconds">
+        <label class="hl-check"><input id="hl-flag-clear" type="checkbox"> Clear</label>
+      </div>
+      <div class="set-row hl-mark">
+        <input id="hl-status" class="hl-input" placeholder="Status" autocapitalize="off" spellcheck="false" aria-label="Status's name">
+        <input id="hl-status-seconds" class="hl-input" type="number" min="1" placeholder="Until put out" aria-label="Status's seconds">
+        <label class="hl-check"><input id="hl-status-clear" type="checkbox"> Put out</label>
+      </div>
+      <h2>Also</h2>
+      <label class="hl-field">Rumble pattern <input id="hl-rumble" class="hl-input" placeholder="short, long, double, or the controller file's" autocapitalize="off" spellcheck="false"></label>
+      <div class="set-row">
+        <label class="hl-field">Cooldown seconds <input id="hl-cooldown" class="hl-input" type="number" min="0" step="0.5" placeholder="3"></label>
+        <label class="hl-field">Volume % <input id="hl-volume" class="hl-input" type="number" min="0" max="100" placeholder="100"></label>
+      </div>
+      <label class="hl-check"><input id="hl-speak-on" type="checkbox"> Spoken aloud</label>
+      <input id="hl-speak" class="hl-input" placeholder="Its words; none, the line" aria-label="The spoken words">
+      <label class="hl-field">Whose <input id="hl-characters" class="hl-input" placeholder="Everyone's; or names apart by commas" autocapitalize="off" spellcheck="false"></label>
       <h2>Switch</h2>
       <label class="hl-check"><input id="hl-on" type="checkbox"> On</label>
-      <p id="hl-more" class="muted small" hidden></p>
       <p id="hl-problem" class="hl-problem" hidden></p>
       <div class="set-row">
         <button class="entry hl-save" type="submit">Save</button>

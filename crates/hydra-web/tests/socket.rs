@@ -368,6 +368,42 @@ async fn a_pages_button_sends_what_the_page_says() {
     assert_eq!(game.lines(), ["prep 1101", "cast"]);
 }
 
+/// The phone's buttons copied to the computer are read back with when
+/// they changed; what is not JSON is refused and said.
+#[tokio::test]
+async fn the_phones_own_are_kept_on_the_computer_and_read_back() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "phone_get", "kind": "buttons"})).await;
+    let none = next(&mut socket, "phone").await;
+    assert_eq!(none["text"], serde_json::Value::Null);
+    say(
+        &mut socket,
+        json!({"t": "phone_put", "kind": "buttons", "text": "{\"version\":1,\"groups\":[]}"}),
+    )
+    .await;
+    let said = next(&mut socket, "said").await;
+    assert_eq!(said["text"], "The buttons are kept on this computer.");
+    let kept = next(&mut socket, "phone").await;
+    assert_eq!(kept["kind"], "buttons");
+    assert_eq!(kept["text"], "{\"version\":1,\"groups\":[]}");
+    assert!(kept["changed"].as_u64().unwrap_or(0) > 0);
+    say(
+        &mut socket,
+        json!({"t": "phone_put", "kind": "wheel", "text": "{nope"}),
+    )
+    .await;
+    let said = next(&mut socket, "said").await;
+    assert!(
+        said["text"]
+            .as_str()
+            .unwrap_or("")
+            .starts_with("The wheel do not read")
+    );
+}
+
 /// The page's highlights editor is given the highlights; one it saves is
 /// made at once to the highlights every story looks through, and the
 /// editor is given them again.

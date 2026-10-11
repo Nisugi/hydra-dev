@@ -533,6 +533,14 @@ impl Page {
                     shown.inventory = open.then(Inventory::default);
                 }
             }
+            In::PhoneGet { kind } => self.phone(&kind),
+            In::PhonePut { kind, text } => {
+                match crate::phone::keep(&self.server.data, &kind, &text) {
+                    Ok(said) => self.out.push(Out::Said { text: said }),
+                    Err(why) => self.out.push(Out::Said { text: why }),
+                }
+                self.phone(&kind);
+            }
             In::Tasks { open } => {
                 if let Some(shown) = &mut self.shown {
                     shown.tasks = open.then(Watched::default);
@@ -668,6 +676,16 @@ impl Page {
             Ok(command) => shown.seat.send(&command),
             Err(why) => self.out.push(Out::Said { text: why }),
         }
+    }
+
+    /// What this computer keeps as the phone's `kind`, said.
+    fn phone(&mut self, kind: &str) {
+        let kept = crate::phone::kept(&self.server.data, kind);
+        self.out.push(Out::Phone {
+            kind: kind.to_owned(),
+            text: kept.as_ref().map(|(text, _)| text.clone()),
+            changed: kept.map(|(_, changed)| changed),
+        });
     }
 
     /// A button of the page's own pressed, or a slice of its own wheel:
