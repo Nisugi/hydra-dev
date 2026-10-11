@@ -420,6 +420,8 @@ mod tests {
             reads: None,
         };
         saves.change(&dir, &path, whole("one"));
+        let began = lock(&saves.state).since;
+        assert!(began.is_some(), "the first change starts the batch");
         std::thread::sleep(Duration::from_millis(100));
         saves.change(
             &dir,
@@ -432,16 +434,19 @@ mod tests {
             text(Box::new(|text| Ok(format!("{text} three")))),
         );
         assert_eq!(read(&path), None, "nothing before the batch ends");
-        assert!(lock(&saves.state).waiting.contains_key(&path));
+        {
+            let state = lock(&saves.state);
+            assert!(state.waiting.contains_key(&path));
+            // Not pushed back: the batch began when the first change was
+            // made, whatever came after. Read from the state rather than
+            // the clock, which a loaded machine makes no test of.
+            assert_eq!(state.since, began, "a later change moved the batch");
+        }
         while read(&path).is_none() {
             std::thread::sleep(Duration::from_millis(10));
         }
         let ended = start.elapsed();
         assert!(ended >= Duration::from_millis(300), "{ended:?}");
-        assert!(
-            ended < Duration::from_millis(390),
-            "not pushed back: {ended:?}"
-        );
         assert_eq!(read(&path).as_deref(), Some("one two three"));
         // The next change: a batch of its own.
         saves.change(&dir, &path, whole("four"));

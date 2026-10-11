@@ -34,10 +34,15 @@ pub const HYDRAS: &str = include_str!("default.toml");
 /// A menu's key, pressed with the pad while a menu is open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Menu {
+    /// The entry above.
     Up,
+    /// The entry below.
     Down,
+    /// The entry above; in interact mode, the kind before.
     Left,
+    /// The entry below; in interact mode, the kind after.
     Right,
+    /// The menu closed with nothing chosen.
     Cancel,
 }
 

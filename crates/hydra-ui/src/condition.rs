@@ -41,115 +41,160 @@ use serde::{Deserialize, Serialize};
 pub enum Condition {
     /// Every one holds; none, true.
     All {
+        /// The conditions.
         conditions: Vec<Condition>,
     },
     /// One holds; none, false.
     Any {
+        /// The conditions.
         conditions: Vec<Condition>,
     },
     /// It does not hold.
     Not {
+        /// The condition turned over.
         condition: Box<Condition>,
     },
+    /// An effect is up.
     EffectActive {
+        /// The list it is on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
+    /// An effect is not up.
     EffectInactive {
+        /// The list it would be on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// The seconds an effect has left, compared; false when it is not up
     /// or has no end.
     EffectTime {
+        /// The list it is on.
         category: EffectCategory,
+        /// Its name.
         name: String,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
+        /// How its seconds left are compared to `seconds`.
         cmp: Cmp,
+        /// The seconds compared to.
         seconds: i64,
     },
+    /// Roundtime is running.
     RtActive,
+    /// Casttime is running.
     CtActive,
     /// A status indicator by id, as the game names it, `Icon` and case
     /// aside: `standing`, `kneeling`, `stunned`, `hidden`, `webbed`...
     Indicator {
+        /// The indicator's id.
         id: String,
+        /// Whether it is lit; unwritten, lit.
         #[serde(default = "yes")]
         active: bool,
     },
+    /// A vital compared to a value.
     Vital {
+        /// Which vital.
         vital: VitalKind,
+        /// How it is compared to `value`.
         cmp: Cmp,
+        /// The value compared to, in `unit`.
         value: u32,
+        /// Percent or amount; unwritten, percent.
         #[serde(default)]
         unit: VitalUnit,
     },
     /// A body part's injury compared to a level: 1-3 a wound, 4-6 a scar,
     /// 0 none.
     Injury {
+        /// The body part, by the injury window's id for it.
         area: String,
+        /// How its level is compared to `level`.
         cmp: Cmp,
+        /// The level compared to.
         level: u8,
     },
     /// The spell table states the spell's costs, and the vitals now pay
     /// them; false for a spell it does not know or a vital not told.
     SpellAffordable {
+        /// The spell's number.
         number: u16,
     },
     /// The part of the day in the game, which keeps US Eastern time.
     TimeOfDay {
+        /// The part of the day.
         phase: DayPhase,
     },
+    /// A hand holds nothing.
     HandEmpty {
+        /// Which hand; unwritten, the right.
         #[serde(default)]
         hand: HandSlot,
     },
     /// The hand holds a thing of `item_type` (a kind the object table
     /// names: `weapon`, `gem`...) and of `name`, each when given.
     HandHolds {
+        /// Which hand; unwritten, the right.
         #[serde(default)]
         hand: HandSlot,
+        /// The kind of thing, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         item_type: Option<String>,
+        /// The thing's name, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// A spell is prepared, of `name` when given.
     SpellPrepared {
+        /// The spell's name, when it matters.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        /// How the name is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// A creature's status, where a creature is in question; a character's
     /// conditions have none, and read it false.
     CrtrStatus {
+        /// The status's id.
         id: String,
+        /// Whether it is on; unwritten, on.
         #[serde(default = "yes")]
         active: bool,
     },
     /// A flag a trigger set is up.
     Flag {
+        /// The flag's name.
         name: String,
+        /// Whether it is up; unwritten, up.
         #[serde(default = "yes")]
         active: bool,
     },
     /// The room's title.
     Room {
+        /// The title.
         name: String,
+        /// How the title is matched.
         #[serde(default)]
         name_match: NameMatch,
     },
     /// The stance: `offensive`, `advance`, `forward`, `neutral`, `guarded`,
     /// `defensive`.
     Stance {
+        /// The stance's name.
         stance: String,
     },
 }
@@ -161,9 +206,13 @@ const fn yes() -> bool {
 /// An effect list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum EffectCategory {
+    /// The game's Buffs list.
     Buffs,
+    /// The game's Debuffs list.
     Debuffs,
+    /// The game's Cooldowns list.
     Cooldowns,
+    /// The game's Active Spells list.
     ActiveSpells,
 }
 
@@ -184,8 +233,10 @@ impl EffectCategory {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NameMatch {
+    /// The whole name.
     #[default]
     Exact,
+    /// Anywhere in the name.
     Contains,
 }
 
@@ -202,17 +253,22 @@ impl NameMatch {
 /// A comparison, written as its sign.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Cmp {
+    /// Less than.
     #[serde(rename = "<")]
     Lt,
+    /// Less than or equal.
     #[serde(rename = "<=")]
     Le,
+    /// Greater than.
     #[serde(rename = ">")]
     Gt,
+    /// Greater than or equal.
     #[serde(rename = ">=")]
     Ge,
 }
 
 impl Cmp {
+    /// Whether `left` compares so to `right`.
     #[must_use]
     pub const fn holds(self, left: i64, right: i64) -> bool {
         match self {
@@ -224,12 +280,17 @@ impl Cmp {
     }
 }
 
+/// One of the four vitals.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VitalKind {
+    /// Health.
     Health,
+    /// Mana.
     Mana,
+    /// Stamina.
     Stamina,
+    /// Spirit.
     Spirit,
 }
 
@@ -248,8 +309,10 @@ impl VitalKind {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VitalUnit {
+    /// A percent of its most.
     #[default]
     Percent,
+    /// Its amount.
     Absolute,
 }
 
@@ -257,9 +320,13 @@ pub enum VitalUnit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DayPhase {
+    /// From 6 in the morning.
     Dawn,
+    /// From 8 in the morning.
     Day,
+    /// From 6 in the evening.
     Dusk,
+    /// From 8 in the evening.
     Night,
 }
 
@@ -290,8 +357,10 @@ impl DayPhase {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HandSlot {
+    /// The right hand.
     #[default]
     Right,
+    /// The left hand.
     Left,
     /// Left or right.
     Either,
@@ -387,7 +456,9 @@ impl Edge {
 /// up, and the time.
 #[derive(Clone, Copy, Debug)]
 pub struct World<'a> {
+    /// The character's state.
     pub state: &'a GameState,
+    /// The flags triggers set.
     pub flags: &'a Flags,
     /// The custom statuses lit, which `indicator` reads as the game's.
     pub statuses: &'a Flags,

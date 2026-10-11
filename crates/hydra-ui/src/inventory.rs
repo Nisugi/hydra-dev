@@ -29,12 +29,19 @@ pub enum Tab {
 /// The groups the roots fall in, by where they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
+    /// In the hands.
     Hands,
+    /// Worn, and holding things.
     WornContainers,
+    /// Worn, holding nothing.
     Worn,
+    /// At the character's feet.
     Feet,
+    /// In the reserve: what the game keeps aside for the character.
     Reserved,
+    /// The room's containers.
     RoomContainers,
+    /// On the ground.
     Ground,
 }
 
@@ -226,12 +233,19 @@ pub fn weight_within(snapshot: &InventorySnapshot, id: &str) -> i32 {
 pub enum Act {
     /// Its detail asked for, shown on the Item tab.
     Inspect,
+    /// `look` at it.
     Look,
+    /// Into the right hand.
     ToRight,
+    /// Into the left hand.
     ToLeft,
+    /// Dropped.
     Drop,
+    /// Worn.
     Wear,
+    /// Opened.
     Open,
+    /// Closed.
     Close,
 }
 

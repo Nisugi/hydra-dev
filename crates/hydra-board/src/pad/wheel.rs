@@ -46,6 +46,7 @@ pub const PORTALS: &str = "portals";
 /// One slice of a wheel.
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
 pub struct Slice {
+    /// What it shows.
     pub label: String,
     /// What it sends; empty for a folder.
     #[serde(default)]
@@ -75,6 +76,7 @@ pub struct Slice {
 }
 
 impl Slice {
+    /// A folder: it has slices of its own.
     #[must_use]
     pub fn is_folder(&self) -> bool {
         !self.slices.is_empty()
@@ -104,6 +106,7 @@ pub struct Meta {
 pub struct Wheels {
     /// Each by name, the default as [`DEFAULT`].
     pub rings: BTreeMap<String, Vec<Slice>>,
+    /// Each wheel's own settings, by name; a wheel without any uses Hydra's.
     pub meta: BTreeMap<String, Meta>,
 }
 
@@ -214,11 +217,14 @@ fn fire_mode(slice: &Slice, default: FireMode) -> Option<FireMode> {
 /// its leading edge and its width.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Seat {
+    /// Its leading edge.
     pub start: f32,
+    /// Its width.
     pub span: f32,
 }
 
 impl Seat {
+    /// The middle of its arc.
     #[must_use]
     pub fn centre(self) -> f32 {
         self.start + self.span / 2.0
@@ -318,7 +324,9 @@ fn is_back(slice: &Slice) -> bool {
 /// or the Back added inside a folder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
+    /// A real slice, by its place among them.
     Real(usize),
+    /// The Back added inside a folder.
     Back,
 }
 
@@ -339,8 +347,10 @@ impl Place {
 /// seats.
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
+    /// The slices shown, Back among them inside a folder.
     pub slices: Vec<Slice>,
     real: Vec<Option<usize>>,
+    /// Each slice's place on the ring, in the slices' order.
     pub seats: Vec<Seat>,
 }
 

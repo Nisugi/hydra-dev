@@ -25,7 +25,12 @@ pub enum Macro {
     Act(Action),
     /// Press a hotbar's button, by the bar's name and the button's id or
     /// nickname: a button's own hotkey, or a controller's bind.
-    Hotbar { bar: String, button: String },
+    Hotbar {
+        /// The bar's name.
+        bar: String,
+        /// The button's id or nickname.
+        button: String,
+    },
 }
 
 /// One of Hydra's actions a key performs. None is named before it does

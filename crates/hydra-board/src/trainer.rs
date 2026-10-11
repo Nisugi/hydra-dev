@@ -45,7 +45,9 @@ pub enum Status {
 /// What the trainer shows: where it is, and the skill manager read.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TrainerView {
+    /// Where the trainer is.
     pub status: Status,
+    /// The skill manager as it was read; none until it is.
     pub goals: Option<SkillGoals>,
 }
 
@@ -54,6 +56,7 @@ pub struct TrainerView {
 pub struct Trainer {
     /// What the next link is for, when `goals` was typed.
     asked: Option<Asked>,
+    /// What the trainer shows.
     pub view: TrainerView,
     /// The website's session the page was read in, which applying needs.
     pub session: Option<hydra_net::trainer::Trainer>,
@@ -114,7 +117,9 @@ pub enum Ask {
 pub enum Profiled {
     /// The goals now, saved as `name`.
     Save {
+        /// The profile's name.
         name: String,
+        /// Each goal, by the skill's id.
         goals: BTreeMap<u32, i64>,
     },
     /// The profile `name` loaded into the trainer.
@@ -127,12 +132,21 @@ pub enum Profiled {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Change {
     /// `id` up or down `times` ranks.
-    Step { id: u32, up: bool, times: u32 },
+    Step {
+        /// The skill's id.
+        id: u32,
+        /// Up rather than down.
+        up: bool,
+        /// How many ranks.
+        times: u32,
+    },
     /// Every goal back to the ranks it has.
     Reset,
     /// Every goal stepped to the profile `name`'s.
     Aim {
+        /// The profile's name.
         name: String,
+        /// The profile's goals, by the skill's id.
         goals: BTreeMap<u32, i64>,
     },
 }
@@ -144,6 +158,7 @@ const VERSION: u32 = 1;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoalProfiles {
     version: u32,
+    /// Each profile's goals, by the skill's id, by the profile's name.
     #[serde(default)]
     pub profiles: BTreeMap<String, BTreeMap<u32, i64>>,
 }

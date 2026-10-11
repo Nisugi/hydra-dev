@@ -37,11 +37,16 @@ impl Say {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(untagged)]
 pub enum Mark {
+    /// By its name alone: set until cleared.
     Named(String),
+    /// With how long, or that it is cleared.
     Full {
+        /// Its name.
         name: String,
+        /// Set for this long; none, until cleared.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         seconds: Option<u32>,
+        /// Cleared rather than set.
         #[serde(default, skip_serializing_if = "is_false")]
         clear: bool,
     },

@@ -42,13 +42,17 @@ pub const CELL: u32 = 64;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum IconMode {
+    /// The label alone.
     #[default]
     Text,
+    /// The icon alone.
     Icon,
+    /// The icon with the label under it.
     IconAndLabel,
 }
 
 impl IconMode {
+    /// The label alone.
     #[must_use]
     pub fn is_text(&self) -> bool {
         *self == Self::Text
@@ -59,8 +63,10 @@ impl IconMode {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GradientDir {
+    /// Left to right.
     #[default]
     Horizontal,
+    /// Top to bottom.
     Vertical,
     /// Top left to bottom right.
     DiagonalDown,
@@ -86,7 +92,12 @@ impl GradientDir {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Art {
     /// A sheet's cell, counted from 1.
-    Cell { sheet: String, cell: u32 },
+    Cell {
+        /// The sheet's name in the manifest.
+        sheet: String,
+        /// The cell, counted from 1 along each row.
+        cell: u32,
+    },
     /// An image of its own: in the icons folder, or anywhere.
     Image(String),
     /// None: the label shows.
@@ -97,6 +108,7 @@ pub enum Art {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(try_from = "IconDe", into = "IconSer")]
 pub struct Icon {
+    /// What it shows.
     pub art: Art,
     /// Drawn grey, as it is too while dimmed.
     pub grayscale: bool,
@@ -106,6 +118,7 @@ pub struct Icon {
     pub border_width: Option<u8>,
     /// The border's other colour, run to along `border_dir`.
     pub border_end: Option<String>,
+    /// The way the border runs from its colour to its other.
     pub border_dir: GradientDir,
 }
 
@@ -234,7 +247,9 @@ impl From<Icon> for IconSer {
 /// A sheet of icons: its picture, and its cells' edge.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Sheet {
+    /// Its picture: in the icons folder, or anywhere.
     pub path: String,
+    /// Its cells' edge in pixels; [`CELL`] unless it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cell: Option<u32>,
 }
@@ -250,6 +265,7 @@ impl Sheet {
 /// The icons folder's sheets, by name.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct Sheets {
+    /// Each sheet, by name.
     #[serde(default)]
     pub sheets: BTreeMap<String, Sheet>,
 }

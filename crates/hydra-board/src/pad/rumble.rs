@@ -33,9 +33,13 @@ pub const HIGHLIGHT_GAP: Duration = Duration::from_millis(1500);
 /// apart.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Buzz {
+    /// How hard, 0 to 1.
     pub strength: f32,
+    /// How long each pulse is, in milliseconds.
     pub pulse_ms: u32,
+    /// How many pulses.
     pub pulses: u32,
+    /// The gap between two pulses, in milliseconds.
     pub gap_ms: u32,
 }
 
@@ -50,13 +54,19 @@ impl Buzz {
 /// A pattern of the file's own.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Pattern {
+    /// Its name, as a highlight or an event names it.
     pub name: String,
+    /// How hard, 0.05 to 1; unwritten, 0.7.
     #[serde(default = "strength")]
     pub strength: f32,
+    /// How long each pulse is, in milliseconds, 20 to 2000; unwritten, 200.
     #[serde(default = "pulse_ms")]
     pub pulse_ms: u32,
+    /// How many pulses, 1 to 8; unwritten, 1.
     #[serde(default = "pulses")]
     pub pulses: u32,
+    /// The gap between two pulses, in milliseconds, at most 2000;
+    /// unwritten, 120.
     #[serde(default = "gap_ms")]
     pub gap_ms: u32,
 }
@@ -77,14 +87,19 @@ const fn gap_ms() -> u32 {
 /// `[controller_rumble]`.
 #[derive(Clone, Debug, PartialEq, serde::Deserialize)]
 pub struct Rumble {
+    /// Whether the controller rumbles at all; unwritten, it does.
     #[serde(default = "on")]
     pub enabled: bool,
+    /// The pattern when roundtime or casttime ends; unwritten, `short`.
     #[serde(default = "short")]
     pub roundtime_end: String,
+    /// The pattern on being stunned; unwritten, `long`.
     #[serde(default = "long")]
     pub stunned: String,
+    /// The pattern on dying; unwritten, `double`.
     #[serde(default = "double")]
     pub death: String,
+    /// The file's own patterns.
     #[serde(default)]
     pub patterns: Vec<Pattern>,
 }
@@ -171,7 +186,9 @@ pub struct Watch {
 pub enum Moment {
     /// Roundtime or casttime over: the hands free again.
     Free,
+    /// Stunned.
     Stunned,
+    /// Dead.
     Died,
 }
 

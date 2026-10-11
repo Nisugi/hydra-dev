@@ -35,7 +35,9 @@ fn rank(name: &str) -> usize {
 /// and the button pressed. Written `l2+south`, or the button alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BindKey {
+    /// The modifiers held, in [`BUTTONS`]' order.
     pub mods: Vec<String>,
+    /// The button pressed.
     pub button: String,
 }
 
