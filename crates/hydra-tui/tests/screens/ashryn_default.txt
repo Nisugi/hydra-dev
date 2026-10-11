@@ -1,8 +1,8 @@
 ╭─ Story ──────────────────────────────────────────────────────────────╮╭─ Room ───────────────────╮
-│                                                                      ││Rawknuckle's, Watering    │
-│                                                                      ││Hole                      │
-│                                                                      ││You also see a kobold.    │
-│                                                                      ││Also here: Maravel.       │
+│                                                                      ││[Rawknuckle's, Watering   │
+│                                                                      ││Hole]                     │
+│                                                                      ││You also see a kobold     │
+│                                                                      ││Also here: Maravel        │
 │                                                                      ││Obvious exits: north, out │
 │                                                                      ││                          │
 │                                                                      ││                          │

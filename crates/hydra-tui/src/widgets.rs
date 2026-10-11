@@ -2,25 +2,61 @@
 //! the streams as text that scrolls; the vitals and the game's other gauges
 //! as bars by eighths of a cell; the clocks counting down; the hands, the
 //! room and its lists as text whose links do what the windows' do; the
-//! compass as a grid of arrows; an indicator lit in its colour.
+//! compass as a grid of arrows; an indicator lit in its colour; the
+//! minimap in braille dots; the injuries as a figure coloured part by part.
+//!
+//! A widget taller than its window scrolls with the wheel, its rows below
+//! counted at the window's foot. What a widget keeps between frames -- a
+//! container opened, the page of its own it shows, the minimap's zoom -- is
+//! kept by its window's tab ([`States`]). Its buttons are pressed by a
+//! click ([`press`]): a line sent as typed, a page turned, a question asked
+//! over the screen.
 //!
 //! A widget following another character draws that character's state, its
 //! name before what it says, and its links only show: what they would send
 //! is not this character's to send.
 
-use hydra_model::{GameState, Hand, RoomItem, Vital};
-use hydra_session::Snapshot;
+mod ask;
+mod bars;
+mod bestiary;
+mod character;
+mod dialog;
+mod effects;
+mod injuries;
+mod inventory;
+mod lists;
+mod minimap;
+mod printed;
+mod room;
+mod trainer;
+mod travel;
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
+
+use hydra_board::Seat;
+use hydra_model::GameState;
+use hydra_session::{Notice, Snapshot};
 use hydra_ui::RunLink;
 use hydra_ui::Story;
 use hydra_ui::theme::Token;
-use hydra_ui::widget::{Category, Indicator, Widget, clock};
+use hydra_ui::widget::Widget;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::style::{Color, Style};
 
-use crate::hits::Hits;
+use crate::Context;
+use crate::hits::{Hits, Target};
+use crate::overlay::Overlay;
 use crate::story::runs_line;
 use crate::text::{Line, Piece, Scroll, draw_lines, draw_row};
 use crate::theme::Colors;
+
+/// What a button of a widget's own is found by among a click's targets:
+/// `widget:` and then what it does ([`press`]).
+pub const PRESS: &str = "widget:";
 
 /// The eighths of a cell a bar fills, from one to all.
 const EIGHTHS: [&str; 8] = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
@@ -45,6 +81,11 @@ pub struct Seen<'a> {
     pub open: &'a [String],
     /// The layout shows Hydra's messages in a window of their own.
     pub hydra: bool,
+    /// The character drawn as it is seated -- the window's own, or the one
+    /// it follows -- and the data folder its files are kept in: what the
+    /// widgets that read its files, its trainer and its place on the map
+    /// draw from. `None` where only the text widgets' lines are asked for.
+    pub seated: Option<(&'a Seat, &'a Path)>,
 }
 
 impl Seen<'_> {
@@ -63,23 +104,303 @@ impl Seen<'_> {
     const fn linked(&self) -> Option<u32> {
         if self.own { Some(self.seat) } else { None }
     }
+
+    /// The character drawn, as `GAME:Name`: what its route and its print
+    /// are kept by.
+    fn key(&self) -> Option<String> {
+        self.seated
+            .map(|(seat, _)| format!("{}:{}", seat.game, seat.name))
+    }
 }
 
-/// How a widget was drawn: for a text widget, how many of its lines are
-/// below what is shown.
+/// How a widget was drawn: how many of its lines or rows are below what is
+/// shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Drawn {
     /// Lines below what is shown.
     pub below: usize,
 }
 
+/// Words typed into a widget's own question, waiting for the widget to
+/// take them as it is next drawn.
+pub type Typed = Arc<Mutex<Option<String>>>;
+
+/// What one window's tab's widget keeps between frames.
+#[derive(Debug, Default)]
+pub struct State {
+    /// Rows scrolled past at its top, for a widget taller than its window.
+    pub scroll: usize,
+    /// What it has opened, by key: a container, a branch of the game state.
+    pub open: BTreeSet<String>,
+    /// The page of its own it shows: the inventory's tab, the hotbar.
+    pub page: usize,
+    /// The inventory's item whose acts show beneath it.
+    pub picked: Option<String>,
+    /// The container the inventory shows alone.
+    pub focus: Option<String>,
+    /// The item the inventory's Item tab shows.
+    pub item: Option<String>,
+    /// The minimap's zoom, in steps from its own.
+    pub zoom: i8,
+    /// How many ranks the trainer's − and + move; none chosen is one.
+    pub step: u32,
+    /// What the bestiary last answered, and what was asked.
+    pub answer: Option<(String, Notice)>,
+    /// What the game state is narrowed to.
+    pub filter: String,
+    /// Words typed into the widget's own question.
+    pub typed: Typed,
+}
+
+impl State {
+    /// The wheel turned over it: three rows back (`up`) or on.
+    pub fn wheel(&mut self, up: bool) {
+        self.scroll = if up {
+            self.scroll.saturating_sub(3)
+        } else {
+            self.scroll.saturating_add(3)
+        };
+    }
+
+    /// Words typed into its question since it was last drawn, taken.
+    fn take_typed(&self) -> Option<String> {
+        self.typed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+}
+
+/// What a screen's widgets share: each character's print of its game state,
+/// whether its creatures' tags show, and where it is on the map.
+#[derive(Default)]
+pub struct Shared {
+    /// Each character's game state as it prints, by `GAME:Name`, and when
+    /// it was printed.
+    prints: HashMap<String, (Instant, Arc<Vec<hydra_ui::printed::Line>>)>,
+    /// Each character's settings, for its creatures' tags.
+    looks: hydra_board::looks::Looks,
+    /// Each character followed across the map, by `GAME:Name`.
+    followers: HashMap<String, hydra_map::Follower>,
+}
+
+impl std::fmt::Debug for Shared {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Shared")
+            .field("prints", &self.prints.len())
+            .field("followers", &self.followers.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// What a screen's widgets keep between frames: each window's tab's own,
+/// and what they share.
+#[derive(Debug, Default)]
+pub struct States {
+    each: HashMap<(usize, usize), State>,
+    shared: Shared,
+}
+
+/// What one widget is given to keep: its own, and what is shared.
+#[derive(Debug)]
+pub struct Kept<'a> {
+    /// Its own.
+    pub state: &'a mut State,
+    /// What every widget of the screen shares.
+    pub shared: &'a mut Shared,
+}
+
+impl States {
+    /// What the widget of window `at`'s tab `tab` keeps, with what is
+    /// shared.
+    pub fn of(&mut self, (at, tab): (usize, usize)) -> Kept<'_> {
+        Kept {
+            state: self.each.entry((at, tab)).or_default(),
+            shared: &mut self.shared,
+        }
+    }
+
+    /// What the widget of window `at`'s tab `tab` keeps.
+    pub fn state(&mut self, (at, tab): (usize, usize)) -> &mut State {
+        self.each.entry((at, tab)).or_default()
+    }
+}
+
+/// A piece of a widget's row: words, a link, or a button of the widget's
+/// own, pressed by a click.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Bit {
+    /// What is drawn, and its link.
+    pub(crate) piece: Piece,
+    /// What a click on it does, when it is a button ([`press`]).
+    pub(crate) press: Option<String>,
+}
+
+/// A row of a widget, wrapped to its width when drawn.
+pub(crate) type Row = Vec<Bit>;
+
+/// `text` drawn as `style`.
+pub(crate) fn word(text: impl Into<String>, style: Style) -> Bit {
+    Bit {
+        piece: Piece::new(text, style),
+        press: None,
+    }
+}
+
+/// `text` drawn as `style`, a link doing `link`.
+pub(crate) fn link(text: impl Into<String>, style: Style, link: Option<RunLink>) -> Bit {
+    Bit {
+        piece: Piece::linked(text, style, link),
+        press: None,
+    }
+}
+
+/// `text` drawn as `style`, a button doing `press`.
+pub(crate) fn button(text: impl Into<String>, style: Style, press: impl Into<String>) -> Bit {
+    Bit {
+        piece: Piece::new(text, style),
+        press: Some(press.into()),
+    }
+}
+
+/// `piece` as a bit of a row.
+pub(crate) fn bit(piece: Piece) -> Bit {
+    Bit { piece, press: None }
+}
+
+/// A row of muted words alone: a hint, what is not known.
+pub(crate) fn note(text: impl Into<String>, colors: &Colors) -> Row {
+    vec![word(text, colors.muted())]
+}
+
+/// `line`'s pieces as a row.
+pub(crate) fn of_line(line: Line) -> Row {
+    line.into_iter().map(bit).collect()
+}
+
+/// What marks a button's piece while its row is wrapped, so it is never
+/// joined to a neighbour drawn alike.
+const MARK: &str = "\u{0}press:";
+
+/// `row` wrapped to `width` columns, each button kept whole to itself.
+pub(crate) fn wrapped(row: &[Bit], width: u16) -> Vec<Row> {
+    let marked: Vec<Piece> = row
+        .iter()
+        .enumerate()
+        .map(|(at, bit)| match &bit.press {
+            Some(_) => Piece {
+                link: Some(RunLink::Url {
+                    href: format!("{MARK}{at}"),
+                }),
+                own: false,
+                ..bit.piece.clone()
+            },
+            None => bit.piece.clone(),
+        })
+        .collect();
+    crate::text::wrap(&marked, width)
+        .into_iter()
+        .map(|line| {
+            line.into_iter()
+                .map(|piece| {
+                    let at = match &piece.link {
+                        Some(RunLink::Url { href }) => href
+                            .strip_prefix(MARK)
+                            .and_then(|at| at.parse::<usize>().ok()),
+                        _ => None,
+                    };
+                    match at.and_then(|at| row.get(at)) {
+                        Some(pressed) => Bit {
+                            piece: Piece {
+                                link: pressed.piece.link.clone(),
+                                own: pressed.piece.own,
+                                ..piece
+                            },
+                            press: pressed.press.clone(),
+                        },
+                        None => bit(piece),
+                    }
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// Draw `row` at `x`, `y`, no wider than `width`: its links kept in `hits`
+/// as `seat`'s, its buttons as the widget's own. The columns it took.
+pub(crate) fn draw_bits(
+    buf: &mut Buffer,
+    (x, y, width): (u16, u16, u16),
+    row: &[Bit],
+    hits: &mut Hits,
+    seat: Option<u32>,
+) -> u16 {
+    let mut col = 0u16;
+    for each in row {
+        if col >= width {
+            break;
+        }
+        let took = draw_row(
+            buf,
+            (x + col, y, width - col),
+            std::slice::from_ref(&each.piece),
+            hits,
+            seat,
+        );
+        if let Some(press) = &each.press
+            && took > 0
+        {
+            hits.add(
+                Rect::new(x + col, y, took, 1),
+                Target::Button(format!("{PRESS}{press}")),
+            );
+        }
+        col += took;
+    }
+    col
+}
+
+/// `rows` drawn from the top of `area`, each wrapped to its width, scrolled
+/// as `state` holds it: how many rows are below what is shown.
+pub(crate) fn rows(
+    buf: &mut Buffer,
+    area: Rect,
+    rows: &[Row],
+    (seen, hits): (&Seen<'_>, &mut Hits),
+    state: &mut State,
+) -> Drawn {
+    let all: Vec<Row> = rows
+        .iter()
+        .flat_map(|row| wrapped(row, area.width))
+        .collect();
+    let height = usize::from(area.height);
+    state.scroll = state.scroll.min(all.len().saturating_sub(height));
+    for (at, row) in all.iter().skip(state.scroll).take(height).enumerate() {
+        let y = area.y + u16::try_from(at).unwrap_or(0);
+        draw_bits(buf, (area.x, y, area.width), row, hits, seen.linked());
+    }
+    Drawn {
+        below: all.len().saturating_sub(state.scroll + height),
+    }
+}
+
+/// Words in `color` on the canvas.
+pub(crate) fn tinted(color: Color, colors: &Colors) -> Style {
+    Style::new().fg(color).bg(colors.color(Token::Canvas))
+}
+
 /// A bar `width` cells wide, `percent` full, in `token`'s colour.
 #[must_use]
 pub fn bar(width: u16, percent: u32, token: Token, colors: &Colors) -> Vec<Piece> {
+    bar_in(width, percent, colors.color(token), colors)
+}
+
+/// A bar `width` cells wide, `percent` full, in `fill`.
+pub(crate) fn bar_in(width: u16, percent: u32, fill: Color, colors: &Colors) -> Vec<Piece> {
     let width = u32::from(width);
     let eighths = (percent.min(100) * width * 8 + 50) / 100;
     let (whole, part) = (eighths / 8, eighths % 8);
-    let filled = colors.text(token).bg(colors.color(Token::Inset));
+    let filled = Style::new().fg(fill).bg(colors.color(Token::Inset));
     let empty = colors.text(Token::Muted).bg(colors.color(Token::Inset));
     let mut pieces = vec![Piece::new("█".repeat(whole as usize), filled)];
     let mut used = whole;
@@ -94,8 +415,33 @@ pub fn bar(width: u16, percent: u32, token: Token, colors: &Colors) -> Vec<Piece
     pieces
 }
 
-/// A gauge on one row: its label, a bar filling what is left, and what it
-/// says after it -- the numbers, the game's words, the percent.
+/// A gauge as a row `width` wide: its label, a bar filling what is left,
+/// and what it says after it -- the numbers, the game's words, the clock.
+pub(crate) fn gauge_row(
+    width: u16,
+    (label, said): (&str, &str),
+    percent: Option<u32>,
+    (fill, colors): (Color, &Colors),
+) -> Row {
+    let label = format!("{label} ");
+    let said = format!(" {said}");
+    let fixed = unicode_width::UnicodeWidthStr::width(label.as_str())
+        + unicode_width::UnicodeWidthStr::width(said.as_str());
+    let room = width.saturating_sub(u16::try_from(fixed).unwrap_or(u16::MAX));
+    let mut row = vec![word(label, tinted(fill, colors))];
+    match percent {
+        Some(percent) => row.extend(
+            bar_in(room.max(3), percent, fill, colors)
+                .into_iter()
+                .map(bit),
+        ),
+        None => row.push(word("·".repeat(usize::from(room.max(3))), colors.muted())),
+    }
+    row.push(word(said, colors.canvas()));
+    row
+}
+
+/// A gauge on one row of `area`, in `token`'s colour.
 fn gauge(
     buf: &mut Buffer,
     area: Rect,
@@ -103,78 +449,19 @@ fn gauge(
     percent: Option<u32>,
     (token, colors): (Token, &Colors),
 ) {
-    let text = colors.canvas();
-    let label = format!("{label} ");
-    let said = format!(" {said}");
-    let fixed = u16::try_from(label.chars().count() + said.chars().count()).unwrap_or(u16::MAX);
-    let width = area.width.saturating_sub(fixed).max(3);
-    let mut pieces = vec![Piece::new(label, colors.text(token))];
-    match percent {
-        Some(percent) => pieces.extend(bar(width, percent, token, colors)),
-        None => pieces.push(Piece::new("·".repeat(usize::from(width)), colors.muted())),
-    }
-    pieces.push(Piece::new(said, text));
-    draw_row(
+    let row = gauge_row(
+        area.width,
+        (label, said),
+        percent,
+        (colors.color(token), colors),
+    );
+    draw_bits(
         buf,
         (area.x, area.y, area.width),
-        &pieces,
+        &row,
         &mut Hits::default(),
         None,
     );
-}
-
-/// A vital's numbers, as its bar says them.
-fn vital_said(vital: Option<&Vital>) -> String {
-    match vital {
-        None => "?".to_owned(),
-        Some(Vital {
-            current: Some(current),
-            max: Some(max),
-            ..
-        }) => format!("{current}/{max}"),
-        Some(vital) => format!("{}%", vital.percent),
-    }
-}
-
-/// `current` of `max` as a vital is: its percent, and the pair.
-fn out_of(current: u64, max: u64) -> Option<Vital> {
-    let percent = current.saturating_mul(100).checked_div(max)?;
-    Some(Vital {
-        percent: u32::try_from(percent.min(100)).unwrap_or(100),
-        current: i32::try_from(current).ok(),
-        max: i32::try_from(max).ok(),
-    })
-}
-
-/// Field experience against its most.
-fn field_experience(state: &GameState) -> Option<Vital> {
-    let experience = &state.character.experience;
-    out_of(
-        experience.field_experience?.into(),
-        experience.field_experience_max?.into(),
-    )
-}
-
-/// The Betrayer panel's Blood Points, out of 100.
-fn blood_points(state: &GameState) -> Option<Vital> {
-    let panel = state.dialogs.get("BetrayerPanel")?;
-    let points = panel.parts.iter().find_map(|(id, part)| match part {
-        hydra_model::state::dialogs::Part::Label(text) if id == "lblBPs" => text
-            .strip_prefix("Blood Points:")?
-            .trim()
-            .parse::<u64>()
-            .ok(),
-        _ => None,
-    })?;
-    out_of(points, 100)
-}
-
-/// The game's words for a state, its percent left to the bar.
-fn worded(text: &str) -> &str {
-    match text.rsplit_once(" (") {
-        Some((words, rest)) if rest.ends_with("%)") => words,
-        _ => text,
-    }
 }
 
 /// One line, cut to fit.
@@ -186,354 +473,6 @@ fn line(buf: &mut Buffer, area: Rect, pieces: &[Piece]) {
         &mut Hits::default(),
         None,
     );
-}
-
-/// A clock counting down in whole seconds, as many cells after it as
-/// seconds left; a dash when none runs.
-fn countdown(
-    buf: &mut Buffer,
-    area: Rect,
-    label: &str,
-    seconds: Option<u32>,
-    (token, colors): (Token, &Colors),
-) {
-    match seconds.filter(|seconds| *seconds > 0) {
-        Some(seconds) => {
-            let said = format!("{label} {seconds}s ");
-            let room = usize::from(area.width).saturating_sub(said.chars().count());
-            let blocks = "▮".repeat((seconds as usize).min(room));
-            line(
-                buf,
-                area,
-                &[
-                    Piece::new(said, colors.text(token)),
-                    Piece::new(blocks, colors.text(token)),
-                ],
-            );
-        }
-        None => line(
-            buf,
-            area,
-            &[Piece::new(format!("{label} —"), colors.muted())],
-        ),
-    }
-}
-
-/// What a hand holds, after which hand: a link to it on the window's own
-/// character, as the game sends it.
-fn hand(
-    buf: &mut Buffer,
-    area: Rect,
-    label: &str,
-    held: Option<&Hand>,
-    (seen, hits): (&Seen<'_>, &mut Hits),
-) {
-    let colors = seen.colors;
-    let mut pieces = vec![Piece::new(format!("{label}: "), colors.muted())];
-    match held {
-        None | Some(Hand::Unknown) => pieces.push(Piece::new("?", colors.muted())),
-        Some(Hand::Empty) => pieces.push(Piece::new("empty", colors.muted())),
-        Some(Hand::Holding { id, noun, name }) => {
-            let link = id.as_ref().map(|id| RunLink::Object {
-                exist: id.clone(),
-                noun: noun.clone().unwrap_or_default(),
-                coord: None,
-            });
-            pieces.push(Piece::linked(
-                name.clone(),
-                colors.text(Token::Object),
-                link,
-            ));
-        }
-    }
-    draw_row(
-        buf,
-        (area.x, area.y, area.width),
-        &pieces,
-        hits,
-        seen.linked(),
-    );
-}
-
-/// The compass: every way out as an arrow, lit and clickable where there is
-/// one.
-fn compass(buf: &mut Buffer, area: Rect, (seen, hits): (&Seen<'_>, &mut Hits)) {
-    let colors = seen.colors;
-    let exits: Vec<String> = seen
-        .state()
-        .and_then(|state| state.room.exits.clone())
-        .unwrap_or_default();
-    let has = |dir: &str| exits.iter().any(|exit| exit.eq_ignore_ascii_case(dir));
-    let rows: [&[(&str, &str, &str)]; 3] = [
-        &[
-            ("up", "↑", "up"),
-            ("nw", "↖", "northwest"),
-            ("n", "▲", "north"),
-            ("ne", "↗", "northeast"),
-        ],
-        &[
-            ("", " ", ""),
-            ("w", "◀", "west"),
-            ("out", "o", "out"),
-            ("e", "▶", "east"),
-        ],
-        &[
-            ("down", "↓", "down"),
-            ("sw", "↙", "southwest"),
-            ("s", "▼", "south"),
-            ("se", "↘", "southeast"),
-        ],
-    ];
-    let left = area.x + area.width.saturating_sub(8) / 2;
-    let top = area.y + area.height.saturating_sub(3) / 2;
-    for (y, row) in rows.iter().enumerate() {
-        let y = top + u16::try_from(y).unwrap_or(0);
-        if y >= area.y + area.height {
-            break;
-        }
-        let pieces: Vec<Piece> = row
-            .iter()
-            .flat_map(|(dir, glyph, command)| {
-                let lit = !dir.is_empty() && has(dir);
-                let style = if lit {
-                    colors.text(Token::Link)
-                } else {
-                    colors.text(Token::Line)
-                };
-                let link = lit.then(|| RunLink::Command {
-                    command: (*command).to_owned(),
-                });
-                let arrow = Piece::linked(*glyph, style, link);
-                [arrow, Piece::new(" ", colors.canvas())]
-            })
-            .collect();
-        draw_row(
-            buf,
-            (left, y, area.width.min(8)),
-            &pieces,
-            hits,
-            seen.linked(),
-        );
-    }
-}
-
-/// An indicator: lit in its colour when on, dim when off, asking when the
-/// game has not said.
-fn indicator(buf: &mut Buffer, area: Rect, indicator: Indicator, seen: &Seen<'_>) {
-    let colors = seen.colors;
-    let known = seen.state().and_then(|state| {
-        state
-            .status
-            .is_known(indicator.id())
-            .then(|| state.status.get(indicator.id()))
-    });
-    let name = seen.named(indicator.name());
-    let (text, style) = match known {
-        Some(true) => (
-            format!(" {name} "),
-            ratatui::style::Style::new()
-                .fg(colors.color(Token::Canvas))
-                .bg(colors.color(indicator.token())),
-        ),
-        Some(false) => (format!(" {name} "), colors.muted()),
-        None => (format!(" {name} ? "), colors.muted()),
-    };
-    line(buf, area, &[Piece::new(text, style)]);
-}
-
-/// A room's item as a link, in `token`'s colour; a player with what the
-/// room says it is doing.
-fn item(item: &RoomItem, token: Token, colors: &Colors) -> Vec<Piece> {
-    let link = RunLink::Object {
-        exist: item.id.clone(),
-        noun: item.noun.clone(),
-        coord: None,
-    };
-    let mut pieces = vec![Piece::linked(
-        item.text.clone(),
-        colors.text(token),
-        Some(link),
-    )];
-    if let Some(status) = &item.status {
-        pieces.push(Piece::new(format!(" ({status})"), colors.muted()));
-    }
-    pieces
-}
-
-/// `items` joined into one line after `lead`: `You also see a, b and c.`
-fn joined(lead: &str, items: &[RoomItem], token: Token, colors: &Colors) -> Line {
-    let mut pieces = vec![Piece::new(lead, colors.canvas())];
-    for (at, thing) in items.iter().enumerate() {
-        if at > 0 {
-            let between = if at + 1 == items.len() { " and " } else { ", " };
-            pieces.push(Piece::new(between, colors.canvas()));
-        }
-        pieces.extend(item(thing, token, colors));
-    }
-    pieces.push(Piece::new(".", colors.canvas()));
-    pieces
-}
-
-/// The ways out as links: `Obvious exits: north, east.`
-fn exits_line(state: &GameState, colors: &Colors) -> Option<Line> {
-    let exits = state.room.exits.as_ref()?;
-    let mut pieces = vec![Piece::new("Obvious exits: ", colors.canvas())];
-    if exits.is_empty() {
-        pieces.push(Piece::new("none", colors.muted()));
-    }
-    for (at, exit) in exits.iter().enumerate() {
-        if at > 0 {
-            pieces.push(Piece::new(", ", colors.canvas()));
-        }
-        let word = hydra_ui::exit_word(exit);
-        let link = RunLink::Command {
-            command: word.to_owned(),
-        };
-        pieces.push(Piece::linked(word, colors.text(Token::Link), Some(link)));
-    }
-    Some(pieces)
-}
-
-/// The room as the game describes it: its name, its description, what is
-/// here, who else is, and the ways out.
-fn room_lines(state: &GameState, colors: &Colors) -> Vec<Line> {
-    let room = &state.room;
-    let mut lines = Vec::new();
-    if let Some(title) = &room.title {
-        let mut title = title.clone();
-        if let Some(id) = &room.id {
-            title = format!("{title} ({id})");
-        }
-        lines.push(vec![Piece::new(
-            title,
-            colors
-                .text(Token::RoomName)
-                .add_modifier(ratatui::style::Modifier::BOLD),
-        )]);
-    }
-    if let Some(description) = hydra_ui::room_description(state) {
-        lines.push(runs_line(&description, colors));
-    }
-    let things: Vec<RoomItem> = room
-        .creatures
-        .iter()
-        .chain(room.objects.iter())
-        .cloned()
-        .collect();
-    if !things.is_empty() {
-        lines.push(joined("You also see ", &things, Token::Object, colors));
-    }
-    if !room.players.is_empty() {
-        lines.push(joined("Also here: ", &room.players, Token::Player, colors));
-    }
-    if let Some(exits) = exits_line(state, colors) {
-        lines.push(exits);
-    }
-    lines
-}
-
-/// Lines drawn from the top of `area`, wrapped, as many as fit.
-fn top_lines(buf: &mut Buffer, area: Rect, lines: &[Line], (seen, hits): (&Seen<'_>, &mut Hits)) {
-    let mut y = area.y;
-    for line in lines {
-        for row in crate::text::wrap(line, area.width) {
-            if y >= area.y + area.height {
-                return;
-            }
-            draw_row(buf, (area.x, y, area.width), &row, hits, seen.linked());
-            y += 1;
-        }
-    }
-}
-
-/// A list of room things, one a row, each a link.
-fn things(
-    buf: &mut Buffer,
-    area: Rect,
-    items: &[RoomItem],
-    token: Token,
-    (seen, hits): (&Seen<'_>, &mut Hits),
-) {
-    let lines: Vec<Line> = items
-        .iter()
-        .map(|thing| item(thing, token, seen.colors))
-        .collect();
-    if lines.is_empty() {
-        line(buf, area, &[Piece::new("Nothing.", seen.colors.muted())]);
-        return;
-    }
-    top_lines(buf, area, &lines, (seen, hits));
-}
-
-/// One of the game's lists of effects: each with how long it has left, its
-/// bar filling as the game's does.
-fn effects(buf: &mut Buffer, area: Rect, category: Category, seen: &Seen<'_>) {
-    let colors = seen.colors;
-    let Some(state) = seen.state() else {
-        line(buf, area, &[Piece::new("Not yet known.", colors.muted())]);
-        return;
-    };
-    let now = state.game_time_now();
-    let shown: Vec<(String, Option<u32>, u32)> = state
-        .effects
-        .in_category(category.game_id())
-        .map(|(_, effect)| {
-            let left = effect
-                .ends_at
-                .zip(now)
-                .map(|(ends, now)| ends.saturating_sub(now));
-            (effect.text.clone(), left, effect.percent)
-        })
-        .collect();
-    if shown.is_empty() {
-        line(buf, area, &[Piece::new("None.", colors.muted())]);
-        return;
-    }
-    for (row, (text, left, percent)) in shown.iter().enumerate().take(usize::from(area.height)) {
-        let y = area.y + u16::try_from(row).unwrap_or(0);
-        let said = left.map_or_else(String::new, clock);
-        gauge(
-            buf,
-            Rect::new(area.x, y, area.width, 1),
-            (text, &said),
-            Some(*percent),
-            (category.token(), colors),
-        );
-    }
-}
-
-/// The custom statuses the triggers lit, each with its time left.
-fn statuses(buf: &mut Buffer, area: Rect, seen: &Seen<'_>) {
-    let colors = seen.colors;
-    let now = seen.state().and_then(GameState::game_time_now);
-    let lit: Vec<(&str, Option<u32>)> = seen.story.statuses.lit(now).collect();
-    if lit.is_empty() {
-        line(
-            buf,
-            area,
-            &[Piece::new("No custom status is lit.", colors.muted())],
-        );
-        return;
-    }
-    let pieces: Vec<Piece> = lit
-        .iter()
-        .flat_map(|(name, left)| {
-            let text = match left {
-                Some(left) => format!(" {name} {} ", clock(*left)),
-                None => format!(" {name} "),
-            };
-            [
-                Piece::new(
-                    text,
-                    ratatui::style::Style::new()
-                        .fg(colors.color(Token::Canvas))
-                        .bg(colors.color(Token::Accent)),
-                ),
-                Piece::new(" ", colors.canvas()),
-            ]
-        })
-        .collect();
-    top_lines(buf, area, &[pieces], (seen, &mut Hits::default()));
 }
 
 /// The lines of a text widget -- the story, a stream, Hydra's messages --
@@ -580,7 +519,8 @@ pub fn text_lines(widget: &Widget, seen: &Seen<'_>) -> Option<Vec<(u64, Line)>> 
 }
 
 /// Draw `widget` in `area`, scrolled as `scroll` says when it is text; the
-/// links it draws kept in `hits`.
+/// links and buttons it draws kept in `hits`; what it keeps between frames
+/// in `kept`.
 #[allow(
     clippy::too_many_lines,
     reason = "the catalog's table: one arm per kind; split, it would hide which kind draws how"
@@ -590,254 +530,186 @@ pub fn draw(
     buf: &mut Buffer,
     area: Rect,
     (seen, hits): (&Seen<'_>, &mut Hits),
-    scroll: Scroll,
+    (scroll, kept): (Scroll, Kept<'_>),
 ) -> Drawn {
     if area.width == 0 || area.height == 0 {
         return Drawn::default();
     }
     let colors = seen.colors;
-    let state = seen.state();
     if let Some(lines) = text_lines(widget, seen) {
         // A followed character's story is never shown: no window mixes two
         // characters' text.
         let below = draw_lines(buf, area, &lines, scroll, hits, seen.linked());
         return Drawn { below };
     }
-    let vital = |id: fn(&GameState) -> Option<Vital>| state.and_then(id);
+    let Kept { state, shared } = kept;
+    let listed = |rows_of: Vec<Row>, buf: &mut Buffer, hits: &mut Hits, state: &mut State| {
+        rows(buf, area, &rows_of, (seen, hits), state)
+    };
     match widget {
         Widget::Health
         | Widget::Mana
         | Widget::Stamina
         | Widget::Spirit
         | Widget::FieldExperience
-        | Widget::BloodPoints => {
-            let (label, amount) = match widget {
-                Widget::Health => ("HP", vital(GameState::health)),
-                Widget::Mana => ("MP", vital(GameState::mana)),
-                Widget::Stamina => ("SP", vital(GameState::stamina)),
-                Widget::Spirit => ("Sp", vital(GameState::spirit)),
-                Widget::FieldExperience => ("Field", state.and_then(field_experience)),
-                _ => ("Blood", state.and_then(blood_points)),
-            };
-            let token = widget.bar_token().unwrap_or(Token::Accent);
-            gauge(
+        | Widget::BloodPoints
+        | Widget::Stance
+        | Widget::Encumbrance
+        | Widget::Mind
+        | Widget::NextLevel
+        | Widget::Pulse => character::gauges(widget, buf, area, seen),
+        Widget::Roundtime | Widget::CastTime | Widget::Stun => {
+            character::clocks(widget, buf, area, seen);
+        }
+        Widget::RightHand | Widget::LeftHand | Widget::Prepared => {
+            character::hands(widget, buf, area, (seen, hits));
+        }
+        Widget::Aim => character::aim(buf, area, seen),
+        Widget::Indicator(which) => character::indicator(buf, area, *which, seen),
+        Widget::Statuses => character::statuses(buf, area, seen),
+        Widget::Level
+        | Widget::TrainingPoints
+        | Widget::ConvertedTrainingPoints
+        | Widget::Society
+        | Widget::EncumbranceDetail
+        | Widget::Lag => character::said(widget, buf, area, seen),
+        Widget::ExperienceTotals | Widget::Resources | Widget::Objectives | Widget::WorldEvents => {
+            return listed(
+                character::listed(widget, seen, area.width),
                 buf,
-                area,
-                (&seen.named(label), &vital_said(amount.as_ref())),
-                amount.map(|amount| amount.percent),
-                (token, colors),
-            );
-        }
-        Widget::Stance | Widget::Encumbrance | Widget::Mind | Widget::NextLevel => {
-            let character = state.map(|state| &state.character);
-            let experience = character.map(|character| &character.experience);
-            let (label, words, percent) = match widget {
-                Widget::Stance => (
-                    "Stance",
-                    character.and_then(|c| c.stance.as_deref()),
-                    character.and_then(|c| c.stance_percent),
-                ),
-                Widget::Encumbrance => (
-                    "Encumbrance",
-                    character.and_then(|c| c.encumbrance.level.as_deref()),
-                    character.and_then(|c| c.encumbrance.percent),
-                ),
-                Widget::Mind => (
-                    "Mind",
-                    experience.and_then(|e| e.mind_state.as_deref()),
-                    experience.and_then(|e| e.mind_percent),
-                ),
-                _ => (
-                    "Next",
-                    experience.and_then(|e| e.next_level.as_deref()),
-                    experience.and_then(|e| e.next_level_percent),
-                ),
-            };
-            let said = words.map_or_else(|| "?".to_owned(), |words| worded(words).to_owned());
-            let token = widget.bar_token().unwrap_or(Token::Accent);
-            gauge(
-                buf,
-                area,
-                (&seen.named(label), &said),
-                percent,
-                (token, colors),
-            );
-        }
-        Widget::Pulse => {
-            let now = state.and_then(GameState::game_time_now);
-            let pulse = state.and_then(|state| state.world.pulse.as_ref());
-            let token = if pulse.is_some_and(|pulse| pulse.mana) {
-                Token::Mana
-            } else {
-                Token::Pulse
-            };
-            let (label, percent) = hydra_ui::widget::pulse_said(pulse, now, &seen.named("Pulse"));
-            gauge(buf, area, (&label, ""), percent, (token, colors));
-        }
-        Widget::Roundtime => countdown(
-            buf,
-            area,
-            &seen.named("RT"),
-            state.and_then(GameState::roundtime_remaining),
-            (Token::Warning, colors),
-        ),
-        Widget::CastTime => countdown(
-            buf,
-            area,
-            &seen.named("CT"),
-            state.and_then(GameState::casttime_remaining),
-            (Token::Mana, colors),
-        ),
-        Widget::Stun => {
-            let left = state.and_then(GameState::stun_remaining).unwrap_or(0);
-            if left > 0 {
-                countdown(
-                    buf,
-                    area,
-                    &seen.named("Stun"),
-                    Some(left),
-                    (Token::Wrong, colors),
-                );
-            } else if state.is_some_and(|state| state.status.get("stunned")) {
-                line(
-                    buf,
-                    area,
-                    &[Piece::new(seen.named("Stunned"), colors.text(Token::Wrong))],
-                );
-            } else {
-                line(
-                    buf,
-                    area,
-                    &[Piece::new(seen.named("Stun —"), colors.muted())],
-                );
-            }
-        }
-        Widget::RightHand => hand(
-            buf,
-            area,
-            &seen.named("Right"),
-            state.map(|state| &state.right_hand),
-            (seen, hits),
-        ),
-        Widget::LeftHand => hand(
-            buf,
-            area,
-            &seen.named("Left"),
-            state.map(|state| &state.left_hand),
-            (seen, hits),
-        ),
-        Widget::Prepared => {
-            let spell = match state.map(|state| state.prepared.as_deref()) {
-                None => "?",
-                Some(None) => "none",
-                Some(Some(spell)) if spell.eq_ignore_ascii_case("none") => "none",
-                Some(Some(spell)) => spell,
-            };
-            let link = state
-                .and_then(|state| state.prepared_id.clone())
-                .map(|exist| RunLink::Object {
-                    exist,
-                    noun: String::new(),
-                    coord: None,
-                });
-            let pieces = [
-                Piece::new(format!("{}: ", seen.named("Spell")), colors.muted()),
-                Piece::linked(spell, colors.text(Token::Mana), link),
-            ];
-            draw_row(
-                buf,
-                (area.x, area.y, area.width),
-                &pieces,
                 hits,
-                seen.linked(),
+                state,
             );
         }
-        Widget::Aim => {
-            let at = state
-                .filter(|state| state.aim_said)
-                .and_then(|state| state.aiming.as_deref());
-            let text = seen.named(&format!("Aim: {}", at.unwrap_or("—")));
-            line(buf, area, &[Piece::new(text, colors.text(Token::Accent))]);
+        Widget::Compass => room::compass(buf, area, (seen, hits)),
+        Widget::RoomTitle => room::title(buf, area, seen),
+        Widget::Room => return listed(room::room(seen), buf, hits, state),
+        Widget::RoomDescription => return listed(room::description(seen), buf, hits, state),
+        Widget::Exits => room::exits(buf, area, (seen, hits)),
+        Widget::Creatures => {
+            let tags = room::tags(seen, &mut shared.looks);
+            return listed(room::targets(seen, tags), buf, hits, state);
         }
-        Widget::Compass => compass(buf, area, (seen, hits)),
-        Widget::Indicator(which) => indicator(buf, area, *which, seen),
-        Widget::Statuses => statuses(buf, area, seen),
-        Widget::RoomTitle => {
-            let title = state
-                .and_then(|state| state.room.title.as_deref())
-                .unwrap_or("Room unknown");
-            line(
+        Widget::Npcs | Widget::Objects => {
+            let tags = room::tags(seen, &mut shared.looks);
+            return listed(room::listed(widget, seen, tags), buf, hits, state);
+        }
+        Widget::Players => return listed(room::players(seen), buf, hits, state),
+        Widget::Combat => return listed(room::combat(seen), buf, hits, state),
+        Widget::Effects(category) => {
+            return listed(effects::list(*category, seen, area.width), buf, hits, state);
+        }
+        Widget::Missing => return listed(effects::missing(seen), buf, hits, state),
+        Widget::Timers => return listed(effects::timers(seen, area.width), buf, hits, state),
+        Widget::Quick => return listed(bars::quick(seen), buf, hits, state),
+        Widget::Hotbar => return listed(bars::hotbar(seen, state, area.width), buf, hits, state),
+        Widget::Containers => return listed(lists::containers(seen, state), buf, hits, state),
+        Widget::Reserve => return listed(lists::reserve(seen), buf, hits, state),
+        Widget::Spellbook => return listed(lists::spellbook(seen), buf, hits, state),
+        Widget::Inventory => {
+            return listed(
+                inventory::inventory(seen, state, area.width),
                 buf,
-                area,
-                &[Piece::new(seen.named(title), colors.text(Token::RoomName))],
+                hits,
+                state,
             );
         }
-        Widget::Room => match state {
-            Some(state) => top_lines(buf, area, &room_lines(state, colors), (seen, hits)),
-            None => line(buf, area, &[Piece::new("Room unknown", colors.muted())]),
-        },
-        Widget::RoomDescription => match state.and_then(hydra_ui::room_description) {
-            Some(runs) => top_lines(buf, area, &[runs_line(&runs, colors)], (seen, hits)),
-            None => line(buf, area, &[Piece::new("Room unknown", colors.muted())]),
-        },
-        Widget::Exits => match state.and_then(|state| exits_line(state, colors)) {
-            Some(exits) => top_lines(buf, area, &[exits], (seen, hits)),
-            None => line(buf, area, &[Piece::new("Exits unknown", colors.muted())]),
-        },
-        Widget::Creatures | Widget::Npcs => {
-            let items = state.map_or_else(Vec::new, |state| state.room.creatures.clone());
-            things(buf, area, &items, Token::Creature, (seen, hits));
+        Widget::Trainer => {
+            return listed(trainer::trainer(seen, state, area.width), buf, hits, state);
         }
-        Widget::Objects => {
-            let items = state.map_or_else(Vec::new, |state| state.room.objects.clone());
-            things(buf, area, &items, Token::Object, (seen, hits));
+        Widget::Bestiary => return listed(bestiary::bestiary(seen, state), buf, hits, state),
+        Widget::Dialog(id) => {
+            return listed(dialog::dialog(seen, id, area.width), buf, hits, state);
         }
-        Widget::Players => {
-            let items = state.map_or_else(Vec::new, |state| state.room.players.clone());
-            things(buf, area, &items, Token::Player, (seen, hits));
+        Widget::GameState => {
+            let print = printed::print(seen, &mut shared.prints);
+            return listed(printed::game_state(seen, state, print), buf, hits, state);
         }
-        Widget::Effects(category) => effects(buf, area, *category, seen),
-        Widget::EncumbranceDetail => {
-            let detail = state
-                .and_then(|state| state.character.encumbrance.detail.as_deref())
-                .unwrap_or("Encumbrance unknown");
-            line(
-                buf,
-                area,
-                &[Piece::new(seen.named(detail), colors.canvas())],
-            );
+        Widget::Field(path) => {
+            let print = printed::print(seen, &mut shared.prints);
+            printed::field(buf, area, seen, (path, print));
         }
-        Widget::Level => {
-            let level = state
-                .and_then(|state| state.character.experience.level.clone())
-                .unwrap_or_else(|| "Level ?".to_owned());
-            line(
-                buf,
-                area,
-                &[Piece::new(seen.named(&level), colors.canvas())],
-            );
-        }
+        Widget::Travel => return listed(travel::travel(seen), buf, hits, state),
+        Widget::Minimap => minimap::draw(buf, area, (seen, hits), (state, &mut shared.followers)),
+        Widget::Injuries => return injuries::draw(buf, area, (seen, hits), state),
+        Widget::Hunt => line(
+            buf,
+            area,
+            &[Piece::new("Not in Hydra yet.", colors.muted())],
+        ),
         Widget::Card(_) => line(
             buf,
             area,
             &[Piece::new("Drawn on the hub's cards", colors.muted())],
         ),
-        Widget::Input => {}
-        other => {
-            let text = format!("{}: not drawn in a terminal yet", other.name());
-            top_lines(
-                buf,
-                area,
-                &[vec![Piece::new(text, colors.muted())]],
-                (seen, hits),
-            );
-        }
+        Widget::Input | Widget::Story | Widget::Stream(_) | Widget::Hydra => {}
     }
     Drawn::default()
 }
 
+/// What a button pressed asks of the screen.
+#[derive(Debug)]
+pub enum Pressed {
+    /// Nothing more: the widget changed what it shows.
+    Done,
+    /// A line sent as if typed in the command line: Hydra's and Lich's
+    /// commands as well as the game's.
+    Typed(String),
+    /// One of Hydra's own commands, its command symbol put before it.
+    Hydra(String),
+    /// A line sent to the game without its echo: a quick bar switched, an
+    /// item dragged.
+    Quietly(String),
+    /// Text for the terminal to copy.
+    Copy(String),
+    /// Something to show over the screen.
+    Open(Box<dyn Overlay>),
+}
+
+/// The button `press` (after [`PRESS`]) of the widget keeping `state`
+/// pressed, on `seat`'s screen: what it changed, and what it asks.
+pub fn press(press: &str, state: &mut State, (seat, context): (&Seat, &Context)) -> Pressed {
+    let (verb, rest) = press.split_once(':').unwrap_or((press, ""));
+    match verb {
+        "typed" => return Pressed::Typed(rest.to_owned()),
+        "hydra" => return Pressed::Hydra(rest.to_owned()),
+        "quiet" => return Pressed::Quietly(rest.to_owned()),
+        "toggle" => {
+            if !state.open.remove(rest) {
+                state.open.insert(rest.to_owned());
+            }
+        }
+        "page" => {
+            state.page = rest.parse().unwrap_or(0);
+            state.scroll = 0;
+        }
+        "zoom" => state.zoom = minimap::zoomed(state.zoom, rest == "in"),
+        "ask" => {
+            return Pressed::Open(Box::new(ask::Question::new(rest, Arc::clone(&state.typed))));
+        }
+        "say" => {
+            *state.typed.lock().unwrap_or_else(PoisonError::into_inner) = Some(rest.to_owned());
+        }
+        "copy" => {
+            let found = rest
+                .parse::<u32>()
+                .ok()
+                .and_then(|id| crate::seat::find(&context.sessions.seats(), id).cloned());
+            if let Some(snapshot) = found.and_then(|seat| seat.snapshot()) {
+                return Pressed::Copy(format!("{:#?}", snapshot.state));
+            }
+        }
+        verb if inventory::VERBS.contains(&verb) => return inventory::press(verb, rest, state),
+        verb if trainer::VERBS.contains(&verb) => {
+            trainer::press(verb, rest, state, (seat, context));
+        }
+        _ => {}
+    }
+    Pressed::Done
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::text::plain;
 
@@ -853,10 +725,164 @@ mod tests {
         assert_eq!(plain(&bar(4, 0, Token::Health, &colors)), "    ");
     }
 
-    /// The game's words lose the percent the bar shows.
+    /// A button stays itself across a wrap, its press with it, never joined
+    /// to the words beside it drawn alike.
     #[test]
-    fn the_games_words_lose_their_percent() {
-        assert_eq!(worded("defensive (100%)"), "defensive");
-        assert_eq!(worded("Clear as a bell"), "Clear as a bell");
+    fn a_button_keeps_its_press_across_a_wrap() {
+        let colors = Colors::default();
+        let row = vec![
+            word("Load the trainer ", colors.canvas()),
+            button("Here", colors.canvas(), "say:here"),
+            button("Undead", colors.canvas(), "say:undead"),
+        ];
+        let rows = wrapped(&row, 12);
+        let presses: Vec<(String, Option<String>)> = rows
+            .iter()
+            .flatten()
+            .map(|bit| (bit.piece.text.clone(), bit.press.clone()))
+            .filter(|(text, _)| !text.trim().is_empty())
+            .collect();
+        assert!(presses.contains(&("Here".to_owned(), Some("say:here".to_owned()))));
+        assert!(presses.contains(&("Undead".to_owned(), Some("say:undead".to_owned()))));
+        assert!(rows.iter().flatten().all(|bit| bit.piece.link.is_none()));
+    }
+
+    /// Rows taller than their window scroll; a button drawn is found by a
+    /// click as the widget's own.
+    #[test]
+    fn rows_scroll_and_their_buttons_are_found() {
+        let colors = Colors::default();
+        let story = Story::default();
+        let seen = seen_of(&story, None, &colors);
+        let all: Vec<Row> = (0..10)
+            .map(|n| {
+                vec![button(
+                    format!("row {n}"),
+                    colors.canvas(),
+                    format!("page:{n}"),
+                )]
+            })
+            .collect();
+        let area = Rect::new(0, 0, 10, 3);
+        let mut buf = Buffer::empty(area);
+        let mut hits = Hits::default();
+        let mut state = State {
+            scroll: 4,
+            ..State::default()
+        };
+        let drawn = rows(&mut buf, area, &all, (&seen, &mut hits), &mut state);
+        assert_eq!(drawn.below, 3);
+        assert_eq!(row_text(&buf, 0), "row 4");
+        assert_eq!(
+            hits.at(1, 0),
+            Some(&Target::Button(format!("{PRESS}page:4")))
+        );
+        state.scroll = 99;
+        let drawn = rows(
+            &mut buf,
+            area,
+            &all,
+            (&seen, &mut Hits::default()),
+            &mut state,
+        );
+        assert_eq!(
+            (state.scroll, drawn.below),
+            (7, 0),
+            "no further than the last"
+        );
+    }
+
+    /// A page pressed is shown from its top; a branch toggled opens and
+    /// shuts; a question opens over the screen.
+    #[test]
+    fn a_press_changes_what_the_widget_keeps() {
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+        let context = Context {
+            sessions: hydra_board::Sessions::default(),
+            runtime: runtime.handle().clone(),
+            data: std::env::temp_dir(),
+        };
+        let mut state = State {
+            scroll: 5,
+            ..State::default()
+        };
+        assert!(matches!(
+            press("page:2", &mut state, (&seat, &context)),
+            Pressed::Done
+        ));
+        assert_eq!((state.page, state.scroll), (2, 0));
+        press("toggle:706", &mut state, (&seat, &context));
+        assert!(state.open.contains("706"));
+        press("toggle:706", &mut state, (&seat, &context));
+        assert!(state.open.is_empty());
+        assert!(matches!(
+            press("typed:goals", &mut state, (&seat, &context)),
+            Pressed::Typed(line) if line == "goals"
+        ));
+        assert!(matches!(
+            press("ask:Ask the bestiary", &mut state, (&seat, &context)),
+            Pressed::Open(_)
+        ));
+        press("say:here", &mut state, (&seat, &context));
+        assert_eq!(state.take_typed().as_deref(), Some("here"));
+    }
+
+    /// What a test draws from: `story`, `snapshot`, the window's own.
+    pub(crate) fn seen_of<'a>(
+        story: &'a Story,
+        snapshot: Option<&'a Snapshot>,
+        colors: &'a Colors,
+    ) -> Seen<'a> {
+        Seen {
+            seat: 1,
+            own: true,
+            who: None,
+            story,
+            snapshot,
+            colors,
+            open: &[],
+            hydra: false,
+            seated: None,
+        }
+    }
+
+    /// Row `y` of `buf`'s text, trailing spaces off.
+    pub(crate) fn row_text(buf: &Buffer, y: u16) -> String {
+        let area = buf.area;
+        (area.x..area.x + area.width)
+            .map(|x| buf[(x, y)].symbol().to_owned())
+            .collect::<String>()
+            .trim_end()
+            .to_owned()
+    }
+
+    /// Every row of `buf`'s text, trailing spaces off.
+    pub(crate) fn text_of(buf: &Buffer) -> Vec<String> {
+        let area = buf.area;
+        (area.y..area.y + area.height)
+            .map(|y| row_text(buf, y))
+            .collect()
+    }
+
+    /// `widget` drawn for `seen` in an area `width` by `height`: its text,
+    /// and its clicks.
+    pub(crate) fn drawn(
+        widget: &Widget,
+        seen: &Seen<'_>,
+        (width, height): (u16, u16),
+    ) -> (Vec<String>, Hits) {
+        let area = Rect::new(0, 0, width, height);
+        let mut buf = Buffer::empty(area);
+        let mut hits = Hits::default();
+        let mut states = States::default();
+        draw(
+            widget,
+            &mut buf,
+            area,
+            (seen, &mut hits),
+            (Scroll::default(), states.of((0, 0))),
+        );
+        (text_of(&buf), hits)
     }
 }

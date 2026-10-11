@@ -15,6 +15,10 @@
 //! without an echo, and the menu it answers with shows over the screen
 //! (`hydra_ui::object_menu`); a web address is opened by the terminal.
 //!
+//! Ctrl+F finds words in the window in use (`find.rs`); a drag over a
+//! window chooses its text and copies it (`select.rs`). The banners the
+//! highlights raise show over the top of the windows while they last.
+//!
 //! The screen's own commands, typed with the character's command symbol:
 //! `savelayout <name>`, `loadlayout [<name>]`, and `layout import <Vellum
 //! layout file>`, `layout fit`, `layout default`.
@@ -40,9 +44,11 @@ use ratatui::widgets::{Block, BorderType, Borders, Widget as _};
 use crate::Context;
 use crate::arrange::{self, Drag};
 use crate::edit::{Edited, LineEdit};
+use crate::find::{Find, Keyed};
 use crate::hits::{Hits, Target};
 use crate::layout::{Border, Layout};
 use crate::menu::{Entry, Menu};
+use crate::select::{self, Selection};
 use crate::text::{Piece, Scroll, draw_row};
 use crate::theme::Colors;
 use crate::widgets::{Seen, text_lines};
@@ -118,6 +124,14 @@ pub struct SeatScreen {
     menus_asked: u32,
     /// Lines a key's macro sends once its wait is over, oldest first.
     later: Vec<(Instant, String)>,
+    /// The find line, while it is open (`find.rs`).
+    finding: Option<Find>,
+    /// Text being chosen with the mouse (`select.rs`).
+    selecting: Option<Selection>,
+    /// Each window's text as last drawn, for choosing it.
+    drawn_text: select::Shown,
+    /// What each window's widget keeps between frames (`widgets.rs`).
+    pub states: crate::widgets::States,
 }
 
 impl SeatScreen {
@@ -143,6 +157,10 @@ impl SeatScreen {
             asking: None,
             menus_asked: 0,
             later: Vec::new(),
+            finding: None,
+            selecting: None,
+            drawn_text: select::Shown::default(),
+            states: crate::widgets::States::default(),
         }
     }
 
@@ -176,6 +194,7 @@ impl SeatScreen {
         self.focus = 0;
         self.scrolls.clear();
         self.seen.clear();
+        self.states = crate::widgets::States::default();
     }
 
     /// The layout kept in `seat`'s file in `data`.
@@ -238,6 +257,7 @@ impl SeatScreen {
             colors: &colors,
             open: &open,
             hydra,
+            seated: None,
         };
         let lines = text_lines(&widget, &seen)?;
         Some((
@@ -536,10 +556,17 @@ impl SeatScreen {
             }
             Action::TargetClear => return Some("target clear".to_owned()),
             Action::Arrange => self.arranging = !self.arranging,
-            Action::Find
-            | Action::FindNext
-            | Action::FindPrevious
-            | Action::DrawerTop
+            Action::Find => {
+                if self.finding.is_none() {
+                    self.finding = self.scrolled().map(Find::new);
+                }
+            }
+            Action::FindNext | Action::FindPrevious => {
+                if let Some(find) = &mut self.finding {
+                    find.step(action == Action::FindNext);
+                }
+            }
+            Action::DrawerTop
             | Action::DrawerBottom
             | Action::DrawerLeft
             | Action::DrawerRight
@@ -729,11 +756,52 @@ impl SeatScreen {
     }
 
     /// The wheel turned over window `at`: back (`up`) or forward three
-    /// lines.
+    /// lines, or three rows of a widget taller than its window.
     pub fn wheel(&mut self, at: usize, up: bool, seat: &Seat) {
         if self.shown(at).is_some_and(Widget::has_lines) {
             self.scroll_by(at, up, 3, seat);
+        } else if let Some(window) = self
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.windows.get(at))
+        {
+            let tab = window.showing;
+            self.states.state((at, tab)).wheel(up);
         }
+    }
+
+    /// A button of a widget's own pressed in window `at` (the one in use
+    /// when none is known): what it changed done, its line sent; what it
+    /// asks of the app, when it opens something over the screen.
+    pub fn pressed(
+        &mut self,
+        at: Option<usize>,
+        button: &str,
+        seat: &Seat,
+        context: &Context,
+    ) -> Option<crate::overlay::Next> {
+        use crate::widgets::Pressed;
+        let press = button.strip_prefix(crate::widgets::PRESS)?;
+        let at = at.unwrap_or(self.focus);
+        self.focus = at;
+        let tab = self
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.windows.get(at))
+            .map_or(0, |window| window.showing);
+        let state = self.states.state((at, tab));
+        match crate::widgets::press(press, state, (seat, context)) {
+            Pressed::Done => {}
+            Pressed::Typed(line) => self.send(&line, seat, &context.data),
+            Pressed::Hydra(command) => {
+                let symbol = seat.symbols(&context.data).0;
+                seat.send(&format!("{symbol}{command}"));
+            }
+            Pressed::Quietly(line) => seat.send(&line),
+            Pressed::Copy(text) => return Some(crate::overlay::Next::Copy(text)),
+            Pressed::Open(overlay) => return Some(crate::overlay::Next::Open(overlay)),
+        }
+        None
     }
 
     /// A click on window `at`: put in use.
@@ -754,9 +822,62 @@ impl SeatScreen {
         self.focus = at;
     }
 
-    /// Text pasted: typed into the command line, each line break a space.
+    /// Text pasted: typed into the find line while it is open, else the
+    /// command line, each line break a space.
     pub fn paste(&mut self, text: &str) {
-        self.input.insert(text);
+        match &mut self.finding {
+            Some(find) => find.paste(text),
+            None => self.input.insert(text),
+        }
+    }
+
+    /// `key` offered to the find line while it is open: whether it took
+    /// it.
+    pub fn find_key(&mut self, key: &Key) -> bool {
+        let Some(find) = &mut self.finding else {
+            return false;
+        };
+        match find.key(key) {
+            Keyed::Took => true,
+            Keyed::Closed => {
+                self.finding = None;
+                true
+            }
+            Keyed::Not => false,
+        }
+    }
+
+    /// The find line, while it is open.
+    #[must_use]
+    pub const fn finding(&self) -> Option<&Find> {
+        self.finding.as_ref()
+    }
+
+    /// The left button pressed at `at`, not on a link: text begun being
+    /// chosen when it is inside a window.
+    pub fn select_from(&mut self, at: (u16, u16)) {
+        self.selecting = self
+            .drawn_text
+            .window_at(at)
+            .map(|(window, area)| Selection::new(window, area, at));
+    }
+
+    /// The mouse dragged to `at`: the text chosen reaches it.
+    pub fn select_to(&mut self, at: (u16, u16)) {
+        if let Some(selection) = &mut self.selecting {
+            selection.reach(at);
+        }
+    }
+
+    /// The left button let go at `at`: the text chosen, when the mouse was
+    /// dragged over any.
+    pub fn select_end(&mut self, at: (u16, u16)) -> Option<String> {
+        let mut selection = self.selecting.take()?;
+        selection.reach(at);
+        if !selection.dragged() {
+            return None;
+        }
+        Some(self.drawn_text.text(&selection)).filter(|text| !text.trim().is_empty())
     }
 
     /// `link`, clicked at `at` in this character's text, done.
@@ -931,6 +1052,15 @@ impl SeatScreen {
         let story = seat.story();
         let own_snapshot = seat.snapshot();
         let (open, hydra) = self.opened();
+        self.drawn_text.clear();
+        if self
+            .finding
+            .as_ref()
+            .is_some_and(|find| find.window >= placed.len())
+        {
+            self.finding = None;
+        }
+        let mut find_cursor = None;
         for (at, (window, rect)) in layout.windows.iter().zip(&placed).enumerate() {
             let followed = window.follows.as_deref().and_then(|name| {
                 others.iter().find(|other| {
@@ -947,6 +1077,7 @@ impl SeatScreen {
                 colors,
                 open: &open,
                 hydra,
+                seated: Some((followed.map_or(seat, |other| other.as_ref()), data)),
             };
             hits.add(*rect, Target::Window(at));
             let inside = self.frame(buf, *rect, (at, window), (&seen, hits));
@@ -956,25 +1087,19 @@ impl SeatScreen {
             if let Some(heard) = Self::heard(widget, &story) {
                 self.seen.insert((at, window.showing), heard);
             }
-            let scroll = self
-                .scrolls
-                .get(&(at, window.showing))
-                .copied()
-                .unwrap_or_default();
-            let drawn = crate::widgets::draw(widget, buf, inside, (&seen, hits), scroll);
-            if drawn.below > 0 && window.border != Border::None && rect.height > 1 {
-                let note = format!(" ↓{} ", drawn.below);
-                let width = u16::try_from(note.chars().count()).unwrap_or(0);
-                let x = rect.x + rect.width.saturating_sub(width + 1);
-                buf.set_string(
-                    x,
-                    rect.y + rect.height - 1,
-                    note,
-                    colors.text(Token::Warning),
-                );
-            }
+            let drawn = self.draw_widget(buf, (at, window, *rect, inside), (&seen, hits));
+            find_cursor = drawn.or(find_cursor);
         }
+        let alerts: Vec<String> = story
+            .alerts_at(Instant::now())
+            .into_iter()
+            .map(|(_, text)| text.to_owned())
+            .collect();
         drop(story);
+        if let Some(selection) = self.selecting.filter(Selection::dragged) {
+            selection.paint(buf, colors);
+        }
+        alerts_bar(buf, windows_area, &alerts, colors);
         if self.arranging {
             arranging_marks(buf, &placed, self.focus, colors);
         }
@@ -983,7 +1108,56 @@ impl SeatScreen {
             arranging_help(buf, input_area, colors);
             return None;
         }
-        Some(self.input_line(buf, input_area, seat, colors))
+        let typing = self.input_line(buf, input_area, seat, colors);
+        Some(find_cursor.unwrap_or(typing))
+    }
+
+    /// Window `at`'s widget drawn in `inside`, its frame `rect`: through
+    /// the find line when it looks through this window, the text drawn
+    /// kept for choosing, and over the frame's foot the find line or how
+    /// many lines are below. Where the find line's cursor goes, when it is
+    /// drawn.
+    fn draw_widget(
+        &mut self,
+        buf: &mut Buffer,
+        (at, window, rect, inside): (usize, &crate::layout::Window, Rect, Rect),
+        (seen, hits): (&Seen<'_>, &mut Hits),
+    ) -> Option<(u16, u16)> {
+        let widget = window.shown()?;
+        let found = match self.finding.as_mut().filter(|find| find.window == at) {
+            Some(find) => {
+                let scroll = self.scrolls.entry((at, window.showing)).or_default();
+                find.draw(widget, buf, inside, (seen, hits), scroll)
+            }
+            None => None,
+        };
+        let drawn = found.unwrap_or_else(|| {
+            let scroll = self
+                .scrolls
+                .get(&(at, window.showing))
+                .copied()
+                .unwrap_or_default();
+            let kept = self.states.of((at, window.showing));
+            crate::widgets::draw(widget, buf, inside, (seen, hits), (scroll, kept))
+        });
+        self.drawn_text.keep(at, inside, buf);
+        if rect.height == 0 {
+            return None;
+        }
+        let foot = rect.y + rect.height - 1;
+        let framed = window.border != Border::None;
+        if let Some(find) = self.finding.as_ref().filter(|find| find.window == at) {
+            let edge = u16::from(framed);
+            let line = (rect.x + edge, foot, rect.width.saturating_sub(2 * edge));
+            return Some(find.draw_line(buf, line, seen.colors));
+        }
+        if drawn.below > 0 && framed && rect.height > 1 {
+            let note = format!(" ↓{} ", drawn.below);
+            let width = u16::try_from(note.chars().count()).unwrap_or(0);
+            let x = rect.x + rect.width.saturating_sub(width + 1);
+            buf.set_string(x, foot, note, seen.colors.text(Token::Warning));
+        }
+        None
     }
 
     /// Window `at`'s frame and title, its tabs named in it: the inside left
@@ -1093,17 +1267,21 @@ impl SeatScreen {
 
     /// When the screen needs drawing again with nothing new from the game:
     /// soon in roundtime, whose bar runs; at the next whole second, for the
-    /// clocks; while a menu is waited for; or when a macro's next line is
-    /// due.
+    /// clocks; while a menu is waited for; when a macro's next line is due;
+    /// or when the oldest banner goes.
     #[must_use]
     pub fn due(&self, seat: &Seat) -> Duration {
         let snapshot = seat.snapshot();
         let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
         let now = Instant::now();
+        let banner = seat.story().alerts_at(now).first().map(|(at, _)| {
+            hydra_ui::story::ALERT_FOR.saturating_sub(now.saturating_duration_since(*at))
+        });
         let later = self
             .later
             .iter()
             .map(|(at, _)| at.saturating_duration_since(now))
+            .chain(banner)
             .min();
         let clock = if state.and_then(hydra_model::GameState::in_roundtime) == Some(true)
             || self.waiting()
@@ -1132,6 +1310,33 @@ fn arranging_marks(buf: &mut Buffer, placed: &[Rect], focus: usize, colors: &Col
             let said = format!(" {}×{} at {},{} ", rect.width, rect.height, rect.x, rect.y);
             buf.set_stringn(rect.x, rect.y, said, usize::from(rect.width), mark);
         }
+    }
+}
+
+/// The banners the highlights raised, over the top of the windows in
+/// `area`: one a row, newest last, on the warning colour.
+fn alerts_bar(buf: &mut Buffer, area: Rect, alerts: &[String], colors: &Colors) {
+    let style = colors
+        .text(Token::Canvas)
+        .bg(colors.color(Token::Warning))
+        .add_modifier(ratatui::style::Modifier::BOLD);
+    for (row, alert) in alerts.iter().enumerate() {
+        let Some(y) = u16::try_from(row)
+            .ok()
+            .map(|row| area.y + row)
+            .filter(|y| *y < area.y + area.height)
+        else {
+            break;
+        };
+        let text = format!(" {} ", alert.replace(['\n', '\r'], " "));
+        buf.set_style(Rect::new(area.x, y, area.width, 1), style);
+        draw_row(
+            buf,
+            (area.x, y, area.width),
+            &[Piece::new(text, style)],
+            &mut Hits::default(),
+            None,
+        );
     }
 }
 
@@ -1239,6 +1444,131 @@ mod tests {
         screen.send(".loadlayout hunting", &seat, &dir);
         assert_eq!(screen.layout_now().map(|layout| layout.cols), Some(100));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The rows of `buf`, as text.
+    fn rows(buf: &Buffer) -> Vec<String> {
+        let area = buf.area;
+        (area.y..area.y + area.height)
+            .map(|y| {
+                (area.x..area.x + area.width)
+                    .map(|x| buf[(x, y)].symbol().to_owned())
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// A screen of `seat` in Hydra's own layout, drawn 100 by 40.
+    fn drawn(screen: &mut SeatScreen, seat: &Seat, dir: &Path) -> Buffer {
+        let area = Rect::new(0, 0, 100, 40);
+        let mut buf = Buffer::empty(area);
+        screen.draw(
+            &mut buf,
+            area,
+            (seat, &[], dir),
+            (&Colors::default(), &mut Hits::default()),
+        );
+        buf
+    }
+
+    /// Ctrl+F's action opens the find line over the story, which takes
+    /// what is typed rather than the command line; F3's action goes back to
+    /// the one found before; Escape closes it.
+    #[test]
+    fn the_find_line_takes_the_keys_while_it_is_open() {
+        let dir = folder("find");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        for n in 0..5 {
+            seat.story()
+                .push(Shown::Game(vec![hydra_ui::StyledRun::plain(&format!(
+                    "A kobold {n} growls."
+                ))]));
+        }
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((100, 39)));
+        assert!(!screen.find_key(&Key::typing('k')), "not open");
+        screen.act(Action::Find, &seat, &dir);
+        for c in "KOBOLD".chars() {
+            assert!(screen.find_key(&Key::typing(c)));
+        }
+        assert!(screen.input.is_empty(), "the command line has none of it");
+        let buf = drawn(&mut screen, &seat, &dir);
+        assert!(rows(&buf).iter().any(|row| row.contains("1 of 5")));
+        screen.act(Action::FindNext, &seat, &dir);
+        let buf = drawn(&mut screen, &seat, &dir);
+        assert!(rows(&buf).iter().any(|row| row.contains("2 of 5")));
+        assert!(screen.find_key(&Key::named("Escape")));
+        assert!(screen.finding().is_none());
+        assert!(
+            !screen.find_key(&Key::typing('x')),
+            "the command line's again"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A drag over the story chooses its text, drawn on the selection
+    /// colour; let go, the text is what was drawn there.
+    #[test]
+    fn a_drag_chooses_the_text_drawn() {
+        let dir = folder("select");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        seat.story()
+            .push(Shown::Game(vec![hydra_ui::StyledRun::plain(
+                "A kobold growls.",
+            )]));
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((100, 39)));
+        let buf = drawn(&mut screen, &seat, &dir);
+        let rows = rows(&buf);
+        let y = rows
+            .iter()
+            .position(|row| row.contains("A kobold growls."))
+            .expect("drawn");
+        // The column, not the byte: the frame's lines are wider in bytes.
+        let x = rows[y][..rows[y].find("A kobold").expect("there")]
+            .chars()
+            .count();
+        let (x, y) = (
+            u16::try_from(x).expect("fits"),
+            u16::try_from(y).expect("fits"),
+        );
+        screen.select_from((x + 2, y));
+        assert_eq!(
+            screen.select_end((x + 2, y)),
+            None,
+            "a click chooses nothing"
+        );
+        screen.select_from((x + 2, y));
+        screen.select_to((x + 6, y));
+        let buf = drawn(&mut screen, &seat, &dir);
+        let ground = Colors::default().color(Token::Selection);
+        assert_eq!(buf[(x + 4, y)].bg, ground);
+        assert_eq!(
+            screen.select_end((x + 7, y)).as_deref(),
+            Some("kobold"),
+            "to where it was let go"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The highlights' banners show over the top of the windows, a row
+    /// each, on the warning colour.
+    #[test]
+    fn the_banners_show_over_the_top_of_the_windows() {
+        let colors = Colors::default();
+        let area = Rect::new(0, 0, 30, 5);
+        let mut buf = Buffer::empty(area);
+        let alerts = ["Bob waves.".to_owned(), "Stunned!\nStand".to_owned()];
+        alerts_bar(&mut buf, area, &alerts, &colors);
+        let rows = rows(&buf);
+        assert_eq!(rows[0].trim_end(), " Bob waves.");
+        assert_eq!(rows[1].trim_end(), " Stunned! Stand");
+        assert_eq!(
+            buf[(29, 0)].bg,
+            colors.color(Token::Warning),
+            "the whole row"
+        );
+        assert_eq!(rows[2].trim(), "", "nothing below");
     }
 
     /// F6 moves the window in use round them; Alt+arrows step its tabs.

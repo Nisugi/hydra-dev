@@ -64,6 +64,88 @@ pub fn hotbars_paths(data: &Path, instance: Option<&str>, name: &str) -> [PathBu
     ]
 }
 
+/// `bar` put in `file` in place of the bar named `replacing`, or of the
+/// bar of its own name, or after the rest; its name trimmed.
+///
+/// # Errors
+///
+/// It has no name, or another bar has it, whatever the case: a bar is
+/// pressed by its name, case aside.
+pub fn put_bar(file: &mut HotbarFile, mut bar: Bar, replacing: Option<&str>) -> Result<(), String> {
+    let end = bar.name.trim_end().len();
+    bar.name.truncate(end);
+    let start = bar.name.len() - bar.name.trim_start().len();
+    bar.name.drain(..start);
+    if bar.name.is_empty() {
+        return Err("Give the bar a name.".to_owned());
+    }
+    let place = file
+        .bars
+        .iter()
+        .position(|had| had.name == replacing.unwrap_or(&bar.name));
+    if let Some(other) = file
+        .bars
+        .iter()
+        .position(|had| had.name.eq_ignore_ascii_case(&bar.name))
+        && Some(other) != place
+    {
+        return Err(format!(
+            "There is a hotbar {} already.",
+            file.bars[other].name
+        ));
+    }
+    match place {
+        Some(place) => file.bars[place] = bar,
+        None => file.bars.push(bar),
+    }
+    Ok(())
+}
+
+/// The bar named `name` taken out of `file`: whether it was there.
+pub fn take_bar(file: &mut HotbarFile, name: &str) -> bool {
+    let before = file.bars.len();
+    file.bars.retain(|bar| bar.name != name);
+    file.bars.len() != before
+}
+
+/// `bar` kept in the hotbars file at `path` as [`put_bar`] puts it, with
+/// the next batch of saves (`crate::store`): made to the file as it then
+/// stands, read and written whole, so what it says that Hydra does not
+/// read is kept and its comments are not. A change refused then is the
+/// store's to tell; [`put_bar`] on the bars as last read says so first.
+pub fn save_bar(path: &Path, bar: &Bar, replacing: Option<&str>) {
+    let (bar, replacing) = (bar.clone(), replacing.map(str::to_owned));
+    edit_bars(path, move |file| put_bar(file, bar, replacing.as_deref()));
+}
+
+/// The bar named `name` taken out of the hotbars file at `path`, with the
+/// next batch of saves.
+pub fn remove_bar(path: &Path, name: &str) {
+    let name = name.to_owned();
+    edit_bars(path, move |file| {
+        take_bar(file, &name);
+        Ok(())
+    });
+}
+
+/// `change` made to the hotbars file at `path` with the next batch of
+/// saves, the file read and written whole.
+fn edit_bars(
+    path: &Path,
+    change: impl FnOnce(&mut HotbarFile) -> Result<(), String> + Send + 'static,
+) {
+    let dir = path.parent().unwrap_or_else(|| Path::new(".")).to_owned();
+    crate::store::edit(
+        &dir,
+        path,
+        Box::new(move |text: &str| {
+            let mut file = HotbarFile::parse(text)?;
+            change(&mut file)?;
+            Ok(file.to_toml())
+        }),
+    );
+}
+
 /// What pressing the bar `bar`'s button `key` sends in `world`, for the
 /// web page as for `.hotbar`; never a press of another button, `symbol`
 /// being the character's command symbol.
@@ -153,6 +235,63 @@ pub fn named(rest: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A bar saved goes in place of the one it was, renamed, what the file
+    /// says that Hydra does not read kept; a new one after the rest; one
+    /// taken away is gone; a name another bar has is refused.
+    #[test]
+    fn a_bar_is_saved_in_place_added_and_taken_away() {
+        let dir = std::env::temp_dir().join(format!("hydra-board-hotbars-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(FILE);
+        std::fs::write(
+            &path,
+            "[[bars]]\nname = 'combat'\nshape = 'round'\n\
+             [[bars.buttons]]\nid = 'hide'\nlabel = 'Hide'\ncommand = 'hide'\n\
+             [[bars]]\nname = 'travel'\n",
+        )
+        .unwrap();
+        let names = |file: &HotbarFile| -> Vec<String> {
+            file.bars.iter().map(|bar| bar.name.clone()).collect()
+        };
+        let mut bar = HotbarFile::load(&path).unwrap().bars[0].clone();
+        bar.name = " fight ".to_owned();
+        bar.buttons[0].command = "hide\rstalk".to_owned();
+        save_bar(&path, &bar, Some("combat"));
+        let file = HotbarFile::load(&path).unwrap();
+        assert_eq!(names(&file), ["fight", "travel"], "in its place");
+        assert_eq!(file.bars[0].buttons[0].command, "hide\rstalk");
+        assert!(
+            file.bars[0].rest.contains_key("shape"),
+            "what Hydra does not read kept"
+        );
+        let new = Bar {
+            name: "new".to_owned(),
+            ..Bar::default()
+        };
+        save_bar(&path, &new, None);
+        assert_eq!(
+            names(&HotbarFile::load(&path).unwrap()),
+            ["fight", "travel", "new"]
+        );
+        let mut taken = HotbarFile::load(&path).unwrap();
+        let clash = Bar {
+            name: "TRAVEL".to_owned(),
+            ..Bar::default()
+        };
+        assert!(
+            put_bar(&mut taken, clash, Some("new")).is_err(),
+            "a name taken"
+        );
+        assert!(
+            put_bar(&mut taken, Bar::default(), None).is_err(),
+            "no name"
+        );
+        remove_bar(&path, "travel");
+        assert_eq!(names(&HotbarFile::load(&path).unwrap()), ["fight", "new"]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// A button of the page's own sends its lines as typed, and never a
     /// hotbar press, a thing in focus, or what cannot be typed.

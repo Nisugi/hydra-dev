@@ -169,6 +169,9 @@ impl App {
                     self.next(next);
                 } else if let Screen::Seat(id) = self.screen {
                     self.seat_screen(id).paste(&text);
+                } else {
+                    let glance = self.context.sessions.glance(Instant::now());
+                    self.hub.paste(&text, &glance);
                 }
             }
             Up::Mouse(mouse) => self.mouse(mouse),
@@ -298,16 +301,30 @@ impl App {
     /// A key pressed on the hub.
     fn hub_key(&mut self, key: &Key) {
         let glance = self.context.sessions.glance(Instant::now());
-        match self.hub.key(key, &glance) {
+        let asked = self.hub.key(key, &glance);
+        self.hub_asked(asked);
+    }
+
+    /// What the hub asked, done: a character started is awaited, its
+    /// screen shown once it is seated.
+    fn hub_asked(&mut self, asked: Option<crate::hub::Asked>) {
+        match asked {
             Some(crate::hub::Asked::Show(id)) => self.screen = Screen::Seat(id),
             Some(crate::hub::Asked::Ask(request)) => {
-                if let hydra_ui::HubRequest::Add(name) = &request {
-                    self.awaited = Some(name.clone());
+                if let Some(name) = crate::hub::awaits(&request) {
+                    self.awaited = Some(name);
                 }
                 self.context.sessions.ask(request, &self.context.runtime);
             }
             Some(crate::hub::Asked::Tell(said)) => {
                 self.told = Some((Instant::now(), said));
+            }
+            Some(crate::hub::Asked::Open(overlay)) => {
+                self.overlays.push((overlay, Rect::default()));
+            }
+            Some(crate::hub::Asked::Log(id)) => {
+                let next = crate::logs::open(id, &self.context);
+                self.next(next);
             }
             None => {}
         }
@@ -322,6 +339,15 @@ impl App {
         };
         let data = self.context.data.clone();
         let arranging = self.seats.get(&id).is_some_and(|screen| screen.arranging);
+        // The find line, while open, has the command line's keys.
+        if !arranging
+            && self
+                .seats
+                .get_mut(&id)
+                .is_some_and(|screen| screen.find_key(key))
+        {
+            return;
+        }
         if !arranging && let Some(made) = self.keys.does(key, &seat) {
             match made {
                 Macro::Act(Action::Character(n)) => {
@@ -392,7 +418,9 @@ impl App {
             }
             MouseKind::Drag(Button::Left) => {
                 if let Screen::Seat(id) = self.screen {
-                    self.seat_screen(id).dragged((col, row));
+                    let screen = self.seat_screen(id);
+                    screen.dragged((col, row));
+                    screen.select_to((col, row));
                 }
             }
             MouseKind::Up(Button::Left) => {
@@ -400,6 +428,12 @@ impl App {
                     && self.seats.get(&id).is_some_and(SeatScreen::dragging)
                 {
                     self.seat_screen(id).released();
+                }
+                if let Screen::Seat(id) = self.screen
+                    && let Some(text) = self.seat_screen(id).select_end((col, row))
+                {
+                    self.out.push(Down::Copy(text));
+                    self.told = Some((Instant::now(), "Copied.".to_owned()));
                 }
             }
             MouseKind::Down(Button::Left) => {
@@ -411,6 +445,15 @@ impl App {
                     }
                     let _ = &data;
                     return;
+                }
+                // Text begun being chosen, unless the press is a link's.
+                if let Screen::Seat(id) = self.screen
+                    && !matches!(
+                        self.hits.at(col, row),
+                        Some(Target::Link { .. } | Target::Hydra { .. })
+                    )
+                {
+                    self.seat_screen(id).select_from((col, row));
                 }
                 self.click(col, row);
             }
@@ -476,24 +519,30 @@ impl App {
                     self.seat_screen(id).show_tab(at, tab);
                 }
             }
-            Some(Target::Seat(id)) => {
-                if self.screen == Screen::Hub
-                    && self.hub.tab == crate::hub::Tab::Live
-                    && let Some(at) = self
-                        .context
-                        .sessions
-                        .seats()
-                        .iter()
-                        .position(|seat| seat.id == id)
-                    && self.hub.chosen != at
-                {
-                    self.hub.chosen = at;
-                } else {
-                    self.screen = Screen::Seat(id);
-                }
-            }
+            Some(Target::Seat(id)) => self.screen = Screen::Seat(id),
             Some(Target::Hub) => self.screen = Screen::Hub,
             Some(Target::Button(button)) if button == "main-menu" => self.main_menu(),
+            Some(Target::Button(button))
+                if self.screen == Screen::Hub && button.starts_with("hub:") =>
+            {
+                let glance = self.context.sessions.glance(Instant::now());
+                let asked = self.hub.click(&button, &glance);
+                self.hub_asked(asked);
+            }
+            // A button of a widget's own, on the character shown.
+            Some(Target::Button(button)) if button.starts_with(crate::widgets::PRESS) => {
+                if let Screen::Seat(id) = self.screen
+                    && let Some(found) = self.seat(id)
+                {
+                    let (context, window) = (self.context.clone(), self.hits.window_at(col, row));
+                    let next = self
+                        .seat_screen(id)
+                        .pressed(window, &button, &found, &context);
+                    if let Some(next) = next {
+                        self.next(next);
+                    }
+                }
+            }
             Some(Target::Button(_)) | None => {}
         }
     }
@@ -573,7 +622,14 @@ impl App {
         let foot = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
         let mut cursor = None;
         match self.screen {
-            Screen::Hub => self.hub.draw(buf, body, &glance, (&colors, &mut self.hits)),
+            Screen::Hub => {
+                cursor = self.hub.draw(
+                    buf,
+                    body,
+                    (&glance, &self.context),
+                    (&colors, &mut self.hits),
+                );
+            }
             Screen::Seat(id) => {
                 if let Some(seat) = crate::seat::find(&glance.seats, id).cloned() {
                     let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));

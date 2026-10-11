@@ -383,6 +383,32 @@ what the review said, to be confirmed first:
   send, since a look at an item has no fixed answer to wait for; a missed
   answer can still lead to a second ticket bought.
 
+### The windows and the terminal each work some things out alike
+
+The terminal (`hydra-tui`) works out for itself what the windows
+(`hydra-gui`) also work out, in code the windows keep where only egui can
+reach it; each should have one home in `hydra-ui` or `hydra-board`, both
+front ends calling it:
+- the vitals' field experience and blood points, and the game's words for a
+  gauge (`widget/draw.rs`, `widget/character.rs`): `hydra-tui` `widgets/bars.rs`;
+- the society, experience, resources and training-point lines, `grouped`
+  (`widget/character.rs`): `widgets/character.rs`;
+- the room's description and its parts, `bare`, the targets roster, combat's
+  fighters (`widget/described.rs`, `roster.rs`, `room.rs`): `widgets/room.rs`;
+- the tracked effects file, circle colours, `up` and `own_timers`
+  (`tracked.rs`, `widget/circles.rs`, `widget/effects.rs`):
+  `widgets/effects.rs`;
+- the Quick bar's pages (`widget/quick.rs`), container naming
+  (`widget/lists.rs`), the trainer sheet (`widget/trainer.rs`), the travel
+  file read (`app/travel.rs`), the map holder (`app/map.rs`): the matching
+  files under `hydra-tui/src/widgets/`;
+- the game state's print kept for half a second (`widget/state.rs`, and a
+  third copy in `hydra-tui/src/card.rs`);
+- how a settings value is written and read back (`menu.rs` `typed`,
+  `shown`, `clock`): `hydra-tui/src/form.rs`;
+- the next target (`play/keyed.rs` `target`): `hydra_ui::widget::target`,
+  which the windows should call.
+
 ## Built, not yet run live
 
 - **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
@@ -431,6 +457,38 @@ what the review said, to be confirmed first:
   per-window frames; a drop shadow and a plain alpha per slot; a sheen
   sweep; frames on the web page, where an edge and a corner fit CSS
   border-image but a tee or a cross does not.
+
+- **Hydra in a terminal** (`hydra-tui`, `hydra tui`): built against
+  loopback sockets and drawn screens only. To see live:
+  - a terminal attaching to Hydra while it runs, and starting it when it is
+    not; two at once; one closed while its characters play on; resizing;
+  - over SSH to the PC: whether Hydra started from an SSH session outlives
+    it (Windows may keep it in the session's job), the clipboard through
+    OSC 52, and the numpad with `--kitty`;
+  - Windows Terminal: whether a character whose *Shown in* is the terminal
+    opens there (`cmd /c start`), and whether it keeps the numpad's own
+    keys;
+  - the keys: Hydra's defaults, the macro sets, Tab finishing a command,
+    `.keys vellum`, `.layout import` of a Vellum layout;
+  - the minimap's braille, the injury figure, the hub's cards from
+    `cards.json`, the web page's code in half blocks.
+
+  Still to build or settle: the lock keys and NumLock state on the
+  crossterm fork's branch `windows-lock-keys` (commit 70bc4a5, not yet
+  pushed): until Hydra pins it, Pause, Scroll Lock, Print Screen,
+  Caps Lock and the menu key give a Windows console no key, and a bound
+  numpad key fires whether NumLock is on or not. Reconnecting a character
+  shown in a terminal opens another terminal, and launching a terminal team
+  again opens one more each time: Hydra does not know a terminal is already
+  on a character. A `%` in Hydra's folder or exe path would be expanded by
+  `cmd` as a terminal is opened. The hotbar editor writes a bar through
+  `HotbarFile`, losing the file's comments, where the windows' writer
+  keeps them. A terminal's minimap holds an atlas of its own beside the
+  windows'. Per-widget options the windows keep in their layouts (the
+  Quick bar's pages, a hotbar chosen on its page, the Timers' options, the
+  room's parts, roster thresholds, reserve labels) have no page in a
+  terminal yet; nor do right-click tracking of effects, moving hotbar
+  buttons, or clickable links in the log viewer.
 
 ## The swims of Sailor's Grief
 
