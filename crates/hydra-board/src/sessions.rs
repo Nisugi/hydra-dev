@@ -26,6 +26,9 @@ use hydra_ui::{HubControl, HubRequest, Listing, RosterCard, TeamCard};
 use tokio::sync::watch;
 
 use crate::highlights::Highlights;
+
+/// The merged streams, shared by every seat's feed and the hub.
+pub type Merged = Arc<std::sync::Mutex<hydra_ui::MergedHistory>>;
 use crate::seat::{Seat, Wake};
 
 /// How long the hub shows the binary's answer to a request.
@@ -37,6 +40,9 @@ pub struct Sessions {
     board: Arc<Mutex<Board>>,
     wake: Wake,
     highlights: Highlights,
+    /// The shared streams merged across every character, for the hub's
+    /// Chat card: each seat's feed offers what it hears.
+    merged: Merged,
     /// The port the web page is wanted on; `None`, not wanted.
     web: watch::Sender<Option<u16>>,
     /// The run is over: the window closes, if it is open, and the binary
@@ -136,9 +142,16 @@ impl Sessions {
             board: Arc::default(),
             wake,
             highlights: Highlights::default(),
+            merged: Merged::default(),
             web: watch::Sender::new(None),
             closing: watch::Sender::new(false),
         }
+    }
+
+    /// The merged streams every character's feed offers its lines to.
+    #[must_use]
+    pub fn merged(&self) -> Merged {
+        Arc::clone(&self.merged)
     }
 
     /// The highlights every character's feed looks through.

@@ -35,6 +35,9 @@ pub enum HubRequest {
     ForgetPassword(String),
     /// Star this roster character as a favourite, or unstar it.
     Favourite(String, bool),
+    /// Call this roster character, named as the roster names it, by this
+    /// nickname where it is tagged; empty, by its name.
+    Nickname(String, String),
     /// List the characters an account has on one game. The binary answers
     /// with a line and gives the window the [`Listing`]. Only the window's
     /// hub asks it, as it does [`HubRequest::Login`].
@@ -156,6 +159,8 @@ pub struct RosterCard {
     pub kept: bool,
     /// Whether the player starred it.
     pub favourite: bool,
+    /// What its tag says where it is tagged, when the player gave it one.
+    pub nickname: Option<String>,
 }
 
 /// A team: roster characters started together, each of its windows kept

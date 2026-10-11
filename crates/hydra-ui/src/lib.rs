@@ -22,6 +22,7 @@ mod hub;
 pub mod injuries;
 mod input;
 pub mod inventory;
+pub mod merge;
 mod object_menu;
 pub mod perf;
 mod run;
@@ -38,6 +39,7 @@ pub use hub::{
     TeamMode,
 };
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
+pub use merge::{MergedHistory, MergedLine, Merger};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
 pub use run::{RunLink, StyledRun, game_line, preset_token, run_token, styled};
 pub use story::{Shown, Story};

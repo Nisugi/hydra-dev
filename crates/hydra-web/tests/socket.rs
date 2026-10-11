@@ -40,7 +40,11 @@ async fn served() -> (Sessions, hydra_net::TranscriptHandle, u16) {
         &handle,
         handle.subscribe(),
         &tokio::runtime::Handle::current(),
-        (Wake::default(), Highlights::default()),
+        (
+            Wake::default(),
+            Highlights::default(),
+            std::sync::Arc::default(),
+        ),
     );
     sessions.attach(seat);
     sessions.offer(vec!["Other".to_owned()]);
@@ -160,7 +164,10 @@ async fn a_paired_page_plays_the_character_from_the_hub() {
     assert_eq!(hub["offered"], json!(["Other"]));
 
     say(&mut socket, json!({"t": "attach", "id": 4})).await;
-    assert_eq!(next(&mut socket, "attached").await["name"], "Tester");
+    let attached = next(&mut socket, "attached").await;
+    assert_eq!(attached["name"], "Tester");
+    assert_eq!(attached["streams"][1]["id"], "thoughts");
+    assert_eq!(attached["streams"][1]["name"], "Thoughts");
     say(&mut socket, json!({"t": "send", "line": "look"})).await;
     let mut story = Vec::new();
     while !story.iter().any(|line: &String| line == "[Town Square]") {

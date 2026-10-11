@@ -188,6 +188,10 @@ struct App {
 enum HubShown {
     #[default]
     Showing,
+    /// Opened for the play windows alone: hidden on its first frame, since
+    /// a window made hidden can still be shown as its first child window
+    /// is made.
+    Hiding,
     /// Closed while other windows were open: hidden, and they play on until
     /// the last of them closes.
     Hidden,
@@ -256,6 +260,7 @@ impl App {
                 let _ = desk.send(called);
             })
         });
+        app.hub.chat = crate::chat::Chat::load(data);
         app.read_keys();
         // What is wrong in the controller file, or why no pad is read.
         if !app.pad.said.is_empty() {
@@ -457,6 +462,10 @@ impl App {
         // A play window asked to the front, the hub left as it is.
         for id in self.sessions.wake().raised_seats() {
             self.act(context, HubAction::Show(id));
+        }
+        if self.hub_shown == HubShown::Hiding {
+            context.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hub_shown = HubShown::Hidden;
         }
         let hidden = self.hub_shown == HubShown::Hidden;
         // Every window eframe has open, the hub's own among them; and a play
@@ -901,6 +910,10 @@ impl App {
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         self.close_or_hide(&context);
+        let merged = self.sessions.merged();
+        let merged = merged
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if glance.said.is_some() {
             // A frame when the answer is due to go.
             context.request_repaint_after(Duration::from_secs(1));
@@ -914,6 +927,7 @@ impl App {
             said: glance.said.as_deref(),
             web_at: glance.web_at.as_ref(),
             card: &self.cards.design,
+            merged: &merged,
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))
@@ -1022,7 +1036,7 @@ pub fn run(
             });
             let mut app = App::new(sessions, runtime, &data);
             if hidden {
-                app.hub_shown = HubShown::Hidden;
+                app.hub_shown = HubShown::Hiding;
             }
             Ok(Box::new(app))
         }),

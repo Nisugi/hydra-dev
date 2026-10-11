@@ -39,6 +39,9 @@ pub struct Entry {
     /// Starred in the window's launcher, which lists it first. Absent from a roster written before there were favourites.
     #[serde(default)]
     pub favourite: bool,
+    /// What its tag says where it is tagged, when the player gave it one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
 }
 
 impl Entry {
@@ -50,6 +53,7 @@ impl Entry {
             account: login.account.clone(),
             game_code: login.game_code.clone(),
             favourite: false,
+            nickname: None,
         }
     }
 
@@ -63,6 +67,7 @@ impl Entry {
             game: self.game_code.clone(),
             kept,
             favourite: self.favourite,
+            nickname: self.nickname.clone(),
         }
     }
 }
@@ -191,6 +196,26 @@ pub fn favourite(dir: &Path, name: &str, star: bool) -> io::Result<Option<Entry>
     })
 }
 
+/// Call the character `name` means `nickname` where it is tagged; `None`,
+/// by its name. The entry as changed, or `None` for a name not on the roster.
+///
+/// # Errors
+///
+/// The roster could not be read or written.
+pub fn nickname(dir: &Path, name: &str, nickname: Option<String>) -> io::Result<Option<Entry>> {
+    changing(dir, || {
+        let mut file = load(dir)?;
+        let Some(mut entry) = find_in(&file, name)? else {
+            return Ok(None);
+        };
+        entry.nickname = nickname;
+        file.characters
+            .insert(key(&entry.game_code, &entry.character), entry.clone());
+        save(dir, file)?;
+        Ok(Some(entry))
+    })
+}
+
 /// The characters on `roster` the hub may start: not `running` -- each a
 /// game and a name -- and with a password `saved` for its account. Each by
 /// its name, or as `GAME:Name` when the roster has the name on more than one
@@ -259,6 +284,7 @@ mod tests {
             account: account.to_owned(),
             game_code: game.to_owned(),
             favourite: false,
+            nickname: None,
         }
     }
 
@@ -347,6 +373,7 @@ mod tests {
                 game: "GSX".to_owned(),
                 kept: true,
                 favourite: true,
+                nickname: None,
             }
         );
         assert!(!entry("GS3", "Nerten", "ACCT1").card(false).kept);

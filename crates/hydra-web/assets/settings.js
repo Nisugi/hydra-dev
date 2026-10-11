@@ -63,11 +63,15 @@ export const HIDE = [
   ["pills", "The effect pills and badges"],
 ];
 
+/** The streams that start with a chip, out of the story. */
+const FIRST_CHIPS = ["thoughts", "familiar"];
+
 /** What `ui` holds when nothing is kept. */
 function firstUi() {
   return {
     version: 1,
     panels: [],
+    streams: [],
     rail: { shown: false, group: null },
     wheel: { host_first: true },
     opacity: Object.fromEntries(OPACITY.map(([id, , first]) => [id, first])),
@@ -89,6 +93,7 @@ export function ui() {
   return {
     version: 1,
     panels: Array.isArray(kept.panels) ? kept.panels : [],
+    streams: Array.isArray(kept.streams) ? kept.streams : [],
     rail: {
       shown: kept.rail?.shown === true,
       group: typeof kept.rail?.group === "string" ? kept.rail.group : null,
@@ -149,7 +154,7 @@ function store(key, value) {
 /** The text size, in percent of the page's own. */
 export function textSize() {
   const size = Number(stored(KEYS.text));
-  return Number.isFinite(size) && size >= 75 && size <= 200 ? size : 100;
+  return Number.isFinite(size) && size >= 50 && size <= 200 ? size : 100;
 }
 
 /** The text size worn: the workspace's scale and the story's size. */
@@ -183,6 +188,24 @@ export function panels(groups = []) {
   return placed;
 }
 
+/**
+ * Every stream `known` (`[{ id, name }]`, as Hydra lists them) with
+ * whether it has a chip and whether its lines stay in the story, in the
+ * chips' order: as kept, a stream unknown dropped, one new as it starts.
+ */
+export function streams(known) {
+  const names = new Map(known.map(({ id, name }) => [id, name]));
+  const placed = ui()
+    .streams.filter((entry) => names.has(entry?.id))
+    .map((entry) => ({ id: entry.id, chip: entry.chip === true, story: entry.story !== false }));
+  for (const { id } of known) {
+    if (placed.some((entry) => entry.id === id)) continue;
+    const chip = FIRST_CHIPS.includes(id);
+    placed.push({ id, chip, story: !chip });
+  }
+  return placed.map((entry) => ({ ...entry, name: names.get(entry.id) }));
+}
+
 /** What a panel is called: a group's panel, its name. */
 export function panelLabel(id) {
   const known = PANELS.find(([each]) => each === id);
@@ -203,8 +226,9 @@ function readKey(key) {
  * `actions`: `shape()` the shape chosen now, `roomy()` whether the screen
  * fits every shape, `reshape()` after the shape changed, `wear(name)` the
  * theme chosen, `arrange(panels)` where the panels are changed,
- * `groups()` the names of the phone's button groups, `rail()` the rail
- * changed, `wheel()` which wheel to show changed, `editWheel()` opens the
+ * `groups()` the names of the phone's button groups, `addButton()` opens
+ * the editor for a new one, `rail()` the rail changed, `known()` the
+ * streams Hydra lists and `restream()` the streams' setting changed, `wheel()` which wheel to show changed, `editWheel()` opens the
  * phone's wheel's editor.
  */
 export class Settings {
@@ -239,6 +263,7 @@ export class Settings {
     $("set-text-value").textContent = `${size}%`;
     this.#drawTheme();
     this.#drawPanels();
+    this.#drawStreams();
     this.#drawRail();
     this.#drawWheel();
     this.#drawLooks();
@@ -285,6 +310,69 @@ export class Settings {
     select.value = chosenTheme() || "";
   }
 
+  #drawStreams() {
+    const el = $("set-streams");
+    el.replaceChildren();
+    const known = this.actions.known();
+    if (!known.length) {
+      const said = document.createElement("p");
+      said.className = "muted small";
+      said.textContent = "The streams are listed once a character is shown.";
+      el.append(said);
+      return;
+    }
+    const placed = streams(known);
+    const keep = (next) => {
+      keepUi({ streams: next.map(({ id, chip, story }) => ({ id, chip, story })) });
+      this.actions.restream();
+      this.#drawStreams();
+    };
+    placed.forEach((stream, at) => {
+      const row = document.createElement("div");
+      row.className = "set-row set-stream";
+      const name = document.createElement("span");
+      name.className = "set-panel-name";
+      name.textContent = stream.name;
+      const check = (text, key) => {
+        const label = document.createElement("label");
+        label.className = "set-check";
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = stream[key];
+        box.addEventListener("change", () => {
+          const next = placed.map((entry) => ({ ...entry }));
+          next[at][key] = box.checked;
+          keep(next);
+        });
+        label.append(box, ` ${text}`);
+        return label;
+      };
+      // Up and down among the chips.
+      const beside = (by) => {
+        let other = at + by;
+        while (other >= 0 && other < placed.length && !placed[other].chip) other += by;
+        return other >= 0 && other < placed.length ? other : null;
+      };
+      const move = (text, by) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "ghost";
+        button.textContent = text;
+        const other = stream.chip ? beside(by) : null;
+        button.disabled = other === null;
+        button.setAttribute("aria-label", `${stream.name} ${by < 0 ? "earlier" : "later"}`);
+        button.addEventListener("click", () => {
+          const next = placed.map((entry) => ({ ...entry }));
+          [next[at], next[other]] = [next[other], next[at]];
+          keep(next);
+        });
+        return button;
+      };
+      row.append(name, check("Chip", "chip"), check("In the story", "story"), move("▲", -1), move("▼", 1));
+      el.append(row);
+    });
+  }
+
   #drawRail() {
     const el = $("set-rail");
     el.replaceChildren();
@@ -295,15 +383,23 @@ export class Settings {
       this.actions.rail();
       this.#drawRail();
     };
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "entry";
+    add.textContent = "Add a button…";
+    add.addEventListener("click", () => {
+      this.close();
+      this.actions.addButton();
+    });
+    el.append(add);
     const row = document.createElement("div");
     row.className = "set-row";
     const label = document.createElement("label");
     const box = document.createElement("input");
     box.type = "checkbox";
     box.checked = rail.shown;
-    box.disabled = !groups.length;
     box.addEventListener("change", () => keep({ shown: box.checked }));
-    label.append(box, groups.length ? " A rail of buttons above the input" : " A rail above the input: no group of buttons yet");
+    label.append(box, " A rail of buttons above the input");
     row.append(label);
     el.append(row);
     if (!groups.length) return;

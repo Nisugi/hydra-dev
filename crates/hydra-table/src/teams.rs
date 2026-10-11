@@ -203,6 +203,7 @@ mod tests {
                     account: account.to_owned(),
                     game_code: "GS3".to_owned(),
                     favourite: false,
+                    nickname: None,
                 },
             )
             .unwrap();

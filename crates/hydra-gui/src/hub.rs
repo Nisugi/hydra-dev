@@ -160,6 +160,9 @@ pub(crate) struct HubView<'a> {
     pub(crate) web_at: Option<&'a crate::WebAt>,
     /// The design every character's card is drawn from (`crate::card`).
     pub(crate) card: &'a crate::layout::Custom,
+    /// The shared streams merged across every character, for the Chat
+    /// card (`crate::chat`).
+    pub(crate) merged: &'a hydra_ui::MergedHistory,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -167,6 +170,8 @@ pub(crate) struct HubView<'a> {
 pub(crate) struct Hub {
     /// The tab showing.
     pub(crate) tab: Tab,
+    /// The Chat card, above or below the Live tab's cards.
+    pub(crate) chat: crate::chat::Chat,
     /// Asking whether to shut Hydra down.
     confirming: bool,
     /// What the roster cards and the New login tab are typing, and the
@@ -267,12 +272,15 @@ impl Hub {
         ui.scope_builder(body, |ui| {
             let perf = self.perf;
             match self.tab {
-                Tab::Live => list(
-                    ui,
-                    (&live, view.card),
-                    ("No character is running.", perf),
-                    &mut asked,
-                ),
+                Tab::Live => {
+                    self.chat.show(ui, view, view.merged, &mut asked);
+                    list(
+                        ui,
+                        (&live, view.card),
+                        ("No character is running.", perf),
+                        &mut asked,
+                    );
+                }
                 Tab::Offline => {
                     let launch = &mut self.launch;
                     egui::ScrollArea::vertical()
@@ -515,6 +523,7 @@ mod tests {
             game: "GS3".to_owned(),
             kept,
             favourite,
+            nickname: None,
         }
     }
 
@@ -539,7 +548,9 @@ mod tests {
         let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
             move |ui, scene: &mut Scene| {
+                let merged = hydra_ui::MergedHistory::default();
                 let view = HubView {
+                    merged: &merged,
                     seats: &[],
                     offered: &["Nisugi".to_owned()],
                     roster: &scene.roster,
@@ -572,7 +583,9 @@ mod tests {
         let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
             |ui, hub: &mut Hub| {
+                let merged = hydra_ui::MergedHistory::default();
                 let view = HubView {
+                    merged: &merged,
                     seats: &seats,
                     offered: &[],
                     roster: &[],
@@ -635,7 +648,9 @@ mod tests {
         let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
             |ui, hub: &mut Hub| {
+                let merged = hydra_ui::MergedHistory::default();
                 let view = HubView {
+                    merged: &merged,
                     seats: &seats,
                     offered: &["Nisugi".to_owned()],
                     roster: &roster,

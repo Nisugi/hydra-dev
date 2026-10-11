@@ -273,6 +273,7 @@ mod tests {
             game: "GS3".to_owned(),
             kept: true,
             favourite: false,
+            nickname: None,
         }
     }
 
@@ -298,7 +299,9 @@ mod tests {
         let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 600.0)).build_ui_state(
             move |ui, scene: &mut Scene| {
+                let merged = hydra_ui::MergedHistory::default();
                 let view = HubView {
+                    merged: &merged,
                     seats: &[],
                     offered: &[],
                     roster: &scene.roster,

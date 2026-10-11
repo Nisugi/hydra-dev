@@ -11,7 +11,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use hydra_model::GameState;
 use hydra_protocol::Frame;
@@ -212,14 +212,15 @@ impl Seat {
     /// Follow session `id`, the character `name` on the game `game` (its
     /// code), from `events` (taken from `handle` before the session ran, so
     /// none is missed), on `runtime`, waking `wake` when something changed;
-    /// its story looks through `highlights`.
+    /// its story looks through `highlights`, and what it hears on the
+    /// shared streams goes to `merged`.
     #[must_use]
     pub fn start(
         (id, name, game): (u32, &str, &str),
         handle: &SessionHandle,
         events: broadcast::Receiver<Event>,
         runtime: &tokio::runtime::Handle,
-        (wake, highlights): (Wake, Highlights),
+        (wake, highlights, merged): (Wake, Highlights, crate::sessions::Merged),
     ) -> Arc<Self> {
         let (typed, lines) = mpsc::unbounded_channel();
         let seat = Arc::new(Self {
@@ -245,7 +246,7 @@ impl Seat {
                 Arc::clone(&seat),
                 handle.clone(),
                 events,
-                (wake, highlights),
+                (wake, highlights, merged),
             ),
         ));
         runtime.spawn(hydra_mem::task(
@@ -502,7 +503,7 @@ async fn feed(
     seat: Arc<Seat>,
     handle: SessionHandle,
     mut events: broadcast::Receiver<Event>,
-    (wake, highlights): (Wake, Highlights),
+    (wake, highlights, merged): (Wake, Highlights, crate::sessions::Merged),
 ) {
     let character = format!("{}:{}", seat.game, seat.name);
     let mut built = 0;
@@ -535,6 +536,16 @@ async fn feed(
                             seat.launched(url, &wake);
                         }
                         hydra_mem::part(hydra_mem::Part::Story, || seat.story().hear(&event));
+                        let heard = seat.story().take_merging();
+                        if !heard.is_empty()
+                            && lock(&merged).offer(
+                                Instant::now(),
+                                (seat.id, &character, &seat.name),
+                                &heard,
+                            )
+                        {
+                            wake.hub();
+                        }
                         delivered(&seat, &handle, &highlights).await;
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
@@ -670,7 +681,7 @@ mod tests {
             &handle,
             handle.subscribe(),
             &tokio::runtime::Handle::current(),
-            (Wake::default(), Highlights::default()),
+            (Wake::default(), Highlights::default(), Arc::default()),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_secs(1)).await;
@@ -703,7 +714,7 @@ mod tests {
             &handle,
             handle.subscribe(),
             &tokio::runtime::Handle::current(),
-            (Wake::default(), Highlights::default()),
+            (Wake::default(), Highlights::default(), Arc::default()),
         );
         let running = tokio::spawn(session.run());
         tokio::time::sleep(Duration::from_secs(1)).await;

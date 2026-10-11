@@ -15,6 +15,7 @@ pub mod bar;
 mod calibration;
 mod card;
 mod carry;
+mod chat;
 mod doll_art;
 mod doll_import;
 mod explorer;

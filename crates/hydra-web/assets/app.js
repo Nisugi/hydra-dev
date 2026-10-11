@@ -34,7 +34,7 @@ import {
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
-import { Settings, chosenTheme, keepUi, panels, ui, wearTextSize, wearUi } from "./settings.js";
+import { Settings, chosenTheme, keepUi, panels, streams, ui, wearTextSize, wearUi } from "./settings.js";
 import { Buttons } from "./buttons.js";
 import { WheelEditor } from "./wheel-editor.js";
 import { where } from "./store.js";
@@ -62,7 +62,10 @@ const SHAPES = [
 ];
 const SAID_FOR_MS = 8000;
 /** The streams the page shows, whose lines Hydra is asked for. */
+/** The streams the workspace has modules for. */
 const STREAMS = ["thoughts", "familiar"];
+/** The streams Hydra lists for the character shown, `[{ id, name }]`. */
+let known = [];
 
 const $ = (id) => document.getElementById(id);
 
@@ -142,7 +145,7 @@ function newPlay(message) {
     name: message.name,
     game: message.game,
     lines: new Lines(),
-    streams: new Map(STREAMS.map((id) => [id, new Lines(500)])),
+    streams: new Map(),
     view: null,
     hotbars: null,
   };
@@ -290,7 +293,8 @@ function heard(message) {
       }
       break;
     case "stream":
-      if (play?.streams.has(message.id)) {
+      if (play) {
+        if (!play.streams.has(message.id)) play.streams.set(message.id, new Lines(500));
         const lines = play.streams.get(message.id);
         lines.take(message.from, message.lines);
         if (wide()) streamLogs.get(message.id)?.update(lines);
@@ -530,7 +534,7 @@ const workspace = new DesktopWorkspace($("desktop"), {
 const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
   $("story-bottom").hidden = bottom;
 });
-const phone = new Phone(STREAMS, {
+const phone = new Phone([], {
   tapped,
   go,
   press,
@@ -612,11 +616,35 @@ function wide() {
 }
 
 
+/**
+ * The streams as the setting says: a chip for each with one, in order,
+ * and the lines of those not in the story kept out of it; Hydra is asked
+ * for the lines of the chips' and the workspace's.
+ */
+function restream() {
+  const placed = streams(known);
+  const chips = placed.filter((stream) => stream.chip).map(({ id, name }) => ({ id, name }));
+  phone.chips(chips);
+  const out = placed.filter((stream) => !stream.story).map(({ id }) => id);
+  $("stream-style").textContent = out
+    .map((id) => `#play #story [data-stream="${CSS.escape(id)}"] { display: none; }`)
+    .join("\n");
+  if (!play) return;
+  for (const { id } of chips) {
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+  }
+  for (const id of STREAMS) {
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+  }
+  send({ t: "streams", ids: [...new Set([...chips.map(({ id }) => id), ...STREAMS])] });
+}
+
 function attached(message) {
   play = newPlay(message);
   wanted = message.id;
   store(SHOWN_KEY, String(message.id));
-  send({ t: "streams", ids: STREAMS });
+  known = Array.isArray(message.streams) ? message.streams : [];
+  restream();
   $("name").textContent = message.name;
   $("desktop-name").textContent = `${message.name} · ${message.game}`;
   workspace.setCharacter(`${message.game}:${message.name}`);
@@ -857,9 +885,8 @@ const buttons = new Buttons({
 function drawRail() {
   const { rail } = ui();
   const groups = buttons.groups();
-  const shown = rail.shown && groups.length > 0;
-  $("rail").hidden = !shown;
-  if (!shown) return;
+  $("rail").hidden = !rail.shown;
+  if (!rail.shown) return;
   const name = groups.includes(rail.group) ? rail.group : groups[0];
   buttons.renderRail($("rail"), name, () => {
     openSheet(
@@ -938,7 +965,10 @@ const settings = new Settings(SHAPES, {
   wear: (name) => send({ t: "theme", name }),
   arrange: (placed) => phone.arrange(placed),
   groups: () => buttons.groups(),
+  addButton: () => buttons.edit(null),
   rail: drawRail,
+  known: () => known,
+  restream,
   wheel: showWheel,
   editWheel: () => wheelEditor.open(),
 });

@@ -81,7 +81,7 @@ async fn main() {
         &handle,
         handle.subscribe(),
         &tokio::runtime::Handle::current(),
-        (Wake::default(), sessions.highlights()),
+        (Wake::default(), sessions.highlights(), sessions.merged()),
     );
     sessions.attach(seat);
     tokio::spawn(session.run());

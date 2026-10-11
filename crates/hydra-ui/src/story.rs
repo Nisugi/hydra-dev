@@ -80,7 +80,7 @@ use hydra_session::lich::{Mark, View};
 use hydra_session::{Event, Origin, State};
 
 pub use stamp::{Hours, Stamp};
-pub use streams::{Kept, MAX_STREAM, Streams};
+pub use streams::{Kept, MAX_STREAM, STREAMS, Streams};
 
 use crate::run::{StyledRun, styled};
 
@@ -168,6 +168,9 @@ pub struct Story {
     pub told: u64,
     /// Each stream's own lines, for a widget of it.
     pub streams: Streams,
+    /// Each stream line heard since last taken, with its stream, for the
+    /// merged history every character's feed fills ([`Self::take_merging`]).
+    merging: Vec<(String, Vec<StyledRun>)>,
     /// The game's last answer to a menu asked for on this connection, and
     /// how many came before it, for a request to know one after it.
     pub menu: Option<(u64, hydra_protocol::frame::Menu)>,
@@ -918,8 +921,15 @@ impl Story {
         self.place(stream, lines, arrived);
         // A line redirected goes to its stream's windows alone.
         for (to, runs) in redirected {
+            self.merging.push((to.clone(), runs.clone()));
             self.streams.hear(&to, std::iter::once(runs));
         }
+    }
+
+    /// The stream lines heard since this was last called, each with its
+    /// stream: what the merged history is offered.
+    pub fn take_merging(&mut self) -> Vec<(String, Vec<StyledRun>)> {
+        std::mem::take(&mut self.merging)
     }
 
     /// Lines of `stream`, as the highlights left them, put where the stream
@@ -927,6 +937,8 @@ impl Story {
     fn place(&mut self, stream: &str, lines: Vec<Vec<StyledRun>>, arrived: Option<Instant>) {
         let main = is_main(stream);
         if !main {
+            self.merging
+                .extend(lines.iter().map(|line| (stream.to_owned(), line.clone())));
             self.streams.hear(stream, lines.iter().cloned());
         }
         let style = match self.windows.route(stream, &|_| false) {

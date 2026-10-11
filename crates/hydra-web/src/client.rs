@@ -589,6 +589,7 @@ impl Page {
             id,
             name: seat.name.clone(),
             game: seat.game.clone(),
+            streams: wire::streams(),
         });
         self.out.push(Out::Doll(Box::new(crate::injuries::doll())));
         self.out.push(Out::Wheel {

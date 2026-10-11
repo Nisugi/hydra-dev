@@ -14,6 +14,19 @@ use super::Stamp;
 /// Lines a stream keeps, newest last.
 pub const MAX_STREAM: usize = 500;
 
+/// The streams read alongside the story, in the order a list shows them:
+/// id, name. What a front end offers a window, a chip or a switch for.
+pub const STREAMS: [(&str, &str); 8] = [
+    ("speech", "Speech"),
+    ("thoughts", "Thoughts"),
+    ("voln", "Voln"),
+    ("familiar", "Familiar"),
+    ("announcements", "Announcements"),
+    ("ambients", "Ambients"),
+    ("logons", "Arrivals"),
+    ("death", "Deaths"),
+];
+
 /// Every stream heard, by id.
 #[derive(Debug, Default)]
 pub struct Streams {

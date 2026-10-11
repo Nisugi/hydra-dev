@@ -32,7 +32,7 @@ pub use own::{
 };
 pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
 pub use seat::{Seat, Wake, Windows};
-pub use sessions::{Glance, Open, Opener, Sessions, WebAt};
+pub use sessions::{Glance, Merged, Open, Opener, Sessions, WebAt};
 
 /// What a card calls a connection, and the colour it says it in.
 #[must_use]

@@ -702,16 +702,7 @@ impl Widget {
 }
 
 /// The streams read alongside the story, in the list's order: id, name.
-pub(crate) const STREAMS: [(&str, &str); 8] = [
-    ("speech", "Speech"),
-    ("thoughts", "Thoughts"),
-    ("voln", "Voln"),
-    ("familiar", "Familiar"),
-    ("announcements", "Announcements"),
-    ("ambients", "Ambients"),
-    ("logons", "Arrivals"),
-    ("death", "Deaths"),
-];
+pub(crate) use hydra_ui::story::STREAMS;
 
 /// The game's listing streams, each a whole window: id, name.
 pub(crate) const PANEL_STREAMS: [(&str, &str); 5] = [

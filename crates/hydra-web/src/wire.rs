@@ -250,6 +250,9 @@ pub enum Out {
         name: String,
         /// Its game's code.
         game: String,
+        /// The streams read alongside the story, which the page offers a
+        /// chip for and can keep out of the story.
+        streams: Vec<StreamOut>,
     },
     /// The character shown is no longer on the table.
     Detached {
@@ -965,4 +968,25 @@ mod tests {
         );
         assert_eq!(hand(&state.left_hand), None, "not told");
     }
+}
+
+/// A stream read alongside the story, as the page lists it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct StreamOut {
+    /// Its id, as the game names it.
+    pub id: String,
+    /// What it is called.
+    pub name: String,
+}
+
+/// Every stream read alongside the story, for the page.
+#[must_use]
+pub fn streams() -> Vec<StreamOut> {
+    hydra_ui::story::STREAMS
+        .iter()
+        .map(|(id, name)| StreamOut {
+            id: (*id).to_owned(),
+            name: (*name).to_owned(),
+        })
+        .collect()
 }

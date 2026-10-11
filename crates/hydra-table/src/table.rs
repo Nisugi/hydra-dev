@@ -162,7 +162,11 @@ impl Table {
             &handle,
             events,
             &self.runtime,
-            (self.sessions.wake(), self.sessions.highlights()),
+            (
+                self.sessions.wake(),
+                self.sessions.highlights(),
+                self.sessions.merged(),
+            ),
         );
         if let Some(log) = log {
             seat.keep_log(log);
@@ -261,6 +265,7 @@ impl Table {
             HubRequest::Forget(name) => forget(&self.dir, &name),
             HubRequest::ForgetPassword(account) => forget_password(&account),
             HubRequest::Favourite(name, star) => favourite(&self.dir, &name, star),
+            HubRequest::Nickname(name, nickname) => nickname_set(&self.dir, &name, &nickname),
             HubRequest::Remember(saved) => remember(&self.dir, &saved),
             HubRequest::Characters(account) => self.characters(account).await,
             HubRequest::Settings(character) => {
@@ -655,6 +660,22 @@ fn favourite(dir: &std::path::Path, name: &str, star: bool) -> String {
     }
 }
 
+/// Call the character `name` means `nickname` where it is tagged; empty,
+/// by its name.
+fn nickname_set(dir: &std::path::Path, name: &str, nickname: &str) -> String {
+    let nickname = nickname.trim();
+    match roster::nickname(
+        dir,
+        name,
+        (!nickname.is_empty()).then(|| nickname.to_owned()),
+    ) {
+        Ok(Some(entry)) if nickname.is_empty() => format!("{} goes by its name.", entry.character),
+        Ok(Some(entry)) => format!("{} goes by {nickname}.", entry.character),
+        Ok(None) => format!("{name} is not on the roster."),
+        Err(e) => format!("The roster could not be changed: {e}"),
+    }
+}
+
 /// Put `saved` on the roster without playing it: a character an account's
 /// listing named, so its account and game are the service's.
 fn remember(dir: &std::path::Path, saved: &Saved) -> String {
@@ -663,6 +684,7 @@ fn remember(dir: &std::path::Path, saved: &Saved) -> String {
         account: saved.account.trim().to_owned(),
         game_code: saved.game.trim().to_owned(),
         favourite: saved.favourite,
+        nickname: None,
     };
     let character = entry.character.clone();
     match roster::record(dir, entry) {

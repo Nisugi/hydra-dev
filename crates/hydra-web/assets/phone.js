@@ -63,8 +63,9 @@ function store(key, value) {
 
 export class Phone {
   /**
-   * `streams`, the ids of the streams that get a chip; `actions`, what a
-   * tap does: `tapped(link)`, `go(direction)` and `press(bar, button)`;
+   * `streams`, the streams that get a chip, `[{ id, name }]`, in order;
+   * `actions`, what a tap does: `tapped(link)`, `go(direction)` and
+   * `press(bar, button)`;
    * `renderGroup(el, name)` draws a group of the phone's buttons, and
    * `effects(title, lists)` opens a sheet of the effects in `lists`.
    */
@@ -74,7 +75,7 @@ export class Phone {
     this.play = null;
     /** The chip showing: "story", or a stream's id. */
     this.chip = "story";
-    this.unread = new Map(streams.map((id) => [id, 0]));
+    this.unread = new Map(streams.map(({ id }) => [id, 0]));
     /** Each clock running: when it ends, and how long it ran from. */
     this.clocks = { rt: null, ct: null };
     this.ticking = null;
@@ -151,9 +152,24 @@ export class Phone {
     } else if (!this.#isOpen("right")) {
       $("drawer-right").setAttribute("aria-hidden", "true");
     }
-    for (const id of this.streams) this.unread.set(id, 0);
+    for (const { id } of this.streams) this.unread.set(id, 0);
     this.#choose("story");
     this.view();
+  }
+
+  /**
+   * The chips are for `streams`, `[{ id, name }]`, in order: one showing
+   * that is gone gives way to the story.
+   */
+  chips(streams) {
+    this.streams = streams;
+    for (const { id } of streams) {
+      if (!this.unread.has(id)) this.unread.set(id, 0);
+    }
+    $("chips").replaceChildren();
+    this.#chips();
+    if (this.chip !== "story" && !streams.some(({ id }) => id === this.chip)) this.chip = "story";
+    this.#choose(this.chip);
   }
 
   /**
@@ -321,7 +337,7 @@ export class Phone {
       chips.append(el);
     };
     chip("story", "Story");
-    for (const id of this.streams) chip(id, id.charAt(0).toUpperCase() + id.slice(1));
+    for (const { id, name } of this.streams) chip(id, name);
   }
 
   #choose(id) {

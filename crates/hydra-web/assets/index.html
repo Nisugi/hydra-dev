@@ -14,6 +14,7 @@
 <link rel="apple-touch-icon" href="/icon.svg">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/app.css">
+<style id="stream-style"></style>
 </head>
 <body>
 <div id="banner" hidden></div>
@@ -284,7 +285,7 @@
     <div id="set-shape" class="set-choices"></div>
     <h2>Text size</h2>
     <div class="set-row">
-      <input id="set-text" type="range" min="75" max="200" step="5" aria-label="Text size">
+      <input id="set-text" type="range" min="50" max="200" step="5" aria-label="Text size">
       <output id="set-text-value"></output>
     </div>
     <h2>Theme</h2>
@@ -292,6 +293,9 @@
     <h2>Panels</h2>
     <p class="muted small">Which drawer each panel is in, left or right, and in what order; or hidden.</p>
     <div id="set-panels"></div>
+    <h2>Streams</h2>
+    <p class="muted small">A chip reads a stream on its own, with a count of what came; in the story, its lines stay there too. Neither, and it is kept out of sight.</p>
+    <div id="set-streams"></div>
     <h2>Buttons</h2>
     <div id="set-rail"></div>
     <h2>Looks</h2>

@@ -481,8 +481,12 @@ a.link, span.link {
   gap: 6px;
   padding: 6px 8px 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
+.chips::-webkit-scrollbar { display: none; }
+.chips .chip { flex: none; }
 .chips .chip {
   position: relative;
   min-height: 30px;
@@ -758,6 +762,7 @@ body.shape-medium .veil {
 .set-panel { gap: 6px; }
 .set-panel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .set-sides { display: flex; }
+.set-stream .set-check { display: flex; align-items: center; gap: 4px; flex: none; font-size: 13px; }
 .set-row .set-sides button { padding: 4px 8px; font-size: 13px; border-radius: 0; }
 .set-row .set-sides button:first-child { border-radius: 6px 0 0 6px; }
 .set-row .set-sides button:last-child { border-radius: 0 6px 6px 0; }
