@@ -44,8 +44,9 @@ pub(super) fn doll_rows(look: Option<&DollLook>, dolls: &[PathBuf], now: Option<
     rows.push(Row {
         key: "picture".to_owned(),
         label: "Picture".to_owned(),
-        help: "A picture of your own for the doll, from the dolls folder in Hydra's data \
-               folder; None draws a body. Calibrate it from the doll's right-click menu."
+        help: "A picture for the doll: your own from the dolls folder in Hydra's data \
+               folder, or a pack's; None draws a body. Calibrate it from the doll's \
+               right-click menu."
             .to_owned(),
         kind: overlay_choice(dolls),
         value: Value::Text(picture.clone().unwrap_or_default()),

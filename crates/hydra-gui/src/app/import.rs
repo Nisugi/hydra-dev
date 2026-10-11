@@ -34,9 +34,9 @@ fn is_hotbar_word(rest: &str) -> bool {
 /// What `.doll` says when it is not given a word it knows.
 const DOLL_HELP: &str = "doll face <degrees>: turn this window's Infinite doll (0 faces you, 90 \
                          turns its front to the right, -90 to the left, 180 away); doll import \
-                         <folder>: the doll pictures in <folder>, or in its global/images/dolls, \
-                         into Hydra's dolls folder, the calibration in a <picture>.toml beside \
-                         each written into it. Pick a picture on the Injuries widget's page.";
+                         <folder>: the doll pictures in <folder> into Hydra's dolls folder, the \
+                         calibration in a <picture>.toml beside each written into it. A pack's \
+                         dolls need no import. Pick a picture on the Injuries widget's page.";
 
 /// What `.keys` says when it is not given `import` and a file.
 const USAGE: &str = "keys import <Wrayth settings file>: its key sets into this character's \

@@ -22,6 +22,7 @@ pub(crate) use typeface::Names;
 
 mod frame;
 mod generate;
+mod packs;
 mod pins;
 mod preview;
 mod shape;
@@ -267,6 +268,7 @@ impl Editor {
                             .show(ui, |ui| shape::show(ui, &mut self.shape));
                         egui::CollapsingHeader::new("Frame")
                             .show(ui, |ui| frame::show(ui, &mut self.frame, &mut self.shape));
+                        egui::CollapsingHeader::new("Packs").show(ui, packs::show);
                         egui::CollapsingHeader::new("Type")
                             .show(ui, |ui| typeface::show(ui, &mut self.kind, names));
                         egui::CollapsingHeader::new("Import from Wrayth")

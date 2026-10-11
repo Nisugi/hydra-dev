@@ -104,26 +104,34 @@ fn face_set(face: &mut hydra_ui::theme::Face, key: &str, to: Option<&str>) -> Re
 }
 
 /// The pictures a widget's page offers, from the data folder: a bar's
-/// images in `overlays`, a doll's in `dolls`.
+/// images in `overlays`, a doll's in the player's `dolls` and in the pool's
+/// `global/images/dolls`, where a pack puts them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pictures {
     /// Each PNG in `overlays`.
     pub(crate) overlays: Vec<PathBuf>,
-    /// Each doll picture in `dolls`, its overlays left out.
+    /// Each doll picture, the player's own first, then the pool's; their
+    /// overlay layers left out.
     pub(crate) dolls: Vec<PathBuf>,
 }
 
 impl Pictures {
     /// The PNGs in `data`'s `overlays`, and the doll pictures in its
-    /// `dolls`, their overlay layers left out, as they are on the disk now.
+    /// `dolls` and then its pool's, their overlay layers left out, as they
+    /// are on the disk now.
     pub(crate) fn listed(data: &std::path::Path) -> Self {
+        let mut dolls = pngs(&data.join("dolls"));
+        dolls.extend(pngs(&Self::pool_dolls(data)));
+        dolls.retain(|path| !crate::doll_art::is_layer(path));
         Self {
             overlays: pngs(&data.join("overlays")),
-            dolls: pngs(&data.join("dolls"))
-                .into_iter()
-                .filter(|path| !crate::doll_art::is_layer(path))
-                .collect(),
+            dolls,
         }
+    }
+
+    /// Where a pack's dolls are under `data`.
+    pub(crate) fn pool_dolls(data: &std::path::Path) -> PathBuf {
+        data.join("global").join("images").join("dolls")
     }
 }
 
@@ -819,10 +827,16 @@ fn choice<'a>(named: impl Iterator<Item = (&'a str, &'a str)>) -> RowKind {
 fn overlay_choice(overlays: &[PathBuf]) -> RowKind {
     let mut images: Vec<(String, String)> = vec![(String::new(), "None".to_owned())];
     images.extend(overlays.iter().map(|path| {
-        let called = path.file_name().map_or_else(
+        let mut called = path.file_name().map_or_else(
             || path.display().to_string(),
             |name| name.to_string_lossy().into_owned(),
         );
+        // A pack's picture, told from the player's own of the same name.
+        if path.parent().is_some_and(|folder| {
+            folder.ends_with(std::path::Path::new("global").join("images").join("dolls"))
+        }) {
+            called.push_str(" (pack)");
+        }
         (path.display().to_string(), called)
     }));
     RowKind::Choice(images)
@@ -857,4 +871,47 @@ fn list_set(listing: &mut Listing, key: &str, to: Option<&str>) -> Result<(), St
         _ => return Err(format!("A room list has no setting {key}.")),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn dolls_are_listed_from_the_players_folder_then_the_pools_and_a_pack_doll_is_marked() {
+        let data = std::env::temp_dir().join(format!("hydra-dolls-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mine = data.join("dolls");
+        let pool = Pictures::pool_dolls(&data);
+        std::fs::create_dir_all(&mine).unwrap();
+        std::fs::create_dir_all(&pool).unwrap();
+        std::fs::write(mine.join("ranger.png"), b"png").unwrap();
+        std::fs::write(pool.join("knight.png"), b"png").unwrap();
+        std::fs::write(pool.join("knight_head_injury1.png"), b"png").unwrap();
+        std::fs::write(pool.join("ranger.png"), b"png").unwrap();
+        let listed = Pictures::listed(&data);
+        assert_eq!(
+            listed.dolls,
+            [
+                mine.join("ranger.png"),
+                pool.join("knight.png"),
+                pool.join("ranger.png")
+            ],
+            "the player's first, then the pool's, its layers left out"
+        );
+        let RowKind::Choice(choices) = overlay_choice(&listed.dolls) else {
+            panic!("a choice");
+        };
+        let names: Vec<&str> = choices.iter().map(|(_, called)| called.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "None",
+                "ranger.png",
+                "knight.png (pack)",
+                "ranger.png (pack)"
+            ]
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
 }
