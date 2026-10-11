@@ -1,9 +1,14 @@
 name: ci
 
+# fmt, clippy and the tests, on a tag and on demand: every commit is checked
+# on the author's machine before it is made, and a private repository's
+# Actions minutes are few. A release builds the tag without checking it, so
+# this is the tag's independent check.
 on:
   push:
-    branches: [main]
-  pull_request:
+    tags:
+      - "v*"
+  workflow_dispatch:
 
 jobs:
   check:
