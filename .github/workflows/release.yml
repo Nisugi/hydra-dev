@@ -54,14 +54,16 @@ jobs:
           TAG="${{ inputs.tag || github.ref_name }}"
           [[ "$TAG" =~ ^v[0-9] ]] || { echo "::error::'$TAG' is not a version tag"; exit 1; }
           VERSION="${TAG#v}"
+          # x.y.z with any -beta.N dropped, for the Apple bundles and for
+          # the match below: Cargo.toml carries no prerelease suffix.
+          PLAIN="${VERSION%%-*}"
           CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$VERSION" != "$CARGO" ]; then
+          if [ "$PLAIN" != "$CARGO" ]; then
             echo "::error::Tag $TAG does not match the workspace version $CARGO; bump Cargo.toml before tagging."
             exit 1
           fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          # x.y.z with any -beta.N dropped, for the Apple bundles.
-          echo "plain=${VERSION%%-*}" >> "$GITHUB_OUTPUT"
+          echo "plain=$PLAIN" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
