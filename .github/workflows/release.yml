@@ -3,10 +3,9 @@
 # from the commits since the previous tag. A beta tag makes a prerelease.
 # The iOS build goes to TestFlight, not to the release's files.
 #
-# Linux builds on the author's own Ubuntu machine by default (a runner of
-# its own); the macOS and iOS jobs still run on GitHub's Mac runners, which
-# the private repository's free minutes pay for at ten times the rate.
-# Point any of them at a different runner by dispatching with its input.
+# Every platform builds on the author's own machines by default. iOS needs
+# Xcode 26 or newer there (the iOS 26 SDK App Store Connect requires); point
+# any job at GitHub's own runner instead by dispatching with its input.
 name: release
 
 on:
@@ -19,18 +18,22 @@ on:
         description: "The tag to release, such as v0.1.0-beta.1"
         required: true
         type: string
+      windows_runner:
+        description: "Runner for Windows: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
       linux_runner:
         description: "Runner for Linux: self-hosted, or ubuntu-latest"
         type: string
         default: self-hosted
       mac_runner:
-        description: "Runner for macOS: macos-latest, or self-hosted"
+        description: "Runner for macOS: self-hosted, or macos-latest"
         type: string
-        default: macos-latest
+        default: self-hosted
       ios_runner:
-        description: "Runner for iOS: macos-26, or self-hosted"
+        description: "Runner for iOS: self-hosted, or macos-26"
         type: string
-        default: macos-26
+        default: self-hosted
 
 jobs:
   # The binary reports the version in Cargo.toml, so a tag that disagrees
@@ -69,6 +72,8 @@ jobs:
     needs: version
     uses: ./.github/workflows/build-windows.yml
     secrets: inherit
+    with:
+      runner: ${{ inputs.windows_runner || 'self-hosted' }}
 
   linux:
     needs: version
@@ -82,7 +87,7 @@ jobs:
     uses: ./.github/workflows/build-macos.yml
     secrets: inherit
     with:
-      runner: ${{ inputs.mac_runner || 'macos-latest' }}
+      runner: ${{ inputs.mac_runner || 'self-hosted' }}
       version: ${{ needs.version.outputs.plain }}
 
   ios:
@@ -90,7 +95,7 @@ jobs:
     uses: ./.github/workflows/build-ios.yml
     secrets: inherit
     with:
-      runner: ${{ inputs.ios_runner || 'macos-26' }}
+      runner: ${{ inputs.ios_runner || 'self-hosted' }}
       version: ${{ needs.version.outputs.plain }}
 
   release:

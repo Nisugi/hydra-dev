@@ -13,10 +13,9 @@ on:
 env:
   RUST_BACKTRACE: 1
 
-# Linux runs on the author's own Ubuntu machine, registered as a runner:
-# its libraries, its Vulkan device and its cargo target are there to stay,
-# so the steps that fit out one of GitHub's machines are skipped on it.
-# Windows runs on GitHub's machine for now.
+# Both run on the author's own machines, registered as runners: their
+# libraries, their GPUs and their cargo targets are there to stay, so the
+# steps that fit out one of GitHub's machines are skipped.
 jobs:
   check:
     strategy:
@@ -26,7 +25,7 @@ jobs:
           - name: linux
             runs-on: [self-hosted, Linux]
           - name: windows
-            runs-on: windows-latest
+            runs-on: [self-hosted, Windows]
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     steps:
@@ -57,9 +56,9 @@ jobs:
           sudo apt-get install -y pkg-config libasound2-dev libudev-dev libspeechd-dev libclang-dev \
             libvulkan1 mesa-vulkan-drivers
 
-      # The same lavapipe for Windows, from Mesa's Windows builds, and the
-      # Vulkan loader from the SDK, since a runner has no GPU driver to
-      # bring one. VK_DRIVER_FILES points the loader at lavapipe alone.
+      # The same lavapipe for GitHub's Windows runner, which has no GPU
+      # driver of its own; the author's machine has a real one, so the
+      # snapshot tests draw on it directly.
       - name: Install a Vulkan device on the CPU
         if: runner.os == 'Windows' && runner.environment == 'github-hosted'
         shell: bash

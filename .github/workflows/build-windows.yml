@@ -1,21 +1,34 @@
 # Hydra for Windows: hydra.exe built in release, signed when the Azure
-# Trusted Signing secrets are set, and zipped. Called by release.yml, or run
-# by hand to try one platform alone.
+# Trusted Signing secrets are set, and zipped. Runs on the author's own
+# Windows machine by default. Called by release.yml, or run by hand to try
+# one platform alone.
 name: build-windows
 
 on:
   workflow_call:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "Runner: self-hosted, or windows-latest"
+        type: string
+        default: self-hosted
 
 jobs:
   windows:
     name: Build (Windows x86_64)
-    runs-on: windows-latest
+    runs-on: ${{ inputs.runner == 'self-hosted' && fromJSON('["self-hosted", "Windows"]') || inputs.runner }}
     steps:
       - uses: actions/checkout@v4
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
+      # The author's machine keeps its target folder between runs.
       - uses: Swatinem/rust-cache@v2
+        if: runner.environment == 'github-hosted'
 
       - name: Build release
         run: cargo build --release -p hydra
