@@ -36,8 +36,8 @@ jobs:
       # the machine's says.
       - name: Git's bash on the PATH
         if: runner.os == 'Windows'
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\Git\bin"
+        shell: cmd
+        run: echo C:\Program Files\Git\bin>>%GITHUB_PATH%
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
       # The author's machine keeps its target folder between runs.

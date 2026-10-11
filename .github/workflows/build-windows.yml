@@ -28,8 +28,8 @@ jobs:
       # commands on its PATH but not Git's bash, which the toolchain action
       # runs under: put on the job's PATH here, whatever the machine's says.
       - name: Git's bash on the PATH
-        shell: powershell
-        run: Add-Content -Path $env:GITHUB_PATH -Value "C:\Program Files\Git\bin"
+        shell: cmd
+        run: echo C:\Program Files\Git\bin>>%GITHUB_PATH%
       # rust-toolchain.toml pins the version; rustup's file override wins.
       - uses: dtolnay/rust-toolchain@stable
       # The author's machine keeps its target folder between runs.
@@ -40,22 +40,27 @@ jobs:
         run: cargo build --release -p hydra
 
       # An unsigned Rust exe with few downloads trips Defender's heuristics.
-      # Without the secrets the exe ships unsigned, with a warning.
+      # Without the secrets the exe ships unsigned, with a warning. The
+      # steps every build runs are cmd: the author's Windows machine keeps
+      # PowerShell's default policy, which refuses script files, and the
+      # runner wraps every PowerShell step in one.
       - name: Decide whether signing secrets exist
         id: winsign
-        shell: powershell
+        shell: cmd
         env:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
         run: |
-          if ($env:AZURE_CLIENT_ID) {
-            "enabled=true" >> $env:GITHUB_OUTPUT
-          } else {
-            "enabled=false" >> $env:GITHUB_OUTPUT
-            Write-Output "::warning::AZURE_CLIENT_ID not set - shipping an unsigned hydra.exe"
-          }
+          if defined AZURE_CLIENT_ID (
+            echo enabled=true>>%GITHUB_OUTPUT%
+          ) else (
+            echo enabled=false>>%GITHUB_OUTPUT%
+            echo ::warning::AZURE_CLIENT_ID not set - shipping an unsigned hydra.exe
+          )
 
       # The signing action installs a module from PSGallery, which newer
-      # runner images no longer register.
+      # runner images no longer register. Signing runs PowerShell: on the
+      # author's machine it needs `Set-ExecutionPolicy RemoteSigned -Scope
+      # LocalMachine` first.
       - name: Register PSGallery
         if: steps.winsign.outputs.enabled == 'true'
         shell: powershell
@@ -81,11 +86,12 @@ jobs:
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
 
+      # Windows' own tar writes a zip when told the name ends in one.
       - name: Package
-        shell: powershell
+        shell: cmd
         run: |
-          New-Item -ItemType Directory -Force -Path dist | Out-Null
-          Compress-Archive -Path target/release/hydra.exe -DestinationPath dist/hydra-windows-x86_64.zip -Force
+          if not exist dist mkdir dist
+          tar -a -c -f dist\hydra-windows-x86_64.zip -C target\release hydra.exe
 
       - uses: actions/upload-artifact@v4
         with:
