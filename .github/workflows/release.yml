@@ -172,8 +172,13 @@ jobs:
           } > notes.md
           cat notes.md
 
+      # Published on the public hydra repository, where players can reach
+      # it: this one is private, and its releases would be too. The token
+      # is a fine-grained one with contents write on that repository alone.
       - uses: softprops/action-gh-release@v2
         with:
+          repository: Nisugi/hydra
+          token: ${{ secrets.HYDRA_RELEASES_TOKEN }}
           tag_name: ${{ needs.version.outputs.tag }}
           name: Hydra ${{ needs.version.outputs.tag }}
           body_path: notes.md

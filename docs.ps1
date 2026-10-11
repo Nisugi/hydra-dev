@@ -1,7 +1,8 @@
-# The docs site, built here and handed to the hydra-docs clone beside this
-# folder: rustdoc for every crate, an index page naming them, and the guide.
-# Hydra's repository is private; hydra-docs is public and holds nothing but
-# this output, which GitHub Pages serves from its main branch. The script
+# The docs site, built here and handed to the clone of the public hydra
+# repository beside this folder, at hydra-public: rustdoc for every crate,
+# an index page naming them, and the guide. This source repository is
+# private, as hydra-dev; the public hydra holds the releases and this
+# output, which GitHub Pages serves from its main branch. The script
 # commits there and never pushes: the push is the author's.
 #
 #   .\docs.ps1
@@ -11,10 +12,10 @@
 
 $ErrorActionPreference = "Stop"
 $hydra = $PSScriptRoot
-$docs = Join-Path (Split-Path $hydra -Parent) "hydra-docs"
+$docs = Join-Path (Split-Path $hydra -Parent) "hydra-public"
 
 if (-not (Test-Path (Join-Path $docs ".git"))) {
-    throw "hydra-docs is not cloned beside hydra: expected $docs"
+    throw "the public hydra repository is not cloned beside this folder: expected $docs"
 }
 
 $env:RUSTDOCFLAGS = "-D warnings"
@@ -42,6 +43,7 @@ if (Test-Path (Join-Path $hydra "guide")) {
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:2rem auto;padding:0 1rem}</style>
 <h1>Hydra</h1>
 <p>A multi-session GemStone IV client. These pages are built from Hydra's source at <code>$sha</code>.</p>
+<p><a href="https://github.com/Nisugi/hydra/releases">Downloads</a>: every release, for Windows, macOS and Linux. The phone app is on TestFlight.</p>
 $guideLink
 <h2>API reference</h2>
 <p>Rustdoc for every crate, lowest first in the table of crates in each one's own page.</p>
