@@ -366,6 +366,12 @@ impl Seat {
         self.keeps_window.store(open, Ordering::Relaxed);
     }
 
+    /// It is seen as `snapshot` says: for a frontend's tests.
+    #[doc(hidden)]
+    pub fn seen_as(&self, snapshot: Snapshot) {
+        *lock(&self.snapshot) = Some(Arc::new(snapshot));
+    }
+
     /// It has ended, as its session's end says: for a frontend's tests.
     #[doc(hidden)]
     pub fn end(&self) {

@@ -1,38 +1,55 @@
-//! One character's screen: its story, a line of how it is, and its command
-//! line. What was typed is sent as the windows send it; the arrows walk the
-//! history; Page Up and Page Down, or the wheel, scroll the story back.
+//! One character's screen: its layout's windows, and its command line at
+//! the foot. What was typed is sent as the windows send it; the keys do
+//! what the keybinds say (`keys.rs`), Hydra's own by default: the arrows
+//! walk the history, Page Up and Page Down scroll the window in use, Tab
+//! finishes what is typed or targets the next creature.
+//!
+//! One window is in use, framed in the accent: what scrolls, and what the
+//! tab keys turn. A click on a window puts it in use; F6 and Shift+F6 go
+//! round them too. A tab with lines it has not shown is marked `*`. F2
+//! arranges the windows (`arrange.rs`).
 //!
 //! A link clicked does what the windows do: a command link sends its
 //! command; an object link whose `coord=` names a command sends that; any
 //! other asks the game for the object's menu, `_menu #<id> <n>`, sent
 //! without an echo, and the menu it answers with shows over the screen
 //! (`hydra_ui::object_menu`); a web address is opened by the terminal.
+//!
+//! The screen's own commands, typed with the character's command symbol:
+//! `savelayout <name>`, `loadlayout [<name>]`, and `layout import <Vellum
+//! layout file>`, `layout fit`, `layout default`.
 
+use std::collections::HashMap;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use hydra_board::Seat;
-use hydra_session::{Notice, NoticeKind, Snapshot};
+use hydra_board::binding::{Action, Macro, Step};
+use hydra_session::{Event, Notice, NoticeKind};
 use hydra_ui::RunLink;
+use hydra_ui::complete::Completing;
 use hydra_ui::history::History;
 use hydra_ui::theme::Token;
-use hydra_ui::{PlayView, Shown, link_command, object_menu};
+use hydra_ui::widget::Widget;
+use hydra_ui::{Shown, link_command, object_menu};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use ratatui::widgets::{Block, BorderType, Borders, Widget as _};
 
 use crate::Context;
+use crate::arrange::{self, Drag};
 use crate::edit::{Edited, LineEdit};
-use crate::hits::Hits;
+use crate::hits::{Hits, Target};
+use crate::layout::{Border, Layout};
 use crate::menu::{Entry, Menu};
-use crate::text::{Piece, Scroll, draw_lines, draw_row};
+use crate::text::{Piece, Scroll, draw_row};
 use crate::theme::Colors;
+use crate::widgets::{Seen, text_lines};
 use crate::wire::{Down, Key, Mods};
 
 /// How long an object's menu is waited for.
 const MENU_WAIT: Duration = Duration::from_secs(10);
-
-/// The eighths of a cell a bar fills, from one to all.
-const EIGHTHS: [&str; 8] = ["▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"];
 
 /// An object's menu asked of the game, until it answers.
 #[derive(Debug)]
@@ -57,8 +74,9 @@ struct Asking {
 pub struct Asked {
     /// Lines for the terminal: a link to open, text to copy.
     pub down: Vec<Down>,
-    /// An object's menu, answered, to show.
-    pub menu: Option<Menu<String>>,
+    /// The catalog to choose a widget from: for a new window, or a tab of
+    /// the window in use (`true`).
+    pub catalog: Option<bool>,
 }
 
 /// One character's screen, as one terminal keeps it.
@@ -68,18 +86,38 @@ pub struct SeatScreen {
     pub id: u32,
     /// What is being typed.
     pub input: LineEdit,
-    /// What was typed before.
+    /// What was typed before, kept in the character's history file.
     pub history: History,
-    /// Where the story is scrolled.
-    pub scroll: Scroll,
-    /// The story's lines below what is shown, last drawn.
-    below: usize,
-    /// How tall the story was last drawn, for a page's scroll.
-    page: u16,
+    /// The history was read from its file.
+    history_read: bool,
+    /// What finishes what is typed.
+    completing: Completing,
+    /// Its layout, once read.
+    layout: Option<Layout>,
+    /// Why the layout file did not read, not yet told.
+    pub layout_problem: Option<String>,
+    /// The window in use.
+    pub focus: usize,
+    /// The windows are being arranged.
+    pub arranging: bool,
+    /// A window dragged while arranging.
+    drag: Option<Drag>,
+    /// Where each window's tab is scrolled, by window and tab.
+    scrolls: HashMap<(usize, usize), Scroll>,
+    /// The lines each window's tab had heard when last shown.
+    seen: HashMap<(usize, usize), u64>,
+    /// Each window's place, as last drawn.
+    placed: Vec<Rect>,
+    /// The size the windows were last drawn in.
+    area: (u16, u16),
+    /// The row the windows were last drawn from.
+    top: u16,
     /// An object's menu asked for.
     asking: Option<Asking>,
     /// Menus asked on this screen, for each request's number.
     menus_asked: u32,
+    /// Lines a key's macro sends once its wait is over, oldest first.
+    later: Vec<(Instant, String)>,
 }
 
 impl SeatScreen {
@@ -90,102 +128,628 @@ impl SeatScreen {
             id,
             input: LineEdit::default(),
             history: History::default(),
-            scroll: Scroll::default(),
-            below: 0,
-            page: 10,
+            history_read: false,
+            completing: Completing::default(),
+            layout: None,
+            layout_problem: None,
+            focus: 0,
+            arranging: false,
+            drag: None,
+            scrolls: HashMap::new(),
+            seen: HashMap::new(),
+            placed: Vec::new(),
+            area: (80, 24),
+            top: 0,
             asking: None,
             menus_asked: 0,
+            later: Vec::new(),
         }
     }
 
-    /// Send what is typed: Hydra's own, a script's or the game's, as the
-    /// windows send it.
-    fn enter(&mut self, seat: &Seat) {
-        let mut typed = self.input.take();
-        let Some(line) = self.history.enter(&mut typed) else {
+    /// The layout, read from `seat`'s file in `data` the first time, or
+    /// Hydra's own for `size` when there is none.
+    pub fn layout(&mut self, seat: &Seat, data: &Path, size: (u16, u16)) -> &mut Layout {
+        if self.layout.is_none() {
+            let path = crate::layout::path(data, seat.instance.as_deref(), &seat.name);
+            let layout = match crate::layout::load(&path) {
+                Ok(Some(layout)) => layout,
+                Ok(None) => Layout::default_for(size),
+                Err(why) => {
+                    self.layout_problem = Some(why);
+                    Layout::default_for(size)
+                }
+            };
+            self.layout = Some(layout);
+        }
+        self.layout.get_or_insert_with(|| Layout::default_for(size))
+    }
+
+    /// The layout as it is now, once read.
+    #[must_use]
+    pub const fn layout_now(&self) -> Option<&Layout> {
+        self.layout.as_ref()
+    }
+
+    /// Take `layout` as this screen's, the first window in use.
+    pub fn use_layout(&mut self, layout: Layout) {
+        self.layout = Some(layout);
+        self.focus = 0;
+        self.scrolls.clear();
+        self.seen.clear();
+    }
+
+    /// The layout kept in `seat`'s file in `data`.
+    fn keep_layout(&self, seat: &Seat, data: &Path) {
+        if let Some(layout) = &self.layout {
+            let path = crate::layout::path(data, seat.instance.as_deref(), &seat.name);
+            crate::layout::save(&path, layout);
+        }
+    }
+
+    /// Each window's place, as last drawn.
+    #[must_use]
+    pub fn placed(&self) -> &[Rect] {
+        &self.placed
+    }
+
+    /// The widget shown in window `at`.
+    fn shown(&self, at: usize) -> Option<&Widget> {
+        self.layout.as_ref()?.windows.get(at)?.shown()
+    }
+
+    /// The window whose text scrolls: the one in use, when it is text,
+    /// else the first story.
+    fn scrolled(&self) -> Option<usize> {
+        let layout = self.layout.as_ref()?;
+        let text = |at: &usize| layout.windows[*at].shown().is_some_and(Widget::has_lines);
+        Some(self.focus)
+            .filter(|at| *at < layout.windows.len())
+            .filter(text)
+            .or_else(|| {
+                layout
+                    .windows
+                    .iter()
+                    .position(|window| window.shown() == Some(&Widget::Story))
+            })
+    }
+
+    /// The scroll of window `at`'s tab shown.
+    fn scroll_of(&mut self, at: usize) -> &mut Scroll {
+        let tab = self
+            .layout
+            .as_ref()
+            .and_then(|layout| layout.windows.get(at))
+            .map_or(0, |window| window.showing);
+        self.scrolls.entry((at, tab)).or_default()
+    }
+
+    /// The first and last numbers of window `at`'s lines now.
+    fn span(&self, at: usize, seat: &Seat) -> Option<(u64, u64)> {
+        let widget = self.shown(at)?.clone();
+        let story = seat.story();
+        let colors = Colors::default();
+        let (open, hydra) = self.opened();
+        let seen = Seen {
+            seat: self.id,
+            own: true,
+            who: None,
+            story: &story,
+            snapshot: None,
+            colors: &colors,
+            open: &open,
+            hydra,
+        };
+        let lines = text_lines(&widget, &seen)?;
+        Some((
+            lines.first().map_or(0, |(n, _)| *n),
+            lines.last().map_or(0, |(n, _)| *n),
+        ))
+    }
+
+    /// Scroll window `at` back (`up`) or forward by `by` lines.
+    fn scroll_by(&mut self, at: usize, up: bool, by: u64, seat: &Seat) {
+        let Some((first, last)) = self.span(at, seat) else {
             return;
         };
-        self.scroll.bottom();
+        let scroll = self.scroll_of(at);
+        if up {
+            scroll.back(by, (first, last));
+        } else {
+            scroll.forward(by, last);
+        }
+    }
+
+    /// How many lines a page of the window scrolled is.
+    fn page(&self) -> u64 {
+        self.scrolled()
+            .and_then(|at| self.placed.get(at))
+            .map_or(10, |rect| u64::from(rect.height.saturating_sub(3).max(1)))
+    }
+
+    /// The history read from `seat`'s file in `data`, the first time.
+    fn read_history(&mut self, seat: &Seat, data: &Path) {
+        if !self.history_read {
+            self.history_read = true;
+            self.history = hydra_board::history::load(
+                &data.join("layouts"),
+                seat.instance.as_deref(),
+                &seat.name,
+            );
+        }
+    }
+
+    /// Send `line` as typed: one of the screen's own commands done here;
+    /// anything else to the character, as the windows send it.
+    fn send(&mut self, line: &str, seat: &Seat, data: &Path) {
+        if let Some(rest) = self.screen_command(line, seat, data) {
+            let kind = if rest.len() > 1 {
+                NoticeKind::Warn
+            } else {
+                NoticeKind::Info
+            };
+            let mut story = seat.story();
+            story.hear(&Event::Claimed(line.to_owned()));
+            story.push(Shown::Said(Notice::prose(kind, rest).answering()));
+            return;
+        }
         // `goals` is the trainer's; `goals web`, the browser's.
-        let (line, asked) = hydra_board::trainer::typed(&line);
+        let (line, asked) = hydra_board::trainer::typed(line);
         if let Some(asked) = asked {
             seat.ask_goals(asked);
         }
         seat.send(&line);
     }
 
-    /// `key` pressed on this screen: whether it was taken.
-    pub fn key(&mut self, key: &Key, seat: &Seat) -> bool {
-        let plain = key.mods == Mods::default();
-        match key.name.as_str() {
-            "Enter" | "NumpadEnter" if !key.mods.commands() => {
-                self.enter(seat);
-                true
+    /// Send what is typed, kept in the history and its file.
+    fn enter(&mut self, seat: &Seat, data: &Path) {
+        let mut typed = self.input.take();
+        let Some(line) = self.history.enter(&mut typed) else {
+            return;
+        };
+        hydra_board::history::save(
+            &mut hydra_board::store::Later::default(),
+            &data.join("layouts"),
+            (seat.instance.as_deref(), &seat.name),
+            &self.history,
+        );
+        if let Some(at) = self.scrolled() {
+            self.scroll_of(at).bottom();
+        }
+        self.send(&line, seat, data);
+    }
+
+    /// `line`, when it is one of the screen's own commands with `seat`'s
+    /// symbol, done: what it says.
+    fn screen_command(&mut self, line: &str, seat: &Seat, data: &Path) -> Option<Vec<String>> {
+        let symbol = seat.symbols(data).0;
+        let rest = line.trim().strip_prefix(symbol)?.trim_start();
+        let (word, rest) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let rest = rest.trim().trim_matches('"');
+        let area = self.area;
+        let said = if word.eq_ignore_ascii_case("savelayout") {
+            if rest.is_empty() {
+                "savelayout <name>: keep this screen's layout by a name, for any character's."
+                    .to_owned()
+            } else {
+                let layout = self.layout(seat, data, area).clone();
+                crate::layout::save(&crate::layout::named_path(data, rest), &layout);
+                format!("This screen's layout is kept as {rest}.")
             }
-            "ArrowUp" if plain => {
-                self.input.change(|text| self.history.walk(true, text));
-                true
-            }
-            "ArrowDown" if plain => {
-                self.input.change(|text| self.history.walk(false, text));
-                true
-            }
-            "PageUp" => {
-                let story = seat.story();
-                let span = (story.dropped, story.dropped + story.lines.len() as u64);
-                drop(story);
-                self.scroll
-                    .back(u64::from(self.page.saturating_sub(1).max(1)), span);
-                true
-            }
-            "PageDown" => {
-                let last = {
-                    let story = seat.story();
-                    story.dropped + story.lines.len() as u64
-                };
-                self.scroll
-                    .forward(u64::from(self.page.saturating_sub(1).max(1)), last);
-                true
-            }
-            "End" if key.mods.has(Mods::CTRL) => {
-                self.scroll.bottom();
-                true
-            }
-            "Home" if key.mods.has(Mods::CTRL) => {
-                let first = seat.story().dropped;
-                self.scroll.top(first);
-                true
-            }
-            "Escape" => {
-                if self.scroll.following() {
-                    self.input.take();
-                    self.history.reset();
+        } else if word.eq_ignore_ascii_case("loadlayout") {
+            if rest.is_empty() {
+                let names = crate::layout::named(data);
+                if names.is_empty() {
+                    "No layouts are kept by name; savelayout <name> keeps this one.".to_owned()
                 } else {
-                    self.scroll.bottom();
+                    format!(
+                        "loadlayout <name> takes one of these: {}.",
+                        names.join(", ")
+                    )
                 }
-                true
+            } else {
+                match crate::layout::load(&crate::layout::named_path(data, rest)) {
+                    Ok(Some(layout)) => {
+                        self.use_layout(layout);
+                        self.keep_layout(seat, data);
+                        format!("The layout {rest} is this screen's now.")
+                    }
+                    Ok(None) => format!("No layout is kept as {rest}."),
+                    Err(why) => why,
+                }
             }
-            _ => match self.input.key(key) {
-                Edited::Changed => {
-                    self.history.reset();
-                    true
+        } else if word.eq_ignore_ascii_case("layout") {
+            return Some(self.layout_command(rest, seat, data));
+        } else {
+            return None;
+        };
+        Some(vec![said])
+    }
+
+    /// `layout import <file>`, `layout fit`, `layout default`: what was
+    /// done.
+    fn layout_command(&mut self, rest: &str, seat: &Seat, data: &Path) -> Vec<String> {
+        let (verb, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        let area = self.area;
+        match verb.to_ascii_lowercase().as_str() {
+            "import" if !after.trim().is_empty() => {
+                let file = Path::new(after.trim().trim_matches('"'));
+                let text = match std::fs::read_to_string(file) {
+                    Ok(text) => text,
+                    Err(why) => return vec![format!("{} cannot be read: {why}", file.display())],
+                };
+                match crate::layout::vellum::import(&text) {
+                    Ok((layout, left)) => {
+                        self.use_layout(layout);
+                        self.keep_layout(seat, data);
+                        let mut said = vec![format!(
+                            "The Vellum layout {} is this screen's now.",
+                            file.display()
+                        )];
+                        if !left.is_empty() {
+                            said.push("Not brought:".to_owned());
+                            said.extend(left);
+                        }
+                        said
+                    }
+                    Err(why) => vec![format!("{} is not brought: {why}", file.display())],
                 }
-                Edited::Moved => true,
-                Edited::Not => false,
-            },
+            }
+            "fit" => {
+                self.layout(seat, data, area).fit(area);
+                self.keep_layout(seat, data);
+                vec!["The layout is fitted to this terminal.".to_owned()]
+            }
+            "default" => {
+                self.use_layout(Layout::default_for(area));
+                self.keep_layout(seat, data);
+                vec!["The layout is Hydra's own again.".to_owned()]
+            }
+            _ => vec![
+                "layout import <Vellum layout file>: take a Vellum layout as this screen's; \
+                 layout fit: fit it to this terminal; layout default: Hydra's own again."
+                    .to_owned(),
+            ],
         }
     }
 
-    /// The wheel turned on the story: back (`up`) or forward three lines.
-    pub fn wheel(&mut self, up: bool, seat: &Seat) {
-        let story = seat.story();
-        let (first, last) = (story.dropped, story.dropped + story.lines.len() as u64);
-        drop(story);
-        if up {
-            self.scroll.back(3, (first, last));
-        } else {
-            self.scroll.forward(3, last);
+    /// The tab of the window in use after (`forward`) or before the one
+    /// shown.
+    fn step_tab(&mut self, forward: bool) {
+        let focus = self.focus;
+        if let Some(window) = self
+            .layout
+            .as_mut()
+            .and_then(|layout| layout.windows.get_mut(focus))
+        {
+            let count = window.tabs.len().max(1);
+            window.showing = if forward {
+                (window.showing + 1) % count
+            } else {
+                (window.showing + count - 1) % count
+            };
         }
+    }
+
+    /// The window after (`forward`) or before put in use.
+    fn step_focus(&mut self, forward: bool) {
+        let count = self
+            .layout
+            .as_ref()
+            .map_or(0, |layout| layout.windows.len());
+        if count == 0 {
+            return;
+        }
+        self.focus = if forward {
+            (self.focus + 1) % count
+        } else {
+            (self.focus + count - 1) % count
+        };
+    }
+
+    /// The first tab with lines it has not shown, shown and in use.
+    fn unread_tab(&mut self, seat: &Seat) {
+        let story = seat.story();
+        let Some(layout) = &self.layout else {
+            return;
+        };
+        let found = layout.windows.iter().enumerate().find_map(|(at, window)| {
+            window.tabs.iter().enumerate().find_map(|(tab, widget)| {
+                let fresh = tab != window.showing
+                    && Self::heard(widget, &story).is_some_and(|heard| {
+                        self.seen.get(&(at, tab)).is_some_and(|seen| heard > *seen)
+                    });
+                fresh.then_some((at, tab))
+            })
+        });
+        drop(story);
+        if let Some((at, tab)) = found {
+            self.show_tab(at, tab);
+        }
+    }
+
+    /// Do `action` on this screen: the line it sends, when it sends one.
+    pub fn act(&mut self, action: Action, seat: &Seat, data: &Path) -> Option<String> {
+        let page = self.page();
+        let scroll = |screen: &mut Self, up: bool, by: u64| {
+            if let Some(at) = screen.scrolled() {
+                screen.scroll_by(at, up, by, seat);
+            }
+        };
+        match action {
+            Action::SendOrRepeat if self.input.text().trim().is_empty() => {
+                return self.history.ago(1);
+            }
+            Action::SendOrRepeat => self.enter(seat, data),
+            Action::RepeatLast => return self.history.ago(1),
+            Action::RepeatSecondLast => return self.history.ago(2),
+            Action::HistoryBack => self.input.change(|text| self.history.walk(true, text)),
+            Action::HistoryForward => self.input.change(|text| self.history.walk(false, text)),
+            Action::ClearInput => {
+                let held = self
+                    .scrolled()
+                    .map(|at| (at, self.scroll_of(at).following()));
+                if let Some((at, false)) = held {
+                    self.scroll_of(at).bottom();
+                } else {
+                    self.input.take();
+                    self.history.reset();
+                }
+            }
+            Action::ScrollPageUp => scroll(self, true, page),
+            Action::ScrollPageDown => scroll(self, false, page),
+            Action::ScrollLineUp => scroll(self, true, 1),
+            Action::ScrollLineDown => scroll(self, false, 1),
+            Action::ScrollTop => {
+                if let Some(at) = self.scrolled()
+                    && let Some((first, _)) = self.span(at, seat)
+                {
+                    self.scroll_of(at).top(first);
+                }
+            }
+            Action::ScrollBottom => {
+                if let Some(at) = self.scrolled() {
+                    self.scroll_of(at).bottom();
+                }
+            }
+            Action::NextWindow => self.step_focus(true),
+            Action::PreviousWindow => self.step_focus(false),
+            Action::NextTab => self.step_tab(true),
+            Action::PreviousTab => self.step_tab(false),
+            Action::NextUnreadTab => self.unread_tab(seat),
+            Action::TargetNext | Action::TargetPrevious => {
+                if action == Action::TargetNext {
+                    let mut typed = self.input.text().to_owned();
+                    if self.completing.tab(&mut typed, &self.history) {
+                        self.input.set(&typed);
+                        return None;
+                    }
+                }
+                let snapshot = seat.snapshot()?;
+                let targeting = &snapshot.state.targeting;
+                return hydra_ui::widget::target(
+                    targeting.ids(),
+                    targeting.current(),
+                    action == Action::TargetNext,
+                );
+            }
+            Action::TargetClear => return Some("target clear".to_owned()),
+            Action::Arrange => self.arranging = !self.arranging,
+            Action::Find
+            | Action::FindNext
+            | Action::FindPrevious
+            | Action::DrawerTop
+            | Action::DrawerBottom
+            | Action::DrawerLeft
+            | Action::DrawerRight
+            | Action::Lock
+            | Action::Set(_)
+            | Action::Character(_) => {}
+        }
+        None
+    }
+
+    /// `made`, a key's macro, done on `seat`: its lines sent, a wait
+    /// between them kept for later; its text put in the command line; its
+    /// action done; its hotbar button pressed.
+    pub fn macro_done(&mut self, made: &Macro, seat: &Seat, data: &Path) {
+        match made {
+            Macro::Send(_) => {
+                let Ok(steps) = made.steps() else {
+                    return;
+                };
+                let now = Instant::now();
+                let mut at = now;
+                for step in steps {
+                    match step {
+                        Step::Wait(wait) => at += wait,
+                        Step::Line(line) if at <= now => self.send(&line, seat, data),
+                        Step::Line(line) => self.later.push((at, line)),
+                    }
+                }
+            }
+            Macro::Fill(text) => self.input.set(text),
+            Macro::Act(action) => {
+                if let Some(line) = self.act(*action, seat, data) {
+                    self.send(&line, seat, data);
+                }
+            }
+            Macro::Hotbar { bar, button } => {
+                let symbol = seat.symbols(data).0;
+                let (file, _) =
+                    hydra_board::hotbars::hotbars_for(data, seat.instance.as_deref(), &seat.name);
+                let pressed = {
+                    let story = seat.story();
+                    story.world().map(|world| {
+                        hydra_board::hotbars::hotbar_command(&file, (bar, button), &world, symbol)
+                    })
+                };
+                match pressed {
+                    Some(Ok(command)) => self.send(&command, seat, data),
+                    Some(Err(why)) => {
+                        let said = Notice::line(NoticeKind::Warn, why).answering();
+                        seat.story().push(Shown::Said(said));
+                    }
+                    None => {}
+                }
+            }
+        }
+    }
+
+    /// The lines whose wait is over by `now`, sent; how long until the next
+    /// is due.
+    pub fn send_due(&mut self, seat: &Seat, data: &Path, now: Instant) -> Option<Duration> {
+        let (due, kept): (Vec<_>, Vec<_>) = self.later.drain(..).partition(|(at, _)| *at <= now);
+        self.later = kept;
+        for (_, line) in due {
+            self.send(&line, seat, data);
+        }
+        self.later
+            .iter()
+            .map(|(at, _)| at.saturating_duration_since(now))
+            .min()
+    }
+
+    /// `key` pressed on this screen, bound to nothing: whether it was
+    /// taken.
+    pub fn key(&mut self, key: &Key, seat: &Seat, data: &Path) -> Option<Asked> {
+        if self.arranging {
+            return Some(self.arrange_key(key, seat, data));
+        }
+        match key.name.as_str() {
+            "Enter" if !key.mods.commands() => self.enter(seat, data),
+            "ArrowLeft" if key.mods == Mods(Mods::ALT) => self.step_tab(false),
+            "ArrowRight" if key.mods == Mods(Mods::ALT) => self.step_tab(true),
+            "F6" => self.step_focus(!key.mods.has(Mods::SHIFT)),
+            "F2" => self.arranging = true,
+            _ => {
+                return match self.input.key(key) {
+                    Edited::Changed => {
+                        self.history.reset();
+                        Some(Asked::default())
+                    }
+                    Edited::Moved => Some(Asked::default()),
+                    Edited::Not => None,
+                };
+            }
+        }
+        Some(Asked::default())
+    }
+
+    /// `key` pressed while arranging.
+    fn arrange_key(&mut self, key: &Key, seat: &Seat, data: &Path) -> Asked {
+        let area = self.area;
+        let mut focus = self.focus;
+        let layout = self.layout(seat, data, area);
+        let asked = arrange::key(layout, &mut focus, key, area);
+        self.focus = focus;
+        match asked {
+            arrange::Asked::Done => {
+                self.arranging = false;
+                self.keep_layout(seat, data);
+                Asked::default()
+            }
+            arrange::Asked::AddWindow => Asked {
+                catalog: Some(false),
+                ..Asked::default()
+            },
+            arrange::Asked::AddTab => Asked {
+                catalog: Some(true),
+                ..Asked::default()
+            },
+            arrange::Asked::Nothing => Asked::default(),
+        }
+    }
+
+    /// `widget`, chosen from the catalog: a tab of the window in use
+    /// (`tab`), or a window of its own beside it.
+    pub fn add(&mut self, widget: Widget, tab: bool, seat: &Seat, data: &Path) {
+        let area = self.area;
+        let focus = self.focus;
+        let layout = self.layout(seat, data, area);
+        if tab && let Some(window) = layout.windows.get_mut(focus) {
+            window.tabs.push(widget);
+            window.showing = window.tabs.len() - 1;
+            return;
+        }
+        let at = layout
+            .windows
+            .get(focus)
+            .map_or((0, 0), |window| (window.col + 2, window.row + 1));
+        layout.windows.push(arrange::new_window(widget, at, area));
+        self.focus = layout.windows.len() - 1;
+    }
+
+    /// The streams the character has heard, for the catalog.
+    #[must_use]
+    pub fn streams(seat: &Seat) -> Vec<String> {
+        seat.story().streams.ids().map(str::to_owned).collect()
+    }
+
+    /// The mouse pressed at `at` while arranging, on window `window`: a drag
+    /// begun when on its edges; the window put in use.
+    pub fn press(&mut self, window: usize, at: (u16, u16)) {
+        self.focus = window;
+        if self.arranging
+            && let Some(rect) = self.placed.get(window)
+        {
+            let rect = Rect::new(
+                rect.x,
+                rect.y.saturating_sub(self.top),
+                rect.width,
+                rect.height,
+            );
+            self.drag = arrange::drag_from(window, rect, (at.0, at.1.saturating_sub(self.top)));
+        }
+    }
+
+    /// The mouse dragged to `at`, a drag under way.
+    pub fn dragged(&mut self, at: (u16, u16)) {
+        let (Some(drag), Some(layout)) = (self.drag, self.layout.as_mut()) else {
+            return;
+        };
+        arrange::drag(
+            layout,
+            &drag,
+            (at.0, at.1.saturating_sub(self.top)),
+            self.area,
+        );
+    }
+
+    /// The mouse let go: a drag ended.
+    pub fn released(&mut self) {
+        self.drag = None;
+    }
+
+    /// Whether a drag is under way.
+    #[must_use]
+    pub const fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    /// The wheel turned over window `at`: back (`up`) or forward three
+    /// lines.
+    pub fn wheel(&mut self, at: usize, up: bool, seat: &Seat) {
+        if self.shown(at).is_some_and(Widget::has_lines) {
+            self.scroll_by(at, up, 3, seat);
+        }
+    }
+
+    /// A click on window `at`: put in use.
+    pub const fn focus_on(&mut self, at: usize) {
+        self.focus = at;
+    }
+
+    /// A click on window `at`'s tab `tab`: shown, the window in use.
+    pub fn show_tab(&mut self, at: usize, tab: usize) {
+        if let Some(window) = self
+            .layout
+            .as_mut()
+            .and_then(|layout| layout.windows.get_mut(at))
+            && tab < window.tabs.len()
+        {
+            window.showing = tab;
+        }
+        self.focus = at;
     }
 
     /// Text pasted: typed into the command line, each line break a space.
@@ -286,80 +850,307 @@ impl SeatScreen {
         self.asking.is_some()
     }
 
-    /// Draw the screen in `area`: the story, the status line and the
-    /// command line. Where the cursor goes.
+    /// The streams the layout shows in windows of their own, and whether
+    /// it shows Hydra's messages in one.
+    fn opened(&self) -> (Vec<String>, bool) {
+        let tabs = self
+            .layout
+            .iter()
+            .flat_map(|layout| &layout.windows)
+            .flat_map(|window| &window.tabs);
+        let mut open = Vec::new();
+        let mut hydra = false;
+        for widget in tabs {
+            match widget {
+                Widget::Stream(id) => open.push(id.clone()),
+                Widget::Hydra => hydra = true,
+                _ => {}
+            }
+        }
+        (open, hydra)
+    }
+
+    /// How many lines `widget`, a text widget, has heard; `None` for one
+    /// that is not text.
+    fn heard(widget: &Widget, story: &hydra_ui::Story) -> Option<u64> {
+        match widget {
+            Widget::Story => Some(story.heard),
+            Widget::Hydra => Some(story.told),
+            Widget::Stream(id) => Some(story.streams.get(id).map_or(0, |kept| kept.heard)),
+            _ => None,
+        }
+    }
+
+    /// Draw the screen in `area`: the layout's windows, and the command
+    /// line at the foot; `others` the characters a window may follow.
+    /// Where the cursor goes.
     pub fn draw(
         &mut self,
         buf: &mut Buffer,
         area: Rect,
-        seat: &Seat,
+        (seat, others, data): (&Seat, &[Arc<Seat>], &Path),
         (colors, hits): (&Colors, &mut Hits),
     ) -> Option<(u16, u16)> {
-        if area.height < 3 {
+        if area.height < 2 {
             return None;
         }
-        let story_area = Rect::new(area.x, area.y, area.width, area.height - 2);
-        let status_area = Rect::new(area.x, area.y + area.height - 2, area.width, 1);
+        self.read_history(seat, data);
+        self.completing.symbol = seat.symbol();
+        let words = seat.command_words();
+        if self.completing.words != words {
+            self.completing.words = words;
+        }
+        let windows_area = Rect::new(area.x, area.y, area.width, area.height - 1);
         let input_area = Rect::new(area.x, area.y + area.height - 1, area.width, 1);
-        let lines = crate::story::lines(&seat.story(), colors);
-        self.page = story_area.height;
-        self.below = draw_lines(buf, story_area, &lines, self.scroll, hits, Some(self.id));
-        let snapshot = seat.snapshot();
-        status(
-            buf,
-            status_area,
-            seat,
-            snapshot.as_deref(),
-            colors,
-            self.below,
-        );
+        self.area = (windows_area.width, windows_area.height);
+        self.top = windows_area.y;
+        let size = self.area;
+        let arranging = self.arranging;
+        let layout = self.layout(seat, data, size);
+        if arranging && (layout.cols, layout.rows) != size {
+            layout.fit(size);
+        }
+        let layout = layout.clone();
+        let placed: Vec<Rect> = layout
+            .placed(size)
+            .into_iter()
+            .map(|rect| {
+                Rect::new(
+                    rect.x + windows_area.x,
+                    rect.y + windows_area.y,
+                    rect.width,
+                    rect.height,
+                )
+            })
+            .collect();
+        if self.focus >= placed.len() {
+            self.focus = 0;
+        }
+        let story = seat.story();
+        let own_snapshot = seat.snapshot();
+        let (open, hydra) = self.opened();
+        for (at, (window, rect)) in layout.windows.iter().zip(&placed).enumerate() {
+            let followed = window.follows.as_deref().and_then(|name| {
+                others.iter().find(|other| {
+                    crate::hub::roster_name(&other.game, &other.name).eq_ignore_ascii_case(name)
+                })
+            });
+            let snapshot = followed.map_or_else(|| own_snapshot.clone(), |other| other.snapshot());
+            let seen = Seen {
+                seat: self.id,
+                own: followed.is_none(),
+                who: followed.map(|other| other.name.as_str()),
+                story: &story,
+                snapshot: snapshot.as_deref(),
+                colors,
+                open: &open,
+                hydra,
+            };
+            hits.add(*rect, Target::Window(at));
+            let inside = self.frame(buf, *rect, (at, window), (&seen, hits));
+            let Some(widget) = window.shown() else {
+                continue;
+            };
+            if let Some(heard) = Self::heard(widget, &story) {
+                self.seen.insert((at, window.showing), heard);
+            }
+            let scroll = self
+                .scrolls
+                .get(&(at, window.showing))
+                .copied()
+                .unwrap_or_default();
+            let drawn = crate::widgets::draw(widget, buf, inside, (&seen, hits), scroll);
+            if drawn.below > 0 && window.border != Border::None && rect.height > 1 {
+                let note = format!(" ↓{} ", drawn.below);
+                let width = u16::try_from(note.chars().count()).unwrap_or(0);
+                let x = rect.x + rect.width.saturating_sub(width + 1);
+                buf.set_string(
+                    x,
+                    rect.y + rect.height - 1,
+                    note,
+                    colors.text(Token::Warning),
+                );
+            }
+        }
+        drop(story);
+        if self.arranging {
+            arranging_marks(buf, &placed, self.focus, colors);
+        }
+        self.placed = placed;
+        if self.arranging {
+            let help = " Arranging: arrows move · Shift+arrows size · Tab next · a add · t tab · \
+                        x drop tab · d delete · b frame · f fit · r afresh · Enter done ";
+            let style = colors.text(Token::Canvas).bg(colors.color(Token::Accent));
+            buf.set_style(input_area, style);
+            buf.set_stringn(
+                input_area.x,
+                input_area.y,
+                help,
+                usize::from(input_area.width),
+                style,
+            );
+            return None;
+        }
         Some(self.input_line(buf, input_area, seat, colors))
     }
 
-    /// The command line: its prompt, and what is typed. Where the cursor
-    /// goes.
+    /// Window `at`'s frame and title, its tabs named in it: the inside left
+    /// for its widget.
+    fn frame(
+        &self,
+        buf: &mut Buffer,
+        rect: Rect,
+        (at, window): (usize, &crate::layout::Window),
+        (seen, hits): (&Seen<'_>, &mut Hits),
+    ) -> Rect {
+        let colors = seen.colors;
+        let border_type = match window.border {
+            Border::None => return rect,
+            Border::Plain => BorderType::Plain,
+            Border::Rounded => BorderType::Rounded,
+            Border::Double => BorderType::Double,
+            Border::Thick => BorderType::Thick,
+        };
+        let focused = at == self.focus;
+        Block::new()
+            .borders(Borders::ALL)
+            .border_type(border_type)
+            .border_style(colors.border(focused))
+            .style(colors.canvas())
+            .render(rect, buf);
+        let mut x = rect.x + 2;
+        let right = rect.x + rect.width.saturating_sub(2);
+        let mut put = |buf: &mut Buffer, text: &str, style, target: Option<Target>| {
+            if x >= right {
+                return;
+            }
+            let (end, _) = buf.set_stringn(x, rect.y, text, usize::from(right - x), style);
+            if let Some(target) = target {
+                hits.add(Rect::new(x, rect.y, end - x, 1), target);
+            }
+            x = end;
+        };
+        if let Some(title) = &window.title {
+            put(buf, &format!(" {title} "), colors.border(focused), None);
+            return inner(rect);
+        }
+        // The tabs, the one shown marked and those with new lines starred.
+        for (tab, widget) in window.tabs.iter().enumerate() {
+            let showing = tab == window.showing;
+            let mut name = widget.name().into_owned();
+            if let Some(who) = seen.who {
+                name = format!("{who}: {name}");
+            }
+            let fresh = !showing
+                && Self::heard(widget, seen.story).is_some_and(|heard| {
+                    self.seen.get(&(at, tab)).is_some_and(|seen| heard > *seen)
+                });
+            if fresh {
+                name.push('*');
+            }
+            let style = if showing && window.tabs.len() > 1 {
+                colors.chosen()
+            } else if showing {
+                colors.border(focused)
+            } else if fresh {
+                colors.text(Token::Warning)
+            } else {
+                colors.muted()
+            };
+            put(buf, &format!(" {name} "), style, Some(Target::Tab(at, tab)));
+        }
+        inner(rect)
+    }
+
+    /// The command line: its prompt, what is typed, and the ghost of the
+    /// rest of a line sent before. Where the cursor goes.
     fn input_line(&self, buf: &mut Buffer, area: Rect, seat: &Seat, colors: &Colors) -> (u16, u16) {
-        buf.set_style(
-            area,
-            colors.text(Token::Text).bg(colors.color(Token::Inset)),
-        );
+        let ground = colors.color(Token::Inset);
+        buf.set_style(area, colors.text(Token::Text).bg(ground));
         let prompt = format!("{} › ", seat.name);
-        let prompt_style = colors.text(Token::Accent).bg(colors.color(Token::Inset));
         let took = draw_row(
             buf,
             (area.x, area.y, area.width),
-            &[Piece::new(prompt, prompt_style)],
+            &[Piece::new(prompt, colors.text(Token::Accent).bg(ground))],
             &mut Hits::default(),
             None,
         );
         let width = area.width.saturating_sub(took + 1);
         let (shown, at) = self.input.shown(usize::from(width));
-        let style = colors.text(Token::Text).bg(colors.color(Token::Inset));
-        draw_row(
+        let typed = draw_row(
             buf,
             (area.x + took, area.y, width),
-            &[Piece::new(shown, style)],
+            &[Piece::new(shown, colors.text(Token::Text).bg(ground))],
             &mut Hits::default(),
             None,
         );
+        if self.input.at_end()
+            && let Some(rest) = hydra_ui::complete::ghost(self.input.text(), &self.history)
+        {
+            draw_row(
+                buf,
+                (area.x + took + typed, area.y, width.saturating_sub(typed)),
+                &[Piece::new(rest, colors.text(Token::Muted).bg(ground))],
+                &mut Hits::default(),
+                None,
+            );
+        }
         let at = u16::try_from(at).unwrap_or(0);
         (area.x + took + at, area.y)
     }
 
     /// When the screen needs drawing again with nothing new from the game:
     /// soon in roundtime, whose bar runs; at the next whole second, for the
-    /// clocks; or while a menu is waited for.
+    /// clocks; while a menu is waited for; or when a macro's next line is
+    /// due.
     #[must_use]
     pub fn due(&self, seat: &Seat) -> Duration {
         let snapshot = seat.snapshot();
         let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
-        if state.and_then(hydra_model::GameState::in_roundtime) == Some(true) || self.waiting() {
-            return Duration::from_millis(200);
-        }
-        state
-            .and_then(hydra_model::GameState::until_next_second)
-            .unwrap_or(Duration::from_secs(1))
+        let now = Instant::now();
+        let later = self
+            .later
+            .iter()
+            .map(|(at, _)| at.saturating_duration_since(now))
+            .min();
+        let clock = if state.and_then(hydra_model::GameState::in_roundtime) == Some(true)
+            || self.waiting()
+        {
+            Duration::from_millis(200)
+        } else {
+            state
+                .and_then(hydra_model::GameState::until_next_second)
+                .unwrap_or(Duration::from_secs(1))
+        };
+        later.map_or(clock, |later| later.min(clock))
     }
+}
+
+/// While arranging: the window in use marked with its size, each window's
+/// corner handle shown.
+fn arranging_marks(buf: &mut Buffer, placed: &[Rect], focus: usize, colors: &Colors) {
+    let mark = colors.text(Token::Canvas).bg(colors.color(Token::Accent));
+    for (at, rect) in placed.iter().enumerate() {
+        if rect.width == 0 || rect.height == 0 {
+            continue;
+        }
+        let corner = (rect.x + rect.width - 1, rect.y + rect.height - 1);
+        buf.set_string(corner.0, corner.1, "◢", mark);
+        if at == focus {
+            let said = format!(" {}×{} at {},{} ", rect.width, rect.height, rect.x, rect.y);
+            buf.set_stringn(rect.x, rect.y, said, usize::from(rect.width), mark);
+        }
+    }
+}
+
+/// A framed window's inside.
+const fn inner(rect: Rect) -> Rect {
+    Rect::new(
+        rect.x + 1,
+        rect.y + 1,
+        rect.width.saturating_sub(2),
+        rect.height.saturating_sub(2),
+    )
 }
 
 /// A line from the game -- a link's command -- checked and sent: never one
@@ -375,93 +1166,6 @@ fn from_game(seat: &Seat, line: &str, context: &Context) {
     }
 }
 
-/// A bar `width` cells wide, `percent` full, in `token`'s colour.
-#[must_use]
-pub fn bar(width: u16, percent: u32, token: Token, colors: &Colors) -> Vec<Piece> {
-    let width = u32::from(width);
-    let eighths = (percent.min(100) * width * 8 + 50) / 100;
-    let (whole, part) = (eighths / 8, eighths % 8);
-    let filled = colors.text(token).bg(colors.color(Token::Inset));
-    let empty = colors.text(Token::Muted).bg(colors.color(Token::Inset));
-    let mut pieces = vec![Piece::new("█".repeat(whole as usize), filled)];
-    let mut used = whole;
-    if part > 0 && used < width {
-        pieces.push(Piece::new(EIGHTHS[part as usize - 1], filled));
-        used += 1;
-    }
-    pieces.push(Piece::new(
-        " ".repeat((width - used.min(width)) as usize),
-        empty,
-    ));
-    pieces
-}
-
-/// The status line: the character and how it is connected, its vitals as
-/// short bars, its roundtime and cast time, and the room; and how many lines
-/// are below while the story is scrolled back.
-fn status(
-    buf: &mut Buffer,
-    area: Rect,
-    seat: &Seat,
-    snapshot: Option<&Snapshot>,
-    colors: &Colors,
-    below: usize,
-) {
-    buf.set_style(
-        area,
-        colors.text(Token::Text).bg(colors.color(Token::Surface)),
-    );
-    let on = |token: Token| colors.text(token).bg(colors.color(Token::Surface));
-    let (said, token) = hydra_board::connection(seat.lifecycle());
-    let mut pieces = vec![
-        Piece::new(format!(" {} ", seat.name), on(Token::Accent)),
-        Piece::new(format!("{said} "), on(token)),
-    ];
-    if let Some(snapshot) = snapshot {
-        let state = &snapshot.state;
-        let view = PlayView::project(state, seat.lifecycle(), state.game_time_now());
-        for (vital, token) in
-            view.vitals
-                .iter()
-                .zip([Token::Health, Token::Mana, Token::Stamina, Token::Spirit])
-        {
-            let Some(amount) = &vital.vital else {
-                continue;
-            };
-            let label: String = vital.label.chars().take(2).collect();
-            pieces.push(Piece::new(format!("│ {label} "), on(Token::Muted)));
-            pieces.extend(bar(6, amount.percent, token, colors));
-            let number = amount.current.map_or_else(
-                || format!(" {}%", amount.percent),
-                |current| format!(" {current}"),
-            );
-            pieces.push(Piece::new(format!("{number} "), on(Token::Text)));
-        }
-        if let Some(rt) = view.roundtime.filter(|left| *left > 0) {
-            pieces.push(Piece::new(format!("│ RT {rt} "), on(Token::Warning)));
-        }
-        if let Some(ct) = view.casttime.filter(|left| *left > 0) {
-            pieces.push(Piece::new(format!("│ CT {ct} "), on(Token::Mana)));
-        }
-        if let Some(title) = &view.room.title {
-            pieces.push(Piece::new(format!("│ {title} "), on(Token::RoomName)));
-        }
-    }
-    if below > 0 {
-        pieces.push(Piece::new(
-            format!("│ ↓ {below} more (Esc) "),
-            on(Token::Warning),
-        ));
-    }
-    draw_row(
-        buf,
-        (area.x, area.y, area.width),
-        &pieces,
-        &mut Hits::default(),
-        None,
-    );
-}
-
 /// The seat of number `id` among `seats`.
 #[must_use]
 pub fn find(seats: &[Arc<Seat>], id: u32) -> Option<&Arc<Seat>> {
@@ -471,33 +1175,88 @@ pub fn find(seats: &[Arc<Seat>], id: u32) -> Option<&Arc<Seat>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::text::plain;
 
-    /// A bar fills its width as its percent says, by eighths of a cell.
-    #[test]
-    fn a_bar_fills_by_eighths() {
-        let colors = Colors::default();
-        let half = plain(&bar(4, 50, Token::Health, &colors));
-        assert_eq!(half, "██  ");
-        let some = plain(&bar(4, 30, Token::Health, &colors));
-        assert_eq!(some.chars().count(), 4);
-        assert!(some.starts_with('█'));
-        assert_eq!(plain(&bar(4, 100, Token::Health, &colors)), "████");
-        assert_eq!(plain(&bar(4, 0, Token::Health, &colors)), "    ");
+    fn folder(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-tui-seat-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("layouts")).expect("made");
+        dir
     }
 
-    /// What is typed is sent and kept in the history; the arrows walk it.
+    /// What is typed is sent and kept in the history; walking it back
+    /// brings it again.
     #[test]
     fn what_is_typed_is_sent_and_walked() {
+        let dir = folder("typed");
         let (seat, mut typed) = Seat::idle(1, "Ashryn");
         let mut screen = SeatScreen::new(1);
         for c in "look".chars() {
-            screen.key(&Key::typing(c), &seat);
+            screen.key(&Key::typing(c), &seat, &dir);
         }
-        screen.key(&Key::named("Enter"), &seat);
+        screen.key(&Key::named("Enter"), &seat, &dir);
         assert_eq!(typed.try_recv().ok().as_deref(), Some("look"));
         assert!(screen.input.is_empty());
-        screen.key(&Key::named("ArrowUp"), &seat);
+        screen.act(Action::HistoryBack, &seat, &dir);
         assert_eq!(screen.input.text(), "look");
+        assert_eq!(
+            screen.act(Action::RepeatLast, &seat, &dir).as_deref(),
+            Some("look")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A macro's lines are sent, those after a wait once it is over; its
+    /// text fills the command line.
+    #[test]
+    fn a_macro_sends_and_waits() {
+        let dir = folder("macro");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.macro_done(&Macro::Send("stand\rs0.05\rhide".to_owned()), &seat, &dir);
+        assert_eq!(typed.try_recv().ok().as_deref(), Some("stand"));
+        assert!(typed.try_recv().is_err(), "not yet");
+        std::thread::sleep(Duration::from_millis(80));
+        screen.send_due(&seat, &dir, Instant::now());
+        assert_eq!(typed.try_recv().ok().as_deref(), Some("hide"));
+        screen.macro_done(&Macro::Fill("cast at ".to_owned()), &seat, &dir);
+        assert_eq!(screen.input.text(), "cast at ");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The screen's own commands keep a layout by name and take it back.
+    #[test]
+    fn a_layout_is_kept_by_name_and_taken_back() {
+        let dir = folder("named");
+        let (seat, mut typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((100, 40)));
+        screen.send(".savelayout hunting", &seat, &dir);
+        hydra_board::store::flush();
+        assert!(typed.try_recv().is_err(), "the screen's own, not sent");
+        assert_eq!(crate::layout::named(&dir), ["hunting"]);
+        screen.use_layout(Layout::default_for((60, 20)));
+        screen.send(".loadlayout hunting", &seat, &dir);
+        assert_eq!(screen.layout_now().map(|layout| layout.cols), Some(100));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// F6 moves the window in use round them; Alt+arrows step its tabs.
+    #[test]
+    fn the_window_in_use_and_its_tabs_step() {
+        let dir = folder("focus");
+        let (seat, _typed) = Seat::idle(1, "Ashryn");
+        let mut screen = SeatScreen::new(1);
+        screen.use_layout(Layout::default_for((100, 40)));
+        screen.key(&Key::named("F6"), &seat, &dir);
+        assert_eq!(screen.focus, 1);
+        let alt_right = Key {
+            name: "ArrowRight".to_owned(),
+            text: None,
+            mods: Mods(Mods::ALT),
+        };
+        screen.key(&alt_right, &seat, &dir);
+        assert_eq!(screen.layout_now().expect("laid out").windows[1].showing, 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

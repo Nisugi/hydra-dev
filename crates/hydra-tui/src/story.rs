@@ -1,91 +1,115 @@
 //! A character's story as a terminal shows it: each line the game sent, a
 //! line typed after its prompt, Hydra's answers, in the colours the windows
-//! give them; a prompt again with nothing between left out.
+//! give them; which lines are drawn decided as the windows decide
+//! (`hydra_ui::lines`): a prompt again with nothing between left out, a
+//! stream's line left to its own window when one is open.
 
-use hydra_session::{Notice, NoticeKind};
-use hydra_ui::theme::Token;
-use hydra_ui::{Shown, Story, StyledRun};
+use hydra_session::Notice;
+use hydra_session::notice::Body;
+use hydra_ui::lines::{Lines, Prompts, hydras_command, notice_runs, notice_token};
+use hydra_ui::theme::{Token, hex};
+use hydra_ui::{RunLink, Shown, Story, StyledRun};
 
 use crate::text::{Line, Piece};
 use crate::theme::Colors;
-
-/// The token a notice of `kind` is said in.
-#[must_use]
-pub const fn notice_token(kind: NoticeKind) -> Token {
-    match kind {
-        NoticeKind::Error => Token::Wrong,
-        NoticeKind::Warn => Token::Warning,
-        NoticeKind::Info => Token::Hydra,
-        NoticeKind::Debug => Token::Muted,
-    }
-}
 
 /// `runs` as a line of pieces.
 #[must_use]
 pub fn runs_line(runs: &[StyledRun], colors: &Colors) -> Line {
     runs.iter()
-        .map(|run| Piece {
-            text: run.text.clone(),
-            style: colors.run(run),
-            link: run.link.clone(),
-        })
+        .map(|run| Piece::linked(run.text.clone(), colors.run(run), run.link.clone()))
         .collect()
 }
 
-/// `notice` as lines, each in its kind's colour.
+/// `notice` as lines, each in its kind's colour; a linked table's links
+/// kept, Hydra's own commands marked as such.
 #[must_use]
 pub fn notice_lines(notice: &Notice, colors: &Colors) -> Vec<Line> {
-    let style = colors.text(notice_token(notice.kind));
-    notice
-        .lines()
-        .iter()
-        .map(|line| vec![Piece::new(line.clone(), style)])
-        .collect()
+    let token = notice_token(notice.kind);
+    let style = colors.text(token);
+    match &notice.body {
+        Body::Lines(lines) | Body::Mono(lines) => lines
+            .iter()
+            .map(|line| vec![Piece::new(line.clone(), style)])
+            .collect(),
+        Body::Linked { spans, .. } => {
+            let color = hex(colors.palette().get(token));
+            spans
+                .iter()
+                .map(|line| {
+                    notice_runs(line, &color)
+                        .iter()
+                        .map(|run| {
+                            let mut piece =
+                                Piece::linked(run.text.clone(), colors.run(run), run.link.clone());
+                            piece.own = matches!(
+                                &run.link,
+                                Some(RunLink::Command { command }) if hydras_command(line, command)
+                            );
+                            piece
+                        })
+                        .collect()
+                })
+                .collect()
+        }
+    }
 }
 
-/// The story's lines, each numbered as the story numbers it, oldest first.
-/// A prompt that only repeats the one before, nothing between, is left out.
+/// The story's lines drawn as `options` say, each numbered as the story
+/// numbers it, oldest first: the streams `open` shown by windows of their
+/// own, and Hydra's messages by one of its own when `hydra`.
 #[must_use]
-pub fn lines(story: &Story, colors: &Colors) -> Vec<(u64, Line)> {
+pub fn lines(
+    story: &Story,
+    colors: &Colors,
+    (open, hydra): (&[String], bool),
+    options: Lines,
+) -> Vec<(u64, Line)> {
     let mut drawn: Vec<(u64, Line)> = Vec::with_capacity(story.lines.len());
-    let mut last_prompt = false;
-    for (at, (_, shown)) in story.lines.iter().enumerate() {
+    let mut prompts = Prompts::default();
+    for (at, (stamp, shown)) in story.lines.iter().enumerate() {
+        if !prompts.shows(shown, (open, hydra), options) {
+            continue;
+        }
         let number = story.dropped + at as u64;
-        let mut push = |line: Line| drawn.push((number, line));
         match shown {
             Shown::Game(runs) | Shown::From(_, runs) => {
-                push(runs_line(runs, colors));
-                last_prompt = false;
+                drawn.push((
+                    number,
+                    runs_line(&options.stamped_runs(*stamp, runs), colors),
+                ));
             }
             Shown::Typed { prompt, line } => {
-                push(vec![
-                    Piece::new(prompt.clone(), colors.muted()),
-                    Piece::new(line.clone(), colors.text(Token::Command)),
-                ]);
-                last_prompt = false;
+                let typed = options.stamped(*stamp, line);
+                drawn.push((
+                    number,
+                    vec![
+                        Piece::new(prompt.clone(), colors.muted()),
+                        Piece::new(typed, colors.text(Token::Command)),
+                    ],
+                ));
             }
             Shown::Prompt(prompt) => {
-                if !last_prompt {
-                    push(vec![Piece::new(prompt.clone(), colors.muted())]);
-                }
-                last_prompt = true;
+                drawn.push((number, vec![Piece::new(prompt.clone(), colors.muted())]));
             }
-            Shown::Gap => {
-                push(vec![Piece::new(
+            Shown::Gap => drawn.push((
+                number,
+                vec![Piece::new(
                     "… lines were lost here …",
                     colors.text(Token::Warning),
-                )]);
-                last_prompt = false;
-            }
-            Shown::Hydra(text) => {
-                push(vec![Piece::new(text.clone(), colors.text(Token::Hydra))]);
-                last_prompt = false;
-            }
+                )],
+            )),
+            Shown::Hydra(text) => drawn.push((
+                number,
+                vec![Piece::new(
+                    options.stamped(*stamp, text),
+                    colors.text(Token::Hydra),
+                )],
+            )),
             Shown::Said(notice) => {
                 for line in notice_lines(notice, colors) {
                     drawn.push((number, line));
                 }
-                last_prompt = false;
             }
         }
     }
@@ -96,6 +120,13 @@ pub fn lines(story: &Story, colors: &Colors) -> Vec<(u64, Line)> {
 mod tests {
     use super::*;
     use crate::text::plain;
+
+    fn texts(story: &Story, open: &[String]) -> Vec<String> {
+        lines(story, &Colors::default(), (open, false), Lines::default())
+            .iter()
+            .map(|(_, line)| plain(line))
+            .collect()
+    }
 
     /// A prompt again with nothing between is shown once; a typed line
     /// follows its prompt.
@@ -109,8 +140,18 @@ mod tests {
             prompt: ">".to_owned(),
             line: "look".to_owned(),
         });
-        let lines = lines(&story, &Colors::default());
-        let texts: Vec<String> = lines.iter().map(|(_, line)| plain(line)).collect();
-        assert_eq!(texts, ["[Town Square]", ">", ">look"]);
+        assert_eq!(texts(&story, &[]), ["[Town Square]", ">", ">look"]);
+    }
+
+    /// A stream's line is left to its own window when one is open.
+    #[test]
+    fn a_streams_line_goes_to_its_open_window() {
+        let mut story = Story::default();
+        story.push(Shown::From(
+            "thoughts".to_owned(),
+            vec![StyledRun::plain("You hear the faint thoughts")],
+        ));
+        assert_eq!(texts(&story, &[]).len(), 1);
+        assert!(texts(&story, &["thoughts".to_owned()]).is_empty());
     }
 }

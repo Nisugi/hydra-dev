@@ -14,6 +14,14 @@ pub enum Target {
         /// The link.
         link: RunLink,
     },
+    /// One of Hydra's own commands, in a character's text: sent with its
+    /// command symbol.
+    Hydra {
+        /// Whose text.
+        seat: u32,
+        /// The command, without its symbol.
+        command: String,
+    },
     /// A character: its screen shown.
     Seat(u32),
     /// The hub shown.
@@ -22,6 +30,8 @@ pub enum Target {
     Button(String),
     /// A window of the screen's layout, by its place: the focus given it.
     Window(usize),
+    /// A tab of a window: its window's place, and its own.
+    Tab(usize, usize),
 }
 
 /// The places a click can find in the frame last drawn.
@@ -37,6 +47,24 @@ impl Hits {
     /// A click in `rect` finds `target`.
     pub fn add(&mut self, rect: Rect, target: Target) {
         self.0.push((rect, target));
+    }
+
+    /// The layout's window at `col`, `row`, under whatever is drawn in it.
+    #[must_use]
+    pub fn window_at(&self, col: u16, row: u16) -> Option<usize> {
+        self.0
+            .iter()
+            .rev()
+            .filter(|(rect, _)| {
+                col >= rect.x
+                    && col < rect.x.saturating_add(rect.width)
+                    && row >= rect.y
+                    && row < rect.y.saturating_add(rect.height)
+            })
+            .find_map(|(_, target)| match target {
+                Target::Window(at) => Some(*at),
+                _ => None,
+            })
     }
 
     /// What a click at `col`, `row` finds: the place drawn last there.

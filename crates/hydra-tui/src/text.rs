@@ -21,6 +21,9 @@ pub struct Piece {
     pub style: Style,
     /// What a click on it does.
     pub link: Option<RunLink>,
+    /// Its link's command is one of Hydra's own, sent with the command
+    /// symbol before it, not checked as the game's.
+    pub own: bool,
 }
 
 impl Piece {
@@ -31,6 +34,18 @@ impl Piece {
             text: text.into(),
             style,
             link: None,
+            own: false,
+        }
+    }
+
+    /// `text` drawn as `style`, a link doing `link`.
+    #[must_use]
+    pub fn linked(text: impl Into<String>, style: Style, link: Option<RunLink>) -> Self {
+        Self {
+            text: text.into(),
+            style,
+            link,
+            own: false,
         }
     }
 }
@@ -107,16 +122,18 @@ pub fn wrap(line: &[Piece], width: u16) -> Vec<Line> {
         .map(|row| {
             let mut pieces: Line = Vec::new();
             for (g, piece) in row {
+                let from = &line[piece];
                 match pieces.last_mut() {
                     Some(last)
-                        if last.style == line[piece].style && last.link == line[piece].link =>
+                        if last.style == from.style
+                            && last.link == from.link
+                            && last.own == from.own =>
                     {
                         last.text.push_str(g);
                     }
                     _ => pieces.push(Piece {
                         text: g.to_owned(),
-                        style: line[piece].style,
-                        link: line[piece].link.clone(),
+                        ..from.clone()
                     }),
                 }
             }
@@ -150,13 +167,17 @@ pub fn draw_row(
         if let (Some(link), Some(seat)) = (&piece.link, seat)
             && took > 0
         {
-            hits.add(
-                Rect::new(x + col, y, took, 1),
-                Target::Link {
+            let target = match link {
+                RunLink::Command { command } if piece.own => Target::Hydra {
+                    seat,
+                    command: command.clone(),
+                },
+                _ => Target::Link {
                     seat,
                     link: link.clone(),
                 },
-            );
+            };
+            hits.add(Rect::new(x + col, y, took, 1), target);
         }
         col += took;
     }
@@ -279,11 +300,11 @@ mod tests {
         };
         let pieces = vec![
             Piece::new("You see ", Style::new()),
-            Piece {
-                text: "a long sword".to_owned(),
-                style: Style::new().add_modifier(ratatui::style::Modifier::BOLD),
-                link: Some(link.clone()),
-            },
+            Piece::linked(
+                "a long sword",
+                Style::new().add_modifier(ratatui::style::Modifier::BOLD),
+                Some(link.clone()),
+            ),
         ];
         let wrapped = wrap(&pieces, 12);
         assert_eq!(wrapped.len(), 2);

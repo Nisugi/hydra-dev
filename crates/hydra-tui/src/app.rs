@@ -2,15 +2,21 @@
 //! that names every character and goes between them; and a menu over either
 //! when one is open.
 //!
-//! Keys everywhere: Ctrl+Q leaves, the characters playing on; Alt+0 the
-//! hub, Alt+1 to Alt+9 the characters in the bar's order; Ctrl+Page Up and
-//! Ctrl+Page Down the one before and after.
+//! Keys everywhere: Ctrl+Q leaves, the characters playing on; Alt+Home
+//! shows the hub; Alt+Page Up and Alt+Page Down the screen before and
+//! after, the hub first; a key bound to a character's screen (the keybinds'
+//! `Character` action) shows that character's. On a character's screen
+//! every other key does what the keybinds say (`keys.rs`), Hydra's own by
+//! default, before the screen's own keys and the command line.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use hydra_board::Glance;
+use hydra_board::binding::{Action, Macro};
+use hydra_board::{Glance, Seat};
 use hydra_ui::theme::Token;
+use hydra_ui::widget::Widget;
 use ratatui::Frame;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -18,6 +24,7 @@ use ratatui::layout::Rect;
 use crate::Context;
 use crate::hits::{Hits, Target};
 use crate::hub::HubScreen;
+use crate::keys::Keys;
 use crate::menu::{Done, Menu};
 use crate::seat::SeatScreen;
 use crate::text::{Piece, draw_row};
@@ -36,12 +43,18 @@ pub enum Screen {
     Seat(u32),
 }
 
-/// A menu showing, and whose: a character's object menu sends what is
-/// chosen on that character.
+/// A menu showing, and whose.
 #[derive(Debug)]
-struct Showing {
-    seat: u32,
-    menu: Menu<String>,
+enum Showing {
+    /// A game object's menu: what is chosen is sent on the character.
+    Object { seat: u32, menu: Menu<String> },
+    /// The catalog: what is chosen is added to the character's screen, a
+    /// window of its own or a tab of the one in use (`tab`).
+    Catalog {
+        seat: u32,
+        menu: Menu<Widget>,
+        tab: bool,
+    },
 }
 
 /// One terminal's screen and everything it keeps.
@@ -57,6 +70,7 @@ pub struct App {
     awaited: Option<String>,
     hub: HubScreen,
     seats: BTreeMap<u32, SeatScreen>,
+    keys: Keys,
     menu: Option<Showing>,
     hits: Hits,
     /// What to send the terminal besides the frame.
@@ -77,6 +91,7 @@ impl App {
     /// is on another computer.
     #[must_use]
     pub fn new(context: Context, seat: Option<String>, remote: bool) -> Self {
+        let keys = Keys::read(&context.data);
         let mut app = Self {
             context,
             remote,
@@ -84,6 +99,7 @@ impl App {
             awaited: seat,
             hub: HubScreen::default(),
             seats: BTreeMap::new(),
+            keys,
             menu: None,
             hits: Hits::default(),
             out: Vec::new(),
@@ -95,6 +111,9 @@ impl App {
         // What was told before this terminal came is not news to it.
         app.told_seen = app.context.sessions.told_since(0).0;
         app.find_awaited(&app.context.sessions.seats());
+        if let Some(why) = app.keys.problems.first() {
+            app.told = Some((Instant::now(), why.clone()));
+        }
         app
     }
 
@@ -110,7 +129,7 @@ impl App {
     }
 
     /// Show the character awaited, once it is seated.
-    fn find_awaited(&mut self, seats: &[std::sync::Arc<hydra_board::Seat>]) {
+    fn find_awaited(&mut self, seats: &[Arc<Seat>]) {
         let Some(awaited) = &self.awaited else {
             return;
         };
@@ -129,6 +148,11 @@ impl App {
         self.seats.entry(id).or_insert_with(|| SeatScreen::new(id))
     }
 
+    /// The seat of number `id`, while it is seated.
+    fn seat(&self, id: u32) -> Option<Arc<Seat>> {
+        crate::seat::find(&self.context.sessions.seats(), id).cloned()
+    }
+
     /// What the terminal said, done.
     pub fn up(&mut self, up: Up) {
         match up {
@@ -144,8 +168,8 @@ impl App {
         }
     }
 
-    /// Show the screen at `step` from the one shown, among the hub and the
-    /// characters in the bar's order.
+    /// Show the screen after (`forward`) or before the one shown, among the
+    /// hub and the characters in the bar's order.
     fn step_screen(&mut self, forward: bool) {
         let mut screens = vec![Screen::Hub];
         screens.extend(
@@ -168,145 +192,246 @@ impl App {
         self.screen = screens[next];
     }
 
+    /// A key pressed while a menu shows.
+    fn menu_key(&mut self, key: &Key) {
+        let data = self.context.data.clone();
+        match self.menu.take() {
+            Some(Showing::Object { seat, mut menu }) => match menu.key(key) {
+                Done::Chose(command) => self.send_from_game(seat, &command),
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Object { seat, menu }),
+            },
+            Some(Showing::Catalog {
+                seat,
+                mut menu,
+                tab,
+            }) => match menu.key(key) {
+                Done::Chose(widget) => {
+                    if let Some(found) = self.seat(seat) {
+                        self.seat_screen(seat).add(widget, tab, &found, &data);
+                    }
+                }
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Catalog { seat, menu, tab }),
+            },
+            None => {}
+        }
+    }
+
     /// A key pressed.
     fn key(&mut self, key: &Key) {
-        if let Some(showing) = &mut self.menu {
-            match showing.menu.key(key) {
-                Done::Chose(command) => {
-                    let seat = showing.seat;
-                    self.menu = None;
-                    self.send_from_game(seat, &command);
-                }
-                Done::Closed => self.menu = None,
-                Done::Open => {}
-            }
+        if self.menu.is_some() {
+            self.menu_key(key);
             return;
         }
-        let ctrl = key.mods == Mods(Mods::CTRL);
         let alt = key.mods == Mods(Mods::ALT);
         match key.name.as_str() {
-            "KeyQ" if ctrl => {
+            "KeyQ" if key.mods == Mods(Mods::CTRL) => {
                 self.leaving = true;
                 return;
             }
-            "PageUp" if ctrl => {
-                self.step_screen(false);
+            "Home" if alt => {
+                self.screen = Screen::Hub;
                 return;
             }
-            "PageDown" if ctrl => {
-                self.step_screen(true);
-                return;
-            }
-            name if alt && name.starts_with("Digit") => {
-                let n: usize = name["Digit".len()..].parse().unwrap_or(0);
-                if n == 0 {
-                    self.screen = Screen::Hub;
-                } else if let Some(seat) = self.context.sessions.seats().get(n - 1) {
-                    self.screen = Screen::Seat(seat.id);
-                }
+            "PageUp" | "PageDown" if alt => {
+                self.step_screen(key.name == "PageDown");
                 return;
             }
             _ => {}
         }
         match self.screen {
-            Screen::Hub => {
-                let glance = self.context.sessions.glance(Instant::now());
-                match self.hub.key(key, &glance) {
-                    Some(crate::hub::Asked::Show(id)) => self.screen = Screen::Seat(id),
-                    Some(crate::hub::Asked::Ask(request)) => {
-                        if let hydra_ui::HubRequest::Add(name) = &request {
-                            self.awaited = Some(name.clone());
-                        }
-                        self.context.sessions.ask(request, &self.context.runtime);
-                    }
-                    Some(crate::hub::Asked::Tell(said)) => {
-                        self.told = Some((Instant::now(), said));
-                    }
-                    None => {}
+            Screen::Hub => self.hub_key(key),
+            Screen::Seat(id) => self.seat_key(key, id),
+        }
+    }
+
+    /// A key pressed on the hub.
+    fn hub_key(&mut self, key: &Key) {
+        let glance = self.context.sessions.glance(Instant::now());
+        match self.hub.key(key, &glance) {
+            Some(crate::hub::Asked::Show(id)) => self.screen = Screen::Seat(id),
+            Some(crate::hub::Asked::Ask(request)) => {
+                if let hydra_ui::HubRequest::Add(name) = &request {
+                    self.awaited = Some(name.clone());
                 }
+                self.context.sessions.ask(request, &self.context.runtime);
             }
-            Screen::Seat(id) => {
-                let Some(seat) = crate::seat::find(&self.context.sessions.seats(), id).cloned()
-                else {
-                    self.screen = Screen::Hub;
-                    return;
-                };
-                self.seat_screen(id).key(key, &seat);
+            Some(crate::hub::Asked::Tell(said)) => {
+                self.told = Some((Instant::now(), said));
             }
+            None => {}
+        }
+    }
+
+    /// A key pressed on seat `id`'s screen: its binding done, or the
+    /// screen's own.
+    fn seat_key(&mut self, key: &Key, id: u32) {
+        let Some(seat) = self.seat(id) else {
+            self.screen = Screen::Hub;
+            return;
+        };
+        let data = self.context.data.clone();
+        let arranging = self.seats.get(&id).is_some_and(|screen| screen.arranging);
+        if !arranging && let Some(made) = self.keys.does(key, &seat) {
+            match made {
+                Macro::Act(Action::Character(n)) => {
+                    if let Some(seat) = self
+                        .context
+                        .sessions
+                        .seats()
+                        .get(usize::from(n).saturating_sub(1))
+                    {
+                        self.screen = Screen::Seat(seat.id);
+                    }
+                }
+                made => self.seat_screen(id).macro_done(&made, &seat, &data),
+            }
+            return;
+        }
+        let asked = self.seat_screen(id).key(key, &seat, &data);
+        if let Some(tab) = asked.and_then(|asked| asked.catalog) {
+            let entries = crate::arrange::catalog(&SeatScreen::streams(&seat));
+            let title = if tab { "Add a tab" } else { "Add a window" };
+            self.menu = Some(Showing::Catalog {
+                seat: id,
+                menu: Menu::new(title, entries, None),
+                tab,
+            });
         }
     }
 
     /// The mouse.
     fn mouse(&mut self, mouse: Mouse) {
         let (col, row) = (mouse.col, mouse.row);
-        if let Some(showing) = &mut self.menu {
+        if self.menu.is_some() {
             if mouse.kind == MouseKind::Down(Button::Left) {
-                match showing.menu.click(col, row) {
-                    Done::Chose(command) => {
-                        let seat = showing.seat;
-                        self.menu = None;
-                        self.send_from_game(seat, &command);
-                    }
-                    Done::Closed => self.menu = None,
-                    Done::Open => {}
-                }
+                self.menu_click(col, row);
             }
             return;
         }
+        let data = self.context.data.clone();
         match mouse.kind {
             MouseKind::ScrollUp | MouseKind::ScrollDown => {
                 if let Screen::Seat(id) = self.screen
-                    && let Some(seat) =
-                        crate::seat::find(&self.context.sessions.seats(), id).cloned()
+                    && let Some(at) = self.hits.window_at(col, row)
+                    && let Some(seat) = self.seat(id)
                 {
                     self.seat_screen(id)
-                        .wheel(mouse.kind == MouseKind::ScrollUp, &seat);
+                        .wheel(at, mouse.kind == MouseKind::ScrollUp, &seat);
                 }
             }
-            MouseKind::Down(Button::Left) => match self.hits.at(col, row).cloned() {
-                Some(Target::Link { seat, link }) => {
-                    let Some(found) =
-                        crate::seat::find(&self.context.sessions.seats(), seat).cloned()
-                    else {
-                        return;
-                    };
-                    let (context, remote) = (self.context.clone(), self.remote);
-                    let asked = self.seat_screen(seat).clicked(
-                        link,
-                        Some((col, row + 1)),
-                        &found,
-                        &context,
-                        remote,
-                    );
-                    self.out.extend(asked.down);
+            MouseKind::Drag(Button::Left) => {
+                if let Screen::Seat(id) = self.screen {
+                    self.seat_screen(id).dragged((col, row));
                 }
-                Some(Target::Seat(id)) => {
-                    if self.screen == Screen::Hub
-                        && self.hub.tab == crate::hub::Tab::Live
-                        && let Some(at) = self
-                            .context
-                            .sessions
-                            .seats()
-                            .iter()
-                            .position(|seat| seat.id == id)
-                        && self.hub.chosen != at
-                    {
-                        self.hub.chosen = at;
-                    } else {
-                        self.screen = Screen::Seat(id);
+            }
+            MouseKind::Up(Button::Left) => {
+                if let Screen::Seat(id) = self.screen
+                    && self.seats.get(&id).is_some_and(SeatScreen::dragging)
+                {
+                    self.seat_screen(id).released();
+                }
+            }
+            MouseKind::Down(Button::Left) => {
+                if let Screen::Seat(id) = self.screen
+                    && self.seats.get(&id).is_some_and(|screen| screen.arranging)
+                {
+                    if let Some(at) = self.hits.window_at(col, row) {
+                        self.seat_screen(id).press(at, (col, row));
+                    }
+                    let _ = &data;
+                    return;
+                }
+                self.click(col, row);
+            }
+            _ => {}
+        }
+    }
+
+    /// A click on a menu showing: an entry chosen, or the menu closed.
+    fn menu_click(&mut self, col: u16, row: u16) {
+        let data = self.context.data.clone();
+        match self.menu.take() {
+            Some(Showing::Object { seat, mut menu }) => match menu.click(col, row) {
+                Done::Chose(command) => self.send_from_game(seat, &command),
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Object { seat, menu }),
+            },
+            Some(Showing::Catalog {
+                seat,
+                mut menu,
+                tab,
+            }) => match menu.click(col, row) {
+                Done::Chose(widget) => {
+                    if let Some(found) = self.seat(seat) {
+                        self.seat_screen(seat).add(widget, tab, &found, &data);
                     }
                 }
-                Some(Target::Hub) => self.screen = Screen::Hub,
-                _ => {}
+                Done::Closed => {}
+                Done::Open => self.menu = Some(Showing::Catalog { seat, menu, tab }),
             },
-            _ => {}
+            None => {}
+        }
+    }
+
+    /// A click on the screen: what is under it done.
+    fn click(&mut self, col: u16, row: u16) {
+        match self.hits.at(col, row).cloned() {
+            Some(Target::Link { seat, link }) => {
+                let Some(found) = self.seat(seat) else {
+                    return;
+                };
+                let (context, remote) = (self.context.clone(), self.remote);
+                let window = self.hits.window_at(col, row);
+                let screen = self.seat_screen(seat);
+                if let Some(at) = window {
+                    screen.focus_on(at);
+                }
+                let asked = screen.clicked(link, Some((col, row + 1)), &found, &context, remote);
+                self.out.extend(asked.down);
+            }
+            Some(Target::Hydra { seat, command }) => {
+                if let Some(found) = self.seat(seat) {
+                    let symbol = found.symbols(&self.context.data).0;
+                    found.send(&format!("{symbol}{command}"));
+                }
+            }
+            Some(Target::Window(at)) => {
+                if let Screen::Seat(id) = self.screen {
+                    self.seat_screen(id).focus_on(at);
+                }
+            }
+            Some(Target::Tab(at, tab)) => {
+                if let Screen::Seat(id) = self.screen {
+                    self.seat_screen(id).show_tab(at, tab);
+                }
+            }
+            Some(Target::Seat(id)) => {
+                if self.screen == Screen::Hub
+                    && self.hub.tab == crate::hub::Tab::Live
+                    && let Some(at) = self
+                        .context
+                        .sessions
+                        .seats()
+                        .iter()
+                        .position(|seat| seat.id == id)
+                    && self.hub.chosen != at
+                {
+                    self.hub.chosen = at;
+                } else {
+                    self.screen = Screen::Seat(id);
+                }
+            }
+            Some(Target::Hub) => self.screen = Screen::Hub,
+            Some(Target::Button(_)) | None => {}
         }
     }
 
     /// `line`, chosen from a game's menu or link, sent on seat `id` as one
     /// from the game is.
     fn send_from_game(&self, id: u32, line: &str) {
-        let Some(seat) = crate::seat::find(&self.context.sessions.seats(), id).cloned() else {
+        let Some(seat) = self.seat(id) else {
             return;
         };
         let symbols = seat.symbols(&self.context.data);
@@ -323,7 +448,7 @@ impl App {
     }
 
     /// What is new on the board: what Hydra told, a character awaited now
-    /// seated, an object's menu answered.
+    /// seated, an object's menu answered, a macro's lines due.
     fn catch_up(&mut self, glance: &Glance, now: Instant) {
         let (seen, told) = self.context.sessions.told_since(self.told_seen);
         self.told_seen = seen;
@@ -336,12 +461,18 @@ impl App {
             self.told = Some((now, said.clone()));
         }
         self.find_awaited(&glance.seats);
+        let data = self.context.data.clone();
+        for seat in &glance.seats {
+            if let Some(screen) = self.seats.get_mut(&seat.id) {
+                screen.send_due(seat, &data, now);
+            }
+        }
         if self.menu.is_none()
             && let Screen::Seat(id) = self.screen
             && let Some(seat) = crate::seat::find(&glance.seats, id).cloned()
             && let Some(menu) = self.seat_screen(id).answered(&seat, now)
         {
-            self.menu = Some(Showing { seat: id, menu });
+            self.menu = Some(Showing::Object { seat: id, menu });
         }
         if let Screen::Seat(id) = self.screen
             && crate::seat::find(&glance.seats, id).is_none()
@@ -376,14 +507,29 @@ impl App {
             Screen::Seat(id) => {
                 if let Some(seat) = crate::seat::find(&glance.seats, id).cloned() {
                     let screen = self.seats.entry(id).or_insert_with(|| SeatScreen::new(id));
-                    cursor = screen.draw(buf, body, &seat, (&colors, &mut self.hits));
+                    cursor = screen.draw(
+                        buf,
+                        body,
+                        (&seat, &glance.seats, &self.context.data),
+                        (&colors, &mut self.hits),
+                    );
+                    if let Some(why) = screen.layout_problem.take() {
+                        self.told = Some((now, why));
+                    }
                 }
             }
         }
         self.seat_bar(buf, foot, &glance, now);
-        if let Some(showing) = &mut self.menu {
-            showing.menu.draw(buf, area, &colors, &mut self.hits);
-            cursor = None;
+        match &mut self.menu {
+            Some(Showing::Object { menu, .. }) => {
+                menu.draw(buf, area, &colors, &mut self.hits);
+                cursor = None;
+            }
+            Some(Showing::Catalog { menu, .. }) => {
+                menu.draw(buf, area, &colors, &mut self.hits);
+                cursor = None;
+            }
+            None => {}
         }
         if let Some((x, y)) = cursor {
             frame.set_cursor_position((x, y));
@@ -413,7 +559,7 @@ impl App {
         put(
             buf,
             &mut self.hits,
-            " 0 Hub ".to_owned(),
+            " Hub ".to_owned(),
             if shown(Screen::Hub) {
                 colors.chosen()
             } else {
@@ -429,12 +575,7 @@ impl App {
                 if let Some(health) = state.vital("health") {
                     text = format!("{text} ♥{}", health.percent);
                 }
-                let left = state
-                    .game_time_now()
-                    .zip(state.roundtime_ends)
-                    .map(|(now, ends)| ends.saturating_sub(now))
-                    .filter(|left| *left > 0);
-                if let Some(left) = left {
+                if let Some(left) = state.roundtime_remaining().filter(|left| *left > 0) {
                     text = format!("{text} RT{left}");
                 }
             }
@@ -472,8 +613,9 @@ impl App {
     pub fn due(&self) -> Duration {
         let soonest = match self.screen {
             Screen::Hub => Duration::from_secs(1),
-            Screen::Seat(id) => crate::seat::find(&self.context.sessions.seats(), id)
-                .and_then(|seat| self.seats.get(&id).map(|screen| screen.due(seat)))
+            Screen::Seat(id) => self
+                .seat(id)
+                .and_then(|seat| self.seats.get(&id).map(|screen| screen.due(&seat)))
                 .unwrap_or(Duration::from_secs(1)),
         };
         if self.told.is_some() {

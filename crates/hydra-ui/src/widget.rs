@@ -952,6 +952,23 @@ impl Category {
     }
 }
 
+/// The line that targets the creature after `current` in `ids`, the
+/// game's list of ones to attack, or before it (`forward` or not), round
+/// from the last to the first: the first, or the last, when none of them is
+/// targeted. None while the game lists nothing.
+#[must_use]
+pub fn target(ids: &[i64], current: Option<i64>, forward: bool) -> Option<String> {
+    let last = ids.len().checked_sub(1)?;
+    let at = current.and_then(|current| ids.iter().position(|id| *id == current));
+    let next = match (at, forward) {
+        (Some(at), true) if at < last => at + 1,
+        (_, true) => 0,
+        (Some(at), false) if at > 0 => at - 1,
+        (_, false) => last,
+    };
+    Some(format!("target #{}", ids[next]))
+}
+
 /// Seconds as a clock: `1:59`, or `1:02:03` past the hour.
 #[must_use]
 pub fn clock(seconds: u32) -> String {

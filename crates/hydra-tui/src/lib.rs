@@ -11,18 +11,22 @@
 //! [`wire`] is what they say to each other.
 
 pub mod app;
+pub mod arrange;
 pub mod backend;
 pub mod client;
 pub mod client_keys;
 pub mod edit;
 pub mod hits;
 pub mod hub;
+pub mod keys;
+pub mod layout;
 pub mod menu;
 pub mod relay;
 pub mod seat;
 pub mod story;
 pub mod text;
 pub mod theme;
+pub mod widgets;
 pub mod wire;
 
 use std::path::PathBuf;

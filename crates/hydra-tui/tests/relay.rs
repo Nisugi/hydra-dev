@@ -1,6 +1,11 @@
 //! A terminal attached over a real loopback connection: it says hello, is
 //! drawn a screen opened on the character it named, and what it types is
 //! sent on that character.
+#![expect(
+    clippy::expect_used,
+    clippy::panic,
+    reason = "the helpers fail the test on what it did not expect, as a test does"
+)]
 
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::time::{Duration, Instant};
@@ -50,7 +55,7 @@ fn drawn_until(terminal: &mut TcpStream, wanted: &str) -> String {
 fn a_terminal_is_drawn_its_character_and_types_on_it() {
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
     let sessions = Sessions::default();
-    let (seat, mut sent) = Seat::idle(1, "Ashryn");
+    let (seat, mut typed) = Seat::idle(1, "Ashryn");
     sessions.attach(seat);
     let mut terminal = attach(&sessions, &runtime, "GS3:Ashryn");
     wire::send_up(
@@ -72,7 +77,7 @@ fn a_terminal_is_drawn_its_character_and_types_on_it() {
     wire::send_up(&mut terminal, &Up::Key(Key::named("Enter"))).expect("entered");
     let until = Instant::now() + Duration::from_secs(5);
     let line = loop {
-        if let Ok(line) = sent.try_recv() {
+        if let Ok(line) = typed.try_recv() {
             break line;
         }
         assert!(Instant::now() < until, "nothing was sent");
