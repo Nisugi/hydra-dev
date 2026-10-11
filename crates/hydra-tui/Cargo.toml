@@ -15,6 +15,12 @@ hydra-ui = { path = "../hydra-ui" }
 hydra-model = { path = "../hydra-model" }
 hydra-protocol = { path = "../hydra-protocol" }
 hydra-session = { path = "../hydra-session" }
+# The minimap: the map built in, its areas laid out, each character followed.
+hydra-map = { path = "../hydra-map" }
+# The Travel widget: the places `.go2 save` keeps.
+hydra-travel = { path = "../hydra-travel" }
+# The skill trainer's website, for its widget.
+hydra-net = { path = "../hydra-net" }
 # The screen drawn as cells, then said to the terminal by Hydra's own
 # backend (`backend.rs`): no backend of ratatui's, so no console is asked
 # for in a process that may have none.
@@ -37,7 +43,6 @@ qrcode = { version = "0.14", default-features = false }
 
 [dev-dependencies]
 hydra-board = { path = "../hydra-board", features = ["inline"] }
-hydra-net = { path = "../hydra-net" }
 tokio = { version = "1", features = ["macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 [lints]

@@ -359,6 +359,8 @@ impl SeatScreen {
             }
         } else if word.eq_ignore_ascii_case("layout") {
             return Some(self.layout_command(rest, seat, data));
+        } else if word.eq_ignore_ascii_case("keys") {
+            return Some(crate::keys::command(rest, seat, data));
         } else {
             return None;
         };

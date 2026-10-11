@@ -136,6 +136,14 @@ impl Keys {
     }
 }
 
+/// `.keys`, its words after it `rest`, typed on `seat`'s screen with the
+/// data folder `data`: what was done, a line at a time.
+#[must_use]
+pub fn command(rest: &str, seat: &Seat, data: &Path) -> Vec<String> {
+    let _ = (rest, seat, data);
+    vec!["keys: the Keys page is the windows' for now.".to_owned()]
+}
+
 #[cfg(test)]
 mod tests {
     use hydra_board::binding::Action;
