@@ -3,10 +3,10 @@
 # from the commits since the previous tag. A beta tag makes a prerelease.
 # The iOS build goes to TestFlight, not to the release's files.
 #
-# The macOS and iOS jobs run on GitHub's Mac runners, which the private
-# repository's free minutes pay for at ten times the rate. Point them at a
-# runner of your own by dispatching with the runner inputs, or by changing
-# the defaults below.
+# Linux builds on the author's own Ubuntu machine by default (a runner of
+# its own); the macOS and iOS jobs still run on GitHub's Mac runners, which
+# the private repository's free minutes pay for at ten times the rate.
+# Point any of them at a different runner by dispatching with its input.
 name: release
 
 on:
@@ -19,6 +19,10 @@ on:
         description: "The tag to release, such as v0.1.0-beta.1"
         required: true
         type: string
+      linux_runner:
+        description: "Runner for Linux: self-hosted, or ubuntu-latest"
+        type: string
+        default: self-hosted
       mac_runner:
         description: "Runner for macOS: macos-latest, or self-hosted"
         type: string
@@ -66,6 +70,13 @@ jobs:
     uses: ./.github/workflows/build-windows.yml
     secrets: inherit
 
+  linux:
+    needs: version
+    uses: ./.github/workflows/build-linux.yml
+    secrets: inherit
+    with:
+      runner: ${{ inputs.linux_runner || 'self-hosted' }}
+
   macos:
     needs: version
     uses: ./.github/workflows/build-macos.yml
@@ -85,7 +96,7 @@ jobs:
   release:
     name: Publish the release
     runs-on: ubuntu-latest
-    needs: [version, windows, macos, ios]
+    needs: [version, windows, linux, macos, ios]
     # Publish what built rather than lose every file to one platform's
     # failure; the notes name what is missing, and a re-run of the failed
     # jobs adds their files to this same release.
@@ -108,7 +119,7 @@ jobs:
         run: |
           cd dist
           shopt -s nullglob
-          files=(*.zip *.dmg)
+          files=(*.zip *.dmg *.tar.gz)
           if [ ${#files[@]} -gt 0 ]; then
             sha256sum "${files[@]}" | tee SHA256SUMS.txt
           else
@@ -120,6 +131,7 @@ jobs:
         env:
           TAG: ${{ needs.version.outputs.tag }}
           WINDOWS: ${{ needs.windows.result }}
+          LINUX: ${{ needs.linux.result }}
           MACOS: ${{ needs.macos.result }}
           IOS: ${{ needs.ios.result }}
         run: |
@@ -129,6 +141,7 @@ jobs:
           {
             missing=()
             [ "$WINDOWS" = success ] || missing+=("Windows")
+            [ "$LINUX" = success ] || missing+=("Linux")
             [ "$MACOS" = success ] || missing+=("macOS")
             [ "$IOS" = success ] || missing+=("iOS (TestFlight)")
             if [ ${#missing[@]} -gt 0 ]; then
@@ -139,6 +152,9 @@ jobs:
               echo
             fi
             echo "HydraFE for the phone ships through TestFlight, not as a file here."
+            echo
+            echo "The Linux build needs glibc 2.39 or newer (Ubuntu 24.04 and later,"
+            echo "or a comparably recent distro)."
             echo
             if [ -n "$PREV" ]; then
               echo "### Changes since $PREV"
@@ -158,5 +174,6 @@ jobs:
           files: |
             dist/*.zip
             dist/*.dmg
+            dist/*.tar.gz
             dist/SHA256SUMS.txt
           fail_on_unmatched_files: false
