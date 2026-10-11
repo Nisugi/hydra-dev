@@ -162,13 +162,18 @@ pub(crate) fn story() -> Story {
     story
 }
 
-/// Take `harness`'s picture as `name`, one at a time across the tests:
-/// each makes a GPU device to draw it, and several made at once crash the
+/// The turn to draw: one picture at a time across the tests, since each
+/// makes a GPU device to draw it, and several made at once crash the
 /// process on some Windows drivers.
-pub(crate) fn picture<State>(harness: &mut egui_kittest::Harness<'_, State>, name: &str) {
+pub(crate) fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
-    let _turn = ONE_AT_A_TIME
+    ONE_AT_A_TIME
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Take `harness`'s picture as `name`, compared with the snapshot kept.
+pub(crate) fn picture<State>(harness: &mut egui_kittest::Harness<'_, State>, name: &str) {
+    let _turn = one_at_a_time();
     harness.snapshot(name);
 }

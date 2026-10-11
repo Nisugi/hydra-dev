@@ -27,7 +27,7 @@ mod pins;
 mod preview;
 mod shape;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod typeface;
 
 /// What the editor asks of the app.

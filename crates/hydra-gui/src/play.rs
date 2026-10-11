@@ -765,4 +765,4 @@ impl Drop for Play {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

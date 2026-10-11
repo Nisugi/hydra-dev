@@ -2,7 +2,12 @@
 //! play window on its character's, its keys and its widgets' pages; Hydra's
 //! own changes made by the window and kept.
 
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use egui_kittest::Harness;
 use hydra_ui::settings::{Page, Row, RowKind, Value};
+use tokio::sync::mpsc;
 
 use super::*;
 use crate::settings_menu::MenuAsked;
@@ -74,11 +79,57 @@ fn a_window_page_change_is_kept() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// The windows drawn with the settings menu open on Ashryn's pages, and
+/// what keeps them alive: the seat, its lines and the runtime.
+pub(crate) struct Opened {
+    pub(crate) harness: Harness<'static, App>,
+    data: PathBuf,
+    _seat: Arc<Seat>,
+    _lines: mpsc::UnboundedReceiver<String>,
+    _runtime: tokio::runtime::Runtime,
+}
+
+impl Opened {
+    /// The data folder taken away.
+    pub(crate) fn tidy(self) {
+        let _ = std::fs::remove_dir_all(&self.data);
+    }
+}
+
+/// The settings menu opened from Ashryn's play window: its character's
+/// pages, with the Vitals window's page unfolded.
+pub(crate) fn opened_on_ashryns_pages() -> Opened {
+    let data = data("settings-character");
+    let (mut app, seat, lines, runtime) = ashryn(&data);
+    app.sessions
+        .settings("GS3:Ashryn".to_owned(), vec![general()]);
+    app.settings
+        .open_at(Some(format!("{}:{}", seat.game, seat.name)), None);
+    let mut harness = harness(app);
+    harness.run();
+    harness.run();
+    // A widget's page, its window being open: under its window's name,
+    // folded until the name is clicked. The play window names its Vitals
+    // window too: the menu's heading is the one that folds, so every one
+    // is clicked.
+    for heading in harness.get_all_by_label("Vitals") {
+        heading.click();
+    }
+    harness.run();
+    Opened {
+        harness,
+        data,
+        _seat: seat,
+        _lines: lines,
+        _runtime: runtime,
+    }
+}
+
 /// A play window's Settings opens its character's pages: the binary's, its
 /// keys, and the widgets' own pages of its window.
 #[test]
 fn a_characters_pages_are_the_binarys_its_keys_and_its_widgets() {
-    let data = data("settings-character");
+    let data = data("settings-character-pages");
     let (mut app, seat, _lines, _runtime) = ashryn(&data);
     app.sessions
         .settings("GS3:Ashryn".to_owned(), vec![general()]);
@@ -94,19 +145,16 @@ fn a_characters_pages_are_the_binarys_its_keys_and_its_widgets() {
     // A widget's page, its window being open: under its window's name,
     // folded until the name is clicked.
     assert!(harness.query_by_label("Health").is_none(), "folded");
-    // The play window names its Vitals window too: the menu's heading is
-    // the one that folds, so every one is clicked.
-    harness.run();
-    for heading in harness.get_all_by_label("Vitals") {
-        heading.click();
-    }
-    harness.run();
-    crate::fixture::picture(&mut harness, "settings_menu");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+
+    let mut opened = opened_on_ashryns_pages();
+    crate::fixture::picture(&mut opened.harness, "settings_menu");
     assert!(
-        harness.query_by_label("Health").is_some(),
+        opened.harness.query_by_label("Health").is_some(),
         "a widget's page, under its window"
     );
-    let _ = std::fs::remove_dir_all(&data);
+    opened.tidy();
 }
 
 /// Every character's keys cannot take a change meant for one character's.

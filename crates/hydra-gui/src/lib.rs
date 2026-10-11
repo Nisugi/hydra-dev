@@ -23,6 +23,8 @@ mod explorer;
 mod fixture;
 mod fonts;
 mod frames;
+#[cfg(test)]
+mod guide_pictures;
 mod highlight_editor;
 mod hotbar_editor;
 mod hotbars;

@@ -82,7 +82,7 @@ fn town() -> MapScene {
     }
 }
 
-fn drawn(view: MinimapView) -> Harness<'static, ()> {
+pub(crate) fn drawn(view: MinimapView) -> Harness<'static, ()> {
     Harness::builder()
         .with_size((260.0, 200.0))
         .build_ui(move |ui| {
@@ -100,7 +100,7 @@ fn still() -> MinimapLook {
 }
 
 /// You in the town at `room`.
-fn here(room: u32) -> MinimapView {
+pub(crate) fn here(room: u32) -> MinimapView {
     MinimapView::Here {
         scene: Arc::new(town()),
         room,

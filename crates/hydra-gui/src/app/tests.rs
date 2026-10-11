@@ -589,7 +589,7 @@ fn a_letter_nothing_binds_is_still_typed() {
     );
 }
 
-mod settings;
+pub(crate) mod settings;
 
 /// `.keys import` of a player's Wrayth set: its keys into Ashryn's own
 /// file, bound at once, the story answering; the line never sent to the

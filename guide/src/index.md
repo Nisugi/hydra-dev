@@ -6,6 +6,9 @@ them keep playing while Hydra rests in the background. A phone or another
 computer on your home network shows the same characters on Hydra's web
 page, and the HydraFE app plays on an iPhone or iPad by itself.
 
+![A play window: the story on the left; vitals, hands, the room and the
+minimap down the right](images/play.png)
+
 ## Downloads
 
 Every release is on the [releases page](https://github.com/Nisugi/hydra/releases):

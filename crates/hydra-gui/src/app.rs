@@ -71,7 +71,7 @@ struct Character {
     open: bool,
 }
 
-struct App {
+pub(crate) struct App {
     sessions: Sessions,
     runtime: tokio::runtime::Handle,
     hub: Hub,
@@ -982,7 +982,7 @@ impl App {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// How the windows are drawn: on Windows by DirectX 12 alone. wgpu otherwise
 /// opens every graphics API it knows to choose among them, and each loads its

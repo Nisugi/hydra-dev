@@ -545,6 +545,6 @@ pub(crate) use marks::{KINDS as MARK_KINDS, draw_labels, draw_marks, hover as dr
 mod ocean;
 mod route;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub(crate) use look::MinimapLook;

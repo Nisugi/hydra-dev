@@ -127,11 +127,26 @@ fn worn_while_editing_the_draft_is_sent_once_per_change() {
         "sent again for the change"
     );
     editor.wearing = false;
+    let mut harness = drawn_with(editor, themes);
+    crate::fixture::picture(&mut harness, "theme_editor");
+}
+
+/// `editor` drawn over `themes`, once.
+pub(crate) fn drawn_with(mut editor: Editor, themes: Themes) -> Harness<'static, ()> {
     let mut harness = Harness::builder()
         .with_size((1000.0, 700.0))
-        .build_ui(|ui| {
+        .build_ui(move |ui| {
             let _ = editor.show(ui, &themes, &super::Names::default());
         });
     harness.run();
-    crate::fixture::picture(&mut harness, "theme_editor");
+    harness
+}
+
+/// The editor open over its default draft, drawn once.
+pub(crate) fn drawn() -> Harness<'static, ()> {
+    let editor = Editor {
+        open: true,
+        ..Editor::default()
+    };
+    drawn_with(editor, Themes::built_in())
 }

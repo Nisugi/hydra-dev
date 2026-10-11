@@ -8,7 +8,7 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
 /// A play window over Ashryn, and what it asked for.
-struct Scene {
+pub(crate) struct Scene {
     play: Play,
     snapshot: Snapshot,
     story: Story,
@@ -395,6 +395,14 @@ fn the_layout_can_be_fitted_afresh() {
 /// image must not depend on how fast the machine rendering it is.
 #[test]
 fn the_window_as_drawn() {
+    let mut harness = pictured();
+    crate::fixture::picture(&mut harness, "play");
+}
+
+/// The window drawn for a picture: its roundtime cleared, since its
+/// seconds come from the wall clock, and an image must not depend on how
+/// fast the machine drawing it is.
+pub(crate) fn pictured() -> Harness<'static, Scene> {
     let mut scene = Scene::new();
     scene.snapshot.state.roundtime_ends = None;
     let mut harness = Harness::builder()
@@ -402,7 +410,7 @@ fn the_window_as_drawn() {
         .wgpu()
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
     harness.run();
-    crate::fixture::picture(&mut harness, "play");
+    harness
 }
 
 /// The window's layout, once it has one.

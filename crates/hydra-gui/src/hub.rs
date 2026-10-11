@@ -509,7 +509,7 @@ pub(crate) fn graded(context: &egui::Context, grade: hydra_ui::perf::Grade) -> e
 pub use hydra_board::connection;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use hydra_ui::{HubRequest, Listing, RosterCard};
@@ -528,14 +528,14 @@ mod tests {
     }
 
     /// The hub over a roster of two, nobody running, and what it asked.
-    struct Scene {
+    pub(crate) struct Scene {
         hub: Hub,
         roster: Vec<RosterCard>,
         listing: Option<Listing>,
         asked: Vec<HubAction>,
     }
 
-    fn harness<'a>(tab: Tab) -> Harness<'a, Scene> {
+    pub(crate) fn harness<'a>(tab: Tab) -> Harness<'a, Scene> {
         let scene = Scene {
             hub: Hub {
                 tab,
