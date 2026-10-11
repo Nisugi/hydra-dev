@@ -3,7 +3,9 @@
 //! answered.
 //!
 //! It starts a character -- from the command line, the hub's roster, or the
-//! hub's login -- and seats it; keeps the hub's roster cards current; and
+//! hub's login -- and seats it, shown as its team or its own settings say:
+//! its play window, the web page, a terminal, or nothing; keeps the hub's
+//! roster cards current; and
 //! answers quit, remove, reconnect, forget, star, remember, list an
 //! account's characters, and shut down.
 //!
@@ -101,8 +103,10 @@ impl Table {
 
     /// Start `login` with `password` and seat it; its password kept in the
     /// keyring once proven when `keep`. Started with a `team`, its windows
-    /// go where that team keeps them, and it opens none unless the team's
-    /// mode is its play windows.
+    /// go where that team keeps them. It is shown as the team's mode says,
+    /// or on its own as its settings say ([`shown_as`]): no play window
+    /// kept unless it is shown in one, the web page served for it, or a
+    /// terminal opened on it.
     ///
     /// # Errors
     ///
@@ -172,14 +176,14 @@ impl Table {
             seat.keep_log(log);
         }
         // Before it is seated, so its windows open where the team keeps
-        // them, or not at all.
+        // them.
         if let Some(team) = &team {
             seat.in_team(team.name.clone());
-            if team.mode != TeamMode::Gui {
-                seat.keep_window(false);
-            }
         }
-        self.sessions.attach(seat);
+        let shown = shown_as(&self.dir, &login, team.as_ref());
+        seat_as(&self.sessions, seat, shown, || {
+            hydra_board::web_page_port(&self.dir)
+        });
         self.started
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -327,33 +331,37 @@ impl Table {
     }
 
     /// Start the roster character `name` means, with its kept password,
-    /// and open its play window: with the windows closed they open, the hub
-    /// left hidden. One already playing has its window shown instead.
+    /// shown as its settings say: shown in its play window, that window
+    /// opens, the hub left hidden if the windows were closed. One already
+    /// playing is shown again instead.
     async fn add(self: &Arc<Self>, name: &str) -> String {
         let entry = match roster::find(&self.dir, name) {
             Ok(Some(entry)) => entry,
             Ok(None) => return format!("{name} is not on the roster."),
             Err(e) => return e.to_string(),
         };
-        if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
-            self.show(&seat);
-            return format!("Showing {}.", entry.character);
-        }
-        let Some(password) = account::kept(&entry.account) else {
-            return format!(
-                "No password is kept for {}; type it on its card.",
-                entry.account
-            );
-        };
         let login = Login {
             character: entry.character,
             account: entry.account,
             game_code: entry.game_code,
         };
+        let shown = shown_as(&self.dir, &login, None);
+        if let Some(seat) = self.seated(&login.game_code, &login.character) {
+            self.show(&seat, shown);
+            return format!("Showing {}.", login.character);
+        }
+        let Some(password) = account::kept(&login.account) else {
+            return format!(
+                "No password is kept for {}; type it on its card.",
+                login.account
+            );
+        };
         let character = login.character.clone();
         match self.start(login, password, false, None).await {
             Ok(id) => {
-                self.sessions.open_windows(Open::Seat(id.0));
+                if shown == TeamMode::Gui {
+                    self.sessions.open_windows(Open::Seat(id.0));
+                }
                 format!("Starting {character}.")
             }
             Err(e) => e,
@@ -373,11 +381,16 @@ impl Table {
             })
     }
 
-    /// Show `seat`'s play window, in front: opened again if the player had
+    /// Show `seat` as `shown` says: shown in a terminal, one opened on it;
+    /// else its play window, in front, opened again if the player had
     /// closed it, the windows opened if they were closed.
-    fn show(&self, seat: &Seat) {
-        seat.keep_window(true);
-        self.sessions.open_windows(Open::Seat(seat.id));
+    fn show(&self, seat: &Seat, shown: TeamMode) {
+        if shown == TeamMode::Tui {
+            self.sessions.open_windows(Open::Terminal(seat.id));
+        } else {
+            seat.keep_window(true);
+            self.sessions.open_windows(Open::Seat(seat.id));
+        }
     }
 
     /// Start the team `name`: each of its characters not already playing,
@@ -385,8 +398,9 @@ impl Table {
     /// the team keeps them. A character already playing plays on, its
     /// windows where they are. As the team's mode says: its play windows
     /// opened, those of the members already playing shown again, the hub
-    /// left hidden if Hydra rests; none, headless; or none, and the web page
-    /// served for them.
+    /// left hidden if Hydra rests; none, headless; none, and the web page
+    /// served for them; or none, and a terminal opened on each, those
+    /// already playing too.
     async fn launch_team(self: &Arc<Self>, name: &str) -> String {
         let team = match teams::find(&self.dir, name) {
             Ok(Some(team)) => team,
@@ -407,8 +421,8 @@ impl Table {
                 }
             };
             if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
-                if team.mode == TeamMode::Gui {
-                    self.show(&seat);
+                if matches!(team.mode, TeamMode::Gui | TeamMode::Tui) {
+                    self.show(&seat, team.mode);
                 }
                 playing.push(entry.character);
                 continue;
@@ -444,11 +458,9 @@ impl Table {
                 // Opened with Hydra resting, its play windows alone; with
                 // the windows open, each opens as it is seated.
                 TeamMode::Gui => self.sessions.open_windows(Open::PlayWindows),
-                TeamMode::Web => {
-                    self.sessions
-                        .serve_web(hydra_board::web_page_port(&self.dir));
-                    said.push("The web page is served for them.".to_owned());
-                }
+                // Served, and each terminal opened, as each was seated.
+                TeamMode::Web => said.push("The web page is served for them.".to_owned()),
+                TeamMode::Tui => said.push("A terminal opens on each.".to_owned()),
                 TeamMode::Headless => {}
             }
         }
@@ -607,6 +619,33 @@ impl Table {
     }
 }
 
+/// How `login`'s character is shown as it starts: as `team`'s mode says
+/// when it starts with one, else as its own settings in `dir` say.
+fn shown_as(dir: &std::path::Path, login: &Login, team: Option<&Joined>) -> TeamMode {
+    team.map_or_else(
+        || crate::pages::shown_in(dir, &format!("{}:{}", login.game_code, login.character)),
+        |team| team.mode,
+    )
+}
+
+/// Seat `seat`, a character starting, on `sessions`, shown as `shown` says:
+/// its play window kept for the windows only when shown in one; for the
+/// web page, the page served on the port `port` gives; in a terminal, one
+/// opened on it.
+fn seat_as(sessions: &Sessions, seat: Arc<Seat>, shown: TeamMode, port: impl FnOnce() -> u16) {
+    // Before it is seated, so its play window opens as it is, or not at all.
+    if shown != TeamMode::Gui {
+        seat.keep_window(false);
+    }
+    let id = seat.id;
+    sessions.attach(seat);
+    match shown {
+        TeamMode::Web => sessions.serve_web(port()),
+        TeamMode::Tui => sessions.open_windows(Open::Terminal(id)),
+        TeamMode::Gui | TeamMode::Headless => {}
+    }
+}
+
 /// Resolves `true` once `handle`'s session is `Ready`; `false` if it ended
 /// first.
 pub(crate) async fn until_ready(handle: &SessionHandle) -> bool {
@@ -726,6 +765,60 @@ mod tests {
             game: "GSF".to_owned(),
             favourite,
         }
+    }
+
+    /// A character is shown as its own choice says unless its team's says
+    /// otherwise; and seated, the choice is made: no play window kept but
+    /// for one shown in it, the page served for one shown on the web, and a
+    /// terminal opened on one shown in a terminal.
+    #[test]
+    fn a_character_is_shown_as_its_team_or_its_own_choice_says() {
+        let dir = scratch("shown");
+        let login = Login {
+            character: "Ashryn".to_owned(),
+            account: "ashacct".to_owned(),
+            game_code: "GS3".to_owned(),
+        };
+        assert_eq!(shown_as(&dir, &login, None), TeamMode::Gui);
+        let done = crate::pages::apply(
+            &dir,
+            &hydra_ui::settings::Change {
+                character: "GS3:Ashryn".to_owned(),
+                page: crate::pages::GENERAL.to_owned(),
+                key: "shown_in".to_owned(),
+                to: Some("tui".to_owned()),
+            },
+        );
+        assert_eq!(shown_as(&dir, &login, None), TeamMode::Tui, "{}", done.said);
+        let team = Joined {
+            name: "Hunt".to_owned(),
+            mode: TeamMode::Web,
+        };
+        assert_eq!(shown_as(&dir, &login, Some(&team)), TeamMode::Web);
+
+        let sessions = Sessions::default();
+        let opened = Arc::new(Mutex::new(Vec::new()));
+        let opens = Arc::clone(&opened);
+        sessions.opener(Arc::new(move |open| opens.lock().unwrap().push(open)));
+        let wanted = sessions.web_wanted();
+        for (id, shown) in [
+            (1, TeamMode::Gui),
+            (2, TeamMode::Headless),
+            (3, TeamMode::Web),
+            (4, TeamMode::Tui),
+        ] {
+            let (seat, _typed) = Seat::idle(id, "Ashryn");
+            seat_as(&sessions, Arc::clone(&seat), shown, || 8_040);
+            assert_eq!(seat.window_kept(), shown == TeamMode::Gui, "{shown:?}");
+            assert_eq!(
+                *wanted.borrow(),
+                (id >= 3).then_some(8_040),
+                "served from the web's on: {shown:?}"
+            );
+        }
+        assert_eq!(sessions.seats().len(), 4, "every one seated");
+        assert_eq!(*opened.lock().unwrap(), [Open::Terminal(4)]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A listed character added is on the roster with its account and game,

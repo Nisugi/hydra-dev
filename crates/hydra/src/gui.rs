@@ -94,6 +94,15 @@ pub(crate) fn run(
         Box::pin(async move { table.answer(request).await })
     });
     sessions.control(control);
+    // Said before the command line's characters start, so one shown in a
+    // terminal has its terminal, and another launch, a terminal among them,
+    // is answered. The sender is held here as well, so the asking never
+    // ends while Hydra runs.
+    let (ask, mut opens) = mpsc::unbounded_channel();
+    let opener = windows_opener(&sessions, ask.clone());
+    sessions.opener(Arc::clone(&opener));
+    let bring_up = move || opener(Open::Hub);
+    answer(runtime, asks, (&sessions, &data), bring_up.clone());
     runtime.block_on(async {
         for (login, password) in logins {
             if let Err(e) = table.start(login, password, false, None).await {
@@ -106,30 +115,6 @@ pub(crate) fn run(
     serve_page(runtime, &sessions, &data, told);
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    // Another launch, the tray, a character started or shown again, or a
-    // team started with its play windows asks for the windows: open ones
-    // show the hub in front, or a seat's play window, or leave the hub be
-    // for play windows; or the main thread is told to open them. The
-    // sender is held here as well, so the asking never ends while Hydra
-    // runs.
-    let (ask, mut opens) = mpsc::unbounded_channel();
-    let opener: Opener = {
-        let (wake, asking) = (sessions.wake(), ask.clone());
-        Arc::new(move |open| {
-            let open_already = match open {
-                Open::Hub => wake.raise(),
-                // Open already, each play window opens as it is seated.
-                Open::PlayWindows => wake.is_open(),
-                Open::Seat(id) => wake.raise_seat(id),
-            };
-            if !open_already {
-                let _ = asking.send(open);
-            }
-        })
-    };
-    sessions.opener(Arc::clone(&opener));
-    let bring_up = move || opener(Open::Hub);
-    answer(runtime, asks, (&sessions, &data), bring_up.clone());
     #[cfg(windows)]
     let tray = crate::tray::Tray::start(sessions.clone(), runtime.handle().clone(), bring_up);
     runtime.spawn(stop_on_ctrl_c(Arc::clone(&table)));
@@ -190,6 +175,31 @@ pub(crate) fn run(
     }
     drop((ask, held));
     Ok(())
+}
+
+/// What opens the windows over `sessions`. Another launch, the tray, a
+/// character started or shown again, or a team started with its play
+/// windows asks for them: open ones show the hub in front, or a seat's
+/// play window, or leave the hub be for play windows; or the main thread
+/// is told through `asking` to open them. A character shown in a terminal
+/// has one opened on it, the windows left as they are.
+fn windows_opener(sessions: &Sessions, asking: mpsc::UnboundedSender<Open>) -> Opener {
+    let (wake, seated) = (sessions.wake(), sessions.clone());
+    Arc::new(move |open| {
+        let open_already = match open {
+            Open::Hub => wake.raise(),
+            // Open already, each play window opens as it is seated.
+            Open::PlayWindows => wake.is_open(),
+            Open::Seat(id) => wake.raise_seat(id),
+            Open::Terminal(id) => {
+                crate::terminal::open_on(&seated, id);
+                true
+            }
+        };
+        if !open_already {
+            let _ = asking.send(open);
+        }
+    })
 }
 
 /// Claim `data`, the data folder, for this process: its lock, and where

@@ -15,7 +15,8 @@
 //!
 //! The binary also says here how the windows are opened
 //! ([`Sessions::opener`]): the session table asks for them so, with or
-//! without the hub, when a team starts with its play windows.
+//! without the hub, when a team starts with its play windows; and for a
+//! terminal of its own on a character shown in one.
 //!
 //! Hydra's own settings (`window.toml`, [`Own`]) are held here once, for
 //! every front end: a change one makes is the one every other sees, and
@@ -83,6 +84,9 @@ pub enum Open {
     /// With the windows closed, they open as [`Open::PlayWindows`], this
     /// seat's window among them.
     Seat(u32),
+    /// A terminal of its own on the seat with this number, the windows left
+    /// as they are: a character shown in a terminal, started.
+    Terminal(u32),
 }
 
 /// What opens the windows, as the binary says: asked of any thread.

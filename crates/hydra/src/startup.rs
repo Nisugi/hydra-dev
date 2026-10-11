@@ -122,14 +122,23 @@ fn open_log(path: &Path) -> std::io::Result<std::fs::File> {
 /// The command the sign-in entry runs: `exe` resting, detached, in `dir`.
 #[cfg(any(windows, test))]
 fn sign_in_command(exe: &Path, dir: &Path) -> String {
-    let dir = dir.display().to_string();
+    format!(
+        "{} serve --detach --in {}",
+        quoted(exe.display()),
+        quoted(dir.display())
+    )
+}
+
+/// `word`, a path among them, in double quotes, for a Windows command line.
+#[cfg(any(windows, test))]
+pub(crate) fn quoted(word: impl std::fmt::Display) -> String {
+    let word = word.to_string();
     // A backslash before the closing quote would escape it: `G:\` is `G:\.`.
-    let dir = if dir.ends_with('\\') {
-        format!("{dir}.")
+    if word.ends_with('\\') {
+        format!("\"{word}.\"")
     } else {
-        dir
-    };
-    format!("\"{}\" serve --detach --in \"{dir}\"", exe.display())
+        format!("\"{word}\"")
+    }
 }
 
 /// The user's Run key, which the system runs at sign-in, and Hydra's entry

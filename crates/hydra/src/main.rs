@@ -30,6 +30,7 @@ mod replay;
 mod rest;
 mod startup;
 mod status;
+mod terminal;
 #[cfg(windows)]
 mod tray;
 mod tui;

@@ -1,7 +1,7 @@
 //! A character's own pages in the settings menu, from its settings file
-//! (`hydra_session::settings_store`): *General*, the command symbol,
-//! whether creatures' tags are shown (`.targetid`) and how container looks
-//! are sorted;
+//! (`hydra_session::settings_store`): *General*, how it is shown as it
+//! starts on its own, the command symbol, whether creatures' tags are shown
+//! (`.targetid`) and how container looks are sorted;
 //! *Player log*, which feeds are written and how old days are kept; and
 //! *Theme*, the theme its window wears and its own accent; and *Travel*,
 //! travel's settings (`hydra_travel::settings`).
@@ -19,6 +19,7 @@ use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTI
 use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
+use hydra_ui::TeamMode;
 use hydra_ui::history::Kept;
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
@@ -26,6 +27,17 @@ use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
 pub const GENERAL: &str = "general";
+/// The General page's key for how the character is shown as it starts on
+/// its own.
+const SHOWN_IN: &str = "shown_in";
+/// Each way a character can be shown, in the order the General page offers
+/// them, as it names them.
+const SHOWN: [(TeamMode, &str); 4] = [
+    (TeamMode::Gui, "Its play window"),
+    (TeamMode::Web, "The web page"),
+    (TeamMode::Tui, "A terminal"),
+    (TeamMode::Headless, "Nothing: headless"),
+];
 /// The *General* page's sorter switch, its width and its long names.
 const SORTER: &str = "sorter";
 const SORTER_WIDTH: &str = "sorter_width";
@@ -53,6 +65,20 @@ const TEXT_FEEDS: &[(&str, &str)] = &[
     (NOTICES, "Hydra's own messages"),
     ("thoughts", "thoughts"),
 ];
+
+/// A character's settings file's `shown_in` section (the General page):
+/// how it is shown as it starts on its own.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct ShownIn {
+    /// Its play window when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    mode: Option<TeamMode>,
+}
+
+impl ShownIn {
+    /// The section's name in the settings file.
+    const SECTION: &str = SHOWN_IN;
+}
 
 /// The instance and name a roster name (`GAME:Name`) means.
 ///
@@ -101,6 +127,7 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
         .and_then(|file| {
             Ok((
                 general_rows(
+                    &section(&file, ShownIn::SECTION)?,
                     &section(&file, claimant::SECTION)?,
                     &section(&file, Shown::SECTION)?,
                     &section(&file, Sorting::SECTION)?,
@@ -179,6 +206,23 @@ pub fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
     read(dir, character, travel::SECTION)
 }
 
+/// How `character` is shown as it starts on its own: its play window unless
+/// chosen.
+#[must_use]
+pub fn shown_in(dir: &Path, character: &str) -> TeamMode {
+    read::<ShownIn>(dir, character, ShownIn::SECTION)
+        .mode
+        .unwrap_or_default()
+}
+
+/// `mode` as the settings file and the menu write it.
+fn mode_word(mode: TeamMode) -> String {
+    serde_json::to_value(mode)
+        .ok()
+        .and_then(|word| word.as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
 /// The *Travel* page's rows: every setting, in the table's order.
 fn travel_rows(settings: &TravelSettings) -> Vec<Row> {
     travel::TABLE
@@ -230,11 +274,30 @@ fn toggle(key: &str, label: &str, help: &str, set: Option<bool>, default: bool) 
 }
 
 fn general_rows(
+    shown: &ShownIn,
     commands: &claimant::Settings,
     tags: &Shown,
     sorting: &Sorting,
     kept: &Kept,
 ) -> Vec<Row> {
+    let shown_in = Row {
+        key: SHOWN_IN.to_owned(),
+        label: "Shown in".to_owned(),
+        help: "How this character is shown as it starts on its own, from its next start: its \
+               play window; the web page served for it, with no play window; a terminal opened \
+               on it, in a console window of its own; or nothing, its card opening a play \
+               window when asked. A team it starts with shows it as the team says."
+            .to_owned(),
+        kind: RowKind::Choice(
+            SHOWN
+                .iter()
+                .map(|(mode, said)| (mode_word(*mode), (*said).to_owned()))
+                .collect(),
+        ),
+        value: Value::Text(mode_word(shown.mode.unwrap_or_default())),
+        here: shown.mode.is_some(),
+        from: None,
+    };
     let symbol = Row {
         key: "symbol".to_owned(),
         label: "Command symbol".to_owned(),
@@ -306,7 +369,7 @@ fn general_rows(
         here: kept.min_length.is_some(),
         from: None,
     };
-    vec![symbol, lich, tags, sorter, width, long, history]
+    vec![shown_in, symbol, lich, tags, sorter, width, long, history]
 }
 
 fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
@@ -559,6 +622,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
     let (key, to) = (wanted.key.as_str(), plain.as_deref());
     let mut symbols = None;
     let said = match (wanted.page.as_str(), key) {
+        (GENERAL, SHOWN_IN) => shown_in_change(&mut file, name, to)?,
         (GENERAL, "symbol") => {
             let mut commands: claimant::Settings = section(&file, claimant::SECTION)?;
             commands.symbol = match to.map(str::trim) {
@@ -662,9 +726,37 @@ fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> R
         .map_err(|why| format!("Not saved: {why}"))
 }
 
-/// A change to the sorter's switch, width or long names, made to `file`'s
-/// section.
-/// What was done.
+/// How `name` is shown as it starts on its own set to `to`, or back to its
+/// play window. What was done.
+fn shown_in_change(
+    file: &mut SettingsFile,
+    name: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let mut shown: ShownIn = section(file, ShownIn::SECTION)?;
+    shown.mode = match to.map(str::trim) {
+        None => None,
+        Some(word) => Some(
+            SHOWN
+                .iter()
+                .map(|(mode, _)| *mode)
+                .find(|mode| mode_word(*mode) == word)
+                .ok_or_else(|| {
+                    format!("`{word}` is not a choice: say gui, web, tui or headless.")
+                })?,
+        ),
+    };
+    put(file, ShownIn::SECTION, &shown)?;
+    Ok(match shown.mode.unwrap_or_default() {
+        TeamMode::Gui => format!("{name} opens its play window as it starts."),
+        TeamMode::Web => {
+            format!("{name} is served on the web page as it starts, with no play window.")
+        }
+        TeamMode::Tui => format!("{name} opens a terminal as it starts, with no play window."),
+        TeamMode::Headless => format!("{name} starts headless: its card opens a play window."),
+    })
+}
+
 /// The General page's shortest-line-kept set to `to`, or back to its own.
 fn history_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
     let mut kept: Kept = section(file, Kept::SECTION)?;
@@ -685,6 +777,8 @@ fn history_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, S
     })
 }
 
+/// A change to the sorter's switch, width or long names, made to `file`'s
+/// section. What was done.
 fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
     let mut sorting: Sorting = section(file, Sorting::SECTION)?;
     let said = if key == SORTER {
@@ -841,6 +935,55 @@ mod tests {
             apply(&dir, &change(GENERAL, "symbol", None)).symbols,
             Some(('.', ';'))
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A character is shown in its play window until chosen; each choice
+    /// the General page offers is kept and read back, as the menu sends it
+    /// in quotes too; another word is refused; and it is put back.
+    #[test]
+    fn how_a_character_is_shown_is_kept() {
+        let dir = scratch("shown-in");
+        assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Gui);
+        let now = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&now, GENERAL, SHOWN_IN).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("gui".to_owned()), false)
+        );
+        let RowKind::Choice(choices) = &shown.kind else {
+            panic!("a choice: {:?}", shown.kind);
+        };
+        let words: Vec<&str> = choices.iter().map(|(word, _)| word.as_str()).collect();
+        assert_eq!(words, ["gui", "web", "tui", "headless"]);
+
+        let done = apply(&dir, &change(GENERAL, SHOWN_IN, Some("tui")));
+        assert_eq!(
+            done.said,
+            "Ashryn opens a terminal as it starts, with no play window."
+        );
+        assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Tui);
+        let now = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&now, GENERAL, SHOWN_IN).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("tui".to_owned()), true)
+        );
+        for (word, mode) in [
+            ("\"web\"", TeamMode::Web),
+            ("headless", TeamMode::Headless),
+            ("gui", TeamMode::Gui),
+        ] {
+            apply(&dir, &change(GENERAL, SHOWN_IN, Some(word)));
+            assert_eq!(shown_in(&dir, "GS3:Ashryn"), mode, "{word}");
+        }
+
+        apply(&dir, &change(GENERAL, SHOWN_IN, Some("web")));
+        let refused = apply(&dir, &change(GENERAL, SHOWN_IN, Some("window")));
+        assert!(refused.said.contains("not a choice"), "{}", refused.said);
+        assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Web, "unchanged");
+        apply(&dir, &change(GENERAL, SHOWN_IN, None));
+        assert_eq!(shown_in(&dir, "GS3:Ashryn"), TeamMode::Gui);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

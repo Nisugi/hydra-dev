@@ -1,12 +1,13 @@
 //! Hydra's icon in the Windows tray, for as long as it runs, its windows
 //! open or not.
 //!
-//! A click on it opens the hub. Its menu opens the hub, starts a roster
+//! A click on it opens the hub. Its menu opens the hub, opens a terminal
+//! on Hydra (`hydra tui` in a console window of its own), starts a roster
 //! character or a team, keeps Hydra starting at sign-in, and shuts Hydra
-//! down. A character or team started here has its play windows opened,
-//! the hub left as it is; one already playing is listed with a `*`, and
-//! chosen, has its window shown. Its tooltip says how many characters
-//! play.
+//! down. A character or team started here is shown as its settings or the
+//! team say: its play windows opened, the hub left as it is, or a terminal
+//! opened on each. One already playing is listed with a `*`, and chosen, is
+//! shown again so. Its tooltip says how many characters play.
 //!
 //! The icon runs on a thread of its own, on an event loop of its own (tao):
 //! eframe's runs only while the windows are open, and an icon whose loop is
@@ -46,6 +47,7 @@ enum Woken {
 #[derive(Clone, Debug)]
 enum Does {
     Open,
+    Terminal,
     Start(String),
     Team(String),
     SignIn,
@@ -214,6 +216,12 @@ fn run(
 fn act(does: &Does, sessions: &Sessions, runtime: &tokio::runtime::Handle, open: &impl Fn()) {
     match does {
         Does::Open => open(),
+        Does::Terminal => {
+            if let Err(why) = crate::terminal::open(None) {
+                eprintln!("[hydra] {why}");
+                sessions.tell(why);
+            }
+        }
         Does::Start(name) => sessions.ask(HubRequest::Add(name.clone()), runtime),
         Does::Team(name) => sessions.ask(HubRequest::LaunchTeam(name.clone()), runtime),
         Does::SignIn => {
@@ -246,6 +254,7 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
         let _ = menu.append(item);
     };
     put(&entry(&mut entries, "Open hub", Does::Open));
+    put(&entry(&mut entries, "Open a terminal", Does::Terminal));
     put(&PredefinedMenuItem::separator());
 
     let characters = Submenu::new(

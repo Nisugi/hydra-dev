@@ -177,7 +177,8 @@ pub struct TeamCard {
     pub mode: TeamMode,
 }
 
-/// How a team's characters are shown as it starts.
+/// How a team's characters are shown as it starts; and, as its settings
+/// say, a character started on its own.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TeamMode {
@@ -189,11 +190,14 @@ pub enum TeamMode {
     Headless,
     /// No play window on this computer: the web page is served for them.
     Web,
+    /// No play window: a terminal opens on each, in a console window of
+    /// its own.
+    Tui,
 }
 
 impl TeamMode {
     /// Every mode, in the order offered.
-    pub const ALL: [Self; 3] = [Self::Gui, Self::Headless, Self::Web];
+    pub const ALL: [Self; 4] = [Self::Gui, Self::Headless, Self::Web, Self::Tui];
 
     /// As a player reads it.
     #[must_use]
@@ -202,6 +206,7 @@ impl TeamMode {
             Self::Gui => "play windows",
             Self::Headless => "headless",
             Self::Web => "web page",
+            Self::Tui => "terminal",
         }
     }
 
@@ -214,6 +219,7 @@ impl TeamMode {
             }
             Self::Headless => "No play window: each card opens one",
             Self::Web => "No play window on this computer: the web page is served for them",
+            Self::Tui => "No play window: a terminal opens on each, in a console window of its own",
         }
     }
 }
