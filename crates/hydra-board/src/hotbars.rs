@@ -75,15 +75,67 @@ pub fn hotbar_command(
     symbol: char,
 ) -> Result<String, String> {
     let command = press(file, bar, key, world)?;
-    let presses_another = command
-        .trim()
-        .strip_prefix(symbol)
-        .and_then(|rest| rest.split_whitespace().next())
-        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"));
-    if presses_another {
+    if presses_another(&command, symbol) {
         return Err("Not sent: a hotbar button never presses another.".to_owned());
     }
     Ok(command)
+}
+
+/// Whether `command` is `.hotbar …`, `symbol` being the character's command
+/// symbol: a button that would press a hotbar.
+fn presses_another(command: &str, symbol: char) -> bool {
+    command
+        .trim()
+        .strip_prefix(symbol)
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"))
+}
+
+/// The longest command a button of the page's own may send.
+const BUTTON_MOST: usize = 1024;
+
+/// The lines a button of the web page's own sends, `command` being what
+/// the page keeps for it: one line per `\r` or `\n`, each trimmed, empty
+/// ones dropped. `symbol` is the character's command symbol.
+///
+/// # Errors
+///
+/// A command that is empty, too long, carries other control characters,
+/// would press a hotbar, or names a thing in focus (`<target_id>`), which
+/// the page has none of.
+pub fn button_lines(command: &str, symbol: char) -> Result<Vec<String>, String> {
+    if command.len() > BUTTON_MOST {
+        return Err("Not sent: the button's command is too long.".to_owned());
+    }
+    if command
+        .chars()
+        .any(|c| c.is_control() && c != '\r' && c != '\n' && c != '\t')
+    {
+        return Err(
+            "Not sent: the button's command has characters that cannot be typed.".to_owned(),
+        );
+    }
+    let lines: Vec<String> = command
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if lines.is_empty() {
+        return Err("Not sent: the button sends nothing.".to_owned());
+    }
+    if lines.iter().any(|line| presses_another(line, symbol)) {
+        return Err("Not sent: a button never presses a hotbar.".to_owned());
+    }
+    if lines
+        .iter()
+        .any(|line| crate::pad::interact::placed(line, None).is_none())
+    {
+        return Err(
+            "Not sent: the button names a thing in focus, and the page has none.".to_owned(),
+        );
+    }
+    Ok(lines)
 }
 
 /// The bar and the button a `.hotbar` line names, its command symbol and
@@ -92,4 +144,42 @@ pub fn named(rest: &str) -> Option<(&str, &str)> {
     let (bar, key) = rest.trim().split_once(char::is_whitespace)?;
     let key = key.trim();
     (!key.is_empty()).then_some((bar, key))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A button of the page's own sends its lines as typed, and never a
+    /// hotbar press, a thing in focus, or what cannot be typed.
+    #[test]
+    fn a_pages_button_sends_its_lines_and_never_a_hotbar() {
+        assert_eq!(button_lines("hide", '.'), Ok(vec!["hide".to_owned()]));
+        assert_eq!(
+            button_lines(" prep 1101\r\ncast \n", '.'),
+            Ok(vec!["prep 1101".to_owned(), "cast".to_owned()])
+        );
+        assert!(button_lines("", '.').is_err(), "nothing");
+        assert!(
+            button_lines(".hotbar combat hide", '.').is_err(),
+            "a hotbar"
+        );
+        assert!(
+            button_lines("look\n.HOTBAR combat hide", '.').is_err(),
+            "a hotbar on a later line"
+        );
+        assert!(
+            button_lines(";hotbar combat hide", '.').is_ok(),
+            "another symbol's word is just text"
+        );
+        assert!(
+            button_lines("attack <target_id>", '.').is_err(),
+            "a thing in focus"
+        );
+        assert!(button_lines("look\u{1b}[2J", '.').is_err(), "an escape");
+        assert!(
+            button_lines(&"x".repeat(BUTTON_MOST + 1), '.').is_err(),
+            "too long"
+        );
+    }
 }

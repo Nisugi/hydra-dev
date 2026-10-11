@@ -1,6 +1,7 @@
-// The phone's shape of the play page: the story filling the screen, the
-// gauges and hands above it, chips to read one stream at a time, a status
-// drawer from the right edge, and a compass floating over the story. In the
+// The phone's shape of the play page: the story filling the screen, chips
+// above it to read one stream at a time, and below it the gauges, the
+// hands, the round time bar and the command line; a status drawer from the
+// right edge, and a compass floating over the story. In the
 // side column's shape the drawer stays open beside the story. The hotbars
 // come in from the left edge, and stay open while their buttons are
 // pressed.
@@ -10,7 +11,9 @@
 // through `actions`.
 
 import {
+  CONDITIONS,
   LineLog,
+  clockOf,
   renderCompass,
   renderConditions,
   renderEffects,
@@ -23,12 +26,22 @@ import {
 } from "./modules.js";
 
 const COMPASS_KEY = "hydra.compass";
+/** Whether the header says the room's name in place of the character's. */
+const TITLE_KEY = "hydra.title";
+/** Under this many seconds left, an effect pill is critical; under the next, warned. */
+const CRITICAL_S = 30;
+const WARN_S = 120;
+/** The effect lists each pill gathers. */
+const GOOD_LISTS = ["Active Spells", "Buffs"];
+const BAD_LISTS = ["Debuffs", "Cooldowns"];
 /** How long a press holds before the compass lifts to be moved. */
 const LIFT_MS = 500;
 /** How far a swipe goes before it opens or closes the drawer. */
 const SWIPE_PX = 56;
-/** How near the right edge a swipe must start to open the drawer. */
+/** How near an edge a swipe must start to open its drawer. */
 const EDGE_PX = 24;
+/** How often the round time bar drains between the view's updates. */
+const TICK_MS = 100;
 
 const $ = (id) => document.getElementById(id);
 
@@ -51,7 +64,9 @@ function store(key, value) {
 export class Phone {
   /**
    * `streams`, the ids of the streams that get a chip; `actions`, what a
-   * tap does: `tapped(link)`, `go(direction)` and `press(bar, button)`.
+   * tap does: `tapped(link)`, `go(direction)` and `press(bar, button)`;
+   * `renderGroup(el, name)` draws a group of the phone's buttons, and
+   * `effects(title, lists)` opens a sheet of the effects in `lists`.
    */
   constructor(streams, actions) {
     this.streams = streams;
@@ -60,11 +75,64 @@ export class Phone {
     /** The chip showing: "story", or a stream's id. */
     this.chip = "story";
     this.unread = new Map(streams.map((id) => [id, 0]));
+    /** Each clock running: when it ends, and how long it ran from. */
+    this.clocks = { rt: null, ct: null };
+    this.ticking = null;
     this.story = new LineLog($("story"), actions.tapped, (bottom) => this.#bottom(bottom));
     this.stream = new LineLog($("stream-view"), actions.tapped, (bottom) => this.#bottom(bottom));
     this.#chips();
     this.#drawer();
     this.#compass();
+    /** The header says the room's name when true. */
+    this.roomTitle = stored(TITLE_KEY) === "room";
+    $("who").addEventListener("click", () => {
+      this.roomTitle = !this.roomTitle;
+      store(TITLE_KEY, this.roomTitle ? "room" : "name");
+      this.#title();
+    });
+  }
+
+  /** The header's name: the character's, or the room's. */
+  #title() {
+    const room = this.play?.view?.room?.title;
+    $("name").textContent = this.roomTitle && room ? room : (this.play?.name ?? "");
+  }
+
+  /** The effect pills and the condition badges, from `view`. */
+  #status(view) {
+    const pills = $("pills");
+    pills.replaceChildren();
+    const pill = (mark, lists, title, className) => {
+      const effects = (view.effects || [])
+        .filter((list) => lists.includes(list.list))
+        .flatMap((list) => list.effects);
+      if (!effects.length) return;
+      const soonest = effects
+        .map((effect) => effect.left)
+        .filter((left) => left != null)
+        .reduce((least, left) => (least == null || left < least ? left : least), null);
+      const el = document.createElement("button");
+      el.type = "button";
+      el.className = `pill ${className}`;
+      if (soonest != null && soonest < CRITICAL_S) el.classList.add("critical");
+      else if (soonest != null && soonest < WARN_S) el.classList.add("warn");
+      el.textContent = `${mark} ${effects.length}${soonest == null ? "" : ` · ${clockOf(soonest)}`}`;
+      el.title = title;
+      el.addEventListener("click", () => this.actions.effects(title, lists));
+      pills.append(el);
+    };
+    pill("✦", GOOD_LISTS, "Spells and buffs", "good");
+    pill("⚠", BAD_LISTS, "Debuffs and cooldowns", "bad");
+    const badges = $("badges");
+    badges.replaceChildren();
+    for (const id of view.conditions || []) {
+      if (id === "standing") continue;
+      const [label, level] = CONDITIONS[id] || [id.charAt(0).toUpperCase() + id.slice(1), "info"];
+      const badge = document.createElement("span");
+      badge.className = `badge-condition condition-${level}`;
+      badge.textContent = label.toUpperCase();
+      badges.append(badge);
+    }
   }
 
   /**
@@ -77,14 +145,58 @@ export class Phone {
     document.body.classList.toggle("shape-medium", column);
     if (column) {
       $("veil").hidden = true;
-      $("drawer").classList.remove("open");
-      $("drawer").setAttribute("aria-hidden", "false");
-    } else if (!this.#drawerOpen()) {
-      $("drawer").setAttribute("aria-hidden", "true");
+      $("drawer-left").classList.remove("open");
+      $("drawer-right").classList.remove("open");
+      $("drawer-right").setAttribute("aria-hidden", "false");
+    } else if (!this.#isOpen("right")) {
+      $("drawer-right").setAttribute("aria-hidden", "true");
     }
     for (const id of this.streams) this.unread.set(id, 0);
     this.#choose("story");
     this.view();
+  }
+
+  /**
+   * The clock `which` has `seconds` left, as the view says: the bar drains
+   * from there in real time until the view says again.
+   */
+  #clock(which, seconds) {
+    if (!seconds) {
+      this.clocks[which] = null;
+    } else {
+      const was = this.clocks[which];
+      const ends = Date.now() + seconds * 1000;
+      // A clock set longer than it was running from starts over.
+      const total = was && seconds <= was.total ? was.total : seconds;
+      this.clocks[which] = { ends, total };
+    }
+    this.#tick();
+    const running = this.clocks.rt || this.clocks.ct;
+    if (running && !this.ticking) this.ticking = setInterval(() => this.#tick(), TICK_MS);
+    if (!running && this.ticking) {
+      clearInterval(this.ticking);
+      this.ticking = null;
+    }
+  }
+
+  /** Draw the round time bar as the clocks stand now: cast time first. */
+  #tick() {
+    const now = Date.now();
+    const left = (which) => Math.max(0, (this.clocks[which]?.ends ?? 0) - now);
+    const which = left("ct") > 0 ? "ct" : left("rt") > 0 ? "rt" : null;
+    const fill = $("rt-fill");
+    const chip = $("rt-chip");
+    if (!which) {
+      fill.style.width = "0";
+      chip.hidden = true;
+      return;
+    }
+    const ms = left(which);
+    fill.className = `rt-fill ${which}`;
+    fill.style.width = `${(100 * ms) / (this.clocks[which].total * 1000)}%`;
+    chip.className = `rt-chip ${which}`;
+    chip.textContent = `${which.toUpperCase()} ${Math.ceil(ms / 1000)}`;
+    chip.hidden = false;
   }
 
   /** The story's lines changed. */
@@ -110,18 +222,10 @@ export class Phone {
     $("state").textContent = view.state;
     $("state").style.color = `var(--t-${view.state_token})`;
     $("vitals").replaceWith(Object.assign(gauges(view.vitals), { id: "vitals" }));
-    const clocks = $("clocks");
-    clocks.replaceChildren();
-    for (const [label, seconds, className] of [
-      ["RT", view.roundtime, "rt"],
-      ["CT", view.casttime, "ct"],
-    ]) {
-      if (!seconds) continue;
-      const clock = document.createElement("span");
-      clock.className = className;
-      clock.textContent = `${label} ${seconds}`;
-      clocks.append(clock);
-    }
+    this.#clock("rt", view.roundtime);
+    this.#clock("ct", view.casttime);
+    this.#title();
+    this.#status(view);
     const hands = $("hands");
     hands.replaceChildren();
     for (const [label, held] of [["L", view.left], ["R", view.right]]) {
@@ -137,7 +241,7 @@ export class Phone {
     renderCompass(compass, view.room.exits, (direction) => {
       if (!this.lifted) go(direction);
     });
-    if (this.column || this.#drawerOpen()) this.#drawStatus();
+    if (this.column || this.#isOpen("left") || this.#isOpen("right")) this.#drawPanels();
   }
 
   /** The character's hotbars changed. */
@@ -145,33 +249,49 @@ export class Phone {
     renderHotbars($("tray-bars"), this.play?.hotbars, this.actions.press);
   }
 
-  #trayOpen() {
-    return $("tray").classList.contains("open");
-  }
-
-  #openTray() {
-    this.#close();
-    $("tray").classList.add("open");
-    $("tray").setAttribute("aria-hidden", "false");
-    $("veil").hidden = false;
-    this.hotbars();
-  }
-
-  #closeTray() {
-    $("tray").classList.remove("open");
-    $("tray").setAttribute("aria-hidden", "true");
-    if (!this.#drawerOpen()) $("veil").hidden = true;
-  }
-
-  /** The drawer's sections in `sections`' order, each shown or not. */
-  arrange(sections) {
-    const drawer = $("drawer");
-    for (const { id, shown } of sections) {
-      const part = drawer.querySelector(`[data-part="${id}"]`);
-      if (!part) continue;
-      part.hidden = !shown;
-      drawer.append(part);
+  /**
+   * A panel for each group of the phone's buttons, by its name: one made
+   * for a group new, one taken away for a group gone.
+   */
+  groups(names) {
+    const shelf = $("panel-shelf");
+    const have = new Map(
+      [...document.querySelectorAll('[data-part^="group:"]')].map((part) => [part.dataset.part, part]),
+    );
+    for (const name of names) {
+      const id = `group:${name}`;
+      if (have.delete(id)) continue;
+      const part = document.createElement("section");
+      part.dataset.part = id;
+      const title = document.createElement("h2");
+      title.textContent = name;
+      const grid = document.createElement("div");
+      grid.className = "group-grid";
+      grid.dataset.group = name;
+      part.append(title, grid);
+      shelf.append(part);
     }
+    for (const part of have.values()) part.remove();
+  }
+
+  /** Open the drawer on `side`. */
+  open(side) {
+    this.#open(side);
+  }
+
+  /**
+   * Each panel in the drawer its side says, in `panels`' order; a hidden
+   * one back on the shelf.
+   */
+  arrange(panels) {
+    for (const { id, side } of panels) {
+      const part = $("panel-shelf").querySelector(`[data-part="${id}"]`)
+        ?? document.querySelector(`.drawer [data-part="${id}"]`);
+      if (!part) continue;
+      const into = side === "hidden" ? $("panel-shelf") : $(`drawer-${side}`);
+      into.append(part);
+    }
+    this.#drawPanels();
   }
 
   /** The log showing now. */
@@ -228,30 +348,39 @@ export class Phone {
     }
   }
 
-  // ---- The status drawer, from the right edge. ----
+  // ---- The drawers, one from each edge. ----
 
-  #drawerOpen() {
-    return $("drawer").classList.contains("open");
+  #isOpen(side) {
+    return $(`drawer-${side}`).classList.contains("open");
   }
 
-  #open() {
-    this.#closeTray();
-    $("drawer").classList.add("open");
-    $("drawer").setAttribute("aria-hidden", "false");
+  /** Open the drawer on `side`, the other closed: one at a time. */
+  #open(side) {
+    this.#close(side === "left" ? "right" : "left");
+    const drawer = $(`drawer-${side}`);
+    drawer.classList.add("open");
+    drawer.setAttribute("aria-hidden", "false");
     $("veil").hidden = false;
-    this.#drawStatus();
+    this.#drawPanels();
   }
 
-  #close() {
-    $("drawer").classList.remove("open");
-    if (!this.column) $("drawer").setAttribute("aria-hidden", "true");
-    if (!this.#trayOpen()) $("veil").hidden = true;
+  #close(side) {
+    const drawer = $(`drawer-${side}`);
+    drawer.classList.remove("open");
+    // The side column keeps the right drawer in view.
+    if (!(this.column && side === "right")) drawer.setAttribute("aria-hidden", "true");
+    const other = side === "left" ? "right" : "left";
+    if (!this.#isOpen(other)) $("veil").hidden = true;
   }
 
-  #drawStatus() {
+  /** Every panel drawn, wherever it is: a drawer opened, or the view changed. */
+  #drawPanels() {
     const view = this.play?.view;
     const { tapped, go } = this.actions;
+    this.hotbars();
     renderRoom($("drawer-room"), view?.room, { tapped, go });
+    who($("drawer-targets"), view?.room?.creatures, "No creature here", tapped);
+    who($("drawer-players"), view?.room?.players, "Nobody else here", tapped);
     renderHands($("drawer-hands"), view, tapped);
     renderConditions($("drawer-conditions"), view);
     renderEffects(
@@ -263,27 +392,30 @@ export class Phone {
     renderEffects($("drawer-cooldowns"), view, ["Cooldowns"], "No cooldowns");
     renderInjuries($("drawer-injuries"), view, this.play?.doll);
     renderSpells($("drawer-known-spells"), view, tapped);
+    for (const grid of document.querySelectorAll(".group-grid")) {
+      this.actions.renderGroup(grid, grid.dataset.group);
+    }
   }
 
   #drawer() {
-    $("status-open").addEventListener("click", () => this.#open());
-    $("drawer-close").addEventListener("click", () => this.#close());
+    for (const side of ["left", "right"]) {
+      $(`${side}-open`).addEventListener("click", () => this.#open(side));
+      $(`${side}-close`).addEventListener("click", () => this.#close(side));
+    }
     $("veil").addEventListener("click", () => {
-      this.#close();
-      this.#closeTray();
+      this.#close("left");
+      this.#close("right");
     });
-    $("tray-open").addEventListener("click", () => this.#openTray());
-    $("tray-close").addEventListener("click", () => this.#closeTray());
-    // A swipe in from the right edge opens the drawer, from the left edge
-    // the hotbars; a swipe back the way it came closes either.
+    // A swipe in from an edge opens its drawer; a swipe back the way it
+    // came closes it.
     let swipe = null;
     const play = $("play");
     play.addEventListener("touchstart", (event) => {
       const touch = event.touches[0];
-      if (event.target.closest("#compass, #puck")) return;
+      if (event.target.closest("#compass, #puck, #floating-layer")) return;
       const right = !this.column && touch.clientX > window.innerWidth - EDGE_PX;
       const left = touch.clientX < EDGE_PX;
-      if (this.#drawerOpen() || this.#trayOpen() || right || left) {
+      if (this.#isOpen("left") || this.#isOpen("right") || right || left) {
         swipe = { x: touch.clientX, y: touch.clientY, right, left };
       }
     }, { passive: true });
@@ -293,10 +425,10 @@ export class Phone {
       const dx = touch.clientX - swipe.x;
       if (Math.abs(touch.clientY - swipe.y) > Math.abs(dx)) return;
       let done = true;
-      if (this.#trayOpen() && dx < -SWIPE_PX) this.#closeTray();
-      else if (this.#drawerOpen() && !this.column && dx > SWIPE_PX) this.#close();
-      else if (swipe.right && !this.#drawerOpen() && dx < -SWIPE_PX) this.#open();
-      else if (swipe.left && !this.#trayOpen() && dx > SWIPE_PX) this.#openTray();
+      if (this.#isOpen("left") && dx < -SWIPE_PX) this.#close("left");
+      else if (this.#isOpen("right") && !this.column && dx > SWIPE_PX) this.#close("right");
+      else if (swipe.right && !this.#isOpen("right") && dx < -SWIPE_PX) this.#open("right");
+      else if (swipe.left && !this.#isOpen("left") && dx > SWIPE_PX) this.#open("left");
       else done = false;
       if (done) swipe = null;
     }, { passive: true });
@@ -365,6 +497,27 @@ export class Phone {
     compass.addEventListener("pointerup", drop);
     compass.addEventListener("pointercancel", drop);
     compass.addEventListener("contextmenu", (event) => event.preventDefault());
+  }
+}
+
+/**
+ * `who`, the creatures or players in the room, each a link, into `el`;
+ * `none` said with nobody.
+ */
+function who(el, who, none, tapped) {
+  el.replaceChildren();
+  if (!who?.length) {
+    const said = document.createElement("p");
+    said.className = "muted small";
+    said.textContent = none;
+    el.append(said);
+    return;
+  }
+  for (const one of who) {
+    const row = document.createElement("div");
+    row.className = "who-row";
+    row.append(runsEl(one, tapped));
+    el.append(row);
   }
 }
 

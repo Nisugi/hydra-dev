@@ -34,7 +34,10 @@ import {
 } from "./modules.js";
 import { Phone, gauges } from "./phone.js";
 import { TouchWheel } from "./wheel.js";
-import { Settings, chosenTheme, drawerSections, wearTextSize } from "./settings.js";
+import { Settings, chosenTheme, keepUi, panels, ui, wearTextSize, wearUi } from "./settings.js";
+import { Buttons } from "./buttons.js";
+import { WheelEditor } from "./wheel-editor.js";
+import { where } from "./store.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
@@ -304,7 +307,8 @@ function heard(message) {
       openMenu(message.noun, message.groups);
       break;
     case "wheel":
-      touchWheel.set(message.wheel);
+      hostWheel = message.wheel ?? null;
+      showWheel();
       break;
     case "hotbars":
       if (play) {
@@ -526,10 +530,34 @@ const workspace = new DesktopWorkspace($("desktop"), {
 const desktopStory = new LineLog($("story-output"), tapped, (bottom) => {
   $("story-bottom").hidden = bottom;
 });
-const phone = new Phone(STREAMS, { tapped, go, press });
-const touchWheel = new TouchWheel($("puck"), $("wheel-layer"), (wheel, path) =>
-  send({ t: "wheel", wheel, path }),
-);
+const phone = new Phone(STREAMS, {
+  tapped,
+  go,
+  press,
+  renderGroup: (el, name) => buttons.renderGroup(el, name),
+  effects: (title, lists) => {
+    const el = document.createElement("div");
+    el.className = "effect-list";
+    renderEffects(el, play?.view, lists, "None");
+    openForm(title, el);
+  },
+});
+// The wheel shown: this Hydra's, when it has one and the layout says it
+// comes first; else the phone's own. A slice of the phone's sends what the
+// page keeps for it; one of Hydra's is read from the character's files.
+let hostWheel = null;
+const touchWheel = new TouchWheel($("puck"), $("wheel-layer"), (wheel, path) => {
+  if (wheel === wheelEditor.wheel.name && touchWheel.wheel?.own) {
+    const command = wheelEditor.command(path);
+    if (command?.trim()) send({ t: "button", command });
+  } else {
+    send({ t: "wheel", wheel, path });
+  }
+});
+function showWheel() {
+  const { wheel } = ui();
+  touchWheel.set(wheel.host_first && hostWheel ? hostWheel : (wheelEditor.shown() ?? hostWheel));
+}
 const streamLogs = new Map(
   STREAMS.map((id) => [id, new LineLog($(`${id}-output`), tapped)]),
 );
@@ -664,20 +692,56 @@ function closeMenu() {
   $("sheet").hidden = true;
 }
 
+/** A sheet titled `title` holding `el`: a form. */
+function openForm(title, el) {
+  $("sheet-title").textContent = title;
+  $("sheet-entries").replaceChildren(el);
+  $("sheet").hidden = false;
+}
+
+/** A sheet titled `title` of `entries`, each `{ label, run, disabled }`. */
+function openSheet(title, entries) {
+  $("sheet-title").textContent = title;
+  const holder = $("sheet-entries");
+  holder.replaceChildren();
+  for (const entry of entries) {
+    const el = button(entry.label, () => {
+      closeMenu();
+      entry.run();
+    });
+    el.className = "entry";
+    el.disabled = entry.disabled === true;
+    holder.append(el);
+  }
+  $("sheet").hidden = false;
+}
+
 // ---- What the player does. ----
 
-const typed = [];
-let typedAt = 0;
+/** What was typed, kept in this browser across visits, oldest first. */
+const HISTORY_KEY = "hydra.history";
+const HISTORY_MOST = 100;
+const typed = (() => {
+  try {
+    const kept = JSON.parse(stored(HISTORY_KEY) || "[]");
+    return Array.isArray(kept) ? kept.filter((line) => typeof line === "string") : [];
+  } catch {
+    return [];
+  }
+})();
+let typedAt = typed.length;
 
-/** Send what `input` holds, kept for Up and Down. */
+/** Send what `input` holds, kept for Up and Down and the ghost. */
 function sendTyped(input, log) {
   const line = input.value;
   if (!line.trim()) return;
   send({ t: "send", line });
   if (typed[typed.length - 1] !== line) typed.push(line);
-  if (typed.length > 100) typed.shift();
+  if (typed.length > HISTORY_MOST) typed.shift();
+  store(HISTORY_KEY, JSON.stringify(typed));
   typedAt = typed.length;
   input.value = "";
+  ghost();
   log.toBottom();
 }
 
@@ -688,8 +752,43 @@ function walkTyped(input) {
     event.preventDefault();
     typedAt = Math.max(0, Math.min(typed.length, typedAt + (event.key === "ArrowUp" ? -1 : 1)));
     input.value = typed[typedAt] ?? "";
+    ghost();
   });
 }
+
+/** The newest line typed before that begins as `start` does, longer than it. */
+function suggested(start) {
+  if (!start) return null;
+  for (let at = typed.length - 1; at >= 0; at -= 1) {
+    if (typed[at].length > start.length && typed[at].startsWith(start)) return typed[at];
+  }
+  return null;
+}
+
+/** The ghost behind the phone's input: the rest of the line suggested. */
+function ghost() {
+  const line = $("line").value;
+  const whole = suggested(line);
+  $("ghost").textContent = whole ? line + whole.slice(line.length) : "";
+}
+
+$("line").addEventListener("input", ghost);
+$("line").addEventListener("keydown", (event) => {
+  if (event.key !== "Tab" && event.key !== "ArrowRight") return;
+  const whole = suggested($("line").value);
+  if (!whole || (event.key === "ArrowRight" && $("line").selectionStart !== $("line").value.length)) return;
+  event.preventDefault();
+  $("line").value = whole;
+  ghost();
+});
+
+// ↻: the last line again; held, the lines before to pick from.
+$("repeat").addEventListener("click", () => {
+  const last = typed[typed.length - 1];
+  if (last && !repeatHeld) send({ t: "send", line: last });
+  repeatHeld = false;
+});
+let repeatHeld = false;
 
 $("input").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -712,12 +811,142 @@ function backToHub() {
 }
 
 $("back").addEventListener("click", backToHub);
+// ---- The phone's own buttons: in group panels, and on the rail. ----
+
+const buttons = new Buttons({
+  send: (command) => send({ t: "button", command }),
+  type: (text) => {
+    const line = $("line");
+    line.value = line.value.trim() ? `${line.value} ${text}` : text;
+  },
+  line: () => $("line").value,
+  clear: () => {
+    $("line").value = "";
+  },
+  app: (action) => {
+    switch (action) {
+      case "drawer_left":
+      case "drawer_right":
+        phone.open(action.slice("drawer_".length));
+        break;
+      case "inventory":
+        inventory.open();
+        break;
+      case "tasks":
+        tasks.open();
+        break;
+      case "settings":
+        settings.open();
+        break;
+      case "wheel_editor":
+        wheelEditor.open();
+        break;
+      case "hub":
+        backToHub();
+        break;
+      default:
+    }
+  },
+  sheet: openSheet,
+  form: openForm,
+  close: closeMenu,
+  changed: () => drawButtons(),
+});
+
+/** The rail above the input: the group the layout says, if shown. */
+function drawRail() {
+  const { rail } = ui();
+  const groups = buttons.groups();
+  const shown = rail.shown && groups.length > 0;
+  $("rail").hidden = !shown;
+  if (!shown) return;
+  const name = groups.includes(rail.group) ? rail.group : groups[0];
+  buttons.renderRail($("rail"), name, () => {
+    openSheet(
+      "Which group",
+      groups.map((group) => ({
+        label: group,
+        run: () => {
+          keepUi({ rail: { ...rail, group } });
+          drawRail();
+        },
+      })),
+    );
+  });
+}
+
+/** The group panels, the rail and the floating buttons, from the buttons as they are. */
+function drawButtons() {
+  phone.groups(buttons.groups());
+  phone.arrange(panels(buttons.groups()));
+  drawRail();
+  buttons.renderFloating($("floating-layer"), $("story-wrap"));
+}
+
+buttons.hold($("repeat"), () => {
+  repeatHeld = true;
+  openSheet(
+    "Send again",
+    typed
+      .slice(-15)
+      .reverse()
+      .map((line) => ({ label: line, run: () => send({ t: "send", line }) })),
+  );
+});
+
+// Keep the screen on, in a browser that can: the app keeps it on itself.
+const WAKE_KEY = "hydra.wake";
+let wakeLock = null;
+async function wake(wanted) {
+  if (wanted && !wakeLock && document.visibilityState === "visible") {
+    try {
+      wakeLock = await navigator.wakeLock.request("screen");
+      wakeLock.addEventListener("release", () => {
+        wakeLock = null;
+      });
+    } catch {
+      wakeLock = null;
+    }
+  } else if (!wanted && wakeLock) {
+    await wakeLock.release();
+    wakeLock = null;
+  }
+  $("wake").setAttribute("aria-pressed", String(wanted));
+  $("wake").textContent = wanted ? "☾" : "☽";
+}
+if (navigator.wakeLock && !inApp) {
+  $("wake").hidden = false;
+  $("wake").addEventListener("click", () => {
+    const wanted = $("wake").getAttribute("aria-pressed") !== "true";
+    store(WAKE_KEY, wanted ? "1" : null);
+    wake(wanted);
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && stored(WAKE_KEY) === "1") wake(true);
+  });
+  if (stored(WAKE_KEY) === "1") wake(true);
+}
+
+const wheelEditor = new WheelEditor({
+  form: openForm,
+  close: closeMenu,
+  changed: showWheel,
+});
 const settings = new Settings(SHAPES, {
   roomy: () => mediumScreen.matches,
   reshape: showShape,
   wear: (name) => send({ t: "theme", name }),
-  arrange: (sections) => phone.arrange(sections),
+  arrange: (placed) => phone.arrange(placed),
+  groups: () => buttons.groups(),
+  rail: drawRail,
+  wheel: showWheel,
+  editWheel: () => wheelEditor.open(),
 });
+showWheel();
+$("set-kept").textContent =
+  where() === "app"
+    ? "Shape, text size and theme are this device's. Panels and buttons are kept by the app, for every Hydra it opens."
+    : "Shape, text size and theme are this device's. Panels and buttons are kept by this browser, for this site.";
 const highlighter = new HighlightEditor(send);
 $("set-highlights").addEventListener("click", () => highlighter.open());
 offerSelection($("hl-from"), highlighter);
@@ -730,7 +959,8 @@ $("desktop-tasks").addEventListener("click", () => tasks.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();
-phone.arrange(drawerSections());
+wearUi();
+drawButtons();
 $("desktop-back").addEventListener("click", backToHub);
 
 $("bottom").addEventListener("click", () => phone.log().toBottom());

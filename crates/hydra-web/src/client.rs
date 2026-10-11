@@ -527,6 +527,7 @@ impl Page {
             In::Wheel { wheel, path } => self.wheel(&wheel, &path),
             In::Theme { name } => self.wear(name),
             In::Hotbar { bar, button } => self.press(&bar, &button),
+            In::Button { command } => self.button(&command),
             In::Inventory { open } => {
                 if let Some(shown) = &mut self.shown {
                     shown.inventory = open.then(Inventory::default);
@@ -664,6 +665,22 @@ impl Page {
         };
         match pressed {
             Ok(command) => shown.seat.send(&command),
+            Err(why) => self.out.push(Out::Said { text: why }),
+        }
+    }
+
+    /// A button of the page's own pressed, or a slice of its own wheel:
+    /// `command`'s lines sent as typed, once checked; or say why not.
+    fn button(&mut self, command: &str) {
+        let Some(shown) = &self.shown else {
+            return;
+        };
+        match hydra_board::button_lines(command, shown.seat.symbol().unwrap_or('.')) {
+            Ok(lines) => {
+                for line in &lines {
+                    shown.seat.send(line);
+                }
+            }
             Err(why) => self.out.push(Out::Said { text: why }),
         }
     }

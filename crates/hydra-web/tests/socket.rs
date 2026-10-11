@@ -328,6 +328,39 @@ async fn a_hotbar_button_pressed_sends_its_command() {
     assert_eq!(game.lines(), ["hide"]);
 }
 
+/// A button of the page's own sends the lines the page keeps for it; one
+/// that would press a hotbar is refused and said.
+#[tokio::test]
+async fn a_pages_button_sends_what_the_page_says() {
+    let (_sessions, game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    next(&mut socket, "attached").await;
+    say(
+        &mut socket,
+        json!({"t": "button", "command": ".hotbar combat hide"}),
+    )
+    .await;
+    let said = next(&mut socket, "said").await;
+    assert_eq!(said["text"], "Not sent: a button never presses a hotbar.");
+    assert!(game.lines().is_empty(), "nothing sent for a refused button");
+    say(
+        &mut socket,
+        json!({"t": "button", "command": "prep 1101\r\ncast"}),
+    )
+    .await;
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while game.lines().len() < 2 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the lines sent");
+    assert_eq!(game.lines(), ["prep 1101", "cast"]);
+}
+
 /// The page's highlights editor is given the highlights; one it saves is
 /// made at once to the highlights every story looks through, and the
 /// editor is given them again.

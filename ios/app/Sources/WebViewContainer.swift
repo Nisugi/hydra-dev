@@ -29,6 +29,9 @@ struct WebViewContainer: UIViewRepresentable {
         // comes in the address each time, so nothing is lost if the system
         // clears it.
         config.websiteDataStore = .default()
+        // The phone's own buttons, wheel and layout, handed to the page
+        // and kept as it saves them (`PhoneFiles`).
+        PhoneFiles.attach(to: config.userContentController)
 
         let webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = context.coordinator

@@ -115,6 +115,12 @@ pub enum In {
         /// The button's id.
         button: String,
     },
+    /// A button of the page's own pressed, or a slice of its own wheel:
+    /// what it sends, each line sent as typed; never a hotbar press.
+    Button {
+        /// The command the page keeps for it, lines apart by `\r` or `\n`.
+        command: String,
+    },
     /// Wear `name`, one of Hydra's themes, on this page alone; none, wear
     /// what the window wears.
     Theme {
@@ -867,6 +873,13 @@ mod tests {
                     noun: "kobold".to_owned(),
                     coord: None,
                 }
+            }
+        );
+        let said: In = serde_json::from_str(r#"{"t":"button","command":"hide"}"#).expect("reads");
+        assert_eq!(
+            said,
+            In::Button {
+                command: "hide".to_owned()
             }
         );
         let told = serde_json::to_string(&Out::Said {

@@ -22,6 +22,11 @@ icon, bundle ID `dev.hydrafe`, on team `37YA6ZBNY2`.
   the app catches it and shows its list again.
 - Not paired, or refused, the page says to scan the hub's code from
   Connections.
+- The phone's own buttons, wheel and page layout are the app's files, in
+  Application Support/phone (`PhoneFiles.swift`): handed to every page as
+  `window.hydraPhone` when it starts, and written as the page posts a save
+  to the `hydra` message handler. So the same buttons serve attached to a
+  computer and on the phone's own Hydra.
 - The page follows the visible part of the screen (`--vvh`) for the
   keyboard; the app keeps the web view from scrolling under it.
 - Shown again after a while away, the page connects again at once.

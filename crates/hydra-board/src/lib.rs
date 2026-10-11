@@ -26,7 +26,7 @@ use hydra_session::State;
 use hydra_ui::theme::Token;
 
 pub use highlights::{Called, Highlights};
-pub use hotbars::{hotbar_command, hotbars_for, hotbars_paths};
+pub use hotbars::{button_lines, hotbar_command, hotbars_for, hotbars_paths};
 pub use own::{
     RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, web_page, web_page_port,
 };

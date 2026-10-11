@@ -1,24 +1,131 @@
-// The page's own settings, kept on this device: its shape, its text size,
-// the theme it wears, and which sections the status drawer shows, in what
-// order. Each is kept in this browser and applied at once.
+// The page's own settings: its shape, its text size and the theme it
+// wears, kept in this browser; and how its page is laid out (`ui`), kept as
+// the phone's own with its buttons (`store.js`): which drawer each panel is
+// in, left or right or hidden, in what order, and the rail above the input.
+// Each is applied at once.
+
+import { read, write } from "./store.js";
 
 const KEYS = {
   shape: "hydra.shape",
   text: "hydra.text",
   theme: "hydra.theme",
+  /** The panels, as the page kept them in this browser before `ui`. */
+  panels: "hydra.panels",
+  /** The right drawer's sections, as the page kept them before the panels. */
   drawer: "hydra.drawer",
 };
 
-/** The status drawer's sections, in their first order. */
-export const SECTIONS = [
-  ["room", "Room"],
-  ["hands", "Hands"],
-  ["conditions", "Conditions"],
-  ["spells", "Active spells"],
-  ["cooldowns", "Cooldowns"],
-  ["injuries", "Injuries"],
-  ["known-spells", "Known spells"],
+/** The panels, each in the drawer it starts in: `[id, label, side]`. */
+export const PANELS = [
+  ["hotbars", "Hotbars", "left"],
+  ["room", "Room", "right"],
+  ["targets", "Targets", "right"],
+  ["players", "Players", "right"],
+  ["hands", "Hands", "right"],
+  ["conditions", "Conditions", "right"],
+  ["spells", "Active spells", "right"],
+  ["cooldowns", "Cooldowns", "right"],
+  ["injuries", "Injuries", "right"],
+  ["known-spells", "Known spells", "right"],
+  ["inventory", "Inventory", "right"],
+  ["tasks", "Tasks", "right"],
 ];
+
+/** Where a panel can be. */
+export const SIDES = [
+  ["left", "Left"],
+  ["right", "Right"],
+  ["hidden", "Hidden"],
+];
+
+/** The id of a group of the phone's buttons' panel. */
+export function groupPanel(name) {
+  return `group:${name}`;
+}
+
+/** What can be made more or less see-through, and how much it is at first. */
+export const OPACITY = [
+  ["drawer", "Drawers", 93],
+  ["float", "Floating buttons", 82],
+  ["sheet", "Sheets", 100],
+  ["puck", "The wheel's puck", 35],
+];
+
+/** What can be hidden. */
+export const HIDE = [
+  ["vitals", "The gauges"],
+  ["hands", "The hands"],
+  ["rt", "The round time bar"],
+  ["chips", "The stream chips"],
+  ["compass", "The compass"],
+  ["puck", "The wheel's puck"],
+  ["pills", "The effect pills and badges"],
+];
+
+/** What `ui` holds when nothing is kept. */
+function firstUi() {
+  return {
+    version: 1,
+    panels: [],
+    rail: { shown: false, group: null },
+    wheel: { host_first: true },
+    opacity: Object.fromEntries(OPACITY.map(([id, , first]) => [id, first])),
+    hide: Object.fromEntries(HIDE.map(([id]) => [id, false])),
+  };
+}
+
+/**
+ * How the page is laid out, as kept: the panels placed, and the rail. With
+ * nothing kept as `ui`, the panels this browser kept before there was one.
+ */
+export function ui() {
+  const kept = read("ui");
+  const first = firstUi();
+  if (!kept || typeof kept !== "object") {
+    first.panels = keptPanels();
+    return first;
+  }
+  return {
+    version: 1,
+    panels: Array.isArray(kept.panels) ? kept.panels : [],
+    rail: {
+      shown: kept.rail?.shown === true,
+      group: typeof kept.rail?.group === "string" ? kept.rail.group : null,
+    },
+    wheel: { host_first: kept.wheel?.host_first !== false },
+    opacity: Object.fromEntries(
+      OPACITY.map(([id, , first]) => {
+        const value = Number(kept.opacity?.[id]);
+        return [id, Number.isFinite(value) ? Math.min(100, Math.max(20, Math.round(value))) : first];
+      }),
+    ),
+    hide: Object.fromEntries(HIDE.map(([id]) => [id, kept.hide?.[id] === true])),
+  };
+}
+
+/** Wear the looks `ui` says: how see-through each thing is, what is hidden. */
+export function wearUi() {
+  const { opacity, hide } = ui();
+  const root = document.documentElement.style;
+  for (const [id] of OPACITY) root.setProperty(`--${id}-alpha`, `${opacity[id]}%`);
+  for (const [id] of HIDE) document.body.classList.toggle(`hide-${id}`, hide[id]);
+}
+
+/** Keep `patch` over what `ui` holds. */
+export function keepUi(patch) {
+  write("ui", { ...ui(), ...patch });
+}
+
+/** The panels this browser kept before `ui`: by side, or the old sections. */
+function keptPanels() {
+  const placed = readKey(KEYS.panels);
+  if (Array.isArray(placed)) return placed;
+  const sections = readKey(KEYS.drawer);
+  return Array.isArray(sections)
+    ? sections.map((entry) => ({ id: entry?.id, side: entry?.shown === false ? "hidden" : "right" }))
+    : [];
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -57,29 +164,48 @@ export function chosenTheme() {
   return stored(KEYS.theme);
 }
 
-/** The drawer's sections, in order, each shown or not. */
-export function drawerSections() {
-  let kept = [];
+/**
+ * Every panel with its side, in order within each side, `groups` being
+ * the names of the phone's button groups, each a panel too: as kept, a
+ * panel unknown dropped and one new put where it starts, a group's on the
+ * left.
+ */
+export function panels(groups = []) {
+  const known = new Map(PANELS.map(([id, , side]) => [id, side]));
+  for (const name of groups) known.set(groupPanel(name), "left");
+  const sides = new Set(SIDES.map(([id]) => id));
+  const placed = ui()
+    .panels.filter((entry) => known.has(entry?.id) && sides.has(entry?.side))
+    .map((entry) => ({ id: entry.id, side: entry.side }));
+  for (const [id, side] of known) {
+    if (!placed.some((entry) => entry.id === id)) placed.push({ id, side });
+  }
+  return placed;
+}
+
+/** What a panel is called: a group's panel, its name. */
+export function panelLabel(id) {
+  const known = PANELS.find(([each]) => each === id);
+  if (known) return known[1];
+  return id.startsWith("group:") ? id.slice("group:".length) : id;
+}
+
+function readKey(key) {
   try {
-    kept = JSON.parse(stored(KEYS.drawer) || "[]");
+    return JSON.parse(stored(key) || "null");
   } catch {
-    kept = [];
+    return null;
   }
-  const known = new Map(SECTIONS);
-  const sections = (Array.isArray(kept) ? kept : [])
-    .filter((entry) => known.has(entry?.id))
-    .map((entry) => ({ id: entry.id, shown: entry.shown !== false }));
-  for (const [id] of SECTIONS) {
-    if (!sections.some((entry) => entry.id === id)) sections.push({ id, shown: true });
-  }
-  return sections;
 }
 
 /**
  * The settings panel. `shapes`, the shapes to choose from, `[id, label]`;
  * `actions`: `shape()` the shape chosen now, `roomy()` whether the screen
  * fits every shape, `reshape()` after the shape changed, `wear(name)` the
- * theme chosen, `arrange(sections)` the drawer's sections changed.
+ * theme chosen, `arrange(panels)` where the panels are changed,
+ * `groups()` the names of the phone's button groups, `rail()` the rail
+ * changed, `wheel()` which wheel to show changed, `editWheel()` opens the
+ * phone's wheel's editor.
  */
 export class Settings {
   constructor(shapes, actions) {
@@ -112,7 +238,10 @@ export class Settings {
     $("set-text").value = String(size);
     $("set-text-value").textContent = `${size}%`;
     this.#drawTheme();
-    this.#drawDrawer();
+    this.#drawPanels();
+    this.#drawRail();
+    this.#drawWheel();
+    this.#drawLooks();
     $("settings").hidden = false;
   }
 
@@ -156,45 +285,166 @@ export class Settings {
     select.value = chosenTheme() || "";
   }
 
-  #drawDrawer() {
-    const el = $("set-drawer");
+  #drawRail() {
+    const el = $("set-rail");
     el.replaceChildren();
-    const sections = drawerSections();
-    const labels = new Map(SECTIONS);
+    const { rail } = ui();
+    const groups = this.actions.groups();
     const keep = (next) => {
-      store(KEYS.drawer, JSON.stringify(next));
-      this.actions.arrange(next);
-      this.#drawDrawer();
+      keepUi({ rail: { ...rail, ...next } });
+      this.actions.rail();
+      this.#drawRail();
     };
-    sections.forEach((section, at) => {
+    const row = document.createElement("div");
+    row.className = "set-row";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = rail.shown;
+    box.disabled = !groups.length;
+    box.addEventListener("change", () => keep({ shown: box.checked }));
+    label.append(box, groups.length ? " A rail of buttons above the input" : " A rail above the input: no group of buttons yet");
+    row.append(label);
+    el.append(row);
+    if (!groups.length) return;
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "The group the rail shows");
+    for (const name of groups) {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      select.append(option);
+    }
+    select.value = groups.includes(rail.group) ? rail.group : groups[0];
+    select.addEventListener("change", () => keep({ group: select.value }));
+    el.append(select);
+  }
+
+  #drawWheel() {
+    const el = $("set-wheel");
+    el.replaceChildren();
+    const { wheel } = ui();
+    const row = document.createElement("div");
+    row.className = "set-row";
+    const label = document.createElement("label");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = wheel.host_first;
+    box.addEventListener("change", () => {
+      keepUi({ wheel: { host_first: box.checked } });
+      this.actions.wheel();
+    });
+    label.append(box, " Use this Hydra's wheel when it has one");
+    row.append(label);
+    el.append(row);
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.className = "entry";
+    edit.textContent = "Edit the phone's wheel…";
+    edit.addEventListener("click", () => {
+      this.close();
+      this.actions.editWheel();
+    });
+    el.append(edit);
+  }
+
+  #drawLooks() {
+    const el = $("set-looks");
+    el.replaceChildren();
+    const { opacity, hide } = ui();
+    for (const [id, name] of OPACITY) {
+      const row = document.createElement("div");
+      row.className = "set-row";
+      const label = document.createElement("label");
+      label.textContent = name;
+      const slider = document.createElement("input");
+      slider.type = "range";
+      slider.min = "20";
+      slider.max = "100";
+      slider.step = "5";
+      slider.value = String(opacity[id]);
+      slider.setAttribute("aria-label", `${name}: how solid`);
+      const value = document.createElement("output");
+      value.textContent = `${opacity[id]}%`;
+      slider.addEventListener("input", () => {
+        value.textContent = `${slider.value}%`;
+        keepUi({ opacity: { ...ui().opacity, [id]: Number(slider.value) } });
+        wearUi();
+      });
+      row.append(label, slider, value);
+      el.append(row);
+    }
+    for (const [id, name] of HIDE) {
       const row = document.createElement("div");
       row.className = "set-row";
       const label = document.createElement("label");
       const box = document.createElement("input");
       box.type = "checkbox";
-      box.checked = section.shown;
+      box.checked = hide[id];
       box.addEventListener("change", () => {
-        const next = sections.map((entry) => ({ ...entry }));
-        next[at].shown = box.checked;
-        keep(next);
+        keepUi({ hide: { ...ui().hide, [id]: box.checked } });
+        wearUi();
       });
-      label.append(box, ` ${labels.get(section.id)}`);
-      const move = (text, by, disabled) => {
+      label.append(box, ` Hide ${name.charAt(0).toLowerCase()}${name.slice(1)}`);
+      row.append(label);
+      el.append(row);
+    }
+  }
+
+  #drawPanels() {
+    const el = $("set-panels");
+    el.replaceChildren();
+    const placed = panels(this.actions.groups());
+    const labels = new Map(placed.map(({ id }) => [id, panelLabel(id)]));
+    const keep = (next) => {
+      keepUi({ panels: next });
+      this.actions.arrange(next);
+      this.#drawPanels();
+    };
+    placed.forEach((panel, at) => {
+      const row = document.createElement("div");
+      row.className = "set-row set-panel";
+      const label = document.createElement("span");
+      label.className = "set-panel-name";
+      label.textContent = labels.get(panel.id);
+      const sides = document.createElement("div");
+      sides.className = "set-sides";
+      sides.setAttribute("role", "group");
+      sides.setAttribute("aria-label", `${labels.get(panel.id)}: which drawer`);
+      for (const [side, name] of SIDES) {
+        const choice = document.createElement("button");
+        choice.type = "button";
+        choice.textContent = name;
+        choice.setAttribute("aria-pressed", String(side === panel.side));
+        choice.addEventListener("click", () => {
+          const next = placed.map((entry) => ({ ...entry }));
+          next[at].side = side;
+          keep(next);
+        });
+        sides.append(choice);
+      }
+      // Up and down among the panels of the same side.
+      const beside = (by) => {
+        let other = at + by;
+        while (other >= 0 && other < placed.length && placed[other].side !== panel.side) other += by;
+        return other >= 0 && other < placed.length ? other : null;
+      };
+      const move = (text, by) => {
         const button = document.createElement("button");
         button.type = "button";
         button.className = "ghost";
         button.textContent = text;
-        button.disabled = disabled;
-        button.setAttribute("aria-label", `${labels.get(section.id)} ${by < 0 ? "up" : "down"}`);
+        const other = panel.side === "hidden" ? null : beside(by);
+        button.disabled = other === null;
+        button.setAttribute("aria-label", `${labels.get(panel.id)} ${by < 0 ? "up" : "down"}`);
         button.addEventListener("click", () => {
-          const next = sections.map((entry) => ({ ...entry }));
-          const [moved] = next.splice(at, 1);
-          next.splice(at + by, 0, moved);
+          const next = placed.map((entry) => ({ ...entry }));
+          [next[at], next[other]] = [next[other], next[at]];
           keep(next);
         });
         return button;
       };
-      row.append(label, move("▲", -1, at === 0), move("▼", 1, at === sections.length - 1));
+      row.append(label, sides, move("▲", -1), move("▼", 1));
       el.append(row);
     });
   }

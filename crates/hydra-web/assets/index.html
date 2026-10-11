@@ -55,53 +55,72 @@
 <section id="play" hidden>
   <header class="bar">
     <button id="back" class="ghost" aria-label="Back to the hub">◀</button>
-    <div class="who">
+    <button id="who" class="who" type="button" title="The character's name, or the room's">
       <strong id="name"></strong>
       <span id="state" class="small"></span>
-    </div>
-    <span id="clocks" class="clocks"></span>
-    <button id="tray-open" class="ghost" aria-label="Hotbars">▦</button>
+    </button>
+    <button id="wake" class="ghost" type="button" aria-label="Keep the screen on" aria-pressed="false" hidden>☽</button>
+    <button id="left-open" class="ghost" aria-label="Left drawer">◧</button>
     <button id="view-open" class="ghost" aria-label="Settings">⋯</button>
-    <button id="status-open" class="ghost" aria-label="Status: room, hands, spells">☰</button>
+    <button id="right-open" class="ghost" aria-label="Right drawer">◨</button>
   </header>
-  <div id="vitals" class="vitals"></div>
-  <div id="hands" class="hands"></div>
   <nav id="chips" class="chips" aria-label="What the story shows"></nav>
   <div id="story-wrap">
     <div id="story" class="story" aria-live="off"></div>
     <div id="stream-view" class="story" aria-live="off" hidden></div>
+    <div id="floating-layer" class="floating-layer" aria-label="Floating buttons; hold one to move it"></div>
     <div id="compass" class="float-compass" role="group" aria-label="Ways out; hold to move" hidden></div>
     <button id="puck" class="puck" type="button" aria-label="Command wheel: hold, slide to a slice, let go" hidden>◎</button>
     <button id="bottom" class="bottom" hidden>↓ Newest</button>
   </div>
   <p id="play-said" class="said" hidden></p>
+  <div id="vitals" class="vitals"></div>
+  <div id="hands" class="hands"></div>
+  <div id="status-row" class="status-row">
+    <div id="pills" class="pills"></div>
+    <div id="badges" class="badges"></div>
+  </div>
+  <div id="rail" class="rail" hidden></div>
+  <div id="rt-bar" class="rt-bar" role="timer" aria-label="Round time">
+    <div id="rt-fill" class="rt-fill"></div>
+    <span id="rt-chip" class="rt-chip" hidden></span>
+  </div>
   <form id="input" class="input" autocomplete="off">
-    <input id="line" type="text" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Command">
+    <div class="line-wrap">
+      <span id="ghost" class="ghost-text" aria-hidden="true"></span>
+      <input id="line" type="text" enterkeyhint="send" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Command">
+    </div>
+    <button id="repeat" class="ghost" type="button" aria-label="Send the last line again; hold for the lines before">↻</button>
     <button type="submit">Send</button>
   </form>
   <div id="veil" class="veil" hidden></div>
-  <aside id="tray" class="tray" aria-hidden="true" aria-label="Hotbars">
+  <aside id="drawer-left" class="drawer left" aria-hidden="true" aria-label="Left drawer">
     <header class="drawer-head">
-      <strong>Hotbars</strong>
-      <button id="tray-close" class="ghost" aria-label="Close">✕</button>
+      <strong>Left</strong>
+      <button id="left-close" class="ghost" aria-label="Close">✕</button>
     </header>
-    <div id="tray-bars"></div>
   </aside>
-  <aside id="drawer" class="drawer" aria-hidden="true" aria-label="Status">
+  <aside id="drawer-right" class="drawer" aria-hidden="true" aria-label="Right drawer">
     <header class="drawer-head">
-      <strong>Status</strong>
-      <button id="drawer-close" class="ghost" aria-label="Close">✕</button>
+      <strong>Right</strong>
+      <button id="right-close" class="ghost" aria-label="Close">✕</button>
     </header>
-    <button id="drawer-inventory" class="drawer-link" type="button">Inventory ›</button>
-    <button id="drawer-tasks" class="drawer-link" type="button">Tasks ›</button>
+  </aside>
+  <!-- Every panel, put into the drawer its setting says; hidden ones stay here. -->
+  <div id="panel-shelf" hidden>
+    <section data-part="hotbars"><h2>Hotbars</h2><div id="tray-bars"></div></section>
     <section data-part="room"><h2>Room</h2><div id="drawer-room" class="room-content"></div></section>
+    <section data-part="targets"><h2>Targets</h2><div id="drawer-targets" class="who-list"></div></section>
+    <section data-part="players"><h2>Players</h2><div id="drawer-players" class="who-list"></div></section>
     <section data-part="hands"><h2>Hands</h2><div id="drawer-hands" class="hands-body drawer-hands"></div></section>
     <section data-part="conditions"><h2>Conditions</h2><div id="drawer-conditions" class="condition-strip"></div></section>
     <section data-part="spells"><h2>Active spells</h2><div id="drawer-spells" class="effect-list"></div></section>
     <section data-part="cooldowns"><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
     <section data-part="injuries"><h2>Injuries</h2><div id="drawer-injuries" class="injuries-body"></div></section>
     <section data-part="known-spells"><h2>Known spells</h2><div id="drawer-known-spells" class="spell-list"></div></section>
-  </aside>
+    <section data-part="inventory"><h2>Inventory</h2><button id="drawer-inventory" class="drawer-link" type="button">Open the inventory ›</button></section>
+    <section data-part="tasks"><h2>Tasks</h2><button id="drawer-tasks" class="drawer-link" type="button">Open the tasks ›</button></section>
+  </div>
 </section>
 
 
@@ -260,7 +279,7 @@
       <strong>Settings</strong>
       <button id="settings-close" class="ghost" aria-label="Close">✕</button>
     </header>
-    <p class="muted small">Kept on this device.</p>
+    <p class="muted small" id="set-kept">Kept on this device.</p>
     <h2>Shape</h2>
     <div id="set-shape" class="set-choices"></div>
     <h2>Text size</h2>
@@ -270,9 +289,16 @@
     </div>
     <h2>Theme</h2>
     <select id="set-theme" aria-label="Theme"></select>
-    <h2>Status drawer</h2>
-    <p class="muted small">Which sections it shows, and in what order.</p>
-    <div id="set-drawer"></div>
+    <h2>Panels</h2>
+    <p class="muted small">Which drawer each panel is in, left or right, and in what order; or hidden.</p>
+    <div id="set-panels"></div>
+    <h2>Buttons</h2>
+    <div id="set-rail"></div>
+    <h2>Looks</h2>
+    <div id="set-looks"></div>
+    <h2>Wheel</h2>
+    <p class="muted small">The phone has a wheel of its own; this Hydra's, from its controller file, can come first.</p>
+    <div id="set-wheel"></div>
     <h2>Highlights</h2>
     <p class="muted small">Every character's, kept by Hydra: a change here is the window's too.</p>
     <button id="set-highlights" class="entry" type="button">Edit highlights…</button>

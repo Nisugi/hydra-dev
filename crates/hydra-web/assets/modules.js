@@ -349,7 +349,7 @@ export function renderEffects(el, view, lists, emptyText) {
 }
 
 /** How a condition looks: its words, and how it reads. */
-const CONDITIONS = {
+export const CONDITIONS = {
   stunned: ["Stunned", "stunned"],
   bleeding: ["Bleeding", "danger"],
   poisoned: ["Poisoned", "danger"],

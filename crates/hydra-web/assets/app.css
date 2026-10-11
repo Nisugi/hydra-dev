@@ -165,8 +165,8 @@ button, input {
   color: #fff;
 }
 
-/* The play page: header, gauges, hands, chips, the story filling what is
-   left, the input at the bottom. */
+/* The play page: header, chips, the story filling what is left, then the
+   gauges, the hands, the round time bar and the input at the bottom. */
 #play {
   display: flex;
   flex-direction: column;
@@ -175,12 +175,209 @@ button, input {
 }
 #play[hidden] { display: none; }
 #play > .bar { padding: 0 8px; border-bottom: 1px solid var(--t-line); background: var(--t-surface); }
-#play .who { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#play .who { flex: 1; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 #play .who strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-#play #vitals { padding: 6px 8px 0; }
-.clocks { font-variant-numeric: tabular-nums; font-weight: 600; }
-.clocks .rt { color: var(--t-wrong); }
-.clocks .ct { color: var(--t-mana); margin-left: 6px; }
+#play #vitals { padding: 6px 8px 0; border-top: 1px solid var(--t-line); background: var(--t-surface); }
+#play .hands { background: var(--t-surface); }
+
+/* The phone's own buttons: a face by shape and size, in the colour chosen;
+   in a group's panel, wrapped; on the rail, a row that scrolls. */
+.pbtn {
+  --pbtn-size: 48px;
+  --pbtn-color: var(--t-raised);
+  min-width: var(--pbtn-size);
+  height: var(--pbtn-size);
+  padding: 2px 8px;
+  border: 1px solid var(--t-line);
+  border-radius: 8px;
+  background: var(--pbtn-color);
+  color: var(--t-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pbtn.circle { width: var(--pbtn-size); padding: 2px; border-radius: 50%; }
+.pbtn.square { width: var(--pbtn-size); padding: 2px; }
+.pbtn.rect { width: calc(var(--pbtn-size) * 1.8); }
+.pbtn:active { filter: brightness(1.2); }
+.group-grid { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 0; }
+/* Floating buttons: a layer over the story that takes no taps itself. */
+.floating-layer { position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: var(--float-alpha, 82%); }
+.pbtn.floating {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 2px 8px color-mix(in srgb, #000 40%, transparent);
+}
+.pbtn.floating.lifted { transform: scale(1.1); box-shadow: 0 6px 16px color-mix(in srgb, #000 60%, transparent); opacity: 1 !important; }
+.pbtn-add {
+  min-width: 36px;
+  height: 36px;
+  align-self: center;
+  border: 1px dashed var(--t-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--t-muted);
+  font-size: 18px;
+}
+
+/* The button editor, in the sheet. */
+.pbtn-form { display: flex; flex-direction: column; gap: 10px; }
+.pbtn-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--t-muted); }
+.pbtn-field[hidden] { display: none; }
+.pbtn-form input[type="text"], .pbtn-form select {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 16px;
+  color: var(--t-text);
+  background: var(--t-inset);
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+}
+.pbtn-form input[type="range"] { width: 100%; accent-color: var(--t-accent); }
+.pbtn-check { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.pbtn-options { display: flex; flex-direction: column; gap: 6px; }
+.pbtn-options-head { font-size: 13px; color: var(--t-muted); }
+.pbtn-option { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
+.pbtn-option label { display: flex; align-items: center; gap: 4px; }
+.pbtn-colors { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pbtn-swatch {
+  width: 36px;
+  height: 36px;
+  border: 2px solid var(--t-line);
+  border-radius: 50%;
+  background: var(--t-raised);
+  color: var(--t-muted);
+}
+.pbtn-swatch[aria-pressed="true"] { border-color: var(--t-accent); box-shadow: 0 0 0 2px var(--t-accent); }
+.pbtn-colors input[type="color"] { width: 36px; height: 36px; padding: 0; border: 0; background: none; }
+.pbtn-said { color: var(--t-wrong); margin: 0; }
+.wheel-crumbs { display: flex; align-items: center; gap: 8px; color: var(--t-muted); }
+.wheel-rows { display: flex; flex-direction: column; gap: 8px; }
+.wheel-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
+.wheel-row .entry { grid-column: 1 / -1; margin: 0; }
+.wheel-row input[type="text"]:nth-child(3) { grid-column: 1 / -1; }
+.pbtn-actions { display: flex; gap: 8px; }
+.pbtn-actions button { flex: 1; min-height: 44px; }
+.pbtn-remove { color: var(--t-wrong); }
+.rail {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-top: 1px solid var(--t-line);
+  background: var(--t-surface);
+}
+.rail[hidden] { display: none; }
+.rail-group {
+  flex: none;
+  max-width: 30vw;
+  padding: 4px 8px;
+  border: 1px solid var(--t-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--t-accent);
+  font-size: 12px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rail-buttons {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+
+/* The round time bar, right above the input: full while the round time
+   starts, draining to nothing as it ends; red for round time, the mana
+   colour for cast time. Its chip says the seconds left. */
+/* The status row above the rail: effect pills and condition badges. */
+.status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 2px 8px 4px; background: var(--t-surface); }
+.status-row:empty { display: none; }
+.pills, .badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill {
+  min-height: 26px;
+  padding: 2px 10px;
+  border: 1px solid var(--t-line);
+  border-radius: 13px;
+  background: var(--t-raised);
+  color: var(--t-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.pill.good { border-color: var(--t-good, var(--t-accent)); }
+.pill.bad { border-color: var(--t-muted); }
+.pill.warn { color: var(--t-warn, #d9b44f); border-color: currentColor; }
+.pill.critical { color: var(--t-wrong); border-color: currentColor; }
+.badge-condition {
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: var(--t-inset);
+  color: var(--t-text);
+}
+.badge-condition.condition-danger, .badge-condition.condition-stunned { background: var(--t-wrong); color: #fff; }
+.badge-condition.condition-warn { background: var(--t-warn, #d9b44f); color: #000; }
+
+/* The input's ghost: the rest of a line typed before, behind what is typed. */
+.line-wrap { position: relative; flex: 1; min-width: 0; display: flex; }
+.ghost-text {
+  position: absolute;
+  inset: 0;
+  padding: 8px 10px;
+  padding-right: 10px;
+  border: 1px solid transparent;
+  font-size: max(16px, var(--story-size));
+  line-height: normal;
+  color: var(--t-muted);
+  opacity: 0.6;
+  white-space: pre;
+  overflow: hidden;
+  pointer-events: none;
+}
+.line-wrap { background: var(--t-inset); border-radius: 6px; }
+.line-wrap input { position: relative; width: 100%; background: transparent; }
+.input .ghost { min-width: 40px; }
+
+/* What the looks hide. */
+body.hide-vitals #play #vitals,
+body.hide-hands #play .hands,
+body.hide-rt #play .rt-bar,
+body.hide-chips #play .chips,
+body.hide-compass #play #compass,
+body.hide-puck #play .puck,
+body.hide-pills #play .status-row { display: none; }
+
+.rt-bar { position: relative; height: 5px; background: var(--t-inset); }
+.rt-fill { height: 100%; width: 0; transition: width 100ms linear; }
+.rt-fill.rt { background: var(--t-wrong); }
+.rt-fill.ct { background: var(--t-mana); }
+.rt-chip {
+  position: absolute;
+  right: 8px;
+  bottom: 100%;
+  margin-bottom: 2px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+}
+.rt-chip.rt { background: var(--t-wrong); }
+.rt-chip.ct { background: var(--t-mana); }
 
 .hands { display: flex; gap: 12px; padding: 4px 8px; font-size: 13px; color: var(--t-muted); }
 .hands span.hand { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -254,7 +451,7 @@ a.link, span.link {
   max-width: 520px;
   max-height: 70dvh;
   overflow-y: auto;
-  background: var(--t-surface);
+  background: color-mix(in srgb, var(--t-surface) var(--sheet-alpha, 100%), transparent);
   border-top-left-radius: 14px;
   border-top-right-radius: 14px;
   padding: 12px 12px calc(12px + env(safe-area-inset-bottom));
@@ -342,7 +539,9 @@ a.link, span.link {
   opacity: 0.35;
 }
 
-/* The phone's status drawer, from the right edge. */
+/* The phone's drawers, one from each edge, translucent so the story shows
+   through: `--drawer-alpha` is how much of the surface's colour. */
+:root { --drawer-alpha: 93%; }
 .veil {
   position: fixed;
   inset: 0;
@@ -359,10 +558,17 @@ a.link, span.link {
   padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--t-surface);
+  background: color-mix(in srgb, var(--t-surface) var(--drawer-alpha), transparent);
   border-left: 1px solid var(--t-line);
   transform: translateX(105%);
   transition: transform 180ms ease-out;
+}
+.drawer.left {
+  right: auto;
+  left: 0;
+  border-left: 0;
+  border-right: 1px solid var(--t-line);
+  transform: translateX(-105%);
 }
 .drawer.open { transform: none; }
 .drawer-head {
@@ -374,6 +580,9 @@ a.link, span.link {
   min-height: 48px;
   background: var(--t-surface);
 }
+/* Over a translucent drawer the head is as translucent. */
+.drawer > .drawer-head { background: inherit; }
+.drawer .who-row { padding: 4px 0; }
 .drawer h2 {
   margin: 14px 0 6px;
   color: var(--t-accent);
@@ -417,7 +626,9 @@ a.link, span.link {
   padding: 0;
   background: color-mix(in srgb, var(--t-raised) 80%, transparent);
   color: var(--t-accent);
+  opacity: var(--puck-alpha, 35%);
 }
+#play .puck:active { opacity: 1; }
 .puck[hidden] { display: none; }
 
 .wheel-layer {
@@ -456,17 +667,20 @@ a.link, span.link {
 body.shape-medium #play {
   display: grid;
   grid-template-columns: minmax(0, 1fr) min(340px, 42vw);
-  grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto auto auto auto auto auto;
 }
 body.shape-medium #play > :not(.drawer) { grid-column: 1; }
 /* Each in its own row, so one hidden leaves the story its row. */
 body.shape-medium #play > .bar { grid-row: 1; }
-body.shape-medium #play > #vitals { grid-row: 2; }
-body.shape-medium #play > #hands { grid-row: 3; }
-body.shape-medium #play > .chips { grid-row: 4; }
-body.shape-medium #play > #story-wrap { grid-row: 5; }
-body.shape-medium #play > #play-said { grid-row: 6; }
-body.shape-medium #play > .input { grid-row: 7; }
+body.shape-medium #play > .chips { grid-row: 2; }
+body.shape-medium #play > #story-wrap { grid-row: 3; }
+body.shape-medium #play > #play-said { grid-row: 4; }
+body.shape-medium #play > #vitals { grid-row: 5; }
+body.shape-medium #play > #hands { grid-row: 6; }
+body.shape-medium #play > .status-row { grid-row: 7; }
+body.shape-medium #play > .rail { grid-row: 8; }
+body.shape-medium #play > .rt-bar { grid-row: 9; }
+body.shape-medium #play > .input { grid-row: 10; }
 body.shape-medium #play > .drawer {
   position: static;
   grid-column: 2;
@@ -476,8 +690,17 @@ body.shape-medium #play > .drawer {
   transition: none;
   padding-top: env(safe-area-inset-top);
 }
-body.shape-medium #status-open,
-body.shape-medium #drawer-close,
+body.shape-medium #play > .drawer.left {
+  position: fixed;
+  grid-column: auto;
+  grid-row: auto;
+  width: min(86vw, 380px);
+  transform: translateX(-105%);
+  transition: transform 180ms ease-out;
+}
+body.shape-medium #play > .drawer.left.open { transform: none; }
+body.shape-medium #right-open,
+body.shape-medium #right-close,
 body.shape-medium .veil {
   display: none;
 }
@@ -532,6 +755,13 @@ body.shape-medium .veil {
   text-align: left;
 }
 .settings .entry[aria-pressed="true"] { border-color: var(--t-accent); }
+.set-panel { gap: 6px; }
+.set-panel-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.set-sides { display: flex; }
+.set-row .set-sides button { padding: 4px 8px; font-size: 13px; border-radius: 0; }
+.set-row .set-sides button:first-child { border-radius: 6px 0 0 6px; }
+.set-row .set-sides button:last-child { border-radius: 0 6px 6px 0; }
+.set-row .set-sides button[aria-pressed="true"] { border-color: var(--t-accent); color: var(--t-accent); }
 .settings .entry:disabled { color: var(--t-muted); opacity: 0.6; }
 .set-row {
   display: flex;
@@ -552,27 +782,7 @@ body.shape-medium .veil {
 .set-row button:disabled { opacity: 0.35; }
 :where(.settings) .drawer-head button { background: transparent; border: 0; color: inherit; font-size: 20px; }
 
-/* The hotbars: a tray from the left edge on the phone, a module in the
-   workspace. */
-.tray {
-  position: fixed;
-  top: 0;
-  left: 0;
-  bottom: 0;
-  z-index: 9;
-  width: min(86vw, 380px);
-  padding: env(safe-area-inset-top) 12px calc(12px + env(safe-area-inset-bottom));
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: var(--t-surface);
-  border-right: 1px solid var(--t-line);
-  transform: translateX(-105%);
-  transition: transform 180ms ease-out;
-}
-.tray.open { transform: none; }
-@media (prefers-reduced-motion: reduce) {
-  .tray { transition: none; }
-}
+/* The hotbars: a panel on the phone, a module in the workspace. */
 .hotbar-title {
   margin: 12px 0 6px;
   color: var(--t-accent);
