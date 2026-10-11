@@ -22,6 +22,7 @@
 //! Every window opens where it was last left: the data folder's
 //! `windows.json` ([`crate::placement`]).
 
+mod cards;
 mod highlights;
 mod hotbars;
 mod import;
@@ -171,6 +172,9 @@ struct App {
     explorer: crate::explorer::Explorer,
     /// The Survey window.
     surveyor: crate::surveyor::Surveyor,
+    /// The design every character's card on the hub is drawn from, and
+    /// its editor.
+    cards: crate::card::Cards,
     /// The map, for the minimaps, and each character followed on it.
     mapped: map::Mapped,
     /// Each character's saved places, for its Travel widget.
@@ -240,6 +244,7 @@ impl App {
             highlighter: crate::highlight_editor::Editor::default(),
             explorer: crate::explorer::Explorer::default(),
             surveyor: crate::surveyor::Surveyor::default(),
+            cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
             mapped: map::Mapped::default(),
             saved: travel::Saved::default(),
@@ -322,6 +327,7 @@ impl App {
                 self.mapped.wanted(&self.data);
             }
             HubAction::Survey => self.surveyor.open = true,
+            HubAction::Cards => self.cards.editor.open = true,
         }
     }
 
@@ -447,6 +453,10 @@ impl App {
             context.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             context.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
             context.send_viewport_cmd(egui::ViewportCommand::Focus);
+        }
+        // A play window asked to the front, the hub left as it is.
+        for id in self.sessions.wake().raised_seats() {
+            self.act(context, HubAction::Show(id));
         }
         let hidden = self.hub_shown == HubShown::Hidden;
         // Every window eframe has open, the hub's own among them; and a play
@@ -869,6 +879,9 @@ impl App {
     fn draw(&mut self, ui: &mut egui::Ui) {
         let began = Instant::now();
         let context = ui.ctx().clone();
+        // What every window opening this frame is made at; the zoom set
+        // below takes from the next.
+        self.placements.drawn_at(context.zoom_factor());
         self.wear_theme(&context);
         self.sessions.highlights().set_volume(self.own.volume());
         // Every window drawn at the zoom kept: egui draws them all at one.
@@ -900,6 +913,7 @@ impl App {
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
             web_at: glance.web_at.as_ref(),
+            card: &self.cards.design,
         };
         let asked = egui::CentralPanel::default()
             .show(ui, |ui| self.hub.show(ui, &view))
@@ -919,6 +933,7 @@ impl App {
         self.hotbar_window(&context);
         self.explorer_window(&context, &glance.seats);
         self.survey_window(&context);
+        self.card_window(&context, &glance.seats);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());
@@ -959,8 +974,9 @@ fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     config
 }
 
-/// Open the windows over `sessions` -- the hub as `open` says, and each
-/// character's play window it keeps -- and run until the last closes, or
+/// Open the windows over `sessions` -- the hub shown or hidden as `open`
+/// says, and each character's play window it keeps -- and run until the
+/// last closes, or
 /// the binary closes them once the run is over ([`Sessions::close`]). A
 /// character seated after opens its play window unless it was started
 /// headless or for the web. The hub's requests run on `runtime`; layouts,
@@ -980,7 +996,7 @@ pub fn run(
     data: &Path,
     open: Open,
 ) -> eframe::Result {
-    let hidden = open == Open::PlayWindows;
+    let hidden = open != Open::Hub;
     let options = eframe::NativeOptions {
         viewport: Placements::load(data)
             .builder(HUB, [660.0, 520.0])

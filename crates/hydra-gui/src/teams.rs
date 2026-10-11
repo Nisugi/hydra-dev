@@ -295,8 +295,9 @@ mod tests {
             kept,
             asked: Vec::new(),
         };
+        let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 600.0)).build_ui_state(
-            |ui, scene: &mut Scene| {
+            move |ui, scene: &mut Scene| {
                 let view = HubView {
                     seats: &[],
                     offered: &[],
@@ -305,6 +306,7 @@ mod tests {
                     listing: None,
                     said: None,
                     web_at: None,
+                    card: &design,
                 };
                 let mut asked = None;
                 scene.teams.show(ui, &view, &mut asked);

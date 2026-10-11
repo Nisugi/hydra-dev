@@ -19,6 +19,17 @@
 //! builder to follow the window, every drag would be answered with a move to
 //! where it already was, a frame late.
 //!
+//! # Kept with its zoom
+//!
+//! egui's points are the system's divided by the zoom, and a window is made
+//! at the zoom egui draws at that moment: the hub's before Hydra's zoom is
+//! worn, at 1, and a play window opened in the first frame too, as a team
+//! started while Hydra rests opens them. So a place is kept with the zoom
+//! it was noted at ([`Place::zoom`]) and opens converted to the zoom the
+//! window is made at ([`Placements::drawn_at`]); kept as points alone, a
+//! window made at 1 and noted at 1.1 came back a tenth smaller, and nearer
+//! the screen's corner, each time.
+//!
 //! # Written a moment after it settles
 //!
 //! A drag is many frames. The file is written once the place has been still
@@ -34,8 +45,8 @@ pub(crate) const FILE: &str = "windows.json";
 /// How long a place must stay still before it is written.
 pub(crate) const SETTLE: Duration = Duration::from_secs(1);
 
-/// Where one window was, in egui points: its outer corner, its inner size,
-/// and whether it was maximised.
+/// Where one window was, in egui points at [`Self::zoom`]: its outer
+/// corner, its inner size, and whether it was maximised.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Place {
     /// The outer top-left corner, across all monitors.
@@ -49,6 +60,26 @@ pub(crate) struct Place {
     /// Maximised: the corner and size are where it goes when it is not.
     #[serde(default)]
     pub(crate) maximized: bool,
+    /// The zoom egui drew at as the place was noted. `None` in a place
+    /// kept before the zoom was: noted at the zoom worn when it is read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) zoom: Option<f32>,
+}
+
+impl Place {
+    /// This place in points at `zoom`, the zoom a window is made at;
+    /// `worn`, the zoom it was noted at when it does not say.
+    fn at(self, zoom: f32, worn: f32) -> Self {
+        let scale = self.zoom.unwrap_or(worn) / zoom;
+        Self {
+            x: self.x * scale,
+            y: self.y * scale,
+            width: self.width * scale,
+            height: self.height * scale,
+            maximized: self.maximized,
+            zoom: Some(zoom),
+        }
+    }
 }
 
 /// Every window's place, kept.
@@ -57,6 +88,12 @@ pub(crate) struct Placements {
     /// Where they are written; `None`, and they are only held.
     file: Option<PathBuf>,
     kept: BTreeMap<String, Place>,
+    /// The zoom worn as the file was read, which a place kept without its
+    /// own was noted at; `None`, 1.
+    worn: Option<f32>,
+    /// The zoom egui draws at this frame: what a window opening now is
+    /// made at, and what a place noted now is in; `None`, 1.
+    drawing: Option<f32>,
     /// The place each open window opened with, fixed until it closes.
     opened: BTreeMap<String, Option<Place>>,
     /// A place changed and is not yet written: when.
@@ -103,8 +140,15 @@ impl Placements {
         Self {
             file: Some(file),
             kept,
+            worn: Some(crate::own::Own::load(data).zoom()),
             ..Self::default()
         }
+    }
+
+    /// egui draws at `zoom` this frame: said each frame, before any window
+    /// is shown. Until it is, 1, as eframe makes the hub's window.
+    pub(crate) fn drawn_at(&mut self, zoom: f32) {
+        self.drawing = Some(zoom);
     }
 
     /// The builder for the window `key`: where it was last, or `size` at the
@@ -112,11 +156,15 @@ impl Placements {
     /// place yet opens where its character's own was. Fixed while it stays
     /// open.
     pub(crate) fn builder(&mut self, key: &str, size: [f32; 2]) -> egui::ViewportBuilder {
-        let kept = &self.kept;
+        let (kept, zoom, worn) = (
+            &self.kept,
+            self.drawing.unwrap_or(1.0),
+            self.worn.unwrap_or(1.0),
+        );
         let place = *self.opened.entry(key.to_owned()).or_insert_with(|| {
             kept.get(key)
                 .or_else(|| own_key(key).and_then(|own| kept.get(own)))
-                .copied()
+                .map(|place| place.at(zoom, worn))
         });
         let builder = egui::ViewportBuilder::default();
         match place {
@@ -190,6 +238,7 @@ impl Placements {
                 width: inner.width(),
                 height: inner.height(),
                 maximized,
+                zoom: Some(self.drawing.unwrap_or(1.0)),
             }
         };
         if self.kept.get(key) != Some(&place) {
@@ -333,6 +382,49 @@ mod tests {
             Some(egui::pos2(100.0, 50.0)),
             "its own, unmoved"
         );
+    }
+
+    /// Noted at one zoom and made in a frame drawn at another, as the hub
+    /// and a resting team's windows are made at 1, a window opens where it
+    /// was: egui makes it at points times the zoom.
+    #[test]
+    fn a_window_made_at_another_zoom_opens_where_it_was() {
+        let key = key("play", "GS3", "Nisugi");
+        let now = Instant::now();
+        let mut places = Placements::default();
+        places.drawn_at(1.25);
+        places.builder(&key, [980.0, 680.0]);
+        places.note(&key, &seen(100.0, 40.0, 800.0, 600.0), now);
+        places.closed(&key);
+
+        places.drawn_at(1.0);
+        let made = places.builder(&key, [980.0, 680.0]);
+        assert_eq!(made.position, Some(egui::pos2(125.0, 50.0)));
+        assert_eq!(made.inner_size, Some(egui::vec2(1000.0, 750.0)));
+        places.closed(&key);
+
+        places.drawn_at(1.25);
+        let again = places.builder(&key, [980.0, 680.0]);
+        assert_eq!(again.position, Some(egui::pos2(100.0, 40.0)), "unchanged");
+    }
+
+    /// A place kept before places said their zoom is taken at the zoom worn
+    /// as the file is read.
+    #[test]
+    fn a_place_kept_without_its_zoom_is_at_the_zoom_worn() {
+        let data = folder("worn");
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join(crate::own::FILE), "zoom = 1.25\n").unwrap();
+        std::fs::write(
+            data.join(FILE),
+            r#"{"hub": {"x": 100.0, "y": 40.0, "width": 400.0, "height": 300.0}}"#,
+        )
+        .unwrap();
+        // eframe makes the hub at 1.
+        let hub = Placements::load(&data).builder("hub", [660.0, 520.0]);
+        assert_eq!(hub.position, Some(egui::pos2(125.0, 50.0)));
+        assert_eq!(hub.inner_size, Some(egui::vec2(500.0, 375.0)));
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     /// While a window stays open its builder does not follow it, or every

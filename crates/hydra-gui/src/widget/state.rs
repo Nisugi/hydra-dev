@@ -9,7 +9,9 @@
 //!
 //! The committed fixtures, folded together, print about 600 KB: 15,676
 //! lines, formatted in 6 ms in a debug build. So the print is taken at most
-//! twice a second, not every frame.
+//! twice a second, not every frame, and kept where whatever reads it finds
+//! it by one key ([`printed`]): a hub card's fields share their character's
+//! (`field.rs`).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,7 +21,7 @@ use hydra_model::GameState;
 
 /// How often the print is taken again: often enough to watch, rarely
 /// enough to cost nothing.
-const EVERY: Duration = Duration::from_millis(500);
+pub(super) const EVERY: Duration = Duration::from_millis(500);
 
 /// The most lines the filter lists.
 const FOUND: usize = 500;
@@ -34,10 +36,38 @@ pub(super) enum Line {
 }
 
 /// The print, as text and as a tree, and when it was taken.
-struct Printed {
+pub(super) struct Printed {
     at: Instant,
     text: String,
-    tree: Vec<Line>,
+    pub(super) tree: Vec<Line>,
+}
+
+/// `state`'s print, kept under `key` and taken again once it is [`EVERY`]
+/// old.
+pub(super) fn printed(ui: &egui::Ui, state: &GameState, key: Id) -> Arc<Printed> {
+    let now = Instant::now();
+    let kept = ui
+        .data(|data| data.get_temp::<Arc<Printed>>(key))
+        .filter(|printed| now.saturating_duration_since(printed.at) < EVERY);
+    kept.unwrap_or_else(|| {
+        let text = format!("{state:#?}");
+        let printed = Arc::new(Printed {
+            at: now,
+            tree: tree(&text),
+            text,
+        });
+        ui.data_mut(|data| data.insert_temp(key, Arc::clone(&printed)));
+        printed
+    })
+}
+
+/// The fields of the print's one top branch, `GameState { .. }`: the tree's
+/// top as a reader sees it.
+pub(super) fn top(tree: &[Line]) -> &[Line] {
+    match tree {
+        [Line::Branch(_, fields)] => fields.as_slice(),
+        all => all,
+    }
 }
 
 /// `{:#?}`'s print as a tree. A line ending `{`, `[` or `(` opens a
@@ -135,20 +165,7 @@ pub(super) fn game_state(ui: &mut egui::Ui, state: Option<&GameState>, who: Opti
         ui.weak("Nothing seen yet.");
         return;
     };
-    let now = Instant::now();
-    let kept = ui
-        .data(|data| data.get_temp::<Arc<Printed>>(id))
-        .filter(|printed| now.saturating_duration_since(printed.at) < EVERY);
-    let printed = kept.unwrap_or_else(|| {
-        let text = format!("{state:#?}");
-        let printed = Arc::new(Printed {
-            at: now,
-            tree: tree(&text),
-            text,
-        });
-        ui.data_mut(|data| data.insert_temp(id, Arc::clone(&printed)));
-        printed
-    });
+    let printed = printed(ui, state, id);
     // Drawn again while open, so what it shows is never older than EVERY.
     ui.ctx().request_repaint_after(EVERY);
     let filter_id = id.with("filter");
@@ -174,13 +191,7 @@ pub(super) fn game_state(ui: &mut egui::Ui, state: Option<&GameState>, who: Opti
         .show(ui, |ui| {
             let needle = filter.trim();
             if needle.is_empty() {
-                // The print's one top branch is `GameState { .. }`: its fields
-                // are the tree's top.
-                let top = match printed.tree.as_slice() {
-                    [Line::Branch(_, fields)] => fields.as_slice(),
-                    all => all,
-                };
-                draw(ui, top, id.with("tree"));
+                draw(ui, top(&printed.tree), id.with("tree"));
                 return;
             }
             let found = found(&printed.tree, needle);

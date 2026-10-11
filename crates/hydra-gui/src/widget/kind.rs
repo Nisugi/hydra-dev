@@ -153,6 +153,32 @@ pub(crate) enum Widget {
     /// Lag: how long the game takes to answer what is typed, the network's
     /// time and its own.
     Lag,
+    /// A part of a hub card that is the hub's own (`crate::card`): offered
+    /// by the cards' editor alone, never on a play window's list.
+    Card(CardPart),
+    /// One value of the game state, by its path through the state's print
+    /// (`widget/field.rs`): offered by the cards' editor.
+    Field(Vec<String>),
+}
+
+/// A part of a hub card that is the hub's own, drawn by the hub from the
+/// character's seat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CardPart {
+    /// Its name, and how it is connected.
+    Name,
+    /// Where it is and who with: round time, the room, the group; once it
+    /// has closed, why.
+    Whereabouts,
+    /// Window, Log and Quit; Reconnect, Remove and Log once it has closed.
+    Buttons,
+}
+
+impl CardPart {
+    /// Every part, in the editor's order.
+    pub(crate) const ALL: [CardPart; 3] =
+        [CardPart::Name, CardPart::Whereabouts, CardPart::Buttons];
 }
 
 /// A category of the Add-a-widget list, in the list's order.
@@ -175,6 +201,8 @@ pub(crate) enum Group {
     Indicators,
     /// Any other window the game sends: a stream or dialog not named above.
     Other,
+    /// The hub card's own parts: the cards' editor's list alone.
+    Card,
 }
 
 impl Group {
@@ -201,6 +229,7 @@ impl Group {
             Group::Hydra => "Hydra",
             Group::Indicators => "Indicators",
             Group::Other => "Other game windows",
+            Group::Card => "The card's own",
         }
     }
 }
@@ -305,7 +334,8 @@ impl Widget {
     /// game dialog Hydra already shows better as its own widget.
     pub(crate) fn is_hidden(&self) -> bool {
         match self {
-            Widget::Spellbook | Widget::Hunt => true,
+            // The hub's cards' own, offered by their editor.
+            Widget::Spellbook | Widget::Hunt | Widget::Card(_) | Widget::Field(_) => true,
             // The quick bars are the Quick widget's pages.
             Widget::Dialog(id) => HIDDEN_DIALOGS.contains(&id.as_str()) || id.starts_with("quick"),
             _ => false,
@@ -392,6 +422,10 @@ impl Widget {
             Widget::Effects(category) => category.name(),
             Widget::Stream(id) => return stream_name(id),
             Widget::Dialog(id) => return dialog_name(id),
+            Widget::Card(CardPart::Name) => "Name and connection",
+            Widget::Card(CardPart::Whereabouts) => "Room and group",
+            Widget::Card(CardPart::Buttons) => "Buttons",
+            Widget::Field(path) => return Cow::Owned(super::field::name(path)),
         })
     }
 
@@ -458,6 +492,7 @@ impl Widget {
                 Group::Hydra
             }
             Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
+            Widget::Card(_) | Widget::Field(_) => Group::Card,
         }
     }
 
@@ -657,6 +692,10 @@ impl Widget {
             | Widget::Society
             | Widget::Input
             | Widget::Pulse => (260.0, LINE),
+            Widget::Card(CardPart::Name) => (200.0, LINE),
+            Widget::Card(CardPart::Whereabouts) => (312.0, LINE),
+            Widget::Card(CardPart::Buttons) => (200.0, 24.0),
+            Widget::Field(_) => (220.0, LINE),
         };
         Vec2::new(width, height)
     }

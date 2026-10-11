@@ -179,6 +179,12 @@ pub(super) fn draw(
         Widget::Input => {
             ui.allocate_space(ui.available_size());
         }
+        // The hub draws its cards' own parts from the seat, which a widget
+        // does not see.
+        Widget::Card(_) => {
+            ui.weak("Drawn on the hub's cards");
+        }
+        Widget::Field(path) => super::field::draw(ui, state, path, id),
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// What the app shows: the list of Hydras, or one Hydra's page.
+/// What the app shows: the list of connections, or one connection's page.
 @MainActor
 final class Model: ObservableObject {
     enum Shown: Equatable {
@@ -45,7 +45,7 @@ final class Model: ObservableObject {
         }
     }
 
-    /// Forget the Hydra saved as `id`.
+    /// Forget the connection saved as `id`.
     func forget(id: String) {
         saved = HydraStore.forget(id: id)
     }

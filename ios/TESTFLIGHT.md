@@ -48,7 +48,7 @@ Review once per version.
 > above, keep GemStone IV as the game, and tap **List characters**. Tap
 > **Log in** beside the character listed. The character's story, vitals and
 > command line appear; type a command such as `look` or `inventory` and
-> press return. **Hydras** at the top of the hub returns to the app's list.
+> press return. **Connections** at the top of the hub returns to the app's list.
 >
 > The app's other mode attaches to Hydra, a program the player runs on
 > their own computer: computers running it on the same Wi-Fi are listed

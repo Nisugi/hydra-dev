@@ -104,6 +104,30 @@ async fn the_game_bytes_reach_one_lich_per_character() {
     assert!(door.attach().is_some(), "another, once the first stopped");
 }
 
+/// A Lich claimed while it starts is handed nothing, and the session does
+/// not turn to it, until it has connected; what is typed for it waits.
+#[tokio::test]
+async fn a_claimed_lich_is_handed_the_game_once_it_has_begun() {
+    let (handle, _around) = character();
+    let door = handle.lich_door();
+    let mut lich = door.claim().expect("the first Lich");
+    assert!(handle.lich_running(), "claimed");
+    assert!(door.attach().is_none(), "one per character");
+    assert!(!lock(&handle.lich).waits(), "not before it connects");
+    assert!(handle.to_lich(";go2 bank"), "typed for it waits for it");
+    lock(&handle.lich).wire(b"shown by Hydra alone");
+
+    lich.wire.begin();
+    assert!(lock(&handle.lich).waits(), "connected");
+    lock(&handle.lich).begin(b"<app char=\"Tester\"/>\n");
+    assert_eq!(
+        lich.wire.next().await.as_deref(),
+        Some(&b"<app char=\"Tester\"/>\n"[..]),
+        "its login first, nothing from while it started"
+    );
+    assert_eq!(lich.typing.next().await.as_deref(), Some(";go2 bank"));
+}
+
 #[tokio::test]
 async fn a_lich_that_falls_behind_is_let_go_not_waited_on() {
     let (handle, _around) = character();

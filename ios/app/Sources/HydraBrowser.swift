@@ -1,7 +1,7 @@
 import Foundation
 import Network
 
-/// The Hydras announcing themselves on the home network (`_hydra._tcp`), as
+/// The computers running Hydra announcing themselves on the home network (`_hydra._tcp`), as
 /// they come and go, each with where its page is once that is known.
 @MainActor
 final class HydraBrowser: ObservableObject {
@@ -25,7 +25,7 @@ final class HydraBrowser: ObservableObject {
     /// A brief connection to each Hydra being resolved, by name.
     private var resolving: [String: NWConnection] = [:]
 
-    /// Start listening for Hydras; the first time, the system asks the
+    /// Start listening for computers running Hydra; the first time, the system asks the
     /// player whether the app may look on the local network.
     func start() {
         guard browser == nil else { return }
@@ -67,7 +67,7 @@ final class HydraBrowser: ObservableObject {
         if case let .dns(code) = error, code == -65570 {
             return "Hydra may not look on your local network: turn on Local Network for Hydra in Settings."
         }
-        return "Hydras on the network cannot be looked for: \(error.localizedDescription)"
+        return "Computers running Hydra cannot be looked for: \(error.localizedDescription)"
     }
 
     private func found(_ results: Set<NWBrowser.Result>) {
@@ -92,7 +92,7 @@ final class HydraBrowser: ObservableObject {
         }
     }
 
-    /// Where the Hydra `name` announced at `endpoint` is: a connection is
+    /// Where the computer `name` announced at `endpoint` is: a connection is
     /// opened to it and let go of once the system has said where it went.
     private func resolve(_ name: String, at endpoint: NWEndpoint) {
         let connection = NWConnection(to: endpoint, using: .tcp)

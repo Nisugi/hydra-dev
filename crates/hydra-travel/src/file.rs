@@ -119,7 +119,7 @@ impl std::fmt::Display for Refused {
         match self {
             Refused::Newer(found) => write!(
                 f,
-                "travel.json is schema {found}, and this Hydra reads up to {TRAVEL_SCHEMA_VERSION}"
+                "travel.json is schema {found}, and this build of Hydra reads up to {TRAVEL_SCHEMA_VERSION}"
             ),
             Refused::Unreadable(why) => write!(f, "travel.json cannot be read: {why}"),
             Refused::Unnamed => write!(f, "the character has no name a file can hold"),

@@ -13,7 +13,7 @@
 //! chosen, after a character has played or the windows have been open
 //! ([`until_fresh`]): what play read in, the graphics driver the windows
 //! started, and what the allocator kept are given back only when the
-//! process ends. A Hydra that has done neither since it started holds
+//! process ends. A process that has done neither since it started holds
 //! nothing to give back, and rests on.
 
 use std::path::Path;
@@ -260,7 +260,7 @@ mod tests {
         assert!(fresh.due((2, 0), at(110), || MINUTE), "a minute");
     }
 
-    /// A Hydra that has had no character and no window holds nothing to
+    /// A process that has had no character and no window holds nothing to
     /// give back; one whose windows were open does.
     #[test]
     fn only_a_hydra_that_was_used_starts_fresh() {

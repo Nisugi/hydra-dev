@@ -1,5 +1,5 @@
 //! The page announced on the home network (Bonjour: DNS-SD over mDNS), so
-//! the HydraFE app lists this Hydra without its address typed in: a service
+//! the HydraFE app lists this computer without its address typed in: a service
 //! of type `_hydra._tcp` on the page's port, named for this computer, for
 //! as long as the page is served there. The announcement says only where
 //! the page is; a phone still pairs once, by the hub's code.
@@ -51,7 +51,7 @@ impl Announced {
 
 impl Drop for Announced {
     fn drop(&mut self) {
-        // Withdrawn, so the app's list drops this Hydra at once rather than
+        // Withdrawn, so the app's list drops this computer at once rather than
         // when the record's time runs out.
         let _ = self.daemon.unregister(&self.fullname);
         let _ = self.daemon.shutdown();

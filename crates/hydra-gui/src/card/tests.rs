@@ -1,0 +1,88 @@
+//! The hub's cards: Hydra's own drawn from its design, its buttons asking
+//! the hub, a widget added below, and the design kept.
+
+use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
+use hydra_ui::HubRequest;
+
+use super::*;
+
+/// `seat`'s card from `design`, and what it asked.
+fn harness<'a>(seat: Arc<Seat>, design: Custom) -> Harness<'a, Vec<HubAction>> {
+    let mut harness = Harness::builder().with_size((500.0, 300.0)).build_ui_state(
+        move |ui, asked: &mut Vec<HubAction>| {
+            if let Some(action) = card(ui, &seat, &design, false) {
+                asked.push(action);
+            }
+        },
+        Vec::new(),
+    );
+    harness.run();
+    harness
+}
+
+/// Hydra's own card: the name, the four vitals, where it is, its buttons;
+/// Quit asks the hub to take it off.
+#[test]
+fn hydras_card_shows_the_character_and_its_buttons() {
+    let (seat, _lines) = Seat::idle(1, "Ashryn");
+    let mut harness = harness(seat, hydras());
+    for shown in ["Ashryn", "Room unknown", "Window", "Log", "Quit"] {
+        assert!(harness.query_by_label(shown).is_some(), "{shown}");
+    }
+    harness.get_by_label("Quit").click();
+    harness.run();
+    assert_eq!(harness.state(), &[HubAction::Ask(HubRequest::Remove(1))]);
+}
+
+/// Once it has closed, its buttons reconnect or remove it.
+#[test]
+fn a_closed_characters_card_reconnects_it() {
+    let (seat, _lines) = Seat::idle(1, "Ashryn");
+    seat.end();
+    let mut harness = harness(seat, hydras());
+    assert!(harness.query_by_label("Window").is_none());
+    harness.get_by_label("Reconnect").click();
+    harness.run();
+    assert_eq!(harness.state(), &[HubAction::Ask(HubRequest::Reconnect(1))]);
+}
+
+/// A widget added goes below everything on the card, which grows to hold
+/// it; the design is kept, and read back.
+#[test]
+fn a_widget_added_goes_below_and_the_design_is_kept() {
+    let data = std::env::temp_dir().join(format!("hydra-cards-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    let mut cards = Cards::load(&data);
+    assert_eq!(cards.design, hydras(), "Hydra's own with no file");
+    let before = cards.design.inside();
+    cards.add(Widget::Level);
+    let level = cards
+        .design
+        .cells
+        .iter()
+        .find(|cell| {
+            cell.shown()
+                .is_some_and(|placed| placed.widget == Widget::Level)
+        })
+        .expect("added");
+    assert!(
+        (level.rect().min.y - before.y).abs() < 0.5,
+        "below the rest"
+    );
+    assert!(cards.design.inside().y > before.y, "grown to hold it");
+    let ids: Vec<u32> = cards
+        .design
+        .cells
+        .iter()
+        .flat_map(|cell| &cell.tabs)
+        .map(|placed| placed.id)
+        .collect();
+    let mut unique = ids.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(ids.len(), unique.len(), "a new id");
+    cards.save();
+    assert_eq!(Cards::load(&data).design, cards.design);
+    let _ = std::fs::remove_dir_all(&data);
+}

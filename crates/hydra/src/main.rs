@@ -13,8 +13,8 @@
 //! `--detach` leaves the console and rests in the background, its log in the
 //! data folder (`startup.rs`); `--in` runs Hydra from that directory; `--web`
 //! serves the web page on that port for the run, whatever its setting.
-//! `--again` is for Hydra's own use: a Hydra starting fresh starts the next
-//! with it (`gui.rs`).
+//! `--again` is for Hydra's own use: starting fresh, it starts the next
+//! process with it (`gui.rs`).
 
 mod connect;
 // The table and the commands, where the binary's own once were.

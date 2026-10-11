@@ -1,10 +1,10 @@
 # HydraFE for iOS
 
-HydraFE shows the web page of a Hydra running on a computer on the home
-network, or runs Hydra on the phone itself. It lists the Hydras it hears on
-the network (each announces itself as `_hydra._tcp` while its page is
-served) and those it has saved, pairs with one once by scanning the code its
-hub shows, and keeps each pairing in the Keychain. **Play on this phone**
+HydraFE shows the web page of Hydra running on a computer on the home
+network, or runs Hydra on the phone itself. Its connections are the
+computers it hears on the network (each announces itself as `_hydra._tcp`
+while its page is served) and those it has saved; it pairs with one once by
+scanning the code its hub shows, and keeps each pairing in the Keychain. **Play on this phone**
 starts Hydra inside the app (`crates/hydra-ios`, linked as
 `libhydra_ios.a`): its page is served to the phone alone, on `127.0.0.1`,
 where a character is logged in with its account and password. No Lich runs
@@ -18,10 +18,10 @@ icon, bundle ID `dev.hydrafe`, on team `37YA6ZBNY2`.
 - The app loads `http://<address>:<port>/#app=1&pairing=<code>`. The page
   takes the pairing and the mark out of the address, and keeps the mark for
   the visit.
-- The page's hub then shows **Hydras**, a link to `hydra://hydras`; the app
-  catches it and shows its list again.
-- Not paired, or refused, the page says to scan the Hydra's code from
-  Hydras.
+- The page's hub then shows **Connections**, a link to `hydra://hydras`;
+  the app catches it and shows its list again.
+- Not paired, or refused, the page says to scan the hub's code from
+  Connections.
 - The page follows the visible part of the screen (`--vvh`) for the
   keyboard; the app keeps the web view from scrolling under it.
 - Shown again after a while away, the page connects again at once.

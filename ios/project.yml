@@ -2,9 +2,9 @@
 # from ios/, writes HydraFE.xcodeproj and app/Info.plist (both ignored by
 # git; never edit them by hand).
 #
-# HydraFE attaches to a Hydra running on a computer on the home network:
-# the app lists the Hydras it hears (Bonjour, `_hydra._tcp`) and those it
-# has saved, and shows the chosen one's web page. It also runs Hydra on the
+# HydraFE attaches to Hydra running on a computer on the home network: the
+# app lists its connections, the computers it hears (Bonjour, `_hydra._tcp`)
+# and those it has saved, and shows the chosen one's web page. It also runs Hydra on the
 # phone itself (`crates/hydra-ios`, linked as `libhydra_ios.a`), which must
 # be built before Xcode links:
 #   cargo build --release -p hydra-ios --target aarch64-apple-ios       (a phone)
@@ -52,8 +52,8 @@ targets:
           # name, or a VPN's), in the web view only; the app's own requests
           # stay under the system's rules.
           NSAllowsArbitraryLoadsInWebContent: true
-        # Asked before the app first looks for Hydras on the network.
-        NSLocalNetworkUsageDescription: "Hydra looks for the Hydra running on your computer on your home network, and connects to it."
+        # Asked before the app first looks for computers running Hydra on the network.
+        NSLocalNetworkUsageDescription: "Hydra looks for your computer running Hydra on your home network, and connects to it."
         NSBonjourServices:
           - _hydra._tcp
         NSCameraUsageDescription: "Scan the pairing code your computer's Hydra shows in its hub."

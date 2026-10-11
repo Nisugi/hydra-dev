@@ -5,10 +5,10 @@
 // as markup. The pairing comes once in the address (#pairing=...), is kept
 // in this browser, and is said first on every connection.
 //
-// In the HydraFE app the address also says `app=1`. The app keeps the
-// Hydras it knows and their pairings, and loads the page with them; the
-// page offers the way back to that list as a link the app catches,
-// `hydra://hydras`.
+// In the HydraFE app the address also says `app=1`. The app keeps its
+// connections -- each computer running Hydra it knows, with its pairing --
+// and loads the page with them; the page offers the way back to that list
+// as a link the app catches, `hydra://hydras`.
 //
 // A character is shown in one of three shapes: the workspace, its modules
 // in five zones the player arranges; the side column, the phone's page with
@@ -42,12 +42,12 @@ import { TasksPanel } from "./tasks.js";
 const PAIRING_KEY = "hydra.pairing";
 /** Kept for the visit only, so a reload in the app is still in the app. */
 const APP_KEY = "hydra.app";
-/** The app's list of Hydras, where a Hydra's code is scanned. */
+/** The app's list of connections, where a hub's code is scanned. */
 const HYDRAS = "hydra://hydras";
 /** Away this long, the connection is not trusted: the page connects again. */
 const AWAY_MS = 5000;
-/** Said in the app when this Hydra does not know the phone. */
-const NOT_PAIRED_IN_APP = "This phone is not paired with this Hydra: scan its code from Hydras.";
+/** Said in the app when this computer's Hydra does not know the phone. */
+const NOT_PAIRED_IN_APP = "This phone is not paired with this computer: scan its hub's code from Connections.";
 const SHOWN_KEY = "hydra.shown";
 const SHAPE_KEY = "hydra.shape";
 /** The shapes a device can choose, and what View calls each. */
@@ -250,7 +250,7 @@ function heard(message) {
       refused = true;
       store(PAIRING_KEY, null);
       banner(inApp ? NOT_PAIRED_IN_APP : message.why);
-      // In the app, the hub's Hydras link is the way to pair again.
+      // In the app, the hub's Connections link is the way to pair again.
       if (inApp) showHub();
       break;
     case "themes":

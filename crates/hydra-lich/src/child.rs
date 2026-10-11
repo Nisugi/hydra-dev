@@ -7,6 +7,11 @@
 //! inherits unless told otherwise; [`command`] removes every variable of that
 //! family before anything else is set. The rest of the environment (`PATH`,
 //! Ruby's and the system's own variables) is inherited as before.
+//!
+//! **On Windows it has no console window.** Ruby is a console program, and
+//! one started by Hydra with no console of its own -- resting in the
+//! background, or started fresh -- would be given a window of its own,
+//! empty, since Lich talks to Hydra through pipes and sockets.
 
 use std::ffi::OsStr;
 
@@ -16,7 +21,8 @@ pub const PASSWORD_PREFIX: &str = "HYDRA_PASSWORD_";
 
 /// A command for `program` whose environment is Hydra's without a password
 /// in it: every variable named [`PASSWORD_PREFIX`] and more, matched without
-/// regard to case, as Windows matches a variable's name.
+/// regard to case, as Windows matches a variable's name. On Windows it
+/// opens no console window.
 #[must_use]
 pub fn command(program: impl AsRef<OsStr>) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
@@ -24,6 +30,11 @@ pub fn command(program: impl AsRef<OsStr>) -> tokio::process::Command {
         if is_password(&name) {
             command.env_remove(name);
         }
+    }
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     command
 }

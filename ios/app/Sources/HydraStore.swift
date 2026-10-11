@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-/// The Hydras this phone has paired with, kept in the Keychain as one item
+/// The connections this phone has paired with, kept in the Keychain as one item
 /// holding a JSON list: on this device only, never in a backup, readable
 /// once the phone has been unlocked after starting.
 enum HydraStore {
@@ -12,7 +12,7 @@ enum HydraStore {
     struct Saved: Codable, Equatable, Identifiable, Sendable {
         /// A handle of the app's own, stable across changes of address.
         var id: String
-        /// As shown in the list: the name the Hydra announces itself by
+        /// As shown in the list: the name the computer announces itself by
         /// ("Hydra on DESKTOP-AB12C"), or what the player typed.
         var name: String
         var host: String
@@ -56,7 +56,7 @@ enum HydraStore {
     }
 
     /// Save `hydra`, or take it in place of the one saved under the same
-    /// name or at the same address: a Hydra scanned again, or moved to
+    /// name or at the same address: a connection scanned again, or moved to
     /// another address, is the same entry with what is new.
     static func save(_ hydra: Saved) {
         var saved = list()
@@ -70,7 +70,7 @@ enum HydraStore {
         write(saved)
     }
 
-    /// Forget the Hydra saved as `id`; what is left.
+    /// Forget the connection saved as `id`; what is left.
     @discardableResult
     static func forget(id: String) -> [Saved] {
         var saved = list()
@@ -100,7 +100,7 @@ enum HydraStore {
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(add as CFDictionary, nil)
         if status != errSecSuccess {
-            NSLog("HydraFE: the saved Hydras could not be kept: \(status)")
+            NSLog("HydraFE: the saved connections could not be kept: \(status)")
         }
     }
 }

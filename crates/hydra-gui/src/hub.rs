@@ -1,9 +1,9 @@
-//! The hub: every character this Hydra runs, at a glance, in five tabs --
+//! The hub: every character Hydra runs, at a glance, in four tabs --
 //! *Live*, the characters whose connection is open or being retried;
-//! *Closed*, those that stopped by themselves this run, with why, to
-//! reconnect or remove; *Not launched*, the roster's characters not running;
-//! *Teams*, roster characters started together (`teams.rs`); and *New
-//! login*, a login by account (`launch.rs`).
+//! *Offline*, every other: those that stopped by themselves this run, with
+//! why, to reconnect or remove, then the roster's characters not running
+//! (`launch.rs`); *Teams*, roster characters started together (`teams.rs`);
+//! and *New login*, a login by account (`launch.rs`).
 //!
 //! A card is drawn from its seat:
 //! who, how it is connected, its four gauges, and what else a player glances
@@ -11,15 +11,15 @@
 //! wide as its four bars until a side is dragged, which sets every card's
 //! width.
 //!
-//! *Performance*, in the header, adds to each live card how quick its window
-//! is, stage by stage (`hydra_ui::perf`), for every live character while it
-//! is on.
+//! At the header's right, *Shut down*, and beside it *Menu*: Hydra's editors,
+//! its settings, and two switches. *Performance* adds to each live card how
+//! quick its window is, stage by stage (`hydra_ui::perf`), for every live
+//! character while it is on; *Web page* shows the page's address and a code
+//! a phone scans.
 
-use hydra_model::state::group::Leader;
 use hydra_session::State;
-use hydra_ui::{HubRequest, Listing, PlayView, RosterCard, TeamCard};
+use hydra_ui::{HubRequest, Listing, RosterCard, TeamCard};
 
-use crate::bar::{Amount, Bar};
 use crate::seat::Seat;
 use crate::theme::{self, T};
 
@@ -29,10 +29,9 @@ pub(crate) enum Tab {
     /// Characters whose connection is open, or being retried.
     #[default]
     Live,
-    /// Characters that ended this run.
-    Closed,
-    /// The roster's characters not on the table.
-    NotLaunched,
+    /// Every other character: those that ended this run, then the roster's
+    /// not on the table.
+    Offline,
     /// The teams kept, and their editor.
     Teams,
     /// A login by account, and the kept passwords.
@@ -60,48 +59,85 @@ pub(crate) enum HubAction {
     Hotbars,
     /// Open the Map Explorer.
     Map,
+    /// Open the cards' editor.
+    Cards,
 }
 
-/// The buttons that open Hydra's editors and its settings, right to left:
-/// the one clicked.
-fn editors(ui: &mut egui::Ui) -> Option<HubAction> {
+/// The hub's *Menu*: Hydra's editors, its settings, and the *Performance*
+/// and *Web page* switches, in the order read; the editor chosen. `served`,
+/// whether the web page is, which its switch needs.
+fn menu(ui: &mut egui::Ui, (perf, web): (&mut bool, &mut bool), served: bool) -> Option<HubAction> {
     let mut asked = None;
-    for (name, hover, action) in [
-        (
+    ui.menu_button("Menu", |ui| {
+        let mut open = |ui: &mut egui::Ui, name: &str, hover: &str, action: HubAction| {
+            if ui.button(name).on_hover_text(hover).clicked() {
+                asked = Some(action);
+                ui.close();
+            }
+        };
+        open(
+            ui,
+            "Cards",
+            "What every character's card on the hub shows, and how it is laid out",
+            HubAction::Cards,
+        );
+        open(
+            ui,
             "Highlights",
             "Colour, hide or sound on what the game says",
             HubAction::Highlights,
-        ),
-        (
+        );
+        open(
+            ui,
             "Hotbars",
             "Your own bars of buttons, restyled by the character's state",
             HubAction::Hotbars,
-        ),
-        (
-            "Theme",
-            "Make a theme: its colours and its shape",
-            HubAction::Theme,
-        ),
-        (
+        );
+        open(
+            ui,
             "Map",
             "The whole map: any area, a room found, and where everyone stands",
             HubAction::Map,
-        ),
-        (
-            "Survey",
-            "The map a survey is making, drawn as its rooms are walked",
-            HubAction::Survey,
-        ),
-        (
+        );
+        if ui
+            .checkbox(perf, "Performance")
+            .on_hover_text(
+                "How quick each character's window is, stage by stage; logged every 10 \
+                 seconds while on, in the data folder's perf folder",
+            )
+            .changed()
+        {
+            ui.close();
+        }
+        open(
+            ui,
             "Settings",
             "Hydra's own settings, the keys, and each character's",
             HubAction::Settings,
-        ),
-    ] {
-        if ui.button(name).on_hover_text(hover).clicked() {
-            asked = Some(action);
+        );
+        open(
+            ui,
+            "Survey",
+            "The map a survey is making, drawn as its rooms are walked",
+            HubAction::Survey,
+        );
+        open(
+            ui,
+            "Theme",
+            "Make a theme: its colours and its shape",
+            HubAction::Theme,
+        );
+        if ui
+            .add_enabled(served, egui::Checkbox::new(web, "Web page"))
+            .on_hover_text("The web page's address, and a code a phone scans to open it")
+            .on_disabled_hover_text(
+                "The web page is not served: Settings, on the Window page, switches it on",
+            )
+            .changed()
+        {
+            ui.close();
         }
-    }
+    });
     asked
 }
 
@@ -122,6 +158,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) said: Option<&'a str>,
     /// Where the web page's server is, while it is wanted.
     pub(crate) web_at: Option<&'a crate::WebAt>,
+    /// The design every character's card is drawn from (`crate::card`).
+    pub(crate) card: &'a crate::layout::Custom,
 }
 
 /// The hub's own state, which outlives a frame.
@@ -131,13 +169,11 @@ pub(crate) struct Hub {
     pub(crate) tab: Tab,
     /// Asking whether to shut Hydra down.
     confirming: bool,
-    /// What the Not launched and New login tabs are typing, and the account
-    /// logged in.
+    /// What the roster cards and the New login tab are typing, and the
+    /// account logged in.
     launch: crate::launch::Launch,
     /// The team the Teams tab is making or changing.
     teams: crate::teams::Teams,
-    /// Every card's width, as the player last dragged it.
-    pub(crate) card_width: CardWidth,
     /// What the window itself last had to say: a setting not kept.
     told: Option<String>,
     /// Each live card shows how quick its window is.
@@ -146,23 +182,10 @@ pub(crate) struct Hub {
     web: bool,
 }
 
-/// A card's width inside its frame: its four bars and the gaps between
-/// them, until the player drags a side.
+/// A card's width inside its frame: the card design's
+/// (`crate::card`), which a roster character's card takes too.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CardWidth(pub(crate) f32);
-
-impl CardWidth {
-    /// Four bars of 72 (`Bar`'s own width) and the three gaps between them.
-    pub(crate) const FOUR_BARS: Self = Self(4.0 * 72.0 + 3.0 * 8.0);
-    /// The narrowest a card is dragged to: its bars wrap below the default.
-    pub(crate) const NARROWEST: f32 = 160.0;
-}
-
-impl Default for CardWidth {
-    fn default() -> Self {
-        Self::FOUR_BARS
-    }
-}
 
 impl Hub {
     /// Say `why` under the header until it is said again: a setting the
@@ -186,18 +209,10 @@ impl Hub {
             .map(AsRef::as_ref)
             .partition(|seat| seat.lifecycle() == State::Closed);
         let playing = !live.is_empty();
+        let offline = closed.len() + crate::launch::waiting(view).len();
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Live, format!("Live ({})", live.len()));
-            ui.selectable_value(
-                &mut self.tab,
-                Tab::Closed,
-                format!("Closed ({})", closed.len()),
-            );
-            ui.selectable_value(
-                &mut self.tab,
-                Tab::NotLaunched,
-                format!("Not launched ({})", crate::launch::waiting(view).len()),
-            );
+            ui.selectable_value(&mut self.tab, Tab::Offline, format!("Offline ({offline})"));
             ui.selectable_value(
                 &mut self.tab,
                 Tab::Teams,
@@ -215,15 +230,9 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
-                ui.toggle_value(&mut self.perf, "Performance").on_hover_text(
-                    "How quick each character's window is, stage by stage;                      logged every 10 seconds while on, in the data folder's perf folder",
-                );
-                if let Some(action) = editors(ui) {
+                let switches = (&mut self.perf, &mut self.web);
+                if let Some(action) = menu(ui, switches, view.web_at.is_some()) {
                     asked = Some(action);
-                }
-                if view.web_at.is_some() {
-                    ui.toggle_value(&mut self.web, "Web page")
-                        .on_hover_text("The web page's address, and a code a phone scans to open it");
                 }
             });
         });
@@ -256,24 +265,31 @@ impl Hub {
         // widget under it, which a debug build draws as red boxes.
         let body = egui::UiBuilder::new().id(ui.id().with("hub-body"));
         ui.scope_builder(body, |ui| {
-            let width = &mut self.card_width;
             let perf = self.perf;
             match self.tab {
                 Tab::Live => list(
                     ui,
-                    &live,
+                    (&live, view.card),
                     ("No character is running.", perf),
-                    width,
                     &mut asked,
                 ),
-                Tab::Closed => list(
-                    ui,
-                    &closed,
-                    ("No character has closed this run.", false),
-                    width,
-                    &mut asked,
-                ),
-                Tab::NotLaunched => self.launch.show(ui, view, width, &mut asked),
+                Tab::Offline => {
+                    let launch = &mut self.launch;
+                    egui::ScrollArea::vertical()
+                        .id_salt("hub-offline")
+                        .auto_shrink(false)
+                        .show(ui, |ui| {
+                            if offline == 0 {
+                                ui.label("Every character is playing. New login adds another.");
+                            }
+                            cards(ui, (&closed, view.card), false, &mut asked);
+                            if !closed.is_empty() {
+                                ui.add_space(ui.spacing().item_spacing.y);
+                            }
+                            let width = CardWidth(view.card.inside().x);
+                            launch.cards(ui, view, width, &mut asked);
+                        });
+                }
                 Tab::Teams => self.teams.show(ui, view, &mut asked),
                 Tab::NewLogin => self.launch.show_login(ui, view, &mut asked),
             }
@@ -347,34 +363,42 @@ fn qr(ui: &mut egui::Ui, text: &str) {
     }
 }
 
-/// The cards of one tab, tiled as many to a row as fit, or what an empty
-/// one says; each with how quick its window is, when `perf`.
+/// The cards of one tab, drawn from `design` and tiled as many to a row as
+/// fit, or what an empty one says; each with how quick its window is, when
+/// `perf`.
 fn list(
     ui: &mut egui::Ui,
-    seats: &[&Seat],
+    seats: (&[&Seat], &crate::layout::Custom),
     (none, perf): (&str, bool),
-    width: &mut CardWidth,
     asked: &mut Option<HubAction>,
 ) {
-    if seats.is_empty() {
+    if seats.0.is_empty() {
         ui.label(none);
         return;
     }
     egui::ScrollArea::vertical()
         .id_salt("hub-cards")
         .auto_shrink(false)
-        .show(ui, |ui| {
-            tiled(ui, seats, *width, |ui, seat| {
-                // Each card keyed by its session, not its place, so a card
-                // keeps its widgets' state as others come and go.
-                let id = egui::Id::new(("hub-card", seat.id));
-                let drawn = card_scope(ui, id, |ui| draw(ui, seat, *width, perf));
-                if let Some(action) = drawn.inner {
-                    *asked = Some(action);
-                }
-                side(ui, drawn.response.rect, id, width);
-            });
-        });
+        .show(ui, |ui| cards(ui, seats, perf, asked));
+}
+
+/// `seats`' cards drawn from `design`, tiled; each with how quick its window
+/// is, when `perf`.
+fn cards(
+    ui: &mut egui::Ui,
+    (seats, design): (&[&Seat], &crate::layout::Custom),
+    perf: bool,
+    asked: &mut Option<HubAction>,
+) {
+    tiled(ui, seats, CardWidth(design.inside().x), |ui, seat| {
+        // Each card keyed by its session, not its place, so a card keeps its
+        // widgets' state as others come and go.
+        let id = egui::Id::new(("hub-card", seat.id));
+        let drawn = card_scope(ui, id, |ui| crate::card::card(ui, seat, design, perf));
+        if let Some(action) = drawn.inner {
+            *asked = Some(action);
+        }
+    });
 }
 
 /// Lay `items` out as cards `width` wide, as many to a row as fit, each
@@ -414,115 +438,10 @@ pub(crate) fn card_scope<R>(
     ui.scope_builder(own, card)
 }
 
-/// A card's right side, which dragged sets every card's width.
-pub(crate) fn side(ui: &egui::Ui, card: egui::Rect, id: egui::Id, width: &mut CardWidth) {
-    let grip = egui::Rect::from_x_y_ranges(card.right() - 3.0..=card.right() + 3.0, card.y_range());
-    let grip = ui
-        .interact(grip, id.with("side"), egui::Sense::drag())
-        .on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
-    grip.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Card width"));
-    if grip.dragged() {
-        let widest = ui.max_rect().width().max(CardWidth::NARROWEST);
-        width.0 = (width.0 + grip.drag_delta().x).clamp(CardWidth::NARROWEST, widest);
-    }
-}
-
-/// One card: who, how it is connected, its four gauges, a line of what else
-/// a player glances at, and what can be done with it.
-fn draw(ui: &mut egui::Ui, seat: &Seat, width: CardWidth, perf: bool) -> Option<HubAction> {
-    let mut asked = None;
-    let lifecycle = seat.lifecycle();
-    let snapshot = seat.snapshot();
-    let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
-    let view = state.map(|state| PlayView::project(state, lifecycle, state.game_time_now()));
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.set_width(width.0);
-        ui.horizontal(|ui| {
-            ui.strong(&seat.name);
-            let (word, token) = connection(lifecycle);
-            ui.colored_label(theme::color(ui.ctx(), token), word);
-        });
-        ui.horizontal_wrapped(|ui| {
-            let vitals = view.as_ref().map(|view| view.vitals);
-            let gauges = [
-                ("HP", T::Health),
-                ("MP", T::Mana),
-                ("SP", T::Stamina),
-                ("Sp", T::Spirit),
-            ];
-            for (at, (label, token)) in gauges.into_iter().enumerate() {
-                let vital = vitals.and_then(|vitals| vitals[at].vital);
-                let amount = vital.map(|vital| Amount {
-                    percent: vital.percent,
-                    current: vital.current,
-                    max: vital.max,
-                });
-                ui.add(Bar::new(label, amount).fill(theme::color(ui.ctx(), token)));
-            }
-        });
-        let mut facts = Vec::new();
-        if let Some(seconds) = view
-            .as_ref()
-            .and_then(|view| view.roundtime)
-            .filter(|s| *s > 0)
-        {
-            facts.push(format!("RT {seconds}s"));
-        }
-        facts.push(
-            view.as_ref()
-                .and_then(|view| view.room.title.clone())
-                .unwrap_or_else(|| "Room unknown".to_owned()),
-        );
-        if let Some(group) = state.and_then(group_text) {
-            facts.push(group);
-        }
-        ui.label(facts.join(" · "));
-        if perf {
-            let (perf, lichs_text) = {
-                let story = seat.story();
-                let lichs_text =
-                    story.lich_running() && story.view() == hydra_session::lich::View::Lich;
-                (story.perf.clone(), lichs_text)
-            };
-            stages(ui, seat.id, &perf, lichs_text);
-        }
-        if lifecycle == State::Closed {
-            // Why it closed: Hydra's last word on it, a refused login, say.
-            if let Some(why) = seat.story().said.back() {
-                ui.weak(why);
-            }
-        }
-        ui.horizontal(|ui| {
-            if lifecycle == State::Closed {
-                if ui.button("Reconnect").clicked() {
-                    asked = Some(HubAction::Ask(HubRequest::Reconnect(seat.id)));
-                }
-                if ui.button("Remove").clicked() {
-                    asked = Some(HubAction::Ask(HubRequest::Remove(seat.id)));
-                }
-                if ui.button("Log").clicked() {
-                    asked = Some(HubAction::Log(seat.id));
-                }
-                return;
-            }
-            if ui.button("Window").clicked() {
-                asked = Some(HubAction::Show(seat.id));
-            }
-            if ui.button("Log").clicked() {
-                asked = Some(HubAction::Log(seat.id));
-            }
-            if ui.button("Quit").clicked() {
-                asked = Some(HubAction::Ask(HubRequest::Remove(seat.id)));
-            }
-        });
-    });
-    asked
-}
-
 /// How quick a character's window is: each stage's median and slow end
 /// over its last samples, coloured by how they read, and how often it fell
 /// behind. A stage's name says, under the pointer, what it measures.
-fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf, lichs_text: bool) {
+pub(crate) fn stages(ui: &mut egui::Ui, id: u32, perf: &hydra_ui::perf::Perf, lichs_text: bool) {
     use hydra_ui::perf::{Grade, took};
     let colour = |ui: &egui::Ui, grade: Grade| graded(ui.ctx(), grade);
     egui::Grid::new(("perf", id))
@@ -579,26 +498,6 @@ pub(crate) fn graded(context: &egui::Context, grade: hydra_ui::perf::Grade) -> e
     )
 }
 
-/// Who a character leads or follows; nothing alone, or while nobody has
-/// said.
-fn group_text(state: &hydra_model::GameState) -> Option<String> {
-    let group = &state.group;
-    match group.leader() {
-        Leader::Unknown => None,
-        Leader::You if group.is_empty() => None,
-        Leader::You => Some(format!(
-            "leading {}",
-            group
-                .members()
-                .iter()
-                .map(|member| member.noun.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-        Leader::Other(leader) => Some(format!("following {}", leader.noun)),
-    }
-}
-
 pub use hydra_board::connection;
 
 #[cfg(test)]
@@ -637,8 +536,9 @@ mod tests {
             listing: None,
             asked: Vec::new(),
         };
+        let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
-            |ui, scene: &mut Scene| {
+            move |ui, scene: &mut Scene| {
                 let view = HubView {
                     seats: &[],
                     offered: &["Nisugi".to_owned()],
@@ -647,6 +547,7 @@ mod tests {
                     listing: scene.listing.as_ref(),
                     said: None,
                     web_at: None,
+                    card: &design,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
                     scene.asked.push(asked);
@@ -668,6 +569,7 @@ mod tests {
             .reply
             .push(std::time::Duration::from_millis(120));
         let seats = vec![seat];
+        let design = crate::card::hydras();
         let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
             |ui, hub: &mut Hub| {
                 let view = HubView {
@@ -678,6 +580,7 @@ mod tests {
                     listing: None,
                     said: None,
                     web_at: None,
+                    card: &design,
                 };
                 hub.show(ui, &view);
             },
@@ -685,6 +588,8 @@ mod tests {
         );
         harness.run();
         assert!(harness.query_by_label("Sent -> reply").is_none(), "off");
+        harness.get_by_label("Menu").click();
+        harness.run();
         harness.get_by_label("Performance").click();
         harness.run();
         assert!(harness.query_by_label("Sent -> reply").is_some());
@@ -698,9 +603,9 @@ mod tests {
     /// The roster's characters not running, starred first: one with its
     /// password kept starts with a click; one without asks for it.
     #[test]
-    fn not_launched_starts_a_kept_character_and_asks_for_the_rest() {
-        let mut harness = harness(Tab::NotLaunched);
-        assert!(harness.query_by_label("Not launched (2)").is_some());
+    fn offline_starts_a_kept_character_and_asks_for_the_rest() {
+        let mut harness = harness(Tab::Offline);
+        assert!(harness.query_by_label("Offline (2)").is_some());
         assert!(harness.query_by_label("Start Nisugi").is_some());
         assert!(
             harness.query_by_label("Log Nerten in").is_some(),
@@ -716,6 +621,72 @@ mod tests {
             .map(|name| harness.get_by_label(name).rect().top())
             .to_vec();
         assert!(starred[0] < starred[1], "the favourite first");
+    }
+
+    /// Offline holds every character not playing: one that ended this run,
+    /// first, then the roster's not on the table. A live one is not there.
+    #[test]
+    fn offline_holds_the_closed_and_the_roster_not_running() {
+        let (closed, _lines) = crate::seat::Seat::idle(1, "Ashryn");
+        closed.end();
+        let (live, _live_lines) = crate::seat::Seat::idle(2, "Dicate");
+        let seats = vec![closed, live];
+        let roster = vec![card("Nisugi", true, true)];
+        let design = crate::card::hydras();
+        let mut harness = Harness::builder().with_size((700.0, 500.0)).build_ui_state(
+            |ui, hub: &mut Hub| {
+                let view = HubView {
+                    seats: &seats,
+                    offered: &["Nisugi".to_owned()],
+                    roster: &roster,
+                    teams: &[],
+                    listing: None,
+                    said: None,
+                    web_at: None,
+                    card: &design,
+                };
+                hub.show(ui, &view);
+            },
+            Hub {
+                tab: Tab::Offline,
+                ..Hub::default()
+            },
+        );
+        harness.run();
+        assert!(harness.query_by_label("Live (1)").is_some());
+        assert!(harness.query_by_label("Offline (2)").is_some());
+        let tops: Vec<f32> = ["Ashryn", "Nisugi"]
+            .map(|name| harness.get_by_label(name).rect().top())
+            .to_vec();
+        assert!(tops[0] < tops[1], "the closed first");
+        assert!(harness.query_by_label("Dicate").is_none(), "live, not here");
+    }
+
+    /// The Menu holds Hydra's editors and its settings: one chosen is
+    /// asked for, and the menu closes.
+    #[test]
+    fn the_menu_opens_an_editor() {
+        let mut harness = harness(Tab::Live);
+        assert!(harness.query_by_label("Map").is_none(), "in the menu");
+        harness.get_by_label("Menu").click();
+        harness.run();
+        for name in [
+            "Cards",
+            "Highlights",
+            "Hotbars",
+            "Map",
+            "Performance",
+            "Settings",
+            "Survey",
+            "Theme",
+            "Web page",
+        ] {
+            assert!(harness.query_by_label(name).is_some(), "{name}");
+        }
+        harness.get_by_label("Map").click();
+        harness.run();
+        assert_eq!(harness.state().asked, [HubAction::Map]);
+        assert!(harness.query_by_label("Highlights").is_none(), "closed");
     }
 
     /// A login by account asks for its characters; the listing that comes

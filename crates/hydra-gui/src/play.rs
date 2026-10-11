@@ -16,7 +16,7 @@
 //! **The focus rule**: a click nothing else took returns the
 //! keyboard to the command input, so the player can type without clicking it.
 
-mod arrange;
+pub(crate) mod arrange;
 mod calibrator;
 mod complete;
 mod draw;

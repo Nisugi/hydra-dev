@@ -2,8 +2,8 @@
 //! character on a supervised session in one host table, and its windows
 //! whenever they are wanted.
 //!
-//! One Hydra runs on a data folder at a time (`instance`). Another launch on
-//! it opens the windows of the one running, and leaves.
+//! Hydra runs once on a data folder at a time (`instance`). Another launch
+//! on it opens the windows of the process running, and leaves.
 //!
 //! Hydra rests between its windows: its characters play on, the web page is
 //! served while its setting is on (`hydra_web::serve`), and the computer is
@@ -22,11 +22,11 @@
 //! once.
 //!
 //! Rested long enough with nothing playing, Hydra starts fresh
-//! (`rest::until_fresh`): it starts the next Hydra in the background, resting,
-//! and leaves, the lock held to its end; the next waits for it to go. A
-//! web page a team started for the web had is served by the next as well.
-//! A page open on a phone loses its connection for a moment and finds the
-//! next by itself.
+//! (`rest::until_fresh`): it starts the next process in the background,
+//! resting, and leaves, the lock held to its end; the next waits for it to
+//! go. A web page a team started for the web had is served by the next as
+//! well. A page open on a phone loses its connection for a moment and finds
+//! the next by itself.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -45,7 +45,7 @@ use crate::table::Table;
 /// open at once.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Told {
-    /// The Hydra before it started it fresh, and is leaving (`--again`).
+    /// The process before started it fresh, and is leaving (`--again`).
     pub(crate) again: bool,
     /// The web page is served on this port for the run, whatever its
     /// setting, as a team started for the web has it (`--web`).
@@ -106,9 +106,10 @@ pub(crate) fn run(
     serve_page(runtime, &sessions, &data, told);
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    // Another launch, the tray, or a team started with its play windows
-    // asks for the windows: open ones show the hub in front, or leave it
-    // be for play windows; or the main thread is told to open them. The
+    // Another launch, the tray, a character started or shown again, or a
+    // team started with its play windows asks for the windows: open ones
+    // show the hub in front, or a seat's play window, or leave the hub be
+    // for play windows; or the main thread is told to open them. The
     // sender is held here as well, so the asking never ends while Hydra
     // runs.
     let (ask, mut opens) = mpsc::unbounded_channel();
@@ -119,6 +120,7 @@ pub(crate) fn run(
                 Open::Hub => wake.raise(),
                 // Open already, each play window opens as it is seated.
                 Open::PlayWindows => wake.is_open(),
+                Open::Seat(id) => wake.raise_seat(id),
             };
             if !open_already {
                 let _ = asking.send(open);
@@ -190,15 +192,16 @@ pub(crate) fn run(
     Ok(())
 }
 
-/// Claim `data`, the data folder, for this Hydra: its lock, and where other
-/// launches ask it for its windows. `None` when another Hydra runs there
-/// and this one leaves: having asked it for its windows when `open`, or
-/// because it was started fresh (`told.again`) and another took its place.
+/// Claim `data`, the data folder, for this process: its lock, and where
+/// other launches ask it for its windows. `None` when Hydra already runs
+/// there and this process leaves: having asked for the windows when `open`,
+/// or because it was started fresh (`told.again`) and another took its
+/// place.
 ///
 /// # Errors
 ///
-/// The data folder could not be claimed, or another Hydra runs there and
-/// this one was started to rest.
+/// The data folder could not be claimed, or Hydra already runs there and
+/// this process was started to rest.
 fn claim(
     data: &Path,
     open: bool,
@@ -213,13 +216,13 @@ fn claim(
     match claimed {
         Claim::First(held, asks) => {
             if told.again {
-                eprintln!("[hydra] started fresh by the Hydra before this one");
+                eprintln!("[hydra] started fresh by the process before this one");
             }
             Ok(Some((held, asks)))
         }
         Claim::Running if told.again => {
             eprintln!(
-                "[hydra] another Hydra runs on {} already: this one leaves",
+                "[hydra] Hydra already runs on {}: this process leaves",
                 data.display()
             );
             Ok(None)
@@ -246,7 +249,7 @@ fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Pat
     if let Some(port) = told.web {
         sessions.serve_web(port);
     }
-    // The Hydra before lets the page's port go as it ends.
+    // The process before lets the page's port go as it ends.
     let wanted = *sessions.web_wanted().borrow();
     if told.again
         && let Some(port) = wanted
@@ -257,7 +260,7 @@ fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Pat
     runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
 }
 
-/// Start the next Hydra, fresh and resting, and leave: the web page a team
+/// Start the next process, fresh and resting, and leave: the web page a team
 /// started for the web had served goes on being served. Said, when it
 /// cannot be started, and this one ends all the same.
 fn start_next(sessions: &Sessions) {

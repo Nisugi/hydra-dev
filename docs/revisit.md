@@ -151,7 +151,7 @@ Hydra rests between its windows and can run all day, but the heavy data it
 reads on first use stays for the life of the process: the map
 (`hydra-map`'s shared load, the ocean and the courses), the bestiary, the
 spell tables, the creature prose and ally tables, all statics, and the crit
-tables once the first character has started (`Table::crit`). A Hydra that
+tables once the first character has started (`Table::crit`). A process that
 played in the evening holds them all night with nothing playing.
 
 To build: hold each where it can be dropped instead of in a static; drop
@@ -208,7 +208,7 @@ Hydra in the background, resting, and leaves; the next waits for its lock
 and the web page's port. Everything goes, the doll's library and the
 graphics driver's leftovers included. Not yet run live. To see: the
 memory line after it, the tray icon coming back, a phone on the hub
-finding the next, the log of a Hydra run from a terminal going on in the
+finding the next, the log of Hydra run from a terminal going on in the
 data folder's `hydra.log`.
 
 Not built: while other characters still play, a character whose session
@@ -407,6 +407,16 @@ what the review said, to be confirmed first:
   send a line and collect its answer; the caster, the travel deeds driver,
   the sailing runner and the sea legs each still keep a private copy of
   the same loop, to move onto it.
+- **The hub's cards** (`hydra-gui/src/card.rs`): every card drawn from one
+  design, arranged in the cards' editor (the hub's Menu, *Cards*), a
+  *Field* among its widgets: any one value of the game state, by its path
+  through the state's print (`widget/field.rs`). The print has no names of
+  its own, so a field the model renames shows "not found" until picked
+  again. Still to build: a design of a character's own over the shared
+  one; and the web page's cards drawn from the design. A widget on a card has
+  none of a play window's own -- its options, hotbars, map, travel -- and
+  draws as it does with none; a click on one sends only a plain line (a
+  compass's direction), not a link's menu.
 
 ## The swims of Sailor's Grief
 

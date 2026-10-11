@@ -7,6 +7,11 @@
 //! character plays is handed a login built from what the session knows
 //! (`hydra_session::lich`), so it knows who and where the character is.
 //!
+//! Kept on, it starts once the game has let the character in (`Ready`),
+//! not before the connection: the character connects as fast as with Lich
+//! off, and its window shows the game while Ruby and Lich start. It is
+//! handed a login as one switched on in play is.
+//!
 //! `.lich view lich` or `.lich view game` chooses which text the window
 //! shows while it runs (`hydra_ui::story`): what Lich shows, its squelches
 //! held, or the game's own text with Lich's own lines beside it. Kept with
@@ -113,16 +118,26 @@ pub fn family(
 }
 
 impl Lichs {
-    /// As `character` (`GAME:Name`) starts: its Lich too, if it is kept on.
-    /// Attached before the game speaks, so it sees the login as it comes.
-    pub fn at_start(&self, handle: &SessionHandle, character: &str) {
-        self.kept_on(
+    /// As `character` (`GAME:Name`) starts: its Lich too, if it is kept on,
+    /// once the game has let it in (`Ready`). Once a session: a reconnect
+    /// keeps the Lich it has.
+    pub fn once_ready(&self, handle: &SessionHandle, character: &str) {
+        self.once_ready_at(
             handle,
-            &Seat {
+            Seat {
                 character: character.to_owned(),
                 dir: crate::account::data_dir(),
             },
         );
+    }
+
+    fn once_ready_at(&self, handle: &SessionHandle, seat: Seat) {
+        let (lichs, handle) = (self.clone(), handle.clone());
+        crate::commands::spawn(async move {
+            if crate::table::until_ready(&handle).await {
+                lichs.kept_on(&handle, &seat);
+            }
+        });
     }
 
     /// `seat`'s Lich started if it is kept on, and the window told which
@@ -220,10 +235,14 @@ impl Lichs {
             .get(&seat.character)
             .is_some_and(|one| !one.task.is_finished())
         {
-            say(Notice::line(
-                NoticeKind::Info,
-                "Lich already runs for this character.",
-            ));
+            // Started by the player's `.lich on` before the game let the
+            // character in, it runs as Hydra would have started it.
+            if answering {
+                say(Notice::line(
+                    NoticeKind::Info,
+                    "Lich already runs for this character.",
+                ));
+            }
             return;
         }
         let launch = match launch(&seat.dir) {

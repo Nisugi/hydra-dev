@@ -21,6 +21,7 @@ pub(crate) mod doll;
 mod doll_text;
 mod draw;
 pub(crate) mod effects;
+pub(crate) mod field;
 pub(crate) mod find;
 pub(crate) mod hotbar;
 #[cfg(feature = "doll-infinite")]
@@ -50,7 +51,7 @@ use hydra_session::Snapshot;
 use hydra_ui::Story;
 
 pub(crate) use described::RoomParts;
-pub(crate) use kind::{Group, Widget};
+pub(crate) use kind::{CardPart, Group, Widget};
 pub(crate) use lines::{Lines, Stamps};
 pub(crate) use listed::Listing;
 pub(crate) use status::{Category, Indicator};
@@ -85,7 +86,7 @@ pub(crate) struct Seen<'a> {
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
 }
 
-/// Another character running in this Hydra, as a widget that follows it sees
+/// Another character Hydra runs, as a widget that follows it sees
 /// it: a party's vitals, say, in the Advanced place. Never its story, which no
 /// other window shows.
 #[derive(Clone, Debug)]

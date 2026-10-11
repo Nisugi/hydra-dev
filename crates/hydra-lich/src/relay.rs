@@ -17,7 +17,8 @@
 //!
 //! From then on Lich takes the port as its game:
 //!
-//! - the game's bytes, as they came, go to it ([`LichDoor::attach`]);
+//! - the game's bytes, as they came, go to it, after a login built from
+//!   what the session knows as it connects ([`LichDoor::claim`]);
 //! - what it writes back goes to the game ([`LichDoor::send`]). A line with
 //!   Lich's `<c>` is one of its scripts'; one without is what
 //!   the player typed, passed on after Lich's own hooks;
@@ -195,15 +196,17 @@ impl Ended {
 /// until Lich or the session ends; then tell the player how it ended, and
 /// say so.
 ///
-/// Lich is attached from the moment this is called, not when the future is
-/// first polled: a Lich started before the game speaks misses nothing of the
-/// login, and what the player types from now on is its.
+/// Lich is claimed from the moment this is called, not when the future is
+/// first polled: what the player types for it from now on waits for it.
+/// It is handed the game once it has connected, and only then do the
+/// windows turn to its text: while Ruby and Lich start, which can take half
+/// a minute, they show the game's own.
 pub fn run(
     door: LichDoor,
     launch: Launch,
     stop: CancellationToken,
 ) -> impl Future<Output = Ended> + Send {
-    let attached = door.attach();
+    let attached = door.claim();
     async move {
         let ended = match attached {
             Some(Attached { wire, mut typing }) => {
@@ -309,6 +312,8 @@ async fn relay(
         }
     };
     drop(listener);
+    // Connected: handed its login and the game from the session's next turn.
+    wire.begin();
     // Every write to Lich is its own task's, so nothing Lich leaves unread
     // holds up this loop: its stop, its exit and its falling behind are
     // always seen. Each ends with `quit`, however this returns.

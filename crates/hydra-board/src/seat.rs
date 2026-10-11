@@ -50,6 +50,9 @@ struct Woken {
     /// The hub is wanted in front, shown again if it was closed: done by
     /// its own next frame, which alone can move it.
     raise: AtomicBool,
+    /// The seats whose play windows are wanted in front, opened again if
+    /// they were closed: done by the windows' next frame.
+    raise_seats: Mutex<Vec<u32>>,
 }
 
 impl std::fmt::Debug for Wake {
@@ -70,6 +73,7 @@ impl Wake {
     pub fn closed(&self) {
         *self.lock() = None;
         self.0.raise.store(false, Ordering::Relaxed);
+        self.raising().clear();
     }
 
     /// Bring the hub to the front, shown again if it was closed, when the
@@ -89,6 +93,33 @@ impl Wake {
     #[must_use]
     pub fn raised(&self) -> bool {
         self.0.raise.swap(false, Ordering::Relaxed)
+    }
+
+    /// Bring the play window of the seat `id` to the front, opened again if
+    /// it was closed, when the windows are open: whether they were. The hub
+    /// is left as it is.
+    #[must_use]
+    pub fn raise_seat(&self, id: u32) -> bool {
+        let Some(windows) = self.windows() else {
+            return false;
+        };
+        self.raising().push(id);
+        windows.repaint();
+        true
+    }
+
+    /// The seats whose play windows were asked to the front since this was
+    /// last asked.
+    #[must_use]
+    pub fn raised_seats(&self) -> Vec<u32> {
+        std::mem::take(&mut *self.raising())
+    }
+
+    fn raising(&self) -> MutexGuard<'_, Vec<u32>> {
+        self.0
+            .raise_seats
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
     }
 
     /// Whether the windows are open.
@@ -601,6 +632,28 @@ mod tests {
         // Opened again, with a context of their own.
         wake.opened(Arc::new(Drawn));
         assert!(wake.raise());
+    }
+
+    /// A seat's play window is asked to the front only while the windows
+    /// are open, and each ask is answered once; closed, the asks go.
+    #[test]
+    fn a_seats_window_is_asked_to_the_front_only_while_the_windows_are_open() {
+        let wake = Wake::default();
+        assert!(!wake.raise_seat(3));
+        assert!(wake.raised_seats().is_empty());
+        wake.opened(Arc::new(Drawn));
+        assert!(wake.raise_seat(3));
+        assert!(wake.raise_seat(5));
+        assert_eq!(
+            wake.raised_seats(),
+            [3, 5],
+            "the windows' next frame is asked"
+        );
+        assert!(wake.raised_seats().is_empty(), "and asked once");
+        assert!(!wake.raised(), "the hub is left as it is");
+        assert!(wake.raise_seat(3));
+        wake.closed();
+        assert!(wake.raised_seats().is_empty(), "closed, the ask goes");
     }
 
     #[tokio::test(start_paused = true)]

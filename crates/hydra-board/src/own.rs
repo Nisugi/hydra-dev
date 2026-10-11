@@ -570,8 +570,8 @@ fn read(data: &Path) -> (File, Option<String>) {
 }
 
 /// The port the web page is served on, by the settings kept in `data`, the
-/// data folder; `None` while its switch is off. What a Hydra resting with
-/// no window open serves by, as the window does once it opens.
+/// data folder; `None` while its switch is off. What Hydra resting with no
+/// window open serves by, as the window does once it opens.
 #[must_use]
 pub fn web_page(data: &Path) -> Option<u16> {
     Own::load(data).web()
@@ -584,7 +584,7 @@ pub fn web_page_port(data: &Path) -> u16 {
     Own::load(data).web_port()
 }
 
-/// How long a Hydra on `data`, the data folder, rests with nothing playing
+/// How long Hydra, on `data`, the data folder, rests with nothing playing
 /// and no window open, after something has, before it starts fresh; `None`,
 /// never.
 #[must_use]

@@ -27,7 +27,7 @@ const EDGE: f32 = 5.0;
 
 /// A cell being moved or resized, or one tab of a stack being moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct CellGesture {
+pub(crate) struct CellGesture {
     /// The custom window it is in.
     holder: u32,
     /// What is being dragged: a tab, or the cell showing this widget.
@@ -130,13 +130,13 @@ impl Grab {
 
 /// A widget, or a whole stack, dragged out of its custom window and let go.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Released {
+pub(crate) struct Released {
     /// The custom window it left.
-    pub(super) holder: u32,
+    pub(crate) holder: u32,
     /// What left.
-    pub(super) taking: Taking,
+    pub(crate) taking: Taking,
     /// Where it was let go.
-    pub(super) at: Pos2,
+    pub(crate) at: Pos2,
 }
 
 /// Where a gesture let go inside its own window comes to.
@@ -169,7 +169,7 @@ struct Arranging<'a> {
 
 /// Custom window `holder`'s cells, drawn at `inside`, arranged as the module
 /// says. A widget or stack let go outside the window, if one was.
-pub(super) fn cells(
+pub(crate) fn cells(
     ui: &mut egui::Ui,
     custom: &mut Custom,
     holder: u32,

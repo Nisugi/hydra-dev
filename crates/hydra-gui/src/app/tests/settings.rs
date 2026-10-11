@@ -37,8 +37,8 @@ fn the_hubs_settings_opens_hydras_own_pages() {
     assert!(harness.query_by_label("Record").is_none(), "off the hub");
     assert_eq!(
         harness.query_all_by_label("Settings").count(),
-        2,
-        "the hub's, and the play window's"
+        1,
+        "the play window's; the hub's is in its closed Menu"
     );
     let context = harness.ctx.clone();
     harness.state_mut().act(&context, HubAction::Settings);

@@ -20,7 +20,17 @@ use tokio_util::sync::CancellationToken;
 /// Long enough for Ruby to start, and for the real Lich to start offline.
 const DEADLINE: Duration = Duration::from_secs(90);
 
-/// A character whose Lich is `launch`, started before the game speaks.
+/// What the game says as it names the character, as a login does: who,
+/// which game, where, and what is in hand, and a prompt. A Lich handed the
+/// game after it is handed a login built from this (`GameState::login`).
+const NAMED: &str = "<playerID id='5'/><settingsInfo instance='GS4'/>\
+    <app char=\"Tester\" game=\"Prime\"/>\n\
+    <nav rm='7'/><streamWindow id='room' subtitle=' - [Town Square]'/>\
+    <left exist=\"1\" noun=\"gem\">a gem</left>\n\
+    <prompt time=\"2\">&gt;</prompt>\n";
+
+/// A character whose Lich is `launch`, claimed as the character starts and
+/// handed the game once it connects.
 struct Character {
     handle: SessionHandle,
     transcript: TranscriptHandle,
@@ -35,6 +45,7 @@ impl Character {
     fn start(launch: Launch, answers: &[(&str, &[u8])]) -> Self {
         let (source, transcript) =
             AnsweringSource::logged_in(b"<prompt time=\"1\">&gt;</prompt>\n");
+        transcript.say(NAMED.as_bytes());
         for (command, reply) in answers {
             transcript.answer(command, reply);
         }
@@ -42,7 +53,8 @@ impl Character {
         let handle = session.handle();
         let events = handle.subscribe();
         let stop = CancellationToken::new();
-        // Attached here, before the actor runs and the login comes.
+        // Claimed here, before the actor runs and the login comes; handed
+        // the game once Ruby has started it and it has connected.
         let relay = tokio::spawn(run(handle.lich_door(), launch, stop.clone()));
         tokio::spawn(session.run());
         Self {
@@ -77,12 +89,7 @@ impl Character {
         }
         // The game names the character, as a login does, so a Lich started
         // now has something to be told (`GameState::login`).
-        let named = "<playerID id='5'/><settingsInfo instance='GS4'/>\
-            <app char=\"Tester\" game=\"Prime\"/>\n\
-            <nav rm='7'/><streamWindow id='room' subtitle=' - [Town Square]'/>\
-            <left exist=\"1\" noun=\"gem\">a gem</left>\n\
-            <prompt time=\"2\">&gt;</prompt>\n";
-        transcript.answer("look", named.as_bytes());
+        transcript.answer("look", NAMED.as_bytes());
         let _ = handle.send("look", Origin::Player, DEADLINE).await;
         // What Lich does is read from here on.
         let events = events.resubscribe();
@@ -166,8 +173,8 @@ fn standin(ruby: PathBuf) -> Launch {
     }
 }
 
-/// Lich takes the relay as its game: it is handed the login, and its
-/// script's line goes to the game as Lich's. What the player types goes to
+/// Lich takes the relay as its game: it is handed a login once it connects,
+/// and its script's line goes to the game as Lich's. What the player types goes to
 /// it: a `;` line starts one of its scripts, and a plain one meets its alias
 /// and goes to the game as the player's. It stops when asked. Hydra's symbol
 /// is its default, `.`, so Lich's `;` is Lich's (the shared-symbol warning
@@ -269,6 +276,25 @@ async fn a_lich_that_stops_reading_is_still_stopped() {
         .await
         .expect("the relay ends once stopped");
     assert_eq!(ended, Some(Ended::Stopped));
+}
+
+/// While Lich starts, the windows show the game's own text: they turn to
+/// Lich's only once it has connected, which this one never does. It is
+/// claimed all the same: no second starts beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_windows_turn_to_lich_only_once_it_connects() {
+    let ruby = find_ruby().expect("Ruby, which the CI runners have");
+    let mut launch = standin(ruby);
+    launch.lich = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/never_connects.rb");
+    let mut character = Character::start(launch, &[]);
+    let begun = tokio::time::timeout(
+        Duration::from_secs(3),
+        character.next(|event| matches!(event, Event::LichBegun { .. }).then_some(())),
+    )
+    .await;
+    assert!(begun.is_err(), "turned to a Lich that never connected");
+    assert!(character.handle.lich_running(), "claimed");
+    assert_eq!(character.stop().await, Some(Ended::Stopped));
 }
 
 /// Lines typed for a Lich that never took them -- here, one stopped before

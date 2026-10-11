@@ -3,7 +3,9 @@
 //!
 //! A click on it opens the hub. Its menu opens the hub, starts a roster
 //! character or a team, keeps Hydra starting at sign-in, and shuts Hydra
-//! down. Its tooltip says how many characters play.
+//! down. A character or team started here has its play windows opened,
+//! the hub left as it is; one already playing has its window shown. Its
+//! tooltip says how many characters play.
 //!
 //! The icon runs on a thread of its own, on an event loop of its own (tao):
 //! eframe's runs only while the windows are open, and an icon whose loop is
@@ -234,7 +236,7 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
     let put = |item: &dyn IsMenuItem| {
         let _ = menu.append(item);
     };
-    put(&entry(&mut entries, "Open Hydra", Does::Open));
+    put(&entry(&mut entries, "Open hub", Does::Open));
     put(&PredefinedMenuItem::separator());
 
     let characters = Submenu::new("Start a character", !offer.characters.is_empty());

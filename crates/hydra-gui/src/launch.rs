@@ -1,7 +1,8 @@
-//! The hub's Not launched and New login tabs, two tabs apart:
+//! The hub's roster cards and its New login tab:
 //!
-//! - *Not launched*: the roster's characters that are not on the table, as
-//!   cards in the hub's grid, starred ones first;
+//! - the roster's characters that are not on the table, as cards in the
+//!   *Offline* tab's grid, starred ones first, after those that ended this
+//!   run;
 //! - *New login*: a login by account, which lists that account's characters
 //!   to add, star or play; and the kept passwords.
 //!
@@ -19,9 +20,9 @@ use std::fmt;
 use hydra_net::GAMES;
 use hydra_ui::{Account, HubRequest, Listing, Login, Password, RosterCard, Saved};
 
-use crate::hub::{CardWidth, HubAction, HubView, card_scope, side, tiled};
+use crate::hub::{CardWidth, HubAction, HubView, card_scope, tiled};
 
-/// What the Not launched and New login tabs are typing, and the account
+/// What the roster cards and the New login tab are typing, and the account
 /// logged in, which outlive a frame.
 #[derive(Default)]
 pub(crate) struct Launch {
@@ -127,32 +128,22 @@ fn star(ui: &mut egui::Ui, starred: bool) -> egui::Response {
 }
 
 impl Launch {
-    /// Draw the Not launched tab over `view`, its cards `width` wide; what
-    /// the player asked for goes in `asked`.
-    pub(crate) fn show(
+    /// Draw the roster's characters not on the table over `view`, tiled,
+    /// their cards `width` wide; what the player asked for goes in `asked`.
+    pub(crate) fn cards(
         &mut self,
         ui: &mut egui::Ui,
         view: &HubView<'_>,
-        width: &mut CardWidth,
+        width: CardWidth,
         asked: &mut Option<HubAction>,
     ) {
-        egui::ScrollArea::vertical()
-            .id_salt("hub-not-launched")
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                let waiting = waiting(view);
-                if waiting.is_empty() {
-                    ui.weak("No saved character is waiting to be launched.");
-                }
-                tiled(ui, &waiting, *width, |ui, card| {
-                    let id = egui::Id::new(("hub-roster", &card.game, &card.character));
-                    let drawn = card_scope(ui, id, |ui| self.card(ui, card, view, *width));
-                    if let Some(action) = drawn.inner {
-                        *asked = Some(action);
-                    }
-                    side(ui, drawn.response.rect, id, width);
-                });
-            });
+        tiled(ui, &waiting(view), width, |ui, card| {
+            let id = egui::Id::new(("hub-roster", &card.game, &card.character));
+            let drawn = card_scope(ui, id, |ui| self.card(ui, card, view, width));
+            if let Some(action) = drawn.inner {
+                *asked = Some(action);
+            }
+        });
     }
 
     /// Draw the New login tab over `view`: the login by account, what it

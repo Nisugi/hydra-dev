@@ -72,6 +72,40 @@ async fn lich_on_and_off_are_kept_for_the_character() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Kept on, a character's Lich starts once the game has let it in, and
+/// not while it is still logging in.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lich_kept_on_starts_once_the_character_is_in() {
+    let dir = data_with_lich("ready");
+    let seat = Seat {
+        character: "GS3:Tester".to_owned(),
+        dir: dir.clone(),
+    };
+    keep_switch(&seat, |switch| switch.on = true).unwrap();
+    let lichs = Lichs::default();
+
+    // A source that only answers never lets the character in.
+    let (source, _game) = AnsweringSource::new(b"<prompt time=\"1\">&gt;</prompt>\n");
+    let session = Session::new(source);
+    let handle = session.handle();
+    let running = tokio::spawn(session.run());
+    lichs.once_ready_at(&handle, seat.clone());
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!handle.lich_running(), "still logging in");
+    assert!(lichs.lock().is_empty(), "not started");
+    running.abort();
+
+    let (source, _game) = AnsweringSource::logged_in(b"<prompt time=\"1\">&gt;</prompt>\n");
+    let session = Session::new(source);
+    let handle = session.handle();
+    lichs.once_ready_at(&handle, seat);
+    let running = tokio::spawn(session.run());
+    assert!(settles(&handle, true).await, "started once in");
+    lichs.shutdown().await;
+    running.abort();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The view is kept beside the switch, changing neither, and told to the
 /// window at once and as the character starts.
 #[tokio::test]

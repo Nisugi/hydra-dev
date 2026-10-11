@@ -1,21 +1,21 @@
-//! One Hydra on a data folder at a time.
+//! Hydra runs once on a data folder at a time.
 //!
-//! The first to start holds `hydra.lock` in the data folder, locked for as
-//! long as it runs. The system lets the lock go when the process ends,
-//! however it ends, so a Hydra that crashed leaves nothing to clear away.
+//! The first process to start holds `hydra.lock` in the data folder, locked
+//! for as long as it runs. The system lets the lock go when the process
+//! ends, however it ends, so a crash leaves nothing to clear away.
 //!
 //! The first also listens on a loopback port for another launch asking it to
 //! open its windows, and writes the port and a key to `hydra.port`. Not into
 //! the lock file: on Windows another process cannot read a locked file.
 //!
 //! A second launch finds the lock held, says the key and `open` on that
-//! port, and leaves: the windows open in the Hydra already running, or its
-//! hub comes to the front when they are open already, shown again if it
+//! port, and leaves: the windows open in the process already running, or
+//! its hub comes to the front when they are open already, shown again if it
 //! was closed.
 //!
-//! A Hydra starting fresh starts the next before it leaves, and that one
-//! waits for the lock to be let go ([`claim_once_left`]), and for the web
-//! page's port ([`until_free`]).
+//! Hydra starting fresh starts the next process before it leaves, and that
+//! one waits for the lock to be let go ([`claim_once_left`]), and for the
+//! web page's port ([`until_free`]).
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write as _;
@@ -25,30 +25,30 @@ use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _};
 
-/// The file whose lock says a Hydra runs on the data folder.
+/// The file whose lock says Hydra runs on the data folder.
 const LOCK: &str = "hydra.lock";
-/// Where the running Hydra says which port and key open its windows.
+/// Where the running process says which port and key open its windows.
 const PORT: &str = "hydra.port";
 /// What a launch says after the key: open the windows.
 const OPEN: &str = "open";
-/// How long a launch waits on the running Hydra, which may be starting
+/// How long a launch waits on the running process, which may be starting
 /// up and not have said its port yet: twenty tries a quarter second apart.
 const TRIES: u32 = 20;
 const BETWEEN_TRIES: Duration = Duration::from_millis(250);
-/// How long the running Hydra waits for a launch to say its line.
+/// How long the running process waits for a launch to say its line.
 const SAY_WAIT: Duration = Duration::from_secs(2);
 /// The longest line a launch is heard to the end of.
 const LONGEST_LINE: u64 = 128;
-/// How long a Hydra started fresh waits for the one before it to leave.
+/// How long a process started fresh waits for the one before it to leave.
 const LEAVING_WAIT: Duration = Duration::from_secs(30);
 /// How long it waits for the web page's port once it has the lock.
 const PORT_WAIT: Duration = Duration::from_secs(5);
 
 /// What a launch found on its data folder.
 pub(crate) enum Claim {
-    /// It is the one Hydra here: the lock, and the listener for others.
+    /// It is the one process here: the lock, and the listener for others.
     First(Held, Asks),
-    /// Another Hydra runs here.
+    /// Hydra already runs here.
     Running,
 }
 
@@ -57,14 +57,15 @@ pub(crate) struct Held {
     _lock: File,
 }
 
-/// Where other launches ask this Hydra for its windows, and the key they
+/// Where other launches ask this process for its windows, and the key they
 /// must say.
 pub(crate) struct Asks {
     listener: std::net::TcpListener,
     key: String,
 }
 
-/// Claim `data`, the data folder: the one Hydra on it, or another runs.
+/// Claim `data`, the data folder: the one process on it, or Hydra already
+/// runs there.
 ///
 /// # Errors
 ///
@@ -99,9 +100,9 @@ pub(crate) fn claim(data: &Path) -> Result<Claim, String> {
     Ok(Claim::First(Held { _lock: lock }, Asks { listener, key }))
 }
 
-/// Claim `data` as [`claim`] does, for a Hydra the one before it started
+/// Claim `data` as [`claim`] does, for a process the one before it started
 /// fresh: while that one holds the lock, it is leaving, and is waited for,
-/// up to [`LEAVING_WAIT`]. Still held after that, another Hydra runs here.
+/// up to [`LEAVING_WAIT`]. Still held after that, Hydra already runs here.
 ///
 /// # Errors
 ///
@@ -222,7 +223,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A Hydra started fresh has the lock once the one before it lets go,
+    /// A process started fresh has the lock once the one before it lets go,
     /// and finds another running when none does.
     #[test]
     fn a_fresh_start_waits_for_the_one_before_it_to_leave() {

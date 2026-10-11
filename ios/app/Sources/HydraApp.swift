@@ -1,8 +1,8 @@
 import SwiftUI
 import UIKit
 
-/// HydraFE: the web page of a Hydra running on a computer on the home
-/// network, or of the Hydra the app runs itself, in a window of its own on
+/// HydraFE: the web page of Hydra running on a computer on the home
+/// network, or of Hydra run by the app itself, in a window of its own on
 /// the phone.
 ///
 /// The page's connection lives in the web view. iOS freezes the app soon

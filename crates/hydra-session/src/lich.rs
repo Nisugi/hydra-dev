@@ -61,6 +61,17 @@
 //! the session knows as it attaches (`GameState::login`), then the live
 //! stream. The session's actor builds it, from its model, between one chunk
 //! and the next, so the Lich misses nothing and is told nothing twice.
+//!
+//! # Claimed while it starts
+//!
+//! Ruby and Lich take from seconds to half a minute to start. The relay
+//! [claims](LichDoor::claim) the character's Lich as it starts one: what
+//! the player types for it waits for it from then on, and no second starts
+//! beside it. Nothing else changes while it starts: it is handed none of the
+//! game, and the windows show the game's own text. Once it has connected,
+//! the relay says so ([`Wire::begin`]), and at the actor's next turn, half a
+//! second at most, it is handed its login and the game, and the windows
+//! turn to its text ([`Event::LichBegun`]).
 
 mod text;
 
@@ -89,8 +100,7 @@ pub enum View {
 }
 
 /// How many chunks of the game's bytes wait for a Lich that has not read
-/// them, as many records as Lich's own queue holds. They also hold the login
-/// while a Lich starts, which takes seconds.
+/// them, as many records as Lich's own queue holds.
 pub const WIRE_CHUNKS: usize = 4_096;
 
 /// How many typed lines wait for a Lich: those typed while it starts. Past
@@ -136,6 +146,8 @@ pub struct Attached {
 pub struct Wire {
     bytes: mpsc::Receiver<Vec<u8>>,
     behind: Arc<AtomicBool>,
+    /// The Lich has connected, and is to be handed the game.
+    begun: Arc<AtomicBool>,
     events: broadcast::Sender<Event>,
 }
 
@@ -155,12 +167,18 @@ struct Tap {
     bytes: mpsc::Sender<Vec<u8>>,
     typing: mpsc::Sender<String>,
     behind: Arc<AtomicBool>,
+    begun: Arc<AtomicBool>,
 }
 
 impl Tap {
     /// Whether a Lich is still attached.
     fn is_open(&self) -> bool {
         !self.bytes.is_closed()
+    }
+
+    /// Whether its Lich has connected, to be handed the game.
+    fn begun(&self) -> bool {
+        self.begun.load(Ordering::Relaxed)
     }
 
     /// Copy `chunk`. False when the copy ends here: the Lich stopped taking
@@ -178,7 +196,7 @@ impl Tap {
 }
 
 /// The player's Lich as the session holds it: the one attached, and one
-/// attached since the actor's last turn, waiting to be handed its login.
+/// claimed, starting or waiting to be handed its login.
 #[derive(Debug, Default)]
 pub(crate) struct Slot {
     tap: Option<Tap>,
@@ -208,8 +226,9 @@ pub(crate) fn lock(slot: &Shared) -> MutexGuard<'_, Slot> {
 }
 
 impl Slot {
-    /// Attach a Lich, to be handed its login at the actor's next turn. False,
-    /// and `tap` unused, while another is attached: one per character.
+    /// Claim the character's Lich, to be handed its login at the actor's
+    /// turn after it connects. False, and `tap` unused, while another is
+    /// attached: one per character.
     fn attach(&mut self, tap: Tap) -> bool {
         if self.over || self.attached() {
             return false;
@@ -219,9 +238,11 @@ impl Slot {
         true
     }
 
-    /// Whether one waits to be handed its login.
+    /// Whether one has connected and waits to be handed its login.
     pub(crate) fn waits(&self) -> bool {
-        self.pending.as_ref().is_some_and(Tap::is_open)
+        self.pending
+            .as_ref()
+            .is_some_and(|tap| tap.is_open() && tap.begun())
     }
 
     /// Hand the Lich attached since the actor's last turn `login`, and copy
@@ -282,6 +303,13 @@ impl Wire {
     #[must_use]
     pub fn fell_behind(&self) -> bool {
         self.behind.load(Ordering::Relaxed)
+    }
+
+    /// The Lich [claimed](LichDoor::claim) has connected: at the actor's
+    /// next turn it is handed its login and the game from then, and the
+    /// windows turn to its text.
+    pub fn begin(&self) {
+        self.begun.store(true, Ordering::Relaxed);
     }
 }
 
@@ -345,27 +373,41 @@ impl SessionHandle {
 }
 
 impl LichDoor {
-    /// Attach a Lich from here on. Before the next chunk of the game's bytes
-    /// it is handed a login built from what the session knows then:
-    /// nothing, before the game has named the character, when the login
-    /// itself is still to come. Then that chunk and those after it, and the
-    /// next line typed for it. `None` while another is attached: one per
-    /// character. It stays attached until what this returns is dropped.
+    /// Attach a Lich from here on: [claimed](Self::claim), and
+    /// [begun](Wire::begin) at once.
     #[must_use]
     pub fn attach(&self) -> Option<Attached> {
+        let attached = self.claim()?;
+        attached.wire.begin();
+        Some(attached)
+    }
+
+    /// Claim the character's Lich as it starts: what is typed for it from
+    /// here on waits for it, and none other attaches. Once it has connected
+    /// ([`Wire::begin`]), before the next chunk of the game's bytes it is
+    /// handed a login built from what the session knows then: nothing,
+    /// before the game has named the character, when the login itself is
+    /// still to come. Then that chunk and those after it. `None` while
+    /// another is attached: one per character. It stays attached until what
+    /// this returns is dropped.
+    #[must_use]
+    pub fn claim(&self) -> Option<Attached> {
         let (bytes, wire) = mpsc::channel(WIRE_CHUNKS);
         let (typing, typed) = mpsc::channel(TYPED_LINES);
         let behind = Arc::new(AtomicBool::new(false));
+        let begun = Arc::new(AtomicBool::new(false));
         let events = self.handle.events.clone();
         let tap = Tap {
             bytes,
             typing,
             behind: Arc::clone(&behind),
+            begun: Arc::clone(&begun),
         };
         lock(&self.handle.lich).attach(tap).then_some(Attached {
             wire: Wire {
                 bytes: wire,
                 behind,
+                begun,
                 events,
             },
             typing: Typing(typed),

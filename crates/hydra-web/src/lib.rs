@@ -7,7 +7,7 @@
 //! and moved or stopped the moment that changes ([`serve`]). A device plays
 //! only once it has said the pairing ([`pairing`]), which is in the
 //! address the hub shows. While it is served it is announced on the home
-//! network (`bonjour`), so the HydraFE app lists this Hydra.
+//! network (`bonjour`), so the HydraFE app lists this computer.
 //!
 //! The page's files are plain HTML, CSS and JavaScript modules built into
 //! Hydra (`assets/`): nothing to build, nothing fetched from elsewhere.

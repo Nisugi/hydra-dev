@@ -1,17 +1,17 @@
 import AVFoundation
 import SwiftUI
 
-/// The list of Hydras: those heard on the home network and those saved.
-/// A Hydra heard for the first time is paired by scanning the code its hub
-/// shows beside the web page's address; from then on a tap opens it. Each
-/// saved Hydra shows whether its page answers.
+/// The list of connections: the computers running Hydra heard on the home
+/// network, and those saved. One heard for the first time is paired by
+/// scanning the code its hub shows beside the web page's address; from then
+/// on a tap opens it. Each saved connection shows whether its page answers.
 struct PickerView: View {
     @ObservedObject var model: Model
     @ObservedObject var browser: HydraBrowser
-    /// Saved Hydra's id → whether its page answered.
+    /// Saved connection's id → whether its page answered.
     @State private var live: [String: Bool] = [:]
     @State private var scanning = false
-    /// The heard Hydra a scan is pairing with; `nil` for any.
+    /// The heard connection a scan is pairing with; `nil` for any.
     @State private var scanningFor: HydraBrowser.Heard?
     @State private var adding = false
     @State private var trouble: String?
@@ -57,7 +57,7 @@ struct PickerView: View {
                                 .foregroundColor(.secondary)
                                 .font(.callout)
                         } else if browser.heard.isEmpty {
-                            Text("Looking for Hydras… One is heard while its web page is served (the hub's Web page setting).")
+                            Text("Looking for computers running Hydra… One is heard while its web page is served (the hub's Web page setting).")
                                 .foregroundColor(.secondary)
                                 .font(.callout)
                         }
@@ -71,7 +71,7 @@ struct PickerView: View {
                     }
                     Section("Saved") {
                         if model.saved.isEmpty {
-                            Text("None yet: tap a Hydra above, or scan a Hydra's code.")
+                            Text("None yet: tap a computer above, or scan its hub's code.")
                                 .foregroundColor(.secondary)
                                 .font(.callout)
                         }
@@ -96,7 +96,7 @@ struct PickerView: View {
                         scanningFor = nil
                         scanning = true
                     } label: {
-                        Label("Scan a Hydra's code", systemImage: "qrcode.viewfinder")
+                        Label("Scan a hub's code", systemImage: "qrcode.viewfinder")
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
@@ -111,7 +111,7 @@ struct PickerView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 10)
             }
-            .navigationTitle("Hydras")
+            .navigationTitle("Connections")
             .toolbar { EditButton() }
         }
         .tint(Self.accent)
@@ -208,11 +208,11 @@ struct PickerView: View {
     /// `http://<address>:<port>/#pairing=<code>`.
     private func scanned(_ text: String) {
         guard let code = Self.read(text) else {
-            trouble = "That is not a Hydra's code: scan the one Hydra's hub shows beside its web page's address."
+            trouble = "That is not a hub's code: scan the one the hub shows beside its web page's address."
             return
         }
-        // Named as the Hydra being paired, if the code is that Hydra's;
-        // else as the Hydra heard at its address; else by its address.
+        // Named as the connection being paired, if the code is its; else
+        // as the computer heard at its address; else by its address.
         let named: String
         if let pairing = scanningFor, pairing.host == nil || pairing.host == code.host {
             named = pairing.name
@@ -225,7 +225,7 @@ struct PickerView: View {
         model.pair(HydraStore.Saved(name: named, host: code.host, port: code.port, pairing: code.pairing))
     }
 
-    /// The address and pairing in a Hydra's code; `nil` for anything else.
+    /// The address and pairing in a hub's code; `nil` for anything else.
     static func read(_ text: String) -> (host: String, port: Int, pairing: String)? {
         guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               ["http", "https"].contains(parts.scheme ?? ""),
@@ -242,7 +242,7 @@ struct PickerView: View {
 
     // MARK: - Whether the saved answer
 
-    /// Ask each saved Hydra's page at once, briefly.
+    /// Ask each saved connection's page at once, briefly.
     private func lookAtSaved() async {
         await withTaskGroup(of: (String, Bool).self) { group in
             for hydra in model.saved {
@@ -266,7 +266,8 @@ struct PickerView: View {
     }
 }
 
-/// A Hydra added by its address and pairing code, as the hub shows them.
+/// A connection added by its address and pairing code, as the hub shows
+/// them.
 private struct AddByAddressView: View {
     let onSave: (HydraStore.Saved) -> Void
     @Environment(\.dismiss) private var dismiss
@@ -282,7 +283,7 @@ private struct AddByAddressView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Hydra") {
+                Section("Connection") {
                     TextField("Name (optional)", text: $name)
                         .autocorrectionDisabled()
                 }
@@ -302,7 +303,7 @@ private struct AddByAddressView: View {
                     Text("The hub's web page address ends with #pairing= and the code.")
                 }
             }
-            .navigationTitle("Add a Hydra")
+            .navigationTitle("Add a connection")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }

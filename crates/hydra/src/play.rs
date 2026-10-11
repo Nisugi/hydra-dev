@@ -33,7 +33,7 @@ pub async fn run(target: Target) -> Result<(), String> {
     let lichs = crate::lich_command::Lichs::default();
     crate::commands::install(&handle, &login, alone, &lichs);
     crate::table::give_typing(&handle, &login.game_code, &login.character);
-    lichs.at_start(&handle, &format!("{}:{}", login.game_code, login.character));
+    lichs.once_ready(&handle, &format!("{}:{}", login.game_code, login.character));
     let cancel = session.cancel_token();
     let mut events = handle.subscribe();
     let mut running = tokio::spawn(session.run());

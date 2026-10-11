@@ -1,6 +1,6 @@
 //! Hydra starting on its own: `hydra serve --detach`, which leaves the
 //! console and rests in the background; on Windows, the sign-in entry that
-//! runs it; and a Hydra starting fresh, which starts the next so, with
+//! runs it; and Hydra starting fresh, which starts the next process so, with
 //! `--again` (`rest`).
 //!
 //! `--in <dir>` says the working directory, which the data folder and the
@@ -19,7 +19,7 @@ pub(crate) const LOG: &str = "hydra.log";
 const LOG_MOST: u64 = 8 * 1024 * 1024;
 
 /// `serve`'s arguments read: whether to detach, the directory said with
-/// `--in`, whether a Hydra starting fresh started this one (`--again`), the
+/// `--in`, whether Hydra starting fresh started this process (`--again`), the
 /// port a team started for the web had the page on (`--web`), and the rest,
 /// the characters to start.
 #[derive(Debug, Default, PartialEq, Eq)]

@@ -58,6 +58,11 @@ pub enum Open {
     /// The play windows the characters keep, the hub left hidden: a team
     /// started with its play windows while Hydra rests.
     PlayWindows,
+    /// The play window of the seat with this number, in front, the hub
+    /// left as it is: a character started or shown again from the tray.
+    /// With the windows closed, they open as [`Open::PlayWindows`], this
+    /// seat's window among them.
+    Seat(u32),
 }
 
 /// What opens the windows, as the binary says: asked of any thread.
@@ -240,7 +245,7 @@ impl Sessions {
     }
 
     /// The port a team started for the web wants the page on for the rest
-    /// of the run, if one did: what a Hydra starting fresh carries over.
+    /// of the run, if one did: carried over when Hydra starts fresh.
     #[must_use]
     pub fn web_team(&self) -> Option<u16> {
         self.board().web_team

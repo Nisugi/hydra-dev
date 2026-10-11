@@ -51,7 +51,7 @@ pub struct Table {
     /// Each character on the table, by session: what reconnecting it logs in.
     started: Mutex<BTreeMap<SessionId, Started>>,
     /// The crit tables every session shares, built as the first character
-    /// starts: a Hydra resting with none playing does not hold them.
+    /// starts: resting with none playing, Hydra does not hold them.
     crit: OnceLock<Option<Arc<hydra_model::crit::CritTables>>>,
     /// Shutting down: no character starts.
     closing: AtomicBool,
@@ -143,10 +143,10 @@ impl Table {
         let log = session.player_log();
         // Before it runs, so the window misses none of its events.
         let events = handle.subscribe();
-        // Before it runs, so its Lich sees the login as it comes; and after
-        // the window listens, so it hears which text to show.
+        // Its Lich, kept on, once the game has let it in; the window
+        // listens already, so it hears which text to show.
         self.lichs
-            .at_start(&handle, &format!("{}:{}", login.game_code, character));
+            .once_ready(&handle, &format!("{}:{}", login.game_code, character));
         let who = Who {
             account: login.account.clone(),
             character: character.clone(),
@@ -321,13 +321,19 @@ impl Table {
         }
     }
 
-    /// Start the roster character `name` means, with its kept password.
+    /// Start the roster character `name` means, with its kept password,
+    /// and open its play window: with the windows closed they open, the hub
+    /// left hidden. One already playing has its window shown instead.
     async fn add(self: &Arc<Self>, name: &str) -> String {
         let entry = match roster::find(&self.dir, name) {
             Ok(Some(entry)) => entry,
             Ok(None) => return format!("{name} is not on the roster."),
             Err(e) => return e.to_string(),
         };
+        if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
+            self.show(&seat);
+            return format!("Showing {}.", entry.character);
+        }
         let Some(password) = account::kept(&entry.account) else {
             return format!(
                 "No password is kept for {}; type it on its card.",
@@ -341,24 +347,47 @@ impl Table {
         };
         let character = login.character.clone();
         match self.start(login, password, false, None).await {
-            Ok(_) => format!("Starting {character}."),
+            Ok(id) => {
+                self.sessions.open_windows(Open::Seat(id.0));
+                format!("Starting {character}.")
+            }
             Err(e) => e,
         }
     }
 
+    /// The seat of `character` on `game`, while it plays.
+    fn seated(&self, game: &str, character: &str) -> Option<Arc<Seat>> {
+        self.sessions
+            .glance(std::time::Instant::now())
+            .seats
+            .into_iter()
+            .find(|seat| {
+                seat.lifecycle() != State::Closed
+                    && seat.game.eq_ignore_ascii_case(game)
+                    && seat.name.eq_ignore_ascii_case(character)
+            })
+    }
+
+    /// Show `seat`'s play window, in front: opened again if the player had
+    /// closed it, the windows opened if they were closed.
+    fn show(&self, seat: &Seat) {
+        seat.keep_window(true);
+        self.sessions.open_windows(Open::Seat(seat.id));
+    }
+
     /// Start the team `name`: each of its characters not already playing,
     /// with its kept password, seated with the team so its windows go where
-    /// the team keeps them. A character already playing is left as it is,
-    /// its windows where they are. As the team's mode says: its play
-    /// windows opened, the hub left hidden if Hydra rests; none, headless;
-    /// or none, and the web page served for them.
+    /// the team keeps them. A character already playing plays on, its
+    /// windows where they are. As the team's mode says: its play windows
+    /// opened, those of the members already playing shown again, the hub
+    /// left hidden if Hydra rests; none, headless; or none, and the web page
+    /// served for them.
     async fn launch_team(self: &Arc<Self>, name: &str) -> String {
         let team = match teams::find(&self.dir, name) {
             Ok(Some(team)) => team,
             Ok(None) => return format!("No team is called {name}."),
             Err(e) => return e.to_string(),
         };
-        let running = self.playing().await;
         let (mut starting, mut playing, mut not) = (Vec::new(), Vec::new(), Vec::new());
         for member in &team.members {
             let entry = match roster::find(&self.dir, member) {
@@ -372,10 +401,10 @@ impl Table {
                     continue;
                 }
             };
-            if running.iter().any(|(game, character)| {
-                game.eq_ignore_ascii_case(&entry.game_code)
-                    && character.eq_ignore_ascii_case(&entry.character)
-            }) {
+            if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
+                if team.mode == TeamMode::Gui {
+                    self.show(&seat);
+                }
                 playing.push(entry.character);
                 continue;
             }
@@ -575,7 +604,7 @@ impl Table {
 
 /// Resolves `true` once `handle`'s session is `Ready`; `false` if it ended
 /// first.
-async fn until_ready(handle: &SessionHandle) -> bool {
+pub(crate) async fn until_ready(handle: &SessionHandle) -> bool {
     let mut events = handle.subscribe();
     if handle
         .snapshot()
