@@ -154,7 +154,7 @@ impl Wake {
     }
 
     /// Repaint the hub and the play window of the seat `id`.
-    fn wake(&self, id: u32) {
+    pub(crate) fn wake(&self, id: u32) {
         if let Some(windows) = self.windows() {
             windows.repaint_seat(id);
         }
@@ -346,6 +346,37 @@ impl Seat {
             .map(hydra_session::SessionHandle::lich_symbol)
     }
 
+    /// Its command symbol and Lich's: as its session holds them, which the
+    /// settings menu keeps up to date; else as its settings file in the
+    /// data folder `data` says, or the defaults.
+    #[must_use]
+    pub fn symbols(&self, data: &std::path::Path) -> (char, char) {
+        use hydra_session::claimant;
+        if let (Some(symbol), Some(lich)) = (self.symbol(), self.lich_symbol()) {
+            return (symbol, lich);
+        }
+        let settings = self
+            .instance
+            .as_deref()
+            .and_then(|instance| {
+                hydra_session::settings_store::load(data, instance, &self.name).ok()
+            })
+            .and_then(|file| file.section::<claimant::Settings>(claimant::SECTION).ok());
+        (
+            self.symbol().unwrap_or_else(|| {
+                settings
+                    .as_ref()
+                    .map_or(claimant::DEFAULT_SYMBOL, claimant::Settings::symbol)
+            }),
+            self.lich_symbol().unwrap_or_else(|| {
+                settings.as_ref().map_or(
+                    claimant::DEFAULT_LICH_SYMBOL,
+                    claimant::Settings::lich_symbol,
+                )
+            }),
+        )
+    }
+
     /// Its session's player log, when it keeps one.
     pub fn log(&self) -> Option<&hydra_session::PlayerLog> {
         self.log.get()
@@ -376,6 +407,11 @@ impl Seat {
     /// The rumbles its highlights called for since last taken.
     pub fn rumbles(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.rumbles))
+    }
+
+    /// `line`, a `.hotbar` line its command line claimed, to be pressed.
+    pub fn claim_hotbar(&self, line: String) {
+        lock(&self.hotbar_presses).push(line);
     }
 
     /// The `.hotbar` lines claimed since last taken, each with its command
@@ -522,7 +558,7 @@ async fn feed(
                         if let Event::Claimed(line) = &event
                             && is_hotbar_press(line)
                         {
-                            lock(&seat.hotbar_presses).push(line.clone());
+                            seat.claim_hotbar(line.clone());
                             wake.wake(seat.id);
                         }
                         if highlights.generation() != built {

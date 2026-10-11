@@ -10,7 +10,6 @@
 //! projected without a toolkit; this draws it.
 
 mod app;
-mod attention;
 pub mod bar;
 mod calibration;
 mod card;
@@ -50,7 +49,7 @@ mod widget;
 
 // The board's modules, where the window's own once were: what the window
 // shares with the web page and the binary.
-use hydra_board::{disk, highlights, own, seat, sessions, store, trainer};
+use hydra_board::{disk, own, seat, sessions, store, trainer};
 
 pub use app::{TITLE, run};
 use hydra_board::{Seat, WebAt};

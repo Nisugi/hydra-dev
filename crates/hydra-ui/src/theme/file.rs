@@ -331,6 +331,27 @@ impl Themes {
         themes
     }
 
+    /// The `.toml` files in the themes folder `folder`, each with when it
+    /// was last changed, in order: what [`Themes::load`] reads, to see
+    /// whether it has changed before reading it whole.
+    #[must_use]
+    pub fn files(folder: &Path) -> Vec<(std::path::PathBuf, Option<std::time::SystemTime>)> {
+        let mut files: Vec<_> = std::fs::read_dir(folder)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| {
+                        let modified = entry.metadata().and_then(|m| m.modified()).ok();
+                        (entry.path(), modified)
+                    })
+                    .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "toml"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        files.sort();
+        files
+    }
+
     /// Add `theme`, in place of one of its name.
     pub fn add(&mut self, theme: Theme) {
         self.themes

@@ -1,9 +1,6 @@
 //! The theme Hydra wears, as its own settings choose it, and the theme
 //! editor's window.
 
-use std::path::{Path, PathBuf};
-use std::time::SystemTime;
-
 use hydra_ui::theme::{Theme, Themes};
 
 use super::{App, TITLE};
@@ -36,13 +33,16 @@ impl App {
             }
             return;
         }
-        let light =
-            self.own.follow_computer() && context.system_theme() == Some(egui::Theme::Light);
-        let wanted = if light {
-            self.own.light_theme()
-        } else {
-            self.own.theme()
+        let wanted = {
+            let own = self.sessions.own();
+            let light = own.follow_computer() && context.system_theme() == Some(egui::Theme::Light);
+            if light {
+                own.light_theme().to_owned()
+            } else {
+                own.theme().to_owned()
+            }
         };
+        let wanted = wanted.as_str();
         if self.worn.as_deref() == Some(wanted) {
             return;
         }
@@ -93,7 +93,7 @@ impl App {
         self.worn
             .clone()
             .filter(|worn| worn != PREVIEW)
-            .unwrap_or_else(|| self.own.theme().to_owned())
+            .unwrap_or_else(|| self.sessions.own().theme().to_owned())
     }
 
     /// Read the themes folder again when a file in it has come, gone or
@@ -106,7 +106,7 @@ impl App {
         let disk = crate::disk::Disk::hydras();
         let had = self.theme_files.clone();
         let read = disk.kept(&key, &folder, None, move |folder| {
-            let files = theme_files(folder);
+            let files = Themes::files(folder);
             // Read whole only when what is there has changed.
             let themes = (files != had).then(|| Themes::load(folder));
             Some((files, themes))
@@ -138,7 +138,7 @@ impl App {
                 .worn
                 .clone()
                 .filter(|worn| worn != PREVIEW)
-                .unwrap_or_else(|| self.own.theme().to_owned());
+                .unwrap_or_else(|| self.sessions.own().theme().to_owned());
             self.themer.start_from(&self.themes, &worn);
         }
     }
@@ -226,23 +226,4 @@ impl App {
             path.display()
         )
     }
-}
-
-/// The `.toml` files in the themes folder `folder`, each with when it was
-/// last changed, in order.
-fn theme_files(folder: &Path) -> Vec<(PathBuf, Option<SystemTime>)> {
-    let mut files: Vec<(PathBuf, Option<SystemTime>)> = std::fs::read_dir(folder)
-        .map(|entries| {
-            entries
-                .filter_map(Result::ok)
-                .map(|entry| {
-                    let modified = entry.metadata().and_then(|m| m.modified()).ok();
-                    (entry.path(), modified)
-                })
-                .filter(|(path, _)| path.extension().is_some_and(|ext| ext == "toml"))
-                .collect()
-        })
-        .unwrap_or_default();
-    files.sort();
-    files
 }

@@ -6,6 +6,10 @@ use std::path::{Path, PathBuf};
 use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
 
+/// What `.hotbar` says when it is not given a bar and a button.
+pub const HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its \
+                        nickname: it sends what a click would.";
+
 /// The file of the character `name` on `instance`, beside its layout.
 #[must_use]
 pub fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> PathBuf {

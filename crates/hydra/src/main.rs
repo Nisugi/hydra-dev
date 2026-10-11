@@ -16,6 +16,7 @@
 //! `--again` is for Hydra's own use: starting fresh, it starts the next
 //! process with it (`gui.rs`).
 
+mod attention;
 mod connect;
 // The table and the commands, where the binary's own once were.
 use hydra_table::{account, commands, connector, lich_command, relay, session, table};

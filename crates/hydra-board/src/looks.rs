@@ -1,10 +1,11 @@
 //! A character's own theme and accent, read from its settings file: the
 //! `theme` section the binary's *Theme* page and `.theme` write
-//! ([`Chosen`]), which its play window wears in place of Hydra's; and
-//! whether its creatures' tags are shown (`.targetid`, [`Shown`]), and how
-//! its container looks are sorted (`.sorter`, [`Sorting`]), read with it.
+//! ([`Chosen`]), which its windows wear in place of Hydra's; and whether
+//! its creatures' tags are shown (`.targetid`, [`Shown`]), how its
+//! container looks are sorted (`.sorter`, [`Sorting`]), and how short a
+//! typed line its history keeps, read with it.
 //!
-//! The file is the binary's to write; this reads it off the window's
+//! The file is the binary's to write; this reads it off the caller's
 //! thread (`crate::disk`), once a second at most and only when its modified
 //! time has moved, and keeps the outfit worked out from it until the file,
 //! Hydra's theme or the themes change.
@@ -21,11 +22,16 @@ use hydra_ui::theme::{Chosen, Outfit, Themes};
 /// One character's look, as its file last said.
 #[derive(Debug, Default)]
 struct Looked {
-    /// The file's read the outfit was worked out from, by its generation;
-    /// `None`, none yet, or not since Hydra's theme changed.
+    /// The file's read last taken, by its generation; `None`, none yet, or
+    /// it is to be taken again.
     seen: Option<u64>,
-    /// The outfit its window wears; `None` when it chose nothing, or what
-    /// it chose cannot be worn, so the window wears Hydra's.
+    /// The theme and accent it chose.
+    chosen: Chosen,
+    /// Whether the outfit was worked out from the read last taken, over the
+    /// theme Hydra wears now.
+    worn: bool,
+    /// The outfit its windows wear; `None` when it chose nothing, or what
+    /// it chose cannot be worn, so they wear Hydra's.
     outfit: Option<Outfit>,
     /// How its creatures' tags look, while shown.
     tags: Option<Style>,
@@ -37,29 +43,24 @@ struct Looked {
 
 /// The characters' looks, by settings file.
 #[derive(Debug, Default)]
-pub(super) struct Looks {
+pub struct Looks {
     looked: HashMap<PathBuf, Looked>,
 }
 
 impl Looks {
     /// Forget every outfit worked out, so each is worked out again over the
     /// theme Hydra wears now.
-    pub(super) fn wear_again(&mut self) {
+    pub fn wear_again(&mut self) {
         for (file, looked) in &mut self.looked {
             looked.seen = None;
+            looked.worn = false;
             crate::disk::Disk::hydras().look_again(&key(file));
         }
     }
 
-    /// The outfit the character `name` on `instance` wears, its file in
-    /// `dir`, read again when it has changed; `None`, Hydra's own, `hydras`.
-    pub(super) fn outfit(
-        &mut self,
-        dir: &Path,
-        (instance, name): (&str, &str),
-        themes: &Themes,
-        hydras: &str,
-    ) -> Option<Outfit> {
+    /// The character `name` on `instance`'s look, its file in `dir`, read
+    /// again when it has changed; `None` for a character with no file name.
+    fn read(&mut self, dir: &Path, (instance, name): (&str, &str)) -> Option<&mut Looked> {
         let file = settings_store::settings_path(dir, instance, name)?;
         let (owned, instance, name) = (dir.to_owned(), instance.to_owned(), name.to_owned());
         let kept = crate::disk::Disk::hydras().kept(&key(&file), &file, None, move |_| {
@@ -69,58 +70,82 @@ impl Looks {
         if let Some((generation, read)) = kept
             && looked.seen != Some(generation)
         {
-            {
-                looked.seen = Some(generation);
-                let chosen: Chosen = read
-                    .as_ref()
-                    .and_then(|file| file.section(Chosen::SECTION).ok())
-                    .unwrap_or_default();
-                looked.tags = read
-                    .as_ref()
-                    .and_then(|file| file.section::<Shown>(Shown::SECTION).ok())
-                    .and_then(|shown| shown.style());
-                looked.sorting = read
-                    .as_ref()
-                    .and_then(|file| file.section::<Sorting>(Sorting::SECTION).ok())
-                    .and_then(|sorting| sorting.sorted());
-                looked.history_min = read
-                    .as_ref()
-                    .and_then(|file| file.section::<Kept>(Kept::SECTION).ok())
-                    .unwrap_or_default()
-                    .min_length();
-                looked.outfit = (chosen != Chosen::default())
-                    .then(|| themes.outfit_for(hydras, &chosen).ok())
-                    .flatten();
-            }
+            looked.seen = Some(generation);
+            looked.worn = false;
+            looked.chosen = read
+                .as_ref()
+                .and_then(|file| file.section(Chosen::SECTION).ok())
+                .unwrap_or_default();
+            looked.tags = read
+                .as_ref()
+                .and_then(|file| file.section::<Shown>(Shown::SECTION).ok())
+                .and_then(|shown| shown.style());
+            looked.sorting = read
+                .as_ref()
+                .and_then(|file| file.section::<Sorting>(Sorting::SECTION).ok())
+                .and_then(|sorting| sorting.sorted());
+            looked.history_min = read
+                .as_ref()
+                .and_then(|file| file.section::<Kept>(Kept::SECTION).ok())
+                .unwrap_or_default()
+                .min_length();
+        }
+        Some(looked)
+    }
+
+    /// The outfit the character `name` on `instance` wears, its file in
+    /// `dir`, read again when it has changed; `None`, Hydra's own, `hydras`.
+    pub fn outfit(
+        &mut self,
+        dir: &Path,
+        who: (&str, &str),
+        themes: &Themes,
+        hydras: &str,
+    ) -> Option<Outfit> {
+        let looked = self.read(dir, who)?;
+        if !looked.worn {
+            looked.worn = true;
+            looked.outfit = (looked.chosen != Chosen::default())
+                .then(|| themes.outfit_for(hydras, &looked.chosen).ok())
+                .flatten();
         }
         looked.outfit.clone()
     }
 
+    /// How the character `name` on `instance` sorts its container looks,
+    /// its file in `dir` read again when it has changed; `None`, not.
+    pub fn sorting_now(&mut self, dir: &Path, who: (&str, &str)) -> Option<Sorted> {
+        self.read(dir, who)?.sorting
+    }
+
     /// How the character `name` on `instance` shows its creatures' tags, as
     /// its file said when [`Looks::outfit`] last read it; `None`, not shown.
-    pub(super) fn tags(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Style> {
+    #[must_use]
+    pub fn tags(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Style> {
         let file = settings_store::settings_path(dir, instance, name)?;
         self.looked.get(&file).and_then(|looked| looked.tags)
     }
 
     /// How the character `name` on `instance` sorts its container looks, as
-    /// its file said when [`Looks::outfit`] last read it; `None`, not.
-    pub(super) fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Sorted> {
+    /// its file said when it was last read; `None`, not.
+    #[must_use]
+    pub fn sorting(&self, dir: &Path, (instance, name): (&str, &str)) -> Option<Sorted> {
         let file = settings_store::settings_path(dir, instance, name)?;
         self.looked.get(&file).and_then(|looked| looked.sorting)
     }
 
     /// The fewest characters a line the character `name` on `instance`
-    /// types needs to be kept in its history, as its file said when
-    /// [`Looks::outfit`] last read it; the default until then.
-    pub(super) fn history_min(&self, dir: &Path, (instance, name): (&str, &str)) -> usize {
+    /// types needs to be kept in its history, as its file said when it was
+    /// last read; the default until then.
+    #[must_use]
+    pub fn history_min(&self, dir: &Path, (instance, name): (&str, &str)) -> usize {
         settings_store::settings_path(dir, instance, name)
             .and_then(|file| self.looked.get(&file))
             .map_or_else(|| Kept::default().min_length(), |looked| looked.history_min)
     }
 
     /// Every outfit a character wears now.
-    pub(super) fn outfits(&self) -> impl Iterator<Item = &Outfit> {
+    pub fn outfits(&self) -> impl Iterator<Item = &Outfit> {
         self.looked
             .values()
             .filter_map(|looked| looked.outfit.as_ref())

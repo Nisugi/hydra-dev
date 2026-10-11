@@ -2393,6 +2393,8 @@ dependencies = [
  "insomnia",
  "keyring",
  "memory-stats",
+ "notify-rust",
+ "rodio",
  "rpassword",
  "serde",
  "serde_json",
@@ -2400,6 +2402,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tray-icon",
+ "tts",
  "windows-registry",
 ]
 
@@ -2456,17 +2459,14 @@ dependencies = [
  "hydra-ui",
  "image",
  "injury_doll",
- "notify-rust",
  "qrcode",
  "reqwest",
- "rodio",
  "serde",
  "serde_json",
  "tokio",
  "toml 1.1.6+spec-1.1.0",
  "toml_edit 0.25.15+spec-1.1.0",
  "ttf-parser",
- "tts",
  "winit",
 ]
 

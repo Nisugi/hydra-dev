@@ -15,12 +15,14 @@ pub mod disk;
 pub mod highlights;
 pub mod hotbars;
 pub mod kept;
+pub mod looks;
 pub mod own;
 pub mod pad;
 pub mod seat;
 pub mod sessions;
 pub mod store;
 pub mod trainer;
+pub mod upkeep;
 
 use hydra_session::State;
 use hydra_ui::theme::Token;

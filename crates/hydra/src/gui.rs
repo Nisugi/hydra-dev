@@ -86,7 +86,7 @@ pub(crate) fn run(
         let password = crate::account::password(&login.account).map_err(|e| e.to_string())?;
         logins.push((login, password));
     }
-    let sessions = Sessions::new(Wake::default());
+    let sessions = board(runtime, &data);
     let table = Table::new(sessions.clone(), runtime.handle().clone());
     let answering = Arc::clone(&table);
     let control: HubControl = Arc::new(move |request| {
@@ -241,11 +241,32 @@ fn claim(
     }
 }
 
+/// The board over the data folder `data`: Hydra's own settings read, the
+/// desk that plays the highlights' sounds and shows their notifications
+/// started, and what is kept up for every character, whether a window is
+/// open or not, running on `runtime`.
+fn board(runtime: &tokio::runtime::Runtime, data: &Path) -> Sessions {
+    let sessions = Sessions::new(Wake::default());
+    sessions.load_own(data);
+    sessions.highlights().start_desk(|| {
+        let desk = crate::attention::start(data);
+        Arc::new(move |called| {
+            let _ = desk.send(called);
+        })
+    });
+    runtime.spawn(hydra_mem::task(
+        hydra_mem::Part::Highlights,
+        hydra_board::upkeep::run(sessions.clone(), data.to_path_buf()),
+    ));
+    sessions
+}
+
 /// Serve the web page on `runtime` while it is wanted: by the settings the
 /// window keeps, kept in `data`, so with no window open too, and on the
 /// port `told.web` says for the run.
 fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Path, told: Told) {
-    sessions.want_web(hydra_board::web_page(data));
+    let web = sessions.own().web();
+    sessions.want_web(web);
     if let Some(port) = told.web {
         sessions.serve_web(port);
     }

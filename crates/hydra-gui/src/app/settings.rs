@@ -22,7 +22,8 @@ impl App {
             return;
         }
         let own = [self
-            .own
+            .sessions
+            .own()
             .page(&self.themes.names(), self.theme_problem.as_deref())];
         let whose = self.menu_whose();
         let (controller_file, every_controller, from) = self.controller_files(whose.as_ref());
@@ -122,10 +123,11 @@ impl App {
         let said = match asked {
             MenuAsked::Binary(request) => return self.sessions.ask(request, &self.runtime),
             MenuAsked::Own { key, to } => {
-                let said = self.own.change(&key, to.as_deref());
+                let said = self.sessions.own().change(&key, to.as_deref());
                 // Worn again at the next frame, as the change says.
                 self.worn = None;
-                self.sessions.want_web(self.own.web());
+                let web = self.sessions.own().web();
+                self.sessions.want_web(web);
                 said
             }
             MenuAsked::Key { character, change } => {

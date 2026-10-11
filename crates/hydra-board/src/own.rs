@@ -108,6 +108,12 @@ impl Own {
         }
     }
 
+    /// The data folder they are kept in; `None`, nothing is kept.
+    #[must_use]
+    pub fn data(&self) -> Option<&Path> {
+        self.data.as_deref()
+    }
+
     /// Whether a session started now records its raw stream: the file's
     /// switch, or the build's default.
     #[must_use]

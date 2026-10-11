@@ -16,7 +16,15 @@
 //! The binary also says here how the windows are opened
 //! ([`Sessions::opener`]): the session table asks for them so, with or
 //! without the hub, when a team starts with its play windows.
+//!
+//! Hydra's own settings (`window.toml`, [`Own`]) are held here once, for
+//! every front end: a change one makes is the one every other sees, and
+//! none writes back what it held before. What Hydra has to tell the
+//! player with no character to tell it to -- a file that would not write,
+//! highlights that cannot be used -- is said here ([`Sessions::tell`]),
+//! and every hub shows what it has not shown yet.
 
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -26,6 +34,7 @@ use hydra_ui::{HubControl, HubRequest, Listing, RosterCard, TeamCard};
 use tokio::sync::watch;
 
 use crate::highlights::Highlights;
+use crate::own::Own;
 
 /// The merged streams, shared by every seat's feed and the hub.
 pub type Merged = Arc<std::sync::Mutex<hydra_ui::MergedHistory>>;
@@ -33,6 +42,9 @@ use crate::seat::{Seat, Wake};
 
 /// How long the hub shows the binary's answer to a request.
 const SAID_FOR: Duration = Duration::from_secs(8);
+
+/// How many of the things told a hub that has not looked can still find.
+const TOLD_KEPT: usize = 32;
 
 /// The board, shared: clones are the same board.
 #[derive(Clone)]
@@ -48,6 +60,8 @@ pub struct Sessions {
     /// The run is over: the window closes, if it is open, and the binary
     /// stops every character.
     closing: watch::Sender<bool>,
+    /// Hydra's own settings, one for every front end.
+    own: Arc<Mutex<Own>>,
 }
 
 impl Default for Sessions {
@@ -105,6 +119,11 @@ struct Board {
     web_team: Option<u16>,
     /// What opens the windows, once the binary has said.
     opener: Option<Opener>,
+    /// What Hydra told the player, numbered from 1, the last
+    /// [`TOLD_KEPT`] of it.
+    told: std::collections::VecDeque<(u64, String)>,
+    /// The number the next thing told takes, less one.
+    told_last: u64,
 }
 
 /// What the hub draws from, this frame: the web page's hub too.
@@ -145,7 +164,51 @@ impl Sessions {
             merged: Merged::default(),
             web: watch::Sender::new(None),
             closing: watch::Sender::new(false),
+            own: Arc::default(),
         }
+    }
+
+    /// Hydra's own settings read from the data folder `data`, unless they
+    /// already were: what every front end shares from now.
+    pub fn load_own(&self, data: &Path) {
+        let mut own = self.own();
+        if own.data().is_none() {
+            *own = Own::load(data);
+        }
+    }
+
+    /// Hydra's own settings, held while they are read or changed.
+    pub fn own(&self) -> MutexGuard<'_, Own> {
+        self.own.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Tell the player `said`, with no character to tell it to: every hub
+    /// shows it once.
+    pub fn tell(&self, said: String) {
+        {
+            let mut board = self.board();
+            board.told_last += 1;
+            let number = board.told_last;
+            board.told.push_back((number, said));
+            while board.told.len() > TOLD_KEPT {
+                board.told.pop_front();
+            }
+        }
+        self.wake.hub();
+    }
+
+    /// What was told after the one numbered `seen` (0 for none), and the
+    /// number of the last told, for the next ask.
+    #[must_use]
+    pub fn told_since(&self, seen: u64) -> (u64, Vec<String>) {
+        let board = self.board();
+        let told = board
+            .told
+            .iter()
+            .filter(|(number, _)| *number > seen)
+            .map(|(_, said)| said.clone())
+            .collect();
+        (board.told_last, told)
     }
 
     /// The merged streams every character's feed offers its lines to.
@@ -168,6 +231,12 @@ impl Sessions {
 
     fn board(&self) -> MutexGuard<'_, Board> {
         self.board.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Every character seated, in the order seated.
+    #[must_use]
+    pub fn seats(&self) -> Vec<Arc<Seat>> {
+        self.board().seats.clone()
     }
 
     /// Seat a character the binary started: its play window opens.
@@ -378,5 +447,23 @@ mod tests {
         sessions.want_web(None);
         assert_eq!(*wanted.borrow(), Some(8_040), "the team's still");
         assert_eq!(sessions.web_team(), Some(8_040));
+    }
+
+    /// Each hub is shown what was told since it last looked, once.
+    #[test]
+    fn what_is_told_is_shown_once_to_each_that_looks() {
+        let sessions = Sessions::default();
+        assert_eq!(sessions.told_since(0), (0, Vec::new()));
+        sessions.tell("one".to_owned());
+        sessions.tell("two".to_owned());
+        let (seen, told) = sessions.told_since(0);
+        assert_eq!(
+            (seen, told.as_slice()),
+            (2, &["one".to_owned(), "two".to_owned()][..])
+        );
+        assert_eq!(sessions.told_since(seen), (2, Vec::new()), "once");
+        sessions.tell("three".to_owned());
+        assert_eq!(sessions.told_since(seen).1, ["three"]);
+        assert_eq!(sessions.told_since(0).1.len(), 3, "another hub sees it all");
     }
 }

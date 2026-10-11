@@ -28,7 +28,6 @@ mod hotbars;
 mod import;
 mod keyed;
 mod logs;
-mod looks;
 mod map;
 mod settings;
 mod theme;
@@ -124,8 +123,6 @@ struct App {
     clear_sends: bool,
     /// `NumLock` as the numpad's last press showed it.
     numlock: Option<bool>,
-    /// Hydra's own settings: the window's file.
-    own: crate::own::Own,
     /// Each character's log window, by session, once opened.
     logs: BTreeMap<u32, crate::logs::Logs>,
     /// The settings menu: Hydra's own pages, the keys, and each
@@ -158,12 +155,12 @@ struct App {
     /// each character's own.
     hub_kind: hydra_ui::theme::Type,
     /// Each character's own theme and accent, as its file says.
-    looks: looks::Looks,
+    looks: hydra_board::looks::Looks,
     /// The themes folder's files and their modified times, as last looked
     /// at: read again when they change.
     theme_files: Vec<(PathBuf, Option<std::time::SystemTime>)>,
-    /// The highlights file as last read.
-    highlights: crate::highlights::Watched,
+    /// The number of the last thing Hydra told that the hub has shown.
+    told_seen: u64,
     /// The highlights editor.
     highlighter: crate::highlight_editor::Editor,
     /// The hotbar editor (`.hotbars`).
@@ -201,6 +198,7 @@ impl App {
     /// The windows over `sessions`, asking on `runtime`, keeping what they
     /// keep in `data`.
     fn new(sessions: Sessions, runtime: tokio::runtime::Handle, data: &Path) -> Self {
+        sessions.load_own(data);
         let layouts = data.join("layouts");
         let mut app = Self {
             sessions,
@@ -228,7 +226,6 @@ impl App {
             catch_again: true,
             clear_sends: false,
             numlock: None,
-            own: crate::own::Own::load(data),
             logs: BTreeMap::new(),
             settings: crate::settings_menu::SettingsMenu::default(),
             page_waits: false,
@@ -242,9 +239,9 @@ impl App {
             worn_fonts: std::collections::BTreeSet::new(),
             font_names: None,
             hub_kind: hydra_ui::theme::Type::default(),
-            looks: looks::Looks::default(),
+            looks: hydra_board::looks::Looks::default(),
             theme_files: Vec::new(),
-            highlights: crate::highlights::Watched::default(),
+            told_seen: 0,
             highlighter: crate::highlight_editor::Editor::default(),
             explorer: crate::explorer::Explorer::default(),
             surveyor: crate::surveyor::Surveyor::default(),
@@ -254,20 +251,18 @@ impl App {
             saved: travel::Saved::default(),
             hub_shown: HubShown::Showing,
         };
-        app.sessions.highlights().start_desk(|| {
-            let desk = crate::attention::start(data);
-            std::sync::Arc::new(move |called| {
-                let _ = desk.send(called);
-            })
-        });
         app.hub.chat = crate::chat::Chat::load(data);
         app.read_keys();
         // What is wrong in the controller file, or why no pad is read.
         if !app.pad.said.is_empty() {
             app.hub.tell(app.pad.said.join(" "));
         }
-        app.sessions.want_web(app.own.web());
-        if let Some(why) = app.own.problem() {
+        let (web, problem) = {
+            let own = app.sessions.own();
+            (own.web(), own.problem().map(str::to_owned))
+        };
+        app.sessions.want_web(web);
+        if let Some(why) = problem {
             app.hub
                 .tell(format!("{} is not used: {why}", crate::own::FILE));
         }
@@ -418,10 +413,11 @@ impl App {
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
             Asked::Zoom(by) => {
-                if let Err(why) = self
-                    .own
-                    .set_zoom(context.zoom_factor() + f32::from(by) * crate::own::ZOOM_STEP)
-                {
+                let zoomed = self
+                    .sessions
+                    .own()
+                    .set_zoom(context.zoom_factor() + f32::from(by) * crate::own::ZOOM_STEP);
+                if let Err(why) = zoomed {
                     let said = hydra_session::Notice::line(
                         hydra_session::NoticeKind::Warn,
                         format!("The zoom was not kept: {why}"),
@@ -674,17 +670,10 @@ impl App {
                 Some((seat.id, style))
             })
             .collect();
-        // Each character's story sorts its container looks as its file says,
-        // its window open or not.
+        // Each character's history keeps lines as its General page says.
         let (looks, data) = (&self.looks, &self.data);
         for character in self.characters.values_mut() {
             let seat = &character.seat;
-            let sorting = seat
-                .instance
-                .as_deref()
-                .and_then(|instance| looks.sorting(data, (instance, &seat.name)));
-            seat.story().sort_looks(sorting);
-            // The history keeps lines as the character's General page says.
             let min = seat.instance.as_deref().map_or_else(
                 || hydra_ui::history::Kept::default().min_length(),
                 |instance| looks.history_min(data, (instance, &seat.name)),
@@ -902,20 +891,17 @@ impl App {
         // below takes from the next.
         self.placements.drawn_at(context.zoom_factor());
         self.wear_theme(&context);
-        self.sessions.highlights().set_volume(self.own.volume());
         // Every window drawn at the zoom kept: egui draws them all at one.
-        if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
-            context.set_zoom_factor(self.own.zoom());
+        let zoom = self.sessions.own().zoom();
+        if (context.zoom_factor() - zoom).abs() > 0.001 {
+            context.set_zoom_factor(zoom);
         }
-        if let Some(said) = self.highlights.read_again(
-            &self.data,
-            &self.sessions.highlights(),
-            Some(&crate::repaint(&context)),
-        ) {
+        // What Hydra told since the hub last looked: highlights that cannot
+        // be used, a file that would not write.
+        let (seen, told) = self.sessions.told_since(self.told_seen);
+        self.told_seen = seen;
+        for said in told {
             self.hub.tell(said);
-        }
-        for why in crate::store::untold() {
-            self.hub.tell(why);
         }
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);

@@ -12,7 +12,6 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use hydra_session::claimant;
 use hydra_session::{Event, Notice, NoticeKind};
 
 use super::App;
@@ -21,8 +20,7 @@ use crate::keys::{Whose, wrayth, write};
 use crate::play::Asked;
 use crate::seat::Seat;
 
-/// What `.hotbar` says when it is not given a bar and a button.
-const HOTBAR_HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its                            nickname: it sends what a click would.";
+use hydra_board::hotbars::HELP as HOTBAR_HELP;
 
 /// Whether `rest`, a line's words after its command symbol, is `.hotbar`.
 fn is_hotbar_word(rest: &str) -> bool {
@@ -275,33 +273,13 @@ impl App {
     /// `seat`'s character's Lich symbol: as its session holds it, kept up
     /// to date by the settings menu; else as its settings file says.
     pub(super) fn lich_symbol_of(&self, seat: &Seat) -> char {
-        if let Some(symbol) = seat.lich_symbol() {
-            return symbol;
-        }
-        seat.instance
-            .as_deref()
-            .and_then(|instance| {
-                hydra_session::settings_store::load(&self.data, instance, &seat.name).ok()
-            })
-            .and_then(|file| file.section::<claimant::Settings>(claimant::SECTION).ok())
-            .map_or(claimant::DEFAULT_LICH_SYMBOL, |settings| {
-                settings.lich_symbol()
-            })
+        seat.symbols(&self.data).1
     }
 
     /// `seat`'s character's command symbol: as its session holds it, kept
     /// up to date by the settings menu; else as its settings file says.
     pub(super) fn symbol_of(&self, seat: &Seat) -> char {
-        if let Some(symbol) = seat.symbol() {
-            return symbol;
-        }
-        seat.instance
-            .as_deref()
-            .and_then(|instance| {
-                hydra_session::settings_store::load(&self.data, instance, &seat.name).ok()
-            })
-            .and_then(|file| file.section::<claimant::Settings>(claimant::SECTION).ok())
-            .map_or(claimant::DEFAULT_SYMBOL, |settings| settings.symbol())
+        seat.symbols(&self.data).0
     }
 
     /// The Wrayth key sets in `file` into `seat`'s character's keys, or

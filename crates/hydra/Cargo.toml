@@ -35,6 +35,14 @@ serde_json = "1"
 # then HYDRA_PASSWORD_<ACCOUNT>, then a prompt.
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service", "vendored"] }
 rpassword = "7"
+# A highlight's sound and notification, played on a thread of their own:
+# rodio with four common audio formats; notify-rust on tokio for Linux's
+# D-Bus, where its default would bring a second executor.
+rodio = { version = "0.22", default-features = false, features = ["playback", "wav", "mp3", "vorbis", "flac"] }
+notify-rust = { version = "4.18", default-features = false, features = ["z-with-tokio"] }
+# A highlight's words spoken by the computer's voice. Optional at build
+# time, on by default: on Linux it needs speech-dispatcher.
+tts = { version = "0.26", optional = true }
 # What Hydra holds in memory, written to its log as that changes: on Windows
 # through the windows-sys version already in the lock file.
 memory-stats = "1"
@@ -52,6 +60,10 @@ tao = { version = "0.37", default-features = false }
 windows-registry = "0.6"
 
 [features]
+default = ["speech"]
+# The computer's voice for a highlight's `speak` (`attention.rs`). A build
+# without it says nothing.
+speech = ["dep:tts"]
 # Count every allocation against the part of Hydra that made it, and say
 # what each part holds on the memory line: `cargo run --release -p hydra
 # --features measure -- serve`. Off in every other build.

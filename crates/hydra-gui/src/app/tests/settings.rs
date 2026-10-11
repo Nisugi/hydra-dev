@@ -139,7 +139,11 @@ fn the_theme_chosen_is_worn() {
     let despana = Themes::built_in().outfit(Theme::DEFAULT).expect("built in");
     assert_eq!(crate::theme::palette(&harness.ctx), despana.palette);
 
-    let said = harness.state_mut().own.change("theme", Some("ember"));
+    let said = harness
+        .state_mut()
+        .sessions
+        .own()
+        .change("theme", Some("ember"));
     assert!(said.is_ok(), "{said:?}");
     harness.state_mut().worn = None;
     harness.run();
@@ -148,7 +152,11 @@ fn the_theme_chosen_is_worn() {
         [0xc9, 0x73, 0x3a]
     );
 
-    let _ = harness.state_mut().own.change("theme", Some("Nope"));
+    let _ = harness
+        .state_mut()
+        .sessions
+        .own()
+        .change("theme", Some("Nope"));
     harness.state_mut().worn = None;
     harness.run();
     assert_eq!(crate::theme::palette(&harness.ctx), despana.palette);
