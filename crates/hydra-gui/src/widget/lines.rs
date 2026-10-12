@@ -103,7 +103,20 @@ impl Lines {
                 Cow::Owned(all)
             }
         };
-        let job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
+        let mut job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
+        // A blank line the game sent is its formatting -- between the
+        // paragraphs of `exp`, before WEALTH's last line -- and a line tall
+        // in the story's font. Holding no text, its job would hold no font,
+        // and be drawn no height at all.
+        if job.text.is_empty() {
+            job = egui::text::LayoutJob::single_section(
+                String::new(),
+                egui::TextFormat {
+                    font_id: theme::story_font(ui.style()),
+                    ..egui::TextFormat::default()
+                },
+            );
+        }
         let drawn = ui.scope(|ui| {
             if all.iter().any(|run| run.link.is_some()) {
                 return text::linked(ui, job, &all).map(Clicked::from);
@@ -723,6 +736,42 @@ mod tests {
                 .query_by_label("Line 0 of the long story.")
                 .is_none(),
             "the oldest is not"
+        );
+    }
+
+    /// A blank line the game sent takes a line's room, as a line of text
+    /// does: the gap it leaves between the lines either side is two lines.
+    #[test]
+    fn a_blank_line_from_the_game_is_a_line_tall() {
+        let mut story = Story::default();
+        said(&mut story, "", "First.");
+        // As the story keeps one: no runs at all.
+        story.push(hydra_ui::story::Shown::Game(Vec::new()));
+        said(&mut story, "", "Second.");
+        said(&mut story, "", "Third.");
+        let mut harness = Harness::builder()
+            .with_size((420.0, 300.0))
+            .build_ui(move |ui| {
+                let seen = Seen {
+                    snapshot: None,
+                    story: &story,
+                    who: None,
+                    open: &[],
+                    tags: None,
+                    minimap: None,
+                    travel: None,
+                    trainer: None,
+                    hydra: true,
+                };
+                let _ = Widget::Story.draw_with(ui, &seen, Id::new("blank"), &Chosen::default());
+            });
+        harness.run();
+        let top = |text: &str| harness.get_by_label(text).rect().top();
+        let line = top("Third.") - top("Second.");
+        let gap = top("Second.") - top("First.");
+        assert!(
+            (gap - 2.0 * line).abs() < 1.0,
+            "a blank line between: {gap} against a line's {line}"
         );
     }
 
