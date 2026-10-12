@@ -27,6 +27,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 |---|---|
 | `hydra-mem` | what each part of Hydra holds, counted in a build with `measure` |
 | `hydra-net` | eAccess login, game connection, recording and replay |
+| `hydra-update` | Hydra updating itself: a newer release found, fetched, its signature checked, and put in place |
 | `hydra-protocol` | bytes → `Frame` (stateful parser) |
 | `hydra-model` | `GameState`: what each character knows, from the frames |
 | `hydra-session` | one character: connection, parser, state, command queue, events |

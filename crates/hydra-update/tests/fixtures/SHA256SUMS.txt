@@ -1,0 +1,4 @@
+e211b02a49a4b9ca824695f5ca4302b42234461b864f40432bbb7b1a684669dc  hydra-macos-arm64.zip
+656dcbb77f70eda08c8dcaa995afe0513f538525bfcb36dbee6e5a9620b02258  hydra-macos.dmg
+73cba3e4c06f5c99c2d63c3be5c8aa58d6d3877c6800bcc43af42eda7ef8b46e  hydra-linux-x86_64.tar.gz
+90225dc2be4e9bcec6cef709637058b9df435f62e3dad1b4b4b845ff8791be36  hydra-windows-x86_64.zip
