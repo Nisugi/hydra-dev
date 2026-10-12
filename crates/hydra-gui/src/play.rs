@@ -18,6 +18,7 @@
 
 pub(crate) mod arrange;
 mod calibrator;
+mod command_line;
 mod complete;
 mod draw;
 mod drawers;
@@ -454,8 +455,7 @@ impl Play {
         asked = asked.or(top_asked);
         draw::alerts(ui, session, view.story);
         // The command line: at the foot of the window, unless a Command line
-        // widget is placed, when it is drawn where that widget is, once the
-        // widgets are (below).
+        // widget is placed, when that widget draws it.
         let placed_input = self.layout.as_ref().is_some_and(Layout::has_input);
         if !placed_input {
             egui::Panel::bottom(Id::new(("play-input-panel", session))).show(ui, |ui| {
@@ -470,10 +470,9 @@ impl Play {
             self.targets = (targeting.ids().to_vec(), targeting.current());
         }
         self.ask_find(ui.ctx());
+        // A Command line widget's line, entered, is sent with what the
+        // widgets asked (`holders.rs`).
         changed |= self.arrange(ui, view);
-        if placed_input && let Some(line) = self.placed_input(ui.ctx()) {
-            asked = Some(Asked::Send(line));
-        }
         self.find_bar(ui.ctx(), area);
         let received: Vec<Widget> = (view.story.streams.ids())
             .map(|id| Widget::Stream(id.to_owned()))
@@ -674,91 +673,21 @@ impl Play {
         self.top_done(top, grid, drawers)
     }
 
-    /// The command line drawn where the Command line widget is, over its
-    /// place, as the widget was drawn this frame; nothing while the widget
-    /// is a tab behind another.
-    fn placed_input(&mut self, ctx: &egui::Context) -> Option<String> {
-        let rect = self
-            .layout
-            .as_ref()?
-            .placed()
-            .into_iter()
-            .find(|placed| placed.widget == Widget::Input)
-            .and_then(|placed| {
-                self.shown_rects
-                    .iter()
-                    .find(|(id, _)| *id == placed.id)
-                    .map(|(_, rect)| *rect)
-            })?;
-        egui::Area::new(Id::new(("play-input-area", self.session)))
-            .order(egui::Order::Middle)
-            .fixed_pos(rect.min)
-            .show(ctx, |ui| {
-                ui.set_clip_rect(rect);
-                ui.set_width(rect.width());
-                ui.set_height(rect.height());
-                self.input(ui)
-            })
-            .inner
-    }
-
-    /// The command input: Enter sends. Up and down walk what was sent as
-    /// keys bind them (`keyed.rs`).
+    /// The command input at the window's foot: Enter sends. Up and down
+    /// walk what was sent as keys bind them (`keyed.rs`).
     fn input(&mut self, ui: &mut egui::Ui) -> Option<String> {
         let id = self.input_id();
-        let output = egui::TextEdit::singleline(&mut self.input)
-            .id(id)
-            // Tab is the keys', never egui's to move the keyboard on.
-            .lock_focus(true)
-            .hint_text("Type a command")
-            .desired_width(f32::INFINITY)
-            .show(ui);
-        let response = output.response.response.clone();
-        if std::mem::take(&mut self.walked) {
-            let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
-            let end = egui::text::CCursor::new(self.input.chars().count());
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(end)));
-            state.store(ui.ctx(), id);
-        }
-        self.ghost(ui, &output);
-        let entered =
-            response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
-        if !entered {
-            return None;
-        }
-        response.request_focus();
-        self.enter()
-    }
-
-    /// The ghost after what is typed (`complete.rs`), in the weak colour,
-    /// while the cursor stands at the end with nothing selected.
-    fn ghost(&self, ui: &egui::Ui, output: &egui::text_edit::TextEditOutput) {
-        let Some(range) = output.cursor_range else {
-            return;
+        let mut typing = command_line::Typing {
+            input: &mut self.input,
+            walked: &mut self.walked,
+            history: &self.history,
+            id,
         };
-        let end = self.input.chars().count();
-        if range.primary.index.0 != end || range.secondary.index.0 != end {
-            return;
+        if command_line::command_line(ui, &mut typing) {
+            self.enter()
+        } else {
+            None
         }
-        let Some(rest) = complete::ghost(&self.input, &self.history) else {
-            return;
-        };
-        let font = egui::TextStyle::Body.resolve(ui.style());
-        let galley = ui
-            .painter()
-            .layout_no_wrap(rest, font, ui.visuals().weak_text_color());
-        let at = egui::pos2(
-            output.galley_pos.x + output.galley.rect.width(),
-            output.galley_pos.y,
-        );
-        // Inside the field, not the text's own clip, which hugs what is
-        // typed and would cut the ghost away.
-        let field = output.response.rect.shrink2(egui::vec2(0.0, 1.0));
-        ui.painter()
-            .with_clip_rect(field)
-            .galley(at, galley, ui.visuals().weak_text_color());
     }
 }
 

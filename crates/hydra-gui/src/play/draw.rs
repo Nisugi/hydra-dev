@@ -84,6 +84,11 @@ pub(super) struct Drawing<'a> {
     pub(super) pressed: Option<u32>,
     /// The tabs not showing that have lines unread, by placed id.
     pub(super) unread: Vec<u32>,
+    /// The command line, lent to a Command line widget to draw; none when
+    /// no such widget is placed, and the window's foot has it.
+    pub(super) typing: Option<super::command_line::Typing<'a>>,
+    /// Enter was pressed in the Command line widget's line this frame.
+    pub(super) entered: bool,
     /// Where each widget showing was drawn, by placed id.
     pub(super) rects: Vec<(u32, egui::Rect)>,
     /// A tab was dragged to a new place in its strip: the layout changed.
@@ -760,6 +765,13 @@ fn drawn(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
 /// `placed` drawn in the face `ui` has.
 fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
     let id = widget_id(drawing.session, placed.id);
+    // The window's own command line, whoever else the widget would follow.
+    if placed.widget == crate::widget::Widget::Input
+        && let Some(typing) = &mut drawing.typing
+    {
+        drawing.entered |= super::command_line::command_line(ui, typing);
+        return;
+    }
     let follows = drawing
         .follows
         .get(&placed.id)

@@ -197,6 +197,7 @@ impl Play {
         others: &[crate::widget::Character],
     ) -> (Drawn, Option<arrange::Released>) {
         let (session, arranging, offset) = (self.session, self.arranging, area.min.to_vec2());
+        let input_id = self.input_id();
         let (zones, lifted) = (&self.zones, self.moving == Moving::Carried);
         let (snapshot, story) = (seen.snapshot, seen.story);
         let (mut drawn, mut insides) = (Vec::new(), Vec::new());
@@ -241,6 +242,13 @@ impl Play {
             unread: Vec::new(),
             rects: Vec::new(),
             reordered: false,
+            typing: layout.has_input().then_some(super::command_line::Typing {
+                input: &mut self.input,
+                walked: &mut self.walked,
+                history: &self.history,
+                id: input_id,
+            }),
+            entered: false,
         };
         for holder in &mut layout.holders {
             let Some(at) = zones.fit(holder.rect(), holder.zone) else {
@@ -312,7 +320,7 @@ impl Play {
         self.unread_tabs = std::mem::take(&mut drawing.unread);
         self.shown_rects = std::mem::take(&mut drawing.rects);
         let set = drawing.set.take();
-        let reordered = drawing.reordered;
+        let (reordered, entered) = (drawing.reordered, drawing.entered);
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),
             Some(Clicked::FromGame(line)) => self.out = Some(super::Asked::FromGame(line)),
@@ -328,6 +336,11 @@ impl Play {
             Some(Clicked::MoveButton { bar, from, to }) => self.hotbars.move_button(&bar, from, to),
             // Set by its widget, never by a holder: `drawn` keeps it apart.
             Some(Clicked::Set { .. }) | None => {}
+        }
+        // The Command line widget's line, entered: sent and kept as the
+        // window's foot sends it.
+        if entered && let Some(line) = self.enter() {
+            self.out = Some(super::Asked::Send(line));
         }
         // A widget's own setting changed from inside it (the doll's facing
         // slider), applied as its page would apply it.

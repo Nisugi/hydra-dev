@@ -173,9 +173,8 @@ pub(super) fn draw(
             return super::lines::stream(ui, seen, stream_id, (id, lines));
         }
         Widget::Hydra => hydra(ui, &seen.story.said, id),
-        // The place of the command line: the window draws the line itself
-        // here once its widgets are drawn (`play.rs`), so this only holds
-        // the room.
+        // A play window draws its command line here itself (`play/draw.rs`);
+        // drawn anywhere else, it only holds the room.
         Widget::Input => {
             ui.allocate_space(ui.available_size());
         }
