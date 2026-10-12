@@ -42,7 +42,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: runner.environment == 'github-hosted'
 
+      # Microsoft's C runtime linked into hydra.exe, so a computer without
+      # the Visual C++ Redistributable runs it all the same. The C code the
+      # dependencies build follows the flag (the cc crate reads it).
       - name: Build release
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --release -p hydra
 
       # An unsigned Rust exe with few downloads trips Defender's heuristics.

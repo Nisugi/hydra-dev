@@ -29,9 +29,10 @@ it while any play window is open. Once every window is closed, Hydra
 **rests**: it keeps running in the background, and every character keeps
 playing.
 
-To bring the windows back, start Hydra again. Only one Hydra runs at a time
-on a set of files, so a second start does not begin another one: it opens
-the windows of the Hydra already running and leaves. On Windows, Hydra's
+To bring the windows back, start Hydra again (on a Mac, see
+[Install Hydra](start/install.md#macos)). Only one Hydra runs at a time on a
+set of files, so a second start does not begin another one: it opens the
+windows of the Hydra already running and leaves. On Windows, Hydra's
 [icon in the tray](start/tray.md) opens the hub as well, and Hydra can start
 by itself, resting, when you sign in.
 
@@ -74,8 +75,9 @@ computer, for when you are away from home. Lich does not run on a phone.
 
 ## Where Hydra keeps its files
 
-Hydra keeps two folders beside where it starts: `data`, which holds your
-settings, layouts, highlights and the characters it knows; and `logs`, which
-holds what each character read, a file a day. [Install Hydra](start/install.md)
+Hydra keeps two folders beside where it starts (on a Mac, in Application
+Support): `data`, which holds your settings, layouts, highlights and the
+characters it knows; and `logs`, which holds what each character read, a
+file a day. [Install Hydra](start/install.md)
 says where to put them. Passwords are never in either: Hydra keeps one only
 when you ask, in your computer's own keyring.

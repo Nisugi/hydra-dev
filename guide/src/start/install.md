@@ -15,6 +15,8 @@ settings, layouts, highlights and the characters it knows, and `logs`, for
 what each character read. Give Hydra a folder of its own and start it from
 there. To move Hydra, move the folder: everything goes with it.
 
+On a Mac, the app keeps them in `~/Library/Application Support/Hydra`.
+
 Passwords are not in either folder. Hydra keeps one only when you ask, in
 your computer's own keyring.
 
@@ -28,10 +30,6 @@ your computer's own keyring.
    choose **More info**, then **Run anyway**.
 
 The hub opens, and Hydra's icon appears in the tray.
-
-If Windows says `VCRUNTIME140.dll` was not found, install Microsoft's
-[Visual C++ Redistributable for x64](https://aka.ms/vs/17/release/vc_redist.x64.exe),
-then start Hydra again.
 
 A shortcut to `hydra.exe` works as well: it starts Hydra in the folder
 `hydra.exe` is in, unless you change its *Start in*.
@@ -47,18 +45,17 @@ Hydra for macOS runs on Macs with Apple silicon (M1 and later).
    xattr -dr com.apple.quarantine /Applications/Hydra.app
    ```
 
-3. In this beta, start Hydra from Terminal, in the folder you want its files
-   kept in. Opened from Finder, it has no folder of its own to keep them in.
+3. Open Hydra from Applications. The hub opens.
 
-   ```sh
-   mkdir -p ~/Hydra
-   cd ~/Hydra
-   /Applications/Hydra.app/Contents/MacOS/hydra
-   ```
+Hydra keeps its files in `~/Library/Application Support/Hydra`.
 
-The hub opens. Hydra has no menu bar icon on a Mac: with every window
-closed it rests in the background, and starting it again the same way
-opens its windows.
+Hydra has no menu bar icon on a Mac. With every window closed it rests in
+the background and every character plays on. To open its windows again,
+run this in Terminal:
+
+```sh
+open -n /Applications/Hydra.app
+```
 
 ## Linux
 

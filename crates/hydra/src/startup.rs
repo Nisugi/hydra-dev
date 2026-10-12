@@ -7,6 +7,12 @@
 //! logs are found from: at sign-in the system starts Hydra elsewhere. The
 //! sign-in entry is the user's Run key, holding the command that starts
 //! Hydra here, in the directory it ran in when the entry was made.
+//!
+//! On a Mac, Hydra started from its app runs in the user's Application
+//! Support folder, `Hydra` in it ([`in_the_apps_home`]): the system starts
+//! an app at the disk's root, where nothing can be made, and an app's
+//! files belong there. Hydra started as a program alone, not from an app,
+//! runs where it is started, as everywhere else.
 
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
@@ -176,9 +182,68 @@ pub(crate) fn start_at_sign_in(on: bool) -> Result<String, String> {
     }
 }
 
+/// Whether `exe` is an app's own program, `<Name>.app/Contents/MacOS/<exe>`.
+fn in_an_app(exe: &Path) -> bool {
+    let named = |dir: Option<&Path>, name: &str| {
+        dir.and_then(Path::file_name).is_some_and(|dir| dir == name)
+    };
+    let mut up = exe.ancestors().skip(1);
+    let (macos, contents, app) = (up.next(), up.next(), up.next());
+    named(macos, "MacOS")
+        && named(contents, "Contents")
+        && app
+            .and_then(Path::extension)
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("app"))
+}
+
+/// Started from its app, Hydra runs in `~/Library/Application Support/Hydra`,
+/// made if it is not there yet; a program started alone stays where it is.
+/// Only a Mac's program is ever inside an app, so this is asked everywhere.
+///
+/// # Errors
+///
+/// Hydra cannot find itself or the home folder, or that folder cannot be
+/// made or entered: why.
+pub(crate) fn in_the_apps_home() -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+    if !in_an_app(&exe) {
+        return Ok(());
+    }
+    let home =
+        std::env::var_os("HOME").ok_or("Hydra cannot find the home folder: HOME is not set")?;
+    let dir = Path::new(&home)
+        .join("Library")
+        .join("Application Support")
+        .join("Hydra");
+    std::fs::create_dir_all(&dir)
+        .map_err(|why| format!("{} cannot be made: {why}", dir.display()))?;
+    std::env::set_current_dir(&dir)
+        .map_err(|why| format!("Hydra cannot run in {}: {why}", dir.display()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A program inside an app's bundle is told from one standing alone,
+    /// and from another file of the bundle.
+    #[test]
+    fn a_program_in_an_app_is_told_from_one_alone() {
+        assert!(in_an_app(Path::new(
+            "/Applications/Hydra.app/Contents/MacOS/hydra"
+        )));
+        assert!(in_an_app(Path::new(
+            "/Users/me/Hydra.APP/Contents/MacOS/hydra"
+        )));
+        assert!(!in_an_app(Path::new("/Users/me/Hydra/hydra")));
+        assert!(!in_an_app(Path::new(
+            "/Applications/Hydra.app/Contents/Resources/hydra"
+        )));
+        assert!(!in_an_app(Path::new(
+            "/Applications/Hydra/Contents/MacOS/hydra"
+        )));
+        assert!(!in_an_app(Path::new("hydra")));
+    }
 
     fn args(line: &str) -> Vec<String> {
         line.split_whitespace().map(str::to_owned).collect()

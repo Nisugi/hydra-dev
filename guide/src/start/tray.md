@@ -19,4 +19,5 @@ A character or team started from the tray opens its play windows and
 leaves the hub as it is.
 
 On a Mac or on Linux there is no tray icon. Hydra rests in the background
-in the same way, and starting it again opens its hub.
+in the same way, and starting it again opens its hub; on a Mac, see
+[Install Hydra](install.md#macos) for how.

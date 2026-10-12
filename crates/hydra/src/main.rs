@@ -51,6 +51,10 @@ const USAGE: &str = "usage:
 fn main() -> ExitCode {
     started::begin();
     attach_console();
+    if let Err(why) = startup::in_the_apps_home() {
+        eprintln!("{why}");
+        return ExitCode::FAILURE;
+    }
     // Counting what each part of Hydra holds, in a build with `measure`:
     // what the main thread and the runtime's threads make outside every
     // other part is counted as theirs.
