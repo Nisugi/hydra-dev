@@ -35,6 +35,42 @@ fn hydras_card_shows_the_character_and_its_buttons() {
     assert_eq!(harness.state(), &[HubAction::Ask(HubRequest::Remove(1))]);
 }
 
+/// The name and the connection each have a part of their own beside the
+/// part that shows both: each shows its own, and the connection follows
+/// the session's.
+#[test]
+fn the_name_and_the_connection_each_stand_alone() {
+    let alone = |widget| {
+        Custom::rows(
+            "Card",
+            vec![vec![Placed { id: 1, widget }]],
+            Vec2::new(200.0, 20.0),
+        )
+    };
+    let (seat, _lines) = Seat::idle(1, "Ashryn");
+    let harness_of = |part| harness(Arc::clone(&seat), alone(Widget::Card(part)));
+    let named = harness_of(CardPart::Character);
+    assert!(named.query_by_label("Ashryn").is_some());
+    assert!(
+        named.query_by_label("Connected").is_none(),
+        "the name alone"
+    );
+    drop(named);
+    let connected = harness_of(CardPart::Connection);
+    assert!(connected.query_by_label("Connected").is_some());
+    assert!(
+        connected.query_by_label("Ashryn").is_none(),
+        "the connection alone"
+    );
+    drop(connected);
+    seat.end();
+    let closed = harness_of(CardPart::Connection);
+    assert!(
+        closed.query_by_label("Closed").is_some(),
+        "as the session is now"
+    );
+}
+
 /// Once it has closed, its buttons reconnect or remove it.
 #[test]
 fn a_closed_characters_card_reconnects_it() {

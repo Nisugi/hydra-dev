@@ -5,7 +5,8 @@
 //! cells, each a free rect, the inside's size the card's. Any widget of the
 //! catalog draws on a card from the character's seat -- its snapshot and
 //! story -- and the card's own parts ([`CardPart`]) are the hub's: the name
-//! and how it is connected, where it is and who with, and its buttons. A
+//! and how it is connected, together or each alone, where it is and who
+//! with, and its buttons. A
 //! Field shows any one value of the game state (`widget/field.rs`), every
 //! field of a card read from one print of its character's state. Each line
 //! of a card is drawn in a row, so they all sit at one height. A
@@ -464,9 +465,16 @@ fn own(
         CardPart::Name => {
             ui.horizontal(|ui| {
                 ui.strong(&seat.name);
-                let (word, token) = crate::hub::connection(lifecycle);
-                ui.colored_label(theme::color(ui.ctx(), token), word);
+                connection(ui, lifecycle);
             });
+            None
+        }
+        CardPart::Character => {
+            ui.horizontal(|ui| ui.strong(&seat.name));
+            None
+        }
+        CardPart::Connection => {
+            ui.horizontal(|ui| connection(ui, lifecycle));
             None
         }
         CardPart::Whereabouts => {
@@ -512,6 +520,12 @@ fn own(
             asked
         }
     }
+}
+
+/// How the character is connected, a word in its colour.
+fn connection(ui: &mut egui::Ui, lifecycle: State) {
+    let (word, token) = crate::hub::connection(lifecycle);
+    ui.colored_label(theme::color(ui.ctx(), token), word);
 }
 
 /// Where the character is and who with: its round time, the room, whom it

@@ -168,6 +168,11 @@ pub(crate) enum Widget {
 pub(crate) enum CardPart {
     /// Its name, and how it is connected.
     Name,
+    /// Its name alone.
+    Character,
+    /// How it is connected alone: connecting, logging in, connected,
+    /// reconnecting, or closed.
+    Connection,
     /// Where it is and who with: round time, the room, the group; once it
     /// has closed, why.
     Whereabouts,
@@ -177,8 +182,13 @@ pub(crate) enum CardPart {
 
 impl CardPart {
     /// Every part, in the editor's order.
-    pub(crate) const ALL: [CardPart; 3] =
-        [CardPart::Name, CardPart::Whereabouts, CardPart::Buttons];
+    pub(crate) const ALL: [CardPart; 5] = [
+        CardPart::Name,
+        CardPart::Character,
+        CardPart::Connection,
+        CardPart::Whereabouts,
+        CardPart::Buttons,
+    ];
 }
 
 /// A category of the Add-a-widget list, in the list's order.
@@ -423,6 +433,8 @@ impl Widget {
             Widget::Stream(id) => return stream_name(id),
             Widget::Dialog(id) => return dialog_name(id),
             Widget::Card(CardPart::Name) => "Name and connection",
+            Widget::Card(CardPart::Character) => "Name",
+            Widget::Card(CardPart::Connection) => "Connection",
             Widget::Card(CardPart::Whereabouts) => "Room and group",
             Widget::Card(CardPart::Buttons) => "Buttons",
             Widget::Field(path) => return Cow::Owned(super::field::name(path)),
@@ -662,7 +674,7 @@ impl Widget {
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)
             }
-            Widget::Indicator(_) => (100.0, LINE),
+            Widget::Indicator(_) | Widget::Card(CardPart::Connection) => (100.0, LINE),
             Widget::Statuses => (220.0, 60.0),
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
@@ -693,6 +705,7 @@ impl Widget {
             | Widget::Input
             | Widget::Pulse => (260.0, LINE),
             Widget::Card(CardPart::Name) => (200.0, LINE),
+            Widget::Card(CardPart::Character) => (120.0, LINE),
             Widget::Card(CardPart::Whereabouts) => (312.0, LINE),
             Widget::Card(CardPart::Buttons) => (200.0, 24.0),
             Widget::Field(_) => (220.0, LINE),
