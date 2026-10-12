@@ -43,6 +43,45 @@ pub struct Joined {
     pub mode: TeamMode,
 }
 
+/// A character playing as Hydra restarts, to start again in the next
+/// process: by the name the roster finds it by, `GAME:Name`, and the team
+/// it was started with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Resume {
+    /// The character, as `GAME:Name`.
+    pub character: String,
+    /// The team it was started with, by name.
+    pub team: Option<String>,
+}
+
+impl Resume {
+    /// As the next process is told it: `GAME:Name`, and `=` and the team
+    /// after it when it has one. A character's name has no `=`, so the
+    /// first is where the team begins.
+    #[must_use]
+    pub fn arg(&self) -> String {
+        match &self.team {
+            Some(team) => format!("{}={team}", self.character),
+            None => self.character.clone(),
+        }
+    }
+
+    /// `arg` read back.
+    #[must_use]
+    pub fn read(arg: &str) -> Self {
+        match arg.split_once('=') {
+            Some((character, team)) => Self {
+                character: character.to_owned(),
+                team: Some(team.to_owned()),
+            },
+            None => Self {
+                character: arg.to_owned(),
+                team: None,
+            },
+        }
+    }
+}
+
 /// Every character this process runs, and the windows that show them.
 pub struct Table {
     host: tokio::sync::Mutex<Host>,
@@ -59,6 +98,9 @@ pub struct Table {
     closing: AtomicBool,
     /// Each character's own Lich, while one runs.
     lichs: crate::lich_command::Lichs,
+    /// Restarting, once asked: the characters to start again in the next
+    /// process.
+    restart: Mutex<Option<Vec<Resume>>>,
 }
 
 impl Table {
@@ -74,6 +116,7 @@ impl Table {
             crit: OnceLock::new(),
             closing: AtomicBool::new(false),
             lichs: crate::lich_command::Lichs::default(),
+            restart: Mutex::default(),
         })
     }
 
@@ -293,6 +336,21 @@ impl Table {
                 self.closing.store(true, Ordering::SeqCst);
                 self.sessions.close();
                 return "Hydra is shutting down: every character is quitting.".to_owned();
+            }
+            HubRequest::Restart { again } => {
+                let resume = if again {
+                    self.to_resume().await
+                } else {
+                    Vec::new()
+                };
+                eprintln!(
+                    "[hydra] restarting from the hub, {} character(s) to start again",
+                    resume.len()
+                );
+                *self.restart.lock().unwrap_or_else(PoisonError::into_inner) = Some(resume);
+                self.closing.store(true, Ordering::SeqCst);
+                self.sessions.close();
+                return "Hydra is restarting: every character is quitting.".to_owned();
             }
         };
         self.offer().await;
@@ -588,6 +646,86 @@ impl Table {
             }));
     }
 
+    /// The characters playing now, each with the team it was started with.
+    async fn to_resume(&self) -> Vec<Resume> {
+        let running: Vec<SessionId> = self
+            .host
+            .lock()
+            .await
+            .sessions()
+            .filter(|(_, hosted)| hosted.is_running())
+            .map(|(id, _)| id)
+            .collect();
+        let started = self.started.lock().unwrap_or_else(PoisonError::into_inner);
+        running
+            .iter()
+            .filter_map(|id| started.get(id))
+            .map(|started| Resume {
+                character: format!("{}:{}", started.login.game_code, started.login.character),
+                team: started.team.as_ref().map(|team| team.name.clone()),
+            })
+            .collect()
+    }
+
+    /// The characters to start again in the next process, when Hydra was
+    /// asked to restart; `None` when it was not. Taken once every character
+    /// has quit.
+    #[must_use]
+    pub fn restarting(&self) -> Option<Vec<Resume>> {
+        self.restart
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// Start again each character a restart named, with its kept password
+    /// and the team it was started with, as the team is kept now. One with
+    /// no password kept, or no longer on the roster, is said and left: the
+    /// hub offers it.
+    pub async fn resume(self: &Arc<Self>, again: Vec<Resume>) {
+        for resume in again {
+            let entry = match roster::find(&self.dir, &resume.character) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => {
+                    eprintln!(
+                        "[hydra] {} is no longer on the roster: not started again",
+                        resume.character
+                    );
+                    continue;
+                }
+                Err(why) => {
+                    eprintln!("[hydra] {} not started again: {why}", resume.character);
+                    continue;
+                }
+            };
+            let Some(password) = account::kept(&entry.account) else {
+                eprintln!(
+                    "[hydra] no password is kept for {}: {} not started again",
+                    entry.account, entry.character
+                );
+                continue;
+            };
+            let joined = resume
+                .team
+                .and_then(|name| match teams::find(&self.dir, &name) {
+                    Ok(Some(team)) => Some(Joined {
+                        name: team.name,
+                        mode: team.mode,
+                    }),
+                    _ => None,
+                });
+            let login = Login {
+                character: entry.character,
+                account: entry.account,
+                game_code: entry.game_code,
+            };
+            let character = login.character.clone();
+            if let Err(why) = self.start(login, password, false, joined).await {
+                eprintln!("[hydra] {character} not started again: {why}");
+            }
+        }
+    }
+
     /// Quit every character, in order.
     pub async fn stop_everything(&self) {
         self.closing.store(true, Ordering::SeqCst);
@@ -719,6 +857,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("hydra-table-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    /// A character to start again is told the next process as one argument
+    /// and read back as it was, its team's name whole, spaces and `=` in
+    /// it included.
+    #[test]
+    fn a_character_to_start_again_is_read_back_as_told() {
+        for resume in [
+            Resume {
+                character: "GS3:Nisugi".to_owned(),
+                team: None,
+            },
+            Resume {
+                character: "GS3:Nisugi".to_owned(),
+                team: Some("Hunt at night = fun".to_owned()),
+            },
+        ] {
+            assert_eq!(Resume::read(&resume.arg()), resume);
+        }
     }
 
     fn saved(favourite: bool) -> Saved {

@@ -145,6 +145,18 @@ connection ended with, which would say iOS closed it rather than the game.
 
 ## Open questions
 
+### Updating on Linux and macOS
+
+Hydra updates itself on Windows alone (`hydra-update`'s `BUILD`). On Linux,
+the release is `hydra` in a `.tar.gz`: unpacking it needs `tar` and
+`flate2`, and putting it in place is simpler than on Windows, since a
+running program can be replaced at once. On a Mac, the release has the bare
+program zipped and `Hydra.app` on a dmg, and neither replaces an app: the
+release would also need `Hydra.app` zipped (`ditto -c -k --keepParent`),
+and Hydra would swap the whole app, which keeps its signature whole. The
+tray offers *Update* but not *Restart now*, which asks a question a menu
+cannot.
+
 ### Letting go of what Hydra holds at rest
 
 Hydra rests between its windows and can run all day, but the heavy data it
@@ -390,6 +402,16 @@ what the review said, to be confirmed first:
 
 ## Built, not yet run live
 
+- **Hydra updating itself** (`hydra-update`, `hydra/src/update.rs`, the
+  hub's update line, the tray's entry, `Table::resume`): tested against a
+  recorded listing, a test key and a running program, but not yet against
+  a signed release, since none is out. To run it: build with
+  `HYDRA_VERSION=0.1.0-beta.1.v2`, release beta.2, and let that build
+  update to it. To see: the look, the fetch and its bar, the swap beside a
+  running `hydra.exe`, `hydra.old.exe` gone on the next start, starting
+  fresh into the new program, and *Restart now* -- whether the hub of the
+  process it starts comes to the front or waits behind other windows, and
+  whether every character, with its team, logs back in.
 - **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
   `App::close_or_hide`): the hub closed with another window open is hidden,
   and the play windows are drawn inside its frame. eframe repaints a hidden

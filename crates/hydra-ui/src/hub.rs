@@ -63,6 +63,13 @@ pub enum HubRequest {
     /// playing, with its kept password, its windows where the team keeps
     /// them.
     LaunchTeam(String),
+    /// Shut Hydra down in order and start it again, the hub open: so an
+    /// update fetched runs. With `again`, the characters playing start
+    /// again with it, each with its team.
+    Restart {
+        /// The characters playing start again.
+        again: bool,
+    },
 }
 
 /// An account logged in to list its characters: the Not launched tab's login,

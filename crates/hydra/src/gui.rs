@@ -28,6 +28,12 @@
 //! well. A page open on a phone loses its connection for a moment and finds
 //! the next by itself. An update fetched (`update`) is the program the next
 //! process starts as.
+//!
+//! The hub's *Restart now*, once an update is fetched, shuts Hydra down in
+//! order as Shut down does and starts the next process the same way, but
+//! with the hub open, and, if the player kept the box ticked, the
+//! characters that were playing started again, each with its team
+//! (`Table::resume`).
 
 use std::path::Path;
 use std::sync::Arc;
@@ -40,7 +46,7 @@ use tokio::sync::mpsc;
 use crate::connect::Target;
 use crate::instance::{self, Asks, Claim, Held};
 use crate::startup::Serve;
-use crate::table::Table;
+use crate::table::{Resume, Table};
 
 /// What a start was told besides its characters and whether its windows
 /// open at once.
@@ -63,8 +69,9 @@ enum Rested {
     Fresh,
 }
 
-/// Log every target in and run Hydra until it is shut down: its windows
-/// open at once when `open`, and whenever another launch asks for them.
+/// Log every target in, start again each character of `resume`, which a
+/// restart named, and run Hydra until it is shut down: its windows open at
+/// once when `open`, and whenever another launch asks for them.
 ///
 /// # Errors
 ///
@@ -75,6 +82,7 @@ pub(crate) fn run(
     targets: Vec<Target>,
     open: bool,
     told: Told,
+    resume: Vec<Resume>,
 ) -> Result<(), String> {
     let data = crate::account::data_dir();
     let Some((held, asks)) = claim(&data, open, told, !targets.is_empty())? else {
@@ -88,22 +96,14 @@ pub(crate) fn run(
         let password = crate::account::password(&login.account).map_err(|e| e.to_string())?;
         logins.push((login, password));
     }
-    let (sessions, table) = seat(runtime, logins);
+    let (sessions, table) = seat(runtime, logins, resume);
     crate::started::stage("the roster is read and its passwords looked for");
 
     serve_page(runtime, &sessions, &data, told);
     crate::started::stage("the web page is served");
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
-    // The program an update set aside goes, the one before this having
-    // left; and a newer release is looked for.
-    match crate::startup::exe() {
-        Ok(exe) => {
-            hydra_update::clear_old(&exe);
-            runtime.spawn(crate::update::keep(sessions.clone(), data.clone(), exe));
-        }
-        Err(why) => eprintln!("[hydra] no updates: {why}"),
-    }
+    crate::update::start(runtime, &sessions, &data);
     // Another launch, the tray, a character started or shown again, or a
     // team started with its play windows asks for the windows: open ones
     // show the hub in front, or a seat's play window, or leave the hub be
@@ -187,7 +187,9 @@ pub(crate) fn run(
         tray.close();
     }
     if fresh {
-        start_next(&sessions);
+        start_next(&sessions, None);
+    } else if let Some(resume) = table.restarting() {
+        start_next(&sessions, Some(resume));
     }
     drop((ask, held));
     Ok(())
@@ -246,10 +248,12 @@ fn claim(
 /// window keeps, kept in `data`, so with no window open too, and on the
 /// port `told.web` says for the run.
 /// The sessions and the table over them, answering the hub, with each
-/// character of `logins` started and the roster offered.
+/// character of `logins` started, each of `resume` started again, and the
+/// roster offered.
 fn seat(
     runtime: &tokio::runtime::Runtime,
     logins: Vec<(crate::account::Login, String)>,
+    resume: Vec<Resume>,
 ) -> (Sessions, Arc<Table>) {
     let sessions = Sessions::new(Wake::default());
     let table = Table::new(sessions.clone(), runtime.handle().clone());
@@ -265,6 +269,7 @@ fn seat(
                 eprintln!("[hydra] {e}");
             }
         }
+        table.resume(resume).await;
         table.offer().await;
     });
     (sessions, table)
@@ -286,13 +291,19 @@ fn serve_page(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Pat
     runtime.spawn(hydra_mem::task(hydra_mem::Part::WebPage, page));
 }
 
-/// Start the next process, fresh and resting, and leave: the web page a team
-/// started for the web had served goes on being served. Said, when it
-/// cannot be started, and this one ends all the same.
-fn start_next(sessions: &Sessions) {
+/// Start the next process and leave: fresh and resting, or, restarting,
+/// with the hub open and each character of `restart` started again. The
+/// web page a team started for the web had served goes on being served.
+/// Said, when it cannot be started, and this one ends all the same.
+fn start_next(sessions: &Sessions, restart: Option<Vec<Resume>>) {
+    if restart.is_some() {
+        eprintln!("[hydra] starting again");
+    }
     let next = Serve {
         again: true,
         web: sessions.web_team(),
+        open: restart.is_some(),
+        resume: restart.unwrap_or_default(),
         ..Serve::default()
     };
     match crate::startup::detach(&next.args()) {

@@ -86,6 +86,40 @@ Like on a Mac, Hydra has no tray icon: start it again to open its windows.
 
 ## Updating
 
+On Windows, Hydra updates itself. It looks for a newer release when it
+starts and every six hours after. When one is out, the hub says so under
+its header, with **What's new**, which opens the release's notes, and
+**Update**. The tray menu offers the same.
+
+**Update** downloads the release and checks it before using it: every
+release is signed, and Hydra refuses a file whose signature or checksum
+does not match. Once it is ready, the hub says it runs from Hydra's next
+start, and offers **Restart now**.
+
+- **Restart now** quits every character, the same way **Shut down** does,
+  and starts Hydra again on the new release, with the hub open. If
+  characters are playing, it names them first and asks. Leave **Start them
+  again afterwards** ticked and they log back in, each with its team; untick
+  it if you are stepping away. A character whose password is not kept is
+  not logged back in: start it from the hub.
+- Or carry on playing. The new release runs the next time Hydra starts:
+  when you start it yourself, or when it starts fresh after a minute with
+  nothing playing (see [How Hydra works](../how-it-works.md)).
+
+Two switches on the **Window** page of the settings control this. **Check
+for updates** is on unless you turn it off. **Update on its own** is off
+unless you turn it on; with it on, Hydra downloads a new release as soon as
+it is out, without asking, and it runs from the next start.
+
+Hydra writes the new program beside the old one, so its folder must be one
+you can write to; that is another reason not to keep it in
+`Program Files`.
+
+The first beta, 0.1.0-beta.1, cannot update itself. Replace it by hand once,
+as below, and later releases arrive on their own.
+
+### By hand, and on a Mac or Linux
+
 Shut Hydra down first, from the hub's **Shut down** or the tray. Then
 replace `hydra.exe`, the app, or `hydra` with the new release's. Your
 `data` and `logs` folders stay as they are.

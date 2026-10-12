@@ -27,10 +27,23 @@ const AGAIN: Duration = Duration::from_mins(15);
 /// How often the settings are read again.
 const TICK: Duration = Duration::from_mins(1);
 
+/// As Hydra starts on `data`, the data folder: the program an update set
+/// aside goes, the process before having left, and a newer release is
+/// looked for on `runtime` for the rest of the run.
+pub(crate) fn start(runtime: &tokio::runtime::Runtime, sessions: &Sessions, data: &Path) {
+    match crate::startup::exe() {
+        Ok(exe) => {
+            hydra_update::clear_old(&exe);
+            runtime.spawn(keep(sessions.clone(), data.to_path_buf(), exe));
+        }
+        Err(why) => eprintln!("[hydra] no updates: {why}"),
+    }
+}
+
 /// Look for, say and fetch an update for the rest of the run: `data` holds
 /// the settings, and `exe` is the program running, which an update takes
 /// the place of.
-pub(crate) async fn keep(sessions: Sessions, data: PathBuf, exe: PathBuf) {
+async fn keep(sessions: Sessions, data: PathBuf, exe: PathBuf) {
     let own = match Version::parse(hydra_table::VERSION) {
         Ok(own) => own,
         Err(why) => {

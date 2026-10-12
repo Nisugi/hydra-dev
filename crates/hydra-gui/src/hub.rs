@@ -19,7 +19,8 @@
 //!
 //! Under the header, a newer release of Hydra once one is out: *What's new*
 //! opens its page, *Update* fetches it, and a bar shows the fetch. Fetched,
-//! it runs from Hydra's next start.
+//! it runs from Hydra's next start, or at once with *Restart now*, which
+//! names the characters it will disconnect and offers to start them again.
 
 use hydra_board::{Fetch, Update};
 use hydra_session::State;
@@ -194,6 +195,9 @@ pub(crate) struct Hub {
     pub(crate) perf: bool,
     /// The web page's address and its code are shown.
     web: bool,
+    /// Asking whether to restart Hydra now, characters playing: whether
+    /// to start them again afterwards, as the box says.
+    restarting: Option<bool>,
 }
 
 /// A card's width inside its frame: the card design's
@@ -251,7 +255,7 @@ impl Hub {
             });
         });
         if let Some(update) = view.update
-            && let Some(action) = update_line(ui, update)
+            && let Some(action) = update_line(ui, update, &live, &mut self.restarting)
         {
             asked = Some(action);
         }
@@ -321,10 +325,19 @@ impl Hub {
 }
 
 /// A newer release, and how far it has come: *What's new* opens its page,
-/// *Update* asks for it, and *Try again* after a fetch failed.
-fn update_line(ui: &mut egui::Ui, update: &Update) -> Option<HubAction> {
+/// *Update* asks for it, and *Try again* after a fetch failed. Fetched,
+/// *Restart now* restarts Hydra into it: at once with nothing playing; with
+/// `live` characters playing, once the player says so (`restarting`), with
+/// them started again afterwards unless the box is unticked.
+fn update_line(
+    ui: &mut egui::Ui,
+    update: &Update,
+    live: &[&Seat],
+    restarting: &mut Option<bool>,
+) -> Option<HubAction> {
     let version = &update.version;
     let mut asked = None;
+    let restart = |again| Some(HubAction::Ask(HubRequest::Restart { again }));
     ui.horizontal(|ui| match &update.fetch {
         Fetch::Out => {
             ui.label(format!("Hydra {version} is out."));
@@ -348,6 +361,13 @@ fn update_line(ui: &mut egui::Ui, update: &Update) -> Option<HubAction> {
         Fetch::Ready => {
             ui.label(format!("Hydra {version} runs from Hydra's next start."));
             ui.hyperlink_to("What's new", &update.page);
+            if restarting.is_none() && ui.button("Restart now").clicked() {
+                if live.is_empty() {
+                    asked = restart(false);
+                } else {
+                    *restarting = Some(true);
+                }
+            }
         }
         Fetch::Failed(why) => {
             ui.colored_label(
@@ -359,6 +379,28 @@ fn update_line(ui: &mut egui::Ui, update: &Update) -> Option<HubAction> {
             }
         }
     });
+    if update.fetch == Fetch::Ready
+        && let Some(mut again) = *restarting
+    {
+        let names: Vec<&str> = live.iter().map(|seat| seat.name.as_str()).collect();
+        let (who, them) = match names.as_slice() {
+            [] => (String::new(), "them"),
+            [one] => ((*one).to_owned(), "it"),
+            [rest @ .., last] => (format!("{} and {last}", rest.join(", ")), "them"),
+        };
+        ui.horizontal(|ui| {
+            ui.label(format!("Restart Hydra now? {who} will be disconnected."));
+            ui.checkbox(&mut again, format!("Start {them} again afterwards"));
+            *restarting = Some(again);
+            if ui.button("Restart").clicked() {
+                asked = restart(again);
+                *restarting = None;
+            }
+            if ui.button("Cancel").clicked() {
+                *restarting = None;
+            }
+        });
+    }
     asked
 }
 
@@ -792,6 +834,86 @@ pub(crate) mod tests {
         assert_eq!(
             harness.state().asked,
             [HubAction::Update, HubAction::Update]
+        );
+    }
+
+    /// With nothing playing, *Restart now* restarts at once.
+    #[test]
+    fn restart_now_with_nothing_playing_asks_nothing() {
+        let mut harness = harness(Tab::Live);
+        harness.state_mut().update = Some(Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: String::new(),
+            fetch: Fetch::Ready,
+        });
+        harness.run();
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [HubAction::Ask(HubRequest::Restart { again: false })]
+        );
+    }
+
+    /// With characters playing, *Restart now* names them and asks first;
+    /// they start again afterwards unless the box is unticked, and Cancel
+    /// asks nothing.
+    #[test]
+    fn restart_now_names_who_plays_and_offers_them_again() {
+        let (ashryn, _ashryn_lines) = crate::seat::Seat::idle(1, "Ashryn");
+        let (dicate, _dicate_lines) = crate::seat::Seat::idle(2, "Dicate");
+        let seats = vec![ashryn, dicate];
+        let update = Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: String::new(),
+            fetch: Fetch::Ready,
+        };
+        let design = crate::card::hydras();
+        let mut harness = Harness::builder().with_size((900.0, 500.0)).build_ui_state(
+            |ui, (hub, asked): &mut (Hub, Vec<HubAction>)| {
+                let merged = hydra_ui::MergedHistory::default();
+                let view = HubView {
+                    merged: &merged,
+                    seats: &seats,
+                    offered: &[],
+                    roster: &[],
+                    teams: &[],
+                    listing: None,
+                    said: None,
+                    web_at: None,
+                    update: Some(&update),
+                    card: &design,
+                };
+                asked.extend(hub.show(ui, &view));
+            },
+            (Hub::default(), Vec::new()),
+        );
+        harness.run();
+        let question = "Restart Hydra now? Ashryn and Dicate will be disconnected.";
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        assert!(harness.query_by_label(question).is_some());
+        harness.get_by_label("Cancel").click();
+        harness.run();
+        assert!(harness.query_by_label(question).is_none());
+        assert!(harness.state().1.is_empty(), "cancelled");
+
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        harness.get_by_label("Restart").click();
+        harness.run();
+        harness.get_by_label("Restart now").click();
+        harness.run();
+        harness.get_by_label("Start them again afterwards").click();
+        harness.run();
+        harness.get_by_label("Restart").click();
+        harness.run();
+        assert_eq!(
+            harness.state().1,
+            [
+                HubAction::Ask(HubRequest::Restart { again: true }),
+                HubAction::Ask(HubRequest::Restart { again: false }),
+            ]
         );
     }
 

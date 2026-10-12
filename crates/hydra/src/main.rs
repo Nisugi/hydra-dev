@@ -13,8 +13,10 @@
 //! `--detach` leaves the console and rests in the background, its log in the
 //! data folder (`startup.rs`); `--in` runs Hydra from that directory; `--web`
 //! serves the web page on that port for the run, whatever its setting.
-//! `--again` is for Hydra's own use: starting fresh, it starts the next
-//! process with it (`gui.rs`).
+//! `--again`, `--open` and `--resume` are for Hydra's own use: starting
+//! fresh, it starts the next process with `--again`; restarting, with
+//! `--open` as well, the hub opened at once, and a `--resume` for each
+//! character to start again (`gui.rs`).
 
 // No console window of Hydra's own: started from a shortcut or by a double
 // click, only the hub or a play window appears. Started from a terminal, the
@@ -84,9 +86,9 @@ fn main() -> ExitCode {
             Ok(target) => runtime.block_on(play::run(target)),
             Err(e) => Err(e),
         },
-        None => gui::run(&runtime, Vec::new(), true, gui::Told::default()),
+        None => gui::run(&runtime, Vec::new(), true, gui::Told::default(), Vec::new()),
         Some("gui") => match connect::Target::many(&args[1..]) {
-            Ok(targets) => gui::run(&runtime, targets, true, gui::Told::default()),
+            Ok(targets) => gui::run(&runtime, targets, true, gui::Told::default(), Vec::new()),
             Err(e) => Err(e),
         },
         Some("serve") => serve(&runtime, &args[1..]),
@@ -123,7 +125,7 @@ fn serve(runtime: &tokio::runtime::Runtime, args: &[String]) -> Result<(), Strin
         again: serve.again,
         web: serve.web,
     };
-    gui::run(runtime, targets, false, told)
+    gui::run(runtime, targets, serve.open, told, serve.resume)
 }
 
 /// The terminal Hydra was started from, if any, taken as its own: without

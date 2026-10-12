@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 
+use crate::table::Resume;
+
 /// Hydra's own log while it rests with no console, in the data folder.
 pub(crate) const LOG: &str = "hydra.log";
 
@@ -44,15 +46,18 @@ pub(crate) fn exe() -> Result<PathBuf, String> {
 }
 
 /// `serve`'s arguments read: whether to detach, the directory said with
-/// `--in`, whether Hydra starting fresh started this process (`--again`), the
-/// port a team started for the web had the page on (`--web`), and the rest,
-/// the characters to start.
+/// `--in`, whether the process before started this one (`--again`), the
+/// port a team started for the web had the page on (`--web`), whether the
+/// hub opens at once (`--open`), each character a restart starts again
+/// (`--resume`), and the rest, the characters to start.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Serve {
     pub(crate) detach: bool,
     pub(crate) dir: Option<PathBuf>,
     pub(crate) again: bool,
     pub(crate) web: Option<u16>,
+    pub(crate) open: bool,
+    pub(crate) resume: Vec<Resume>,
     pub(crate) rest: Vec<String>,
 }
 
@@ -67,6 +72,10 @@ impl Serve {
                 "--in" => serve.dir = args.next().map(PathBuf::from),
                 "--again" => serve.again = true,
                 "--web" => serve.web = args.next().and_then(|port| port.parse().ok()),
+                "--open" => serve.open = true,
+                "--resume" => serve
+                    .resume
+                    .extend(args.next().map(|arg| Resume::read(arg))),
                 _ => serve.rest.push(arg.clone()),
             }
         }
@@ -82,6 +91,12 @@ impl Serve {
         }
         if let Some(port) = self.web {
             args.extend(["--web".to_owned(), port.to_string()]);
+        }
+        if self.open {
+            args.push("--open".to_owned());
+        }
+        for resume in &self.resume {
+            args.extend(["--resume".to_owned(), resume.arg()]);
         }
         args
     }
@@ -286,6 +301,26 @@ mod tests {
         };
         assert_eq!(Serve::read(&args("--again --web 8040")), fresh);
         assert_eq!(Serve::read(&fresh.args()), fresh, "passed on as read");
+        let restarted = Serve {
+            again: true,
+            open: true,
+            resume: vec![
+                Resume {
+                    character: "GS3:Nisugi".to_owned(),
+                    team: Some("Night hunt".to_owned()),
+                },
+                Resume {
+                    character: "GS3:Ashryn".to_owned(),
+                    team: None,
+                },
+            ],
+            ..Serve::default()
+        };
+        assert_eq!(
+            Serve::read(&restarted.args()),
+            restarted,
+            "a restart's characters passed on as read, a team's name whole"
+        );
     }
 
     #[test]
