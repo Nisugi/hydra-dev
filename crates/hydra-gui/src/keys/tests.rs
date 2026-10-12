@@ -87,6 +87,22 @@ fn egui_keys_are_named_as_winit_names_them() {
     assert_eq!(winit_name(Key::ArrowUp).as_deref(), Some("ArrowUp"));
     assert_eq!(winit_name(Key::Equals).as_deref(), Some("Equal"));
     assert_eq!(winit_name(Key::Plus), None, "a character, not a key");
+    for modifier in [
+        Key::ShiftLeft,
+        Key::ShiftRight,
+        Key::ControlLeft,
+        Key::ControlRight,
+        Key::AltLeft,
+        Key::AltRight,
+        Key::SuperLeft,
+        Key::SuperRight,
+    ] {
+        assert_eq!(
+            winit_name(modifier),
+            None,
+            "{modifier:?} is held, not bound"
+        );
+    }
 }
 
 /// A file binds what it can and says what it cannot: a key that types,

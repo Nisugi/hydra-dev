@@ -562,3 +562,40 @@ fn countdown_ui(ui: &mut egui::Ui, countdown: &mut Option<Countdown>, names: &[S
         }
     });
 }
+
+#[cfg(test)]
+mod caught_tests {
+    use egui_kittest::Harness;
+
+    use super::{Caught, caught};
+
+    /// A hotkey caught with a modifier is taken with it held: the
+    /// modifier's own press, which comes first, is passed over.
+    #[test]
+    fn a_hotkey_is_caught_with_its_modifier() {
+        let mut harness = Harness::builder().build_ui_state(
+            |ui, keys: &mut Vec<String>| {
+                if let Some(Caught::Key(key)) = caught(ui) {
+                    keys.push(key);
+                }
+            },
+            Vec::new(),
+        );
+        let press = |key| egui::Event::Key {
+            key,
+            physical_key: Some(key),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::ALT,
+        };
+        harness.event(press(egui::Key::AltLeft));
+        harness.run();
+        assert!(harness.state().is_empty(), "Alt alone is no key");
+        harness.event(press(egui::Key::H));
+        harness.run();
+        assert_eq!(
+            harness.state().first().map(String::as_str),
+            Some("Alt+KeyH")
+        );
+    }
+}

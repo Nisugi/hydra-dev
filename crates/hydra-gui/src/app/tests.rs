@@ -499,6 +499,44 @@ fn the_page_waiting_takes_the_forks_key() {
     );
 }
 
+/// A key pressed with a modifier, while the Keys page waits for one, is
+/// taken with it held: the modifier's own press, which comes first, is
+/// passed over, never taken for the key.
+#[test]
+fn the_page_waiting_takes_a_key_with_its_modifier() {
+    let data = data("modifier");
+    let (mut app, seat, _lines, _runtime) = ashryn(&data);
+    app.settings.open_at(
+        Some(format!("{}:{}", seat.game, seat.name)),
+        Some(crate::settings_menu::KEYS),
+    );
+    let mut harness = harness(app);
+    // A frame for the menu's scrolled contents to settle.
+    harness.run();
+    harness.get_by_label("Add a key").click();
+    harness.run();
+    let press = |key| egui::Event::Key {
+        key,
+        physical_key: Some(key),
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::ALT,
+    };
+    harness.event(press(egui::Key::AltLeft));
+    harness.run();
+    assert!(
+        harness.query_by_label_contains("AltLeft").is_none(),
+        "Alt alone is no key"
+    );
+    harness.event(press(egui::Key::Num1));
+    harness.run();
+    assert!(
+        harness.query_by_label("Alt+Digit1").is_some(),
+        "the new key's row, Alt held"
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// The play window with the keyboard is the one whose keys the fork is told
 /// to catch, its character's own among them: a window taking the keyboard
 /// has the fork told again, and a key it caught is that character's.

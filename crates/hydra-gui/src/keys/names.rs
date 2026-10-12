@@ -131,8 +131,17 @@ pub(super) fn known(key: &str) -> Result<String, String> {
 /// winit's name for the physical key egui calls `key`: `KeyA` for `A`,
 /// `Digit1` for `Num1`, the same name for the function keys, the arrows and
 /// the rest; `None` for an egui key that is a character and not a key
-/// (`Plus`, `Colon`, `Pipe`...).
+/// (`Plus`, `Colon`, `Pipe`...), and for a modifier.
+///
+/// **A modifier is held, not bound.** egui reports Shift, Ctrl, Alt and
+/// Super (Command on a Mac, the Windows key elsewhere), left and right, as
+/// presses of their own, before the key pressed with them. Named, the first
+/// press of Alt+1 was taken for the key, `Alt+AltLeft`; unnamed, it is
+/// passed over, and the key after it is the one bound, with Alt held.
 pub(crate) fn winit_name(key: Key) -> Option<String> {
+    if is_modifier(key) {
+        return None;
+    }
     let name = format!("{key:?}");
     if name.len() == 1 {
         return Some(format!("Key{name}"));
@@ -160,6 +169,21 @@ pub(crate) fn winit_name(key: Key) -> Option<String> {
         _ => return Some(name),
     };
     Some(renamed.to_owned())
+}
+
+/// Whether `key` is a modifier: Shift, Ctrl, Alt or Super, either side.
+fn is_modifier(key: Key) -> bool {
+    matches!(
+        key,
+        Key::ShiftLeft
+            | Key::ShiftRight
+            | Key::ControlLeft
+            | Key::ControlRight
+            | Key::AltLeft
+            | Key::AltRight
+            | Key::SuperLeft
+            | Key::SuperRight
+    )
 }
 
 /// Whether the key of this name types something when pressed. A bound
