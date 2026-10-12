@@ -7,7 +7,7 @@
 //! (`play.rs`) is the readable client.
 
 use hydra_net::{
-    ByteSource, Credentials, DEFAULT_GAME_CODE, LaunchPayload, LiveSource, PIN_FILENAME, Prefer,
+    ByteSource, Credentials, DEFAULT_GAME_CODE, GameSource, LaunchPayload, PIN_FILENAME, Prefer,
     Redactions, SessionSink, authenticate_via, connect_game,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
@@ -192,7 +192,7 @@ async fn authenticate_and_open_log(login: &Login) -> Result<(LaunchPayload, Sess
 
 /// Show and record everything the game sends, and send what is typed, until
 /// the game hangs up.
-async fn stream(game: &mut LiveSource, sink: &mut SessionSink) -> Result<(), String> {
+async fn stream(game: &mut GameSource, sink: &mut SessionSink) -> Result<(), String> {
     let mut stdout = tokio::io::stdout();
     let mut stdin = tokio::io::BufReader::new(tokio::io::stdin()).lines();
     let mut buf = vec![0u8; 16 * 1024];
@@ -234,7 +234,7 @@ async fn stream(game: &mut LiveSource, sink: &mut SessionSink) -> Result<(), Str
 }
 
 /// Send one command line, as one write, and record it.
-async fn send(game: &mut LiveSource, sink: &mut SessionSink, command: &str) -> Result<(), String> {
+async fn send(game: &mut GameSource, sink: &mut SessionSink, command: &str) -> Result<(), String> {
     let line = format!("{command}\n");
     if let Err(e) = sink.wire(false, line.as_bytes()) {
         eprintln!("[hydra] session log write failed: {e}");

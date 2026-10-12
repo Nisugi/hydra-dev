@@ -33,8 +33,8 @@ pub mod trainer;
 pub use answering::{AnsweringSource, LOGIN_BURST, TranscriptHandle};
 pub use bytes::ByteSource;
 pub use eaccess::{
-    Credentials, EaccessError, LaunchPayload, PIN_FILENAME, Prefer, Provider, authenticate,
-    authenticate_via, connect_game, list_characters,
+    Credentials, EaccessError, GameSource, LaunchPayload, PIN_FILENAME, Prefer, Provider,
+    authenticate, authenticate_via, connect_game, list_characters,
 };
 pub use live::{KEEPALIVE_IDLE, KEEPALIVE_INTERVAL, LiveSource, UNACKED_SEND_TIMEOUT};
 pub use record::{MAX_RECORDED_BYTES, RecordedEvent, Recorder};

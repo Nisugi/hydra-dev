@@ -57,7 +57,7 @@ mod wire;
 
 pub use crate::gemstone::endpoint::other_spelling;
 pub use fallback::{Prefer, Provider, authenticate_via};
-pub use game::connect_game;
+pub use game::{GameSource, connect_game};
 pub use handshake::{authenticate, list_characters};
 pub use pin::PIN_FILENAME;
 pub use refusal::{describe_launch_refusal, launch_refusal_is_fatal};
