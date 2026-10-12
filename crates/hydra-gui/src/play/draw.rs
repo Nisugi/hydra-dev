@@ -527,12 +527,18 @@ pub(super) fn holder(
     ui: &mut egui::Ui,
     holds: &mut Holds,
     drawing: &mut Drawing<'_>,
+    bare: bool,
 ) -> egui::Rect {
     let inside = ui.available_rect_before_wrap();
     ui.set_min_size(inside.size());
     // The theme's frame, when it names one: the room it takes inside the
-    // window's bound, so its outline and stickers are not clipped.
-    let framed = crate::frames::worn(ui.ctx());
+    // window's bound, so its outline and stickers are not clipped. A bare
+    // window, clear to its widgets, wears none.
+    let framed = if bare {
+        None
+    } else {
+        crate::frames::worn(ui.ctx())
+    };
     let room = framed.as_deref().map_or(0.0, crate::frames::margin);
     let area = inside.shrink(room);
     match holds {

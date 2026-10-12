@@ -341,6 +341,8 @@ impl Play {
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                 }
                 rows.push(title_row(holder.untitled));
+                rows.push(background_row(holder.background));
+                rows.push(on_top_row(holder.on_top));
                 let name = one.widget.name();
                 pages.push(Page {
                     id: page_id(one.id),
@@ -443,6 +445,11 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        if key == BACKGROUND || key == ON_TOP {
+            let said = window_change(layout, placed, key, to)?;
+            self.save();
+            return Ok(said);
+        }
         if key == TITLED {
             let shown = match to {
                 None => true,
@@ -607,6 +614,96 @@ fn keep<T: Clone + PartialEq>(
 /// `on` or `off`, as the menu writes a switch.
 /// The key of a widget page's row for its window's title.
 const TITLED: &str = "titled";
+
+/// The window that holds the widget `placed`, its row `key` set `to`, a
+/// percent for its background or on or off for on top: what was done.
+///
+/// # Errors
+///
+/// The widget is no longer in the window, or `to` does not read.
+fn window_change(
+    layout: &mut crate::layout::Layout,
+    placed: u32,
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let holder = layout
+        .holders
+        .iter_mut()
+        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+        .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+    if key == ON_TOP {
+        holder.on_top = match to {
+            None => false,
+            Some(to) => on_off(to)?,
+        };
+        return Ok(if holder.on_top {
+            "Its window is kept above the others.".to_owned()
+        } else {
+            "Its window takes its turn with the others.".to_owned()
+        });
+    }
+    let percent = match to.map(str::trim) {
+        None => None,
+        Some(to) => Some(
+            to.parse::<f32>()
+                .ok()
+                .filter(|percent| (0.0..=100.0).contains(percent))
+                .ok_or_else(|| format!("`{to}` is not a percent, 0 to 100."))?,
+        ),
+    };
+    holder.background = percent
+        .filter(|percent| *percent < 100.0)
+        .map(|percent| percent / 100.0);
+    Ok(match holder.background {
+        None => "Its window is solid.".to_owned(),
+        Some(clear) if clear <= 0.0 => "Its window is clear: its widgets alone, and a click \
+                                        goes through it. Arrange shows it whole."
+            .to_owned(),
+        Some(_) => "Its window is see-through.".to_owned(),
+    })
+}
+
+/// The key of a widget page's row for how solid its window is.
+const BACKGROUND: &str = "window_background";
+
+/// The key of a widget page's row for its window kept above the others.
+const ON_TOP: &str = "window_on_top";
+
+/// The row for how solid the window a widget is in is drawn, a percent.
+fn background_row(background: Option<f32>) -> Row {
+    let percent = background.map_or(100.0, |background| f64::from(background) * 100.0);
+    Row {
+        key: BACKGROUND.to_owned(),
+        label: "Window background".to_owned(),
+        help: "How solid its window is, in percent. At 0 it has no frame, background or \
+               title, only its widgets, and a click goes through it to what is under it, \
+               a button of its own among them. Every window is drawn whole while Arrange is \
+               on, so a clear one can be found and moved."
+            .to_owned(),
+        kind: RowKind::Slider {
+            min: 0.0,
+            max: 100.0,
+            step: 5.0,
+        },
+        value: Value::Text(percent.round().to_string()),
+        here: background.is_some(),
+        from: None,
+    }
+}
+
+/// The row for the window a widget is in kept above the others.
+fn on_top_row(on_top: bool) -> Row {
+    Row {
+        key: ON_TOP.to_owned(),
+        label: "Keep its window above the others".to_owned(),
+        help: "Above every other window of the play window, the drawers' among them.".to_owned(),
+        kind: RowKind::Toggle,
+        value: Value::On(on_top),
+        here: on_top,
+        from: None,
+    }
+}
 
 /// The row that shows or hides the title of the window a widget is in.
 fn title_row(untitled: bool) -> Row {

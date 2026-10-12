@@ -168,6 +168,27 @@ pub(crate) struct Holder {
     /// it either way.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) untitled: bool,
+    /// How solid it is, 0 to 1: at 0 it has no frame, background or title,
+    /// only its widgets drawn, and a click goes through it to what is
+    /// under it. `None`, solid. While the play window is arranged every
+    /// window is drawn whole, so a clear one can be found and moved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) background: Option<f32>,
+    /// Kept above every other window of the play window, the drawers'
+    /// among them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) on_top: bool,
+}
+
+impl Holder {
+    /// How solid it is drawn: `background`, held to 0 to 1; whole while
+    /// the play window is `arranging`.
+    pub(crate) fn solidity(&self, arranging: bool) -> f32 {
+        match self.background {
+            Some(background) if !arranging && background.is_finite() => background.clamp(0.0, 1.0),
+            _ => 1.0,
+        }
+    }
 }
 
 /// What a window holds: chrome follows from it, never from
@@ -349,6 +370,8 @@ impl Layout {
             rect: kept(at),
             holds,
             untitled: false,
+            background: None,
+            on_top: false,
         });
         id
     }

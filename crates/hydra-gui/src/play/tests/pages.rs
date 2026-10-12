@@ -67,6 +67,9 @@ fn a_bars_page_takes_a_ring_and_its_images() {
     );
 }
 
+/// The rows every widget's page ends with: its window's own.
+const WINDOW_ROWS: [&str; 3] = ["titled", "window_background", "window_on_top"];
+
 /// A bar widget's own page, which its right-click opens, says how it draws;
 /// each change is kept with the layout by the widget's id, and drawn at
 /// once; back at the kind's own, nothing is kept; the widget's look goes
@@ -88,6 +91,8 @@ fn a_bar_is_drawn_as_its_page_says() {
         .expect("its page");
     assert_eq!(own.title, "Health (Vitals)");
     let keys: Vec<&str> = own.rows.iter().map(|row| row.key.as_str()).collect();
+    let (keys, window) = keys.split_at(keys.len() - WINDOW_ROWS.len());
+    assert_eq!(window, WINDOW_ROWS);
     assert_eq!(
         keys,
         [
@@ -104,7 +109,6 @@ fn a_bar_is_drawn_as_its_page_says() {
             "overlay",
             "font",
             "text_size",
-            "titled"
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "the kind's own");
@@ -292,6 +296,8 @@ fn the_rooms_right_click_opens_its_page() {
             ("font", &Value::Unset),
             ("text_size", &Value::Unset),
             ("titled", &Value::On(true)),
+            ("window_background", &Value::Text("100".to_owned())),
+            ("window_on_top", &Value::On(false)),
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "as it comes");
@@ -414,8 +420,8 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "tab_unread",
             "tab_showing",
             "tab_bar",
-            "titled",
         ])
+        .chain(WINDOW_ROWS)
         .map(str::to_owned)
         .collect()
 }
@@ -868,6 +874,93 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
         (vitals_inset(&harness) - titled).abs() < 1.0,
         "titled again"
     );
+}
+
+/// The layer at `at`: the window there that takes a click, or what is
+/// under it.
+fn layer_at(harness: &Harness<'_, Scene>, at: egui::Pos2) -> Option<egui::Id> {
+    harness
+        .ctx
+        .memory(|memory| memory.layer_id_at(at))
+        .map(|layer| layer.id)
+}
+
+/// A window cleared from a widget's page is its widgets alone: no title
+/// strip, and a click at its middle goes through it; while the play window
+/// is arranged it is whole again. Kept above the others, it is the top
+/// window. Each row says what it was set to, and put back, it is as before.
+#[test]
+fn a_window_clears_and_keeps_above_from_its_page() {
+    use hydra_ui::settings::Value;
+    let mut harness = harness();
+    harness.run();
+    let titled = vitals_inset(&harness);
+    let middle = harness.get_by_label("Vitals").rect().center();
+    let window = layer_at(&harness, middle).expect("the window takes a click");
+    let (_, page) = health_page(&harness);
+    let change = |harness: &mut Harness<'_, Scene>, key: &str, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, key, to)
+            .expect("changed");
+        harness.run();
+    };
+
+    change(&mut harness, "window_background", Some("0"));
+    assert!(vitals_inset(&harness) + 10.0 < titled, "no title strip");
+    assert_ne!(
+        layer_at(&harness, middle),
+        Some(window),
+        "a click goes through"
+    );
+    harness.state_mut().play.arranging = true;
+    harness.run();
+    assert_eq!(
+        layer_at(&harness, middle),
+        Some(window),
+        "whole while arranging"
+    );
+    harness.state_mut().play.arranging = false;
+    harness.run();
+
+    let rows: Vec<(String, Value)> = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .map(|found| found.rows)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| row.key.starts_with("window_"))
+        .map(|row| (row.key, row.value))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("window_background".to_owned(), Value::Text("0".to_owned())),
+            ("window_on_top".to_owned(), Value::On(false)),
+        ]
+    );
+    assert!(
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "window_background", Some("solid"))
+            .is_err(),
+        "a percent or nothing"
+    );
+
+    change(&mut harness, "window_background", None);
+    assert_eq!(layer_at(&harness, middle), Some(window), "solid again");
+    change(&mut harness, "window_on_top", Some("on"));
+    let top = harness
+        .ctx
+        .memory(|memory| memory.areas().top_layer_id(egui::Order::Foreground));
+    assert_eq!(top.map(|layer| layer.id), Some(window), "above the others");
+    change(&mut harness, "window_on_top", None);
+    assert!((vitals_inset(&harness) - titled).abs() < 1.0, "as it was");
 }
 
 /// The thresholds row of page `page`: its rows of cells.

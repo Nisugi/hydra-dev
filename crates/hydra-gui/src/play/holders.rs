@@ -259,20 +259,29 @@ impl Play {
                     .rect(holder.zone)
                     .map_or(area, |zone| zone.translate(offset))
             };
-            let order = if holder.zone == Zone::Main && !(held && lifted) {
+            let on_top = holder.on_top && holder.zone == Zone::Main;
+            let order = if holder.zone == Zone::Main && !(held && lifted) && !on_top {
                 Order::Middle
             } else {
                 Order::Foreground
             };
             let shape = crate::theme::shape(context);
-            let titled = !holder.untitled || arranging;
-            let window = holder_window(title, id, at, held, within, session, &shape)
+            // Clear, a window is its widgets alone: no frame, no title, and
+            // a click goes through it.
+            let solidity = holder.solidity(arranging);
+            let bare = solidity <= 0.0;
+            let titled = (!holder.untitled && !bare) || arranging;
+            let mut window = holder_window(title, id, at, held, within, session, &shape)
                 .title_bar(titled)
                 .order(order)
                 .movable(!locked)
-                .resizable(!locked);
+                .resizable(!locked)
+                .interactable(!bare);
+            if solidity < 1.0 {
+                window = window.frame(see_through(context, solidity));
+            }
             let shown = window.show(context, |ui| {
-                let inside = draw::holder(ui, &mut holder.holds, &mut drawing);
+                let inside = draw::holder(ui, &mut holder.holds, &mut drawing, bare);
                 if let Holds::Custom(custom) = &mut holder.holds {
                     insides.push((id, inside.translate(-offset)));
                     if arranging {
@@ -285,6 +294,8 @@ impl Play {
             if holder.zone != Zone::Main && !(held && lifted) {
                 let layer = LayerId::new(Order::Foreground, self::id(session, id));
                 context.set_sublayer(backdrop(session, holder.zone), layer);
+            } else if on_top && let Some(shown) = &shown {
+                context.move_to_top(shown.response.layer_id);
             }
             if held && let Some(shown) = shown {
                 drawn.push((id, shown.response.rect.translate(-offset)));
@@ -468,6 +479,24 @@ fn on_cell(
 
 /// Window `holder`'s egui window at `at` inside `area`, titled `title`:
 /// pinned to it, or, `held` by a gesture, let go.
+/// A window's frame drawn `solidity` solid, 0 to 1: its background, edge
+/// and shadow faded together; at 0, none at all.
+fn see_through(context: &egui::Context, solidity: f32) -> egui::Frame {
+    if solidity <= 0.0 {
+        return egui::Frame::NONE;
+    }
+    let frame = egui::Frame::window(&context.global_style());
+    let mut shadow = frame.shadow;
+    shadow.color = shadow.color.gamma_multiply(solidity);
+    frame
+        .fill(frame.fill.gamma_multiply(solidity))
+        .stroke(egui::Stroke::new(
+            frame.stroke.width,
+            frame.stroke.color.gamma_multiply(solidity),
+        ))
+        .shadow(shadow)
+}
+
 fn holder_window(
     title: String,
     holder: u32,
