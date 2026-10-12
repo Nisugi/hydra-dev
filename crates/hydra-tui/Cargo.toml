@@ -35,7 +35,7 @@ tokio = { version = "1", features = ["rt"] }
 # The terminal's own side (`client.rs`): its keys, mouse and size read, its
 # screen raw. The author's fork: the numpad's keys told apart in the Windows
 # console and through ConPTY in terminals that speak the kitty protocol.
-crossterm = { git = "https://github.com/Nisugi/crossterm.git", rev = "3bbac9bd30c3837eebfda42c87c237393e88b6f6", features = ["osc52"] }
+crossterm = { git = "https://github.com/Nisugi/crossterm.git", rev = "70bc4a59b391d02a1ecb6bea3d3baf8bdfcbea86", features = ["osc52"] }
 # Text the screen asks copied, on the terminal's own computer.
 arboard = { version = "3", default-features = false }
 # The web page's address as a code a phone's camera opens.

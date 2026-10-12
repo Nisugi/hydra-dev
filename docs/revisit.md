@@ -453,11 +453,10 @@ what the review said, to be confirmed first:
   - the minimap's braille, the injury figure, the hub's cards from
     `cards.json`, the web page's code in half blocks.
 
-  Still to build or settle: the lock keys and NumLock state on the
-  crossterm fork's branch `windows-lock-keys` (commit 70bc4a5, not yet
-  pushed): until Hydra pins it, Pause, Scroll Lock, Print Screen,
-  Caps Lock and the menu key give a Windows console no key, and a bound
-  numpad key fires whether NumLock is on or not. Reconnecting a character
+  Still to build or settle: the keys file's `numpad = "numlock"` (with
+  NumLock on, the numpad types its digits). The client now hears NumLock's
+  state from the Windows console, but the wire's key does not carry it, so
+  a bound numpad key fires whether NumLock is on or not. Reconnecting a character
   shown in a terminal opens another terminal, and launching a terminal team
   again opens one more each time: Hydra does not know a terminal is already
   on a character. A `%` in Hydra's folder or exe path would be expanded by
