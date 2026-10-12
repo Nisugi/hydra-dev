@@ -284,6 +284,14 @@ impl Play {
             let solidity = holder.solidity(arranging);
             let bare = solidity <= 0.0;
             let titled = (!holder.untitled && !bare) || arranging;
+            // Its title in its own colour and size, where it has them.
+            let mut title = egui::RichText::new(title);
+            if let Some(color) = holder.title_color {
+                title = title.color(crate::theme::rgb(color));
+            }
+            if let Some(size) = holder.title_size {
+                title = title.size(size);
+            }
             let mut window = holder_window(title, id, at, held, within, session, &shape)
                 .title_bar(titled)
                 .order(order)
@@ -516,7 +524,7 @@ fn see_through(context: &egui::Context, solidity: f32) -> egui::Frame {
 }
 
 fn holder_window(
-    title: String,
+    title: egui::RichText,
     holder: u32,
     at: Rect,
     held: bool,

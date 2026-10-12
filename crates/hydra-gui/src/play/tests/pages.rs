@@ -127,7 +127,13 @@ const BAR_ROWS: [&str; 16] = [
 ];
 
 /// The rows every widget's page ends with: its window's own.
-const WINDOW_ROWS: [&str; 3] = ["titled", "window_background", "window_on_top"];
+const WINDOW_ROWS: [&str; 5] = [
+    "titled",
+    "window_title_color",
+    "window_title_size",
+    "window_background",
+    "window_on_top",
+];
 
 /// A bar widget's own page, which its right-click opens, says how it draws;
 /// each change is kept with the layout by the widget's id, and drawn at
@@ -338,6 +344,8 @@ fn the_rooms_right_click_opens_its_page() {
             ("font", &Value::Unset),
             ("text_size", &Value::Unset),
             ("titled", &Value::On(true)),
+            ("window_title_color", &Value::Text(String::new())),
+            ("window_title_size", &Value::Unset),
             ("window_background", &Value::Text("100".to_owned())),
             ("window_on_top", &Value::On(false)),
         ]
@@ -1147,6 +1155,8 @@ fn a_window_clears_and_keeps_above_from_its_page() {
     assert_eq!(
         rows,
         [
+            ("window_title_color".to_owned(), Value::Text(String::new())),
+            ("window_title_size".to_owned(), Value::Unset),
             ("window_background".to_owned(), Value::Text("0".to_owned())),
             ("window_on_top".to_owned(), Value::On(false)),
         ]
@@ -1169,6 +1179,66 @@ fn a_window_clears_and_keeps_above_from_its_page() {
     assert_eq!(top.map(|layer| layer.id), Some(window), "above the others");
     change(&mut harness, "window_on_top", None);
     assert!((vitals_inset(&harness) - titled).abs() < 1.0, "as it was");
+}
+
+/// A window's title takes a colour and a size from any of its widgets'
+/// pages, kept with the window; a larger title makes its title bar taller,
+/// moving its widgets down. What does not read is refused, and put back,
+/// it is the theme's again.
+#[test]
+fn a_windows_title_takes_a_colour_and_a_size() {
+    let mut harness = harness();
+    harness.run();
+    let before = vitals_inset(&harness);
+    let (health, page) = health_page(&harness);
+    let holder = |harness: &Harness<'_, Scene>| {
+        layout(harness)
+            .holders
+            .iter()
+            .find(|holder| holder.holds.placed().any(|one| one.id == health))
+            .map(|holder| (holder.title_color, holder.title_size))
+    };
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "window_title_color", Some("#c03030"))
+        .expect("a colour");
+    play.widget_change(&page, "window_title_size", Some("30"))
+        .expect("a size");
+    for (key, to) in [
+        ("window_title_size", "100"),
+        ("window_title_size", "big"),
+        ("window_title_color", "teal"),
+    ] {
+        assert!(
+            play.widget_change(&page, key, Some(to)).is_err(),
+            "{key} {to}"
+        );
+    }
+    harness.run();
+    assert_eq!(
+        holder(&harness),
+        Some((Some([0xc0, 0x30, 0x30]), Some(30.0)))
+    );
+    assert!(
+        vitals_inset(&harness) > before + 8.0,
+        "a taller title bar: {before} -> {}",
+        vitals_inset(&harness)
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert!(
+        read.holders
+            .iter()
+            .any(|holder| holder.title_size == Some(30.0)),
+        "kept with the layout"
+    );
+
+    let play = &mut harness.state_mut().play;
+    for key in ["window_title_color", "window_title_size"] {
+        play.widget_change(&page, key, None).expect("put back");
+    }
+    harness.run();
+    assert_eq!(holder(&harness), Some((None, None)));
+    assert!((vitals_inset(&harness) - before).abs() < 1.0, "as it was");
 }
 
 /// The thresholds row of page `page`: its rows of cells.

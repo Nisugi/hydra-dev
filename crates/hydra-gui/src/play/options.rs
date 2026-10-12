@@ -281,6 +281,7 @@ impl Play {
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                 }
                 rows.push(title_row(holder.untitled));
+                rows.extend(title_look_rows(holder));
                 rows.push(background_row(holder.background));
                 rows.push(on_top_row(holder.on_top));
                 // A custom indicator's page is called by its own name.
@@ -460,7 +461,7 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
-        if key == BACKGROUND || key == ON_TOP {
+        if [BACKGROUND, ON_TOP, TITLE_COLOR, TITLE_SIZE].contains(&key) {
             let said = window_change(layout, placed, key, to)?;
             self.save();
             return Ok(said);
@@ -643,7 +644,8 @@ fn keep<T: Clone + PartialEq>(
 const TITLED: &str = "titled";
 
 /// The window that holds the widget `placed`, its row `key` set `to`, a
-/// percent for its background or on or off for on top: what was done.
+/// percent for its background, on or off for on top, a colour or a size
+/// for its title: what was done.
 ///
 /// # Errors
 ///
@@ -659,6 +661,9 @@ fn window_change(
         .iter_mut()
         .find(|holder| holder.holds.placed().any(|one| one.id == placed))
         .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+    if key == TITLE_COLOR || key == TITLE_SIZE {
+        return title_look_change(holder, key, to);
+    }
     if key == ON_TOP {
         holder.on_top = match to {
             None => false,
@@ -689,6 +694,85 @@ fn window_change(
             .to_owned(),
         Some(_) => "Its window is see-through.".to_owned(),
     })
+}
+
+/// The key of a widget page's row for its window's title's colour.
+const TITLE_COLOR: &str = "window_title_color";
+
+/// The key of a widget page's row for its window's title's size.
+const TITLE_SIZE: &str = "window_title_size";
+
+/// The smallest and largest a window's title may be, in points.
+const TITLE_SIZES: (f32, f32) = (6.0, 48.0);
+
+/// `holder`'s title's colour or size, `key`, set `to`; the theme's again
+/// with none: what was done.
+fn title_look_change(
+    holder: &mut crate::layout::Holder,
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let to = to.map(str::trim).filter(|to| !to.is_empty());
+    if key == TITLE_COLOR {
+        holder.title_color = match to {
+            None => None,
+            Some(to) => {
+                Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?)
+            }
+        };
+        return Ok(if holder.title_color.is_some() {
+            "Its window's title has a colour of its own.".to_owned()
+        } else {
+            "Its window's title is the theme's colour.".to_owned()
+        });
+    }
+    let (least, most) = TITLE_SIZES;
+    holder.title_size = match to {
+        None => None,
+        Some(to) => Some(
+            to.parse::<f32>()
+                .ok()
+                .filter(|size| (least..=most).contains(size))
+                .ok_or_else(|| format!("`{to}` is not a size, {least} to {most}."))?,
+        ),
+    };
+    Ok(match holder.title_size {
+        Some(size) => format!("Its window's title is {size} points."),
+        None => "Its window's title is the theme's size.".to_owned(),
+    })
+}
+
+/// The rows for the colour and size of the title of the window a widget is
+/// in.
+fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
+    let (least, most) = TITLE_SIZES;
+    [
+        Row {
+            key: TITLE_COLOR.to_owned(),
+            label: "Its window's title colour".to_owned(),
+            help: "The colour of its window's title; empty, the theme's.".to_owned(),
+            kind: RowKind::Color,
+            value: Value::Text(holder.title_color.map(crate::menu::hex).unwrap_or_default()),
+            here: holder.title_color.is_some(),
+            from: None,
+        },
+        Row {
+            key: TITLE_SIZE.to_owned(),
+            label: "Its window's title size".to_owned(),
+            help: format!(
+                "The size of its window's title, in points, {least} to {most}; empty, the                  theme's. A larger title makes its title bar taller."
+            ),
+            kind: RowKind::Number {
+                min: f64::from(least),
+                max: f64::from(most),
+            },
+            value: holder
+                .title_size
+                .map_or(Value::Unset, |size| Value::Text(size.to_string())),
+            here: holder.title_size.is_some(),
+            from: None,
+        },
+    ]
 }
 
 /// The key of a widget page's row for how solid its window is.

@@ -185,6 +185,12 @@ pub(crate) struct Holder {
     /// among them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) on_top: bool,
+    /// Its title's colour, red, green and blue; none, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) title_color: Option<[u8; 3]>,
+    /// Its title's size, in points; none, the theme's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) title_size: Option<f32>,
 }
 
 impl Holder {
@@ -381,6 +387,8 @@ impl Layout {
             untitled: false,
             background: None,
             on_top: false,
+            title_color: None,
+            title_size: None,
         });
         id
     }
