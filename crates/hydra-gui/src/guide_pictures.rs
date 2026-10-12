@@ -8,6 +8,7 @@
 use std::path::PathBuf;
 
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable as _;
 
 /// Where the pictures go, when they are asked for.
 fn folder() -> Option<PathBuf> {
@@ -48,6 +49,10 @@ fn play() {
 #[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
 fn settings_menu() {
     let mut opened = crate::app::tests::settings::opened_on_ashryns_pages();
+    // The test's clicks leave the pointer on the menu; a guide's picture
+    // shows none.
+    opened.harness.remove_cursor();
+    opened.harness.run();
     guide_picture(&mut opened.harness, "settings_menu");
     opened.tidy();
 }
@@ -60,11 +65,50 @@ fn theme_editor() {
     guide_picture(&mut harness, "theme_editor");
 }
 
-/// The minimap: the test town, you at its middle room.
+/// The minimap: the test town, you at its middle room, drawn at twice the
+/// scale, since the widget is small.
 #[test]
 #[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
 fn minimap() {
-    let mut harness = crate::widget::minimap::tests::drawn(crate::widget::minimap::tests::here(2));
+    use crate::widget::minimap::tests::{drawn_at, here};
+    let mut harness = drawn_at(here(2), 2.0);
     harness.run();
     guide_picture(&mut harness, "minimap");
+}
+
+/// The hub's New login tab, nothing typed yet.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn hub_login() {
+    let mut harness = crate::hub::tests::harness(crate::hub::Tab::NewLogin);
+    guide_picture(&mut harness, "hub_login");
+}
+
+/// The hub with its Menu open.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn hub_menu() {
+    let mut harness = crate::hub::tests::harness(crate::hub::Tab::Offline);
+    harness.get_by_label("Menu").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, "hub_menu");
+}
+
+/// The Teams tab: one team kept, and the editor open on it.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn teams() {
+    let hunt = hydra_ui::TeamCard {
+        name: "Hunt".to_owned(),
+        members: vec!["GS3:Nisugi".to_owned(), "GS3:Ashryn".to_owned()],
+        mode: hydra_ui::TeamMode::Gui,
+    };
+    let mut harness = crate::teams::tests::harness(vec![hunt]);
+    harness.get_by_label("Edit").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, "teams");
 }

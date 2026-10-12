@@ -258,7 +258,7 @@ fn edit(ui: &mut egui::Ui, draft: &mut Draft, roster: &[RosterCard]) -> Option<E
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
     use hydra_ui::{HubRequest, RosterCard, TeamCard, TeamMode};
@@ -277,14 +277,14 @@ mod tests {
         }
     }
 
-    struct Scene {
+    pub(crate) struct Scene {
         teams: Teams,
         roster: Vec<RosterCard>,
         kept: Vec<TeamCard>,
         asked: Vec<HubAction>,
     }
 
-    fn harness<'a>(kept: Vec<TeamCard>) -> Harness<'a, Scene> {
+    pub(crate) fn harness<'a>(kept: Vec<TeamCard>) -> Harness<'a, Scene> {
         let scene = Scene {
             teams: Teams::default(),
             // Nisugi and Nerten share an account; Ashryn has her own.

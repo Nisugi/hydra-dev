@@ -22,19 +22,20 @@ use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
 /// width, as every list of Hydra's with columns is.
 pub const HELP: &[&str] = &[
     "Hydra's commands start with . and none of them reaches the game.",
-    "help                   this list",
-    "version                which Hydra this is: its version and the commit it was built from",
+    "help                   this list; ? too",
+    "version                which Hydra this is: its version and the commit it was built from; ver too",
     "history help           read back what you saw: history tail, history last 15m, history search <text>",
     "theme help             this window's theme and accent, and importing Wrayth's colours",
-    "highlight help         highlights: importing Wrayth's highlights, names and ignores",
+    "highlight help         highlights: importing Wrayth's highlights, names and ignores; trigger too",
     "to <name> <line>       send a line on another character, as if typed there",
     "all <line>             on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
     "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list; sorter long|short for names",
     "alias help             aliases: alias add <trigger> = <target> (--global for everyone's), alias remove, alias list",
-    "ec help                typed spells cast: ec on, then 901 or 901 kobold; aliases, verbs, stances and hiding per spell",
+    "ec help                typed spells cast: ec on, then 901 or 901 kobold; aliases, verbs, stances and hiding per spell; ecaster too",
     "doll face <deg>        turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
     "keys import <file>     a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
+    "controller [global]    the Controller settings page, this character's or everyone's; controller reload reads its files again",
     "lich help              your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
     "go2 help               travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",
     "portal [<n>|<word>]    a way out that is no compass direction: alone, the only one, or a list; a number or word takes one",
@@ -45,7 +46,7 @@ pub const HELP: &[&str] = &[
     "loadlayout [<name>]    a layout so saved becomes this window's; alone, lists the layouts saved",
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",
     "every <time> <line>    a line sent at once and again every <time>, as if typed; every off stops it",
-    "inventory help         the whole inventory for the Inventory panel, and an item's detail",
+    "inventory help         the whole inventory for the Inventory panel, and an item's detail; inv too",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
     "survey help            the room survey: survey start, resume, status, stop",
     "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
@@ -111,9 +112,8 @@ pub fn install(
     let _ = handle.set_desk(desk);
 }
 
-/// Every command's first word, as `.help` lists them and the window
-/// does its own (`controller`), with the words that stand in for one:
-/// what the window completes after the symbol.
+/// Every command's first word, as `.help` lists them, with the words that
+/// stand in for one: what the window completes after the symbol.
 pub fn words() -> Vec<String> {
     let mut words: Vec<String> = HELP
         .iter()
@@ -122,7 +122,7 @@ pub fn words() -> Vec<String> {
         .map(str::to_owned)
         .collect();
     words.extend(
-        ["route2", "sail", "controller", "trigger", "ver"]
+        ["route2", "sail", "trigger", "ver", "inv", "ecaster"]
             .iter()
             .map(|&word| word.to_owned()),
     );

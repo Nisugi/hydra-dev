@@ -83,8 +83,14 @@ fn town() -> MapScene {
 }
 
 pub(crate) fn drawn(view: MinimapView) -> Harness<'static, ()> {
+    drawn_at(view, 1.0)
+}
+
+/// [`drawn`], each point `pixels_per_point` pixels.
+pub(crate) fn drawn_at(view: MinimapView, pixels_per_point: f32) -> Harness<'static, ()> {
     Harness::builder()
         .with_size((260.0, 200.0))
+        .with_pixels_per_point(pixels_per_point)
         .build_ui(move |ui| {
             minimap(ui, Some(&view), Id::new("minimap"), true, still());
         })
