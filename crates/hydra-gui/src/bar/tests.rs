@@ -261,3 +261,55 @@ fn encumbrance_is_green_yellow_then_red_and_no_other_bar_is_graded() {
         assert!(look.thresholds.is_empty(), "{widget:?}");
     }
 }
+
+/// An outline is drawn a point each way at its default width, each way and
+/// each corner at every point out to a wider one, and not at all at 0.
+#[test]
+fn an_outline_is_as_wide_as_chosen() {
+    assert!(outline_offsets(0).is_empty(), "none");
+    assert_eq!(outline_offsets(1).len(), 4, "a point each way");
+    assert_eq!(outline_offsets(2).len(), 16, "eight at each of two points");
+    let widest = outline_offsets(Look::OUTLINE_MOST);
+    let out = widest
+        .iter()
+        .map(|offset| offset.x.abs().max(offset.y.abs()))
+        .fold(0.0, f32::max);
+    assert!((out - f32::from(Look::OUTLINE_MOST)).abs() < f32::EPSILON);
+}
+
+/// A bar's words as the player coloured them: as its kind draws them; gold
+/// with a wide purple outline; with no outline; and beside the bar, in its
+/// own colour with the outline chosen.
+#[test]
+fn a_bars_words_as_coloured() {
+    let look = |text_color, outline_color, outline, place| Look {
+        place,
+        text_color,
+        outline_color,
+        outline,
+        ..crate::widget::Widget::Health
+            .bar_look()
+            .expect("a bar's look")
+    };
+    let gold = Some([0xf0, 0xd0, 0x40]);
+    let purple = Some([0x50, 0x10, 0x70]);
+    let looks = [
+        look(None, None, Look::OUTLINE, Place::Inside),
+        look(gold, purple, 3, Place::Inside),
+        look(gold, None, 0, Place::Inside),
+        look(gold, purple, 2, Place::Right),
+    ];
+    let mut harness = egui_kittest::Harness::builder()
+        .with_size((340.0, 140.0))
+        .build_ui(move |ui| {
+            for look in &looks {
+                ui.add(
+                    Bar::new("HP", Some(amount(60)))
+                        .look(look)
+                        .size([200.0, 24.0]),
+                );
+            }
+        });
+    harness.run();
+    crate::fixture::picture(&mut harness, "bar_text_colours");
+}

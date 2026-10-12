@@ -292,6 +292,9 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         ring: 50,
         clock: false,
         thresholds: Vec::new(),
+        text_color: None,
+        outline_color: None,
+        outline: hydra_gui::bar::Look::OUTLINE,
     };
     let round = |label, percent, fills| {
         Bar::new(label, Some(amount(percent)))

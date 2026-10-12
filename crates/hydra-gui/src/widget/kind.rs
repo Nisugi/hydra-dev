@@ -600,6 +600,9 @@ impl Widget {
             fill_image: None,
             ring: Look::RING,
             clock: false,
+            text_color: None,
+            outline_color: None,
+            outline: Look::OUTLINE,
             // Encumbrance grades itself: green to 20, yellow to 40, red
             // from 41. No other bar has thresholds unless the player sets
             // them.

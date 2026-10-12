@@ -42,6 +42,27 @@ pub(super) fn set(
                 Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?);
         }
         ("color", None) => look.color = None,
+        ("text_color", Some(to)) => {
+            look.text_color =
+                Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?);
+        }
+        ("text_color", None) => look.text_color = None,
+        ("outline_color", Some(to)) => {
+            look.outline_color =
+                Some(crate::menu::rgb(to).ok_or_else(|| format!("`{to}` is not a colour."))?);
+        }
+        ("outline_color", None) => look.outline_color = None,
+        ("outline", Some(to)) => {
+            look.outline = to
+                .trim()
+                .parse::<u8>()
+                .ok()
+                .filter(|width| *width <= Look::OUTLINE_MOST)
+                .ok_or_else(|| {
+                    format!("`{to}` is not a width from 0 to {}.", Look::OUTLINE_MOST)
+                })?;
+        }
+        ("outline", None) => look.outline = default.outline,
         ("ring", Some(to)) => {
             look.ring = to
                 .parse::<u8>()
@@ -238,10 +259,54 @@ pub(super) fn bar_rows(
         ),
     ]
     .into_iter()
+    .chain(text_rows(now, default))
     .chain([thresholds_row(now, default)])
     .chain(clock.then(|| clock_row(now, default)))
     .chain(image_rows(now, overlays))
     .collect()
+}
+
+/// A bar's words' colour and their outline's colour and width, as `now`
+/// has them.
+fn text_rows(now: &Look, default: &Look) -> [Row; 3] {
+    let color = |key: &str, label: &str, help: &str, set: Option<[u8; 3]>| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind: RowKind::Color,
+        value: Value::Text(set.map(crate::menu::hex).unwrap_or_default()),
+        here: set.is_some(),
+        from: None,
+    };
+    [
+        color(
+            "text_color",
+            "Text colour",
+            "Its words' colour; empty, black or white inside the bar, whichever reads over what              is behind them, and the theme's text colour beside it.",
+            now.text_color,
+        ),
+        color(
+            "outline_color",
+            "Outline colour",
+            "The outline round its words; empty, the other of black and white from the words              inside the bar, and no outline beside it.",
+            now.outline_color,
+        ),
+        Row {
+            key: "outline".to_owned(),
+            label: "Outline width".to_owned(),
+            help: format!(
+                "The outline's width, in points, 0 to {}: 0 is none.",
+                Look::OUTLINE_MOST
+            ),
+            kind: RowKind::Whole {
+                min: 0,
+                max: u32::from(Look::OUTLINE_MOST),
+            },
+            value: Value::Text(now.outline.to_string()),
+            here: now.outline != default.outline,
+            from: None,
+        },
+    ]
 }
 
 /// The pulse's Clock row: just a clock, in place of its bar.

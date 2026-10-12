@@ -67,6 +67,65 @@ fn a_bars_page_takes_a_ring_and_its_images() {
     );
 }
 
+/// A bar's words take a colour and an outline of the player's own from its
+/// page, kept with the layout; a width wider than an outline may be is
+/// refused; put back, nothing is kept.
+#[test]
+fn a_bars_words_take_their_colours() {
+    let mut harness = harness();
+    harness.run();
+    let (health, page) = health_page(&harness);
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "text_color", Some("#f0e040"))
+        .expect("changed");
+    play.widget_change(&page, "outline_color", Some("#200040"))
+        .expect("changed");
+    play.widget_change(&page, "outline", Some("3"))
+        .expect("changed");
+    assert!(
+        play.widget_change(&page, "outline", Some("9")).is_err(),
+        "wider than an outline may be"
+    );
+    assert!(
+        play.widget_change(&page, "text_color", Some("gold"))
+            .is_err()
+    );
+    let look = layout(&harness).looks.get(&health).cloned().expect("kept");
+    assert_eq!(
+        (look.text_color, look.outline_color, look.outline),
+        (Some([0xf0, 0xe0, 0x40]), Some([0x20, 0, 0x40]), 3)
+    );
+    harness.run();
+    let play = &mut harness.state_mut().play;
+    for key in ["text_color", "outline_color", "outline"] {
+        play.widget_change(&page, key, None).expect("put back");
+    }
+    assert!(
+        !layout(&harness).looks.contains_key(&health),
+        "all its own again"
+    );
+}
+
+/// A vital's bar's own rows, in order, before its window's.
+const BAR_ROWS: [&str; 16] = [
+    "fills",
+    "ring",
+    "text",
+    "label",
+    "numbers",
+    "percent",
+    "color",
+    "text_color",
+    "outline_color",
+    "outline",
+    "thresholds",
+    "fill_image",
+    "background",
+    "overlay",
+    "font",
+    "text_size",
+];
+
 /// The rows every widget's page ends with: its window's own.
 const WINDOW_ROWS: [&str; 3] = ["titled", "window_background", "window_on_top"];
 
@@ -93,24 +152,7 @@ fn a_bar_is_drawn_as_its_page_says() {
     let keys: Vec<&str> = own.rows.iter().map(|row| row.key.as_str()).collect();
     let (keys, window) = keys.split_at(keys.len() - WINDOW_ROWS.len());
     assert_eq!(window, WINDOW_ROWS);
-    assert_eq!(
-        keys,
-        [
-            "fills",
-            "ring",
-            "text",
-            "label",
-            "numbers",
-            "percent",
-            "color",
-            "thresholds",
-            "fill_image",
-            "background",
-            "overlay",
-            "font",
-            "text_size",
-        ]
-    );
+    assert_eq!(keys, BAR_ROWS);
     assert!(own.rows.iter().all(|row| !row.here), "the kind's own");
 
     let across = harness.get_by_label_contains("HP ").rect().height();

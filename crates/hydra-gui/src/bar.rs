@@ -125,6 +125,22 @@ pub struct Look {
     /// the lowest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub thresholds: Vec<Threshold>,
+    /// Its words' colour, red, green and blue, when the player chose one;
+    /// none is black or white inside the bar, whichever reads over what is
+    /// behind them, and the theme's text colour beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_color: Option<[u8; 3]>,
+    /// The colour of the outline round its words, when the player chose
+    /// one; none is the other of black and white from the words inside the
+    /// bar, and no outline beside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outline_color: Option<[u8; 3]>,
+    /// The outline's width, in points: 0 none, at most [`Look::OUTLINE_MOST`].
+    #[serde(
+        default = "Look::default_outline",
+        skip_serializing_if = "Look::is_default_outline"
+    )]
+    pub outline: u8,
 }
 
 /// From `from` percent up, a bar fills in `color`, until a higher
@@ -141,6 +157,12 @@ impl Look {
     /// A ring's thickness unless the player chose: a quarter of its radius.
     pub const RING: u8 = 25;
 
+    /// The outline round a bar's words unless the player chose: a point.
+    pub const OUTLINE: u8 = 1;
+
+    /// The widest an outline round a bar's words may be, in points.
+    pub const OUTLINE_MOST: u8 = 4;
+
     /// A saved colour that is the one its kind had before Hydra had themes
     /// (`token.bare()`) is read as none: a layout saved then held every
     /// bar's colour whether the player chose it or not, and a theme could
@@ -156,6 +178,18 @@ impl Look {
     const fn default_ring() -> u8 {
         Self::RING
     }
+
+    const fn default_outline() -> u8 {
+        Self::OUTLINE
+    }
+
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde's skip_serializing_if hands a reference"
+    )]
+    const fn is_default_outline(outline: &u8) -> bool {
+        *outline == Self::OUTLINE
+    }
 }
 
 impl Fills {
@@ -164,6 +198,35 @@ impl Fills {
     #[must_use]
     pub const fn round(self) -> bool {
         matches!(self, Self::Orb | Self::Ring)
+    }
+}
+
+/// Where a bar's words are drawn again, in the outline's colour, for an
+/// outline `width` points wide: none for 0; a point each way for 1; and for
+/// a wider one, each way and each corner at every point out to its width.
+fn outline_offsets(width: u8) -> Vec<Vec2> {
+    let ways = |out: f32| {
+        [
+            Vec2::new(-out, 0.0),
+            Vec2::new(out, 0.0),
+            Vec2::new(0.0, -out),
+            Vec2::new(0.0, out),
+        ]
+    };
+    match width {
+        0 => Vec::new(),
+        1 => ways(1.0).to_vec(),
+        _ => (1..=width)
+            .map(f32::from)
+            .flat_map(|out| {
+                ways(out).into_iter().chain([
+                    Vec2::new(-out, -out),
+                    Vec2::new(out, -out),
+                    Vec2::new(-out, out),
+                    Vec2::new(out, out),
+                ])
+            })
+            .collect(),
     }
 }
 
@@ -197,6 +260,12 @@ pub struct Bar<'a> {
     background: Option<egui::TextureId>,
     fill_image: Option<egui::TextureId>,
     ring: u8,
+    /// Its words' colour, when chosen.
+    text_color: Option<Color32>,
+    /// Its words' outline's colour, when chosen.
+    outline_color: Option<Color32>,
+    /// Its words' outline's width, in points.
+    outline: u8,
 }
 
 /// The gap between a bar and text outside it.
@@ -234,6 +303,9 @@ impl<'a> Bar<'a> {
             background: None,
             fill_image: None,
             ring: Look::RING,
+            text_color: None,
+            outline_color: None,
+            outline: Look::OUTLINE,
         }
     }
 
@@ -291,6 +363,9 @@ impl<'a> Bar<'a> {
             drawn = drawn.fill(crate::theme::rgb(color));
         }
         drawn.ring = look.ring;
+        drawn.text_color = look.text_color.map(crate::theme::rgb);
+        drawn.outline_color = look.outline_color.map(crate::theme::rgb);
+        drawn.outline = look.outline.min(Look::OUTLINE_MOST);
         drawn
     }
 
@@ -449,16 +524,19 @@ impl egui::Widget for Bar<'_> {
             overlay.paint(painter, shape::frame(self.fills, bar_rect));
         }
         if let Some(galley) = galley {
-            let (at, color) = if outside {
+            let (at, color, outline) = if outside {
                 let anchor = match self.place {
                     Place::Above => Align2::CENTER_TOP,
                     Place::Below => Align2::CENTER_BOTTOM,
                     Place::Left => Align2::LEFT_CENTER,
                     _ => Align2::RIGHT_CENTER,
                 };
+                // Beside the bar, on the window's ground: outlined only
+                // when the player chose an outline's colour.
                 (
                     anchor.align_size_within_rect(galley.size(), rect).min,
-                    visuals.text_color(),
+                    self.text_color.unwrap_or_else(|| visuals.text_color()),
+                    self.outline_color,
                 )
             } else {
                 let at = Align2::CENTER_CENTER
@@ -466,20 +544,20 @@ impl egui::Widget for Bar<'_> {
                     .min;
                 // Readable over whatever is behind the text's middle.
                 let behind = if covered { fill } else { trough };
-                let color = readable_on(behind);
-                // A one-point outline in the other colour, so the text still
-                // reads where the fill's edge runs through it.
-                let outline = readable_on(color);
-                for offset in [
-                    Vec2::new(-1.0, 0.0),
-                    Vec2::new(1.0, 0.0),
-                    Vec2::new(0.0, -1.0),
-                    Vec2::new(0.0, 1.0),
-                ] {
+                let color = self.text_color.unwrap_or_else(|| readable_on(behind));
+                // An outline in the other colour, so the text still reads
+                // where the fill's edge runs through it.
+                (
+                    at,
+                    color,
+                    Some(self.outline_color.unwrap_or_else(|| readable_on(color))),
+                )
+            };
+            if let Some(outline) = outline {
+                for offset in outline_offsets(self.outline) {
                     painter.galley(at + offset, galley.clone(), outline);
                 }
-                (at, color)
-            };
+            }
             painter.galley(at, galley, color);
         }
         response

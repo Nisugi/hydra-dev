@@ -29,6 +29,9 @@ fn a_bars_look_is_kept_with_the_layout() {
             from: 60,
             color: [0xc0, 0, 0],
         }],
+        text_color: Some([0xf0, 0xe0, 0x40]),
+        outline_color: Some([0x20, 0, 0x40]),
+        outline: 3,
     };
     layout.looks.insert(7, look.clone());
     let lines = crate::widget::Lines {
