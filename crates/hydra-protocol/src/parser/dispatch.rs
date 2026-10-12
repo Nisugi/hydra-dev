@@ -238,10 +238,18 @@ impl Parser {
             }
 
             // --- everything else: typed, thin, never dropped ---------------
-            _ => {
-                self.flush(buffer, frames);
-                frames.push(thin_frame(name, tag, self.dialog.as_deref()));
-            }
+            _ => self.thin(name, tag, buffer, frames),
+        }
+    }
+
+    /// A tag with no state of its own here, typed by `thin.rs`; a paired
+    /// `<openDialog>` opens its panel's markup, whose whitespace is not text
+    /// (`emit.rs`).
+    fn thin(&mut self, name: &str, tag: &str, buffer: &mut String, frames: &mut Vec<Frame>) {
+        self.flush(buffer, frames);
+        frames.push(thin_frame(name, tag, self.dialog.as_deref()));
+        if name.eq_ignore_ascii_case("openDialog") {
+            self.panel = !tag.ends_with("/>");
         }
     }
 
@@ -338,6 +346,7 @@ impl Parser {
         self.links_over = 0;
         self.mono = false;
         self.dialog = None;
+        self.panel = false;
     }
 
     /// A `<component>`/`<compDef>`/`<inv>`, which always opens and closes on
@@ -399,10 +408,13 @@ impl Parser {
     fn close_tag(&mut self, tag: &str, buffer: &mut String, frames: &mut Vec<Frame>) {
         let name = text::tag_name(tag);
         self.flush(buffer, frames);
-        // `</dialogData>` is the one close with state to undo: it ends the
-        // dialog that encloses the `<progressBar>`s inside it.
+        // `</dialogData>` ends the dialog that encloses the `<progressBar>`s
+        // inside it, and `</openDialog>` the panel's markup.
         if name == "dialogData" {
             self.dialog = None;
+        }
+        if name.eq_ignore_ascii_case("openDialog") {
+            self.panel = false;
         }
         // `</stream>` ends the paired redirect its opener established, and it
         // emits `StreamPop` to say so.

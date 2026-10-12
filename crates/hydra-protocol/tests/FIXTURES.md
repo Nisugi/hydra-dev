@@ -269,3 +269,18 @@ Read by `hydra-model/tests/experience.rs`. Scrubbed with `scrub_fixture`
 
 At level 100 the report's last lines are `Exp to next TP: 970` and
 `PTPs/MTPs: 428/0`, not an `Exp until lvl:` line. Both forms are read.
+
+## `panel_whitespace.xml`
+
+| Fixture | Source file | Lines | Bytes |
+|---|---|---|---|
+| `panel_whitespace.xml` | `logs/2026-10-12/GS3_Nisugi-2026-10-12_14-57-39-000.bytes` (a Hydra recording) | 138-139, 2718-2723 | 999 |
+
+Two panels opened at login, each holding a space (`<openDialog ...> </openDialog>`),
+then a Blood Points panel update ending `/> </dialogData>`, the story line after
+it, and its prompt. Read by `tests/panel_whitespace.rs`. Scrubbed with
+`scrub_fixture` (unchanged: it names no one).
+
+The update's space before its close is in every one of the panel's updates: 1,013
+lines in three days' recordings, and the panel tags opened at login hold 232 more.
+Read as text, each was a line of the story holding one space, drawn as a blank row.

@@ -130,6 +130,12 @@ pub struct Parser {
     /// `minivitals` and `health2` in `injuries`. Without the enclosing id a
     /// consumer cannot tell which gauge it is looking at.
     dialog: Option<String>,
+    /// Inside a paired `<openDialog>`, whose body is its panel's markup.
+    ///
+    /// Whitespace in a panel's markup, between its widgets' tags, is the
+    /// panel's and never text (`emit.rs`): the panels the game opens at
+    /// login hold a space, `<openDialog ...> </openDialog>`.
+    panel: bool,
     /// Where the parser stands relative to the login `<settings>` blob.
     ///
     /// State rather than a within-line scan because the blob exceeds a line:

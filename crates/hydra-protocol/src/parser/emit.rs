@@ -37,6 +37,15 @@ impl Parser {
         if buffer.is_empty() {
             return;
         }
+        // **Whitespace inside a panel's markup is the panel's.** Between a
+        // `<dialogData>`'s or an `<openDialog>`'s widget tags it is never
+        // text: the Blood Points panel's every update ends `/> </dialogData>`
+        // (1,013 times in three days' recordings), and that space, read as
+        // text, made a line of the story holding one space.
+        if (self.dialog.is_some() || self.panel) && buffer.trim().is_empty() {
+            buffer.clear();
+            return;
+        }
         let content = std::mem::take(buffer);
         frames.push(self.text_frame(&content));
     }
