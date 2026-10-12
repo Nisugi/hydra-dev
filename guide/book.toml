@@ -27,4 +27,3 @@ limit-results = 20
 enable = true
 level = 1
 
-[preprocessor.tabs]

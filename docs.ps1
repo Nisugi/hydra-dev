@@ -20,7 +20,7 @@ if (-not (Test-Path (Join-Path $docs ".git"))) {
     throw "the public hydra repository is not cloned beside this folder: expected $docs"
 }
 if (-not (Get-Command mdbook -ErrorAction SilentlyContinue)) {
-    throw "mdbook is not on the PATH: cargo install mdbook mdbook-tabs"
+    throw "mdbook is not on the PATH: cargo install mdbook"
 }
 
 # The API reference.
