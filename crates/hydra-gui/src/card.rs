@@ -258,12 +258,15 @@ impl Cards {
                         }
                     });
                 let every = Widget::all();
+                // A custom indicator's rule is set on a play window's page,
+                // which a card has none of.
+                let offered = |kind: &Widget| {
+                    !kind.is_hidden() && !matches!(kind, Widget::Input | Widget::CustomIndicator)
+                };
                 for group in Group::ALL {
                     let kinds: Vec<&Widget> = every
                         .iter()
-                        .filter(|kind| {
-                            kind.group() == group && !kind.is_hidden() && **kind != Widget::Input
-                        })
+                        .filter(|kind| kind.group() == group && offered(kind))
                         .collect();
                     if kinds.is_empty() {
                         continue;

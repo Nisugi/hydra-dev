@@ -367,6 +367,23 @@ pub(super) fn draw(
                 chosen.indicator.as_ref(),
             );
         }
+        // Another character's is lit by its state alone: its flags and
+        // custom statuses are its own window's.
+        Widget::CustomIndicator => {
+            let custom = chosen.custom.as_ref();
+            let name = custom.map_or(super::custom_indicator::UNNAMED, |custom| custom.name());
+            let marks = seen
+                .who
+                .is_none()
+                .then_some((&seen.story.flags, &seen.story.statuses));
+            super::custom_indicator::draw(
+                ui,
+                custom,
+                (state, marks),
+                (&named(name), chosen.indicator.as_ref()),
+                id,
+            );
+        }
         Widget::Statuses => {
             let now = state.and_then(hydra_model::GameState::game_time_now);
             scrolled(ui, &mut |ui| {

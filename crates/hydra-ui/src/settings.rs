@@ -113,6 +113,16 @@ pub enum RowKind {
     /// in it, as a hotbar's button takes one. Its value is the icon as a
     /// hotbar file writes one, in JSON; none, unset.
     Icon,
+    /// A condition, built as a highlight's *When* is: vitals, effects,
+    /// indicators, hands, the stance, the room, flags and custom statuses
+    /// (`crate::condition`). Its value is the condition in JSON; none,
+    /// unset.
+    Condition,
+    /// A value of the character's game state, picked from the state's print
+    /// as a hub card's field is: its path, each step a field's name or an
+    /// item's place in a list, `[2]`. Its value is the path in JSON, a list
+    /// of the steps; none, unset.
+    GameValue,
 }
 
 /// A setting's value, as written: numbers are text, so nothing is lost to a

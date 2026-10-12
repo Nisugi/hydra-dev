@@ -87,6 +87,9 @@ pub(crate) struct MenuView<'a> {
     pub(crate) fonts: &'a crate::fonts::Names,
     /// The icons an icon's row offers: the shown character's icons folder.
     pub(crate) icons: &'a crate::hotbar_editor::icon::Folder,
+    /// The shown character, whom a condition's row tries its tests on and
+    /// a game value's row picks from.
+    pub(crate) live: crate::highlight_editor::when::Live<'a, 'a>,
     /// The names the model works a value out by, for the title bar's game
     /// values (`GameState::value_names`).
     pub(crate) values: &'a [String],
@@ -98,6 +101,7 @@ impl MenuView<'_> {
         crate::menu::Pickers {
             fonts: self.fonts,
             icons: self.icons,
+            live: self.live,
         }
     }
 }

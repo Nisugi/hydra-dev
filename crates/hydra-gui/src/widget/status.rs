@@ -344,7 +344,7 @@ pub(crate) fn indicator_set(
     Ok(())
 }
 
-/// An indicator, filling what it is given: lit in its colour when on, dim
+/// A game indicator, drawn by [`lamp`]: lit in its colour when on, dim
 /// when off; or its icon, when its look has one, grey and faded while off;
 /// or nothing while off, when its look says. One the game has not reported
 /// since the character came in is drawn off, as every condition reads it,
@@ -363,7 +363,30 @@ pub(super) fn indicator(
             .is_known(indicator.id())
             .then(|| state.status.get(indicator.id()))
     });
-    let lit = known == Some(true);
+    let told = known.ok_or_else(|| {
+        (
+            "not reported yet",
+            format!(
+                "{name}: the game has not reported it since this character came in, so it counts as off."
+            ),
+        )
+    });
+    lamp(ui, name, &told, indicator.token(), shown);
+}
+
+/// An indicator drawn, filling what it is given: `told` whether it is lit,
+/// or, when that cannot be told, what a screen reader hears in place of
+/// yes or no and what its hover says, drawn off. Lit, a pill filled with
+/// the palette's `token`; off, an outline. Or its icon, when its look has
+/// one, grey and faded while off; or nothing while off, when its look says.
+pub(super) fn lamp(
+    ui: &mut egui::Ui,
+    name: &str,
+    told: &Result<bool, (&str, String)>,
+    token: T,
+    shown: Option<&IndicatorShown>,
+) {
+    let lit = *told == Ok(true);
     let look = shown.map(|shown| &shown.look);
     let iconed = shown.and_then(|shown| shown.look.icon.as_ref().map(|icon| (icon, shown)));
     // An icon takes the room it is given, up to its size; a pill, a line.
@@ -385,18 +408,16 @@ pub(super) fn indicator(
         ),
     };
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
-    let said = match known {
-        Some(true) => "yes",
-        Some(false) => "no",
-        None => "not reported yet",
+    let said = match told {
+        Ok(true) => "yes",
+        Ok(false) => "no",
+        Err((said, _)) => said,
     };
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{name}: {said}"))
     });
-    if known.is_none() {
-        response.clone().on_hover_text(format!(
-            "{name}: the game has not reported it since this character came in, so it counts as off."
-        ));
+    if let Err((_, why)) = told {
+        response.clone().on_hover_text(why);
     }
     if !lit && look.is_some_and(|look| look.hide_off) {
         return;
@@ -421,7 +442,7 @@ pub(super) fn indicator(
             return;
         }
     }
-    let fill = theme::color(ui.ctx(), indicator.token());
+    let fill = theme::color(ui.ctx(), token);
     let rect = rect.shrink(1.0);
     let color = if lit {
         painter.rect_filled(rect, theme::corner(ui.ctx()), fill);

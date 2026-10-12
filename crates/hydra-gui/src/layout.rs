@@ -139,6 +139,9 @@ pub(crate) struct Layout {
     /// off or not.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) indicators: BTreeMap<u32, crate::widget::IndicatorLook>,
+    /// Each custom indicator's name, rule and look, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) customs: BTreeMap<u32, crate::widget::custom_indicator::CustomIndicator>,
     /// A font or size of a widget's own, by id, over its kind's in the
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -297,6 +300,7 @@ impl Layout {
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
             indicators: BTreeMap::new(),
+            customs: BTreeMap::new(),
             drawers: Drawers::default(),
             arranged: Some([area.x, area.y]),
         };

@@ -15,6 +15,7 @@ pub(crate) mod aim;
 mod bestiary;
 mod character;
 pub(crate) mod circles;
+pub(crate) mod custom_indicator;
 mod described;
 mod dialog;
 pub(crate) mod doll;
@@ -258,6 +259,8 @@ pub(crate) struct Chosen {
     pub(crate) minimap: Option<minimap::MinimapLook>,
     /// An indicator's look: a pill or an icon, hidden while off or not.
     pub(crate) indicator: Option<status::IndicatorShown>,
+    /// A custom indicator's name, rule and look.
+    pub(crate) custom: Option<custom_indicator::CustomIndicator>,
     /// The character's goal profiles' names, for its own Skill trainer:
     /// none for another character's.
     pub(crate) profiles: Option<Vec<String>>,

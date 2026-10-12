@@ -159,6 +159,10 @@ pub(crate) enum Widget {
     /// One value of the game state, by its path through the state's print
     /// (`widget/field.rs`): offered by the cards' editor.
     Field(Vec<String>),
+    /// An indicator the player makes, lit by a rule of their own
+    /// (`widget/custom_indicator.rs`): its name, rule and look kept in the
+    /// layout by its id, so any number may be placed.
+    CustomIndicator,
 }
 
 /// A part of a hub card that is the hub's own, drawn by the hub from the
@@ -315,7 +319,7 @@ impl Widget {
             Widget::GameState,
         ]);
         every.extend(Indicator::ALL.map(Widget::Indicator));
-        every.push(Widget::Statuses);
+        every.extend([Widget::Statuses, Widget::CustomIndicator]);
         every
     }
 
@@ -429,6 +433,7 @@ impl Widget {
             Widget::WorldEvents => "World events",
             Widget::Indicator(indicator) => indicator.name(),
             Widget::Statuses => "Custom statuses",
+            Widget::CustomIndicator => super::custom_indicator::UNNAMED,
             Widget::Effects(category) => category.name(),
             Widget::Stream(id) => return stream_name(id),
             Widget::Dialog(id) => return dialog_name(id),
@@ -503,7 +508,7 @@ impl Widget {
             Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag | Widget::Input => {
                 Group::Hydra
             }
-            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
             Widget::Card(_) | Widget::Field(_) => Group::Card,
         }
     }
@@ -521,7 +526,7 @@ impl Widget {
     pub(crate) fn tab_group(&self) -> Group {
         match self {
             Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,
-            Widget::Indicator(_) | Widget::Statuses => Group::Indicators,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
             Widget::Health
             | Widget::Mana
             | Widget::Stamina
@@ -674,7 +679,9 @@ impl Widget {
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)
             }
-            Widget::Indicator(_) | Widget::Card(CardPart::Connection) => (100.0, LINE),
+            Widget::Indicator(_) | Widget::CustomIndicator | Widget::Card(CardPart::Connection) => {
+                (100.0, LINE)
+            }
             Widget::Statuses => (220.0, 60.0),
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),

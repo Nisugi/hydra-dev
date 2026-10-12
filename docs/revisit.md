@@ -362,6 +362,11 @@ heading held in it, not over rooms alone. Open with it:
 - **GPU pictures in tests**: picture tests are taken one at a time, since
   several wgpu devices at once crashed the test run (an access violation).
   Why they crash is not known; the lock hides it.
+- **A preset keeps widgets, not their settings** (`hydra-gui/src/layout/preset.rs`):
+  a custom window saved as a preset keeps which widgets it holds and
+  where, and none of what their pages set -- a bar's look, an indicator's
+  icon, a custom indicator's name and rule. A custom indicator placed from
+  a preset has no rule until one is set again on its page.
 - **Pictures** (`hydra-gui/src/pictures.rs`): a picture is decoded on the
   window's thread the first time it is drawn and each time its file
   changes, which a large one makes a pause; and its texture is freed when
@@ -416,7 +421,9 @@ what the review said, to be confirmed first:
   one; and the web page's cards drawn from the design. A widget on a card has
   none of a play window's own -- its options, hotbars, map, travel -- and
   draws as it does with none; a click on one sends only a plain line (a
-  compass's direction), not a link's menu.
+  compass's direction), not a link's menu. A custom indicator is left off
+  the cards' list: its rule is set on a play window's page, which a card
+  has none of.
 - **Frames** (`hydra-ui/src/frame.rs`, `hydra-gui/src/frames.rs`): a theme
   names a recipe (`frame = "name"`), composed from the parts in
   `data/global/images/frames/` (the player's `parts/`, and each installed

@@ -45,14 +45,18 @@ pub(crate) struct Menu {
     note: Option<String>,
 }
 
-/// What a row that picks from what there is offers: the fonts, and the
-/// icons folder's sheets and pictures.
+/// What a row that picks from what there is offers: the fonts, the icons
+/// folder's sheets and pictures, and the shown character as a condition's
+/// row and a game value's try them.
 #[derive(Clone, Copy)]
 pub(crate) struct Pickers<'a> {
     /// The fonts a font's row offers.
     pub(crate) fonts: &'a crate::fonts::Names,
     /// The icons an icon's row offers.
     pub(crate) icons: &'a crate::hotbar_editor::icon::Folder,
+    /// The shown character, whose state a condition's row marks each test
+    /// against and a game value's row picks from; its effects' names.
+    pub(crate) live: crate::highlight_editor::when::Live<'a, 'a>,
 }
 
 impl Menu {
@@ -231,6 +235,13 @@ impl Menu {
             (RowKind::Buttons(_) | RowKind::Heading, _) => {}
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
             (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
+            (RowKind::Condition, value) => {
+                wanted = condition_row(ui, page, row, value, pickers.live);
+            }
+            (RowKind::GameValue, value) => {
+                let state = pickers.live.world.map(|world| world.state);
+                wanted = game_value_row(ui, page, row, value, state);
+            }
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
                 // character's own setting, or a table of targets, as words.
@@ -449,7 +460,9 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::TimeOfDay
         | RowKind::Buttons(_)
         | RowKind::Heading
-        | RowKind::Icon => Err("changed another way".to_owned()),
+        | RowKind::Icon
+        | RowKind::Condition
+        | RowKind::GameValue => Err("changed another way".to_owned()),
     }
 }
 
@@ -607,6 +620,76 @@ fn icon_row(
     }
 }
 
+/// A condition's row: the highlight editor's *When* builder over the
+/// condition it holds, each test marked as it holds now for the character
+/// `live` tries it on. What it asks: the condition in JSON, as the row
+/// holds it; none built, the default.
+fn condition_row(
+    ui: &mut egui::Ui,
+    page: &Page,
+    row: &Row,
+    value: &Value,
+    live: crate::highlight_editor::when::Live<'_, '_>,
+) -> Option<Wanted> {
+    let before: Option<hydra_ui::condition::Condition> = match value {
+        Value::Text(written) => serde_json::from_str(written).ok(),
+        _ => None,
+    };
+    let mut when = before.clone();
+    ui.push_id(("settings-condition", &page.id, &row.key), |ui| {
+        ui.vertical(|ui| crate::highlight_editor::when::when_live(ui, &mut when, live));
+    });
+    if when == before {
+        return None;
+    }
+    match when {
+        Some(when) => serde_json::to_string(&when).ok().map(Wanted::Set),
+        None => Some(Wanted::Default),
+    }
+}
+
+/// A game value's row: the value picked and what it is now in `state`, and
+/// the Field widget's picker, closed until opened, to pick another. What it
+/// asks: the path picked in JSON, as the row holds it.
+fn game_value_row(
+    ui: &mut egui::Ui,
+    page: &Page,
+    row: &Row,
+    value: &Value,
+    state: Option<&hydra_model::GameState>,
+) -> Option<Wanted> {
+    let path: Vec<String> = match value {
+        Value::Text(written) => serde_json::from_str(written).unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let key = egui::Id::new(("settings-game-value", &page.id, &row.key));
+    let mut picked = None;
+    ui.vertical(|ui| {
+        if path.is_empty() {
+            ui.weak("None picked yet.");
+        } else {
+            let now = state.and_then(|state| crate::widget::field::read(ui, state, &path, key));
+            ui.label(format!(
+                "{} = {}",
+                path.join(" › "),
+                now.as_deref().unwrap_or("not found")
+            ));
+        }
+        egui::CollapsingHeader::new("Pick a value")
+            .id_salt(key.with("open"))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt(key.with("scroll"))
+                    .max_height(280.0)
+                    .show(ui, |ui| picked = crate::widget::field::pick(ui, state, key));
+            });
+    });
+    picked
+        .filter(|picked| *picked != path)
+        .and_then(|picked| serde_json::to_string(&picked).ok())
+        .map(Wanted::Set)
+}
+
 /// A colour written `#rrggbb`, as a colour row holds it.
 #[must_use]
 pub(crate) fn rgb(written: &str) -> Option<[u8; 3]> {
@@ -674,6 +757,143 @@ mod icon_tests {
         harness.get_by_label("none").click();
         harness.run();
         assert_eq!(harness.state(), &Some(true), "none: the default");
+    }
+}
+
+#[cfg(test)]
+mod rule_tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use hydra_ui::condition::{Condition, Flags, World};
+    use hydra_ui::settings::{Page, Row, RowKind, Value};
+
+    use super::{Wanted, condition_row, game_value_row};
+    use crate::highlight_editor::when::Live;
+
+    /// A page of one row, `kind`, holding `value`.
+    fn one_row(kind: RowKind, value: Value) -> (Page, Row) {
+        let row = Row {
+            key: "custom_rule".to_owned(),
+            label: "Rule".to_owned(),
+            help: String::new(),
+            kind,
+            value,
+            here: true,
+            from: None,
+        };
+        let page = Page {
+            id: "widget:1".to_owned(),
+            title: "Low mana".to_owned(),
+            file: "layout".to_owned(),
+            takes: "at once".to_owned(),
+            problem: None,
+            rows: vec![row.clone()],
+        };
+        (page, row)
+    }
+
+    /// What a row asked: the value set, or `None` for its default.
+    type Asked = Option<Option<String>>;
+
+    fn asked(wanted: Wanted) -> Option<String> {
+        match wanted {
+            Wanted::Set(value) => Some(value),
+            Wanted::Default => None,
+        }
+    }
+
+    /// A condition's row draws the When builder over the condition it
+    /// holds, tried on the character; a test added asks for the condition
+    /// in JSON.
+    #[test]
+    fn a_condition_row_builds_with_the_when_builder() {
+        let held = Condition::All {
+            conditions: vec![Condition::Indicator {
+                id: "stunned".to_owned(),
+                active: true,
+            }],
+        };
+        let json = serde_json::to_string(&held).unwrap();
+        let (page, row) = one_row(RowKind::Condition, Value::Text(json));
+        let mut state = crate::fixture::snapshot().state;
+        state.status.set("stunned", true);
+        let flags = Flags::default();
+        let mut harness = Harness::builder().with_size((700.0, 240.0)).build_ui_state(
+            move |ui, said: &mut Asked| {
+                let world = World {
+                    state: &state,
+                    flags: &flags,
+                    statuses: &flags,
+                    unix: 0,
+                };
+                let live = Live {
+                    world: Some(&world),
+                    names: &[],
+                };
+                if let Some(wanted) = condition_row(ui, &page, &row, &row.value, live) {
+                    *said = Some(asked(wanted));
+                }
+            },
+            None,
+        );
+        harness.run();
+        assert!(
+            harness.query_by_label("+ condition").is_some(),
+            "the builder"
+        );
+        assert_eq!(harness.state(), &None, "nothing asked while untouched");
+        harness.get_by_label("+ condition").click();
+        harness.run();
+        let built: Option<Condition> = harness
+            .state()
+            .clone()
+            .flatten()
+            .and_then(|written| serde_json::from_str(&written).ok());
+        let Some(Condition::All { conditions }) = built else {
+            panic!("a condition in JSON: {:?}", harness.state());
+        };
+        assert_eq!(conditions.len(), 2, "a test added");
+    }
+
+    /// A game value's row says the value picked and what it is now, and
+    /// offers the Field widget's picker; a value picked asks for its path.
+    #[test]
+    fn a_game_value_row_picks_from_the_state() {
+        let (page, row) = one_row(
+            RowKind::GameValue,
+            Value::Text(r#"["prepared"]"#.to_owned()),
+        );
+        let mut state = crate::fixture::snapshot().state;
+        state.prepared = Some("Spirit Shield".to_owned());
+        state.right_hand = hydra_model::Hand::Empty;
+        let mut harness = Harness::builder().with_size((700.0, 400.0)).build_ui_state(
+            move |ui, said: &mut Asked| {
+                if let Some(wanted) = game_value_row(ui, &page, &row, &row.value, Some(&state)) {
+                    *said = Some(asked(wanted));
+                }
+            },
+            None,
+        );
+        harness.run();
+        assert!(
+            harness.query_by_label("prepared = Spirit Shield").is_some(),
+            "what it is now"
+        );
+        harness.get_by_label("Pick a value").click();
+        harness.run();
+        // The state's tree, each value a button.
+        harness.get_by_label("right_hand: Empty").click();
+        harness.run();
+        let picked: Option<Vec<String>> = harness
+            .state()
+            .clone()
+            .flatten()
+            .and_then(|written| serde_json::from_str(&written).ok());
+        assert_eq!(
+            picked.and_then(|path| path.first().cloned()).as_deref(),
+            Some("right_hand"),
+            "its path asked"
+        );
     }
 }
 

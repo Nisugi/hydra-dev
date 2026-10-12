@@ -268,70 +268,7 @@ impl Play {
         for holder in &layout.holders {
             let window = holder.holds.title();
             for one in holder.holds.placed() {
-                let rows = match (&one.widget, one.widget.bar_look()) {
-                    (_, Some(default)) => {
-                        let pulse = one.widget == Widget::Pulse;
-                        bar_rows(
-                            layout
-                                .looks
-                                .get(&one.id)
-                                .cloned()
-                                .zip(one.widget.bar_token())
-                                .map(|(look, token)| look.themed(token))
-                                .as_ref(),
-                            &default,
-                            &pictures.overlays,
-                            pulse,
-                        )
-                    }
-                    (Widget::Injuries, None) => {
-                        doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now)
-                    }
-                    (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
-                    (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
-                    (
-                        Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve,
-                        None,
-                    ) => crate::widget::labels::rows(&one.widget, layout.labels.get(&one.id)),
-                    (Widget::Timers, None) => {
-                        let mut rows =
-                            crate::widget::effects::timers_rows(layout.timers.get(&one.id));
-                        rows.push(crate::tracked::table(&self.tracked));
-                        rows.push(crate::widget::circles::row(layout.circles.as_ref()));
-                        rows
-                    }
-                    (Widget::Effects(_) | Widget::Missing, None) => {
-                        vec![
-                            crate::tracked::table(&self.tracked),
-                            crate::widget::circles::row(layout.circles.as_ref()),
-                        ]
-                    }
-                    (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
-                    (Widget::Hotbar, None) => crate::widget::hotbar::rows(
-                        layout.hotbars.get(&one.id),
-                        &self.hotbars.names(),
-                    ),
-                    (Widget::Minimap, None) => {
-                        crate::widget::minimap::look::rows(layout.minimaps.get(&one.id))
-                    }
-                    (Widget::Creatures, None) => {
-                        crate::widget::roster::targets_rows(layout.rosters.get(&one.id))
-                    }
-                    (Widget::Players, None) => {
-                        crate::widget::roster::players_rows(layout.rosters.get(&one.id))
-                    }
-                    (Widget::Npcs | Widget::Objects, None) => {
-                        list_rows(layout.lists.get(&one.id).copied())
-                    }
-                    (Widget::Indicator(_), _) => {
-                        crate::widget::status::indicator_rows(layout.indicators.get(&one.id))
-                    }
-                    (Widget::Story | Widget::Stream(_), None) => {
-                        lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
-                    }
-                    _ => Vec::new(),
-                };
-                let mut rows = rows;
+                let mut rows = self.own_rows(layout, one, pictures, now);
                 // (the Injuries page's text and window under a heading of
                 // their own, over its statuses' buttons)
                 if one.widget == Widget::Injuries {
@@ -346,7 +283,11 @@ impl Play {
                 rows.push(title_row(holder.untitled));
                 rows.push(background_row(holder.background));
                 rows.push(on_top_row(holder.on_top));
-                let name = one.widget.name();
+                // A custom indicator's page is called by its own name.
+                let name = layout.customs.get(&one.id).map_or_else(
+                    || one.widget.name(),
+                    |custom| std::borrow::Cow::Borrowed(custom.name()),
+                );
                 pages.push(Page {
                     id: page_id(one.id),
                     title: window
@@ -361,6 +302,77 @@ impl Play {
         // The window's own page, after its widgets'.
         pages.push(layout.title.page(file));
         pages
+    }
+
+    /// The rows of widget `one`'s page that are its kind's own, before its
+    /// face's, its tab's and its window's; `now` the game's clock, as
+    /// [`Play::widget_pages_at`] has it.
+    fn own_rows(
+        &self,
+        layout: &crate::layout::Layout,
+        one: &crate::layout::Placed,
+        pictures: &Pictures,
+        now: Option<u32>,
+    ) -> Vec<Row> {
+        match (&one.widget, one.widget.bar_look()) {
+            (_, Some(default)) => {
+                let pulse = one.widget == Widget::Pulse;
+                bar_rows(
+                    layout
+                        .looks
+                        .get(&one.id)
+                        .cloned()
+                        .zip(one.widget.bar_token())
+                        .map(|(look, token)| look.themed(token))
+                        .as_ref(),
+                    &default,
+                    &pictures.overlays,
+                    pulse,
+                )
+            }
+            (Widget::Injuries, None) => doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now),
+            (Widget::Room, None) => room_rows(layout.rooms.get(&one.id)),
+            (Widget::Aim, None) => crate::widget::aim::rows(layout.aims.get(&one.id)),
+            (Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve, None) => {
+                crate::widget::labels::rows(&one.widget, layout.labels.get(&one.id))
+            }
+            (Widget::Timers, None) => {
+                let mut rows = crate::widget::effects::timers_rows(layout.timers.get(&one.id));
+                rows.push(crate::tracked::table(&self.tracked));
+                rows.push(crate::widget::circles::row(layout.circles.as_ref()));
+                rows
+            }
+            (Widget::Effects(_) | Widget::Missing, None) => {
+                vec![
+                    crate::tracked::table(&self.tracked),
+                    crate::widget::circles::row(layout.circles.as_ref()),
+                ]
+            }
+            (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
+            (Widget::Hotbar, None) => {
+                crate::widget::hotbar::rows(layout.hotbars.get(&one.id), &self.hotbars.names())
+            }
+            (Widget::Minimap, None) => {
+                crate::widget::minimap::look::rows(layout.minimaps.get(&one.id))
+            }
+            (Widget::Creatures, None) => {
+                crate::widget::roster::targets_rows(layout.rosters.get(&one.id))
+            }
+            (Widget::Players, None) => {
+                crate::widget::roster::players_rows(layout.rosters.get(&one.id))
+            }
+            (Widget::Npcs | Widget::Objects, None) => list_rows(layout.lists.get(&one.id).copied()),
+            (Widget::Indicator(_), _) => {
+                crate::widget::status::indicator_rows(layout.indicators.get(&one.id))
+            }
+            (Widget::CustomIndicator, _) => {
+                crate::widget::custom_indicator::rows(layout.customs.get(&one.id))
+            }
+            (Widget::Story | Widget::Stream(_), None) => {
+                lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Take off every status put on an Infinite puppet from its page: they
@@ -550,6 +562,12 @@ fn layout_change(
             placed,
             &crate::widget::IndicatorLook::default(),
             |look| crate::widget::status::indicator_set(look, key, to),
+        )?,
+        Widget::CustomIndicator => keep(
+            &mut layout.customs,
+            placed,
+            &crate::widget::custom_indicator::CustomIndicator::default(),
+            |custom| crate::widget::custom_indicator::set(custom, key, to),
         )?,
         Widget::Aim => keep(
             &mut layout.aims,

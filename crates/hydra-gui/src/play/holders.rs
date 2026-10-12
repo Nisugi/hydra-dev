@@ -228,6 +228,7 @@ impl Play {
             minimaps: &layout.minimaps,
             faces: &layout.faces,
             indicators: &layout.indicators,
+            customs: &layout.customs,
             tracked: &self.tracked,
             profiles: &self.profiles,
             session,
@@ -250,7 +251,10 @@ impl Play {
                 .engaged
                 .iter()
                 .any(|engaged| engaged.holder == holder.id);
-            let (id, title) = (holder.id, draw::title(&holder.holds, drawing.follows));
+            let (id, title) = (
+                holder.id,
+                draw::title(&holder.holds, drawing.follows, drawing.customs),
+            );
             // Its zone holds it, but a window under a gesture may be carried
             // anywhere in the play area.
             let within = if held {

@@ -28,18 +28,22 @@ const FOUND: usize = 200;
 /// kept under `key`, which every field drawn from one character shares.
 pub(crate) fn draw(ui: &mut egui::Ui, state: Option<&GameState>, path: &[String], key: Id) {
     let value = match state {
-        Some(state) => {
-            let printed = printed(ui, state, key);
-            // Drawn again, so what it shows is never older than the print.
-            ui.ctx().request_repaint_after(EVERY);
-            value(top(&printed.tree), path).unwrap_or_else(|| "not found".to_owned())
-        }
+        Some(state) => read(ui, state, path, key).unwrap_or_else(|| "not found".to_owned()),
         None => "—".to_owned(),
     };
     ui.horizontal(|ui| {
         ui.add(egui::Label::new(value.as_str()).truncate())
             .on_hover_text(format!("{}: {value}", path.join(" › ")));
     });
+}
+
+/// The value at `path` in `state`, said as [`draw`] shows it; none when
+/// nothing is there. The print kept under `key`, and drawn again so what is
+/// read is never older than the print.
+pub(crate) fn read(ui: &egui::Ui, state: &GameState, path: &[String], key: Id) -> Option<String> {
+    let printed = printed(ui, state, key);
+    ui.ctx().request_repaint_after(EVERY);
+    value(top(&printed.tree), path)
 }
 
 /// What a field at `path` is called: its last name, words apart, and the

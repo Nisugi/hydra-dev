@@ -580,6 +580,101 @@ fn an_indicators_page_takes_an_icon() {
     );
 }
 
+/// A custom indicator's page offers its name and its rule before its look
+/// and its window's rows; what is set on it is kept with the layout by the
+/// widget's id, names its page and its window, and goes with the widget.
+#[test]
+fn a_custom_indicators_page_takes_its_rule() {
+    use crate::widget::custom_indicator::{self as custom, CustomIndicator};
+    let mut harness = harness();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::CustomIndicator, None))
+        .unwrap_or_default();
+    harness.run();
+    let page = format!("widget:{placed}");
+    let page_of = |harness: &Harness<'_, Scene>| {
+        harness
+            .state()
+            .play
+            .widget_pages(&crate::play::Pictures::default())
+            .into_iter()
+            .find(|found| found.id == page)
+    };
+    let keys: Vec<String> = page_of(&harness)
+        .map(|found| found.rows.into_iter().map(|row| row.key).collect())
+        .unwrap_or_default();
+    let own = [
+        custom::NAME,
+        custom::BY,
+        custom::WHEN,
+        "indicator_icon",
+        "indicator_size",
+        "indicator_hide",
+        "font",
+        "text_size",
+    ];
+    assert_eq!(
+        keys,
+        own.into_iter().chain(WINDOW_ROWS).collect::<Vec<_>>(),
+        "its own, then its window's"
+    );
+
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, custom::NAME, Some("Low mana"))
+        .expect("a name");
+    play.widget_change(&page, custom::BY, Some("value"))
+        .expect("by a game value");
+    play.widget_change(&page, custom::VALUE, Some(r#"["prepared"]"#))
+        .expect("a value");
+    let kept = layout(&harness).customs.get(&placed).cloned();
+    assert_eq!(
+        kept,
+        Some(CustomIndicator {
+            name: "Low mana".to_owned(),
+            by: custom::By::Value,
+            value: vec!["prepared".to_owned()],
+            ..CustomIndicator::default()
+        })
+    );
+    assert_eq!(
+        page_of(&harness).map(|found| found.title),
+        Some("Low mana".to_owned()),
+        "its page is called by its name"
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.customs.get(&placed),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+
+    harness.run();
+    assert!(
+        harness.query_by_label("Low mana: no").is_some(),
+        "drawn by its name, off: nothing is prepared"
+    );
+
+    let layout = harness.state_mut().play.layout.as_mut().unwrap();
+    let holder = layout
+        .holders
+        .iter()
+        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+        .unwrap();
+    assert_eq!(
+        crate::play::draw::title(&holder.holds, &layout.follows, &layout.customs),
+        "Low mana",
+        "its window is called by its name"
+    );
+    let holder = holder.id;
+    layout.remove_window(holder);
+    assert!(!layout.customs.contains_key(&placed), "gone with it");
+}
+
 #[test]
 fn the_injury_dolls_page_takes_a_picture() {
     let mut harness = harness();

@@ -15,6 +15,73 @@ pub(super) fn viewport() -> egui::ViewportId {
     crate::settings_menu::viewport()
 }
 
+/// The character a custom indicator's rule is tried on as it is built, on
+/// its page: its state, its flags and custom statuses, and its effects'
+/// names to pick from.
+#[derive(Default)]
+struct Tried {
+    /// What it knows, once its feed has seen anything.
+    snapshot: Option<std::sync::Arc<hydra_session::Snapshot>>,
+    /// The flags its triggers set.
+    flags: hydra_ui::condition::Flags,
+    /// The custom statuses its triggers lit.
+    statuses: hydra_ui::condition::Flags,
+    /// Its effects' names, each once.
+    names: Vec<String>,
+}
+
+impl Tried {
+    /// `character`'s, read now; nothing for none.
+    fn of(character: Option<&super::Character>) -> Self {
+        let Some(character) = character else {
+            return Self::default();
+        };
+        let (flags, statuses) = {
+            let story = character.seat.story();
+            (story.flags.clone(), story.statuses.clone())
+        };
+        let snapshot = character.seat.snapshot();
+        let names: std::collections::BTreeSet<String> = snapshot
+            .iter()
+            .flat_map(|snapshot| snapshot.state.effects.iter())
+            .map(|(_, effect)| effect.text.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .collect();
+        Self {
+            snapshot,
+            flags,
+            statuses,
+            names: names.into_iter().collect(),
+        }
+    }
+
+    /// The names the title bar's game values are picked from: what the
+    /// character's state can work out now.
+    fn values(&self) -> Vec<String> {
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.state.value_names())
+            .unwrap_or_default()
+    }
+
+    /// The world a condition is tried in, once its state is known.
+    fn world(&self) -> Option<hydra_ui::condition::World<'_>> {
+        let unix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| {
+                i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+            });
+        self.snapshot
+            .as_ref()
+            .map(|snapshot| hydra_ui::condition::World {
+                state: &snapshot.state,
+                flags: &self.flags,
+                statuses: &self.statuses,
+                unix,
+            })
+    }
+}
+
 impl App {
     /// The settings menu, in a window of its own, while it is open.
     pub(super) fn settings_window(&mut self, context: &egui::Context, glance: &Glance) {
@@ -57,12 +124,8 @@ impl App {
                 character.play.widget_pages_at(&pictures, now)
             })
             .unwrap_or_default();
-        // The names the title bar's game values are picked from: what the
-        // character's state can work out now.
-        let values = shown
-            .and_then(|character| character.seat.snapshot())
-            .map(|snapshot| snapshot.state.value_names())
-            .unwrap_or_default();
+        let tried = Tried::of(shown);
+        let (values, world) = (tried.values(), tried.world());
         let beneath = whose.is_some().then_some(&every_controller);
         let captured = self.pad_for_page.take();
         let view = MenuView {
@@ -93,6 +156,10 @@ impl App {
             values: &values,
             fonts,
             icons: &icons,
+            live: crate::highlight_editor::when::Live {
+                world: world.as_ref(),
+                names: &tried.names,
+            },
         };
         let menu = &mut self.settings;
         // What every pass asks, kept: a click is in the first pass alone.
