@@ -39,9 +39,11 @@ mod edit;
 mod file;
 mod matcher;
 pub mod sound;
+mod vellum;
 mod wrayth;
 
 pub use edit::change;
 pub use file::{FILE, HighlightFile, Mark, Rule, Say};
 pub use matcher::{Fired, Matcher, Response, Timing};
+pub use vellum::{FromVellum, VellumFile, import_vellum};
 pub use wrayth::{Imported, import_wrayth};

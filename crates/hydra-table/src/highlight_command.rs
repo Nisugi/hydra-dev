@@ -6,7 +6,9 @@
 //! - `on <name>` and `off <name>`: a highlight, or a whole category;
 //! - `remove <name>`;
 //! - `import <file>`: a Wrayth settings file's `<strings>`, `<names>` and
-//!   `<ignores>`.
+//!   `<ignores>`; or Vellum's highlights, a `highlights.toml` of its or its
+//!   whole folder, the global file and every character's. A file is told by
+//!   what it holds: Wrayth's is XML, Vellum's TOML.
 //!
 //! The highlights live in `highlights.toml` in the data folder, where every
 //! character's window reads them again within a second of a change.
@@ -17,7 +19,7 @@ use std::sync::Arc;
 
 use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
-use hydra_ui::highlight::{HighlightFile, change, import_wrayth};
+use hydra_ui::highlight::{HighlightFile, VellumFile, change, import_vellum, import_wrayth};
 
 /// What `.highlight help` says.
 const HELP: &[&str] = &[
@@ -25,8 +27,9 @@ const HELP: &[&str] = &[
      hold the words",
     "highlight on|off <name>   a highlight, or a whole category",
     "highlight remove <name>   take a highlight away",
-    "highlight import <file>   a Wrayth settings file's highlights, names and ignores; importing \
-     it again replaces what it brought",
+    "highlight import <file>   a Wrayth settings file's highlights, names and ignores; or Vellum's: \
+     a highlights.toml, or its whole .vellum-fe folder, every character's; importing it again \
+     replaces what it brought",
     "The Highlights button on the hub opens the editor.",
     "Highlights are kept in highlights.toml in Hydra's data folder; sounds are played from its \
      sounds folder.",
@@ -173,18 +176,197 @@ fn list(file: &HighlightFile, words: &str) -> Vec<String> {
     said
 }
 
-/// Import the Wrayth settings file `file` into the highlights file in the
-/// data folder `dir`. What was done.
+/// Import `file` into the highlights file in the data folder `dir`: a
+/// Wrayth settings file, one of Vellum's highlights files, or Vellum's
+/// folder. What was done.
 fn import(dir: &Path, file: &Path) -> Result<String, String> {
-    let xml = std::fs::read_to_string(file)
+    let file = &home_expanded(file);
+    if file.is_dir() {
+        return vellum_folder(dir, file);
+    }
+    let text = std::fs::read_to_string(file)
         .map_err(|why| format!("{} cannot be read: {why}.", file.display()))?;
-    let shown = file.file_name().map_or_else(
+    if text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .starts_with('<')
+    {
+        wrayth(dir, file, &text)
+    } else {
+        vellum_file(dir, file, text)
+    }
+}
+
+/// `path` with a leading `~` as the home folder, as a shell would have it.
+fn home_expanded(path: &Path) -> PathBuf {
+    let Ok(rest) = path.strip_prefix("~") else {
+        return path.to_owned();
+    };
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map_or_else(|| path.to_owned(), |home| PathBuf::from(home).join(rest))
+}
+
+/// The name a file goes by in what is said: its own, without the folders.
+fn file_shown(file: &Path) -> String {
+    file.file_name().map_or_else(
         || file.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// Vellum's folder of highlights: `global/highlights.toml`, every
+/// character's, and `profiles/<character>/highlights.toml`, that
+/// character's alone; `profiles/default` is every character's too.
+fn vellum_files(folder: &Path) -> Result<Vec<VellumFile>, String> {
+    let read = |path: &Path| {
+        std::fs::read_to_string(path)
+            .map_err(|why| format!("{} cannot be read: {why}.", path.display()))
+    };
+    let mut files = Vec::new();
+    let global = folder.join("global").join("highlights.toml");
+    if global.is_file() {
+        files.push(VellumFile {
+            text: read(&global)?,
+            character: None,
+            shown: "global".to_owned(),
+        });
+    }
+    let mut profiles: Vec<(String, PathBuf)> = std::fs::read_dir(folder.join("profiles"))
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .map(|entry| {
+                    let name = entry.file_name().to_string_lossy().into_owned();
+                    (name, entry.path().join("highlights.toml"))
+                })
+                .filter(|(_, path)| path.is_file())
+                .collect()
+        })
+        .unwrap_or_default();
+    profiles.sort_by_key(|(name, _)| name.to_lowercase());
+    for (name, path) in profiles {
+        let character = (!name.eq_ignore_ascii_case("default")).then(|| name.clone());
+        files.push(VellumFile {
+            text: read(&path)?,
+            character,
+            shown: name,
+        });
+    }
+    Ok(files)
+}
+
+/// Import Vellum's folder `folder`: its global highlights and every
+/// character's.
+fn vellum_folder(dir: &Path, folder: &Path) -> Result<String, String> {
+    let files = vellum_files(folder)?;
+    if files.is_empty() {
+        return Err(format!(
+            "{} holds no Vellum highlights: Vellum keeps them in global/highlights.toml and \
+             profiles/<character>/highlights.toml.",
+            folder.display()
+        ));
+    }
+    let characters = files.iter().filter(|file| file.character.is_some()).count();
+    let what = format!(
+        "Vellum's folder {}, {characters} character(s){}",
+        file_shown(folder),
+        if files.iter().any(|file| file.character.is_none()) {
+            " and every character's"
+        } else {
+            ""
+        }
     );
+    vellum(
+        dir,
+        &files,
+        &format!("Vellum: {}", file_shown(folder)),
+        &what,
+    )
+}
+
+/// Import one of Vellum's highlights files, `file`: a character's when it
+/// sits in `profiles/<character>/`, every character's otherwise.
+fn vellum_file(dir: &Path, file: &Path, text: String) -> Result<String, String> {
+    let character = file
+        .parent()
+        .filter(|parent| {
+            parent
+                .parent()
+                .and_then(Path::file_name)
+                .is_some_and(|profiles| profiles.eq_ignore_ascii_case("profiles"))
+        })
+        .and_then(Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .filter(|name| !name.eq_ignore_ascii_case("default"));
+    let shown = character.clone().unwrap_or_else(|| file_shown(file));
+    let what = match &character {
+        Some(name) => format!("Vellum's highlights for {name}"),
+        None => format!("Vellum's {}", file_shown(file)),
+    };
+    let origin = format!("Vellum: {shown}");
+    let files = [VellumFile {
+        text,
+        character,
+        shown,
+    }];
+    vellum(dir, &files, &origin, &what)
+}
+
+/// Import Vellum's `files` with `origin`, saying they were `what`.
+fn vellum(dir: &Path, files: &[VellumFile], origin: &str, what: &str) -> Result<String, String> {
+    let imported = change(dir, |highlights| import_vellum(highlights, files, origin))
+        .map_err(|why| format!("{why}. Nothing was imported."))?;
+    let mut said = format!("Highlights: from {what}, {} highlight(s)", imported.count);
+    if imported.replaced > 0 {
+        let _ = write!(
+            said,
+            ", in place of the {} it brought before",
+            imported.replaced
+        );
+    }
+    said.push('.');
+    said.push_str(&sounds_said(dir, imported.sounds));
+    said.push_str(&left_out(&imported.notes));
+    Ok(said)
+}
+
+/// What is said of `sounds` highlights that play a sound: where their
+/// files go.
+fn sounds_said(dir: &Path, sounds: usize) -> String {
+    if sounds == 0 {
+        return String::new();
+    }
+    format!(
+        " {sounds} play a sound: put the files in {}.",
+        dir.join("sounds").display()
+    )
+}
+
+/// What is said of what an import left out: the first three, and how many
+/// more.
+fn left_out(notes: &[String]) -> String {
+    if notes.is_empty() {
+        return String::new();
+    }
+    let more = notes.len().saturating_sub(3);
+    format!(
+        " Left out: {}{}.",
+        notes[..notes.len().min(3)].join("; "),
+        if more > 0 {
+            format!("; and {more} more")
+        } else {
+            String::new()
+        }
+    )
+}
+
+/// Import the Wrayth settings file `file`, its text `xml`.
+fn wrayth(dir: &Path, file: &Path, xml: &str) -> Result<String, String> {
+    let shown = file_shown(file);
     let origin = format!("Wrayth: {shown}");
     let (imported, ignores_on) = change(dir, |highlights| {
-        let imported = import_wrayth(highlights, &xml, &origin)
+        let imported = import_wrayth(highlights, xml, &origin)
             .map_err(|why| format!("{}: {why}.", file.display()))?;
         Ok((imported, highlights.category_on("Wrayth ignores")))
     })
@@ -204,27 +386,8 @@ fn import(dir: &Path, file: &Path) -> Result<String, String> {
     if ignores > 0 && !ignores_on {
         said.push_str(" The ignores are off, as Wrayth had them.");
     }
-    if imported.sounds > 0 {
-        let _ = write!(
-            said,
-            " {} play a sound: put the files in {}.",
-            imported.sounds,
-            dir.join("sounds").display()
-        );
-    }
-    if !imported.notes.is_empty() {
-        let more = imported.notes.len().saturating_sub(3);
-        let _ = write!(
-            said,
-            " Left out: {}{}.",
-            imported.notes[..imported.notes.len().min(3)].join("; "),
-            if more > 0 {
-                format!("; and {more} more")
-            } else {
-                String::new()
-            }
-        );
-    }
+    said.push_str(&sounds_said(dir, imported.sounds));
+    said.push_str(&left_out(&imported.notes));
     Ok(said)
 }
 
@@ -298,5 +461,61 @@ mod tests {
             "[highlight.x]\nlook = 3\n"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Vellum's folder is imported at once: its global highlights every
+    /// character's, each character's own to that character, and copies
+    /// alike made one. A Vellum file alone is told from Wrayth's by what it
+    /// holds, and is its character's by the folder it sits in.
+    #[test]
+    fn vellums_folder_and_a_file_of_it_are_imported() {
+        let root =
+            std::env::temp_dir().join(format!("hydra-highlight-vellum-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (dir, vellum) = (root.join("data"), root.join(".vellum-fe"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let friends = "[friends]\npattern = \"Mandrill\"\nfg = \"#ff00ff\"\nbold = true\n";
+        for (folder, text) in [
+            (
+                "global",
+                "[ambient]\npattern = \"A cool breeze\"\nsquelch = true\n",
+            ),
+            ("profiles/Abem", friends),
+            ("profiles/Cogruel", friends),
+        ] {
+            let folder = vellum.join(folder);
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join("highlights.toml"), text).unwrap();
+        }
+
+        let said = import(&dir, &vellum).unwrap();
+        assert!(
+            said.contains(
+                "from Vellum's folder .vellum-fe, 2 character(s) and every character's, \
+                 2 highlight(s)"
+            ),
+            "{said}"
+        );
+        assert!(said.contains("Left out: bold, on 1 highlight(s)"), "{said}");
+        let file = HighlightFile::load(&dir).unwrap();
+        assert!(file.rules["ambient"].characters.is_empty(), "everyone's");
+        assert_eq!(file.rules["friends"].characters, ["Abem", "Cogruel"]);
+        let said = import(&dir, &vellum).unwrap();
+        assert!(said.contains("in place of the 2"), "{said}");
+
+        let abem = vellum.join("profiles").join("Abem").join("highlights.toml");
+        let said = import(&dir, &abem).unwrap();
+        assert!(
+            said.contains("from Vellum's highlights for Abem, 1 highlight(s)"),
+            "{said}"
+        );
+        let file = HighlightFile::load(&dir).unwrap();
+        assert_eq!(file.rules["friends (2)"].characters, ["Abem"]);
+
+        let empty = root.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let refused = import(&dir, &empty).unwrap_err();
+        assert!(refused.contains("holds no Vellum highlights"), "{refused}");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
