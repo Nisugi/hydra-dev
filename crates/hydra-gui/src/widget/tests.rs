@@ -259,7 +259,7 @@ fn numbers_are_grouped_as_the_game_writes_them() {
     }
 }
 
-/// Each indicator says whether it is on, off, or not yet told.
+/// Each indicator says whether it is on, off, or not reported yet.
 #[test]
 fn an_indicator_says_whether_it_is_on() {
     let mut ashryn = snapshot();
@@ -269,8 +269,8 @@ fn an_indicator_says_whether_it_is_on() {
     for label in [
         "Stunned: yes",
         "Hidden: no",
-        "Poisoned: unknown",
-        "Grouped: unknown",
+        "Poisoned: not reported yet",
+        "Grouped: not reported yet",
     ] {
         assert!(harness.query_by_label(label).is_some(), "{label}");
     }
@@ -325,7 +325,7 @@ fn time_left_reads_as_a_clock() {
 }
 
 /// Indicators and a list of effects as drawn: some indicators on, some
-/// off, one never told; buffs, full and less so.
+/// off, and one never told, drawn off as well; buffs, full and less so.
 #[test]
 fn indicators_and_effects_as_drawn() {
     let mut ashryn = snapshot();
@@ -389,6 +389,10 @@ fn indicators_and_effects_as_drawn() {
             });
         });
     harness.run();
+    assert!(
+        harness.query_by_label("Dead: not reported yet").is_some(),
+        "drawn off, and said as it is"
+    );
     crate::fixture::picture(&mut harness, "status");
 }
 

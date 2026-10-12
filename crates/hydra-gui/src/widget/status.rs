@@ -208,8 +208,9 @@ impl Category {
 }
 
 /// An indicator, filling what it is given: lit in its colour when on, dim
-/// when off, and asking when the game has not said. A screen reader hears
-/// which: *"Stunned: yes"*.
+/// when off. One the game has not reported since the character came in is
+/// drawn off, as every condition reads it, and its hover says so. A screen
+/// reader hears which: *"Stunned: yes"*, *"Bleeding: not reported yet"*.
 pub(super) fn indicator(
     ui: &mut egui::Ui,
     indicator: Indicator,
@@ -230,7 +231,7 @@ pub(super) fn indicator(
     let said = match known {
         Some(true) => "yes",
         Some(false) => "no",
-        None => "unknown",
+        None => "not reported yet",
     };
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{name}: {said}"))
@@ -238,29 +239,30 @@ pub(super) fn indicator(
     let lit = theme::color(ui.ctx(), indicator.token());
     let painter = ui.painter();
     let rect = rect.shrink(1.0);
-    let (text, color) = match known {
-        Some(true) => {
-            painter.rect_filled(rect, theme::corner(ui.ctx()), lit);
-            (name.to_owned(), readable_on(lit))
-        }
-        Some(false) => {
-            painter.rect_stroke(
-                rect,
-                theme::corner(ui.ctx()),
-                Stroke::new(1.0, ui.visuals().weak_text_color()),
-                StrokeKind::Inside,
-            );
-            (name.to_owned(), ui.visuals().weak_text_color())
-        }
-        None => (format!("{name} ?"), ui.visuals().weak_text_color()),
+    let color = if known == Some(true) {
+        painter.rect_filled(rect, theme::corner(ui.ctx()), lit);
+        readable_on(lit)
+    } else {
+        painter.rect_stroke(
+            rect,
+            theme::corner(ui.ctx()),
+            Stroke::new(1.0, ui.visuals().weak_text_color()),
+            StrokeKind::Inside,
+        );
+        ui.visuals().weak_text_color()
     };
     painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
-        text,
+        name,
         FontId::proportional(12.0),
         color,
     );
+    if known.is_none() {
+        response.on_hover_text(format!(
+            "{name}: the game has not reported it since this character came in, so it counts as off."
+        ));
+    }
 }
 
 /// The custom statuses `lit` at server second `now`, each lit with its name
