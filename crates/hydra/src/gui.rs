@@ -132,7 +132,7 @@ pub(crate) fn run(
             used = true;
             windows.store(true, Ordering::Relaxed);
             crate::started::stage("the windows are opening");
-            hydra_gui::first_frame(|| crate::started::stage("the first frame is drawn"));
+            hydra_gui::opening(crate::started::stage);
             let shown = hydra_mem::part(hydra_mem::Part::Windows, || {
                 hydra_gui::run(sessions.clone(), runtime.handle().clone(), &data, how)
             });

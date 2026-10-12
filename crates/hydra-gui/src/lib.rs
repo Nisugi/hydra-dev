@@ -56,26 +56,36 @@ use hydra_board::{disk, highlights, own, seat, sessions, store, trainer};
 
 pub use app::{TITLE, run};
 
-/// What is told once the windows have drawn their first frame, by the run
-/// that opens them next: the end of a start, for its log.
-static FIRST_FRAME: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> =
-    std::sync::Mutex::new(None);
+/// What is told of the windows' opening, stage by stage, for a start's log:
+/// the window and its graphics ready, the app built, the first frame drawn.
+type Told = Box<dyn Fn(&str) + Send>;
 
-/// Call `told` once, when the windows next draw their first frame.
-pub fn first_frame(told: impl FnOnce() + Send + 'static) {
-    if let Ok(mut first) = FIRST_FRAME.lock() {
-        *first = Some(Box::new(told));
+static OPENING: std::sync::Mutex<Option<Told>> = std::sync::Mutex::new(None);
+
+/// Call `told` with each stage of the windows' opening, up to the first
+/// frame drawn, the next time they open.
+pub fn opening(told: impl Fn(&str) + Send + 'static) {
+    if let Ok(mut telling) = OPENING.lock() {
+        *telling = Some(Box::new(told));
     }
 }
 
-/// A frame is drawn: whoever waited for the first is told.
-pub(crate) fn frame_drawn() {
-    if let Ok(mut first) = FIRST_FRAME.lock()
-        && let Some(told) = first.take()
+/// A stage of the opening is done: whoever asked is told; the last stage
+/// is the first frame, and nothing is told after it.
+pub(crate) fn opened(stage: &str) {
+    let last = stage == FIRST_FRAME;
+    if let Ok(mut telling) = OPENING.lock()
+        && let Some(told) = telling.as_ref()
     {
-        told();
+        told(stage);
+        if last {
+            *telling = None;
+        }
     }
 }
+
+/// The opening's last stage.
+pub(crate) const FIRST_FRAME: &str = "the first frame is drawn";
 use hydra_board::{Seat, WebAt};
 
 /// A seat's play window, as egui knows it: a native window of its own.

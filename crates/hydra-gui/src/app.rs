@@ -887,7 +887,7 @@ impl eframe::App for App {
             cfg!(target_os = "macos"),
         );
         self.draw(ui);
-        crate::frame_drawn();
+        crate::opened(crate::FIRST_FRAME);
     }
 }
 
@@ -984,19 +984,41 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// How the windows are drawn: on Windows by DirectX 12 alone. wgpu otherwise
-/// opens every graphics API it knows to choose among them, and each loads its
-/// driver for the life of the process, Vulkan's beside DirectX's, a hundred
-/// megabytes and more of driver for nothing. `WGPU_BACKEND` still chooses.
+/// How the windows are drawn: on Windows by one graphics API alone, Vulkan
+/// where the computer's graphics card has it and DirectX 12 otherwise.
+/// wgpu otherwise opens every API it knows to choose among them, and each
+/// loads its driver for the life of the process, Vulkan's beside
+/// DirectX's, a hundred megabytes and more of driver for nothing. Vulkan
+/// first: DirectX 12's device can take half a minute to open on some
+/// computers, with overlays and drivers in its way, where Vulkan's opens at
+/// once. `WGPU_BACKEND` still chooses.
 fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
     let mut config = eframe::egui_wgpu::WgpuConfiguration::default();
     if cfg!(windows)
         && eframe::wgpu::Backends::from_env().is_none()
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut config.wgpu_setup
     {
-        create.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        create.instance_descriptor.backends = windows_backend();
     }
     config
+}
+
+/// Vulkan, when a graphics card here answers to it; DirectX 12 otherwise.
+/// Asked of a Vulkan instance of its own, before the windows' own is made:
+/// the driver it loads is the one the windows then use.
+fn windows_backend() -> eframe::wgpu::Backends {
+    use eframe::wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
+    let mut asked = InstanceDescriptor::new_without_display_handle();
+    asked.backends = Backends::VULKAN;
+    let probe = Instance::new(asked);
+    let card = pollster::block_on(probe.enumerate_adapters(Backends::VULKAN))
+        .iter()
+        .any(|adapter| adapter.get_info().device_type != DeviceType::Cpu);
+    if card {
+        Backends::VULKAN
+    } else {
+        Backends::DX12
+    }
 }
 
 /// Open the windows over `sessions` -- the hub shown or hidden as `open`
@@ -1036,6 +1058,7 @@ pub fn run(
         TITLE,
         options,
         Box::new(move |creation| {
+            crate::opened("the window and its graphics are ready");
             sessions
                 .wake()
                 .opened(std::sync::Arc::new(crate::EguiWindows(
@@ -1046,6 +1069,7 @@ pub fn run(
                 crate::widget::infinite::open(creation, &data);
             });
             let mut app = App::new(sessions, runtime, &data);
+            crate::opened("the app is built");
             if hidden {
                 app.hub_shown = HubShown::Hiding;
             }

@@ -2459,6 +2459,7 @@ dependencies = [
  "image",
  "injury_doll",
  "notify-rust",
+ "pollster",
  "qrcode",
  "reqwest",
  "rodio",

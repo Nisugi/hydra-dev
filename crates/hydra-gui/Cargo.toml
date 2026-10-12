@@ -73,6 +73,8 @@ tts = { version = "0.26", optional = true }
 # Each character's feed runs on the binary's runtime, beside its session:
 # the window has the main thread.
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+# The Vulkan probe before the windows open, waited for in place.
+pollster = "0.4"
 # A game controller's buttons, read each frame. Optional at build time, on
 # by default: on Linux it needs libudev.
 gilrs = { version = "0.11", optional = true }
