@@ -135,6 +135,10 @@ pub(crate) struct Layout {
     /// Each minimap's zooms and maps next door, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) minimaps: BTreeMap<u32, crate::widget::minimap::MinimapLook>,
+    /// Each indicator widget's look, by id: a pill or an icon, hidden while
+    /// off or not.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) indicators: BTreeMap<u32, crate::widget::IndicatorLook>,
     /// A font or size of a widget's own, by id, over its kind's in the
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -292,6 +296,7 @@ impl Layout {
             timers: BTreeMap::new(),
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
+            indicators: BTreeMap::new(),
             drawers: Drawers::default(),
             arranged: Some([area.x, area.y]),
         };

@@ -45,15 +45,25 @@ pub(crate) struct Menu {
     note: Option<String>,
 }
 
+/// What a row that picks from what there is offers: the fonts, and the
+/// icons folder's sheets and pictures.
+#[derive(Clone, Copy)]
+pub(crate) struct Pickers<'a> {
+    /// The fonts a font's row offers.
+    pub(crate) fonts: &'a crate::fonts::Names,
+    /// The icons an icon's row offers.
+    pub(crate) icons: &'a crate::hotbar_editor::icon::Folder,
+}
+
 impl Menu {
     /// Draw `page`, and what it last said; the change asked, if one was.
     pub(crate) fn page(
         &mut self,
         ui: &mut egui::Ui,
         page: &Page,
-        fonts: &crate::fonts::Names,
+        pickers: Pickers<'_>,
     ) -> Option<Change> {
-        let change = self.page_drawn(ui, "", page, fonts);
+        let change = self.page_drawn(ui, "", page, pickers);
         if let Some(note) = &self.note {
             ui.colored_label(ui.visuals().error_fg_color, note);
         }
@@ -66,7 +76,7 @@ impl Menu {
         ui: &mut egui::Ui,
         character: &str,
         page: &Page,
-        fonts: &crate::fonts::Names,
+        pickers: Pickers<'_>,
     ) -> Option<Change> {
         ui.strong(&page.title);
         ui.weak(format!(
@@ -112,7 +122,7 @@ impl Menu {
                                 ui.end_row();
                             }
                             table = this;
-                            if let Some(asked) = self.row(ui, page, row, fonts) {
+                            if let Some(asked) = self.row(ui, page, row, pickers) {
                                 wanted = Some(Change {
                                     character: character.to_owned(),
                                     page: page.id.clone(),
@@ -163,7 +173,7 @@ impl Menu {
         ui: &mut egui::Ui,
         page: &Page,
         row: &Row,
-        fonts: &crate::fonts::Names,
+        pickers: Pickers<'_>,
     ) -> Option<Wanted> {
         let label = ui.label(&row.label).on_hover_text(&row.help);
         let mut wanted = None;
@@ -219,7 +229,8 @@ impl Menu {
             (RowKind::TimeOfDay, value) => wanted = clock_row(ui, row, value),
             // (drawn by the page: `page_drawn`)
             (RowKind::Buttons(_) | RowKind::Heading, _) => {}
-            (RowKind::Font, value) => wanted = font_row(ui, page, row, value, fonts),
+            (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
+            (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
             (RowKind::Map, value) => {
                 // Read-only, whatever the value: a hunt page shows a
                 // character's own setting, or a table of targets, as words.
@@ -437,7 +448,8 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Table(_)
         | RowKind::TimeOfDay
         | RowKind::Buttons(_)
-        | RowKind::Heading => Err("changed another way".to_owned()),
+        | RowKind::Heading
+        | RowKind::Icon => Err("changed another way".to_owned()),
     }
 }
 
@@ -567,6 +579,34 @@ fn font_row(
         .then(|| chosen.map_or(Wanted::Default, Wanted::Set))
 }
 
+/// An icon's row: picked as a hotbar button's icon is, from the icons
+/// folder's sheets and pictures (`hotbar_editor::icon::icon_ui`); none,
+/// the default. What it asks: the icon in JSON, as the row holds it.
+fn icon_row(
+    ui: &mut egui::Ui,
+    page: &Page,
+    row: &Row,
+    value: &Value,
+    icons: &crate::hotbar_editor::icon::Folder,
+) -> Option<Wanted> {
+    let before: Option<hydra_ui::hotbar::Icon> = match value {
+        Value::Text(written) => serde_json::from_str(written).ok(),
+        _ => None,
+    };
+    let mut icon = before.clone();
+    ui.vertical(|ui| {
+        let salt = format!("{}/{}", page.id, row.key);
+        crate::hotbar_editor::icon::icon_ui(ui, &mut icon, icons, &salt);
+    });
+    if icon == before {
+        return None;
+    }
+    match icon.filter(|icon| icon.art != hydra_ui::hotbar::Art::None) {
+        Some(icon) => serde_json::to_string(&icon).ok().map(Wanted::Set),
+        None => Some(Wanted::Default),
+    }
+}
+
 /// A colour written `#rrggbb`, as a colour row holds it.
 #[must_use]
 pub(crate) fn rgb(written: &str) -> Option<[u8; 3]> {
@@ -587,6 +627,54 @@ pub(crate) fn hex([red, green, blue]: [u8; 3]) -> String {
 /// `text` as a TOML string: in quotes, a quote or a backslash in it escaped.
 fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
+}
+
+#[cfg(test)]
+mod icon_tests {
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use hydra_ui::hotbar::{Art, Icon};
+    use hydra_ui::settings::{Page, Row, RowKind, Value};
+
+    use super::{Wanted, icon_row};
+
+    /// An icon's row draws the hotbar editor's picker over the icon it
+    /// holds; choosing none asks for the default, taking the icon away.
+    #[test]
+    fn an_icon_row_offers_the_icon_picker() {
+        let icon = Icon::of(Art::Image("sword.png".to_owned()));
+        let row = Row {
+            key: "indicator_icon".to_owned(),
+            label: "Icon".to_owned(),
+            help: String::new(),
+            kind: RowKind::Icon,
+            value: Value::Text(serde_json::to_string(&icon).unwrap()),
+            here: true,
+            from: None,
+        };
+        let page = Page {
+            id: "widget:1".to_owned(),
+            title: "Stunned".to_owned(),
+            file: "layout".to_owned(),
+            takes: "at once".to_owned(),
+            problem: None,
+            rows: vec![row.clone()],
+        };
+        let folder = crate::hotbar_editor::icon::Folder::default();
+        let mut harness = Harness::builder().with_size((500.0, 200.0)).build_ui_state(
+            move |ui, asked: &mut Option<bool>| {
+                if let Some(wanted) = icon_row(ui, &page, &row, &row.value, &folder) {
+                    *asked = Some(matches!(wanted, Wanted::Default));
+                }
+            },
+            None,
+        );
+        harness.run();
+        assert!(harness.query_by_label("an image").is_some(), "the picker");
+        harness.get_by_label("none").click();
+        harness.run();
+        assert_eq!(harness.state(), &Some(true), "none: the default");
+    }
 }
 
 #[cfg(test)]

@@ -323,6 +323,9 @@ impl Play {
                     (Widget::Npcs | Widget::Objects, None) => {
                         list_rows(layout.lists.get(&one.id).copied())
                     }
+                    (Widget::Indicator(_), _) => {
+                        crate::widget::status::indicator_rows(layout.indicators.get(&one.id))
+                    }
                     (Widget::Story | Widget::Stream(_), None) => {
                         lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
                     }
@@ -541,6 +544,12 @@ fn layout_change(
             placed,
             &crate::widget::labels::LabelLook::default(),
             |look| crate::widget::labels::set(look, key, to),
+        )?,
+        Widget::Indicator(_) => keep(
+            &mut layout.indicators,
+            placed,
+            &crate::widget::IndicatorLook::default(),
+            |look| crate::widget::status::indicator_set(look, key, to),
         )?,
         Widget::Aim => keep(
             &mut layout.aims,

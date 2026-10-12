@@ -25,7 +25,7 @@ use super::Clicked;
 
 mod face;
 
-pub(crate) use face::Icons;
+pub(crate) use face::{Icons, paint_icon};
 
 /// A button's size when its bar does not say, in points.
 const WIDTH: u16 = 72;

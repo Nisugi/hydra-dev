@@ -9,7 +9,7 @@
 //! each file kept.
 
 mod button;
-mod icon;
+pub(crate) mod icon;
 mod said;
 
 pub(crate) use icon::{Adding, Folder};

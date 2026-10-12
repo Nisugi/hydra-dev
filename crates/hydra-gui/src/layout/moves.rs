@@ -142,6 +142,7 @@ impl Layout {
         self.labels.remove(&id);
         self.tabs.remove(&id);
         self.rosters.remove(&id);
+        self.indicators.remove(&id);
     }
 
     /// Window `holder` behind every other: first among the holders, which

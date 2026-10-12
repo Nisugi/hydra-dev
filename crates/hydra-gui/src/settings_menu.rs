@@ -85,9 +85,21 @@ pub(crate) struct MenuView<'a> {
     pub(crate) widgets: &'a [Page],
     /// The fonts a font's row offers.
     pub(crate) fonts: &'a crate::fonts::Names,
+    /// The icons an icon's row offers: the shown character's icons folder.
+    pub(crate) icons: &'a crate::hotbar_editor::icon::Folder,
     /// The names the model works a value out by, for the title bar's game
     /// values (`GameState::value_names`).
     pub(crate) values: &'a [String],
+}
+
+impl MenuView<'_> {
+    /// What the pages' picking rows offer.
+    fn pickers(&self) -> crate::menu::Pickers<'_> {
+        crate::menu::Pickers {
+            fonts: self.fonts,
+            icons: self.icons,
+        }
+    }
 }
 
 /// A roster character's name for the binary: `GAME:Name`.
@@ -243,7 +255,7 @@ impl SettingsMenu {
                             if page.id == crate::play::titlebar::PAGE {
                                 self.titlebar.show(ui, page, view.values)
                             } else {
-                                self.rows.page(ui, page, view.fonts)
+                                self.rows.page(ui, page, view.pickers())
                             }
                         })
                         .inner
@@ -409,7 +421,7 @@ impl SettingsMenu {
                     .iter()
                     .find(|page| self.page.as_deref() == Some(page.id.as_str()));
                 if let Some(page) = page
-                    && let Some(change) = self.rows.page(ui, page, view.fonts)
+                    && let Some(change) = self.rows.page(ui, page, view.pickers())
                 {
                     self.note = None;
                     asked = Some(MenuAsked::Own {

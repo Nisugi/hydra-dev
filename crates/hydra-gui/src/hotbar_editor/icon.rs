@@ -56,7 +56,7 @@ enum Kind {
 
 /// `icon` edited in `ui`: none, a sheet's cell, or an image; grey; its
 /// border. `salt` keeps two apart.
-pub(super) fn icon_ui(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder, salt: &str) {
+pub(crate) fn icon_ui(ui: &mut egui::Ui, icon: &mut Option<Icon>, folder: &Folder, salt: &str) {
     ui.push_id(("hotbar-icon", salt), |ui| {
         let kind = match icon.as_ref().map(|icon| &icon.art) {
             None | Some(Art::None) => Kind::None,

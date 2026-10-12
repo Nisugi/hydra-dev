@@ -154,6 +154,9 @@ pub(crate) struct App {
     /// The fonts a theme may name, for the editor: looked for when it
     /// first opens.
     font_names: Option<crate::theme_editor::Names>,
+    /// The icons folder an icon's row on the settings menu offers, and when
+    /// it was read: read again at most once a second.
+    icon_folder: Option<(std::time::Instant, crate::hotbar_editor::icon::Folder)>,
     /// The type of the theme Hydra wears: its fonts are given to egui with
     /// each character's own.
     hub_kind: hydra_ui::theme::Type,
@@ -241,6 +244,7 @@ impl App {
             fonts: crate::fonts::Fonts::new(data),
             worn_fonts: std::collections::BTreeSet::new(),
             font_names: None,
+            icon_folder: None,
             hub_kind: hydra_ui::theme::Type::default(),
             looks: looks::Looks::default(),
             theme_files: Vec::new(),

@@ -8,6 +8,9 @@ use hydra_model::GameState;
 use hydra_model::state::world::Pulse;
 use serde::{Deserialize, Serialize};
 
+use hydra_ui::hotbar::Icon;
+use hydra_ui::settings::{Row, RowKind, Value};
+
 use crate::bar::{Amount, Bar};
 use crate::theme::{self, T, readable_on};
 use crate::widget::LINE;
@@ -207,15 +210,152 @@ impl Category {
     }
 }
 
+/// How an indicator widget is drawn, chosen on its page: a pill lit in its
+/// colour, or an icon, grey and faded while it is off; and nothing at all
+/// while it is off, when chosen.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct IndicatorLook {
+    /// The icon drawn in place of the pill: a cell of one of the icons
+    /// folder's sheets, or a picture in it. None, the pill.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) icon: Option<Icon>,
+    /// The icon's edge, in points; none, as big as its room lets it be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) size: Option<u32>,
+    /// Nothing is drawn while it is off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hide_off: bool,
+}
+
+/// An indicator widget's look, with the icons folder its icon is found in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct IndicatorShown {
+    /// Its look.
+    pub(crate) look: IndicatorLook,
+    /// The icons folder and its sheets.
+    pub(crate) icons: crate::widget::hotbar::Icons,
+}
+
+/// The key of an indicator's page row for its icon.
+pub(crate) const ICON: &str = "indicator_icon";
+/// The key of an indicator's page row for its icon's size.
+pub(crate) const SIZE: &str = "indicator_size";
+/// The key of an indicator's page row for hiding it while off.
+pub(crate) const HIDE: &str = "indicator_hide";
+
+/// The smallest and largest an indicator's icon may be asked to be.
+const SIZES: (u32, u32) = (8, 512);
+
+/// An indicator widget's page rows: its icon, its size, hiding while off.
+pub(crate) fn indicator_rows(look: Option<&IndicatorLook>) -> Vec<Row> {
+    let look = look.cloned().unwrap_or_default();
+    vec![
+        Row {
+            key: ICON.to_owned(),
+            label: "Icon".to_owned(),
+            help: "Drawn in place of the pill: a cell of one of the icons folder's sheets, or \
+                   a picture in it. Lit, in its own colours; off, grey and faded."
+                .to_owned(),
+            kind: RowKind::Icon,
+            value: look
+                .icon
+                .as_ref()
+                .and_then(|icon| serde_json::to_string(icon).ok())
+                .map_or(Value::Unset, Value::Text),
+            here: look.icon.is_some(),
+            from: None,
+        },
+        Row {
+            key: SIZE.to_owned(),
+            label: "Icon size".to_owned(),
+            help: format!(
+                "The icon's edge, in points, {} to {}; unset, as big as its window lets it be. \
+                 A window smaller than it draws it smaller.",
+                SIZES.0, SIZES.1
+            ),
+            kind: RowKind::Whole {
+                min: SIZES.0,
+                max: SIZES.1,
+            },
+            value: look
+                .size
+                .map_or(Value::Unset, |size| Value::Text(size.to_string())),
+            here: look.size.is_some(),
+            from: None,
+        },
+        Row {
+            key: HIDE.to_owned(),
+            label: "Hide when not lit".to_owned(),
+            help: "Nothing is drawn while it is off: an icon floating in a clear window shows \
+                   only while it is lit."
+                .to_owned(),
+            kind: RowKind::Toggle,
+            value: Value::On(look.hide_off),
+            here: look.hide_off,
+            from: None,
+        },
+    ]
+}
+
+/// `key`, one of an indicator's page rows, set to `to` in `look`; back to
+/// its default with none.
+///
+/// # Errors
+///
+/// The key is not an indicator's, or `to` does not read as its row's.
+pub(crate) fn indicator_set(
+    look: &mut IndicatorLook,
+    key: &str,
+    to: Option<&str>,
+) -> Result<(), String> {
+    match key {
+        ICON => {
+            look.icon = match to {
+                None => None,
+                Some(written) => Some(
+                    serde_json::from_str(written)
+                        .map_err(|why| format!("That is not an icon: {why}."))?,
+                ),
+            };
+        }
+        SIZE => {
+            look.size = match to.map(str::trim) {
+                None => None,
+                Some(written) => Some(
+                    written
+                        .parse::<u32>()
+                        .ok()
+                        .filter(|size| (SIZES.0..=SIZES.1).contains(size))
+                        .ok_or_else(|| {
+                            format!("`{written}` is not a size, {} to {}.", SIZES.0, SIZES.1)
+                        })?,
+                ),
+            };
+        }
+        HIDE => {
+            look.hide_off = match to {
+                None | Some("off") => false,
+                Some("on") => true,
+                Some(other) => return Err(format!("`{other}` is not on or off.")),
+            };
+        }
+        other => return Err(format!("An indicator has no `{other}`.")),
+    }
+    Ok(())
+}
+
 /// An indicator, filling what it is given: lit in its colour when on, dim
-/// when off. One the game has not reported since the character came in is
-/// drawn off, as every condition reads it, and its hover says so. A screen
-/// reader hears which: *"Stunned: yes"*, *"Bleeding: not reported yet"*.
+/// when off; or its icon, when its look has one, grey and faded while off;
+/// or nothing while off, when its look says. One the game has not reported
+/// since the character came in is drawn off, as every condition reads it,
+/// and its hover says so. A screen reader hears which: *"Stunned: yes"*,
+/// *"Bleeding: not reported yet"*.
 pub(super) fn indicator(
     ui: &mut egui::Ui,
     indicator: Indicator,
     state: Option<&GameState>,
     name: &str,
+    shown: Option<&IndicatorShown>,
 ) {
     let known = state.and_then(|state| {
         state
@@ -223,10 +363,27 @@ pub(super) fn indicator(
             .is_known(indicator.id())
             .then(|| state.status.get(indicator.id()))
     });
-    let size = Vec2::new(
-        ui.available_width(),
-        LINE.min(ui.available_height().max(LINE)),
-    );
+    let lit = known == Some(true);
+    let look = shown.map(|shown| &shown.look);
+    let iconed = shown.and_then(|shown| shown.look.icon.as_ref().map(|icon| (icon, shown)));
+    // An icon takes the room it is given, up to its size; a pill, a line.
+    let size = match iconed {
+        Some(_) => {
+            let room = ui.available_size().max(Vec2::splat(LINE));
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "an icon is a few hundred points"
+            )]
+            let most = look
+                .and_then(|look| look.size)
+                .map_or(f32::INFINITY, |size| size as f32);
+            Vec2::new(room.x, room.y.min(most))
+        }
+        None => Vec2::new(
+            ui.available_width(),
+            LINE.min(ui.available_height().max(LINE)),
+        ),
+    };
     let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
     let said = match known {
         Some(true) => "yes",
@@ -236,12 +393,39 @@ pub(super) fn indicator(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Label, true, format!("{name}: {said}"))
     });
-    let lit = theme::color(ui.ctx(), indicator.token());
+    if known.is_none() {
+        response.clone().on_hover_text(format!(
+            "{name}: the game has not reported it since this character came in, so it counts as off."
+        ));
+    }
+    if !lit && look.is_some_and(|look| look.hide_off) {
+        return;
+    }
     let painter = ui.painter();
+    if let Some((icon, shown)) = iconed {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "an icon is a few hundred points"
+        )]
+        let most = shown.look.size.map_or(f32::INFINITY, |size| size as f32);
+        let edge = rect.width().min(rect.height()).min(most);
+        let place = egui::Rect::from_center_size(rect.center(), Vec2::splat(edge));
+        let drawn = crate::widget::hotbar::paint_icon(
+            painter,
+            place,
+            icon,
+            &shown.icons,
+            (!lit, if lit { 1.0 } else { 0.4 }),
+        );
+        if drawn {
+            return;
+        }
+    }
+    let fill = theme::color(ui.ctx(), indicator.token());
     let rect = rect.shrink(1.0);
-    let color = if known == Some(true) {
-        painter.rect_filled(rect, theme::corner(ui.ctx()), lit);
-        readable_on(lit)
+    let color = if lit {
+        painter.rect_filled(rect, theme::corner(ui.ctx()), fill);
+        readable_on(fill)
     } else {
         painter.rect_stroke(
             rect,
@@ -258,11 +442,6 @@ pub(super) fn indicator(
         FontId::proportional(12.0),
         color,
     );
-    if known.is_none() {
-        response.on_hover_text(format!(
-            "{name}: the game has not reported it since this character came in, so it counts as off."
-        ));
-    }
 }
 
 /// The custom statuses `lit` at server second `now`, each lit with its name
@@ -414,6 +593,130 @@ mod tests {
     use egui_kittest::kittest::Queryable as _;
 
     use super::*;
+
+    /// An indicator's page rows say its look, and each is set and put back:
+    /// an icon in JSON, a size within its bounds, hiding while off.
+    #[test]
+    fn an_indicators_look_is_set_from_its_rows() {
+        let mut look = IndicatorLook::default();
+        let icon = Icon::of(hydra_ui::hotbar::Art::Cell {
+            sheet: "runes".to_owned(),
+            cell: 2,
+        });
+        let json = serde_json::to_string(&icon).unwrap();
+        indicator_set(&mut look, ICON, Some(&json)).unwrap();
+        indicator_set(&mut look, SIZE, Some("48")).unwrap();
+        indicator_set(&mut look, HIDE, Some("on")).unwrap();
+        assert_eq!(
+            look,
+            IndicatorLook {
+                icon: Some(icon),
+                size: Some(48),
+                hide_off: true,
+            }
+        );
+        let rows = indicator_rows(Some(&look));
+        let said: Vec<(&str, Value)> = rows
+            .iter()
+            .map(|row| (row.key.as_str(), row.value.clone()))
+            .collect();
+        assert_eq!(
+            said,
+            [
+                (ICON, Value::Text(json)),
+                (SIZE, Value::Text("48".to_owned())),
+                (HIDE, Value::On(true)),
+            ]
+        );
+        assert!(rows.iter().all(|row| row.here), "each set here");
+        assert!(
+            indicator_set(&mut look, SIZE, Some("4")).is_err(),
+            "too small"
+        );
+        assert!(indicator_set(&mut look, ICON, Some("a sword")).is_err());
+        assert!(indicator_set(&mut look, "colour", Some("red")).is_err());
+        for key in [ICON, SIZE, HIDE] {
+            indicator_set(&mut look, key, None).unwrap();
+        }
+        assert_eq!(look, IndicatorLook::default(), "all put back");
+    }
+
+    /// Indicators drawn as icons: lit, in the icon's colours; off, grey and
+    /// faded; off and hidden, nothing, though a screen reader still hears
+    /// it; and one with no icon, its pill.
+    #[test]
+    fn indicators_as_icons_as_drawn() {
+        use hydra_ui::hotbar::{Art, Sheet, Sheets};
+        let dir =
+            std::env::temp_dir().join(format!("hydra-indicator-icons-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        // Two cells of 16 pixels: red, then green.
+        image::RgbaImage::from_fn(32, 16, |x, _| {
+            if x < 16 {
+                image::Rgba([220, 40, 40, 255])
+            } else {
+                image::Rgba([40, 200, 60, 255])
+            }
+        })
+        .save(dir.join("runes.png"))
+        .unwrap();
+        let mut sheets = Sheets::default();
+        sheets.sheets.insert(
+            "runes".to_owned(),
+            Sheet {
+                path: "runes.png".to_owned(),
+                cell: Some(16),
+            },
+        );
+        let icons = crate::widget::hotbar::Icons {
+            dir: dir.clone(),
+            sheets,
+            size: None,
+        };
+        let shown = |cell, hide_off| IndicatorShown {
+            look: IndicatorLook {
+                icon: Some(Icon::of(Art::Cell {
+                    sheet: "runes".to_owned(),
+                    cell,
+                })),
+                size: Some(40),
+                hide_off,
+            },
+            icons: icons.clone(),
+        };
+        let mut state = crate::fixture::snapshot().state;
+        state.status.set("stunned", true);
+        state.status.set("hidden", false);
+        state.status.set("poisoned", false);
+        let drawn = [
+            (Indicator::Stunned, Some(shown(1, false))),
+            (Indicator::Hidden, Some(shown(2, false))),
+            (Indicator::Poisoned, Some(shown(1, true))),
+            (Indicator::Dead, None),
+        ];
+        let mut harness = Harness::builder()
+            .with_size((280.0, 60.0))
+            .build_ui(move |ui| {
+                ui.horizontal(|ui| {
+                    for (kind, shown) in &drawn {
+                        ui.allocate_ui(Vec2::new(56.0, 48.0), |ui| {
+                            indicator(ui, *kind, Some(&state), kind.name(), shown.as_ref());
+                        });
+                    }
+                });
+            });
+        // The pictures load on the first frame and are drawn on the next.
+        harness.run();
+        harness.run();
+        assert!(
+            harness.query_by_label("Poisoned: no").is_some(),
+            "hidden, and heard"
+        );
+        crate::fixture::picture(&mut harness, "indicator_icons");
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// The custom statuses lit, one with its time left and one until
     /// cleared; none lit says so.

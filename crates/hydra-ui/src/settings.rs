@@ -109,6 +109,10 @@ pub enum RowKind {
     Buttons(Vec<(String, String)>),
     /// A heading over the rows after it.
     Heading,
+    /// An icon: a cell of one of the icons folder's sheets, or a picture
+    /// in it, as a hotbar's button takes one. Its value is the icon as a
+    /// hotbar file writes one, in JSON; none, unset.
+    Icon,
 }
 
 /// A setting's value, as written: numbers are text, so nothing is lost to a

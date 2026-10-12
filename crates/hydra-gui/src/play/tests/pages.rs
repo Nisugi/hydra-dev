@@ -509,6 +509,77 @@ fn the_story_draws_its_lines_as_its_page_says() {
 
 /// The Injuries widget's page offers the dolls folder's pictures and keeps
 /// the one chosen with the layout; None puts the body back.
+/// An indicator's page offers its icon, its size and hiding while off,
+/// before its window's rows; each is kept with the layout by the widget's
+/// id, read back as the layout is, and put back takes it away.
+#[test]
+fn an_indicators_page_takes_an_icon() {
+    let mut harness = harness();
+    let stunned = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Indicator(crate::widget::Indicator::Stunned), None))
+        .unwrap_or_default();
+    harness.run();
+    let page = format!("widget:{stunned}");
+    let keys: Vec<String> = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default())
+        .into_iter()
+        .find(|found| found.id == page)
+        .map(|found| found.rows.into_iter().map(|row| row.key).collect())
+        .unwrap_or_default();
+    let own = [
+        "indicator_icon",
+        "indicator_size",
+        "indicator_hide",
+        "font",
+        "text_size",
+    ];
+    assert_eq!(
+        keys,
+        own.into_iter().chain(WINDOW_ROWS).collect::<Vec<_>>(),
+        "its own, then its window's"
+    );
+
+    let icon = hydra_ui::hotbar::Icon::of(hydra_ui::hotbar::Art::Image("stun.png".to_owned()));
+    let json = serde_json::to_string(&icon).unwrap();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "indicator_icon", Some(&json))
+        .expect("an icon");
+    play.widget_change(&page, "indicator_hide", Some("on"))
+        .expect("hidden while off");
+    let kept = layout(&harness).indicators.get(&stunned).cloned();
+    assert_eq!(
+        kept,
+        Some(crate::widget::IndicatorLook {
+            icon: Some(icon),
+            size: None,
+            hide_off: true,
+        })
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.indicators.get(&stunned),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "indicator_icon", None)
+        .expect("put back");
+    play.widget_change(&page, "indicator_hide", None)
+        .expect("put back");
+    assert!(
+        !layout(&harness).indicators.contains_key(&stunned),
+        "nothing kept"
+    );
+}
+
 #[test]
 fn the_injury_dolls_page_takes_a_picture() {
     let mut harness = harness();

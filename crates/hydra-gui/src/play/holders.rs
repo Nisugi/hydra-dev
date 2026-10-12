@@ -227,6 +227,7 @@ impl Play {
             timers: &layout.timers,
             minimaps: &layout.minimaps,
             faces: &layout.faces,
+            indicators: &layout.indicators,
             tracked: &self.tracked,
             profiles: &self.profiles,
             session,

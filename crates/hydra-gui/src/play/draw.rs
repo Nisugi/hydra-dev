@@ -57,6 +57,8 @@ pub(super) struct Drawing<'a> {
     pub(super) minimaps: &'a BTreeMap<u32, crate::widget::minimap::MinimapLook>,
     /// Each widget's own font or size, by id (`Layout::faces`).
     pub(super) faces: &'a BTreeMap<u32, hydra_ui::theme::Face>,
+    /// Each indicator widget's look, by id (`Layout::indicators`).
+    pub(super) indicators: &'a BTreeMap<u32, crate::widget::IndicatorLook>,
     /// The window's character's tracked effects.
     pub(super) tracked: &'a crate::tracked::TrackedEffects,
     /// The window's character's goal profiles.
@@ -125,6 +127,16 @@ impl Drawing<'_> {
             }),
             timers: self.timers.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
+            indicator: matches!(widget, crate::widget::Widget::Indicator(_)).then(|| {
+                crate::widget::IndicatorShown {
+                    look: self.indicators.get(&placed).cloned().unwrap_or_default(),
+                    icons: crate::widget::hotbar::Icons {
+                        dir: self.hotbars.icons_dir(),
+                        sheets: self.hotbars.sheets.clone(),
+                        size: None,
+                    },
+                }
+            }),
             profiles: (*widget == crate::widget::Widget::Trainer
                 && !self.follows.contains_key(&placed))
             .then(|| self.profiles.names()),

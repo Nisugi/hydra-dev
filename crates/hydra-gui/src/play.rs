@@ -550,6 +550,11 @@ impl Play {
         &mut self.hotbars
     }
 
+    /// Its hotbars and their icons, to read.
+    pub(crate) fn hotbars(&self) -> &crate::hotbars::Hotbars {
+        &self.hotbars
+    }
+
     /// What pressing the hotbar `bar`'s button `key` sends in `world`, as
     /// `.hotbar` asks; or why nothing is.
     pub(crate) fn hotbar_press(

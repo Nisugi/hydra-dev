@@ -359,7 +359,13 @@ pub(super) fn draw(
         Widget::Resources => scrolled(ui, &mut |ui| character::resources(ui, state)),
         Widget::Objectives => scrolled(ui, &mut |ui| character::objectives(ui, state)),
         Widget::Indicator(indicator) => {
-            status::indicator(ui, *indicator, state, &named(indicator.name()));
+            status::indicator(
+                ui,
+                *indicator,
+                state,
+                &named(indicator.name()),
+                chosen.indicator.as_ref(),
+            );
         }
         Widget::Statuses => {
             let now = state.and_then(hydra_model::GameState::game_time_now);

@@ -42,6 +42,7 @@ impl App {
         if self.font_names.is_none() {
             self.font_names = Some(self.fonts.names());
         }
+        let icons = self.icon_folder(std::time::Instant::now());
         let none = crate::fonts::Names::default();
         let fonts = self.font_names.as_ref().unwrap_or(&none);
         let shown = self
@@ -91,6 +92,7 @@ impl App {
             widgets: &widgets,
             values: &values,
             fonts,
+            icons: &icons,
         };
         let menu = &mut self.settings;
         // What every pass asks, kept: a click is in the first pass alone.
@@ -114,6 +116,33 @@ impl App {
         for asked in asked {
             self.menu_asked(asked);
         }
+    }
+
+    /// The icons folder as an icon's row offers it, its sheets the shown
+    /// character's hotbars'; read again once a second at most, `now` being
+    /// now, so a picture copied in is offered soon after.
+    fn icon_folder(&mut self, now: std::time::Instant) -> crate::hotbar_editor::icon::Folder {
+        let fresh = self.icon_folder.as_ref().is_some_and(|(read, _)| {
+            now.saturating_duration_since(*read) < std::time::Duration::from_secs(1)
+        });
+        if !fresh {
+            let folder = self
+                .shown_play()
+                .and_then(|session| self.characters.get(&session))
+                .map(|character| {
+                    let hotbars = character.play.hotbars();
+                    crate::hotbar_editor::icon::Folder::read(
+                        hotbars.icons_dir(),
+                        hotbars.sheets.clone(),
+                    )
+                })
+                .unwrap_or_default();
+            self.icon_folder = Some((now, folder));
+        }
+        self.icon_folder
+            .as_ref()
+            .map(|(_, folder)| folder.clone())
+            .unwrap_or_default()
     }
 
     /// Do what the menu asked: the binary's through it, the rest here,

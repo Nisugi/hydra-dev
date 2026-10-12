@@ -54,7 +54,7 @@ pub(crate) use described::RoomParts;
 pub(crate) use kind::{CardPart, Group, Widget};
 pub(crate) use lines::{Lines, Stamps};
 pub(crate) use listed::Listing;
-pub(crate) use status::{Category, Indicator};
+pub(crate) use status::{Category, Indicator, IndicatorLook, IndicatorShown};
 
 /// What a widget draws from: one character, as its play window has it.
 #[derive(Clone, Copy)]
@@ -256,6 +256,8 @@ pub(crate) struct Chosen {
     pub(crate) timers: Option<effects::TimersLook>,
     /// The minimap's zooms and how many maps out it draws.
     pub(crate) minimap: Option<minimap::MinimapLook>,
+    /// An indicator's look: a pill or an icon, hidden while off or not.
+    pub(crate) indicator: Option<status::IndicatorShown>,
     /// The character's goal profiles' names, for its own Skill trainer:
     /// none for another character's.
     pub(crate) profiles: Option<Vec<String>>,
