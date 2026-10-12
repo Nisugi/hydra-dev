@@ -30,12 +30,20 @@
 //! window made at 1 and noted at 1.1 came back a tenth smaller, and nearer
 //! the screen's corner, each time.
 //!
+//! # Kept on top
+//!
+//! Every window shown through [`Placements::show`] -- the settings menu and
+//! each editor -- has *Keep on top* along its top: ticked, the window stays
+//! above every other window on the screen, so it is not lost behind a play
+//! window. It is kept with the window's place ([`Place::on_top`]), and the
+//! window opens on top again next time.
+//!
 //! # Written a moment after it settles
 //!
 //! A drag is many frames. The file is written once the place has been still
 //! for [`SETTLE`], and when a window closes; not on every frame.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -64,6 +72,9 @@ pub(crate) struct Place {
     /// kept before the zoom was: noted at the zoom worn when it is read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) zoom: Option<f32>,
+    /// Kept above every other window on the screen.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) on_top: bool,
 }
 
 impl Place {
@@ -78,6 +89,7 @@ impl Place {
             height: self.height * scale,
             maximized: self.maximized,
             zoom: Some(zoom),
+            on_top: self.on_top,
         }
     }
 }
@@ -96,6 +108,10 @@ pub(crate) struct Placements {
     drawing: Option<f32>,
     /// The place each open window opened with, fixed until it closes.
     opened: BTreeMap<String, Option<Place>>,
+    /// The windows kept on top, by key: what the places say as the file is
+    /// read, and what the player ticks since, a window with no place yet
+    /// among them.
+    pinned: BTreeSet<String>,
     /// A place changed and is not yet written: when.
     changed: Option<Instant>,
     /// The writes, off the window's thread.
@@ -133,13 +149,19 @@ impl Placements {
     #[must_use]
     pub(crate) fn load(data: &Path) -> Self {
         let file = data.join(FILE);
-        let kept = std::fs::read_to_string(&file)
+        let kept: BTreeMap<String, Place> = std::fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
+        let pinned = kept
+            .iter()
+            .filter(|(_, place)| place.on_top)
+            .map(|(key, _)| key.clone())
+            .collect();
         Self {
             file: Some(file),
             kept,
+            pinned,
             worn: Some(crate::own::Own::load(data).zoom()),
             ..Self::default()
         }
@@ -153,8 +175,9 @@ impl Placements {
 
     /// The builder for the window `key`: where it was last, or `size` at the
     /// system's choice of place the first time. A team's window with no
-    /// place yet opens where its character's own was. Fixed while it stays
-    /// open.
+    /// place yet opens where its character's own was. Its place is fixed
+    /// while it stays open; whether it is on top follows the player's tick,
+    /// which egui sends to the open window as it changes.
     pub(crate) fn builder(&mut self, key: &str, size: [f32; 2]) -> egui::ViewportBuilder {
         let (kept, zoom, worn) = (
             &self.kept,
@@ -166,7 +189,12 @@ impl Placements {
                 .or_else(|| own_key(key).and_then(|own| kept.get(own)))
                 .map(|place| place.at(zoom, worn))
         });
-        let builder = egui::ViewportBuilder::default();
+        let level = if self.pinned.contains(key) {
+            egui::WindowLevel::AlwaysOnTop
+        } else {
+            egui::WindowLevel::Normal
+        };
+        let builder = egui::ViewportBuilder::default().with_window_level(level);
         match place {
             Some(place) => builder
                 .with_position([place.x, place.y])
@@ -199,13 +227,19 @@ impl Placements {
     ) -> bool {
         let builder = self.builder(key, size).with_title(title);
         let (mut closed, mut seen) = (false, None);
+        let mut on_top = self.pinned.contains(key);
         context.show_viewport_immediate(id, builder, |ui, _class| {
             closed |= ui.input(|input| input.viewport().close_requested());
             seen = Some(ui.input(|input| input.viewport().clone()));
+            keep_on_top(ui, key, &mut on_top);
             draw(ui);
         });
+        let now = Instant::now();
+        if on_top != self.pinned.contains(key) {
+            self.pin(key, on_top, now);
+        }
         if let Some(seen) = &seen {
-            self.note(key, seen, Instant::now());
+            self.note(key, seen, now);
         }
         if closed {
             self.closed(key);
@@ -223,9 +257,11 @@ impl Placements {
         let maximized = seen.maximized == Some(true);
         // Maximised, the window fills the screen: keep where it goes back
         // to, and that it was maximised.
+        let on_top = self.pinned.contains(key);
         let place = if let (true, Some(before)) = (maximized, self.kept.get(key)) {
             Place {
                 maximized: true,
+                on_top,
                 ..*before
             }
         } else {
@@ -239,10 +275,25 @@ impl Placements {
                 height: inner.height(),
                 maximized,
                 zoom: Some(self.drawing.unwrap_or(1.0)),
+                on_top,
             }
         };
         if self.kept.get(key) != Some(&place) {
             self.kept.insert(key.to_owned(), place);
+            self.changed = Some(now);
+        }
+    }
+
+    /// The window `key` kept on top, or not: at once, and with its place
+    /// once that settles.
+    pub(crate) fn pin(&mut self, key: &str, on_top: bool, now: Instant) {
+        if on_top {
+            self.pinned.insert(key.to_owned());
+        } else {
+            self.pinned.remove(key);
+        }
+        if let Some(place) = self.kept.get_mut(key) {
+            place.on_top = on_top;
             self.changed = Some(now);
         }
     }
@@ -287,9 +338,62 @@ impl Placements {
     }
 }
 
+/// *Keep on top*, along the top of the window `key`, ticking `on_top`.
+fn keep_on_top(ui: &mut egui::Ui, key: &str, on_top: &mut bool) {
+    egui::Panel::top(egui::Id::new(("keep-on-top", key))).show(ui, |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.checkbox(on_top, "Keep on top")
+                .on_hover_text("Keep this window above every other window on the screen.");
+        });
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ticked, a window is on top at once, stays so as it is moved, and
+    /// opens on top after Hydra starts again; unticked, it is not.
+    #[test]
+    fn a_window_kept_on_top_opens_on_top_again() {
+        let data = folder("on-top");
+        let key = "settings";
+        let now = Instant::now();
+        let level = |places: &mut Placements| places.builder(key, [760.0, 560.0]).window_level;
+        let mut places = Placements::load(&data);
+        assert_eq!(level(&mut places), Some(egui::WindowLevel::Normal));
+        places.note(key, &seen(100.0, 100.0, 760.0, 560.0), now);
+        places.pin(key, true, now);
+        assert_eq!(
+            level(&mut places),
+            Some(egui::WindowLevel::AlwaysOnTop),
+            "at once"
+        );
+        places.note(key, &seen(140.0, 120.0, 760.0, 560.0), now);
+        places.closed(key);
+        let mut restarted = Placements::load(&data);
+        assert_eq!(
+            level(&mut restarted),
+            Some(egui::WindowLevel::AlwaysOnTop),
+            "kept with its place"
+        );
+        restarted.pin(key, false, now);
+        restarted.save();
+        let mut again = Placements::load(&data);
+        assert_eq!(level(&mut again), Some(egui::WindowLevel::Normal));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A window ticked before it has a place is on top all the same.
+    #[test]
+    fn a_window_with_no_place_yet_is_kept_on_top() {
+        let mut places = Placements::default();
+        places.pin("cards", true, Instant::now());
+        assert_eq!(
+            places.builder("cards", [700.0, 500.0]).window_level,
+            Some(egui::WindowLevel::AlwaysOnTop)
+        );
+    }
 
     fn seen(x: f32, y: f32, w: f32, h: f32) -> egui::ViewportInfo {
         egui::ViewportInfo {

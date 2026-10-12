@@ -92,10 +92,13 @@ impl Play {
         let mut chosen = None;
         let mut preset = None;
         let mut forget = None;
-        egui::Window::new("Add a widget")
+        // Above every widget window, those in the foreground among them,
+        // so a window it adds to is never drawn over it.
+        let shown = egui::Window::new("Add a widget")
             .id(Id::new(("add-widget", self.session)))
             .open(&mut open)
             .collapsible(false)
+            .order(egui::Order::Foreground)
             .default_size([260.0, 420.0])
             .default_pos(area.right_top() + vec2(-290.0, 10.0))
             .show(context, |ui| {
@@ -158,6 +161,9 @@ impl Play {
                     advanced(ui, &mut adding.whose, others);
                 });
             });
+        if let Some(shown) = shown {
+            context.move_to_top(shown.response.layer_id);
+        }
         let whose = adding_whose(self.adding.as_ref());
         if !open {
             self.adding = None;

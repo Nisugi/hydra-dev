@@ -30,6 +30,30 @@ fn open_the_list(harness: &mut Harness<'_, Scene>) {
     harness.run();
 }
 
+/// The list is above every widget window, those in the foreground among
+/// them: the Find bar opened after it shows under it, so a window the list
+/// adds to is never drawn over it.
+#[test]
+fn the_list_is_above_every_widget_window() {
+    let mut harness = harness();
+    open_the_list(&mut harness);
+    let context = harness.ctx.clone();
+    assert_eq!(
+        harness
+            .state_mut()
+            .play
+            .act(&context, crate::keys::Action::Find),
+        None
+    );
+    harness.run();
+    harness.run();
+    let top = harness
+        .ctx
+        .memory(|memory| memory.areas().top_layer_id(egui::Order::Foreground));
+    let list = Id::new(("add-widget", harness.state().play.session));
+    assert_eq!(top.map(|layer| layer.id), Some(list));
+}
+
 /// The list left open holds no keys: the arrows still walk the history,
 /// until its search has the keyboard.
 #[test]
