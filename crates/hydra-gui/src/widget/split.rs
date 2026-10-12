@@ -16,6 +16,15 @@
 //! widget marks where each line starts ([`Tops`]), and each frame the top
 //! moves down by the height of the lines dropped since the last.
 //!
+//! **The newest line holds the bottom in the frame lines come.** egui
+//! takes a pane stuck to its newest line there only as the pane's frame
+//! ends, after its lines are drawn where the pane was. A line that draws
+//! nothing -- one routed to a stream whose window is open, Hydra's own
+//! beside a Hydra widget -- still drops the oldest from a full story, and
+//! would leave a blank under the newest line until the window next painted;
+//! a new line would show a frame late. The frame is drawn again instead,
+//! before it is shown ([`redrawn_at_newest`]).
+//!
 //! **Keys scroll it too**: a page or a line back opens
 //! the split as the wheel does, and scrolls its top; forward scrolls the top
 //! down, and to the newest line closes it, as its button does. A key's
@@ -110,9 +119,11 @@ pub(super) fn scrolled(
         }
         // The theme's room between two lines.
         ui.spacing_mut().item_spacing.y += crate::theme::line_spacing(ui.ctx());
+        // Where the content began: the pane's offset as it was drawn.
+        let began = ui.max_rect().top();
         let mut tops = Tops::at(ui, player);
         add(ui, &mut tops);
-        tops.keep(ui)
+        (tops.keep(ui), began)
     };
     if split.open {
         both(ui, id, &mut split, (first, wrap, scroll), &mut body);
@@ -145,6 +156,7 @@ pub(super) fn scrolled(
             }
             body(ui, true)
         });
+        redrawn_at_newest(ui, &shown);
         let newest = newest(&shown);
         split.height = shown.inner_rect.height();
         split.end = newest;
@@ -157,7 +169,7 @@ pub(super) fn scrolled(
             split.offset = shown.state.offset.y;
             split.place = true;
             split.first = first;
-            split.ys = shown.inner;
+            split.ys = shown.inner.0;
             split.turns += 1;
         }
     }
@@ -170,7 +182,7 @@ fn both(
     id: Id,
     split: &mut Split,
     (first, wrap, scroll): (u64, bool, Option<Scroll>),
-    body: &mut impl FnMut(&mut egui::Ui, bool) -> Vec<f32>,
+    body: &mut impl FnMut(&mut egui::Ui, bool) -> (Vec<f32>, f32),
 ) {
     let whole = ui.available_rect_before_wrap();
     let panes = (whole.height() - BAR).max(0.0);
@@ -231,7 +243,7 @@ fn both(
     split.end = newest(&shown);
     split.offset = shown.state.offset.y;
     split.first = first;
-    split.ys = shown.inner;
+    split.ys = shown.inner.0;
 
     // The separator: dragged to share the height, its button back to the
     // newest line.
@@ -256,11 +268,12 @@ fn both(
     // The bottom: always the newest, which neither the wheel nor a bar
     // takes it from.
     ui.scope_builder(egui::UiBuilder::new().max_rect(bottom_rect), |ui| {
-        pane(wrap)
+        let bottom = pane(wrap)
             .id_salt(id.with(("bottom", split.turns)))
             .stick_to_bottom(true)
             .scroll_source(egui::scroll_area::ScrollSource::NONE)
             .show(ui, |ui| body(ui, false));
+        redrawn_at_newest(ui, &bottom);
     });
     ui.advance_cursor_after_rect(whole);
 
@@ -279,6 +292,18 @@ fn pane(wrap: bool) -> egui::ScrollArea {
         egui::ScrollArea::both()
     };
     area.min_scrolled_height(0.0).auto_shrink(false)
+}
+
+/// A pane stuck to its newest line that egui took there only as its frame
+/// ended, `shown` with where its content began: the frame is drawn again,
+/// before it is shown, so its lines are where they now are.
+fn redrawn_at_newest(ui: &egui::Ui, shown: &egui::scroll_area::ScrollAreaOutput<(Vec<f32>, f32)>) {
+    let drawn = shown.inner_rect.top() - shown.inner.1;
+    let now = shown.state.offset.y;
+    if now >= newest(shown) - 0.5 && (now - drawn).abs() > 0.5 {
+        ui.ctx()
+            .request_discard("a pane stuck to its newest line moved to it");
+    }
 }
 
 /// The offset a pane is at when its newest line is at its bottom.

@@ -129,6 +129,39 @@ fn the_top_holds_its_lines_as_old_ones_go() {
     );
 }
 
+/// Where the line saying `text` ends on the screen.
+fn bottom_of(harness: &Harness<'_, Story>, text: &str) -> f32 {
+    harness.get_by_label(text).rect().max.y
+}
+
+/// Stuck to the newest line, the story is drawn at its newest in the very
+/// frame a line comes or goes: a line that draws nothing while it drops the
+/// oldest leaves no blank under the newest, and a new line is in sight at
+/// once, not a frame later.
+#[test]
+fn the_newest_line_holds_the_bottom_in_the_frame_lines_come() {
+    let mut harness = story_of(MAX_STORY);
+    let bottom = bottom_of(&harness, "line 999");
+    // Hydra's own line, which a story beside a Hydra widget leaves out.
+    harness.state_mut().tell("not drawn here");
+    harness.step();
+    assert_eq!(harness.state().dropped, 1, "the oldest went");
+    assert!(
+        (bottom_of(&harness, "line 999") - bottom).abs() < 0.5,
+        "the newest line stayed at the bottom: {bottom} -> {}",
+        bottom_of(&harness, "line 999")
+    );
+
+    let mut harness = story_of(60);
+    let bottom = bottom_of(&harness, "line 59");
+    said(harness.state_mut(), "", "line 60");
+    harness.step();
+    assert!(
+        (bottom_of(&harness, "line 60") - bottom).abs() < 0.5,
+        "the new line is at the bottom in its first frame"
+    );
+}
+
 /// The wheel over the bottom pane scrolls the top as over the top: where
 /// the pointer is does not matter.
 #[test]
