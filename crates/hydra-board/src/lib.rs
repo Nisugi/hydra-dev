@@ -28,11 +28,12 @@ use hydra_ui::theme::Token;
 pub use highlights::{Called, Highlights};
 pub use hotbars::{button_lines, hotbar_command, hotbars_for, hotbars_paths};
 pub use own::{
-    RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, web_page, web_page_port,
+    RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, updates, web_page,
+    web_page_port,
 };
 pub use pad::touch::{TOUCH, TouchSlice, TouchWheel, touch_command, touch_wheel};
 pub use seat::{Seat, Wake, Windows};
-pub use sessions::{Glance, Merged, Open, Opener, Sessions, WebAt};
+pub use sessions::{Fetch, Glance, Merged, Open, Opener, Sessions, Update, WebAt};
 
 /// What a card calls a connection, and the colour it says it in.
 #[must_use]

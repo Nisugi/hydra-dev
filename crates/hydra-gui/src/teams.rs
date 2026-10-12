@@ -309,6 +309,7 @@ pub(crate) mod tests {
                     listing: None,
                     said: None,
                     web_at: None,
+                    update: None,
                     card: &design,
                 };
                 let mut asked = None;

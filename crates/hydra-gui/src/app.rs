@@ -337,6 +337,7 @@ impl App {
             }
             HubAction::Survey => self.surveyor.open = true,
             HubAction::Cards => self.cards.editor.open = true,
+            HubAction::Update => self.sessions.fetch_update(),
         }
     }
 
@@ -941,6 +942,7 @@ impl App {
             listing: glance.listing.as_ref(),
             said: glance.said.as_deref(),
             web_at: glance.web_at.as_ref(),
+            update: glance.update.as_ref(),
             card: &self.cards.design,
             merged: &merged,
         };

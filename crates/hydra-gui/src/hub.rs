@@ -16,7 +16,12 @@
 //! quick its window is, stage by stage (`hydra_ui::perf`), for every live
 //! character while it is on; *Web page* shows the page's address and a code
 //! a phone scans.
+//!
+//! Under the header, a newer release of Hydra once one is out: *What's new*
+//! opens its page, *Update* fetches it, and a bar shows the fetch. Fetched,
+//! it runs from Hydra's next start.
 
+use hydra_board::{Fetch, Update};
 use hydra_session::State;
 use hydra_ui::{HubRequest, Listing, RosterCard, TeamCard};
 
@@ -61,6 +66,8 @@ pub(crate) enum HubAction {
     Map,
     /// Open the cards' editor.
     Cards,
+    /// Fetch the newer release out.
+    Update,
 }
 
 /// The hub's *Menu*: Hydra's editors, its settings, and the *Performance*
@@ -158,6 +165,8 @@ pub(crate) struct HubView<'a> {
     pub(crate) said: Option<&'a str>,
     /// Where the web page's server is, while it is wanted.
     pub(crate) web_at: Option<&'a crate::WebAt>,
+    /// A newer release, once one is out, and how far it has come.
+    pub(crate) update: Option<&'a Update>,
     /// The design every character's card is drawn from (`crate::card`).
     pub(crate) card: &'a crate::layout::Custom,
     /// The shared streams merged across every character, for the Chat
@@ -241,6 +250,11 @@ impl Hub {
                 }
             });
         });
+        if let Some(update) = view.update
+            && let Some(action) = update_line(ui, update)
+        {
+            asked = Some(action);
+        }
         if self.web
             && let Some(at) = view.web_at
         {
@@ -304,6 +318,48 @@ impl Hub {
         });
         asked
     }
+}
+
+/// A newer release, and how far it has come: *What's new* opens its page,
+/// *Update* asks for it, and *Try again* after a fetch failed.
+fn update_line(ui: &mut egui::Ui, update: &Update) -> Option<HubAction> {
+    let version = &update.version;
+    let mut asked = None;
+    ui.horizontal(|ui| match &update.fetch {
+        Fetch::Out => {
+            ui.label(format!("Hydra {version} is out."));
+            ui.hyperlink_to("What's new", &update.page);
+            if ui.button("Update").clicked() {
+                asked = Some(HubAction::Update);
+            }
+        }
+        Fetch::Fetching(got, total) => {
+            ui.label(format!("Fetching Hydra {version}"));
+            // In thousandths, which a u16 holds and an f32 takes whole.
+            let done = u16::try_from(got.saturating_mul(1000) / (*total).max(1))
+                .unwrap_or(1000)
+                .min(1000);
+            ui.add(
+                egui::ProgressBar::new(f32::from(done) / 1000.0)
+                    .desired_width(160.0)
+                    .show_percentage(),
+            );
+        }
+        Fetch::Ready => {
+            ui.label(format!("Hydra {version} runs from Hydra's next start."));
+            ui.hyperlink_to("What's new", &update.page);
+        }
+        Fetch::Failed(why) => {
+            ui.colored_label(
+                theme::color(ui.ctx(), T::Wrong),
+                format!("Hydra {version} could not be fetched: {why}"),
+            );
+            if ui.button("Try again").clicked() {
+                asked = Some(HubAction::Update);
+            }
+        }
+    });
+    asked
 }
 
 /// The web page's address, its pairing in it, and the same as a code a
@@ -512,6 +568,7 @@ pub use hydra_board::connection;
 pub(crate) mod tests {
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
+    use hydra_board::{Fetch, Update};
     use hydra_ui::{HubRequest, Listing, RosterCard};
 
     use super::{Hub, HubAction, HubView, Tab};
@@ -532,6 +589,7 @@ pub(crate) mod tests {
         hub: Hub,
         roster: Vec<RosterCard>,
         listing: Option<Listing>,
+        update: Option<Update>,
         asked: Vec<HubAction>,
     }
 
@@ -543,6 +601,7 @@ pub(crate) mod tests {
             },
             roster: vec![card("Nerten", false, false), card("Nisugi", true, true)],
             listing: None,
+            update: None,
             asked: Vec::new(),
         };
         let design = crate::card::hydras();
@@ -558,6 +617,7 @@ pub(crate) mod tests {
                     listing: scene.listing.as_ref(),
                     said: None,
                     web_at: None,
+                    update: scene.update.as_ref(),
                     card: &design,
                 };
                 if let Some(asked) = scene.hub.show(ui, &view) {
@@ -593,6 +653,7 @@ pub(crate) mod tests {
                     listing: None,
                     said: None,
                     web_at: None,
+                    update: None,
                     card: &design,
                 };
                 hub.show(ui, &view);
@@ -658,6 +719,7 @@ pub(crate) mod tests {
                     listing: None,
                     said: None,
                     web_at: None,
+                    update: None,
                     card: &design,
                 };
                 hub.show(ui, &view);
@@ -675,6 +737,62 @@ pub(crate) mod tests {
             .to_vec();
         assert!(tops[0] < tops[1], "the closed first");
         assert!(harness.query_by_label("Dicate").is_none(), "live, not here");
+    }
+
+    /// A newer release out is said under the header, and *Update* asks for
+    /// it; fetching, a bar shows how far; fetched, when it runs; failed,
+    /// why, and *Try again* asks again.
+    #[test]
+    fn a_newer_release_is_offered_fetched_and_said_ready() {
+        let mut harness = harness(Tab::Live);
+        assert!(harness.query_by_label("Update").is_none(), "none out");
+        let out = |fetch| Update {
+            version: "0.1.0-beta.3".to_owned(),
+            page: "https://github.com/Nisugi/hydra/releases/tag/v0.1.0-beta.3".to_owned(),
+            fetch,
+        };
+        harness.state_mut().update = Some(out(Fetch::Out));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 is out.")
+                .is_some()
+        );
+        assert!(harness.query_by_label("What's new").is_some());
+        harness.get_by_label("Update").click();
+        harness.run();
+        assert_eq!(harness.state().asked, [HubAction::Update]);
+
+        harness.state_mut().update = Some(out(Fetch::Fetching(5, 10)));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Fetching Hydra 0.1.0-beta.3")
+                .is_some()
+        );
+        assert!(harness.query_by_label("Update").is_none(), "asked already");
+
+        harness.state_mut().update = Some(out(Fetch::Ready));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 runs from Hydra's next start.")
+                .is_some()
+        );
+
+        harness.state_mut().update = Some(out(Fetch::Failed("the network went quiet".to_owned())));
+        harness.run();
+        assert!(
+            harness
+                .query_by_label("Hydra 0.1.0-beta.3 could not be fetched: the network went quiet")
+                .is_some()
+        );
+        harness.get_by_label("Try again").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [HubAction::Update, HubAction::Update]
+        );
     }
 
     /// The Menu holds Hydra's editors and its settings: one chosen is

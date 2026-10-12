@@ -16,6 +16,10 @@
 //! The binary also says here how the windows are opened
 //! ([`Sessions::opener`]): the session table asks for them so, with or
 //! without the hub, when a team starts with its play windows.
+//!
+//! And where an update of Hydra is ([`Update`]): the binary looks for one
+//! and fetches it, the hub and the tray say where it is, and either asks
+//! for it to be fetched ([`Sessions::fetch_update`]).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -48,6 +52,8 @@ pub struct Sessions {
     /// The run is over: the window closes, if it is open, and the binary
     /// stops every character.
     closing: watch::Sender<bool>,
+    /// The hub or the tray asked for the update out to be fetched.
+    update_asked: Arc<tokio::sync::Notify>,
 }
 
 impl Default for Sessions {
@@ -83,6 +89,31 @@ pub enum WebAt {
     Failed(String),
 }
 
+/// A newer release of Hydra, and how far it has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Update {
+    /// Its version.
+    pub version: String,
+    /// Its page on the releases site, where its notes are.
+    pub page: String,
+    /// How far it has come.
+    pub fetch: Fetch,
+}
+
+/// How far an update has come.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Fetch {
+    /// Out, not fetched.
+    Out,
+    /// Being fetched: the bytes so far, and how many there are.
+    Fetching(u64, u64),
+    /// Fetched, checked and in place: Hydra is this release from its next
+    /// start.
+    Ready,
+    /// Fetching it failed, and why; it may be asked for again.
+    Failed(String),
+}
+
 #[derive(Default)]
 struct Board {
     seats: Vec<Arc<Seat>>,
@@ -105,6 +136,8 @@ struct Board {
     web_team: Option<u16>,
     /// What opens the windows, once the binary has said.
     opener: Option<Opener>,
+    /// A newer release, once one is found.
+    update: Option<Update>,
 }
 
 /// What the hub draws from, this frame: the web page's hub too.
@@ -126,6 +159,8 @@ pub struct Glance {
     pub settings: Option<(String, Vec<Page>)>,
     /// Where the web page's server is, while it is wanted.
     pub web_at: Option<WebAt>,
+    /// A newer release, once one is found, and how far it has come.
+    pub update: Option<Update>,
 }
 
 impl std::fmt::Debug for Sessions {
@@ -145,6 +180,7 @@ impl Sessions {
             merged: Merged::default(),
             web: watch::Sender::new(None),
             closing: watch::Sender::new(false),
+            update_asked: Arc::default(),
         }
     }
 
@@ -299,6 +335,24 @@ impl Sessions {
         self.wake.hub();
     }
 
+    /// Where an update is now: the binary says as it finds and fetches one.
+    pub fn update(&self, update: Option<Update>) {
+        self.board().update = update;
+        self.wake.hub();
+    }
+
+    /// Ask the binary to fetch the update out: the hub's *Update* and the
+    /// tray's. Asked before it waits, it fetches as soon as it does.
+    pub fn fetch_update(&self) {
+        self.update_asked.notify_one();
+    }
+
+    /// What the binary waits on for an update to be asked for.
+    #[must_use]
+    pub fn update_asked(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.update_asked)
+    }
+
     /// The run is over: the window closes, if it is open.
     pub fn close(&self) {
         self.closing.send_replace(true);
@@ -354,6 +408,7 @@ impl Sessions {
                 .map(|(said, _)| said.clone()),
             settings: board.settings.clone(),
             web_at: board.web_at.clone(),
+            update: board.update.clone(),
         }
     }
 }

@@ -26,7 +26,8 @@
 //! resting, and leaves, the lock held to its end; the next waits for it to
 //! go. A web page a team started for the web had is served by the next as
 //! well. A page open on a phone loses its connection for a moment and finds
-//! the next by itself.
+//! the next by itself. An update fetched (`update`) is the program the next
+//! process starts as.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -94,6 +95,15 @@ pub(crate) fn run(
     crate::started::stage("the web page is served");
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
+    // The program an update set aside goes, the one before this having
+    // left; and a newer release is looked for.
+    match crate::startup::exe() {
+        Ok(exe) => {
+            hydra_update::clear_old(&exe);
+            runtime.spawn(crate::update::keep(sessions.clone(), data.clone(), exe));
+        }
+        Err(why) => eprintln!("[hydra] no updates: {why}"),
+    }
     // Another launch, the tray, a character started or shown again, or a
     // team started with its play windows asks for the windows: open ones
     // show the hub in front, or a seat's play window, or leave the hub be

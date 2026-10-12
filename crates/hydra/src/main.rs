@@ -36,6 +36,7 @@ mod startup;
 mod status;
 #[cfg(windows)]
 mod tray;
+mod update;
 
 use std::process::ExitCode;
 
@@ -49,6 +50,8 @@ const USAGE: &str = "usage:
   hydra replay <file.bytes|file.xml> [--summary | --text]";
 
 fn main() -> ExitCode {
+    // Where this program is, found before an update can rename it aside.
+    let _ = startup::exe();
     started::begin();
     attach_console();
     if let Err(why) = startup::in_the_apps_home() {

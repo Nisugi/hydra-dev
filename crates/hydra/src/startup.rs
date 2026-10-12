@@ -17,12 +17,31 @@
 use std::fs::OpenOptions;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 /// Hydra's own log while it rests with no console, in the data folder.
 pub(crate) const LOG: &str = "hydra.log";
 
 /// How long the log may grow before a start begins it afresh.
 const LOG_MOST: u64 = 8 * 1024 * 1024;
+
+/// The program running, as it was found when Hydra started.
+static EXE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+
+/// The program running, as it was found when Hydra started: taken first
+/// thing in `main` and kept. An update renames the running program aside,
+/// and some systems then name it by the name it was given, which is no
+/// longer the program to start again.
+///
+/// # Errors
+///
+/// Hydra cannot find itself: why.
+pub(crate) fn exe() -> Result<PathBuf, String> {
+    EXE.get_or_init(|| {
+        std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))
+    })
+    .clone()
+}
 
 /// `serve`'s arguments read: whether to detach, the directory said with
 /// `--in`, whether Hydra starting fresh started this process (`--again`), the
@@ -82,7 +101,7 @@ pub(crate) fn detach(args: &[String]) -> Result<(), String> {
     let path = data.join(LOG);
     let log =
         open_log(&path).map_err(|why| format!("{} cannot be opened: {why}", path.display()))?;
-    let exe = std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+    let exe = exe()?;
     let mut command = Command::new(exe);
     command
         .arg("serve")
@@ -166,8 +185,7 @@ pub(crate) fn start_at_sign_in(on: bool) -> Result<String, String> {
         .create(RUN)
         .map_err(|why| format!("The sign-in entry cannot be changed: {why}"))?;
     if on {
-        let exe =
-            std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+        let exe = exe()?;
         let dir = std::env::current_dir()
             .map_err(|why| format!("Hydra cannot find where it runs: {why}"))?;
         key.set_string(ENTRY, sign_in_command(&exe, &dir))
@@ -205,7 +223,7 @@ fn in_an_app(exe: &Path) -> bool {
 /// Hydra cannot find itself or the home folder, or that folder cannot be
 /// made or entered: why.
 pub(crate) fn in_the_apps_home() -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|why| format!("Hydra cannot find itself: {why}"))?;
+    let exe = exe()?;
     if !in_an_app(&exe) {
         return Ok(());
     }

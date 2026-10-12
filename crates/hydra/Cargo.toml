@@ -27,6 +27,9 @@ hydra-survey = { path = "../hydra-survey" }
 hydra-map = { path = "../hydra-map" }
 # What each part of Hydra holds, counted in a build with `measure`.
 hydra-mem = { path = "../hydra-mem" }
+# Hydra updating itself: a newer release found, fetched, checked and put in
+# place.
+hydra-update = { path = "../hydra-update" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }

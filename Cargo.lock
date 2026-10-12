@@ -2417,6 +2417,7 @@ dependencies = [
  "hydra-table",
  "hydra-travel",
  "hydra-ui",
+ "hydra-update",
  "hydra-web",
  "insomnia",
  "jiff",

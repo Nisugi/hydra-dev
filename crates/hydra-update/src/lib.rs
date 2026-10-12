@@ -11,8 +11,8 @@
 //! - `signed`: the checksums, their signature checked.
 //! - `swap`: the new program unpacked and put where the running one is.
 //!
-//! Hydra updates itself on Windows alone for now: elsewhere [`look`] finds
-//! nothing.
+//! Hydra updates itself on Windows alone for now: elsewhere
+//! [`Releases::look`] finds nothing.
 
 mod release;
 mod signed;
@@ -22,6 +22,8 @@ use std::path::Path;
 use std::time::Duration;
 
 pub use release::Offer;
+/// A release's version, and this Hydra's, compared.
+pub use semver::Version;
 pub use swap::clear_old;
 
 /// The release key's public half: every release's checksums are signed
@@ -58,77 +60,83 @@ const BUILD: Option<Build> = Some(Build {
 #[cfg(not(all(windows, target_arch = "x86_64")))]
 const BUILD: Option<Build> = None;
 
-/// The client a look and a fetch go over: GitHub's API refuses a request
-/// with no user agent.
-///
-/// # Errors
-///
-/// The client could not be made: why.
-pub fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .user_agent(concat!("hydra/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(QUIET)
-        .read_timeout(QUIET)
-        .build()
-        .map_err(|why| format!("Hydra cannot reach the releases: {why}"))
+/// The public releases, reached over a client of their own.
+#[derive(Clone, Debug)]
+pub struct Releases {
+    client: reqwest::Client,
 }
 
-/// The newest release above `own`, this Hydra's version, with a build for
-/// this system and signed checksums: none when there is no such release, or
-/// Hydra does not update itself here.
-///
-/// # Errors
-///
-/// The releases could not be listed or read: why.
-pub async fn look(
-    client: &reqwest::Client,
-    own: &semver::Version,
-) -> Result<Option<Offer>, String> {
-    let Some(build) = BUILD else {
-        return Ok(None);
-    };
-    let listing = text(client, RELEASES, LISTING_MOST).await?;
-    release::newest(&listing, own, build.file)
-}
+impl Releases {
+    /// The releases, reached with a user agent: GitHub's API refuses a
+    /// request with none.
+    ///
+    /// # Errors
+    ///
+    /// The client could not be made: why.
+    pub fn new() -> Result<Self, String> {
+        let client = reqwest::Client::builder()
+            .user_agent(concat!("hydra/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(QUIET)
+            .read_timeout(QUIET)
+            .build()
+            .map_err(|why| format!("Hydra cannot reach the releases: {why}"))?;
+        Ok(Self { client })
+    }
 
-/// Fetch `offer`, check it against its signed checksums, and put its
-/// program in place of `exe`, the program running: from its next start,
-/// Hydra is that release. `progress` is told the bytes of the release file
-/// fetched so far, and how many it has.
-///
-/// # Errors
-///
-/// A file could not be fetched, the signature or a hash does not hold, or
-/// the program could not be put in place: why. Nothing is put in place
-/// unless every check held.
-pub async fn fetch(
-    client: &reqwest::Client,
-    offer: &Offer,
-    exe: &Path,
-    progress: impl FnMut(u64, u64),
-) -> Result<(), String> {
-    let Some(build) = BUILD else {
-        return Err("Hydra does not update itself on this system".to_owned());
-    };
-    let sums = text(client, &offer.sums.url, SUMS_MOST).await?;
-    let signature = text(client, &offer.signature.url, SIGNATURE_MOST).await?;
-    let sums = signed::Sums::checked(&sums, &signature, &offer.tag, KEY)?;
-    let file = body(
-        client,
-        &offer.file.url,
-        FILE_MOST,
-        offer.file.size,
-        progress,
-    )
-    .await?;
-    let exe = exe.to_path_buf();
-    tokio::task::spawn_blocking(move || {
-        sums.check(build.file, &file)?;
-        let program = swap::unpack(&file, build.program)?;
-        swap::put_in_place(&exe, &program)
-    })
-    .await
-    .map_err(|why| format!("The update stopped: {why}"))?
+    /// The newest release above `own`, this Hydra's version, with a build
+    /// for this system and signed checksums: none when there is no such
+    /// release, or Hydra does not update itself here.
+    ///
+    /// # Errors
+    ///
+    /// The releases could not be listed or read: why.
+    pub async fn look(&self, own: &Version) -> Result<Option<Offer>, String> {
+        let Some(build) = BUILD else {
+            return Ok(None);
+        };
+        let listing = text(&self.client, RELEASES, LISTING_MOST).await?;
+        release::newest(&listing, own, build.file)
+    }
+
+    /// Fetch `offer`, check it against its signed checksums, and put its
+    /// program in place of `exe`, the program running: from its next start,
+    /// Hydra is that release. `progress` is told the bytes of the release
+    /// file fetched so far, and how many it has.
+    ///
+    /// # Errors
+    ///
+    /// A file could not be fetched, the signature or a hash does not hold,
+    /// or the program could not be put in place: why. Nothing is put in
+    /// place unless every check held.
+    pub async fn fetch(
+        &self,
+        offer: &Offer,
+        exe: &Path,
+        progress: impl FnMut(u64, u64),
+    ) -> Result<(), String> {
+        let Some(build) = BUILD else {
+            return Err("Hydra does not update itself on this system".to_owned());
+        };
+        let sums = text(&self.client, &offer.sums.url, SUMS_MOST).await?;
+        let signature = text(&self.client, &offer.signature.url, SIGNATURE_MOST).await?;
+        let sums = signed::Sums::checked(&sums, &signature, &offer.tag, KEY)?;
+        let file = body(
+            &self.client,
+            &offer.file.url,
+            FILE_MOST,
+            offer.file.size,
+            progress,
+        )
+        .await?;
+        let exe = exe.to_path_buf();
+        tokio::task::spawn_blocking(move || {
+            sums.check(build.file, &file)?;
+            let program = swap::unpack(&file, build.program)?;
+            swap::put_in_place(&exe, &program)
+        })
+        .await
+        .map_err(|why| format!("The update stopped: {why}"))?
+    }
 }
 
 /// The text at `url`, at most `most` bytes.

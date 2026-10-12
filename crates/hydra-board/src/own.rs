@@ -24,6 +24,10 @@
 //!   with no window open, Hydra starts itself again in the background,
 //!   giving back all the memory its play held; [`FRESH_AFTER`] unless
 //!   chosen, 0 never.
+//! - **Updates**: Hydra looks for a newer release as it starts and every
+//!   few hours, on unless switched off, and the hub says when one is out.
+//!   With *Update on its own* on, off unless switched on, it fetches one as
+//!   soon as it is out, to run from Hydra's next start.
 //!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
@@ -84,6 +88,10 @@ struct File {
     volume: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fresh_after: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check_updates: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    update_when_idle: Option<bool>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -172,6 +180,19 @@ impl Own {
         self.file.fresh_after.unwrap_or(FRESH_AFTER).min(FRESH_MOST)
     }
 
+    /// Whether Hydra looks for a newer release: on unless switched off.
+    #[must_use]
+    pub fn checks_for_updates(&self) -> bool {
+        self.file.check_updates.unwrap_or(true)
+    }
+
+    /// Whether Hydra fetches a newer release on its own, as soon as one is
+    /// out: off unless switched on.
+    #[must_use]
+    pub fn updates_on_its_own(&self) -> bool {
+        self.file.update_when_idle.unwrap_or(false)
+    }
+
     /// How large everything is drawn: 1 unless chosen.
     #[must_use]
     pub fn zoom(&self) -> f32 {
@@ -231,15 +252,6 @@ impl Own {
             kind: RowKind::Choice(themes.iter().map(|t| (t.clone(), t.clone())).collect()),
             value: Value::Text(value.to_owned()),
             here: set,
-            from: None,
-        };
-        let toggle = |key: &str, label: &str, help: &str, on: bool, set: Option<bool>| Row {
-            key: key.to_owned(),
-            label: label.to_owned(),
-            help: help.to_owned(),
-            kind: RowKind::Toggle,
-            value: Value::On(on),
-            here: set.is_some(),
             from: None,
         };
         Page {
@@ -320,8 +332,58 @@ impl Own {
                 self.zoom_row(),
                 self.volume_row(),
                 self.fresh_row(),
-            ],
+            ]
+            .into_iter()
+            .chain(self.update_rows())
+            .collect(),
         }
+    }
+
+    /// The *Check for updates* and *Update on its own* rows of the page.
+    fn update_rows(&self) -> [Row; 2] {
+        [
+            toggle(
+                "check_updates",
+                "Check for updates",
+                "Look for a newer Hydra on its releases page as Hydra starts and \
+                 every six hours; the hub says when one is out.",
+                self.checks_for_updates(),
+                self.file.check_updates,
+            ),
+            toggle(
+                "update_when_idle",
+                "Update on its own",
+                "Fetch a newer Hydra as soon as one is out, with no one asking. It \
+                 runs from Hydra's next start: when Hydra starts fresh with nothing \
+                 playing, or is started again.",
+                self.updates_on_its_own(),
+                self.file.update_when_idle,
+            ),
+        ]
+    }
+
+    /// The update switch `key` turned to `on`, or back to its own; `None`
+    /// for another key.
+    fn update_change(&mut self, key: &str, on: Option<bool>) -> Option<Result<String, String>> {
+        let mut file = self.file.clone();
+        match key {
+            "check_updates" => file.check_updates = on.filter(|on| !on),
+            "update_when_idle" => file.update_when_idle = on.filter(|on| *on),
+            _ => return None,
+        }
+        if let Err(why) = self.keep(file) {
+            return Some(Err(why));
+        }
+        Some(Ok(match key {
+            "check_updates" if self.checks_for_updates() => {
+                "Hydra looks for a newer release.".to_owned()
+            }
+            "check_updates" => "Hydra does not look for a newer release.".to_owned(),
+            _ if self.updates_on_its_own() => {
+                "Hydra fetches a newer release on its own, to run from its next start.".to_owned()
+            }
+            _ => "Hydra fetches a newer release only when asked.".to_owned(),
+        }))
     }
 
     /// The *Start fresh after* row of the page.
@@ -498,6 +560,9 @@ impl Own {
             Some("off") => Some(false),
             Some(other) => return Err(format!("{key} is on or off, not {other}.")),
         };
+        if let Some(done) = self.update_change(key, on) {
+            return done;
+        }
         match key {
             "follow_computer" => {
                 let mut file = self.file.clone();
@@ -554,6 +619,19 @@ impl Own {
     }
 }
 
+/// A switch on the page: `on` now, and `set`, what the file holds of it.
+fn toggle(key: &str, label: &str, help: &str, on: bool, set: Option<bool>) -> Row {
+    Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind: RowKind::Toggle,
+        value: Value::On(on),
+        here: set.is_some(),
+        from: None,
+    }
+}
+
 /// Whether a session records when nothing says: in a development build.
 const RECORD_BY_DEFAULT: bool = cfg!(debug_assertions);
 
@@ -590,6 +668,15 @@ pub fn web_page_port(data: &Path) -> u16 {
 #[must_use]
 pub fn starts_fresh_after(data: &Path) -> Option<std::time::Duration> {
     Own::load(data).fresh_after()
+}
+
+/// Whether Hydra, on `data`, the data folder, looks for a newer release, and
+/// whether it fetches one on its own: read afresh each time, so a switch
+/// turned in the window takes at once.
+#[must_use]
+pub fn updates(data: &Path) -> (bool, bool) {
+    let own = Own::load(data);
+    (own.checks_for_updates(), own.updates_on_its_own())
 }
 
 /// Whether a session started now with `data` as its data folder keeps its
@@ -687,6 +774,30 @@ mod tests {
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some(""),
             "a minute is written by leaving it out"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Hydra looks for updates unless switched off, and fetches one on its
+    /// own only when switched on; at either default the file holds nothing
+    /// of it.
+    #[test]
+    fn updates_are_looked_for_and_fetched_only_when_asked() {
+        let data = std::env::temp_dir().join(format!("hydra-own-update-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert_eq!(updates(&data), (true, false));
+        assert!(own.change("check_updates", Some("off")).is_ok());
+        assert!(own.change("update_when_idle", Some("on")).is_ok());
+        assert_eq!(updates(&data), (false, true));
+        assert!(own.change("update_when_idle", Some("soon")).is_err());
+        assert!(own.change("check_updates", Some("on")).is_ok());
+        assert!(own.change("update_when_idle", None).is_ok());
+        assert_eq!(updates(&data), (true, false));
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "the defaults are written by leaving them out"
         );
         let _ = std::fs::remove_dir_all(&data);
     }

@@ -148,7 +148,7 @@ fn help(handle: SessionHandle) -> Handler {
 /// git could say, `+` after it when the build had changes not committed.
 #[must_use]
 pub fn version_said() -> String {
-    let version = env!("CARGO_PKG_VERSION");
+    let version = crate::VERSION;
     match env!("HYDRA_COMMIT") {
         "" => format!("Hydra {version}"),
         commit => format!("Hydra {version} ({commit})"),
@@ -424,7 +424,7 @@ mod version_tests {
     fn the_version_names_the_build() {
         let said = super::version_said();
         let rest = said
-            .strip_prefix(&format!("Hydra {}", env!("CARGO_PKG_VERSION")))
+            .strip_prefix(&format!("Hydra {}", crate::VERSION))
             .expect("the version first");
         if let Some(commit) = rest.strip_prefix(" (").and_then(|r| r.strip_suffix(')')) {
             let hash = commit.strip_suffix('+').unwrap_or(commit);

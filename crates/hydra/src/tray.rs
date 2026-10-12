@@ -1,9 +1,9 @@
 //! Hydra's icon in the Windows tray, for as long as it runs, its windows
 //! open or not.
 //!
-//! A click on it opens the hub. Its menu opens the hub, starts a roster
-//! character or a team, keeps Hydra starting at sign-in, and shuts Hydra
-//! down. A character or team started here has its play windows opened,
+//! A click on it opens the hub. Its menu opens the hub, fetches a newer
+//! release when one is out, starts a roster character or a team, keeps
+//! Hydra starting at sign-in, and shuts Hydra down. A character or team started here has its play windows opened,
 //! the hub left as it is; one already playing is listed with a `*`, and
 //! chosen, has its window shown. Its tooltip says how many characters
 //! play.
@@ -17,7 +17,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
-use hydra_board::Sessions;
+use hydra_board::{Fetch, Sessions};
 use hydra_session::State;
 use hydra_ui::HubRequest;
 use tao::event::{Event, StartCause};
@@ -46,15 +46,28 @@ enum Woken {
 #[derive(Clone, Debug)]
 enum Does {
     Open,
+    Update,
     Start(String),
     Team(String),
     SignIn,
     ShutDown,
 }
 
+/// How far a newer release has come, as the menu says it: without the
+/// bytes fetched, so a fetch does not build the menu again at each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Updating {
+    /// Out, or its fetch failed: it may be asked for.
+    Out,
+    Fetching,
+    Ready,
+}
+
 /// What the menu offers, as last built: built again when this changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Offer {
+    /// A newer release, by its version, and how far it has come.
+    update: Option<(String, Updating)>,
     /// Roster characters that can be started, by the names they start by.
     characters: Vec<String>,
     /// Characters playing, each by its name and the name it is found by:
@@ -77,6 +90,14 @@ impl Offer {
             .filter(|seat| seat.lifecycle() != State::Closed)
             .collect();
         Self {
+            update: glance.update.map(|update| {
+                let updating = match update.fetch {
+                    Fetch::Out | Fetch::Failed(_) => Updating::Out,
+                    Fetch::Fetching(..) => Updating::Fetching,
+                    Fetch::Ready => Updating::Ready,
+                };
+                (update.version, updating)
+            }),
             characters: glance.offered,
             shown: live
                 .iter()
@@ -214,6 +235,7 @@ fn run(
 fn act(does: &Does, sessions: &Sessions, runtime: &tokio::runtime::Handle, open: &impl Fn()) {
     match does {
         Does::Open => open(),
+        Does::Update => sessions.fetch_update(),
         Does::Start(name) => sessions.ask(HubRequest::Add(name.clone()), runtime),
         Does::Team(name) => sessions.ask(HubRequest::LaunchTeam(name.clone()), runtime),
         Does::SignIn => {
@@ -246,6 +268,18 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
         let _ = menu.append(item);
     };
     put(&entry(&mut entries, "Open hub", Does::Open));
+    if let Some((version, updating)) = &offer.update {
+        let said = |text: String| MenuItem::new(shown(&text), false, None);
+        match updating {
+            Updating::Out => put(&entry(
+                &mut entries,
+                &format!("Update to Hydra {version}"),
+                Does::Update,
+            )),
+            Updating::Fetching => put(&said(format!("Fetching Hydra {version}..."))),
+            Updating::Ready => put(&said(format!("Hydra {version} runs from the next start"))),
+        }
+    }
     put(&PredefinedMenuItem::separator());
 
     let characters = Submenu::new(
