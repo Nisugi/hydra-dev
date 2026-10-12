@@ -22,6 +22,9 @@ You start, watch and stop characters from [the hub](start/hub.md). Each
 character can have a play window of its own, and several can play side by
 side.
 
+![The hub with four characters playing at once, and the Chat card gathering
+what they all hear](images/hub_live.png)
+
 ## Windows come and go; the characters stay
 
 Closing a play window does not stop its character. Closing the hub hides

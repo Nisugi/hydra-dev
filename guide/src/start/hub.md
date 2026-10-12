@@ -3,8 +3,9 @@
 The hub is where characters are started, watched and stopped. It opens when
 Hydra starts, and closing it never stops a character.
 
-![The hub's Offline tab: Nisugi, starred, with Start; Nerten, with a
-password box](../images/hub_offline.png)
+![The hub's Live tab with four characters playing: each card has the
+character's room, roundtime and vitals, and Window, Log and Quit; the Chat
+card below gathers what they all hear](../images/hub_live.png)
 
 ## Its tabs
 
@@ -26,6 +27,9 @@ password box](../images/hub_offline.png)
 A card's **Window** opens that character's play window, or brings it to
 the front. **Log** opens what the character has read. **Quit** quits the
 game.
+
+![The hub's Offline tab: Nisugi, starred, with Start; Nerten, with a
+password box](../images/hub_offline.png)
 
 ## The Menu
 

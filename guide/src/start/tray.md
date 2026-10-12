@@ -5,6 +5,9 @@ windows open or not. Hovering it says how many characters are playing.
 
 A click on the icon opens the hub. Its menu:
 
+![The tray menu: Open hub, Start a character, Start a team, Start Hydra at
+sign-in, and Shut down Hydra](../images/tray.png)
+
 - **Open hub**.
 - **Start a character**: every roster character whose password is kept.
   One already playing is marked `*`, and choosing it brings its window
