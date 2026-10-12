@@ -2372,7 +2372,7 @@ dependencies = [
 
 [[package]]
 name = "hydra"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-board",
  "hydra-cast",
@@ -2407,7 +2407,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-board"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-mem",
  "hydra-model",
@@ -2424,7 +2424,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-cast"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-mem",
  "hydra-model",
@@ -2438,7 +2438,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-gui"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "eframe",
  "egui",
@@ -2475,7 +2475,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-host"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-mem",
  "hydra-net",
@@ -2486,7 +2486,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-ios"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-board",
  "hydra-session",
@@ -2500,7 +2500,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-lich"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "getrandom 0.3.4",
  "hydra-mem",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-map"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "cena-gs-map",
  "cena-map",
@@ -2527,14 +2527,14 @@ dependencies = [
 
 [[package]]
 name = "hydra-mem"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "tracking-allocator",
 ]
 
 [[package]]
 name = "hydra-model"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-mem",
  "hydra-protocol",
@@ -2544,7 +2544,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-net"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "base64",
  "futures-util",
@@ -2560,14 +2560,14 @@ dependencies = [
 
 [[package]]
 name = "hydra-protocol"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "hydra-session"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "flate2",
  "hydra-mem",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-survey"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-model",
  "hydra-net",
@@ -2598,7 +2598,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-table"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "hydra-board",
  "hydra-cast",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-travel"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "cena-gs-map",
  "cena-map",
@@ -2640,7 +2640,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-ui"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "cfb",
  "emojis",
@@ -2656,7 +2656,7 @@ dependencies = [
 
 [[package]]
 name = "hydra-web"
-version = "0.1.0"
+version = "0.1.0-beta.2"
 dependencies = [
  "futures-util",
  "getrandom 0.3.4",

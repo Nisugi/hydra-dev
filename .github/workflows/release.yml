@@ -1,6 +1,6 @@
 # A release: a tag v0.1.0 or v0.1.0-beta.1 pushed builds every platform and
-# publishes a GitHub release of whatever built, with checksums and notes
-# from the commits since the previous tag. A beta tag makes a prerelease.
+# publishes a GitHub release of whatever built, with signed checksums and
+# notes from the commits since the previous tag. A beta tag makes a prerelease.
 # The iOS build goes to TestFlight, not to the release's files.
 #
 # Every platform builds on the author's own machines by default. iOS needs
@@ -37,7 +37,9 @@ on:
 
 jobs:
   # The binary reports the version in Cargo.toml, so a tag that disagrees
-  # with it would ship a release that lies about itself.
+  # with it would ship a release that lies about itself. The whole of it
+  # must match, a -beta.N included: Hydra tells one beta from the next by
+  # it when it looks for a newer release.
   version:
     name: Tag matches Cargo.toml
     runs-on: ubuntu-latest
@@ -54,11 +56,11 @@ jobs:
           TAG="${{ inputs.tag || github.ref_name }}"
           [[ "$TAG" =~ ^v[0-9] ]] || { echo "::error::'$TAG' is not a version tag"; exit 1; }
           VERSION="${TAG#v}"
-          # x.y.z with any -beta.N dropped, for the Apple bundles and for
-          # the match below: Cargo.toml carries no prerelease suffix.
+          # x.y.z with any -beta.N dropped, for the Apple bundles, which
+          # take nothing else.
           PLAIN="${VERSION%%-*}"
           CARGO=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-          if [ "$PLAIN" != "$CARGO" ]; then
+          if [ "$VERSION" != "$CARGO" ]; then
             echo "::error::Tag $TAG does not match the workspace version $CARGO; bump Cargo.toml before tagging."
             exit 1
           fi
@@ -133,6 +135,33 @@ jobs:
             : > SHA256SUMS.txt
           fi
 
+      # The checksums signed with the release key: Hydra updating itself
+      # takes a file only when this signature holds under the public key
+      # built into it, and the signed comment names this release, so an
+      # older release's signed checksums cannot stand in for it. Without
+      # the secrets the release ships unsigned, with a warning, and Hydra
+      # will not update itself to it.
+      - name: Sign the checksums
+        shell: bash
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+          KEY: ${{ secrets.HYDRA_UPDATE_KEY }}
+          KEY_PASSWORD: ${{ secrets.HYDRA_UPDATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KEY" ]; then
+            echo "::warning::HYDRA_UPDATE_KEY not set - shipping unsigned checksums; Hydra will not update itself to this release"
+            exit 0
+          fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq minisign
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/hydra.key"
+          # minisign reads the password from stdin when it is not a terminal.
+          printf '%s\n' "$KEY_PASSWORD" | minisign -S -s "$RUNNER_TEMP/hydra.key" \
+            -m dist/SHA256SUMS.txt -t "Hydra $TAG"
+          rm -f "$RUNNER_TEMP/hydra.key"
+
       - name: Notes from the commits
         shell: bash
         env:
@@ -188,4 +217,5 @@ jobs:
             dist/*.dmg
             dist/*.tar.gz
             dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.minisig
           fail_on_unmatched_files: false
