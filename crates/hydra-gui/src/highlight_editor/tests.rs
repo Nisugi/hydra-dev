@@ -168,6 +168,51 @@ fn a_new_highlight_is_saved_under_its_name() {
     assert_eq!(rule.text.as_deref(), Some("Nisugi"));
 }
 
+/// A new trigger opens Find it alone, every other section folded and
+/// saying it holds nothing; one chosen opens the sections it uses, each
+/// summed up in its header. Volume comes with a sound, the cooldown with
+/// something it holds back.
+#[test]
+fn the_sections_open_as_a_trigger_uses_them() {
+    let mut file = HighlightFile::default();
+    file.rules.insert("Bob".to_owned(), bob());
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 900.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (Editor::default(), file),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Look for").is_some(), "Find it open");
+    for folded in ["Show it nothing", "Tell me nothing", "Do something nothing"] {
+        assert!(harness.query_by_label(folded).is_some(), "{folded}");
+    }
+    for unseen in ["Colour", "Sound", "Send", "Volume", "Cooldown"] {
+        assert!(harness.query_by_label(unseen).is_none(), "{unseen}");
+    }
+    let editor = &mut harness.state_mut().0;
+    editor.chosen = Some("Bob".to_owned());
+    editor.draft = Draft::of("Bob", &bob());
+    harness.run();
+    for header in [
+        "Find it words Bob \u{b7} capitals count \u{b7} whole words \u{b7} for Ashryn, GS3:Dicate",
+        "Show it Bob coloured",
+        "Tell me ding.wav \u{b7} banner \u{b7} notification",
+        "Do something nothing",
+    ] {
+        assert!(harness.query_by_label(header).is_some(), "{header}");
+    }
+    for shown in ["Colour", "Sound", "Volume", "Cooldown"] {
+        assert!(harness.query_by_label(shown).is_some(), "{shown}");
+    }
+    assert!(
+        harness.query_by_label("Send").is_none(),
+        "Do something folded"
+    );
+}
+
 #[test]
 fn the_editor_as_drawn() {
     let mut file = HighlightFile::default();

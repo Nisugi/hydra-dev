@@ -118,6 +118,59 @@ impl MarkDraft {
     }
 }
 
+/// A part of the form, folded with a line saying what is in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Section {
+    /// What it looks for, whose it is, and when it acts.
+    Find,
+    /// What it does to the line.
+    Show,
+    /// How it tells the player.
+    Tell,
+    /// What it does beyond the line.
+    Act,
+}
+
+impl Section {
+    /// Every one, in the form's order.
+    const ALL: [Self; 4] = [Self::Find, Self::Show, Self::Tell, Self::Act];
+
+    /// Its header's name.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Find => "Find it",
+            Self::Show => "Show it",
+            Self::Tell => "Tell me",
+            Self::Act => "Do something",
+        }
+    }
+}
+
+/// The width of a section's first column, its labels, so the sections'
+/// fields line up one under another.
+const LABELS: f32 = 104.0;
+
+/// A grid of the form's labels and fields, `id` its own. One outside the
+/// sections, `outside`, has its labels' column wider by a section's
+/// indent, so its fields line up with theirs.
+fn grid(ui: &mut egui::Ui, (id, outside): (&str, bool), rows: impl FnOnce(&mut egui::Ui)) {
+    let indent = if outside { ui.spacing().indent } else { 0.0 };
+    egui::Grid::new(("highlight-form", id))
+        .num_columns(2)
+        .min_col_width(LABELS + indent)
+        .spacing([12.0, 6.0])
+        .show(ui, rows);
+}
+
+/// `words` cut to `most` characters, `...` after one cut.
+fn clipped(words: &str, most: usize) -> String {
+    if words.chars().count() <= most {
+        return words.to_owned();
+    }
+    let cut: String = words.chars().take(most).collect();
+    format!("{}...", cut.trim_end())
+}
+
 /// One highlight as the form edits it.
 #[expect(
     clippy::struct_excessive_bools,
@@ -308,6 +361,12 @@ impl Draft {
     /// Draw the form into `ui`; `chosen` is the name the highlight is kept
     /// by, `None` for a new one, and `categories` those there are. What it
     /// asks.
+    ///
+    /// Its name and category, then its parts in four [`Section`]s, each
+    /// folded with a line saying what is in it. A section opens as a
+    /// trigger is chosen when the trigger uses it, Find it always; each
+    /// trigger keeps its own open or folded, so another chosen opens as
+    /// its own parts say.
     pub(crate) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -319,35 +378,41 @@ impl Draft {
         if let Some(origin) = &self.origin {
             ui.weak(format!("Brought by an import: {origin}"));
         }
-        egui::Grid::new("highlight-form")
-            .num_columns(2)
-            .spacing([12.0, 6.0])
-            .show(ui, |ui| {
-                self.what(ui, categories);
-                self.look(ui);
-                self.attention(ui);
-                self.timed(ui);
-                self.does(ui);
-            });
-        ui.add_space(6.0);
-        egui::CollapsingHeader::new("When")
-            .id_salt("highlight-when")
-            .default_open(self.when.is_some())
-            .show(ui, |ui| {
-                ui.weak("It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
-                super::when::when_ui(ui, &mut self.when);
-                if self.when.is_some() && self.pattern.trim().is_empty() {
-                    ui.horizontal(|ui| {
-                        ui.label("Again only once it has not held for");
-                        ui.add(
-                            egui::DragValue::new(&mut self.rearm)
-                                .range(0.0..=3600.0)
-                                .speed(0.5)
-                                .suffix(" s"),
-                        );
+        grid(ui, ("what", true), |ui| self.what(ui, categories));
+        let whose = chosen.unwrap_or_default();
+        for section in Section::ALL {
+            let header = self.header(ui, section);
+            egui::CollapsingHeader::new(header)
+                .id_salt(("trigger-section", section.name(), whose))
+                .default_open(section == Section::Find || self.uses(section))
+                .show(ui, |ui| {
+                    grid(ui, (section.name(), false), |ui| match section {
+                        Section::Find => self.find(ui),
+                        Section::Show => self.show_it(ui),
+                        Section::Tell => self.tell(ui),
+                        Section::Act => self.act(ui),
                     });
-                }
+                    if section == Section::Find {
+                        self.when_ui(ui, whose);
+                    }
+                });
+        }
+        if self.limited() {
+            grid(ui, ("cooldown", true), |ui| {
+                ui.label("Cooldown");
+                ui.add(
+                    egui::DragValue::new(&mut self.cooldown)
+                        .range(0.0..=3600.0)
+                        .speed(0.5)
+                        .suffix(" s"),
+                )
+                .on_hover_text(
+                    "How long before its sound, banner, notification, speech, rumble, \
+                     picture, timer and sends come again",
+                );
+                ui.end_row();
             });
+        }
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
@@ -368,7 +433,148 @@ impl Draft {
         asked
     }
 
-    /// The name, the category, and what it looks for.
+    /// A section's header: its name, then what is in it, the colours worn
+    /// shown in them. Read aloud, the same words with a space between.
+    fn header(&self, ui: &egui::Ui, section: Section) -> egui::text::LayoutJob {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let plain = |color| egui::TextFormat::simple(font.clone(), color);
+        let weak = ui.visuals().weak_text_color();
+        let mut job = egui::text::LayoutJob::default();
+        job.append(section.name(), 0.0, plain(ui.visuals().strong_text_color()));
+        job.append(" ", 12.0, plain(weak));
+        let parts = self.parts(section);
+        if parts.is_empty() {
+            job.append("nothing", 0.0, plain(weak));
+            return job;
+        }
+        if section == Section::Show && (self.color.is_some() || self.background.is_some()) {
+            let sample = if self.regex || self.pattern.trim().is_empty() {
+                "Aa".to_owned()
+            } else {
+                clipped(
+                    self.pattern.split('|').next().unwrap_or_default().trim(),
+                    16,
+                )
+            };
+            let rgb = |rgb: Option<Rgb>| rgb.map(|[r, g, b]| egui::Color32::from_rgb(r, g, b));
+            job.append(
+                &sample,
+                0.0,
+                egui::TextFormat {
+                    color: rgb(self.color).unwrap_or_else(|| ui.visuals().text_color()),
+                    background: rgb(self.background).unwrap_or_default(),
+                    ..plain(weak)
+                },
+            );
+            job.append(" ", 0.0, plain(weak));
+        }
+        job.append(&parts.join(" · "), 0.0, plain(weak));
+        job
+    }
+
+    /// What `section` holds, in a few words each; none for nothing.
+    fn parts(&self, section: Section) -> Vec<String> {
+        let mut parts = Vec::new();
+        let mut put = |on: bool, words: String| {
+            if on {
+                parts.push(words);
+            }
+        };
+        let pattern = self.pattern.trim();
+        match section {
+            Section::Find => {
+                let kind = if self.regex { "pattern" } else { "words" };
+                put(
+                    !pattern.is_empty(),
+                    format!("{kind} {}", clipped(pattern, 40)),
+                );
+                put(
+                    !pattern.is_empty() && self.case_sensitive,
+                    "capitals count".to_owned(),
+                );
+                put(
+                    !pattern.is_empty() && self.whole_word && !self.regex,
+                    "whole words".to_owned(),
+                );
+                put(
+                    pattern.is_empty() && self.when.is_some(),
+                    "its condition alone".to_owned(),
+                );
+                put(
+                    !pattern.is_empty() && self.when.is_some(),
+                    "while its condition holds".to_owned(),
+                );
+                let characters = self.characters.trim();
+                put(!characters.is_empty(), format!("for {characters}"));
+            }
+            Section::Show => {
+                let coloured = self.color.is_some() || self.background.is_some();
+                let what = if self.line {
+                    "whole line coloured"
+                } else {
+                    "coloured"
+                };
+                put(coloured, what.to_owned());
+                put(self.squelch, "hidden".to_owned());
+                put(
+                    !self.substitute.is_empty(),
+                    format!("written as {}", clipped(&self.substitute, 30)),
+                );
+                let redirect = self.redirect.trim();
+                let kept = if self.copy { ", kept here too" } else { "" };
+                put(!redirect.is_empty(), format!("moved to {redirect}{kept}"));
+            }
+            Section::Tell => {
+                let sound = self.sound.trim();
+                let volume = if self.volume == 100 {
+                    String::new()
+                } else {
+                    format!(" at {}%", self.volume)
+                };
+                put(!sound.is_empty(), format!("{sound}{volume}"));
+                put(self.alert.0 != Says::Nothing, "banner".to_owned());
+                put(self.notify.0 != Says::Nothing, "notification".to_owned());
+                put(self.speak.0 != Says::Nothing, "speech".to_owned());
+                let rumble = self.rumble.trim();
+                put(!rumble.is_empty(), format!("rumble {rumble}"));
+                put(!self.picture.trim().is_empty(), "picture".to_owned());
+            }
+            Section::Act => {
+                let commands: Vec<&str> = self
+                    .send
+                    .lines()
+                    .map(str::trim)
+                    .filter(|command| !command.is_empty())
+                    .collect();
+                match commands.as_slice() {
+                    [] => {}
+                    [one] => put(true, format!("sends {}", clipped(one, 30))),
+                    many => put(true, format!("sends {} commands", many.len())),
+                }
+                let timer = self.timer.trim();
+                put(!timer.is_empty(), format!("timer {timer}"));
+                for (kind, mark) in [("flag", &self.flag), ("status", &self.status)] {
+                    let name = mark.name.trim();
+                    let verb = if mark.clear { "clears " } else { "" };
+                    put(!name.is_empty(), format!("{verb}{kind} {name}"));
+                }
+            }
+        }
+        parts
+    }
+
+    /// Whether the trigger uses `section`.
+    fn uses(&self, section: Section) -> bool {
+        !self.parts(section).is_empty()
+    }
+
+    /// Whether it does anything its cooldown holds back: a sound, a banner,
+    /// a notification, speech, a rumble, a picture, a timer, a send.
+    fn limited(&self) -> bool {
+        self.uses(Section::Tell) || self.sends().is_some() || !self.timer.trim().is_empty()
+    }
+
+    /// Its name and category.
     fn what(&mut self, ui: &mut egui::Ui, categories: &[String]) {
         ui.label("Name");
         ui.text_edit_singleline(&mut self.name);
@@ -386,6 +592,10 @@ impl Draft {
                 });
         });
         ui.end_row();
+    }
+
+    /// What it looks for, and whose it is.
+    fn find(&mut self, ui: &mut egui::Ui) {
         ui.label("Look for");
         ui.horizontal(|ui| {
             ui.radio_value(&mut self.regex, false, "Words")
@@ -406,10 +616,40 @@ impl Draft {
             );
         });
         ui.end_row();
+        ui.label("Characters");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.characters)
+                .hint_text("everyone's; or names, with commas"),
+        );
+        ui.end_row();
     }
 
-    /// Its colours, the whole line, and hiding.
-    fn look(&mut self, ui: &mut egui::Ui) {
+    /// What must hold for it to act, folded until it has something;
+    /// `whose` the trigger's name, which keeps it open or folded.
+    fn when_ui(&mut self, ui: &mut egui::Ui, whose: &str) {
+        egui::CollapsingHeader::new("When")
+            .id_salt(("highlight-when", whose))
+            .default_open(self.when.is_some())
+            .show(ui, |ui| {
+                ui.weak("It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
+                super::when::when_ui(ui, &mut self.when);
+                if self.when.is_some() && self.pattern.trim().is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label("Again only once it has not held for");
+                        ui.add(
+                            egui::DragValue::new(&mut self.rearm)
+                                .range(0.0..=3600.0)
+                                .speed(0.5)
+                                .suffix(" s"),
+                        );
+                    });
+                }
+            });
+    }
+
+    /// What it does to the line: its colours, the whole line, hiding it,
+    /// writing it otherwise, moving it.
+    fn show_it(&mut self, ui: &mut egui::Ui) {
         for (label, colour) in [
             ("Colour", &mut self.color),
             ("Background", &mut self.background),
@@ -434,34 +674,42 @@ impl Draft {
         ui.checkbox(&mut self.squelch, "Hide the line")
             .on_hover_text("Its sound, banner and notification still come");
         ui.end_row();
+        ui.label("Write instead");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.substitute)
+                .hint_text("nothing; or words: $1 a group"),
+        );
+        ui.end_row();
+        ui.label("Move to");
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::TextEdit::singleline(&mut self.redirect)
+                    .hint_text("a stream's name")
+                    .desired_width(140.0),
+            )
+            .on_hover_text("The line goes to that stream's windows: add a Stream widget of it");
+            if !self.redirect.trim().is_empty() {
+                ui.checkbox(&mut self.copy, "and keep it here");
+            }
+        });
+        ui.end_row();
     }
 
-    /// Its sound, banner, notification, cooldown and whose it is.
-    fn attention(&mut self, ui: &mut egui::Ui) {
+    /// How it tells the player: a sound, a banner, a notification, speech,
+    /// a rumble, a picture.
+    fn tell(&mut self, ui: &mut egui::Ui) {
         ui.label("Sound");
         ui.add(
             egui::TextEdit::singleline(&mut self.sound)
                 .hint_text("a file name in the data folder's sounds folder"),
         );
         ui.end_row();
-        ui.label("Volume");
-        ui.add(egui::Slider::new(&mut self.volume, 0..=100).suffix("%"))
-            .on_hover_text("How loud its sound plays, a percent of the window's volume");
-        ui.end_row();
-        ui.label("Rumble");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.rumble)
-                .hint_text("short, long, double, or a pattern's name"),
-        )
-        .on_hover_text("The game controller rumbles so");
-        ui.end_row();
-        ui.label("Picture");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.picture)
-                .hint_text("https address, data URI, or a file in the pictures folder"),
-        )
-        .on_hover_text("A picture placed in the story after the line it finds");
-        ui.end_row();
+        if !self.sound.trim().is_empty() {
+            ui.label("Volume");
+            ui.add(egui::Slider::new(&mut self.volume, 0..=100).suffix("%"))
+                .on_hover_text("How loud its sound plays, a percent of the window's volume");
+            ui.end_row();
+        }
         for (label, id, (says, words)) in [
             ("Banner", "highlight-alert", &mut self.alert),
             ("Notification", "highlight-notify", &mut self.notify),
@@ -482,20 +730,56 @@ impl Draft {
             });
             ui.end_row();
         }
-        ui.label("Cooldown");
+        ui.label("Rumble");
         ui.add(
-            egui::DragValue::new(&mut self.cooldown)
-                .range(0.0..=3600.0)
-                .speed(0.5)
-                .suffix(" s"),
+            egui::TextEdit::singleline(&mut self.rumble)
+                .hint_text("short, long, double, or a pattern's name"),
         )
-        .on_hover_text("How long before its sound, banner or notification comes again");
+        .on_hover_text("The game controller rumbles so");
         ui.end_row();
-        ui.label("Characters");
+        ui.label("Picture");
         ui.add(
-            egui::TextEdit::singleline(&mut self.characters)
-                .hint_text("everyone's; or names, with commas"),
-        );
+            egui::TextEdit::singleline(&mut self.picture)
+                .hint_text("https address, data URI, or a file in the pictures folder"),
+        )
+        .on_hover_text("A picture placed in the story after the line it finds");
+        ui.end_row();
+    }
+
+    /// What it does beyond the line: sends commands, starts a timer, sets a
+    /// flag, lights a status.
+    fn act(&mut self, ui: &mut egui::Ui) {
+        ui.label("Send");
+        ui.vertical(|ui| {
+            ui.add(
+                egui::TextEdit::multiline(&mut self.send)
+                    .hint_text("game commands, one a line; $1 may fill a command's words")
+                    .desired_rows(2),
+            )
+            .on_hover_text(
+                "Never Hydra's or Lich's: at most five commands in ten seconds, and only while the character is ready to play",
+            );
+            if self.origin.is_some() && let Some(send) = self.sends() {
+                if self.approved.as_deref() == Some(send.as_str()) {
+                    ui.weak("This send is approved.");
+                } else {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        "An import brought this: its send waits for you to approve it.",
+                    );
+                    if ui.button("Approve this send").clicked() {
+                        self.approved = Some(send);
+                    }
+                }
+            }
+        });
+        ui.end_row();
+        self.timed(ui);
+        ui.label("Flag");
+        self.flag.show(ui, "a flag's name");
+        ui.end_row();
+        ui.label("Status");
+        self.status.show(ui, "a status's name");
         ui.end_row();
     }
 
@@ -558,61 +842,6 @@ impl Draft {
             .filter(|command| !command.is_empty())
             .collect();
         (!commands.is_empty()).then(|| commands.join("\r"))
-    }
-
-    /// What it does to the line and beyond: rewrites it, moves it, sets a
-    /// flag, lights a status, sends commands.
-    fn does(&mut self, ui: &mut egui::Ui) {
-        ui.label("Write instead");
-        ui.add(
-            egui::TextEdit::singleline(&mut self.substitute)
-                .hint_text("nothing; or words: $1 a group"),
-        );
-        ui.end_row();
-        ui.label("Move to");
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.redirect)
-                    .hint_text("a stream's name")
-                    .desired_width(140.0),
-            )
-            .on_hover_text("The line goes to that stream's windows: add a Stream widget of it");
-            if !self.redirect.trim().is_empty() {
-                ui.checkbox(&mut self.copy, "and keep it here");
-            }
-        });
-        ui.end_row();
-        ui.label("Flag");
-        self.flag.show(ui, "a flag's name");
-        ui.end_row();
-        ui.label("Status");
-        self.status.show(ui, "a status's name");
-        ui.end_row();
-        ui.label("Send");
-        ui.vertical(|ui| {
-            ui.add(
-                egui::TextEdit::multiline(&mut self.send)
-                    .hint_text("game commands, one a line; $1 may fill a command's words")
-                    .desired_rows(2),
-            )
-            .on_hover_text(
-                "Never Hydra's or Lich's: at most five commands in ten seconds, and only while the character is ready to play",
-            );
-            if self.origin.is_some() && let Some(send) = self.sends() {
-                if self.approved.as_deref() == Some(send.as_str()) {
-                    ui.weak("This send is approved.");
-                } else {
-                    ui.colored_label(
-                        ui.visuals().warn_fg_color,
-                        "An import brought this: its send waits for you to approve it.",
-                    );
-                    if ui.button("Approve this send").clicked() {
-                        self.approved = Some(send);
-                    }
-                }
-            }
-        });
-        ui.end_row();
     }
 
     /// A line to try the highlight on, and what it makes of it.
