@@ -195,9 +195,29 @@ committed, the driver's share down to about 266 MB and the map's to
 doll's 202 MB stay with no window to draw it; combat, game text and the
 726 MB unmarked do not move. Combat climbs as a hunt shows its matching
 new lines, then levels off, the shape of the lazy-DFA caches of the
-attack, flare, outcome and crit gates filling: each up to 32 MB, a copy
-for each thread matching at once, never given back. Not yet split from
-what combat keeps between lines.
+attack, flare, outcome and crit gates filling, never given back. Not yet
+split from what combat keeps between lines.
+
+Why it climbs, found since: with the `regex` Hydra builds with, every
+thread that ever runs a pattern keeps its own copy of that pattern's
+caches until the pattern is dropped, and a new thread never takes an old
+copy. The model's patterns are statics, and each character's game text
+runs on whichever of the runtime's workers is free (one per core, 24 on
+the author's PC), so the copies climb toward one per worker over a long
+session. Replaying a four-character afternoon's recordings, a thread's
+copy was about 90 MB: the gates about 50, the single combat and crit
+patterns about 35. The patterns now read `\w`, `\d`, `\s` and `\b` as
+ASCII, as Lich's Ruby does, the single patterns keep no lazy DFA, and the
+gates' budget is 8 MB, not 32 (`hydra-model/src/pattern.rs`): about 42 MB
+a copy. And each character's session now runs on a runtime of its own,
+two threads (`hydra/src/gui.rs`, `game_runtime`), so there are two copies
+at most however many characters play: built, not yet run live. To see,
+in a build with `measure`: combat and its gates levelling off at two
+copies' worth over a long hunt. Still on the main runtime's workers:
+each character's feed, its highlights matched there, their copies small
+since they are one shared set of plain words and few patterns. And any
+pattern used on `spawn_blocking`'s threads, which come and go, keeps a
+copy for each one that ever ran it.
 
 Split further: the gates alone grow to about 290 MB over a hunt, the rest
 of combat to about 200 MB. The sessions, the windows' feeds, the Lich

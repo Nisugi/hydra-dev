@@ -29,6 +29,10 @@
 //! the next by itself. An update fetched (`update`) is the program the next
 //! process starts as.
 //!
+//! Each character's session runs on a runtime of its own, two threads
+//! (`game_runtime`), apart from the windows', the page's and the rest of
+//! Hydra's.
+//!
 //! The hub's *Restart now*, once an update is fetched, shuts Hydra down in
 //! order as Shut down does and starts the next process the same way, but
 //! with the hub open, and, if the player kept the box ticked, the
@@ -57,6 +61,33 @@ pub(crate) struct Told {
     /// The web page is served on this port for the run, whatever its
     /// setting, as a team started for the web has it (`--web`).
     pub(crate) web: Option<u16>,
+}
+
+/// How many threads the characters' sessions run on, at most.
+const GAME_THREADS: usize = 2;
+
+/// How long the characters' runtime is given to finish, once every
+/// character has stopped, before Hydra goes on without it.
+const GAME_STOPS: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The runtime the characters' sessions run on, apart from the windows',
+/// the page's and the rest of Hydra's: their game text is read on its
+/// threads alone, two (one on a machine of one core), however many
+/// characters play. Each pattern the model matches keeps a copy of its
+/// caches for every thread that ever runs it, so this bounds the copies.
+///
+/// # Errors
+///
+/// The runtime could not start: why.
+fn game_runtime() -> Result<tokio::runtime::Runtime, String> {
+    let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(GAME_THREADS.min(cores))
+        .thread_name("game")
+        .enable_all()
+        .on_thread_start(|| hydra_mem::thread(hydra_mem::Part::Background))
+        .build()
+        .map_err(|why| format!("the characters' runtime cannot start: {why}"))
 }
 
 /// How a rest between the windows ended.
@@ -96,7 +127,8 @@ pub(crate) fn run(
         let password = crate::account::password(&login.account).map_err(|e| e.to_string())?;
         logins.push((login, password));
     }
-    let (sessions, table) = seat(runtime, logins, resume);
+    let game = game_runtime()?;
+    let (sessions, table) = seat(runtime, game.handle(), logins, resume);
     crate::started::stage("the roster is read and its passwords looked for");
 
     serve_page(runtime, &sessions, &data, told);
@@ -182,6 +214,7 @@ pub(crate) fn run(
         eprintln!("[hydra] shutting down; quitting every character");
     }
     runtime.block_on(table.stop_everything());
+    game.shutdown_timeout(GAME_STOPS);
     #[cfg(windows)]
     if let Some(tray) = tray {
         tray.close();
@@ -252,11 +285,12 @@ fn claim(
 /// roster offered.
 fn seat(
     runtime: &tokio::runtime::Runtime,
+    game: &tokio::runtime::Handle,
     logins: Vec<(crate::account::Login, String)>,
     resume: Vec<Resume>,
 ) -> (Sessions, Arc<Table>) {
     let sessions = Sessions::new(Wake::default());
-    let table = Table::new(sessions.clone(), runtime.handle().clone());
+    let table = Table::with_game_runtime(sessions.clone(), runtime.handle().clone(), game.clone());
     let answering = Arc::clone(&table);
     let control: HubControl = Arc::new(move |request| {
         let table = Arc::clone(&answering);

@@ -11,11 +11,21 @@
 //! part -- `quit`, then waiting for the game to close -- is [`Hosted::stop`],
 //! awaited with the lock released. So nothing waits on another session's
 //! goodbye.
+//!
+//! # A runtime of their own
+//!
+//! A host made with [`Host::on`] runs its sessions on the runtime it is
+//! given, apart from the rest of Hydra: everything a session does -- its
+//! connection, the game text read into its state, what it starts for
+//! itself -- runs on that runtime's threads alone. A pattern keeps a copy
+//! of its caches for every thread that ever runs it, so the fewer the
+//! threads that read game text, the fewer the copies.
 
 use std::collections::BTreeMap;
 use std::time::Duration;
 
 use hydra_session::{Connector, SessionHandle, SupervisedEnd, SupervisedSession};
+use tokio::runtime::Handle;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
@@ -115,16 +125,28 @@ pub struct Host {
     /// The next id to hand out: only counts up.
     next: u32,
     sessions: BTreeMap<SessionId, Hosted>,
+    /// The runtime each session runs on; `None`, the one adding it.
+    runtime: Option<Handle>,
 }
 
 impl Host {
-    /// An empty table.
+    /// An empty table, whose sessions run on the runtime adding them.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Run `session` for `who` on the current runtime, and return its id.
+    /// An empty table, whose sessions run on `runtime`, apart from the rest.
+    #[must_use]
+    pub fn on(runtime: Handle) -> Self {
+        Self {
+            runtime: Some(runtime),
+            ..Self::default()
+        }
+    }
+
+    /// Run `session` for `who`, on the host's runtime or else the current
+    /// one, and return its id.
     ///
     /// # Errors
     ///
@@ -139,7 +161,11 @@ impl Host {
         self.next += 1;
         let handle = session.handle();
         let cancel = session.cancel_token();
-        let task = tokio::spawn(hydra_mem::task(hydra_mem::Part::Session, session.run()));
+        let run = hydra_mem::task(hydra_mem::Part::Session, session.run());
+        let task = match &self.runtime {
+            Some(runtime) => runtime.spawn(run),
+            None => tokio::spawn(run),
+        };
         self.sessions.insert(
             id,
             Hosted {

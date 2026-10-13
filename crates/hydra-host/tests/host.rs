@@ -202,3 +202,58 @@ async fn a_session_that_stopped_on_its_own_does_not_hold_its_account() {
     assert!(host.add(who("ACCT1", "Nisugi"), game(1).0).is_ok());
     let _ = stop_all(host.take_all()).await;
 }
+
+/// Connections that note the thread each connect ran on.
+struct Noted {
+    sources: VecDeque<AnsweringSource>,
+    ran_on: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl Connector for Noted {
+    type Source = AnsweringSource;
+
+    async fn connect(&mut self) -> Result<AnsweringSource, ConnectError> {
+        let thread = std::thread::current();
+        self.ran_on
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(thread.name().unwrap_or_default().to_owned());
+        self.sources
+            .pop_front()
+            .ok_or_else(|| ConnectError::fatal("test", "no more connections"))
+    }
+}
+
+/// A host given a runtime of its own runs its sessions there, not on the
+/// runtime that adds them: the session connects on one of its threads, and
+/// answers from there.
+#[test]
+fn a_host_on_a_runtime_of_its_own_runs_its_sessions_there() {
+    let game = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("game")
+        .enable_all()
+        .build()
+        .unwrap();
+    let main = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    main.block_on(async {
+        let (source, transcript) = AnsweringSource::logged_in(PROMPT);
+        transcript.answer(
+            "look",
+            b"You see nothing.\n<prompt time=\"101\">&gt;</prompt>\n",
+        );
+        let ran_on = std::sync::Arc::default();
+        let session = SupervisedSession::new(Noted {
+            sources: VecDeque::from([source]),
+            ran_on: std::sync::Arc::clone(&ran_on),
+        });
+        let mut host = Host::on(game.handle().clone());
+        let id = host.add(who("A1", "One"), session).unwrap();
+        assert!(answers(&host, id).await);
+        assert_eq!(*ran_on.lock().unwrap(), ["game"]);
+        let _ = stop_all(host.take_all()).await;
+    });
+}

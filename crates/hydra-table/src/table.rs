@@ -104,11 +104,29 @@ pub struct Table {
 }
 
 impl Table {
-    /// A table over `sessions`, running on `runtime`.
+    /// A table over `sessions`, running on `runtime`, its characters'
+    /// sessions too.
     #[must_use]
     pub fn new(sessions: Sessions, runtime: tokio::runtime::Handle) -> Arc<Self> {
+        Self::with_host(sessions, runtime, Host::new())
+    }
+
+    /// A table over `sessions`, running on `runtime`, its characters'
+    /// sessions on `game`, a runtime of their own: their game text is read
+    /// on its threads alone, so its patterns keep a copy of their caches for
+    /// each of those threads and no others (`hydra_host`).
+    #[must_use]
+    pub fn with_game_runtime(
+        sessions: Sessions,
+        runtime: tokio::runtime::Handle,
+        game: tokio::runtime::Handle,
+    ) -> Arc<Self> {
+        Self::with_host(sessions, runtime, Host::on(game))
+    }
+
+    fn with_host(sessions: Sessions, runtime: tokio::runtime::Handle, host: Host) -> Arc<Self> {
         Arc::new(Self {
-            host: tokio::sync::Mutex::new(Host::new()),
+            host: tokio::sync::Mutex::new(host),
             sessions,
             runtime,
             dir: account::data_dir(),
