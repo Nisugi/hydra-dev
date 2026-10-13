@@ -59,10 +59,32 @@ fn chunk_texts() -> Vec<String> {
     out
 }
 
-/// Does this def match, by its own regex and veto and nothing else?
+/// Does this def match, by its own regex and veto and nothing else? The
+/// scan runs its own copy of each, with a lazy DFA: the defs' own are built
+/// without one, for the few lines their gate chose, and a scan of every def
+/// over every line with those takes minutes in a debug build.
 fn accepts(def: &Def, text: &str) -> bool {
-    def.regex.as_ref().is_some_and(|re| re.is_match(text))
-        && !def.veto.as_ref().is_some_and(|v| v.is_match(text))
+    use std::collections::HashMap;
+    use std::sync::OnceLock;
+
+    type Own = HashMap<(String, u32), (Option<regex::Regex>, Option<regex::Regex>)>;
+    static OWN: OnceLock<Own> = OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        let copy = |re: &Option<regex::Regex>| {
+            re.as_ref()
+                .and_then(|re| regex::Regex::new(re.as_str()).ok())
+        };
+        defs()
+            .families()
+            .flat_map(|family| defs().family(family))
+            .map(|d| ((d.family.clone(), d.order), (copy(&d.regex), copy(&d.veto))))
+            .collect()
+    });
+    let Some((regex, veto)) = own.get(&(def.family.clone(), def.order)) else {
+        return false;
+    };
+    regex.as_ref().is_some_and(|re| re.is_match(text))
+        && !veto.as_ref().is_some_and(|v| v.is_match(text))
 }
 
 /// The first def a linear scan finds, as `(order, name)`.
@@ -168,7 +190,9 @@ fn the_crit_index_finds_what_a_full_scan_finds_on_real_lines() {
 #[test]
 #[allow(clippy::cast_precision_loss)] // a line count, printed as a rate
 fn the_gated_rate_is_printed() {
-    const REPS: u32 = 20;
+    // Twenty passes for the figure; two in a debug build, where the figure
+    // means nothing and the test only has to run.
+    const REPS: u32 = if cfg!(debug_assertions) { 2 } else { 20 };
     let texts = chunk_texts();
     let families: Vec<&str> = defs().families().collect();
     let pass = |scan: &dyn Fn(&str, &str) -> bool| {
@@ -195,4 +219,68 @@ fn the_gated_rate_is_printed() {
         families.len()
     );
     assert_eq!(a, b);
+}
+
+/// The definitions are compiled with `\w`, `\d`, `\s` and `\b` read as
+/// ASCII (`hydra_model::pattern`), as Lich's Ruby reads them. On every real
+/// line the fixtures hold, each finds what it found read as Unicode, every
+/// group in the same place. A set of each kind says which match a line, so
+/// only those are compared group by group.
+#[test]
+fn every_definition_finds_as_ascii_what_it_found_as_unicode() {
+    use regex::{Regex, RegexSet, RegexSetBuilder};
+    use std::ops::Range;
+
+    let texts = chunk_texts();
+    let set = |sources: Vec<&str>| -> RegexSet {
+        RegexSetBuilder::new(sources)
+            .size_limit(1 << 30)
+            .dfa_size_limit(1 << 25)
+            .build()
+            .unwrap()
+    };
+    let groups = |re: &Regex, text: &str| -> Option<Vec<Option<Range<usize>>>> {
+        re.captures(text).map(|caught| {
+            caught
+                .iter()
+                .map(|group| group.map(|group| group.range()))
+                .collect()
+        })
+    };
+    let mut compared = 0usize;
+    for family in defs().families() {
+        let pairs: Vec<(Regex, &Regex)> = defs()
+            .family(family)
+            .iter()
+            .filter_map(|def| {
+                let ascii = def.regex.as_ref()?;
+                let flagged = format!("(?i){}", def.pattern);
+                let source = if ascii.as_str() == hydra_model::pattern::ascii(&flagged) {
+                    flagged
+                } else {
+                    def.pattern.clone()
+                };
+                assert_eq!(ascii.as_str(), hydra_model::pattern::ascii(&source));
+                Some((Regex::new(&source).unwrap(), ascii))
+            })
+            .collect();
+        let unicode = set(pairs.iter().map(|(unicode, _)| unicode.as_str()).collect());
+        let ascii = set(pairs.iter().map(|(_, ascii)| ascii.as_str()).collect());
+        for text in &texts {
+            let found: Vec<usize> = unicode.matches(text).into_iter().collect();
+            let found_ascii: Vec<usize> = ascii.matches(text).into_iter().collect();
+            assert_eq!(found, found_ascii, "{family} on {text:?}");
+            for i in found {
+                let (unicode, ascii) = &pairs[i];
+                assert_eq!(
+                    groups(unicode, text),
+                    groups(ascii, text),
+                    "{family} {} on {text:?}",
+                    ascii.as_str()
+                );
+                compared += 1;
+            }
+        }
+    }
+    assert!(compared > 100, "only {compared} matches were compared");
 }

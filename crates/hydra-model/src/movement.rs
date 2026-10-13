@@ -188,7 +188,9 @@ fn ladder() -> &'static Vec<(Regex, MoveFeedback)> {
     LADDER_BUILT.get_or_init(|| {
         LADDER
             .iter()
-            .filter_map(|(pattern, feedback)| Some((Regex::new(pattern).ok()?, *feedback)))
+            .filter_map(|(pattern, feedback)| {
+                Some((crate::pattern::compile(pattern).ok()?, *feedback))
+            })
             .collect()
     })
 }

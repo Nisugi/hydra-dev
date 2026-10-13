@@ -9,6 +9,7 @@
 
 pub mod crit;
 pub mod movement;
+pub mod pattern;
 pub mod spells;
 pub mod state;
 pub mod status;

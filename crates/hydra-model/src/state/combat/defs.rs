@@ -241,12 +241,14 @@ struct Family {
 impl Family {
     /// The gate's size limits. The defaults refuse the 362-pattern `attack`
     /// family. The lazy DFA's cache keeps what it learns until this limit, a
-    /// copy per thread that matches, and is never given back, so it is the
-    /// memory a family costs: over the combat fixtures (`tests/combat_gate.rs`,
-    /// release) 8 MB thrashes, about 110us a line against 6us, and 16 MB does
-    /// not. Twice that leaves room for lines the fixtures lack.
+    /// copy for every thread that ever matches, never given back, so it is
+    /// the memory a family costs. Over a four-character afternoon's
+    /// recordings (135 MB of game stream, through the whole model), 8 MB
+    /// against 32 took each matching thread's gates from about 50 MB to
+    /// about 40 for a quarter more time, a few seconds an hour of play; at
+    /// 2 MB the gates thrash, five times slower.
     const SIZE_LIMIT: usize = 1 << 30;
-    const DFA_SIZE_LIMIT: usize = 1 << 25;
+    const DFA_SIZE_LIMIT: usize = 1 << 23;
 
     fn build_gate(&mut self) {
         self.gated = (0..self.defs.len())
@@ -347,7 +349,7 @@ fn build() -> Defs {
             match port {
                 Some(p) => {
                     p.pattern.clone_into(&mut pattern);
-                    veto = p.veto.and_then(|v| Regex::new(v).ok());
+                    veto = p.veto.and_then(|v| crate::pattern::compile_gated(v).ok());
                 }
                 None if extra.get("markup").map(String::as_str) == Some("1") => {
                     out.unported.push((family.to_owned(), order));
@@ -364,7 +366,7 @@ fn build() -> Defs {
                 } else {
                     pattern.clone()
                 };
-                match Regex::new(&source) {
+                match crate::pattern::compile_gated(&source) {
                     Ok(re) => Some(re),
                     Err(e) => {
                         out.failures.push((
@@ -398,10 +400,11 @@ fn build() -> Defs {
         family.defs.sort_by_key(|d| d.order);
         family.build_gate();
     }
-    out.addresses_self = Regex::new(r"(?i)\b(?:at|towards?|upon|around|near|on)\s+your?\b").ok();
+    out.addresses_self =
+        crate::pattern::compile(r"(?i)\b(?:at|towards?|upon|around|near|on)\s+your?\b").ok();
     // The capture ends at the ` at ` that precedes the target. In plain text
     // the target simply follows; there is no link tag to stop at.
-    out.swing_weapon = Regex::new(
+    out.swing_weapon = crate::pattern::compile(
         r"^You(?: take aim and)? (?:swing|fire) (?:an? |your |some )?(?<weapon>.+?) at \S",
     )
     .ok();
@@ -419,9 +422,9 @@ fn build() -> Defs {
         r"^You are now targeting ",
     ]
     .iter()
-    .filter_map(|p| Regex::new(p).ok())
+    .filter_map(|p| crate::pattern::compile(p).ok())
     .collect();
-    out.nock = Regex::new(r"^You nock .+? in your (?<weapon>[^.]+)\.\s*$").ok();
+    out.nock = crate::pattern::compile(r"^You nock .+? in your (?<weapon>[^.]+)\.\s*$").ok();
     out
 }
 

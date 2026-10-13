@@ -2600,6 +2600,7 @@ dependencies = [
  "hydra-mem",
  "hydra-protocol",
  "regex",
+ "regex-syntax",
  "serde",
 ]
 

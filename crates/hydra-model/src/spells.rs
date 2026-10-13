@@ -403,7 +403,7 @@ fn table() -> &'static Tables {
                     // does not compile is left out, and
                     // `every_cooldown_message_compiles` counts them so that
                     // is loud rather than silent.
-                    let pattern = regex::Regex::new(&format!("^(?:{source})$")).ok()?;
+                    let pattern = crate::pattern::compile(&format!("^(?:{source})$")).ok()?;
                     Some(Landing {
                         spell: spell.number,
                         kind: *kind,

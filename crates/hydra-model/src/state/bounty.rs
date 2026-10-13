@@ -241,12 +241,12 @@ fn matchers() -> &'static Vec<(TaskKind, Regex)> {
         // declaration order and must not change.
         let mut out: Vec<(TaskKind, Regex)> = Vec::new();
         for (kind, pattern) in specs {
-            if let Ok(re) = Regex::new(pattern) {
+            if let Ok(re) = crate::pattern::compile(pattern) {
                 out.push((kind, re));
             }
         }
         for (kind, pattern) in remaining_specs() {
-            if let Ok(re) = Regex::new(&pattern) {
+            if let Ok(re) = crate::pattern::compile(&pattern) {
                 out.push((kind, re));
             }
         }

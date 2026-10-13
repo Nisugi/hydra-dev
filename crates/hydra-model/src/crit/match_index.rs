@@ -86,10 +86,9 @@ const EXCLUSIONS: [(&str, &str); 1] = [(
 
 /// The residual set's lazy-DFA budget. `RegexSet`'s default cache thrashes
 /// at 2,394 patterns; at 195 the question is smaller. The cache keeps what it
-/// learns until this limit, a copy per matching thread, so it is memory held:
-/// the combat families' gates thrash at 8 MB and not at 16, and this takes
-/// their 32 MB.
-const RESIDUAL_DFA_LIMIT: usize = 1 << 25;
+/// learns until this limit, a copy for every thread that ever matches, so it
+/// is memory held: this takes the combat families' gates' 8 MB.
+const RESIDUAL_DFA_LIMIT: usize = 1 << 23;
 
 /// One compiled pattern plus the exclusion its source pattern carried.
 struct Compiled {
@@ -300,7 +299,7 @@ fn compile_one(index: usize, pattern: &str) -> Result<Compiled, PatternError> {
     for (lookahead, excluded) in EXCLUSIONS {
         if source.contains(lookahead) {
             source = source.replace(lookahead, "");
-            let compiled = Regex::new(excluded).map_err(|e| PatternError {
+            let compiled = crate::pattern::compile_gated(excluded).map_err(|e| PatternError {
                 index,
                 pattern: excluded.to_owned(),
                 message: e.to_string(),
@@ -308,7 +307,7 @@ fn compile_one(index: usize, pattern: &str) -> Result<Compiled, PatternError> {
             exclusion = Some(compiled);
         }
     }
-    let regex = Regex::new(&source).map_err(|e| PatternError {
+    let regex = crate::pattern::compile_gated(&source).map_err(|e| PatternError {
         index,
         pattern: pattern.to_owned(),
         message: e.to_string(),
