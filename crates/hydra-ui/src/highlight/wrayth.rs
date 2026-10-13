@@ -94,7 +94,7 @@ pub fn import_wrayth(
             };
             imported.counts[index] += 1;
             imported.sounds += usize::from(rule.sound.is_some());
-            let words = rule.text.clone().unwrap_or_default();
+            let words = entry.get("text").cloned().unwrap_or_default();
             let name = unique(&words, &file.rules);
             file.rules.insert(name, rule);
         }
@@ -126,6 +126,17 @@ impl Imported {
             origin: Some(origin.to_owned()),
             ..Rule::default()
         };
+        // Wrayth's `|` is a letter like any other; Hydra's Words take it as
+        // between words, so such words come as the pattern finding them.
+        if words.contains('|') {
+            rule.regex = Some(if rule.whole_word {
+                super::matcher::whole(words)
+            } else {
+                regex::escape(words)
+            });
+            rule.text = None;
+            rule.whole_word = false;
+        }
         if category == IGNORES {
             rule.squelch = true;
             return Some(rule);
@@ -242,5 +253,31 @@ mod tests {
         assert_eq!(again.replaced, 5);
         assert_eq!(file.rules.len(), 6, "the player's own and the five");
         assert!(import_wrayth(&mut file, "<settings/>", "x").is_err());
+    }
+
+    /// Wrayth's `|` is a letter: words with one come as the pattern
+    /// finding them as written, not as words with `|` between.
+    #[test]
+    fn a_bar_in_wrayths_words_is_found_as_written() {
+        let xml = "<settings><strings>\
+            <h color=\"#ff0000\" text=\"a|b\" word=\"y\"/>\
+            <h color=\"#ff0000\" text=\"|-\"/></strings></settings>";
+        let mut file = HighlightFile::default();
+        import_wrayth(&mut file, xml, "Wrayth: x.xml").unwrap();
+        let word = &file.rules["a|b"];
+        assert_eq!(
+            (word.text.as_deref(), word.regex.as_deref()),
+            (None, Some(r"\ba\|b\b"))
+        );
+        assert_eq!(file.rules["|-"].regex.as_deref(), Some(r"\|\-"));
+        let matcher = crate::highlight::Matcher::new(&file, "GS3:Ashryn").0;
+        let response = matcher.respond(&[crate::StyledRun::plain("a|b, a and b |-")]);
+        let painted: Vec<_> = response
+            .runs
+            .iter()
+            .filter(|run| run.color.is_some())
+            .map(|run| run.text.as_str())
+            .collect();
+        assert_eq!(painted, ["a|b", "|-"]);
     }
 }

@@ -88,7 +88,9 @@ pub struct Rule {
     /// The group it is listed in, and switched off with.
     #[serde(default = "general", skip_serializing_if = "is_general")]
     pub category: String,
-    /// The words it looks for.
+    /// The words it looks for: several with `|` between them, each
+    /// trimmed (`Nisugi | Ashryn`); one alone, as written. A `|` to look
+    /// for takes a pattern, `\|`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
     /// A pattern it looks for instead (Rust's `regex`: no look-around).

@@ -388,7 +388,8 @@ impl Draft {
         ui.end_row();
         ui.label("Look for");
         ui.horizontal(|ui| {
-            ui.radio_value(&mut self.regex, false, "Words");
+            ui.radio_value(&mut self.regex, false, "Words")
+                .on_hover_text("As written; several with | between them: Nisugi | Ashryn");
             ui.radio_value(&mut self.regex, true, "A pattern")
                 .on_hover_text("A regular expression, as Rust's regex reads it");
         });

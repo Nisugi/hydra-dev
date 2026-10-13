@@ -14,9 +14,9 @@
 //! [categories]
 //! "Wrayth ignores" = false
 //!
-//! [highlight."Nisugi"]
+//! [highlight."Friends"]
 //! category = "Friends"
-//! text = "Nisugi"
+//! text = "Nisugi | Ashryn"   # words; `|` between several
 //! color = "#ecc013"
 //! background = "#311c1c"
 //! case_sensitive = true

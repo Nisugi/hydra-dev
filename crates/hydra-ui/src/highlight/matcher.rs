@@ -12,10 +12,24 @@
 //! looked at by the rest: its sound, banner and notification still come
 //! ("hide this, but tell me"). Hiding first would leave a hidden line
 //! unable ever to call.
+//!
+//! **Plain words in one search.** A highlight of plain words -- Words, `|`
+//! between several, or a pattern that is only words -- has no pattern of
+//! its own: every such highlight's words are found in one search of the
+//! line (Aho-Corasick), one for words whose capitals count and one for
+//! those whose do not. A word is held in a few bytes there, where a
+//! pattern of its own is tens of kilobytes. Each highlight then takes its
+//! words' finds as its own pattern would have: leftmost first, the first
+//! of its words at the same place, none overlapping. One that substitutes,
+//! sends or times keeps a pattern, for its groups; so does one whose
+//! capitals do not count and whose words are not all ASCII, since the one
+//! search folds capitals only in ASCII.
 
+use std::ops::Range;
 use std::sync::Arc;
 use std::time::Duration;
 
+use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use regex::{Regex, RegexBuilder};
 
 use hydra_model::state::custom_timers::List;
@@ -35,11 +49,93 @@ const REARM: Duration = Duration::from_secs(3);
 /// built.
 const SIZE_LIMIT: usize = 1 << 20;
 
+/// How a highlight finds what it looks for.
+#[derive(Debug)]
+enum Find {
+    /// Its own pattern.
+    Pattern(Regex),
+    /// Plain words, in the order written, found by its set's one search
+    /// (`Pool`).
+    Words {
+        words: Vec<Word>,
+        case_sensitive: bool,
+    },
+}
+
+/// A plain word a highlight looks for, and whether it must stand alone at
+/// its start and at its end.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Word {
+    text: String,
+    before: bool,
+    after: bool,
+}
+
+impl Word {
+    /// `text`, standing alone where its own edge is a letter, digit or `_`
+    /// when `whole`.
+    fn new(text: &str, whole: bool) -> Self {
+        Self {
+            text: text.to_owned(),
+            before: whole && text.chars().next().is_some_and(word),
+            after: whole && text.chars().next_back().is_some_and(word),
+        }
+    }
+
+    /// It as a pattern: written as it is, `\b` where it stands alone.
+    fn pattern(&self) -> String {
+        let mut body = regex::escape(&self.text);
+        if self.before {
+            body.insert_str(0, r"\b");
+        }
+        if self.after {
+            body.push_str(r"\b");
+        }
+        body
+    }
+}
+
+/// Whether the words at `found` in `text` stand alone at their start when
+/// `before`, and at their end when `after`: no letter, digit or `_` beside
+/// them there, as `\b` reads an edge that is one.
+fn stands(text: &str, found: &Range<usize>, before: bool, after: bool) -> bool {
+    let alone = |beside: Option<char>| !beside.is_some_and(word);
+    (!before || alone(text[..found.start].chars().next_back()))
+        && (!after || alone(text[found.end..].chars().next()))
+}
+
+/// The plain words of every highlight of a set whose capitals count, or of
+/// every one whose do not, in one search; and whose each word is.
+#[derive(Debug)]
+struct Pool {
+    search: AhoCorasick,
+    owners: Vec<Owner>,
+}
+
+/// Which highlight of the set a word of a pool is, which of its words, and
+/// where it must stand alone.
+#[derive(Clone, Copy, Debug)]
+struct Owner {
+    built: usize,
+    word: usize,
+    before: bool,
+    after: bool,
+}
+
+/// A plain word found in a line, standing alone as it must: whose, which of
+/// its words, and where.
+#[derive(Clone, Debug)]
+struct Hit {
+    built: usize,
+    word: usize,
+    found: Range<usize>,
+}
+
 /// One highlight, built.
 #[derive(Debug)]
 struct Built {
     name: String,
-    pattern: Regex,
+    find: Find,
     color: Option<String>,
     background: Option<String>,
     line: bool,
@@ -148,6 +244,9 @@ pub struct Response {
 pub struct Compiled {
     /// Each highlight built, and the characters it names; none, everyone's.
     built: Vec<(Built, Vec<String>)>,
+    /// The plain words of every highlight that has them, one search for
+    /// those whose capitals count and one for those whose do not.
+    pools: Vec<Pool>,
 }
 
 impl Compiled {
@@ -155,7 +254,28 @@ impl Compiled {
     /// that could not be, by name.
     #[must_use]
     pub fn new(file: &HighlightFile) -> (Self, Vec<String>) {
-        compile(file, |_| true)
+        compile(file, |_| true, true)
+    }
+
+    /// Every plain word of these highlights in `text`, standing alone as it
+    /// must, overlapping as they come: by highlight, then where, then which
+    /// of its words.
+    fn hits(&self, text: &str) -> Vec<Hit> {
+        let mut hits = Vec::new();
+        for pool in &self.pools {
+            for found in pool.search.find_overlapping_iter(text) {
+                let owner = pool.owners[found.pattern().as_usize()];
+                if stands(text, &found.range(), owner.before, owner.after) {
+                    hits.push(Hit {
+                        built: owner.built,
+                        word: owner.word,
+                        found: found.range(),
+                    });
+                }
+            }
+        }
+        hits.sort_unstable_by_key(|hit| (hit.built, hit.found.start, hit.word));
+        hits
     }
 
     /// The highlights of these that are `character`'s (`GAME:Name`).
@@ -172,8 +292,13 @@ impl Compiled {
 }
 
 /// The highlights of `file` that are switched on and `keep` keeps, built
-/// in the one order; and why each that could not be, by name.
-fn compile(file: &HighlightFile, keep: impl Fn(&Rule) -> bool) -> (Compiled, Vec<String>) {
+/// in the one order, their plain words in one search when `pool`; and why
+/// each that could not be, by name.
+fn compile(
+    file: &HighlightFile,
+    keep: impl Fn(&Rule) -> bool,
+    pool: bool,
+) -> (Compiled, Vec<String>) {
     let mut rules: Vec<(&String, &Rule)> = file
         .rules
         .iter()
@@ -182,9 +307,9 @@ fn compile(file: &HighlightFile, keep: impl Fn(&Rule) -> bool) -> (Compiled, Vec
         .collect();
     rules.sort_by(|a, b| (&a.1.category, a.0).cmp(&(&b.1.category, b.0)));
     let mut problems = Vec::new();
-    let built = rules
+    let mut built: Vec<(Built, Vec<String>)> = rules
         .into_iter()
-        .filter_map(|(name, rule)| match build(name, rule) {
+        .filter_map(|(name, rule)| match build(name, rule, pool) {
             Ok(built) => Some((built, rule.characters.clone())),
             Err(why) => {
                 problems.push(format!("{name}: {why}"));
@@ -192,7 +317,81 @@ fn compile(file: &HighlightFile, keep: impl Fn(&Rule) -> bool) -> (Compiled, Vec
             }
         })
         .collect();
-    (Compiled { built }, problems)
+    let pools = pools(&mut built, &mut problems);
+    (Compiled { built, pools }, problems)
+}
+
+/// The plain words of every highlight of `built` that has them, in one
+/// search for those whose capitals count and one for those whose do not.
+/// A search too large to make leaves its highlights each a pattern of its
+/// own, and says so in `problems` if even that cannot be made.
+fn pools(built: &mut [(Built, Vec<String>)], problems: &mut Vec<String>) -> Vec<Pool> {
+    let mut pools = Vec::new();
+    for case_sensitive in [true, false] {
+        let mut words = Vec::new();
+        let mut owners = Vec::new();
+        for (index, (built, _)) in built.iter().enumerate() {
+            let Find::Words {
+                words: own,
+                case_sensitive: counts,
+            } = &built.find
+            else {
+                continue;
+            };
+            if *counts != case_sensitive {
+                continue;
+            }
+            for (at, word) in own.iter().enumerate() {
+                words.push(word.text.clone());
+                owners.push(Owner {
+                    built: index,
+                    word: at,
+                    before: word.before,
+                    after: word.after,
+                });
+            }
+        }
+        if words.is_empty() {
+            continue;
+        }
+        let search = AhoCorasickBuilder::new()
+            .match_kind(MatchKind::Standard)
+            .ascii_case_insensitive(!case_sensitive)
+            .build(&words);
+        match search {
+            Ok(search) => pools.push(Pool { search, owners }),
+            Err(_) => {
+                for owner in owners.iter().filter(|owner| owner.word == 0) {
+                    let (built, _) = &mut built[owner.built];
+                    if let Find::Words {
+                        words,
+                        case_sensitive,
+                    } = &built.find
+                    {
+                        match words_regex(words, *case_sensitive) {
+                            Ok(pattern) => built.find = Find::Pattern(pattern),
+                            Err(why) => problems.push(format!("{}: {why}", built.name)),
+                        }
+                    }
+                }
+            }
+        }
+    }
+    pools
+}
+
+/// `words` as one pattern of their own, capitals counting or not.
+fn words_regex(words: &[Word], case_sensitive: bool) -> Result<Regex, String> {
+    let body = words
+        .iter()
+        .map(Word::pattern)
+        .collect::<Vec<_>>()
+        .join("|");
+    RegexBuilder::new(&body)
+        .case_insensitive(!case_sensitive)
+        .size_limit(SIZE_LIMIT)
+        .build()
+        .map_err(|why| format!("its words do not read as a pattern: {why}"))
 }
 
 /// The highlights of one character: its own of those built.
@@ -209,7 +408,18 @@ impl Matcher {
     /// name.
     #[must_use]
     pub fn new(file: &HighlightFile, character: &str) -> (Self, Vec<String>) {
-        let (compiled, problems) = compile(file, |rule| whose(&rule.characters, character));
+        Self::built_for(file, character, true)
+    }
+
+    /// As [`Self::new`], every highlight a pattern of its own: what the
+    /// one search of plain words is held to.
+    #[cfg(test)]
+    fn unpooled(file: &HighlightFile, character: &str) -> (Self, Vec<String>) {
+        Self::built_for(file, character, false)
+    }
+
+    fn built_for(file: &HighlightFile, character: &str, pool: bool) -> (Self, Vec<String>) {
+        let (compiled, problems) = compile(file, |rule| whose(&rule.characters, character), pool);
         let mine = (0..compiled.built.len()).collect();
         let compiled = Arc::new(compiled);
         (Self { compiled, mine }, problems)
@@ -227,7 +437,11 @@ impl Matcher {
         file.rules
             .iter()
             .filter(|(_, rule)| !rule.off)
-            .filter_map(|(name, rule)| build(name, rule).err().map(|why| format!("{name}: {why}")))
+            .filter_map(|(name, rule)| {
+                build(name, rule, true)
+                    .err()
+                    .map(|why| format!("{name}: {why}"))
+            })
             .collect()
     }
 
@@ -237,7 +451,7 @@ impl Matcher {
     ///
     /// Why.
     pub fn check_rule(name: &str, rule: &Rule) -> Result<(), String> {
-        build(name, rule).map(|_| ())
+        build(name, rule, true).map(|_| ())
     }
 
     /// Whether it has no highlights.
@@ -304,8 +518,10 @@ impl Matcher {
         let mut fired = Vec::new();
         let mut whole_lines = Vec::new();
         let mut redirect = None;
-        let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-        for built in self.built() {
+        let mut edits: Vec<(Range<usize>, String)> = Vec::new();
+        let hits = self.compiled.hits(&text);
+        for &index in &self.mine {
+            let built = &self.compiled.built[index].0;
             // A timer's down message ends it: its own call, apart from what
             // the up message calls for.
             if let Some(down) = built.down_fired(&text) {
@@ -319,12 +535,8 @@ impl Matcher {
             {
                 continue;
             }
-            let mut found = built
-                .pattern
-                .find_iter(&text)
-                .filter(|found| !found.is_empty())
-                .peekable();
-            if found.peek().is_none() {
+            let found = built.found(index, &text, &hits);
+            if found.is_empty() {
                 continue;
             }
             squelched |= built.squelch;
@@ -336,8 +548,8 @@ impl Matcher {
                 whole_lines.push(built);
             } else {
                 for found in found {
-                    paint(&mut color, found.range(), built.color.as_deref());
-                    paint(&mut background, found.range(), built.background.as_deref());
+                    paint(&mut color, found.clone(), built.color.as_deref());
+                    paint(&mut background, found, built.background.as_deref());
                 }
             }
             let calls = Fired {
@@ -434,12 +646,45 @@ impl Built {
         })
     }
 
+    /// Its own pattern, when it has one: one of plain words has none.
+    fn pattern(&self) -> Option<&Regex> {
+        match &self.find {
+            Find::Pattern(pattern) => Some(pattern),
+            Find::Words { .. } => None,
+        }
+    }
+
+    /// Where it finds what it looks for in `text`, leftmost first, none
+    /// overlapping: its pattern's finds; or, of plain words, its own of
+    /// `hits` (it is the set's highlight `index`) taken as its pattern
+    /// would have taken them -- the first of its words where two start
+    /// together, and the next only after the last ends.
+    fn found(&self, index: usize, text: &str, hits: &[Hit]) -> Vec<Range<usize>> {
+        match &self.find {
+            Find::Pattern(pattern) => pattern
+                .find_iter(text)
+                .filter(|found| !found.is_empty())
+                .map(|found| found.range())
+                .collect(),
+            Find::Words { .. } => {
+                let from = hits.partition_point(|hit| hit.built < index);
+                let mut found: Vec<Range<usize>> = Vec::new();
+                for hit in hits[from..].iter().take_while(|hit| hit.built == index) {
+                    if found.last().is_none_or(|last| hit.found.start >= last.end) {
+                        found.push(hit.found.clone());
+                    }
+                }
+                found
+            }
+        }
+    }
+
     /// Its commands, filled from its first find in `text`.
     fn sends(&self, text: &str) -> Vec<String> {
         if self.send.is_empty() {
             return Vec::new();
         }
-        let caught = self.pattern.captures(text);
+        let caught = self.pattern().and_then(|pattern| pattern.captures(text));
         self.send
             .iter()
             .map(|command| {
@@ -456,11 +701,11 @@ impl Built {
 
     /// Its substitute's words for each of its finds in `text`, added to
     /// `edits`; one over an earlier highlight's left.
-    fn substitutions(&self, text: &str, edits: &mut Vec<(std::ops::Range<usize>, String)>) {
-        let Some(substitute) = &self.substitute else {
+    fn substitutions(&self, text: &str, edits: &mut Vec<(Range<usize>, String)>) {
+        let (Some(substitute), Some(pattern)) = (&self.substitute, self.pattern()) else {
             return;
         };
-        for caught in self.pattern.captures_iter(text) {
+        for caught in pattern.captures_iter(text) {
             let Some(whole) = caught.get(0).filter(|whole| !whole.is_empty()) else {
                 continue;
             };
@@ -514,7 +759,7 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
 /// `rule`'s send, each command apart: refused when one is Hydra's or Lich's,
 /// is chosen by a group, or names a group the pattern has not. Held back,
 /// none, while one an import brought is not the send approved.
-fn sends(rule: &Rule, pattern: &Regex) -> Result<Vec<String>, String> {
+fn sends(rule: &Rule, groups: usize) -> Result<Vec<String>, String> {
     let Some(written) = rule.send.as_deref() else {
         return Ok(Vec::new());
     };
@@ -527,7 +772,6 @@ fn sends(rule: &Rule, pattern: &Regex) -> Result<Vec<String>, String> {
     if commands.is_empty() {
         return Err("its send has no command".to_owned());
     }
-    let groups = pattern.captures_len() - 1;
     for command in &commands {
         if command.starts_with(['.', ';', ',']) {
             return Err(format!(
@@ -581,22 +825,139 @@ fn seconds(written: Option<f64>, what: &str, default: Duration) -> Result<Durati
     }
 }
 
-/// `rule`, named `name`, built; or why not.
-fn build(name: &str, rule: &Rule) -> Result<Built, String> {
-    let body = match (&rule.text, &rule.regex) {
-        (Some(text), None) if !text.trim().is_empty() => {
-            if rule.whole_word {
-                whole(text)
-            } else {
-                regex::escape(text)
+/// The words a Words highlight looks for: several with `|` between them,
+/// each trimmed; one alone, as written. Each stands alone when `whole`.
+fn words_of(text: &str, whole: bool) -> Vec<Word> {
+    if text.contains('|') {
+        text.split('|')
+            .map(str::trim)
+            .filter(|words| !words.is_empty())
+            .map(|words| Word::new(words, whole))
+            .collect()
+    } else {
+        vec![Word::new(text, whole)]
+    }
+}
+
+/// The words `pattern` is, when it is nothing else: words with `|` between
+/// them, each with `\b` or nothing at either edge, or the same in a group
+/// with `\b` round it. A `\b` at an edge that is not a letter, digit or `_`
+/// means more than standing alone, so such a pattern is left a pattern.
+fn plain_words(pattern: &str) -> Option<Vec<Word>> {
+    use regex_syntax::ast::{Assertion, AssertionKind, Ast, Group, GroupKind};
+
+    let boundary = |assertion: &Assertion| assertion.kind == AssertionKind::WordBoundary;
+    let plain = |group: &Group| matches!(&group.kind, GroupKind::NonCapturing(flags) if flags.items.is_empty());
+    let ast = regex_syntax::ast::parse::Parser::new()
+        .parse(pattern)
+        .ok()?;
+    let (around, inner) = match &ast {
+        Ast::Concat(concat) => match concat.asts.as_slice() {
+            [
+                Ast::Assertion(start),
+                Ast::Group(group),
+                Ast::Assertion(end),
+            ] if boundary(start) && boundary(end) && plain(group) => (true, &*group.ast),
+            _ => (false, &ast),
+        },
+        Ast::Group(group) if plain(group) => (false, &*group.ast),
+        _ => (false, &ast),
+    };
+    let alternatives = match inner {
+        Ast::Alternation(alternation) => alternation.asts.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    alternatives
+        .iter()
+        .map(|alternative| {
+            let pieces = match alternative {
+                Ast::Concat(concat) => concat.asts.as_slice(),
+                one => std::slice::from_ref(one),
+            };
+            let (before, pieces) = match pieces {
+                [Ast::Assertion(start), rest @ ..] if boundary(start) => (true, rest),
+                all => (false, all),
+            };
+            let (after, pieces) = match pieces {
+                [rest @ .., Ast::Assertion(end)] if boundary(end) => (true, rest),
+                all => (false, all),
+            };
+            let text: String = pieces
+                .iter()
+                .map(|piece| match piece {
+                    Ast::Literal(literal) => Some(literal.c),
+                    _ => None,
+                })
+                .collect::<Option<_>>()?;
+            let (before, after) = (before || around, after || around);
+            let first = text.chars().next()?;
+            let last = text.chars().next_back()?;
+            if (before && !word(first)) || (after && !word(last)) {
+                return None;
             }
+            Some(Word {
+                text,
+                before,
+                after,
+            })
+        })
+        .collect()
+}
+
+/// How `rule` finds what it looks for: its plain words, if it is only that
+/// and does nothing that needs a pattern's groups, left to its set's one
+/// search when `pool`; else a pattern of its own. Or why it cannot.
+fn finding(rule: &Rule, pool: bool) -> Result<Find, String> {
+    let words = match (&rule.text, &rule.regex) {
+        (Some(text), None) if !text.trim().is_empty() => {
+            let words = words_of(text, rule.whole_word);
+            if words.is_empty() {
+                return Err(format!("its words `{text}` are only `|`"));
+            }
+            Some(words)
         }
+        (None, Some(pattern)) if !pattern.is_empty() => plain_words(pattern),
+        _ => None,
+    };
+    let body = match (&rule.text, &rule.regex) {
+        (Some(_), None) if words.is_some() => words
+            .iter()
+            .flatten()
+            .map(Word::pattern)
+            .collect::<Vec<_>>()
+            .join("|"),
         (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
         (Some(_), Some(_)) => return Err("says both text and regex: say one".to_owned()),
         // No words: a condition alone, whose pattern finds nothing.
         _ if rule.when.is_some() => r"[^\s\S]".to_owned(),
         _ => return Err("says no text to look for, and no condition".to_owned()),
     };
+    // The one search folds capitals in ASCII alone.
+    let pooled = words.filter(|words| {
+        pool && rule.substitute.is_none()
+            && rule.send.is_none()
+            && rule.timer.is_none()
+            && (rule.case_sensitive || words.iter().all(|word| word.text.is_ascii()))
+    });
+    Ok(match pooled {
+        Some(words) => Find::Words {
+            words,
+            case_sensitive: rule.case_sensitive,
+        },
+        None => Find::Pattern(
+            RegexBuilder::new(&body)
+                .case_insensitive(!rule.case_sensitive)
+                .size_limit(SIZE_LIMIT)
+                .build()
+                .map_err(|why| format!("its pattern does not read: {why}"))?,
+        ),
+    })
+}
+
+/// `rule`, named `name`, built, its plain words left to its set's one
+/// search when `pool`; or why it cannot be.
+fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {
+    let find = finding(rule, pool)?;
     let alone = rule
         .text
         .as_deref()
@@ -606,11 +967,10 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         alone_does(rule)?;
     }
     let rearm = seconds(rule.rearm, "rearm", REARM)?;
-    let pattern = RegexBuilder::new(&body)
-        .case_insensitive(!rule.case_sensitive)
-        .size_limit(SIZE_LIMIT)
-        .build()
-        .map_err(|why| format!("its pattern does not read: {why}"))?;
+    let groups = match &find {
+        Find::Pattern(pattern) => pattern.captures_len() - 1,
+        Find::Words { .. } => 0,
+    };
     let colour = |written: &Option<String>, what: &str| -> Result<Option<String>, String> {
         written
             .as_deref()
@@ -636,12 +996,12 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
         return Err(format!("its volume {volume} is over 100 percent"));
     }
     let cooldown = seconds(rule.cooldown, "cooldown", COOLDOWN)?;
-    let timer = timer(rule, &pattern)?;
-    let substitute = substitute(rule, &pattern)?;
-    let send = sends(rule, &pattern)?;
+    let timer = timer(rule, groups)?;
+    let substitute = substitute(rule, groups)?;
+    let send = sends(rule, groups)?;
     Ok(Built {
         name: name.to_owned(),
-        pattern,
+        find,
         color: colour(&rule.color, "colour")?,
         background: colour(&rule.background, "background")?,
         line: rule.line,
@@ -679,9 +1039,9 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
     })
 }
 
-/// `rule`'s timer, against its built `pattern`: a name and a default
+/// `rule`'s timer, against its pattern's `groups`: a name and a default
 /// duration it must have, and the rest it may.
-fn timer(rule: &Rule, pattern: &Regex) -> Result<Option<Timer>, String> {
+fn timer(rule: &Rule, groups: usize) -> Result<Option<Timer>, String> {
     let name = rule
         .timer
         .as_deref()
@@ -711,7 +1071,7 @@ fn timer(rule: &Rule, pattern: &Regex) -> Result<Option<Timer>, String> {
                 .trim()
                 .strip_prefix('$')
                 .and_then(|group| group.parse::<usize>().ok())
-                .filter(|group| *group > 0 && *group < pattern.captures_len())
+                .filter(|group| *group > 0 && *group <= groups)
                 .map(|group| (group, rule.times.unwrap_or(1)))
                 .ok_or_else(|| format!("its caught `{written}` is no group its pattern has, as $1"))
         })
@@ -750,7 +1110,7 @@ impl Built {
     fn timing(&self, text: &str) -> Option<Timing> {
         let timer = self.timer.as_ref()?;
         let caught = timer.caught.and_then(|(group, by)| {
-            let caught = self.pattern.captures(text)?.get(group)?;
+            let caught = self.pattern()?.captures(text)?.get(group)?;
             let number: u32 = caught.as_str().trim().parse().ok()?;
             number.checked_mul(by).filter(|seconds| *seconds > 0)
         });
@@ -779,14 +1139,7 @@ impl Matcher {
 /// boundary only where their own edge is a letter, digit or `_`, so
 /// `[LNet]` matches at the start of `[LNet]-`.
 pub(super) fn whole(words: &str) -> String {
-    let mut body = regex::escape(words);
-    if words.chars().next().is_some_and(word) {
-        body.insert_str(0, r"\b");
-    }
-    if words.chars().next_back().is_some_and(word) {
-        body.push_str(r"\b");
-    }
-    body
+    Word::new(words, true).pattern()
 }
 
 /// Whether `c` is a word's: a letter, a digit or `_`.
@@ -804,13 +1157,12 @@ fn paint<'a>(slots: &mut [Option<&'a str>], range: std::ops::Range<usize>, with:
     }
 }
 
-/// `rule`'s substitute, against its built `pattern`: refused when it names
-/// a group the pattern does not have.
-fn substitute(rule: &Rule, pattern: &Regex) -> Result<Option<String>, String> {
+/// `rule`'s substitute, against its pattern's `groups`: refused when it
+/// names a group the pattern does not have.
+fn substitute(rule: &Rule, groups: usize) -> Result<Option<String>, String> {
     let Some(written) = rule.substitute.clone() else {
         return Ok(None);
     };
-    let groups = pattern.captures_len() - 1;
     let named = named_groups(&written).find(|group| *group > groups);
     if let Some(group) = named {
         return Err(format!(
