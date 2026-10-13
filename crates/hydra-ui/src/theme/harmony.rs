@@ -200,6 +200,10 @@ pub struct Recipe {
     /// colour of their own: a pin's `none`. Only a token that
     /// [`Token::may_be_plain`] is.
     pub plain: BTreeSet<Token>,
+    /// Lines of a kind named one by one (`flare:acid`) given a colour of
+    /// their own over their kind's, by their preset; `None`, drawn as the
+    /// story's own text.
+    pub names: BTreeMap<String, Option<Rgb>>,
 }
 
 impl Default for Recipe {
@@ -215,6 +219,7 @@ impl Default for Recipe {
             room_spread: 2.5,
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
+            names: BTreeMap::new(),
         }
     }
 }
@@ -364,6 +369,14 @@ pub fn generate(recipe: &Recipe) -> Palette {
         group.push(pick);
         palette.set(token, pick);
     }
+    let text = palette.get(Token::Text);
+    palette.set_names(
+        recipe
+            .names
+            .iter()
+            .map(|(name, color)| (name.clone(), color.unwrap_or(text)))
+            .collect(),
+    );
     palette
 }
 

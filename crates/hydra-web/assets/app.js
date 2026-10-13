@@ -241,6 +241,21 @@ document.addEventListener("visibilitychange", () => {
   if (socket === null || away >= AWAY_MS) reconnectNow();
 });
 
+/** The colours the theme gives lines by their names, as `--n-<name>`. */
+let namesWorn = {};
+
+/** Wear `names`' colours, taking off those the theme no longer gives. */
+function wearNames(names) {
+  const style = document.documentElement.style;
+  for (const name of Object.keys(namesWorn)) {
+    if (!(name in names)) style.removeProperty(`--n-${name}`);
+  }
+  for (const [name, color] of Object.entries(names)) {
+    style.setProperty(`--n-${name}`, color);
+  }
+  namesWorn = names;
+}
+
 function heard(message) {
   switch (message.t) {
     case "welcome":
@@ -267,6 +282,7 @@ function heard(message) {
       for (const [name, color] of Object.entries(message.colors)) {
         document.documentElement.style.setProperty(`--t-${name}`, color);
       }
+      wearNames(message.names || {});
       if (message.colors.canvas) {
         document.querySelector('meta[name="theme-color"]').content = message.colors.canvas;
       }

@@ -311,6 +311,22 @@ pub fn defs() -> &'static Defs {
     table()
 }
 
+/// Every name a flare is read as, from the flare families' rows, without
+/// compiling a pattern: what a frontend lists to give each flare a colour
+/// of its own.
+#[must_use]
+pub fn flare_names() -> std::collections::BTreeSet<&'static str> {
+    [EFFECTS_TSV, FLARE_MIRROR_TSV]
+        .into_iter()
+        .flat_map(|tsv| tsv.lines().skip(1))
+        .filter_map(|line| {
+            let cols: Vec<&str> = line.splitn(3, '\t').collect();
+            let family = column(&cols, 0)?;
+            matches!(family, "flare" | "flare_mirror").then_some(column(&cols, 1)?)
+        })
+        .collect()
+}
+
 /// A TSV column, or `None` when absent or empty.
 fn column<'a>(cols: &[&'a str], index: usize) -> Option<&'a str> {
     cols.get(index)

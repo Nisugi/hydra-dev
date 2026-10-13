@@ -8,12 +8,12 @@
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, Pos2, TextStyle};
 use hydra_ui::theme::{Palette, Token};
-use hydra_ui::{RunLink, StyledRun, run_token};
+use hydra_ui::{RunLink, StyledRun, run_rgb};
 
 use crate::theme::rgb;
 
 /// `runs` as one job, in `style`'s fonts and `palette`'s colours: a run's
-/// own colour (a highlight's), else its theme colour ([`run_token`]), else
+/// own colour (a highlight's), else its theme colour ([`run_rgb`]), else
 /// the text colour; monospace runs in the monospace font.
 pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) -> LayoutJob {
     let body = crate::theme::story_font(style);
@@ -33,7 +33,7 @@ pub(crate) fn job(runs: &[StyledRun], style: &egui::Style, palette: &Palette) ->
                     .color
                     .as_deref()
                     .and_then(|hex| Color32::from_hex(hex).ok())
-                    .or_else(|| run_token(run).map(|token| rgb(palette.get(token))))
+                    .or_else(|| run_rgb(run, palette).map(rgb))
                     .unwrap_or_else(|| style.visuals.text_color()),
                 background: run
                     .background

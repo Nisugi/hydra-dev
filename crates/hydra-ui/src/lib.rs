@@ -45,6 +45,6 @@ pub use hub::{
 pub use input::{InputError, MAX_COMMAND_BYTES, validate_line};
 pub use merge::{MergedHistory, MergedLine, Merger};
 pub use object_menu::{MenuEntry, MenuGroup, link_command, object_menu};
-pub use run::{RunLink, StyledRun, game_line, preset_token, run_token, styled};
+pub use run::{RunLink, StyledRun, game_line, preset_token, run_rgb, run_token, styled};
 pub use story::{Shown, Story};
 pub use view::{PlayView, RoomView, VitalView, exit_word, room_description};

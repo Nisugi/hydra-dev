@@ -46,8 +46,7 @@ pub(super) fn line_marks(
     announced: &[(usize, String)],
     lines: &[ChunkLine],
 ) -> Vec<LineMark> {
-    let mut found: std::collections::BTreeMap<usize, MarkKind> =
-        std::collections::BTreeMap::new();
+    let mut found: std::collections::BTreeMap<usize, MarkKind> = std::collections::BTreeMap::new();
     let mut mark = |line: usize, kind: MarkKind| {
         found.entry(line).or_insert(kind);
     };

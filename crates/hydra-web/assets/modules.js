@@ -8,6 +8,8 @@ export function runEl(run, tapped) {
   const el = document.createElement("span");
   el.textContent = run.text;
   if (run.color) el.style.color = run.color;
+  // A line named one by one: the theme's colour for its name, else its kind's.
+  else if (run.named) el.style.color = `var(--n-${run.named}, var(--t-${run.token}))`;
   else if (run.token) el.style.color = `var(--t-${run.token})`;
   if (run.background) el.style.background = run.background;
   if (run.bold) el.style.fontWeight = "600";

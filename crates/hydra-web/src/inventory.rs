@@ -165,6 +165,7 @@ fn add(snapshot: &InventorySnapshot, item: &InventoryItem, own: bool, items: &mu
         text: item.name.clone(),
         token: Some(token.name()),
         color: None,
+        named: None,
         background: None,
         bold: false,
         mono: false,

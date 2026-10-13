@@ -268,7 +268,7 @@ impl Sessions {
     /// The colours the window wears, once it wears some.
     #[must_use]
     pub fn palette(&self) -> Option<Palette> {
-        self.board().palette
+        self.board().palette.clone()
     }
 
     /// The web page's setting wants it on `port`, or not (`None`). A team

@@ -74,6 +74,10 @@ pub struct Theme {
     pub pins: BTreeMap<Token, Rgb>,
     /// Kinds of line drawn as the story's own text: pinned to `none`.
     pub plain: BTreeSet<Token>,
+    /// Lines of a kind named one by one given a colour of their own, by
+    /// their preset (`flare:acid`); `None`, drawn as the story's own text.
+    /// A name no table has now is kept as written.
+    pub names: BTreeMap<String, Option<Rgb>>,
     /// The parts of the shape it sets.
     pub shape: ShapeFile,
     /// The parts of the type it sets.
@@ -122,6 +126,8 @@ struct File {
     recipe: RecipeFile,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pins: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    names: BTreeMap<String, BTreeMap<String, String>>,
     #[serde(default, skip_serializing_if = "ShapeFile::is_empty")]
     shape: ShapeFile,
     #[serde(default, rename = "type", skip_serializing_if = "TypeFile::is_empty")]
@@ -213,6 +219,7 @@ impl Theme {
             },
             pins,
             plain: BTreeSet::new(),
+            names: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -233,6 +240,7 @@ impl Theme {
             },
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
+            names: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -264,6 +272,7 @@ impl Theme {
                 parse_hex(colour).ok_or_else(|| format!("{name} = `{colour}` is not a colour"))?;
             pins.insert(token, rgb);
         }
+        let names = names_read(&file.names)?;
         file.recipe.over(Recipe::default())?;
         Ok(Self {
             name: file.name.unwrap_or_else(|| stem.to_owned()),
@@ -271,6 +280,7 @@ impl Theme {
             recipe: file.recipe,
             pins,
             plain,
+            names,
             shape: file.shape,
             kind: file.kind,
             frame: file.frame,
@@ -294,6 +304,7 @@ impl Theme {
                         .map(|token| (token.name().to_owned(), "none".to_owned())),
                 )
                 .collect(),
+            names: names_written(&self.names),
             shape: self.shape.clone(),
             kind: self.kind.clone(),
             frame: self.frame.clone(),
@@ -399,6 +410,12 @@ impl Themes {
                 recipe.pins.remove(token);
                 recipe.plain.insert(*token);
             }
+            recipe.names.extend(
+                theme
+                    .names
+                    .iter()
+                    .map(|(name, color)| (name.clone(), *color)),
+            );
             shape = theme.shape.over(shape);
             kind = theme.kind.over(kind);
         }
@@ -473,6 +490,56 @@ impl Themes {
             frame: self.frame(name)?,
         })
     }
+}
+
+/// A file's `[names.<kind>]` tables as presets and their colours.
+///
+/// # Errors
+///
+/// A kind not named one by one, or a colour that does not read.
+fn names_read(
+    file: &BTreeMap<String, BTreeMap<String, String>>,
+) -> Result<BTreeMap<String, Option<Rgb>>, String> {
+    let mut names = BTreeMap::new();
+    for (kind, colors) in file {
+        if !crate::combat_line::NAMED
+            .iter()
+            .any(|(named, _)| named == kind)
+        {
+            return Err(format!(
+                "[names.{kind}]: only a flare and a status on you are coloured by name"
+            ));
+        }
+        for (name, color) in colors {
+            let color =
+                if color.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(parse_hex(color).ok_or_else(|| {
+                        format!("[names.{kind}] {name} = `{color}` is not a colour")
+                    })?)
+                };
+            names.insert(format!("{kind}:{name}"), color);
+        }
+    }
+    Ok(names)
+}
+
+/// Presets and their colours as a file's `[names.<kind>]` tables.
+fn names_written(
+    names: &BTreeMap<String, Option<Rgb>>,
+) -> BTreeMap<String, BTreeMap<String, String>> {
+    let mut file: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    for (preset, color) in names {
+        let Some((kind, name)) = preset.split_once(':') else {
+            continue;
+        };
+        file.entry(kind.to_owned()).or_default().insert(
+            name.to_owned(),
+            color.map_or_else(|| "none".to_owned(), hex),
+        );
+    }
+    file
 }
 
 /// The file a theme named `name` is written to in the themes folder: its
@@ -565,6 +632,7 @@ mod tests {
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
+            names: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -575,6 +643,7 @@ mod tests {
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
             plain: BTreeSet::new(),
+            names: BTreeMap::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -696,6 +765,58 @@ mod tests {
             Theme::parse("[pins]\nhealth = \"none\"\n", "x")
                 .unwrap_err()
                 .contains("only a kind of line")
+        );
+    }
+
+    /// A flare or a status on the character coloured by its name: read and
+    /// written back, laid over its base's names, `none` drawn as the text,
+    /// a name no table has kept, and a kind not named one by one refused.
+    #[test]
+    fn a_line_can_be_coloured_by_its_name() {
+        let named = Theme::parse(
+            concat!(
+                "base = \"Despana\"\n",
+                "[names.flare]\nacid = \"#00ff00\"\nnot_yet_a_flare = \"#0000ff\"\n",
+                "[names.status_you]\nstunned = \"none\"\n",
+            ),
+            "Named",
+        )
+        .unwrap();
+        assert_eq!(
+            named.names.get("flare:acid"),
+            Some(&Some([0x00, 0xff, 0x00]))
+        );
+        assert_eq!(named.names.get("status_you:stunned"), Some(&None));
+        assert!(named.names.contains_key("flare:not_yet_a_flare"), "kept");
+        assert_eq!(Theme::parse(&named.to_toml(), "x").unwrap(), named);
+        let over = Theme::parse(
+            "base = \"Named\"\n[names.flare]\nacid = \"#ff0000\"\n",
+            "Over",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(named);
+        themes.add(over);
+        let palette = themes.outfit("Over").unwrap().palette;
+        assert_eq!(
+            palette.named("flare:acid"),
+            Some([0xff, 0x00, 0x00]),
+            "its own"
+        );
+        assert_eq!(
+            palette.named("flare:not_yet_a_flare"),
+            Some([0x00, 0x00, 0xff]),
+            "its base's"
+        );
+        assert_eq!(
+            palette.named("status_you:stunned"),
+            Some(palette.get(Token::Text))
+        );
+        assert_eq!(palette.named("flare:fire"), None, "its kind's");
+        assert!(
+            Theme::parse("[names.speech]\nhello = \"#ffffff\"\n", "x")
+                .unwrap_err()
+                .contains("[names.speech]")
         );
     }
 }

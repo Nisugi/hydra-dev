@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use hydra_model::state::hands::Hand;
 use hydra_model::{GameState, RoomItem};
 use hydra_session::{NoticeKind, Snapshot, State};
-use hydra_ui::theme::Token;
+use hydra_ui::theme::{Palette, Token};
 use hydra_ui::{MenuGroup, PlayView, RunLink, Shown, StyledRun, run_token};
 use serde::{Deserialize, Serialize};
 
@@ -261,6 +261,9 @@ pub enum Out {
     Theme {
         /// Every token's colour.
         colors: BTreeMap<String, String>,
+        /// The colours the theme gives lines by their names, each name as
+        /// a run carries it ([`css_name`]).
+        names: BTreeMap<String, String>,
     },
     /// The hub: every character seated, and those that can be started.
     Hub(HubOut),
@@ -677,6 +680,11 @@ pub struct Run {
     /// Its own colour, `#rrggbb`: a highlight's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
+    /// The name of a line named one by one, as the page's colours name it
+    /// ([`css_name`]): drawn in the theme's colour for that name, where it
+    /// gives one, else its token's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub named: Option<String>,
     /// Its own ground, `#rrggbb`: a highlight's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub background: Option<String>,
@@ -781,11 +789,43 @@ pub fn run(run: &StyledRun) -> Run {
         text: run.text.clone(),
         token: run_token(run).map(Token::name),
         color: run.color.clone(),
+        named: run
+            .preset
+            .as_deref()
+            .filter(|preset| preset.contains(':') && !run.bold && run.link.is_none())
+            .map(css_name),
         background: run.background.clone(),
         bold: run.bold,
         mono: run.monospace,
         link: run.link.clone(),
     }
+}
+
+/// A named line's preset as the page's colours name it, every character
+/// that a CSS name cannot hold a `-`: `flare:acid`, `flare-acid`.
+#[must_use]
+pub fn css_name(preset: &str) -> String {
+    preset
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect()
+}
+
+/// The colours `palette` gives lines by their names, each name as a run
+/// carries it.
+#[must_use]
+pub fn names(palette: &Palette) -> BTreeMap<String, String> {
+    palette
+        .names()
+        .iter()
+        .map(|(preset, color)| (css_name(preset), hydra_ui::theme::hex(*color)))
+        .collect()
 }
 
 /// Plain `text` in `token`'s colour, or the text colour.
@@ -1140,6 +1180,13 @@ mod tests {
         };
         assert_eq!(run(&creature).token, Some("creature"));
         assert_eq!(run(&spoken).token, Some("speech"));
+        let flare = StyledRun {
+            preset: Some("flare:acid".to_owned()),
+            ..StyledRun::plain("** Your bow flares! **")
+        };
+        assert_eq!(run(&flare).token, Some("flare"));
+        assert_eq!(run(&flare).named.as_deref(), Some("flare-acid"));
+        assert_eq!(run(&spoken).named, None);
         assert_eq!(
             serde_json::to_string(&run(&StyledRun::plain("You see"))).expect("writes"),
             r#"{"text":"You see"}"#

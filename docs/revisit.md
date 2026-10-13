@@ -537,7 +537,11 @@ what the review said, to be confirmed first:
   keeps what it has. In Lich's view the marks come before Lich's copy of
   the chunk does, and each waits for its line (at most 32 wait); to see
   live: whether a Lich far behind the game, or one rewriting a combat
-  line, leaves marks waiting that never find theirs.
+  line, leaves marks waiting that never find theirs. A theme colours a
+  flare or a status by its name over its kind (`[names.flare]`,
+  `[names.status_you]`, the Pins' *Each flare by name*), in the window and
+  on the page; the editor's list is the combat tables' names, so a flare
+  the tables gain is listed with the build that has it.
 
 ## The swims of Sailor's Grief
 

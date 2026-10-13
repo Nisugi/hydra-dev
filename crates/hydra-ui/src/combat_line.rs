@@ -9,14 +9,44 @@
 //! ([`crate::run::preset_token`]). A killing blow is coloured as a creature's
 //! death.
 
+use std::sync::OnceLock;
+
+use hydra_model::StatusName;
 use hydra_model::state::combat::MarkKind;
+use hydra_model::state::combat::defs::flare_names;
 
 use crate::run::StyledRun;
+use crate::theme::Token;
 
 /// The preset of a flare.
 pub const FLARE: &str = "flare";
 /// The preset of a status landing on the character.
 pub const STATUS_YOU: &str = "status_you";
+
+/// The kinds of line named one by one, each with the token it is coloured
+/// by: a theme can give each of their names a colour of its own.
+pub const NAMED: [(&str, Token); 2] = [(FLARE, Token::Flare), (STATUS_YOU, Token::StatusYou)];
+
+/// Every name a kind of line named one by one (`kind`, one of [`NAMED`])
+/// can carry, as the combat reader's tables have them, sorted; none for
+/// another kind. Read once.
+#[must_use]
+pub fn names(kind: &str) -> &'static [&'static str] {
+    static FLARES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    static STATUSES: OnceLock<Vec<&'static str>> = OnceLock::new();
+    match kind {
+        FLARE => FLARES.get_or_init(|| flare_names().into_iter().collect()),
+        STATUS_YOU => STATUSES.get_or_init(|| {
+            let mut names: Vec<&str> = StatusName::ALL
+                .into_iter()
+                .map(StatusName::as_str)
+                .collect();
+            names.sort_unstable();
+            names
+        }),
+        _ => &[],
+    }
+}
 
 /// The preset a line the combat reader marked takes.
 #[must_use]
@@ -40,7 +70,6 @@ pub fn mark(line: &mut [StyledRun], kind: &MarkKind) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::theme::Token;
 
     /// Each kind's preset is coloured as its kind, whatever it is named.
     #[test]
@@ -57,5 +86,52 @@ mod tests {
             );
         }
         assert_eq!(preset(&MarkKind::Flare("acid".to_owned())), "flare:acid");
+    }
+
+    /// A named line takes the colour the theme gives its name, else its
+    /// kind's; a link in it keeps the link's.
+    #[test]
+    fn a_named_line_takes_its_names_colour_over_its_kinds() {
+        use crate::run::run_rgb;
+        use crate::theme::Palette;
+        let mut palette = Palette::bare();
+        palette.set_names([("flare:acid".to_owned(), [0x00, 0xff, 0x00])].into());
+        let marked = |name: &str| {
+            let mut line = vec![StyledRun {
+                text: "** Your bow flares! **".to_owned(),
+                ..StyledRun::default()
+            }];
+            mark(&mut line, &MarkKind::Flare(name.to_owned()));
+            line.remove(0)
+        };
+        assert_eq!(run_rgb(&marked("acid"), &palette), Some([0x00, 0xff, 0x00]));
+        assert_eq!(
+            run_rgb(&marked("fire"), &palette),
+            Some(palette.get(Token::Flare))
+        );
+        let linked = StyledRun {
+            link: Some(crate::RunLink::Command {
+                command: "look".to_owned(),
+            }),
+            ..marked("acid")
+        };
+        assert_eq!(
+            run_rgb(&linked, &palette),
+            Some(palette.get(Token::Command))
+        );
+    }
+
+    /// Each named kind lists its names from the tables, sorted; another
+    /// kind lists none.
+    #[test]
+    fn each_named_kind_lists_its_names() {
+        for (kind, _) in NAMED {
+            let listed = names(kind);
+            assert!(listed.is_sorted(), "{kind}");
+            assert!(!listed.is_empty(), "{kind}");
+        }
+        assert!(names(FLARE).contains(&"acid"));
+        assert!(names(STATUS_YOU).contains(&"stunned"));
+        assert!(names("speech").is_empty());
     }
 }

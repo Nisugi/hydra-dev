@@ -17,7 +17,7 @@
 //! A regeneration that changes them changes these numbers, and that is the
 //! point: the change gets looked at.
 
-use hydra_model::state::combat::defs::{HAND_PORTED, Role, defs};
+use hydra_model::state::combat::defs::{HAND_PORTED, Role, defs, flare_names};
 use hydra_model::state::combat::status::StatusName;
 use hydra_model::{AmbushKind, AssaultName, OutcomeKind, ResolutionKind, SequenceName};
 
@@ -256,4 +256,17 @@ fn every_flare_has_its_flags() {
         .map(|d| d.name.as_str())
         .collect();
     assert!(spawning.contains(&"blink"), "blink spawns: {spawning:?}");
+}
+
+/// The flare names listed without compiling a pattern are the names the
+/// loaded flare families give.
+#[test]
+fn the_flare_names_are_the_flare_families_names() {
+    let loaded: std::collections::BTreeSet<&str> = ["flare", "flare_mirror"]
+        .into_iter()
+        .flat_map(|family| defs().family(family))
+        .map(|def| def.name.as_str())
+        .collect();
+    assert_eq!(flare_names(), loaded);
+    assert!(flare_names().contains("acid"));
 }

@@ -5,7 +5,7 @@ use hydra_protocol::frame::{Link, LinkKind};
 use hydra_protocol::runs::Run;
 use serde::{Deserialize, Serialize};
 
-use crate::theme::Token;
+use crate::theme::{Palette, Rgb, Token};
 
 /// Text and the game's structural styling. A preset is the game's own name
 /// for a look (`speech`, `roomName`), never a colour: the frontend picks the
@@ -111,6 +111,23 @@ pub fn run_token(run: &StyledRun) -> Option<Token> {
         });
     }
     run.preset.as_deref().and_then(preset_token)
+}
+
+/// `run`'s colour in `palette`: its token's ([`run_token`]), or, for a line
+/// named one by one (`flare:acid`), the colour the theme gives its name
+/// over its kind's; `None` for the text colour.
+#[must_use]
+pub fn run_rgb(run: &StyledRun, palette: &Palette) -> Option<Rgb> {
+    let token = run_token(run)?;
+    let by_preset = !run.bold && run.link.is_none();
+    by_preset
+        .then(|| {
+            run.preset
+                .as_deref()
+                .and_then(|preset| palette.named(preset))
+        })
+        .flatten()
+        .or_else(|| Some(palette.get(token)))
 }
 
 /// The theme's colour for a game preset; `None` for one it does not

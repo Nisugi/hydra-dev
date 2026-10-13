@@ -342,15 +342,16 @@ impl Page {
     /// last given them: its own theme's, or the window's.
     fn look_theme(&mut self) {
         let palette = match &self.worn {
-            Some((_, palette)) => Some(*palette),
+            Some((_, palette)) => Some(palette.clone()),
             None => self.server.sessions.palette(),
         };
         if let Some(palette) = palette {
             let colors = palette.by_name();
-            let said = serde_json::to_string(&colors).unwrap_or_default();
+            let names = wire::names(&palette);
+            let said = serde_json::to_string(&(&colors, &names)).unwrap_or_default();
             if self.theme.as_ref() != Some(&said) {
                 self.theme = Some(said);
-                self.out.push(Out::Theme { colors });
+                self.out.push(Out::Theme { colors, names });
             }
         }
     }

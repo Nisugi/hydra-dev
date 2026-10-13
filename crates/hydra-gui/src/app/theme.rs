@@ -65,7 +65,7 @@ impl App {
         self.looks.wear_again();
         self.give_fonts(context);
         crate::theme::wear(context, outfit);
-        self.sessions.wore(outfit.palette);
+        self.sessions.wore(outfit.palette.clone());
     }
 
     /// Give egui the fonts Hydra's theme and each character's own name.

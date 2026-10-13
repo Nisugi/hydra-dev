@@ -53,7 +53,10 @@ fn a_file_theme_is_edited_as_it_is() {
     let mut themes = Themes::built_in();
     themes.add(
         Theme::parse(
-            "base = \"Light\"\n[pins]\nhealth = \"#112233\"\n[shape.corners]\nwindows = 9\n",
+            concat!(
+                "base = \"Light\"\n[pins]\nhealth = \"#112233\"\n[shape.corners]\nwindows = 9\n",
+                "[names.flare]\nacid = \"#00ff00\"\n",
+            ),
             "ember",
         )
         .expect("reads"),
@@ -70,6 +73,12 @@ fn a_file_theme_is_edited_as_it_is() {
     let draft = editor.draft(&themes);
     assert_eq!(draft.shape.corners.windows, Some(9));
     assert_eq!(draft.pins.len(), 1);
+    assert_eq!(
+        draft.names.get("flare:acid"),
+        Some(&Some([0x00, 0xff, 0x00]))
+    );
+    let outfit = editor.outfit(&themes).expect("worn");
+    assert_eq!(outfit.palette.named("flare:acid"), Some([0x00, 0xff, 0x00]));
 }
 
 #[test]

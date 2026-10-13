@@ -722,10 +722,13 @@ impl Token {
     }
 }
 
-/// A colour for every token.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// A colour for every token, and for each kind of line named one by one
+/// that the theme colours on its own (`flare:acid`).
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Palette {
     colors: [Rgb; Token::ALL.len()],
+    /// A named line's colour by its preset, over its kind's.
+    names: std::sync::Arc<std::collections::BTreeMap<String, Rgb>>,
 }
 
 impl Palette {
@@ -737,7 +740,10 @@ impl Palette {
         for (slot, token) in colors.iter_mut().zip(Token::ALL) {
             *slot = token.bare();
         }
-        Self { colors }
+        Self {
+            colors,
+            names: std::sync::Arc::default(),
+        }
     }
 
     /// `token`'s colour.
@@ -749,6 +755,24 @@ impl Palette {
     /// Set `token`'s colour.
     pub fn set(&mut self, token: Token, color: Rgb) {
         self.colors[Self::slot(token)] = color;
+    }
+
+    /// The colour of a line named `preset` (`flare:acid`), where the theme
+    /// gives that name one of its own; `None`, its kind's.
+    #[must_use]
+    pub fn named(&self, preset: &str) -> Option<Rgb> {
+        self.names.get(preset).copied()
+    }
+
+    /// Every named line's colour, by its preset.
+    #[must_use]
+    pub fn names(&self) -> &std::collections::BTreeMap<String, Rgb> {
+        &self.names
+    }
+
+    /// Give the lines named as `names`' keys their colours.
+    pub fn set_names(&mut self, names: std::collections::BTreeMap<String, Rgb>) {
+        self.names = std::sync::Arc::new(names);
     }
 
     /// Every token's colour by its name, as `#rrggbb`: what crosses the
