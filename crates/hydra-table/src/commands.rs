@@ -34,7 +34,7 @@ pub const HELP: &[&str] = &[
     "alias help             aliases: alias add <trigger> = <target> (--global for everyone's), alias remove, alias list",
     "ec help                typed spells cast: ec on, then 901 or 901 kobold; aliases, verbs, stances and hiding per spell; ecaster too",
     "doll face <deg>        turn this window's doll; doll import <folder>, a folder of doll pictures into Hydra's",
-    "keys import <file>     a Wrayth settings file's macros into this character's keys; keys import global <file>, into everyone's",
+    "keys import <file>     Wrayth's macros or Vellum's keybinds into this character's keys; keys import global <file>, into everyone's; a .vellum-fe folder, every character's",
     "controller [global]    the Controller settings page, this character's or everyone's; controller reload reads its files again",
     "lich help              your own Lich for this character: lich on, lich off, lich folder <folder>, lich view",
     "go2 help               travel: route2 <place> shows the way; go2 targets, go2 save <name>, go2 coverage",

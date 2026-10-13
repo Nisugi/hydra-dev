@@ -185,6 +185,21 @@ impl App {
         self.catch_again = true;
     }
 
+    /// The character's keys file at `path` read now, when it has not been
+    /// read yet: an import writes into a character whose window is not
+    /// open. A read off the window's thread that comes after replaces it
+    /// as [`Self::load_mine`] says.
+    pub(super) fn mine_now(&mut self, path: &Path) {
+        if path == self.keys_file || self.key_texts.contains_key(path) {
+            return;
+        }
+        let text = std::fs::read_to_string(path).ok();
+        let mine = KeyFile::read(text.as_deref().unwrap_or_default(), Whose::Character);
+        self.mine.insert(path.to_owned(), mine);
+        self.key_texts.insert(path.to_owned(), text);
+        self.catch_again = true;
+    }
+
     /// The text Hydra holds of the keys file at `path`, nothing for none;
     /// a character's asked for when it has not been.
     ///

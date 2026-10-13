@@ -683,6 +683,74 @@ fn keys_import_brings_a_wrayth_set_into_the_characters_keys() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// `.keys import` of Vellum's folder: its global keys into every
+/// character's, Vellum's own defaults left; Ashryn's profile into Ashryn's
+/// keys, a key every character's now does left out; a profile of a
+/// character Hydra does not know named, not imported; never the game's.
+#[test]
+fn keys_import_brings_vellums_folder_into_each_characters_keys() {
+    let data = data("import-vellum");
+    std::fs::create_dir_all(data.join("layouts")).expect("a folder");
+    let vellum = data.join(".vellum-fe");
+    let shipped = include_str!("../../tests/fixtures/vellum_keybinds.toml");
+    let write = |file: &str, text: &str| {
+        let path = vellum.join(file);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("a folder");
+        std::fs::write(path, text).expect("written");
+    };
+    write(
+        "global/keybinds.toml",
+        &format!("{shipped}\n\"ctrl+f5\" = {{ macro_text = \"stance offensive\\r\" }}\n"),
+    );
+    write(
+        "profiles/Ashryn/keybinds.toml",
+        "[user]\nf5 = { macro_text = \"hide\\r\" }\n\"ctrl+f5\" = { macro_text = \"stance offensive\\r\" }\n",
+    );
+    write(
+        "profiles/Zorak/keybinds.toml",
+        "[user]\nf5 = { macro_text = \"search\\r\" }\n",
+    );
+    let (mut app, seat, mut lines, _runtime) = ashryn(&data);
+    app.seat(&[Arc::clone(&seat)]);
+    app.asked(
+        &egui::Context::default(),
+        &[Arc::clone(&seat)],
+        &seat,
+        Asked::Send(format!(".keys import {}", vellum.display())),
+    );
+    assert!(sent(&mut lines).is_empty(), "never the game's");
+    let every = std::fs::read_to_string(data.join(crate::keys::FILE)).expect("written");
+    let mine = std::fs::read_to_string(app.mine_path(&seat)).expect("written");
+    let answered: Vec<String> = seat
+        .story()
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            hydra_ui::Shown::Said(notice) => Some(notice.lines().join(" ")),
+            _ => None,
+        })
+        .collect();
+    let _ = std::fs::remove_dir_all(&data);
+    assert!(every.contains("stance offensive"), "{every}");
+    assert!(!every.contains("sw"), "Vellum's own numpad left: {every}");
+    assert!(mine.contains("hide"), "{mine}");
+    assert!(
+        !mine.contains("stance"),
+        "every character's does it: {mine}"
+    );
+    for words in [
+        "1 imported from global/keybinds.toml into every character's keys",
+        "56 still at Vellum's own defaults",
+        "1 imported from profiles/Ashryn/keybinds.toml into Ashryn's keys; 1 already so",
+        "Not characters Hydra knows, so not imported: Zorak.",
+    ] {
+        assert!(
+            answered.iter().any(|said| said.contains(words)),
+            "{words}: {answered:?}"
+        );
+    }
+}
+
 /// `.controller` opens the settings menu at the Controller page, the
 /// character's own or with `global` every character's; never the game's.
 #[test]

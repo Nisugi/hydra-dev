@@ -15,18 +15,7 @@
 //!   input; `@` and `\?` are said, since Hydra has no cursor mark or prompt.
 
 use super::binding::{Action, Macro};
-use super::{Chord, SETS};
-
-/// A key of a Wrayth set, made Hydra's: its set, its key and what it does.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Imported {
-    /// The set, 0 to 9.
-    pub(crate) set: u8,
-    /// The key.
-    pub(crate) chord: Chord,
-    /// What it does.
-    pub(crate) does: Macro,
-}
+use super::{Chord, Imported, SETS};
 
 /// Wrayth's tokens Hydra has an action for.
 const TOKENS: [(&str, Action); 13] = [

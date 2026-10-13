@@ -498,6 +498,13 @@ what the review said, to be confirmed first:
   per-window frames; a drop shadow and a plain alpha per slot; a sheen
   sweep; frames on the web page, where an edge and a corner fit CSS
   border-image but a tee or a cross does not.
+- **Vellum's keybinds import** (`hydra-gui/src/keys/vellum.rs`, `.keys
+  import`): tested against the keybinds file Vellum ships and made-up
+  players' files, not yet against a player's own `.vellum-fe`. The keys
+  Vellum ships are a list in the reader, so a key Vellum adds to its
+  defaults later comes over as the player's own until the list has it
+  too. To see: a whole folder, its profiles matched to Hydra's characters
+  by name, and keys spelled in ways the reader has not met.
 
 ## The swims of Sailor's Grief
 

@@ -60,6 +60,18 @@ pub(crate) const ALT: u8 = 4;
 /// than written and never fired. It is not the Windows key elsewhere.
 pub(crate) const CMD: u8 = 8;
 
+/// A key of another front end's, made Hydra's (`wrayth.rs`, `vellum.rs`):
+/// its set, its key and what it does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Imported {
+    /// The set, 0 to 9.
+    pub(crate) set: u8,
+    /// The key.
+    pub(crate) chord: Chord,
+    /// What it does.
+    pub(crate) does: Macro,
+}
+
 /// A key with the modifiers held.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Chord {
@@ -468,5 +480,6 @@ mod names;
 pub(crate) mod page;
 #[cfg(test)]
 mod tests;
+pub(crate) mod vellum;
 pub(crate) mod wrayth;
 pub(crate) mod write;
