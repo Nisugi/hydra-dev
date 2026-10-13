@@ -118,6 +118,9 @@ pub fn run_token(run: &StyledRun) -> Option<Token> {
 /// name for what the wire calls `monsterbold`.
 #[must_use]
 pub fn preset_token(name: &str) -> Option<Token> {
+    // A kind of line named further after a colon -- `flare:acid` -- is
+    // coloured as its kind.
+    let name = name.split_once(':').map_or(name, |(kind, _)| kind);
     Some(match name {
         "roomName" => Token::RoomName,
         "roomDesc" => Token::RoomDesc,
@@ -133,6 +136,8 @@ pub fn preset_token(name: &str) -> Option<Token> {
         crate::creature_line::PREP => Token::CreaturePrep,
         crate::creature_line::TRIGGER => Token::CreatureTrigger,
         crate::creature_line::RECOVER => Token::CreatureRecover,
+        crate::combat_line::FLARE => Token::Flare,
+        crate::combat_line::STATUS_YOU => Token::StatusYou,
         _ => return None,
     })
 }

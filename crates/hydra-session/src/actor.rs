@@ -298,11 +298,17 @@ impl<S: ByteSource> SessionActor<S> {
             }
             if terminator {
                 self.queue.close_window();
+                let facts = self.state.combat_mut().take_facts();
                 // The chunk is classified, so its lines can be tagged and
                 // written (`player_log/feed.rs`).
                 if let Some(feed) = &mut self.player_log {
-                    let combat = !self.state.combat_mut().take_facts().is_empty();
-                    feed.close(combat);
+                    feed.close(!facts.is_empty());
+                }
+                // What the combat reader found its lines were, for a
+                // frontend to colour them by.
+                let marks: Vec<_> = facts.into_iter().flat_map(|facts| facts.marks).collect();
+                if !marks.is_empty() {
+                    let _ = self.events.send(Event::Marked(marks));
                 }
             }
             // The burst is over at `<endSetup/>`, or at the first prompt if

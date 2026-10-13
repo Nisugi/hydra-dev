@@ -21,6 +21,7 @@ impl Cursor<'_> {
             return;
         };
         ctx.line_flare = true;
+        self.announced.push((ctx.index, fl.name.clone()));
         let shipped = fl.shipped;
         let mut flare = FlareEvent {
             name: fl.name,

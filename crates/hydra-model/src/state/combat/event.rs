@@ -487,6 +487,10 @@ pub struct ChunkFacts {
     /// time of their own, and a chunk of facts alone -- a confirmed death --
     /// still has to be recorded at one. `None`: no clock was known.
     pub at: Option<u32>,
+    /// The chunk's lines the reader found to be a flare, a status landing on
+    /// the character or a killing blow, for a frontend to colour
+    /// ([`super::marks`]).
+    pub marks: Vec<super::marks::LineMark>,
 }
 
 impl ChunkFacts {

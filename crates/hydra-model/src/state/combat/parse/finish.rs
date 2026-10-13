@@ -110,7 +110,7 @@ impl Cursor<'_> {
                 e
             })
             .collect();
-        let facts = self
+        let facts: Vec<Fact> = self
             .facts
             .into_iter()
             .map(|f| match f {
@@ -132,10 +132,13 @@ impl Cursor<'_> {
                 other => other,
             })
             .collect();
+        let marks =
+            crate::state::combat::marks::line_marks(&events, &facts, &self.announced, self.lines);
         ChunkFacts {
             events,
             facts,
             at: self.at,
+            marks,
         }
     }
 }

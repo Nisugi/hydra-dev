@@ -137,6 +137,11 @@ pub(super) struct Cursor<'a> {
     /// Facts with no recognised initiation anywhere in the chunk.
     pub orphan_hits: Vec<Hit>,
     pub orphan_outcomes: Vec<OutcomeKind>,
+    /// Each line of this chunk that announced a flare, with the flare's
+    /// name: what a frontend colours by (`marks.rs`). A flare moves between
+    /// events, and is held from one chunk to the next, as it is claimed; the
+    /// line it was announced on is certain only here.
+    pub announced: Vec<(usize, String)>,
 }
 
 impl<'a> Cursor<'a> {
@@ -175,6 +180,7 @@ impl<'a> Cursor<'a> {
             foreign_latch: None,
             orphan_hits: Vec::new(),
             orphan_outcomes: Vec::new(),
+            announced: Vec::new(),
         }
     }
 

@@ -307,3 +307,77 @@ fn a_scripts_picture_is_shown_once_in_either_view() {
         "the game's view: Lich's own, not its copy of the game's"
     );
 }
+
+/// In Lich's view the combat reader's marks come before Lich's copy of
+/// their chunk: each waits for its line and is given it as it comes. A
+/// flare said again in the next chunk is coloured again, not taken for the
+/// line before; a mark whose line Lich hid is let go once a later mark's
+/// line comes.
+#[test]
+fn lichs_copy_takes_the_marks_that_came_before_it() {
+    use hydra_model::state::combat::{LineMark, MarkKind};
+    let mark = |line, text: &str, kind| LineMark {
+        line,
+        text: text.to_owned(),
+        kind,
+    };
+    let flare = || mark(0, FLARE, MarkKind::Flare("acid".to_owned()));
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+
+    game(
+        &mut story,
+        &format!("{FLARE}\n{STUN}\nA kobold swings at you.\n{PROMPT}"),
+    );
+    story.hear(&Event::Marked(vec![
+        flare(),
+        mark(1, STUN, MarkKind::StatusYou("stunned")),
+    ]));
+    lich(
+        &mut story,
+        &format!("{FLARE}\n{STUN}\nA kobold swings at you.\n{PROMPT}"),
+        Mark::Game,
+    );
+
+    game(&mut story, &format!("{FLARE}\n{PROMPT}"));
+    story.hear(&Event::Marked(vec![flare()]));
+    lich(&mut story, &format!("{FLARE}\n{PROMPT}"), Mark::Game);
+
+    game(&mut story, &format!("{STUN}\n{FALLS}\n{PROMPT}"));
+    story.hear(&Event::Marked(vec![
+        mark(0, STUN, MarkKind::StatusYou("stunned")),
+        mark(1, FALLS, MarkKind::Fatal),
+    ]));
+    lich(&mut story, &format!("{FALLS}\n{PROMPT}"), Mark::Game);
+    lich(&mut story, &format!("{STUN}\n"), Mark::Lich);
+
+    let presets: Vec<(String, Option<String>)> = story
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            Shown::Game(runs) => Some((
+                runs.iter().map(|run| run.text.as_str()).collect(),
+                runs.first()?.preset.clone(),
+            )),
+            _ => None,
+        })
+        .collect();
+    let line = |text: &str, preset: Option<&str>| (text.to_owned(), preset.map(str::to_owned));
+    assert_eq!(
+        presets,
+        [
+            line(FLARE, Some("flare:acid")),
+            line(STUN, Some("status_you:stunned")),
+            line("A kobold swings at you.", None),
+            line(FLARE, Some("flare:acid")),
+            line(FALLS, Some(crate::creature_line::DEATH)),
+            line(STUN, None),
+        ],
+        "the stun Lich hid was let go when the kobold fell"
+    );
+    assert!(story.awaited.is_empty());
+}
+
+const FLARE: &str = "** Your bow flares with acid! **";
+const STUN: &str = "You are stunned for 5 rounds!";
+const FALLS: &str = "The kobold falls to the ground and dies.";

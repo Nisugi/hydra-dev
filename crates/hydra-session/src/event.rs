@@ -22,6 +22,10 @@ pub enum Event {
     /// A prompt: its text. Also sent as a frame; this is the one a frontend
     /// draws an input line by.
     Prompt(String),
+    /// The game's lines of the chunk the last prompt closed that the combat
+    /// reader found to be a flare, a status landing on the character or a
+    /// killing blow, each with its text, for a frontend to colour.
+    Marked(Vec<hydra_model::state::combat::LineMark>),
     /// A line was written to the game.
     Sent {
         /// The line, without its newline.

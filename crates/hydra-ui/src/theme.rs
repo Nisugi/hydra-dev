@@ -129,6 +129,12 @@ pub enum Token {
     /// A creature standing up or shaking off a stun, the `creature_recover`
     /// preset.
     CreatureRecover,
+    /// A flare, the `flare` preset: a weapon's or armor's proc, as the
+    /// combat reader read it.
+    Flare,
+    /// A status landing on the character -- stunned, webbed, knocked down --
+    /// the `status_you` preset.
+    StatusYou,
     // Vitals: each bar's fill.
     /// Health.
     Health,
@@ -236,7 +242,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 81] = [
+    pub const ALL: [Token; 83] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -269,6 +275,8 @@ impl Token {
         Token::CreaturePrep,
         Token::CreatureTrigger,
         Token::CreatureRecover,
+        Token::Flare,
+        Token::StatusYou,
         Token::Health,
         Token::Mana,
         Token::Stamina,
@@ -330,6 +338,8 @@ impl Token {
                 | Token::CreaturePrep
                 | Token::CreatureTrigger
                 | Token::CreatureRecover
+                | Token::Flare
+                | Token::StatusYou
         )
     }
 
@@ -369,6 +379,8 @@ impl Token {
             Token::CreaturePrep => "creature_prep",
             Token::CreatureTrigger => "creature_trigger",
             Token::CreatureRecover => "creature_recover",
+            Token::Flare => "flare",
+            Token::StatusYou => "status_you",
             Token::Health => "health",
             Token::Mana => "mana",
             Token::Stamina => "stamina",
@@ -485,6 +497,8 @@ impl Token {
             // recovery keep theirs.
             Token::CreaturePrep
             | Token::CreatureRecover
+            | Token::Flare
+            | Token::StatusYou
             | Token::Warning
             | Token::Stunned
             | Token::Health
@@ -577,7 +591,9 @@ impl Token {
             | Token::CreatureDeath
             | Token::CreaturePrep
             | Token::CreatureTrigger
-            | Token::CreatureRecover => Group::Text,
+            | Token::CreatureRecover
+            | Token::Flare
+            | Token::StatusYou => Group::Text,
             Token::Health
             | Token::Mana
             | Token::Stamina
@@ -650,6 +666,8 @@ impl Token {
             Token::CreaturePrep => [0xe8, 0xa2, 0x4e],
             Token::CreatureTrigger => [0xf0, 0x6e, 0x50],
             Token::CreatureRecover => [0x6c, 0xc4, 0xb4],
+            Token::Flare => [0xf2, 0xd2, 0x5a],
+            Token::StatusYou => [0xe0, 0x6c, 0xd0],
             Token::Hydra => [0x8f, 0xc9, 0xa8],
             Token::Wrong => [0xf0, 0x96, 0x8c],
             Token::Creature => [0xbd, 0x8c, 0xff],

@@ -42,6 +42,16 @@
 //! preset before the highlights see it ([`crate::creature_line`]), so the
 //! theme colours it as it colours speech.
 //!
+//! # The combat reader's word
+//!
+//! When the game's prompt closes a chunk, the session says which of its
+//! lines the combat reader found to be a flare, a status landing on the
+//! character or a killing blow ([`Event::Marked`]); the story finds each
+//! among the main lines it showed in that chunk, by its text, and gives it
+//! the preset ([`crate::combat_line`]). The reader matched them once; the
+//! story matches nothing again. In Lich's view the marks come before Lich's
+//! copy of the chunk does, and each waits for its line.
+//!
 //! # The player's Lich
 //!
 //! While the player's Lich runs, the story shows one of two texts
@@ -113,6 +123,10 @@ const UNPAINTED: usize = 2_000;
 /// How long a typed line waits to be matched to its writing: one Lich
 /// swallowed is let go.
 const TYPED_FOR: Duration = Duration::from_secs(10);
+/// The combat reader's marks waiting for Lich's copy of their lines: a mark
+/// whose line Lich hid waits until a later one's line comes, and no more
+/// than this many wait.
+const AWAITED: usize = 32;
 
 /// A highlight's sound or notification, for whoever plays them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -195,6 +209,17 @@ pub struct Story {
     since_prompt: bool,
     /// The character's highlights.
     highlights: Option<Arc<crate::highlight::Matcher>>,
+    /// The game's main lines shown since the last prompt, each with its
+    /// text and its number in the story: what the combat reader's marks for
+    /// this chunk find their lines among ([`crate::combat_line`]).
+    chunk_lines: Vec<(String, u64)>,
+    /// The same for the chunk the last prompt closed, while its marks are
+    /// awaited.
+    closed_lines: Vec<(String, u64)>,
+    /// In Lich's view, the marks whose lines Lich has not shown yet: its
+    /// copy of a chunk comes after the game's prompt that closed it, and so
+    /// after the marks. Oldest first, at most [`AWAITED`].
+    awaited: VecDeque<hydra_model::state::combat::LineMark>,
     /// How container looks are sorted (`crate::sorter`); `None`, not.
     sorting: Option<crate::sorter::Sorted>,
     /// What the `<inv>` lines said around each item's name, for the look
@@ -640,10 +665,12 @@ impl Story {
                 self.take(frame, role);
             }
             Event::Prompt(text) => {
+                self.closed_lines = std::mem::take(&mut self.chunk_lines);
                 if !self.lichs_view() {
                     self.prompted(text);
                 }
             }
+            Event::Marked(marks) => self.marked(marks),
             Event::LichShown { frame, mark } => self.lich_shown(frame, *mark),
             Event::LichBegun { login } => {
                 self.lich = Some(LichShowing {
@@ -713,6 +740,7 @@ impl Story {
     fn switched(&mut self) {
         self.unfinished.clear();
         self.beside.clear();
+        self.awaited.clear();
     }
 
     /// A frame of what the player's Lich shows, and whose line it was.
@@ -1042,6 +1070,17 @@ impl Story {
                     run.preset = Some(style.clone());
                 }
             }
+            if main {
+                let text = plain(&runs);
+                // A line a mark has taken is not looked for again: a flare's
+                // line comes word for word chunk after chunk.
+                if let Some(mark) = self.awaited_for(&text) {
+                    crate::combat_line::mark(&mut runs, &mark.kind);
+                } else {
+                    let number = self.dropped + self.lines.len() as u64;
+                    self.chunk_lines.push((text, number));
+                }
+            }
             self.push(if main {
                 Shown::Game(runs)
             } else {
@@ -1090,6 +1129,61 @@ impl Story {
             prompt,
             line: line.to_owned(),
         });
+    }
+
+    /// Each of `marks`, the combat reader's word on the chunk the last prompt
+    /// closed, given to its line: found by its text among that chunk's
+    /// lines, in order, and given the mark's preset on every run without one
+    /// of its own. A line a highlight hid or rewrote is not found, and keeps
+    /// what it has.
+    ///
+    /// In Lich's view a mark not found waits for its line ([`Self::awaited`]):
+    /// Lich shows the chunk after the marks come.
+    fn marked(&mut self, marks: &[hydra_model::state::combat::LineMark]) {
+        let lichs = self.lichs_view();
+        let mut from = 0;
+        for mark in marks {
+            let text = mark.text.trim();
+            let Some(at) = self.closed_lines[from..]
+                .iter()
+                .position(|(seen, _)| seen.trim() == text)
+            else {
+                if lichs {
+                    if self.awaited.len() == AWAITED {
+                        self.awaited.pop_front();
+                    }
+                    self.awaited.push_back(mark.clone());
+                }
+                continue;
+            };
+            let number = self.closed_lines[from + at].1;
+            from += at + 1;
+            let Some(place) = number
+                .checked_sub(self.dropped)
+                .and_then(|place| usize::try_from(place).ok())
+            else {
+                continue;
+            };
+            if let Some((_, Shown::Game(runs))) = self.lines.get_mut(place) {
+                crate::combat_line::mark(runs, &mark.kind);
+            }
+        }
+    }
+
+    /// The awaited mark whose line is `text`, if one waits: taken, and every
+    /// mark before it let go, since Lich shows a chunk's lines in order and
+    /// theirs did not come.
+    fn awaited_for(&mut self, text: &str) -> Option<hydra_model::state::combat::LineMark> {
+        if self.awaited.is_empty() {
+            return None;
+        }
+        let text = text.trim();
+        let at = self
+            .awaited
+            .iter()
+            .position(|mark| mark.text.trim() == text)?;
+        self.awaited.drain(..at);
+        self.awaited.pop_front()
     }
 
     /// The game's prompt `text`: shown after a line with something to read,
@@ -1194,6 +1288,59 @@ mod tests {
         <streamWindow id=\"thoughts\" title=\"Thoughts\" styleIfClosed=\"thought\"/>\n\
         <streamWindow id=\"logons\" title=\"Arrivals\"/>\n\
         <streamWindow id='voln' title='Voln' ifClosed='thoughts'/>\n";
+
+    /// The combat reader's marks for the chunk a prompt closed reach their
+    /// lines: found by their text, in order, given their preset where a run
+    /// has none of its own; a mark for a line the story never showed
+    /// changes nothing.
+    #[test]
+    fn the_combat_readers_marks_reach_their_lines() {
+        use hydra_model::state::combat::{LineMark, MarkKind};
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            concat!(
+                "** Your bow flares with acid! **\n",
+                "You are stunned for 5 rounds!\n",
+                "A kobold swings at you.\n",
+                "<prompt time=\"1\">&gt;</prompt>\n",
+            ),
+        );
+        let mark = |line, text: &str, kind| LineMark {
+            line,
+            text: text.to_owned(),
+            kind,
+        };
+        story.hear(&Event::Marked(vec![
+            mark(
+                0,
+                "** Your bow flares with acid! **",
+                MarkKind::Flare("acid".to_owned()),
+            ),
+            mark(
+                1,
+                "You are stunned for 5 rounds!",
+                MarkKind::StatusYou("stunned"),
+            ),
+            mark(2, "A line the story never showed.", MarkKind::Fatal),
+        ]));
+        let presets: Vec<Option<String>> = story
+            .lines
+            .iter()
+            .filter_map(|(_, shown)| match shown {
+                Shown::Game(runs) => Some(runs.first()?.preset.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            presets,
+            [
+                Some("flare:acid".to_owned()),
+                Some("status_you:stunned".to_owned()),
+                None
+            ]
+        );
+    }
 
     /// A highlight's timer is taken once in its cooldown, its seconds from
     /// the number it caught.

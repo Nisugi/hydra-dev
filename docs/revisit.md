@@ -528,6 +528,16 @@ what the review said, to be confirmed first:
   defaults later comes over as the player's own until the list has it
   too. To see: a whole folder, its profiles matched to Hydra's characters
   by name, and keys spelled in ways the reader has not met.
+- **The combat reader's marks** (`hydra-model/src/state/combat/marks.rs`,
+  `hydra-ui/src/combat_line.rs`, the story's `marked`): a flare, a status
+  landing on the character and a killing blow are coloured from what the
+  combat reader found when the prompt closed the chunk, `flare:<name>`,
+  `status_you:<name>` and `creature_death`; checked on a recording, not
+  yet on a screen. A line a highlight hid or rewrote is not found and
+  keeps what it has. In Lich's view the marks come before Lich's copy of
+  the chunk does, and each waits for its line (at most 32 wait); to see
+  live: whether a Lich far behind the game, or one rewriting a combat
+  line, leaves marks waiting that never find theirs.
 
 ## The swims of Sailor's Grief
 
