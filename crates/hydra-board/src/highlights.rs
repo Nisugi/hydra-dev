@@ -258,7 +258,7 @@ impl Watched {
                 (!problems.is_empty()).then(|| {
                     let more = problems.len().saturating_sub(3);
                     format!(
-                        "{} highlight(s) not used: {}{}",
+                        "{} trigger(s) not used: {}{}",
                         problems.len(),
                         problems[..problems.len().min(3)].join("; "),
                         if more > 0 {
@@ -269,7 +269,7 @@ impl Watched {
                     )
                 })
             }
-            Err(why) => Some(format!("The highlights were not read: {why}")),
+            Err(why) => Some(format!("The triggers were not read: {why}")),
         }
     }
 }

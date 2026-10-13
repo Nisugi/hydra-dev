@@ -551,8 +551,8 @@ impl Own {
         Row {
             key: "volume".to_owned(),
             label: "Volume".to_owned(),
-            help: "How loud every highlight's sound plays, a percent of the sound's \
-               own loudness; a highlight's own volume is a percent of this. 0 is \
+            help: "How loud every trigger's sound plays, a percent of the sound's \
+               own loudness; a trigger's own volume is a percent of this. 0 is \
                silent."
                 .to_owned(),
             kind: RowKind::Whole { min: 0, max: 100 },

@@ -345,7 +345,7 @@ function heard(message) {
       if (copying === "highlights") {
         copying = null;
         write("highlights", { text: message.text });
-        say("The highlights are this phone's copy now.");
+        say("The triggers are this phone's copy now.");
       }
       settings.resync();
       break;
@@ -700,7 +700,7 @@ function sync(kind, direction) {
     if (direction === "to") {
       const copy = read("highlights");
       if (typeof copy?.text !== "string") {
-        say("This phone has no copy of the highlights yet: copy from a computer first.");
+        say("This phone has no copy of the triggers yet: copy from a computer first.");
         return;
       }
       send({ t: "highlights_merge", text: copy.text });

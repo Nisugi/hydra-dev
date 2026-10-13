@@ -1,16 +1,16 @@
-//! `.highlight` (or `.trigger`): the highlights on the command
-//! line, through the same writer as the editor (`hydra_ui::highlight::change`).
+//! `.trigger` (or `.highlight`): the triggers on the command line, through
+//! the same writer as the editor (`hydra_ui::highlight::change`).
 //!
-//! - `list [words]`: the categories, or the highlights whose name, category
+//! - `list [words]`: the categories, or the triggers whose name, category
 //!   or words hold `words`;
-//! - `on <name>` and `off <name>`: a highlight, or a whole category;
+//! - `on <name>` and `off <name>`: a trigger, or a whole category;
 //! - `remove <name>`;
 //! - `import <file>`: a Wrayth settings file's `<strings>`, `<names>` and
 //!   `<ignores>`; or Vellum's highlights, a `highlights.toml` of its or its
 //!   whole folder, the global file and every character's. A file is told by
 //!   what it holds: Wrayth's is XML, Vellum's TOML.
 //!
-//! The highlights live in `highlights.toml` in the data folder, where every
+//! The triggers live in `highlights.toml` in the data folder, where every
 //! character's window reads them again within a second of a change.
 
 use std::fmt::Write as _;
@@ -21,21 +21,21 @@ use hydra_session::claimant::Claimed;
 use hydra_session::{Notice, NoticeKind, SessionHandle};
 use hydra_ui::highlight::{HighlightFile, VellumFile, change, import_vellum, import_wrayth};
 
-/// What `.highlight help` says.
+/// What `.trigger help` says.
 const HELP: &[&str] = &[
-    "highlight list [words]    the categories; or the highlights whose name, category or words \
+    "trigger list [words]      the categories; or the triggers whose name, category or words \
      hold the words",
-    "highlight on|off <name>   a highlight, or a whole category",
-    "highlight remove <name>   take a highlight away",
-    "highlight import <file>   a Wrayth settings file's highlights, names and ignores; or Vellum's: \
-     a highlights.toml, or its whole .vellum-fe folder, every character's; importing it again \
-     replaces what it brought",
-    "The Highlights button on the hub opens the editor.",
-    "Highlights are kept in highlights.toml in Hydra's data folder; sounds are played from its \
+    "trigger on|off <name>     a trigger, or a whole category",
+    "trigger remove <name>     take a trigger away",
+    "trigger import <file>     a Wrayth settings file's highlights, names and ignores; or Vellum's \
+     highlights: a highlights.toml, or its whole .vellum-fe folder, every character's; importing \
+     it again replaces what it brought",
+    "Triggers, on the hub's Menu, opens the editor. `highlight` is another name for `trigger`.",
+    "Triggers are kept in highlights.toml in Hydra's data folder; sounds are played from its \
      sounds folder.",
 ];
 
-/// What a line of `.highlight` asks.
+/// What a line of `.trigger` asks.
 #[derive(Debug, PartialEq, Eq)]
 enum Asked {
     Help,
@@ -45,12 +45,12 @@ enum Asked {
     Import(PathBuf),
 }
 
-/// `line`, without its symbol, as `.highlight`: `None` when it is not one,
+/// `line`, without its symbol, as `.trigger`: `None` when it is not one,
 /// an error when it says what it cannot.
 fn parse(line: &str) -> Option<Result<Asked, String>> {
     let line = line.trim();
     let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-    if !(word.eq_ignore_ascii_case("highlight") || word.eq_ignore_ascii_case("trigger")) {
+    if !(word.eq_ignore_ascii_case("trigger") || word.eq_ignore_ascii_case("highlight")) {
         return None;
     }
     let rest = rest.trim();
@@ -60,17 +60,17 @@ fn parse(line: &str) -> Option<Result<Asked, String>> {
         "" | "help" => Ok(Asked::Help),
         "list" => Ok(Asked::List(rest.to_owned())),
         "on" | "off" | "remove" if rest.is_empty() => {
-            Err(format!("say which, as `highlight {verb} <name>`."))
+            Err(format!("say which, as `trigger {verb} <name>`."))
         }
         "on" => Ok(Asked::Switch(rest.to_owned(), true)),
         "off" => Ok(Asked::Switch(rest.to_owned(), false)),
         "remove" => Ok(Asked::Remove(rest.to_owned())),
         "import" if rest.is_empty() => {
-            Err("say which file, as `highlight import <file>`.".to_owned())
+            Err("say which file, as `trigger import <file>`.".to_owned())
         }
         "import" => Ok(Asked::Import(PathBuf::from(rest))),
         other => Err(format!(
-            "there is no `highlight {other}`; `highlight help` lists what there is."
+            "there is no `trigger {other}`; `trigger help` lists what there is."
         )),
     })
 }
@@ -86,7 +86,7 @@ pub(crate) fn family(handle: SessionHandle) -> crate::commands::Handler {
         let notice = match said {
             Ok(lines) if table => Notice::table(NoticeKind::Info, lines),
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
-            Err(why) => Notice::line(NoticeKind::Error, format!("Highlights: {why}")),
+            Err(why) => Notice::line(NoticeKind::Error, format!("Triggers: {why}")),
         };
         handle.say_unlogged(notice.answering());
         Some(Claimed::Done)
@@ -96,7 +96,7 @@ pub(crate) fn family(handle: SessionHandle) -> crate::commands::Handler {
 /// Do what was `asked`, the highlights file in the data folder `dir`. What
 /// to say, a line each.
 fn run(dir: &Path, asked: Asked) -> Result<Vec<String>, String> {
-    let one = |said: String| vec![format!("Highlights: {said}")];
+    let one = |said: String| vec![format!("Triggers: {said}")];
     Ok(match asked {
         Asked::Help => HELP.iter().map(|&line| line.to_owned()).collect(),
         Asked::List(words) => list(&HighlightFile::load(dir)?, &words),
@@ -116,12 +116,14 @@ const LISTED: usize = 40;
 /// the highlights whose name, category or words hold them.
 fn list(file: &HighlightFile, words: &str) -> Vec<String> {
     if file.rules.is_empty() {
-        return vec!["Highlights: none yet. `highlight import <file>` brings Wrayth's.".to_owned()];
+        return vec![
+            "Triggers: none yet. `trigger import <file>` brings Wrayth's or Vellum's.".to_owned(),
+        ];
     }
     let words = words.trim().to_lowercase();
     if words.is_empty() {
         let mut said = vec![format!(
-            "Highlights: {}, in these categories:",
+            "Triggers: {}, in these categories:",
             file.rules.len()
         )];
         for category in file.category_names() {
@@ -137,7 +139,7 @@ fn list(file: &HighlightFile, words: &str) -> Vec<String> {
             };
             said.push(format!("  {category}: {count}{off}"));
         }
-        said.push("`highlight list <words>` lists the highlights holding them.".to_owned());
+        said.push("`trigger list <words>` lists the triggers holding them.".to_owned());
         return said;
     }
     let found: Vec<String> = file
@@ -167,7 +169,7 @@ fn list(file: &HighlightFile, words: &str) -> Vec<String> {
             format!("  {name} [{}]: {looks}{off}", rule.category)
         })
         .collect();
-    let mut said = vec![format!("Highlights holding \"{words}\": {}", found.len())];
+    let mut said = vec![format!("Triggers holding \"{words}\": {}", found.len())];
     let more = found.len().saturating_sub(LISTED);
     said.extend(found.into_iter().take(LISTED));
     if more > 0 {
@@ -317,7 +319,7 @@ fn vellum_file(dir: &Path, file: &Path, text: String) -> Result<String, String> 
 fn vellum(dir: &Path, files: &[VellumFile], origin: &str, what: &str) -> Result<String, String> {
     let imported = change(dir, |highlights| import_vellum(highlights, files, origin))
         .map_err(|why| format!("{why}. Nothing was imported."))?;
-    let mut said = format!("Highlights: from {what}, {} highlight(s)", imported.count);
+    let mut said = format!("Triggers: from {what}, {} trigger(s)", imported.count);
     if imported.replaced > 0 {
         let _ = write!(
             said,
@@ -373,7 +375,7 @@ fn wrayth(dir: &Path, file: &Path, xml: &str) -> Result<String, String> {
     .map_err(|why| format!("{why} Nothing was imported."))?;
     let [strings, names, ignores] = imported.counts;
     let mut said = format!(
-        "Highlights: from {shown}, {strings} highlight(s), {names} name(s) and {ignores} ignore(s)"
+        "Triggers: from {shown}, {strings} highlight(s), {names} name(s) and {ignores} ignore(s)"
     );
     if imported.replaced > 0 {
         let _ = write!(
@@ -492,7 +494,7 @@ mod tests {
         assert!(
             said.contains(
                 "from Vellum's folder .vellum-fe, 2 character(s) and every character's, \
-                 2 highlight(s)"
+                 2 trigger(s)"
             ),
             "{said}"
         );
@@ -506,7 +508,7 @@ mod tests {
         let abem = vellum.join("profiles").join("Abem").join("highlights.toml");
         let said = import(&dir, &abem).unwrap();
         assert!(
-            said.contains("from Vellum's highlights for Abem, 1 highlight(s)"),
+            said.contains("from Vellum's highlights for Abem, 1 trigger(s)"),
             "{said}"
         );
         let file = HighlightFile::load(&dir).unwrap();

@@ -26,7 +26,7 @@ pub const HELP: &[&str] = &[
     "version                which Hydra this is: its version and the commit it was built from; ver too",
     "history help           read back what you saw: history tail, history last 15m, history search <text>",
     "theme help             this window's theme and accent, and importing Wrayth's colours",
-    "highlight help         highlights: importing Wrayth's or Vellum's, listing and switching them; trigger too",
+    "trigger help           triggers: importing Wrayth's or Vellum's highlights, listing and switching them; highlight too",
     "to <name> <line>       send a line on another character, as if typed there",
     "all <line>             on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
@@ -122,7 +122,7 @@ pub fn words() -> Vec<String> {
         .map(str::to_owned)
         .collect();
     words.extend(
-        ["route2", "sail", "trigger", "ver", "inv", "ecaster"]
+        ["route2", "sail", "highlight", "ver", "inv", "ecaster"]
             .iter()
             .map(|&word| word.to_owned()),
     );

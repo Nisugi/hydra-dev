@@ -21,7 +21,7 @@ impl App {
             context,
             HIGHLIGHTS,
             egui::ViewportId::from_hash_of(HIGHLIGHTS),
-            ([1000.0, 680.0], format!("Highlights — {TITLE}")),
+            ([1000.0, 680.0], format!("Triggers — {TITLE}")),
             |ui| asked.extend(editor.show(ui, &file)),
         );
         if closed {

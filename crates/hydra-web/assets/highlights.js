@@ -91,7 +91,7 @@ export class HighlightEditor {
     });
     $("hl-remove").addEventListener("click", () => {
       if (typeof this.chosen !== "string") return;
-      if (confirm(`Take the highlight ${this.chosen} away?`)) {
+      if (confirm(`Take the trigger ${this.chosen} away?`)) {
         this.send({ t: "highlight_remove", name: this.chosen });
       }
     });
@@ -174,7 +174,7 @@ export class HighlightEditor {
     $("hl-form").hidden = true;
     $("hl-back").hidden = true;
     $("hl-list").hidden = false;
-    $("hl-title").textContent = "Highlights";
+    $("hl-title").textContent = "Triggers";
     this.#drawList();
   }
 
@@ -185,7 +185,7 @@ export class HighlightEditor {
       [rule.name, rule.form.category, rule.form.find].some((said) =>
         (said || "").toLowerCase().includes(filter),
       );
-    $("hl-count").textContent = `${this.rules.length} highlight(s)`;
+    $("hl-count").textContent = `${this.rules.length} trigger(s)`;
     const groups = $("hl-groups");
     groups.replaceChildren();
     for (const category of this.categories) {
@@ -259,7 +259,7 @@ export class HighlightEditor {
     $("hl-list").hidden = true;
     $("hl-form").hidden = false;
     $("hl-back").hidden = false;
-    $("hl-title").textContent = name === null ? "New highlight" : name;
+    $("hl-title").textContent = name === null ? "New trigger" : name;
     const form = rule ? rule.form : NEW;
     $("hl-name").value = name ?? "";
     $("hl-category").value = name === null ? "" : form.category;
@@ -372,7 +372,7 @@ export class HighlightEditor {
   #save() {
     const name = $("hl-name").value.trim();
     if (!name) {
-      this.#say("Give the highlight a name.");
+      this.#say("Give the trigger a name.");
       return;
     }
     const given = (box, input) => ($(box).checked ? $(input).value.trim() : null);

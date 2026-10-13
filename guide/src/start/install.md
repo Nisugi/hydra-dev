@@ -11,7 +11,7 @@ says how to let it run.
 ## Where Hydra keeps its files
 
 Hydra makes two folders **beside where it starts**: `data`, for your
-settings, layouts, highlights and the characters it knows, and `logs`, for
+settings, layouts, triggers and the characters it knows, and `logs`, for
 what each character read. Give Hydra a folder of its own and start it from
 there. To move Hydra, move the folder: everything goes with it.
 
@@ -73,7 +73,7 @@ later, Debian 13, Fedora 40 and later, or another distribution as recent.
    ```
 
 Hydra needs ALSA for sound (`libasound.so.2`), speech-dispatcher for spoken
-highlights (`libspeechd.so.2`) and udev for game controllers (`libudev.so.1`).
+triggers (`libspeechd.so.2`) and udev for game controllers (`libudev.so.1`).
 Most desktops have them; on Ubuntu or Debian, any missing are installed
 with:
 

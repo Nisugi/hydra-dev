@@ -117,7 +117,7 @@ impl Editor {
         ui.horizontal(|ui| {
             if ui
                 .button("New")
-                .on_hover_text("A highlight of your own")
+                .on_hover_text("A trigger of your own")
                 .clicked()
             {
                 self.chosen = None;
@@ -130,7 +130,7 @@ impl Editor {
                     .desired_width(f32::INFINITY),
             );
         });
-        ui.label(format!("{} highlight(s)", file.rules.len()));
+        ui.label(format!("{} trigger(s)", file.rules.len()));
         ui.separator();
         let filter = self.filter.trim().to_lowercase();
         egui::ScrollArea::vertical()

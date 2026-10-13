@@ -33,13 +33,14 @@ password box](../images/hub_offline.png)
 
 ## The Menu
 
-![The hub's Menu open: Cards, Highlights, Hotbars, Map, Performance,
+![The hub's Menu open: Cards, Triggers, Hotbars, Map, Performance,
 Settings, Survey, Theme and Web page](../images/hub_menu.png)
 
 - **Cards**: the design every character's card is drawn from, which parts
   it shows and where.
-- **Highlights**, **Hotbars** and **Theme**: their editors, shared by every
-  character.
+- **Triggers**, **Hotbars** and **Theme**: their editors, shared by every
+  character. A trigger answers what the game says: it colours or hides a
+  line, plays a sound, shows a banner, starts a timer or sends a command.
 - **Map**: the Map Explorer, the whole map and where every character
   stands.
 - **Performance**: each live card's timings, for when something feels slow.

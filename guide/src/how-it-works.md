@@ -80,7 +80,7 @@ computer, for when you are away from home. Lich does not run on a phone.
 ## Where Hydra keeps its files
 
 Hydra keeps two folders beside where it starts (on a Mac, in Application
-Support): `data`, which holds your settings, layouts, highlights and the
+Support): `data`, which holds your settings, layouts, triggers and the
 characters it knows; and `logs`, which holds what each character read, a
 file a day. [Install Hydra](start/install.md)
 says where to put them. Passwords are never in either: Hydra keeps one only

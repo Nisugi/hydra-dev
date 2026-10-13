@@ -392,7 +392,7 @@ pub fn merge(file: &mut HighlightFile, text: &str) -> Result<String, String> {
         file.categories.insert(category, on);
     }
     Ok(format!(
-        "{added} highlight{} added, {replaced} replaced; none taken away.",
+        "{added} trigger{} added, {replaced} replaced; none taken away.",
         if added == 1 { "" } else { "s" }
     ))
 }
@@ -427,7 +427,7 @@ mod tests {
              [highlight.Rat]\ntext = 'rat'\n",
         )
         .unwrap();
-        assert_eq!(said, "1 highlight added, 1 replaced; none taken away.");
+        assert_eq!(said, "1 trigger added, 1 replaced; none taken away.");
         assert_eq!(
             file.rules["bob"].color.as_deref(),
             Some("#00ff00"),

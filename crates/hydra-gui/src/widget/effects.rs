@@ -515,7 +515,7 @@ const SWITCHES: [(&str, &str, &str); 3] = [
     (
         "custom",
         "Your own timers",
-        "Show your custom timers, from .timer, a highlight or a script.",
+        "Show your custom timers, from .timer, a trigger or a script.",
     ),
     (
         "only_tracked",

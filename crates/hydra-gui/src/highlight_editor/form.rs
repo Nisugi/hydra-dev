@@ -315,7 +315,7 @@ impl Draft {
         categories: &[String],
     ) -> Vec<Asked> {
         let mut asked = Vec::new();
-        ui.heading(chosen.map_or_else(|| "A new highlight".to_owned(), str::to_owned));
+        ui.heading(chosen.map_or_else(|| "A new trigger".to_owned(), str::to_owned));
         if let Some(origin) = &self.origin {
             ui.weak(format!("Brought by an import: {origin}"));
         }

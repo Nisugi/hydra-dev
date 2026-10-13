@@ -177,7 +177,7 @@ pub(crate) fn rows(custom: Option<&CustomIndicator>) -> Vec<Row> {
         row(
             BY,
             "Lit by",
-            "A condition, built as a highlight's When is; or any value of the character's \
+            "A condition, built as a trigger's When is; or any value of the character's \
              game state, and a test of it.",
             choices(&By::ALL),
             (

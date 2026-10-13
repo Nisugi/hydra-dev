@@ -421,7 +421,7 @@ async fn a_phones_highlights_merge_into_the_computers() {
     assert_eq!(done["done"], true, "{done}");
     assert_eq!(
         done["text"],
-        "1 highlight added, 0 replaced; none taken away."
+        "1 trigger added, 0 replaced; none taken away."
     );
     let text = next(&mut socket, "highlights_text").await;
     assert!(

@@ -330,7 +330,7 @@ impl FromVellum {
         });
         if set.is_some() && clear.is_some() {
             self.notes.push(format!(
-                "`{name}`: the status it put out, since a highlight here lights one or puts one out"
+                "`{name}`: the status it put out, since a trigger here lights one or puts one out"
             ));
         }
         set.or(clear)

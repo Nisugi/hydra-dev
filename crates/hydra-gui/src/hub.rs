@@ -91,8 +91,9 @@ fn menu(ui: &mut egui::Ui, (perf, web): (&mut bool, &mut bool), served: bool) ->
         );
         open(
             ui,
-            "Highlights",
-            "Colour, hide or sound on what the game says",
+            "Triggers",
+            "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
+             a command sent",
             HubAction::Highlights,
         );
         open(
@@ -927,7 +928,7 @@ pub(crate) mod tests {
         harness.run();
         for name in [
             "Cards",
-            "Highlights",
+            "Triggers",
             "Hotbars",
             "Map",
             "Performance",
@@ -941,7 +942,7 @@ pub(crate) mod tests {
         harness.get_by_label("Map").click();
         harness.run();
         assert_eq!(harness.state().asked, [HubAction::Map]);
-        assert!(harness.query_by_label("Highlights").is_none(), "closed");
+        assert!(harness.query_by_label("Triggers").is_none(), "closed");
     }
 
     /// A login by account asks for its characters; the listing that comes

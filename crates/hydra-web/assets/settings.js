@@ -477,7 +477,7 @@ export class Settings {
       ["buttons", "Buttons", ""],
       ["wheel", "Wheel", ""],
       ["ui", "Layout", ""],
-      ["highlights", "Highlights and triggers", "To this computer: each kept by name, the rest added, none taken away."],
+      ["highlights", "Triggers", "To this computer: each kept by name, the rest added, none taken away."],
     ]) {
       const row = document.createElement("div");
       row.className = "set-sync-row";
