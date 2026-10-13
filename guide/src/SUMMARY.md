@@ -13,6 +13,13 @@
 - [Run your own Lich](start/lich.md)
 - [Bring your setup from Wrayth or Vellum](start/bring-your-setup.md)
 
+# Guides
+
+- [Triggers](triggers/index.md)
+  - [Finding the line](triggers/finding.md)
+  - [What a trigger does](triggers/doing.md)
+  - [Examples](triggers/examples.md)
+
 # Reference
 
 - [For developers](reference/developers.md)
