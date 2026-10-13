@@ -13,9 +13,11 @@ on:
 env:
   RUST_BACKTRACE: 1
 
-# Both run on the author's own machines, registered as runners: their
+# All three run on the author's own machines, registered as runners: their
 # libraries, their GPUs and their cargo targets are there to stay, so the
-# steps that fit out one of GitHub's machines are skipped.
+# steps that fit out one of GitHub's machines are skipped. The Mac checks
+# what only a Mac builds: the clippy and the tests of its own code, and the
+# GUI's snapshots drawn through Metal.
 jobs:
   check:
     strategy:
@@ -26,6 +28,8 @@ jobs:
             runs-on: [self-hosted, Linux]
           - name: windows
             runs-on: [self-hosted, Windows]
+          - name: macos
+            runs-on: [self-hosted, macOS]
     runs-on: ${{ matrix.runs-on }}
     timeout-minutes: 90
     # A step with no shell of its own runs under PowerShell on Windows,
