@@ -954,6 +954,30 @@ fn finding(rule: &Rule, pool: bool) -> Result<Find, String> {
     })
 }
 
+/// Whether `rule` finds something in `line`, and what its pattern's groups
+/// caught where it first does, `$1` first, `None` for a group that caught
+/// nothing; `None` when it finds nothing. A trigger's words catch no
+/// groups.
+///
+/// # Errors
+///
+/// Why it cannot look: its pattern does not read, or it has nothing to
+/// look for.
+pub fn caught(rule: &Rule, line: &str) -> Result<Option<Vec<Option<String>>>, String> {
+    let pattern = match finding(rule, false)? {
+        Find::Pattern(pattern) => pattern,
+        // Not built so: words are left to the one search only when pooled.
+        Find::Words { .. } => return Ok(None),
+    };
+    Ok(pattern.captures(line).map(|groups| {
+        groups
+            .iter()
+            .skip(1)
+            .map(|group| group.map(|found| found.as_str().to_owned()))
+            .collect()
+    }))
+}
+
 /// `rule`, named `name`, built, its plain words left to its set's one
 /// search when `pool`; or why it cannot be.
 fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {

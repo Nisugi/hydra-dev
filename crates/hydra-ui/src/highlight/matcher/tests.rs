@@ -961,3 +961,31 @@ fn parting_highlights() -> HighlightFile {
     );
     file(rules)
 }
+
+/// What a trigger's pattern caught in a line, as the editor's Try it shows
+/// it: each group, one that caught nothing as none; words find but catch
+/// nothing; a line it does not find, nothing; a pattern that does not
+/// read, why.
+#[test]
+fn what_a_pattern_caught_is_told() {
+    let attacks = Rule {
+        regex: Some(r"(\w+) attacks (you)?".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        super::caught(&attacks, "A kobold attacks him"),
+        Ok(Some(vec![Some("kobold".to_owned()), None]))
+    );
+    let bob = Rule {
+        text: Some("Bob".to_owned()),
+        whole_word: true,
+        ..Rule::default()
+    };
+    assert_eq!(super::caught(&bob, "bob waves"), Ok(Some(Vec::new())));
+    assert_eq!(super::caught(&bob, "Bobby waves"), Ok(None));
+    let broken = Rule {
+        regex: Some("(".to_owned()),
+        ..Rule::default()
+    };
+    assert!(super::caught(&broken, "anything").is_err());
+}

@@ -428,8 +428,6 @@ impl Draft {
                 asked.push(Asked::Remove(chosen.to_owned()));
             }
         });
-        ui.separator();
-        self.try_it(ui);
         asked
     }
 
@@ -594,7 +592,7 @@ impl Draft {
         ui.end_row();
     }
 
-    /// What it looks for, and whose it is.
+    /// What it looks for, a line to try it on, and whose it is.
     fn find(&mut self, ui: &mut egui::Ui) {
         ui.label("Look for");
         ui.horizontal(|ui| {
@@ -615,6 +613,12 @@ impl Draft {
                 egui::Checkbox::new(&mut self.whole_word, "Whole words only"),
             );
         });
+        ui.end_row();
+        // Level with its field, not halfway down what it says.
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            ui.label("Try it");
+        });
+        ui.vertical(|ui| self.try_it(ui));
         ui.end_row();
         ui.label("Characters");
         ui.add(
@@ -844,9 +848,10 @@ impl Draft {
         (!commands.is_empty()).then(|| commands.join("\r"))
     }
 
-    /// A line to try the highlight on, and what it makes of it.
+    /// A line to try the trigger on, and what it makes of it as it is
+    /// typed: the line as it would show, what its pattern caught, and what
+    /// it would do.
     fn try_it(&mut self, ui: &mut egui::Ui) {
-        ui.strong("Try it");
         ui.add(
             egui::TextEdit::singleline(&mut self.test)
                 .hint_text("Paste a line from the game")
@@ -870,6 +875,9 @@ impl Draft {
         if rule.when.take().is_some() {
             ui.weak("It acts only while its condition holds; tried here as if it did.");
         }
+        let caught = hydra_ui::highlight::caught(&rule, &self.test)
+            .ok()
+            .flatten();
         // Tried as if approved, so what it would send shows.
         rule.approved.clone_from(&rule.send);
         let mut file = HighlightFile::default();
@@ -880,64 +888,86 @@ impl Draft {
         let job = crate::text::job(&response.runs, ui.style(), &crate::theme::palette(ui.ctx()));
         ui.label(job);
         let mut said = Vec::new();
-        if response.runs == line && !response.squelched && response.fired.is_empty() {
-            said.push("It does not match this line.".to_owned());
+        match &caught {
+            None => said.push("It does not match this line.".to_owned()),
+            Some(groups) if !groups.is_empty() => said.push(format!(
+                "Caught: {}",
+                groups
+                    .iter()
+                    .enumerate()
+                    .map(|(at, group)| match group {
+                        Some(words) => format!("${} \"{words}\"", at + 1),
+                        None => format!("${} nothing", at + 1),
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" \u{b7} ")
+            )),
+            Some(_) => {}
         }
-        if response.squelched {
-            said.push("The line is hidden.".to_owned());
-        }
-        for fired in &response.fired {
-            if let Some(alert) = &fired.alert {
-                said.push(format!("Banner: {alert}"));
-            }
-            if let Some(sound) = &fired.sound {
-                said.push(format!("Sound: {sound}"));
-            }
-            if let Some(notify) = &fired.notify {
-                said.push(format!("Notification: {notify}"));
-            }
-            if let Some(speak) = &fired.speak {
-                said.push(format!("Speech: {speak}"));
-            }
-            if let Some(rumble) = &fired.rumble {
-                said.push(format!("Rumble: {rumble}"));
-            }
-            if let Some(picture) = &fired.picture {
-                said.push(format!("Picture: {picture}"));
-            }
-            if let Some(timing) = &fired.timer {
-                said.push(match timing.seconds {
-                    Some(seconds) => format!("Timer {}: {seconds} s", timing.name),
-                    None => format!("Timer {}: ended", timing.name),
-                });
-            }
-            for (what, mark) in [("Flag", &fired.flag), ("Status", &fired.status)] {
-                let Some(mark) = mark else {
-                    continue;
-                };
-                said.push(match (mark.clears(), mark.seconds()) {
-                    (true, _) => format!("{what} {}: cleared", mark.name()),
-                    (false, Some(seconds)) => {
-                        format!("{what} {}: set for {seconds} s", mark.name())
-                    }
-                    (false, None) => format!("{what} {}: set", mark.name()),
-                });
-            }
-            for command in &fired.send {
-                said.push(format!("Sends: {command}"));
-            }
-        }
-        if let Some((stream, copy)) = &response.redirect {
-            said.push(if *copy {
-                format!("The line goes to the {stream} stream too.")
-            } else {
-                format!("The line goes to the {stream} stream instead.")
-            });
-        }
+        said.extend(done(&response));
         for line in said {
             ui.label(line);
         }
     }
+}
+
+/// What `response` says a trigger does to a line and beyond, a line each:
+/// hidden, its alerts, its timer, flag and status, its sends, where the
+/// line goes.
+fn done(response: &hydra_ui::highlight::Response) -> Vec<String> {
+    let mut said = Vec::new();
+    if response.squelched {
+        said.push("The line is hidden.".to_owned());
+    }
+    for fired in &response.fired {
+        if let Some(alert) = &fired.alert {
+            said.push(format!("Banner: {alert}"));
+        }
+        if let Some(sound) = &fired.sound {
+            said.push(format!("Sound: {sound}"));
+        }
+        if let Some(notify) = &fired.notify {
+            said.push(format!("Notification: {notify}"));
+        }
+        if let Some(speak) = &fired.speak {
+            said.push(format!("Speech: {speak}"));
+        }
+        if let Some(rumble) = &fired.rumble {
+            said.push(format!("Rumble: {rumble}"));
+        }
+        if let Some(picture) = &fired.picture {
+            said.push(format!("Picture: {picture}"));
+        }
+        if let Some(timing) = &fired.timer {
+            said.push(match timing.seconds {
+                Some(seconds) => format!("Timer {}: {seconds} s", timing.name),
+                None => format!("Timer {}: ended", timing.name),
+            });
+        }
+        for (what, mark) in [("Flag", &fired.flag), ("Status", &fired.status)] {
+            let Some(mark) = mark else {
+                continue;
+            };
+            said.push(match (mark.clears(), mark.seconds()) {
+                (true, _) => format!("{what} {}: cleared", mark.name()),
+                (false, Some(seconds)) => {
+                    format!("{what} {}: set for {seconds} s", mark.name())
+                }
+                (false, None) => format!("{what} {}: set", mark.name()),
+            });
+        }
+        for command in &fired.send {
+            said.push(format!("Sends: {command}"));
+        }
+    }
+    if let Some((stream, copy)) = &response.redirect {
+        said.push(if *copy {
+            format!("The line goes to the {stream} stream too.")
+        } else {
+            format!("The line goes to the {stream} stream instead.")
+        });
+    }
+    said
 }
 
 /// `words`, trimmed, unless there are none.

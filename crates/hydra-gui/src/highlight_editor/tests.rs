@@ -213,6 +213,39 @@ fn the_sections_open_as_a_trigger_uses_them() {
     );
 }
 
+/// Try it, under the pattern: what the pattern caught, `$1` first, and a
+/// line it does not find said so, as the line is typed.
+#[test]
+fn try_it_says_what_the_pattern_caught() {
+    let attacks = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        ..Rule::default()
+    };
+    let mut editor = Editor {
+        draft: Draft::of("answer", &attacks),
+        ..Editor::default()
+    };
+    editor.draft.test = "A kobold attacks you!".to_owned();
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 760.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (editor, HighlightFile::default()),
+        );
+    harness.run();
+    assert!(harness.query_by_label("Caught: $1 \"kobold\"").is_some());
+    harness.state_mut().0.draft.test = "A kobold waves.".to_owned();
+    harness.run();
+    assert!(
+        harness
+            .query_by_label("It does not match this line.")
+            .is_some()
+    );
+    assert!(harness.query_by_label_contains("Caught").is_none());
+}
+
 #[test]
 fn the_editor_as_drawn() {
     let mut file = HighlightFile::default();
@@ -235,7 +268,7 @@ fn the_editor_as_drawn() {
     editor.draft = Draft::of("Bob", &bob());
     editor.draft.test = "[LNet]-GSIV:Bob: \"hello\"".to_owned();
     let mut harness = Harness::builder()
-        .with_size((1000.0, 760.0))
+        .with_size((1000.0, 800.0))
         .build_ui(|ui| {
             let _ = editor.show(ui, &file);
         });
