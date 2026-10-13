@@ -30,8 +30,11 @@ Matches a game line against the bestiary's 7,158 messages: arrival, flee,
 death, decay, each attack, each trigger, casting preparations, standing up,
 shaking off a stun, searching, descriptions, ambience. For an attack or a
 trigger it also names which one -- the attack, or the effect (`bind`, `web`,
-`silence`) the creature is about to land. Waiting to be wired into the
-chunk reader, so the model knows what a creature is doing and about to do.
+`silence`) the creature is about to land. The story uses it to mark a
+creature's death, spell prep, special and recovery for the theme to colour
+(`hydra-ui/src/creature_line.rs`); the rest of what it tells -- arrivals,
+flees, which attack, which special -- waits to be wired into the chunk
+reader, so the model knows what a creature is doing and about to do.
 
 ### Spellsong (`hydra-model/src/state/character/spellsong.rs`)
 
@@ -211,9 +214,9 @@ ASCII, as Lich's Ruby does, the single patterns keep no lazy DFA, and the
 gates' budget is 8 MB, not 32 (`hydra-model/src/pattern.rs`): about 42 MB
 a copy. And each character's session now runs on a runtime of its own,
 two threads (`hydra/src/gui.rs`, `game_runtime`), so there are two copies
-at most however many characters play: built, not yet run live. To see,
-in a build with `measure`: combat and its gates levelling off at two
-copies' worth over a long hunt. Still on the main runtime's workers:
+at most however many characters play. Run live: start-up and shut-down
+are clean. Still to see, in a build with `measure`: combat and its gates
+levelling off at two copies' worth over a long hunt. Still on the main runtime's workers:
 each character's feed, its highlights matched there, their copies small
 since they are one shared set of plain words and few patterns. And any
 pattern used on `spawn_blocking`'s threads, which come and go, keeps a

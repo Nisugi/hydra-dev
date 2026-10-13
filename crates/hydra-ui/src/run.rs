@@ -129,6 +129,10 @@ pub fn preset_token(name: &str) -> Option<Token> {
         "command" => Token::Command,
         "link" | "links" => Token::Link,
         "selectedLink" => Token::SelectedLink,
+        crate::creature_line::DEATH => Token::CreatureDeath,
+        crate::creature_line::PREP => Token::CreaturePrep,
+        crate::creature_line::TRIGGER => Token::CreatureTrigger,
+        crate::creature_line::RECOVER => Token::CreatureRecover,
         _ => return None,
     })
 }

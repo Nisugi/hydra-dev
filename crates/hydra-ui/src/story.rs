@@ -35,6 +35,13 @@
 //! sound or a notification waits for whoever plays them
 //! ([`Story::calls`]). Each highlight calls at most once in its cooldown.
 //!
+//! # A creature's own lines
+//!
+//! A line that is a creature's death, its spell coming, a special about to
+//! land or its recovery, as the bestiary records them, takes that kind's
+//! preset before the highlights see it ([`crate::creature_line`]), so the
+//! theme colours it as it colours speech.
+//!
 //! # The player's Lich
 //!
 //! While the player's Lich runs, the story shows one of two texts
@@ -903,6 +910,11 @@ impl Story {
         }
         if matches!(role, Role::Own | Role::Guess) {
             lines.retain(|line| visible(line));
+        }
+        // A creature's own lines -- its death, a spell coming -- take their
+        // preset before the highlights paint over them.
+        for line in &mut lines {
+            crate::creature_line::mark(line);
         }
         let mut redirected = Vec::new();
         if let Some(highlights) = self.highlights.clone() {

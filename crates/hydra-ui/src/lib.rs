@@ -14,6 +14,7 @@
 
 pub mod bounty;
 pub mod condition;
+pub mod creature_line;
 pub mod emoji;
 pub mod frame;
 pub mod highlight;

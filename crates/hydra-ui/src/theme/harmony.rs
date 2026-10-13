@@ -12,7 +12,7 @@
 //! kept a least distance from the others in its group. A *pin* is kept as
 //! written; the rest harmonise round it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::oklch::{Lch, contrast, delta_e, from_lch, to_lch};
 use super::{Palette, Rgb, Token};
@@ -196,6 +196,10 @@ pub struct Recipe {
     pub room_spread: f64,
     /// Tokens kept as written; the rest harmonise round them.
     pub pins: BTreeMap<Token, Rgb>,
+    /// Kinds of line drawn as the story's own text, as if they had no
+    /// colour of their own: a pin's `none`. Only a token that
+    /// [`Token::may_be_plain`] is.
+    pub plain: BTreeSet<Token>,
 }
 
 impl Default for Recipe {
@@ -210,6 +214,7 @@ impl Default for Recipe {
             separation: 0.09,
             room_spread: 2.5,
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
         }
     }
 }
@@ -327,6 +332,10 @@ pub fn generate(recipe: &Recipe) -> Palette {
     let mut palette = Palette::bare();
     let mut used: BTreeMap<Group, Vec<Rgb>> = BTreeMap::new();
     for token in Token::ALL {
+        if token.may_be_plain() && recipe.plain.contains(&token) {
+            palette.set(token, palette.get(Token::Text));
+            continue;
+        }
         if let Some(pinned) = recipe.pins.get(&token) {
             used.entry(token.group()).or_default().push(*pinned);
             palette.set(token, *pinned);

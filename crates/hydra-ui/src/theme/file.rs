@@ -7,7 +7,7 @@
 //! background. A file in the `themes` folder adds one more, holding only
 //! what it says.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -72,6 +72,8 @@ pub struct Theme {
     pub recipe: RecipeFile,
     /// Tokens kept as written.
     pub pins: BTreeMap<Token, Rgb>,
+    /// Kinds of line drawn as the story's own text: pinned to `none`.
+    pub plain: BTreeSet<Token>,
     /// The parts of the shape it sets.
     pub shape: ShapeFile,
     /// The parts of the type it sets.
@@ -210,6 +212,7 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins,
+            plain: BTreeSet::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -229,6 +232,7 @@ impl Theme {
                 ..RecipeFile::default()
             },
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -244,8 +248,18 @@ impl Theme {
     pub fn parse(text: &str, stem: &str) -> Result<Self, String> {
         let file: File = toml::from_str(text).map_err(|why| why.to_string())?;
         let mut pins = BTreeMap::new();
+        let mut plain = BTreeSet::new();
         for (name, colour) in &file.pins {
             let token = Token::named(name).ok_or_else(|| format!("`{name}` is not a token"))?;
+            if colour.eq_ignore_ascii_case("none") {
+                if !token.may_be_plain() {
+                    return Err(format!(
+                        "{name} = `none`: only a kind of line can be left plain"
+                    ));
+                }
+                plain.insert(token);
+                continue;
+            }
             let rgb =
                 parse_hex(colour).ok_or_else(|| format!("{name} = `{colour}` is not a colour"))?;
             pins.insert(token, rgb);
@@ -256,6 +270,7 @@ impl Theme {
             base: file.base,
             recipe: file.recipe,
             pins,
+            plain,
             shape: file.shape,
             kind: file.kind,
             frame: file.frame,
@@ -273,6 +288,11 @@ impl Theme {
                 .pins
                 .iter()
                 .map(|(token, rgb)| (token.name().to_owned(), hex(*rgb)))
+                .chain(
+                    self.plain
+                        .iter()
+                        .map(|token| (token.name().to_owned(), "none".to_owned())),
+                )
                 .collect(),
             shape: self.shape.clone(),
             kind: self.kind.clone(),
@@ -370,6 +390,15 @@ impl Themes {
                 .over(recipe)
                 .map_err(|why| format!("{}: {why}", theme.name))?;
             recipe.pins.extend(theme.pins.iter().map(|(t, c)| (*t, *c)));
+            // A theme's own word on a kind of line, a colour or none, over
+            // its base's.
+            for token in theme.pins.keys() {
+                recipe.plain.remove(token);
+            }
+            for token in &theme.plain {
+                recipe.pins.remove(token);
+                recipe.plain.insert(*token);
+            }
             shape = theme.shape.over(shape);
             kind = theme.kind.over(kind);
         }
@@ -535,6 +564,7 @@ mod tests {
             base: Some("b".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -544,6 +574,7 @@ mod tests {
             base: Some("a".to_owned()),
             recipe: RecipeFile::default(),
             pins: BTreeMap::new(),
+            plain: BTreeSet::new(),
             shape: ShapeFile::default(),
             kind: TypeFile::default(),
             frame: None,
@@ -630,5 +661,41 @@ mod tests {
         };
         assert!(themes.outfit_for(Theme::DEFAULT, &bad).is_err());
         assert_eq!(file_stem(" Nishi Front 21 "), "nishi-front-21");
+    }
+
+    /// A kind of line pinned to `none` is drawn as the story's own text; a
+    /// theme over that base can colour it again; the file keeps it; and
+    /// `none` for what is no kind of line is refused.
+    #[test]
+    fn a_kind_of_line_can_be_left_plain() {
+        let plain = Theme::parse(
+            "base = \"Despana\"\n[pins]\ncreature_death = \"none\"\n",
+            "Plain",
+        )
+        .unwrap();
+        assert!(plain.plain.contains(&Token::CreatureDeath));
+        assert_eq!(Theme::parse(&plain.to_toml(), "x").unwrap(), plain);
+        let coloured = Theme::parse(
+            "base = \"Plain\"\n[pins]\ncreature_death = \"#ff0000\"\n",
+            "Coloured",
+        )
+        .unwrap();
+        let mut themes = Themes::built_in();
+        themes.add(plain);
+        themes.add(coloured);
+        let palette = themes.outfit("Plain").unwrap().palette;
+        assert_eq!(
+            palette.get(Token::CreatureDeath),
+            palette.get(Token::Text),
+            "drawn as the text"
+        );
+        assert_ne!(palette.get(Token::CreaturePrep), palette.get(Token::Text));
+        let palette = themes.outfit("Coloured").unwrap().palette;
+        assert_eq!(palette.get(Token::CreatureDeath), [0xff, 0x00, 0x00]);
+        assert!(
+            Theme::parse("[pins]\nhealth = \"none\"\n", "x")
+                .unwrap_err()
+                .contains("only a kind of line")
+        );
     }
 }

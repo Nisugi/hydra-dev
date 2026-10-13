@@ -130,8 +130,10 @@ impl Editor {
         if built_in {
             // Its pins are the base's; the draft starts with none of its own.
             recipe.pins.clear();
+            recipe.plain.clear();
         } else {
             recipe.pins = theme.pins.clone();
+            recipe.plain.clone_from(&theme.plain);
         }
         self.from.clone_from(&theme.name);
         self.name = own_name;
@@ -161,6 +163,7 @@ impl Editor {
             base: self.base.clone(),
             recipe: RecipeFile::differing(&self.recipe, &base_recipe),
             pins: self.recipe.pins.clone(),
+            plain: self.recipe.plain.clone(),
             shape: ShapeFile::differing(&self.shape, &base_shape),
             kind: TypeFile::differing(&self.kind, &base_kind),
             frame: self.frame.clone(),

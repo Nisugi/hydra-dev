@@ -1,6 +1,8 @@
 //! The editor's *Pins*: every token by its group, each as it comes out of
 //! the harmony, pinned to a colour of the player's own with a click, and
-//! for a free token the other hues it could take.
+//! for a free token the other hues it could take. A kind of line -- a
+//! creature's death, its spell coming -- can also be *None*: drawn as the
+//! story's own text, as if it had no colour.
 
 use hydra_ui::theme::{Group, Palette, Recipe, Role, Token, hue_variants};
 
@@ -30,9 +32,29 @@ pub(super) fn show(ui: &mut egui::Ui, recipe: &mut Recipe, palette: &Palette) {
     }
 }
 
-/// One token's row: its name, its pin's switch, its colour, and its hues.
+/// One token's row: its name, its pin's switch, its colour, and its hues;
+/// for a kind of line, *None* before them.
 fn row(ui: &mut egui::Ui, recipe: &mut Recipe, palette: &Palette, token: Token) {
     ui.horizontal(|ui| {
+        if token.may_be_plain() {
+            let mut none = recipe.plain.contains(&token);
+            if ui
+                .checkbox(&mut none, "None")
+                .on_hover_text("Drawn as the story's own text, with no colour of its own")
+                .changed()
+            {
+                if none {
+                    recipe.plain.insert(token);
+                    recipe.pins.remove(&token);
+                } else {
+                    recipe.plain.remove(&token);
+                }
+            }
+            if none {
+                ui.label(token.name());
+                return;
+            }
+        }
         let mut pinned = recipe.pins.contains_key(&token);
         if ui
             .checkbox(&mut pinned, "")

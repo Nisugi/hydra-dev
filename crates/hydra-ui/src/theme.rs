@@ -117,6 +117,18 @@ pub enum Token {
     Command,
     /// A link under the pointer, the `selectedLink` preset.
     SelectedLink,
+    /// A creature's death, the `creature_death` preset: its line as the
+    /// bestiary has it.
+    CreatureDeath,
+    /// A creature preparing a spell, the `creature_prep` preset: the warning
+    /// before the cast lands.
+    CreaturePrep,
+    /// A creature about to land a special -- a bind, a web, a silence -- the
+    /// `creature_trigger` preset.
+    CreatureTrigger,
+    /// A creature standing up or shaking off a stun, the `creature_recover`
+    /// preset.
+    CreatureRecover,
     // Vitals: each bar's fill.
     /// Health.
     Health,
@@ -224,7 +236,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 77] = [
+    pub const ALL: [Token; 81] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -253,6 +265,10 @@ impl Token {
         Token::Watching,
         Token::Command,
         Token::SelectedLink,
+        Token::CreatureDeath,
+        Token::CreaturePrep,
+        Token::CreatureTrigger,
+        Token::CreatureRecover,
         Token::Health,
         Token::Mana,
         Token::Stamina,
@@ -304,6 +320,19 @@ impl Token {
         Token::Mark,
     ];
 
+    /// Whether a theme may leave it plain, a pin's `none`: a kind of line
+    /// drawn, so, as the story's own text, as if it had no colour.
+    #[must_use]
+    pub const fn may_be_plain(self) -> bool {
+        matches!(
+            self,
+            Token::CreatureDeath
+                | Token::CreaturePrep
+                | Token::CreatureTrigger
+                | Token::CreatureRecover
+        )
+    }
+
     /// Its name, as a theme file will write it: `health`, `map_room`.
     #[must_use]
     pub const fn name(self) -> &'static str {
@@ -336,6 +365,10 @@ impl Token {
             Token::Watching => "watching",
             Token::Command => "command",
             Token::SelectedLink => "selected_link",
+            Token::CreatureDeath => "creature_death",
+            Token::CreaturePrep => "creature_prep",
+            Token::CreatureTrigger => "creature_trigger",
+            Token::CreatureRecover => "creature_recover",
             Token::Health => "health",
             Token::Mana => "mana",
             Token::Stamina => "stamina",
@@ -440,11 +473,19 @@ impl Token {
             Token::Watching => free(2, -0.06, -0.02),
             Token::Command => free(0, -0.1, 0.02),
             Token::SelectedLink => free(0, 0.08, 0.04),
+            // A creature's own lines: hues that carry their meaning in every
+            // theme -- a death muted, a spell coming amber, a special about
+            // to land red, a recovery teal.
+            Token::CreatureDeath => anchored(-0.1, -0.08),
+            Token::CreatureTrigger => anchored(0.04, 0.02),
             // A warning is amber and a wrong is red always; the vitals keep
             // their hues, blood darker than health; the pulse and a wrong a
             // little lighter; the map's door and route, and the marks, a
-            // legend, keep their colours.
-            Token::Warning
+            // legend, keep their colours; a creature's spell coming and its
+            // recovery keep theirs.
+            Token::CreaturePrep
+            | Token::CreatureRecover
+            | Token::Warning
             | Token::Stunned
             | Token::Health
             | Token::Mana
@@ -532,7 +573,11 @@ impl Token {
             | Token::RoomDesc
             | Token::Watching
             | Token::Command
-            | Token::SelectedLink => Group::Text,
+            | Token::SelectedLink
+            | Token::CreatureDeath
+            | Token::CreaturePrep
+            | Token::CreatureTrigger
+            | Token::CreatureRecover => Group::Text,
             Token::Health
             | Token::Mana
             | Token::Stamina
@@ -601,6 +646,10 @@ impl Token {
             // A command's link was drawn as any link's.
             Token::Link | Token::Command => [0x47, 0x7a, 0xb3],
             Token::SelectedLink => [0x7a, 0xa8, 0xe0],
+            Token::CreatureDeath => [0x9a, 0x86, 0xb8],
+            Token::CreaturePrep => [0xe8, 0xa2, 0x4e],
+            Token::CreatureTrigger => [0xf0, 0x6e, 0x50],
+            Token::CreatureRecover => [0x6c, 0xc4, 0xb4],
             Token::Hydra => [0x8f, 0xc9, 0xa8],
             Token::Wrong => [0xf0, 0x96, 0x8c],
             Token::Creature => [0xbd, 0x8c, 0xff],

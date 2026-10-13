@@ -34,13 +34,14 @@
 //! -- which a log reader, a transcript or a highlight rule wants, and which
 //! nothing else can do. It is not how a behavior learns that something died.
 //!
-//! # NOT WIRED, and deliberately named as such
+//! # Who calls it
 //!
-//! Nothing in the library calls this yet. The consumer is a hunting
-//! behavior, and wiring death prose into `Creatures` now would mean choosing
-//! between it and `<crtrStatus>` as the authority on one creature's death --
-//! a decision with no caller to justify it. It stays a tested classifier
-//! with a stated purpose until something needs it.
+//! The story marks a creature's own lines with it -- its death, a spell it
+//! is preparing, a special about to land, its recovery -- for the theme to
+//! colour (`hydra-ui`'s `creature_line`). Nothing in this crate calls it:
+//! wiring death prose into `Creatures` would mean choosing between it and
+//! `<crtrStatus>` as the authority on one creature's death, a decision with
+//! no caller to justify it.
 //!
 //! # Placeholders, and why matching is not a plain compare
 //!
