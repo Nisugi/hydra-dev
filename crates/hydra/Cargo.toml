@@ -59,6 +59,10 @@ windows-registry = "0.6"
 # call of the binary's own.
 windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
+# hydra.exe's icon, built into it on Windows (`build.rs`).
+[build-dependencies]
+embed-resource = "3"
+
 [features]
 # Count every allocation against the part of Hydra that made it, and say
 # what each part holds on the memory line: `cargo run --release -p hydra

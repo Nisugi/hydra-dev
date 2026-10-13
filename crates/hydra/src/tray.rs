@@ -319,43 +319,9 @@ fn menu(offer: &Offer) -> (Menu, HashMap<MenuId, Does>) {
     (menu, entries)
 }
 
-/// Hydra's mark, drawn: a light H on a dark rounded square, 32 pixels a
-/// side, as RGBA.
+/// Hydra's badge, 32 pixels a side, as the windows wear it
+/// (`hydra_gui::badge`).
 fn picture() -> Result<tray_icon::Icon, tray_icon::BadIcon> {
-    const SIDE: usize = 32;
-    const CORNER: usize = 6;
-    const GROUND: [u8; 4] = [0x1d, 0x23, 0x2e, 0xff];
-    const MARK: [u8; 4] = [0x9f, 0xe0, 0xd2, 0xff];
-    const CLEAR: [u8; 4] = [0, 0, 0, 0];
-    // Inside the rounded square: past each corner's quarter circle is out.
-    let inside = |x: usize, y: usize| {
-        let reach = |at: usize| {
-            if at < CORNER {
-                CORNER - at
-            } else if at >= SIDE - CORNER {
-                at + 1 + CORNER - SIDE
-            } else {
-                0
-            }
-        };
-        let (dx, dy) = (reach(x), reach(y));
-        dx == 0 || dy == 0 || dx * dx + dy * dy <= CORNER * CORNER
-    };
-    let mark = |x: usize, y: usize| {
-        let stem = (8..12).contains(&x) || (20..24).contains(&x);
-        let bar = (14..18).contains(&y) && (8..24).contains(&x);
-        (7..25).contains(&y) && (stem || bar)
-    };
-    let mut rgba = Vec::with_capacity(SIDE * SIDE * 4);
-    for y in 0..SIDE {
-        for x in 0..SIDE {
-            let pixel = match (inside(x, y), mark(x, y)) {
-                (false, _) => CLEAR,
-                (true, true) => MARK,
-                (true, false) => GROUND,
-            };
-            rgba.extend_from_slice(&pixel);
-        }
-    }
-    tray_icon::Icon::from_rgba(rgba, 32, 32)
+    let (rgba, side) = hydra_gui::badge::pixels(Some(32));
+    tray_icon::Icon::from_rgba(rgba, side, side)
 }

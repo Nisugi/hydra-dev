@@ -194,7 +194,9 @@ impl Placements {
         } else {
             egui::WindowLevel::Normal
         };
-        let builder = egui::ViewportBuilder::default().with_window_level(level);
+        let builder = egui::ViewportBuilder::default()
+            .with_window_level(level)
+            .with_icon(crate::badge::icon());
         match place {
             Some(place) => builder
                 .with_position([place.x, place.y])

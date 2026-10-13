@@ -11,6 +11,7 @@
 
 mod app;
 mod attention;
+pub mod badge;
 pub mod bar;
 mod calibration;
 mod card;

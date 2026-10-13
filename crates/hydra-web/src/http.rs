@@ -122,10 +122,21 @@ const FILES: &[(&str, &str, &str)] = &[
         "application/manifest+json",
         include_str!("../assets/manifest.webmanifest"),
     ),
+];
+
+/// The page's pictures: path, type, bytes. Hydra's badge, round for a
+/// tab and an installed page, square on its own ground for a phone's home
+/// screen, which rounds its own corners.
+const PICTURES: &[(&str, &str, &[u8])] = &[
     (
-        "/icon.svg",
-        "image/svg+xml",
-        include_str!("../assets/icon.svg"),
+        "/icon.png",
+        "image/png",
+        include_bytes!("../assets/icon.png"),
+    ),
+    (
+        "/touch.png",
+        "image/png",
+        include_bytes!("../assets/touch.png"),
     ),
 ];
 
@@ -185,7 +196,7 @@ pub async fn answer(
             &mut stream,
             "405 Method Not Allowed",
             "text/plain",
-            "GET only.",
+            b"GET only.",
         )
         .await;
         return;
@@ -196,7 +207,7 @@ pub async fn answer(
                 &mut stream,
                 "400 Bad Request",
                 "text/plain",
-                "A socket only.",
+                b"A socket only.",
             )
             .await;
             return;
@@ -219,12 +230,17 @@ pub async fn answer(
     } else {
         request.path.as_str()
     };
-    match FILES.iter().find(|(at, _, _)| *at == path) {
+    let found = FILES
+        .iter()
+        .map(|(at, kind, body)| (*at, *kind, body.as_bytes()))
+        .chain(PICTURES.iter().copied())
+        .find(|(at, _, _)| *at == path);
+    match found {
         Some((_, kind, body)) => {
             let _ = respond(&mut stream, "200 OK", kind, body).await;
         }
         None => {
-            let _ = respond(&mut stream, "404 Not Found", "text/plain", "Not here.").await;
+            let _ = respond(&mut stream, "404 Not Found", "text/plain", b"Not here.").await;
         }
     }
 }
@@ -254,20 +270,36 @@ async fn respond(
     stream: &mut TcpStream,
     status: &str,
     kind: &str,
-    body: &str,
+    body: &[u8],
 ) -> std::io::Result<()> {
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(head.as_bytes()).await?;
-    stream.write_all(body.as_bytes()).await?;
+    stream.write_all(body).await?;
     stream.shutdown().await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The page's icons are Hydra's badge, served as PNGs.
+    #[test]
+    fn the_badge_is_served_as_pictures() {
+        for path in ["/icon.png", "/touch.png"] {
+            let found = PICTURES.iter().find(|(at, _, _)| *at == path);
+            let Some((_, kind, body)) = found else {
+                panic!("{path} is not served");
+            };
+            assert_eq!(*kind, "image/png");
+            assert!(
+                body.starts_with(&[0x89, b'P', b'N', b'G']),
+                "{path} is a PNG"
+            );
+        }
+    }
 
     #[test]
     fn a_file_and_a_socket_are_asked_for_so() {
