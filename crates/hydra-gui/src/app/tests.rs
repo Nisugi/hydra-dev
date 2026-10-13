@@ -58,7 +58,13 @@ fn sent(lines: &mut mpsc::UnboundedReceiver<String>) -> Vec<String> {
 fn harness<'a>(app: App) -> Harness<'a, App> {
     let mut harness = Harness::builder()
         .with_size((1200.0, 900.0))
-        .build_ui_state(|ui, app: &mut App| app.draw(ui), app);
+        .build_ui_state(
+            |ui, app: &mut App| {
+                crate::fixture::steady_cursor(ui.ctx());
+                app.draw(ui);
+            },
+            app,
+        );
     harness.run();
     harness
 }

@@ -34,6 +34,7 @@ impl Scene {
     }
 
     fn draw(&mut self, ui: &mut egui::Ui) {
+        crate::fixture::steady_cursor(ui.ctx());
         let view = PlayView {
             name: "Ashryn",
             lifecycle: State::Ready,

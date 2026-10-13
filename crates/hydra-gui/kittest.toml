@@ -4,7 +4,8 @@
 # held to the pixel. Another GPU rasterises the edges of text a few pixels
 # differently, which is not a change to what is drawn: the other systems
 # get a looser per-pixel threshold and a few pixels' leeway. A real change
-# moves hundreds.
+# moves hundreds. In CI, on other machines, every system allows more: twice
+# a row and a column's worth of pixels (`leeway` in src/fixture.rs).
 output_path = "tests/snapshots"
 threshold = 0.6
 failed_pixel_count_threshold = 0

@@ -212,11 +212,6 @@ fn the_find_bar_as_drawn() {
         .with_size((1000.0, 700.0))
         .wgpu()
         .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
-    // The bar's input has the keyboard, and its cursor blinks by the wall
-    // clock: drawn steady.
-    harness
-        .ctx
-        .all_styles_mut(|style| style.visuals.text_cursor.blink = false);
     harness.run();
     let context = harness.ctx.clone();
     let _ = harness.state_mut().play.act(&context, Action::Find);

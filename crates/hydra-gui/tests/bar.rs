@@ -19,6 +19,25 @@ use egui::{Color32, Rect, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 
+/// Take `harness`'s picture as `name`, compared with the snapshot kept: in
+/// CI, which draws on other machines, twice a row and a column's worth of
+/// pixels may differ, as the crate's own pictures allow. Another rasterizer
+/// shades the edge of a shape that falls between two pixels the other way.
+fn picture<State>(harness: &mut Harness<'_, State>, name: &str) {
+    let mut options = egui_kittest::SnapshotOptions::default();
+    if std::env::var_os("CI").is_some() {
+        let size = harness.ctx.content_rect().size() * harness.ctx.pixels_per_point();
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a picture's sides: whole, and some hundreds of pixels"
+        )]
+        let edges = (size.x + size.y).round() as usize;
+        options.failed_pixel_count_threshold = options.failed_pixel_count_threshold.max(2 * edges);
+    }
+    harness.snapshot_options(name, &options);
+}
+
 fn amount(percent: u32) -> Amount {
     Amount {
         percent,
@@ -187,7 +206,7 @@ fn the_bars_as_drawn() {
         .wgpu()
         .build_ui_state(gallery, Drawn::default());
     harness.run();
-    harness.snapshot("bars");
+    picture(&mut harness, "bars");
 }
 
 /// Fitted, a bar takes the room it is given, across or upright: the whole
@@ -342,5 +361,5 @@ fn the_orbs_and_rings_as_drawn() {
         .wgpu()
         .build_ui_state(round_gallery, None);
     harness.run();
-    harness.snapshot("orbs");
+    picture(&mut harness, "orbs");
 }
