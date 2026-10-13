@@ -70,20 +70,27 @@ fn the_page_offers_the_pools_sets() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// A set made here, 160 by 120: a grey rose; `n` a bar at the top whose
-/// glow reaches faintly over the middle; `out` a solid square in the
-/// middle; `ne` a block to the top right. Each layer is the rose's size.
+/// A layer of a set made here, the rose's size, 160 by 120: clear but for
+/// a block from `(left, top)` to `(right, bottom)`, `alpha` solid.
+fn block(
+    (left, top, right, bottom): (u32, u32, u32, u32),
+    alpha: u8,
+    rgb: [u8; 3],
+) -> image::RgbaImage {
+    let mut image = image::RgbaImage::new(160, 120);
+    for y in top..bottom {
+        for x in left..right {
+            image.put_pixel(x, y, image::Rgba([rgb[0], rgb[1], rgb[2], alpha]));
+        }
+    }
+    image
+}
+
+/// A hub set made here: a grey rose; `n` a bar at the top whose glow
+/// reaches faintly over the middle; `out` a solid square in the middle;
+/// `ne` a block to the top right.
 fn a_set(dir: &Path) {
     let (width, height) = (160, 120);
-    let block = |(left, top, right, bottom): (u32, u32, u32, u32), alpha: u8, rgb: [u8; 3]| {
-        let mut image = image::RgbaImage::new(width, height);
-        for y in top..bottom {
-            for x in left..right {
-                image.put_pixel(x, y, image::Rgba([rgb[0], rgb[1], rgb[2], alpha]));
-            }
-        }
-        image
-    };
     block((0, 0, width, height), 255, [60, 60, 66])
         .save(dir.join("rose.png"))
         .expect("the rose");
@@ -185,6 +192,59 @@ fn a_sets_compass_lights_the_ways_out_and_a_click_goes_the_way_it_is_on() {
         *sent.lock().unwrap_or_else(PoisonError::into_inner),
         ["north", "out"],
         "north, not the unlit northeast, out under the glow, and nothing on the bare rose"
+    );
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A column set made here: the four points meet at a bare centre that is
+/// no way's, and `out` is the disc in the column at the right, between
+/// `up` and `down`.
+fn a_column_set(dir: &Path) {
+    let gold = [240, 180, 40];
+    block((0, 0, 160, 120), 255, [60, 60, 66])
+        .save(dir.join("rose.png"))
+        .expect("the rose");
+    for (way, area) in [
+        ("n", (55, 0, 65, 55)),
+        ("s", (55, 65, 65, 120)),
+        ("w", (0, 55, 55, 65)),
+        ("e", (65, 55, 120, 65)),
+        ("up", (135, 5, 155, 35)),
+        ("out", (135, 45, 155, 75)),
+        ("down", (135, 85, 155, 115)),
+    ] {
+        block(area, 255, gold)
+            .save(dir.join(format!("{way}.png")))
+            .expect("a way");
+    }
+    std::fs::write(
+        dir.join("compass.toml"),
+        "layout = \"column\"
+ways = [\"n\", \"e\", \"s\", \"w\", \"up\", \"out\", \"down\"]
+",
+    )
+    .expect("its file");
+}
+
+/// A column set is drawn and answered as a hub is: a click on each way goes
+/// that way, `out` in the column among them, and one on the bare centre
+/// where the points meet goes nowhere.
+#[test]
+fn a_column_sets_ways_go_where_its_art_puts_them() {
+    let dir = folder("column");
+    a_column_set(&dir);
+    let (mut harness, sent) = drawn(&dir, &["n", "e", "s", "w", "up", "out", "down"]);
+    let ways = ["north", "east", "south", "west", "up", "out", "down"];
+    for way in ways {
+        harness.get_by_label(way).click();
+        harness.run();
+    }
+    click_at(&mut harness, egui::pos2(60.0, 60.0));
+    assert_eq!(
+        *sent.lock().unwrap_or_else(PoisonError::into_inner),
+        ways,
+        "each way, and nothing for the centre"
     );
     drop(harness);
     let _ = std::fs::remove_dir_all(&dir);

@@ -14,14 +14,19 @@
 //! A pack installs its set in the data folder's `global/images/compass/<set>/`
 //! (`frames/packs.rs`), and a player's own set may go there too. A way the
 //! file leaves out has no layer; a file that names no ways has all eleven.
-//! `hub` is the one layout there is: the eight points round a centre that
-//! is `out`, with `up` and `down` beside them.
+//!
+//! **Two layouts, read alike.** In a `hub` set the eight points meet at a
+//! centre disc that is `out`, with `up` and `down` in a column beside them;
+//! in a `column` set the points meet at a bare centre that is no way's, and
+//! `out` is the disc in the column between `up` and `down`. Each way's
+//! picture is where the art puts it, so Hydra draws and answers both the
+//! same, and does not read `layout` at all.
 //!
 //! **A click goes to the way whose layer is most solid under the pointer.**
 //! A point's glow reaches into its neighbours near the middle, so a layer a
-//! click only touches does not say which way it is on: the centre jewel is
-//! `out` however much of a point's glow lies over it. Where no layer is
-//! solid enough, a click goes nowhere.
+//! click only touches does not say which way it is on; each way's own part
+//! is solid where its glow is faint. Where no layer is solid enough, a
+//! click goes nowhere.
 //!
 //! Until a set's file and its rose are read, and for a set that cannot be,
 //! the compass is drawn in words (`widget/room.rs`).

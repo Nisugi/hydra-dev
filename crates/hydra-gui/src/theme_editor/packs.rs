@@ -1,7 +1,18 @@
 //! The editor's *Packs*: the studio catalogue's packs of the kinds Hydra
 //! reads, frames, dolls and compass sets, fetched and installed on a click.
+//!
+//! **Grouped to stay short.** A section for each kind, closed until opened,
+//! says how many it has; a kind with more than [`GROUP`] is in groups of
+//! that many, *Sets 1–10*, *Sets 11–20*, in the catalogue's order, so a set
+//! published later joins the end and no group's sets shift. A group's
+//! previews are fetched as it is first opened, not the whole catalogue's.
 
-use crate::frames::packs::{self, Fetch, Listing};
+use std::collections::BTreeMap;
+
+use crate::frames::packs::{self, Catalogue, Fetch, Listing, Offered};
+
+/// How many packs a group of a kind holds.
+const GROUP: usize = 10;
 
 /// The packs the studio's catalogue offers of the kinds Hydra reads,
 /// frames, dolls and compass sets: each with its kind, version and size, installed or
@@ -26,7 +37,7 @@ pub(super) fn show(ui: &mut egui::Ui) {
             .on_hover_text(packs::catalogue_url())
             .clicked()
         {
-            packs::list(&pool, repaint.clone());
+            packs::list(repaint.clone());
         }
     });
     let have = packs::installed(&pool);
@@ -44,24 +55,72 @@ pub(super) fn show(ui: &mut egui::Ui) {
             ui.colored_label(ui.visuals().warn_fg_color, why);
         }
         Listing::Ready(catalogue) => {
-            if catalogue.hydras().next().is_none() {
-                ui.weak("No packs offered yet.");
-            }
-            for pack in catalogue.hydras() {
-                offered.push(&pack.id);
-                let state = (
-                    fetches.get(&pack.id),
-                    have.get(&pack.id).map(String::as_str),
-                );
-                ui.horizontal(|ui| row(ui, pack, state, &pool, &repaint));
-            }
+            offered = kinds(ui, catalogue, (&fetches, &have), &pool, &repaint);
         }
     }
     // What is installed and not offered any more.
     installed_only(ui, &have, &offered, &pool);
 }
 
-/// One offered pack's row: its title, kind, version and size, where its
+/// The catalogue's packs of Hydra's kinds, a section for each kind and,
+/// in a kind of more than [`GROUP`], a group for each [`GROUP`] of them: a
+/// group's previews asked for as it is opened. The ids offered, opened or
+/// not.
+pub(super) fn kinds<'a>(
+    ui: &mut egui::Ui,
+    catalogue: &'a Catalogue,
+    (fetches, have): (&BTreeMap<String, Fetch>, &BTreeMap<String, String>),
+    pool: &std::path::Path,
+    repaint: &(impl Fn() + Clone + Send + 'static),
+) -> Vec<&'a str> {
+    if catalogue.hydras().next().is_none() {
+        ui.weak("No packs offered yet.");
+    }
+    let rows = |ui: &mut egui::Ui, group: &[&Offered]| {
+        packs::previews(group, pool, repaint.clone());
+        for pack in group {
+            let state = (
+                fetches.get(&pack.id),
+                have.get(&pack.id).map(String::as_str),
+            );
+            ui.horizontal(|ui| row(ui, pack, state, pool, repaint));
+        }
+    };
+    let mut offered = Vec::new();
+    for kind in packs::KINDS {
+        let of_kind: Vec<&Offered> = catalogue
+            .hydras()
+            .filter(|pack| pack.kind == kind)
+            .collect();
+        if of_kind.is_empty() {
+            continue;
+        }
+        offered.extend(of_kind.iter().map(|pack| pack.id.as_str()));
+        let title = format!("{} ({})", packs::kind_title(kind), of_kind.len());
+        egui::CollapsingHeader::new(title)
+            .id_salt(("packs-kind", kind))
+            .show(ui, |ui| {
+                if of_kind.len() <= GROUP {
+                    rows(ui, &of_kind);
+                    return;
+                }
+                for (at, group) in of_kind.chunks(GROUP).enumerate() {
+                    egui::CollapsingHeader::new(group_title(at, group.len()))
+                        .id_salt(("packs-group", kind, at))
+                        .show(ui, |ui| rows(ui, group));
+                }
+            });
+    }
+    offered
+}
+
+/// The title of the `at`th group of a kind, of `len` packs: *Sets 11–20*.
+pub(super) fn group_title(at: usize, len: usize) -> String {
+    let first = at * GROUP + 1;
+    format!("Sets {first}–{}", first + len.max(1) - 1)
+}
+
+/// One offered pack's row: its title, version and size, where its
 /// fetch stands or whether it is installed, and the button that fits.
 fn row(
     ui: &mut egui::Ui,
@@ -81,12 +140,7 @@ fn row(
         ui.image((texture.id(), egui::vec2(wide, 60.0)));
     }
     ui.label(pack.shown()).on_hover_text(&pack.id);
-    ui.weak(format!(
-        "{} · {} · {}",
-        pack.kind,
-        pack.version,
-        packs::sized(pack.size)
-    ));
+    ui.weak(format!("{} · {}", pack.version, packs::sized(pack.size)));
     match (fetch, installed) {
         (Some(Fetch::Fetching), _) => {
             ui.weak("fetching…");
@@ -146,3 +200,6 @@ fn installed_only(
         });
     }
 }
+
+#[cfg(test)]
+mod tests;

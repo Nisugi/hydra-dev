@@ -79,10 +79,10 @@ pub(crate) fn preview_path(pool: &Path, id: &str) -> std::path::PathBuf {
         .join(format!("{id}.png"))
 }
 
-/// Every preview the catalogue's packs of Hydra's kinds name, fetched
-/// where it is not kept yet or came from another URL; `repaint` after each.
-fn fetch_previews(catalogue: &Catalogue, pool: &Path, repaint: &impl Fn()) {
-    for pack in catalogue.hydras() {
+/// The previews `packs` name, fetched where one is not kept yet or came
+/// from another URL; `repaint` after each.
+fn fetch_previews(packs: &[Offered], pool: &Path, repaint: &impl Fn()) {
+    for pack in packs {
         let url = pack.preview.trim();
         if url.is_empty() || !plain_id(&pack.id) {
             continue;
@@ -205,6 +205,9 @@ pub(crate) enum Fetch {
 pub(crate) struct State {
     pub(crate) listing: Listing,
     pub(crate) fetches: BTreeMap<String, Fetch>,
+    /// The packs whose previews were asked for since the catalogue was
+    /// last fetched, by id: each is fetched once.
+    pub(crate) previews: std::collections::BTreeSet<String>,
 }
 
 fn state() -> &'static Mutex<State> {
@@ -233,16 +236,17 @@ pub(crate) fn snapshot() -> (Listing, BTreeMap<String, Fetch>) {
 
 /// Fetch the catalogue on a thread of its own; `repaint` is called when it
 /// lands. Nothing happens while one is already being fetched.
-pub(crate) fn list(pool: &Path, repaint: impl Fn() + Send + 'static) {
+pub(crate) fn list(repaint: impl Fn() + Send + 'static) {
     {
         let mut state = state().lock().unwrap_or_else(PoisonError::into_inner);
         if state.listing == Listing::Fetching {
             return;
         }
         state.listing = Listing::Fetching;
+        // Looked at again once the catalogue is: a preview may have changed.
+        state.previews.clear();
     }
     let url = catalogue_url();
-    let pool = pool.to_path_buf();
     let _ = std::thread::Builder::new()
         .name("hydra-packs".to_owned())
         .spawn(move || {
@@ -256,14 +260,57 @@ pub(crate) fn list(pool: &Path, repaint: impl Fn() + Send + 'static) {
             state()
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
-                .listing = listing.clone();
+                .listing = listing;
             repaint();
-            // The previews after the list, so the list shows at once and
-            // the pictures fill in.
-            if let Listing::Ready(catalogue) = &listing {
-                fetch_previews(catalogue, &pool, &repaint);
-            }
         });
+}
+
+/// The previews of `packs`, fetched on a thread of its own where they are
+/// not kept yet: those a group of the list shows as it is opened, not the
+/// whole catalogue's. Each pack's is asked for once until the catalogue is
+/// fetched again; `repaint` after each lands.
+pub(crate) fn previews(packs: &[&Offered], pool: &Path, repaint: impl Fn() + Send + 'static) {
+    let asked: Vec<Offered> = {
+        let mut state = state().lock().unwrap_or_else(PoisonError::into_inner);
+        packs
+            .iter()
+            .filter(|pack| state.previews.insert(pack.id.clone()))
+            .map(|pack| (*pack).clone())
+            .collect()
+    };
+    if asked.iter().all(|pack| pack.preview.trim().is_empty()) {
+        return;
+    }
+    let pool = pool.to_path_buf();
+    let _ = std::thread::Builder::new()
+        .name("hydra-pack-previews".to_owned())
+        .spawn(move || fetch_previews(&asked, &pool, &repaint));
+}
+
+/// Whether the preview of the pack `id` has been asked for.
+#[cfg(test)]
+pub(crate) fn preview_asked(id: &str) -> bool {
+    state()
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .previews
+        .contains(id)
+}
+
+/// What a kind of pack is called in the list: `compass`, Compasses.
+pub(crate) fn kind_title(kind: &str) -> String {
+    match kind {
+        "dolls" => "Dolls".to_owned(),
+        "frames" => "Frames".to_owned(),
+        "compass" => "Compasses".to_owned(),
+        other => {
+            let mut letters = other.chars();
+            letters
+                .next()
+                .map(|first| first.to_uppercase().chain(letters).collect())
+                .unwrap_or_default()
+        }
+    }
 }
 
 /// Fetch `pack` and install it into `pool` on a thread of its own, its
