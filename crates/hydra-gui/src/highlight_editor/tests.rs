@@ -96,6 +96,79 @@ fn the_form_holds_every_part_of_a_highlight() {
     assert_eq!(Draft::of("alone", &alone).rule(), alone);
 }
 
+/// The sentence under a trigger's name says what it does: what it looks
+/// for and on whom, each thing it does in the form's order, and what its
+/// cooldown holds back; a form with nothing to look for says what it needs.
+#[test]
+fn the_sentence_says_what_a_trigger_does() {
+    assert_eq!(
+        Draft::of("Bob", &bob()).sentence(),
+        "When the game says \"Bob\" (whole words, capitals as written), on Ashryn or \
+         GS3:Dicate: colours the words, plays ding.wav, shows the line in a banner and sends \
+         the notification \"Bob is here\". Its sound, banner and notification come at most \
+         once every 10 s."
+    );
+    let answer = Rule {
+        regex: Some(r"(\w+) attacks you".to_owned()),
+        when: Some(hydra_ui::condition::Condition::RtActive),
+        substitute: Some("[$1 attacks]".to_owned()),
+        flag: Some(Mark::Full {
+            name: "fighting".to_owned(),
+            seconds: Some(30),
+            clear: false,
+        }),
+        send: Some("target $1\rattack $1".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("answer", &answer).sentence(),
+        "When a line matches the pattern \"(\\w+) attacks you\", while its condition holds: \
+         writes \"[$1 attacks]\" in place of what it found, sets the flag fighting for 30 s \
+         and sends \"target $1\" and \"attack $1\". Its commands come at most once every 3 s."
+    );
+    let stun = Rule {
+        regex: Some(r"stunned(?: for (\d+) rounds)?".to_owned()),
+        timer: Some("stun".to_owned()),
+        seconds: Some(10),
+        caught: Some("$1".to_owned()),
+        times: Some(5),
+        down: Some("You shake off the stun".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("stun", &stun).sentence(),
+        "When a line matches the pattern \"stunned(?: for (\\d+) rounds)?\": starts the timer \
+         \"stun\" for $1 \u{d7} 5 s (10 s when the line says none), which \"You shake off the \
+         stun\" ends. Its timer comes at most once every 3 s."
+    );
+    let alone = Rule {
+        when: Some(hydra_ui::condition::Condition::RtActive),
+        flag: Some(Mark::Full {
+            name: "busy".to_owned(),
+            seconds: None,
+            clear: true,
+        }),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("alone", &alone).sentence(),
+        "Each time its condition comes to hold: clears the flag busy."
+    );
+    let names = Rule {
+        text: Some("Nisugi | Ashryn".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("names", &names).sentence(),
+        "When the game says \"Nisugi\" or \"Ashryn\": nothing yet."
+    );
+    assert!(
+        Draft::default()
+            .sentence()
+            .starts_with("It looks for nothing yet")
+    );
+}
+
 /// Draw `editor` over `file`, doing `then` to the harness after a first
 /// frame; what it asked.
 fn shown(editor: &mut Editor, file: &HighlightFile, then: &[&str]) -> Vec<Asked> {
@@ -268,7 +341,7 @@ fn the_editor_as_drawn() {
     editor.draft = Draft::of("Bob", &bob());
     editor.draft.test = "[LNet]-GSIV:Bob: \"hello\"".to_owned();
     let mut harness = Harness::builder()
-        .with_size((1000.0, 800.0))
+        .with_size((1000.0, 860.0))
         .build_ui(|ui| {
             let _ = editor.show(ui, &file);
         });
@@ -319,7 +392,7 @@ fn a_trigger_as_drawn() {
     };
     editor.draft.test = "A kobold attacks you!".to_owned();
     let mut harness = Harness::builder()
-        .with_size((1000.0, 900.0))
+        .with_size((1000.0, 980.0))
         .build_ui(|ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 let _ = editor.show(ui, &file);

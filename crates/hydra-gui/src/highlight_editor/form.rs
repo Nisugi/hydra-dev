@@ -7,6 +7,8 @@ use hydra_ui::theme::{Rgb, hex, parse_hex};
 
 use super::Asked;
 
+mod sentence;
+
 /// What a banner or a notification says, as the form chooses it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Says {
@@ -378,6 +380,8 @@ impl Draft {
         if let Some(origin) = &self.origin {
             ui.weak(format!("Brought by an import: {origin}"));
         }
+        ui.label(self.sentence());
+        ui.add_space(4.0);
         grid(ui, ("what", true), |ui| self.what(ui, categories));
         let whose = chosen.unwrap_or_default();
         for section in Section::ALL {
