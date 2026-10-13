@@ -144,6 +144,7 @@ impl Layout {
         self.rosters.remove(&id);
         self.indicators.remove(&id);
         self.customs.remove(&id);
+        self.compasses.remove(&id);
     }
 
     /// Window `holder` behind every other: first among the holders, which

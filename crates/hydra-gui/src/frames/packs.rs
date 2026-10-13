@@ -4,9 +4,10 @@
 //!
 //! The catalogue, `packs.toml` at the top of the studio's assets
 //! repository, lists every pack with its kind, version, size, SHA-256 and
-//! zip; Hydra lists those of kind `frames` and `dolls`. A pack's files
-//! land under `global/` (a frame pack's in `images/frames/packs/<id>/`, a
-//! doll's picture in `images/dolls/`), its version in the pool's ledger. Nothing is fetched without a click, and what is installed keeps
+//! zip; Hydra lists those of kind `frames`, `dolls` and `compass`. A pack's
+//! files land under `global/` (a frame pack's in `images/frames/packs/<id>/`,
+//! a doll's picture in `images/dolls/`, a compass set's in
+//! `images/compass/<set>/`), its version in the pool's ledger. Nothing is fetched without a click, and what is installed keeps
 //! working offline.
 
 use std::collections::BTreeMap;
@@ -22,8 +23,8 @@ use serde::Deserialize;
 pub(crate) const CATALOGUE_URL: &str =
     "https://raw.githubusercontent.com/Nisugi/studio_assets/main/packs.toml";
 
-/// The kinds of pack Hydra reads: frames, and doll pictures.
-pub(crate) const KINDS: [&str; 2] = ["frames", "dolls"];
+/// The kinds of pack Hydra reads: frames, doll pictures, and compass sets.
+pub(crate) const KINDS: [&str; 3] = ["frames", "dolls", "compass"];
 
 /// How long a fetch may take.
 const TIMEOUT: Duration = Duration::from_mins(2);
@@ -375,10 +376,12 @@ mod tests {
              [[pack]]\nid = \"ember\"\nkind = \"frames\"\nurl = \"https://x/e.zip\"\n\
              [[pack]]\nid = \"doll_nishi\"\ntitle = \"nishi\"\nkind = \"dolls\"\nversion = \"1\"\n\
              size = 915910\nsha256 = \"adb8\"\nurl = \"https://x/n.zip\"\n\
-             preview = \"https://x/previews/doll_nishi.png\"\n",
+             preview = \"https://x/previews/doll_nishi.png\"\n\
+             [[pack]]\nid = \"compass_amber\"\ntitle = \"amber\"\nkind = \"compass\"\nversion = \"1\"\n\
+             url = \"https://x/a.zip\"\n",
         )
         .unwrap();
-        assert_eq!(catalogue.packs.len(), 4);
+        assert_eq!(catalogue.packs.len(), 5);
         assert_eq!(
             catalogue.packs[3].preview,
             "https://x/previews/doll_nishi.png"
@@ -390,8 +393,8 @@ mod tests {
         let hydras: Vec<&str> = catalogue.hydras().map(|pack| pack.id.as_str()).collect();
         assert_eq!(
             hydras,
-            ["rangerly", "ember", "doll_nishi"],
-            "frames and dolls; the forms pack is not Hydra's"
+            ["rangerly", "ember", "doll_nishi", "compass_amber"],
+            "frames, dolls and compass sets; the forms pack is not Hydra's"
         );
         assert_eq!(catalogue.packs[0].shown(), "Rangerly");
         assert_eq!(catalogue.packs[2].shown(), "ember", "untitled: its id");

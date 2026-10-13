@@ -62,6 +62,8 @@ pub(super) struct Drawing<'a> {
     /// Each custom indicator's name, rule and look, by id
     /// (`Layout::customs`).
     pub(super) customs: &'a BTreeMap<u32, crate::widget::custom_indicator::CustomIndicator>,
+    /// Each Compass widget's picture, by id (`Layout::compasses`).
+    pub(super) compasses: &'a BTreeMap<u32, crate::compass_art::CompassLook>,
     /// The window's character's tracked effects.
     pub(super) tracked: &'a crate::tracked::TrackedEffects,
     /// The window's character's goal profiles.
@@ -151,6 +153,10 @@ impl Drawing<'_> {
                 },
             }),
             custom: self.customs.get(&placed).cloned(),
+            compass: self
+                .compasses
+                .get(&placed)
+                .and_then(|look| look.picture.clone()),
             profiles: (*widget == crate::widget::Widget::Trainer
                 && !self.follows.contains_key(&placed))
             .then(|| self.profiles.names()),

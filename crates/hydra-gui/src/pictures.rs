@@ -36,6 +36,100 @@ pub(crate) fn calibration(context: &egui::Context, path: &str) -> crate::calibra
     .unwrap_or_default()
 }
 
+/// How solid the picture at `path` is, here and there: for what lies
+/// under the pointer on a picture drawn over others (`compass_art.rs`).
+pub(crate) fn solid(context: &egui::Context, path: &str) -> Option<std::sync::Arc<Solid>> {
+    kept_at(context, "solid", path, Instant::now(), |path| {
+        Solid::read(Path::new(path)).map(std::sync::Arc::new)
+    })
+}
+
+/// A picture's opacity, kept a quarter its size each way: each kept value
+/// the most solid of the pixels it stands for, so a thin line is not lost.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Solid {
+    width: usize,
+    height: usize,
+    alpha: Vec<u8>,
+}
+
+/// How many of a picture's pixels, each way, one value of a [`Solid`]
+/// stands for.
+const SOLID_STEP: u32 = 4;
+
+impl Solid {
+    /// The opacity of the picture at `path`; none when it cannot be read.
+    fn read(path: &Path) -> Option<Self> {
+        let image = image::open(path).ok()?.to_rgba8();
+        Some(Self::of(&image))
+    }
+
+    /// `image`'s opacity, kept a quarter its size.
+    pub(crate) fn of(image: &image::RgbaImage) -> Self {
+        let width = image.width().div_ceil(SOLID_STEP);
+        let height = image.height().div_ceil(SOLID_STEP);
+        let mut alpha = vec![0u8; usize::try_from(width * height).unwrap_or(0)];
+        for (x, y, pixel) in image.enumerate_pixels() {
+            let at = usize::try_from((y / SOLID_STEP) * width + x / SOLID_STEP).unwrap_or(0);
+            if let Some(kept) = alpha.get_mut(at) {
+                *kept = (*kept).max(pixel.0[3]);
+            }
+        }
+        Self {
+            width: usize::try_from(width).unwrap_or(0),
+            height: usize::try_from(height).unwrap_or(0),
+            alpha,
+        }
+    }
+
+    /// How solid it is at `(across, down)`, each a fraction of its width
+    /// and height: 0 outside it.
+    pub(crate) fn at(&self, (across, down): (f32, f32)) -> u8 {
+        if !(0.0..1.0).contains(&across) || !(0.0..1.0).contains(&down) {
+            return 0;
+        }
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            clippy::cast_precision_loss,
+            reason = "a fraction of a few hundred, checked in range above"
+        )]
+        let (x, y) = (
+            (across * self.width as f32) as usize,
+            (down * self.height as f32) as usize,
+        );
+        self.alpha.get(y * self.width + x).copied().unwrap_or(0)
+    }
+
+    /// The part of it at least `least` solid, as fractions of its width and
+    /// height; none when no part is.
+    pub(crate) fn bounds(&self, least: u8) -> Option<egui::Rect> {
+        let mut found: Option<(usize, usize, usize, usize)> = None;
+        for (at, alpha) in self.alpha.iter().enumerate() {
+            if *alpha < least {
+                continue;
+            }
+            let (x, y) = (at % self.width.max(1), at / self.width.max(1));
+            found = Some(found.map_or((x, y, x, y), |(left, top, right, bottom)| {
+                (left.min(x), top.min(y), right.max(x), bottom.max(y))
+            }));
+        }
+        let (left, top, right, bottom) = found?;
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "a picture is a few hundred cells"
+        )]
+        let fraction = |cell: usize, of: usize| cell as f32 / of.max(1) as f32;
+        Some(egui::Rect::from_min_max(
+            egui::pos2(fraction(left, self.width), fraction(top, self.height)),
+            egui::pos2(
+                fraction(right + 1, self.width),
+                fraction(bottom + 1, self.height),
+            ),
+        ))
+    }
+}
+
 /// [`picture`], at `now`.
 fn picture_at(context: &egui::Context, path: &str, now: Instant) -> Option<egui::TextureHandle> {
     let owned = context.clone();

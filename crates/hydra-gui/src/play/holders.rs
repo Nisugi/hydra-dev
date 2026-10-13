@@ -230,6 +230,7 @@ impl Play {
             faces: &layout.faces,
             indicators: &layout.indicators,
             customs: &layout.customs,
+            compasses: &layout.compasses,
             tracked: &self.tracked,
             profiles: &self.profiles,
             session,

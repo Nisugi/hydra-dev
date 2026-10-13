@@ -725,6 +725,87 @@ fn a_custom_indicators_page_takes_its_rule() {
     assert!(!layout.customs.contains_key(&placed), "gone with it");
 }
 
+/// A Compass widget's page offers the compass sets after Words; the set
+/// chosen is kept with the layout by the widget's id, a set that cannot be
+/// read leaves the compass in words, and the choice goes with the widget.
+#[test]
+fn a_compass_page_takes_a_set() {
+    use hydra_ui::settings::RowKind;
+    let mut harness = harness();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .map(|layout| layout.add_widget(Widget::Compass, None))
+        .unwrap_or_default();
+    harness.run();
+    let page = format!("widget:{placed}");
+    let amber = std::env::temp_dir()
+        .join("hydra-no-such-pool")
+        .join("amber")
+        .display()
+        .to_string();
+    let pictures = crate::play::Pictures {
+        compasses: vec![amber.clone().into()],
+        ..crate::play::Pictures::default()
+    };
+    let row = harness
+        .state()
+        .play
+        .widget_pages(&pictures)
+        .into_iter()
+        .find(|found| found.id == page)
+        .and_then(|found| found.rows.into_iter().next())
+        .expect("its first row");
+    assert_eq!(row.key, crate::compass_art::PICTURE);
+    let RowKind::Choice(choices) = row.kind else {
+        panic!("a choice");
+    };
+    assert_eq!(
+        choices
+            .iter()
+            .map(|(_, called)| called.as_str())
+            .collect::<Vec<_>>(),
+        ["Words", "amber"]
+    );
+
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, crate::compass_art::PICTURE, Some(&amber))
+        .expect("chosen");
+    let kept = layout(&harness).compasses.get(&placed).cloned();
+    assert_eq!(
+        kept.as_ref().and_then(|look| look.picture.as_deref()),
+        Some(amber.as_str())
+    );
+    let written = serde_json::to_string(layout(&harness)).unwrap();
+    let read: crate::layout::Layout = serde_json::from_str(&written).unwrap();
+    assert_eq!(
+        read.compasses.get(&placed),
+        kept.as_ref(),
+        "kept with the layout"
+    );
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "north")
+            .is_some(),
+        "no such set: the compass in words"
+    );
+
+    let layout = harness.state_mut().play.layout.as_mut().unwrap();
+    let holder = layout
+        .holders
+        .iter()
+        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+        .map(|holder| holder.id)
+        .unwrap();
+    layout.remove_window(holder);
+    assert!(!layout.compasses.contains_key(&placed), "gone with it");
+}
+
 #[test]
 fn the_injury_dolls_page_takes_a_picture() {
     let mut harness = harness();

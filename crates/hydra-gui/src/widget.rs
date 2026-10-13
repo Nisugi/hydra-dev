@@ -261,6 +261,8 @@ pub(crate) struct Chosen {
     pub(crate) indicator: Option<status::IndicatorShown>,
     /// A custom indicator's name, rule and look.
     pub(crate) custom: Option<custom_indicator::CustomIndicator>,
+    /// A Compass widget's set, by its folder's path; none, in words.
+    pub(crate) compass: Option<String>,
     /// The character's goal profiles' names, for its own Skill trainer:
     /// none for another character's.
     pub(crate) profiles: Option<Vec<String>>,

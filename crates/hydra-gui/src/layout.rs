@@ -142,6 +142,9 @@ pub(crate) struct Layout {
     /// Each custom indicator's name, rule and look, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) customs: BTreeMap<u32, crate::widget::custom_indicator::CustomIndicator>,
+    /// Each Compass widget's picture, words or a set, by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) compasses: BTreeMap<u32, crate::compass_art::CompassLook>,
     /// A font or size of a widget's own, by id, over its kind's in the
     /// theme: chosen on its page.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -307,6 +310,7 @@ impl Layout {
             faces: BTreeMap::new(),
             indicators: BTreeMap::new(),
             customs: BTreeMap::new(),
+            compasses: BTreeMap::new(),
             drawers: Drawers::default(),
             arranged: Some([area.x, area.y]),
         };

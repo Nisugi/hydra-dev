@@ -16,6 +16,7 @@ mod calibration;
 mod card;
 mod carry;
 mod chat;
+mod compass_art;
 mod doll_art;
 mod doll_import;
 mod explorer;

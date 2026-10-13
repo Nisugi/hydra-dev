@@ -1,10 +1,10 @@
 //! The editor's *Packs*: the studio catalogue's packs of the kinds Hydra
-//! reads, frames and dolls, fetched and installed on a click.
+//! reads, frames, dolls and compass sets, fetched and installed on a click.
 
 use crate::frames::packs::{self, Fetch, Listing};
 
 /// The packs the studio's catalogue offers of the kinds Hydra reads,
-/// frames and dolls: each with its kind, version and size, installed or
+/// frames, dolls and compass sets: each with its kind, version and size, installed or
 /// not, and a button to get, update or remove it.
 pub(super) fn show(ui: &mut egui::Ui) {
     let Some(pool) = crate::frames::pool(ui.ctx()) else {

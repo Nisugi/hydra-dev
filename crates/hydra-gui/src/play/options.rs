@@ -105,7 +105,8 @@ fn face_set(face: &mut hydra_ui::theme::Face, key: &str, to: Option<&str>) -> Re
 
 /// The pictures a widget's page offers, from the data folder: a bar's
 /// images in `overlays`, a doll's in the player's `dolls` and in the pool's
-/// `global/images/dolls`, where a pack puts them.
+/// `global/images/dolls`, where a pack puts them, and the compass sets in
+/// the pool's `global/images/compass`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pictures {
     /// Each PNG in `overlays`.
@@ -113,6 +114,8 @@ pub(crate) struct Pictures {
     /// Each doll picture, the player's own first, then the pool's; their
     /// overlay layers left out.
     pub(crate) dolls: Vec<PathBuf>,
+    /// Each compass set's folder (`compass_art.rs`).
+    pub(crate) compasses: Vec<PathBuf>,
 }
 
 impl Pictures {
@@ -126,6 +129,7 @@ impl Pictures {
         Self {
             overlays: pngs(&data.join("overlays")),
             dolls,
+            compasses: crate::compass_art::sets(data),
         }
     }
 
@@ -369,6 +373,9 @@ impl Play {
             (Widget::CustomIndicator, _) => {
                 crate::widget::custom_indicator::rows(layout.customs.get(&one.id))
             }
+            (Widget::Compass, None) => {
+                crate::compass_art::rows(layout.compasses.get(&one.id), &pictures.compasses)
+            }
             (Widget::Story | Widget::Stream(_), None) => {
                 lines_rows(layout.lines.get(&one.id), lines_kind(&one.widget))
             }
@@ -569,6 +576,12 @@ fn layout_change(
             placed,
             &crate::widget::custom_indicator::CustomIndicator::default(),
             |custom| crate::widget::custom_indicator::set(custom, key, to),
+        )?,
+        Widget::Compass => keep(
+            &mut layout.compasses,
+            placed,
+            &crate::compass_art::CompassLook::default(),
+            |look| crate::compass_art::set(look, key, to),
         )?,
         Widget::Aim => keep(
             &mut layout.aims,

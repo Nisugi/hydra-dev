@@ -42,9 +42,16 @@ pub(super) fn draw(
     };
     match widget {
         // Never for another character's compass: a click would move this
-        // window's character.
+        // window's character. A set's pictures once they are read, and words
+        // till then.
         Widget::Compass => {
-            return room::compass(ui, state, seen.who.is_none()).map(super::Clicked::Send);
+            let goes = seen.who.is_none();
+            let pictured = chosen
+                .compass
+                .as_deref()
+                .and_then(|set| crate::compass_art::compass(ui, state, set, goes));
+            let went = pictured.map_or_else(|| room::compass(ui, state, goes), |drawn| drawn.went);
+            return went.map(super::Clicked::Send);
         }
         Widget::Combat => {
             let mut clicked = None;
