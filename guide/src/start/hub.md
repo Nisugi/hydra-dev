@@ -33,27 +33,32 @@ password box](../images/hub_offline.png)
 
 ## The Menu
 
-![The hub's Menu open: Cards, Triggers, Hotbars, Map, Performance,
-Settings, Survey, Theme and Web page](../images/hub_menu.png)
+![The hub's Menu open: Cards, Hotbars, Map, Packs, Performance, Settings,
+Survey, Themes, Triggers and Web page](../images/hub_menu.png)
 
-- **Cards**: the design every character's card is drawn from, which parts
-  it shows and where.
-- **Triggers**, **Hotbars** and **Theme**: their editors. A trigger answers
-  what the game says: it colours or hides a line, plays a sound, shows a
-  banner, starts a timer or sends a command.
+Every play window has the same Menu on its title bar, so either one
+reaches everything with the other closed.
 
-Every editor is a page of Settings, beside Hydra's own settings and each
-character's, so a play window's Settings reaches them too: Triggers,
-Themes, Cards and Packs under *Editors*, and Hotbars among the pages of
-whoever's settings are shown. Under *Tools* are the web page's address, the
-Map, the Survey, the character's Log, and the Performance switch.
+- **Cards**, **Hotbars**, **Packs**, **Themes** and **Triggers**: the
+  editors, each a page of Settings. **Cards** is the design every
+  character's card is drawn from, which parts it shows and where. A
+  trigger answers what the game says: it colours or hides a line, plays a
+  sound, shows a banner, starts a timer or sends a command. **Packs** are
+  pictures to fetch: frames, the Injuries doll, compasses.
 - **Map**: the Map Explorer, the whole map and where every character
   stands.
 - **Performance**: each live card's timings, for when something feels slow.
-- **Settings**: Hydra's own settings, and every character's.
+- **Settings**: Hydra's own settings, and every character's. From a play
+  window, Settings opens on that character, and so does an editor.
 - **Survey**: the room survey's map, while one runs.
 - **Web page**: the web page's address and a code to scan, once the web
-  page is switched on in the settings.
+  page is switched on in the settings. From a play window, it is a page of
+  Settings.
+
+Settings lists them all as well: Triggers, Themes, Cards and Packs under
+*Editors*, Hotbars among the pages of whoever's settings are shown, and
+under *Tools* the web page's address, the Map, the Survey, the character's
+Log and the Performance switch.
 
 ## Shutting down
 

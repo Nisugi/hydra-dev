@@ -11,11 +11,11 @@
 //! wide as its four bars until a side is dragged, which sets every card's
 //! width.
 //!
-//! At the header's right, *Shut down*, and beside it *Menu*: Hydra's editors,
-//! its settings, and two switches. *Performance* adds to each live card how
-//! quick its window is, stage by stage (`hydra_ui::perf`), for every live
-//! character while it is on; *Web page* shows the page's address and a code
-//! a phone scans.
+//! At the header's right, *Shut down*, and beside it the *Menu*
+//! (`crate::main_menu`), as a play window's title bar has it. *Performance*
+//! adds to each live card how quick its window is, stage by stage
+//! (`hydra_ui::perf`), for every live character while it is on; *Web page*
+//! shows the page's address and a code a phone scans.
 //!
 //! Under the header, a newer release of Hydra once one is out: *What's new*
 //! opens its page, *Update* fetches it, and a bar shows the fetch. Fetched,
@@ -53,101 +53,11 @@ pub(crate) enum HubAction {
     Show(u32),
     /// Open this session's character's log window.
     Log(u32),
-    /// Open the settings menu on Hydra's own pages.
-    Settings,
-    /// Open the theme editor.
-    Theme,
-    /// Open the highlights editor.
-    Highlights,
-    /// Open the Survey window.
-    Survey,
-    /// Open the hotbar editor.
-    Hotbars,
-    /// Open the Map Explorer.
-    Map,
-    /// Open the cards' editor.
-    Cards,
+    /// What the Menu was asked for, save its *Performance* switch, which
+    /// the hub keeps.
+    Menu(crate::main_menu::Choice),
     /// Fetch the newer release out.
     Update,
-}
-
-/// The hub's *Menu*: Hydra's editors, its settings, and the *Performance*
-/// and *Web page* switches, in the order read; the editor chosen. `served`,
-/// whether the web page is, which its switch needs.
-fn menu(ui: &mut egui::Ui, (perf, web): (&mut bool, &mut bool), served: bool) -> Option<HubAction> {
-    let mut asked = None;
-    ui.menu_button("Menu", |ui| {
-        let mut open = |ui: &mut egui::Ui, name: &str, hover: &str, action: HubAction| {
-            if ui.button(name).on_hover_text(hover).clicked() {
-                asked = Some(action);
-                ui.close();
-            }
-        };
-        open(
-            ui,
-            "Cards",
-            "What every character's card on the hub shows, and how it is laid out",
-            HubAction::Cards,
-        );
-        open(
-            ui,
-            "Triggers",
-            "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
-             a command sent",
-            HubAction::Highlights,
-        );
-        open(
-            ui,
-            "Hotbars",
-            "Your own bars of buttons, restyled by the character's state",
-            HubAction::Hotbars,
-        );
-        open(
-            ui,
-            "Map",
-            "The whole map: any area, a room found, and where everyone stands",
-            HubAction::Map,
-        );
-        if ui
-            .checkbox(perf, "Performance")
-            .on_hover_text(
-                "How quick each character's window is, stage by stage; logged every 10 \
-                 seconds while on, in the data folder's perf folder",
-            )
-            .changed()
-        {
-            ui.close();
-        }
-        open(
-            ui,
-            "Settings",
-            "Hydra's own settings, the keys, and each character's",
-            HubAction::Settings,
-        );
-        open(
-            ui,
-            "Survey",
-            "The map a survey is making, drawn as its rooms are walked",
-            HubAction::Survey,
-        );
-        open(
-            ui,
-            "Theme",
-            "Make a theme: its colours and its shape",
-            HubAction::Theme,
-        );
-        if ui
-            .add_enabled(served, egui::Checkbox::new(web, "Web page"))
-            .on_hover_text("The web page's address, and a code a phone scans to open it")
-            .on_disabled_hover_text(
-                "The web page is not served: Settings, on the Window page, switches it on",
-            )
-            .changed()
-        {
-            ui.close();
-        }
-    });
-    asked
 }
 
 /// What the hub shows this frame.
@@ -249,9 +159,14 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
-                let switches = (&mut self.perf, &mut self.web);
-                if let Some(action) = menu(ui, switches, view.web_at.is_some()) {
-                    asked = Some(action);
+                let web = crate::main_menu::Web::Shown {
+                    on: &mut self.web,
+                    served: view.web_at.is_some(),
+                };
+                match crate::main_menu::show(ui, self.perf, web) {
+                    Some(crate::main_menu::Choice::Performance(on)) => self.perf = on,
+                    Some(choice) => asked = Some(HubAction::Menu(choice)),
+                    None => {}
                 }
             });
         });
@@ -918,30 +833,32 @@ pub(crate) mod tests {
         );
     }
 
-    /// The Menu holds Hydra's editors and its settings: one chosen is
-    /// asked for, and the menu closes.
+    /// The Menu holds Hydra's editors, its settings and its tools: one
+    /// chosen is asked for, and the menu closes.
     #[test]
     fn the_menu_opens_an_editor() {
+        use crate::main_menu::Choice;
+        use crate::settings_menu::{Outside, Tool};
         let mut harness = harness(Tab::Live);
         assert!(harness.query_by_label("Map").is_none(), "in the menu");
         harness.get_by_label("Menu").click();
         harness.run();
-        for name in [
-            "Cards",
-            "Triggers",
-            "Hotbars",
-            "Map",
-            "Performance",
-            "Settings",
-            "Survey",
-            "Theme",
-            "Web page",
-        ] {
+        for name in crate::main_menu::tests::ENTRIES {
             assert!(harness.query_by_label(name).is_some(), "{name}");
         }
         harness.get_by_label("Map").click();
         harness.run();
-        assert_eq!(harness.state().asked, [HubAction::Map]);
+        harness.get_by_label("Menu").click();
+        harness.run();
+        harness.get_by_label("Triggers").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked,
+            [
+                HubAction::Menu(Choice::Open(Tool::Map)),
+                HubAction::Menu(Choice::Settings(Some(Outside::Triggers)))
+            ]
+        );
         assert!(harness.query_by_label("Triggers").is_none(), "closed");
     }
 

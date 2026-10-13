@@ -50,6 +50,7 @@ impl Scene {
             tags: None,
             symbol: Some('.'),
             commands: &[],
+            perf: false,
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);

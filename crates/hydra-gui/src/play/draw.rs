@@ -189,6 +189,8 @@ pub(super) enum Top {
     Log,
     /// The zoom was to step: up (`1`) or down (`-1`) by a tenth.
     Zoom(i8),
+    /// The Menu was asked for this.
+    Menu(crate::main_menu::Choice),
 }
 
 /// The top bar: who, how connected, the keys, and the layout's controls:
@@ -365,6 +367,51 @@ fn zoom_buttons(ui: &mut egui::Ui) -> Option<Top> {
     plain(ui, first.0, first.1, first.2).or_else(|| plain(ui, second.0, second.1, second.2))
 }
 
+/// The *Layout* menu: the grid's pitch, a widget or a custom window added,
+/// the layout fitted; what was asked.
+fn layout_menu(ui: &mut egui::Ui, grid: &mut f32) -> Option<Top> {
+    let mut asked = None;
+    ui.menu_button("Layout", |ui| {
+        ui.horizontal(|ui| {
+            ui.label("Grid");
+            let changed = ui
+                .add(egui::DragValue::new(grid).range(0.0..=64.0).suffix(" pt"))
+                .on_hover_text(
+                    "What the windows' edges snap to; 0 for none. Shift while dragging \
+                     snaps to nothing.",
+                )
+                .changed();
+            if changed {
+                asked = Some(Top::Grid);
+            }
+        });
+        if ui.button("Add a widget...").clicked() {
+            asked = Some(Top::AddWidget);
+            ui.close();
+        }
+        if ui.button("New custom window").clicked() {
+            asked = Some(Top::NewCustom);
+            ui.close();
+        }
+        if ui
+            .button("Fit to this window")
+            .on_hover_text(
+                "Keep the windows where they are drawn now, at this size: sized away from \
+                 it, the layout scales",
+            )
+            .clicked()
+        {
+            asked = Some(Top::FitHere);
+            ui.close();
+        }
+        if ui.button("Lay out afresh").clicked() {
+            asked = Some(Top::Fit);
+            ui.close();
+        }
+    });
+    asked
+}
+
 /// One item of the bar: a word, or a button, and what the button asked
 /// when pressed.
 fn bar_item(
@@ -389,6 +436,10 @@ fn bar_item(
             }
         }
         Item::Zoom => asked = zoom_buttons(ui),
+        Item::Menu => {
+            let web = crate::main_menu::Web::Page;
+            asked = crate::main_menu::show(ui, view.perf, web).map(Top::Menu);
+        }
         Item::Log => {
             if ui
                 .button("Log")
@@ -413,40 +464,7 @@ fn bar_item(
                 }
             });
         }
-        Item::Layout => {
-            ui.menu_button("Layout", |ui| {
-                            ui.horizontal(|ui| {
-                                ui.label("Grid");
-                                let changed = ui
-                                    .add(egui::DragValue::new(grid).range(0.0..=64.0).suffix(" pt"))
-                                    .on_hover_text("What the windows' edges snap to; 0 for none. Shift while dragging snaps to nothing.")
-                                    .changed();
-                                if changed {
-                                    asked = Some(Top::Grid);
-                                }
-                            });
-                            if ui.button("Add a widget...").clicked() {
-                                asked = Some(Top::AddWidget);
-                                ui.close();
-                            }
-                            if ui.button("New custom window").clicked() {
-                                asked = Some(Top::NewCustom);
-                                ui.close();
-                            }
-                            if ui
-                                .button("Fit to this window")
-                                .on_hover_text("Keep the windows where they are drawn now, at this size: sized away from it, the layout scales")
-                                .clicked()
-                            {
-                                asked = Some(Top::FitHere);
-                                ui.close();
-                            }
-                            if ui.button("Lay out afresh").clicked() {
-                                asked = Some(Top::Fit);
-                                ui.close();
-                            }
-                        });
-        }
+        Item::Layout => asked = layout_menu(ui, grid),
         Item::Drawers => {
             ui.menu_button("Drawers", |ui| {
                 if super::drawers::menu(ui, drawers) {

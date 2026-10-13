@@ -74,6 +74,8 @@ pub(crate) enum Asked {
     ReloadKeys,
     /// Open the character's log window.
     Log,
+    /// What the title bar's Menu was asked for, from this character.
+    Menu(crate::main_menu::Choice),
     /// Step the zoom of every window up (`1`) or down (`-1`): the title
     /// bar's − or +.
     Zoom(i8),
@@ -124,6 +126,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) symbol: Option<char>,
     /// Its commands' first words, which Tab completes after the symbol.
     pub(crate) commands: &'a [String],
+    /// The Menu's *Performance* switch is on.
+    pub(crate) perf: bool,
 }
 
 /// A play window's own state, which outlives a frame.
@@ -384,6 +388,7 @@ impl Play {
             Some(draw::Top::Settings) => Asked::Settings(None),
             Some(draw::Top::ReloadKeys) => Asked::ReloadKeys,
             Some(draw::Top::Log) => Asked::Log,
+            Some(draw::Top::Menu(choice)) => Asked::Menu(choice),
             Some(draw::Top::Zoom(by)) => Asked::Zoom(by),
             Some(draw::Top::AddWidget) => {
                 self.adding = Some(menu::Adding::default());

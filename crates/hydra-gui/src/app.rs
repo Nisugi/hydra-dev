@@ -50,7 +50,6 @@ use crate::placement::{self, Placements};
 use crate::play::{Asked, Pictures, Play, PlayView};
 use crate::seat::Seat;
 use crate::sessions::{Open, Sessions};
-use crate::settings_menu::Outside;
 use crate::widget::Character as Other;
 use keyed::Later;
 
@@ -327,16 +326,7 @@ impl App {
                     self.open_log(&seat);
                 }
             }
-            HubAction::Settings => self.settings.open_at(None, None),
-            HubAction::Theme => self.settings.open_page(Outside::Themes),
-            HubAction::Highlights => self.settings.open_page(Outside::Triggers),
-            HubAction::Hotbars => self.settings.open_page(Outside::Hotbars),
-            HubAction::Map => {
-                self.explorer.open = true;
-                self.mapped.wanted(&self.data);
-            }
-            HubAction::Survey => self.surveyor.open = true,
-            HubAction::Cards => self.settings.open_page(Outside::Cards),
+            HubAction::Menu(choice) => self.menu_chosen(choice, None),
             HubAction::Update => self.sessions.fetch_update(),
         }
     }
@@ -422,6 +412,7 @@ impl App {
             }
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
+            Asked::Menu(choice) => self.menu_chosen(choice, Some(seat)),
             Asked::Zoom(by) => {
                 if let Err(why) = self
                     .own
@@ -701,7 +692,7 @@ impl App {
         asks.extend(self.hotbar_pressed());
         let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
-        let pad = &mut self.pad;
+        let (pad, perf) = (&mut self.pad, self.hub.perf);
         for character in self.characters.values_mut().filter(|c| c.open) {
             let seat = Arc::clone(&character.seat);
             let file = files.get(&seat.id);
@@ -792,6 +783,7 @@ impl App {
                     tags: tags.get(&seat.id).copied(),
                     symbol: seat.symbol(),
                     commands: &commands,
+                    perf,
                 };
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.

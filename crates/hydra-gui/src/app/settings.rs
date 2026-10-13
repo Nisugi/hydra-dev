@@ -293,6 +293,26 @@ impl App {
         self.cards.editor.open = showing == Some(Outside::Cards);
     }
 
+    /// What the Menu was asked for, done: from `seat`'s play window, its
+    /// settings opened; from the hub, whoever's were shown.
+    pub(super) fn menu_chosen(
+        &mut self,
+        choice: crate::main_menu::Choice,
+        seat: Option<&crate::seat::Seat>,
+    ) {
+        use crate::main_menu::Choice;
+        match (choice, seat) {
+            (Choice::Settings(page), Some(seat)) => {
+                let whose = format!("{}:{}", seat.game, seat.name);
+                self.settings.open_at(Some(whose), page.map(Outside::id));
+            }
+            (Choice::Settings(Some(page)), None) => self.settings.open_page(page),
+            (Choice::Settings(None), None) => self.settings.open_at(None, None),
+            (Choice::Open(tool), _) => self.open_tool(tool),
+            (Choice::Performance(on), _) => self.hub.perf = on,
+        }
+    }
+
     /// A window of its own a *Tools* entry asked for: the Map, the Survey,
     /// or the Log of the character the menu shows.
     fn open_tool(&mut self, tool: Tool) {

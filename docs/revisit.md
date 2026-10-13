@@ -473,9 +473,9 @@ what the review said, to be confirmed first:
   the sailing runner and the sea legs each still keep a private copy of
   the same loop, to move onto it.
 - **The hub's cards** (`hydra-gui/src/card.rs`): every card drawn from one
-  design, arranged in the cards' editor (the hub's Menu, *Cards*), a
-  *Field* among its widgets: any one value of the game state, by its path
-  through the state's print (`widget/field.rs`). The print has no names of
+  design, arranged in the cards' editor (Settings' *Cards* page, on the
+  Menu), a *Field* among its widgets: any one value of the game state, by
+  its path through the state's print (`widget/field.rs`). The print has no names of
   its own, so a field the model renames shows "not found" until picked
   again. Still to build: a design of a character's own over the shared
   one; and the web page's cards drawn from the design. A widget on a card has

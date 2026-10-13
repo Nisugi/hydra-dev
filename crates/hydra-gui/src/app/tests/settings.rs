@@ -10,6 +10,7 @@ use hydra_ui::settings::{Page, Row, RowKind, Value};
 use tokio::sync::mpsc;
 
 use super::*;
+use crate::main_menu::Choice;
 use crate::settings_menu::MenuAsked;
 
 /// A character's *General* page, as the binary would give it.
@@ -46,7 +47,9 @@ fn the_hubs_settings_opens_hydras_own_pages() {
         "the play window's; the hub's is in its closed Menu"
     );
     let context = harness.ctx.clone();
-    harness.state_mut().act(&context, HubAction::Settings);
+    harness
+        .state_mut()
+        .act(&context, HubAction::Menu(Choice::Settings(None)));
     harness.run();
     assert!(harness.state().settings.open);
     assert_eq!(harness.state().settings.character(), None, "Hydra's own");
@@ -237,11 +240,21 @@ fn every_editor_and_tool_is_in_the_side_list() {
     let (app, seat, _lines, _runtime) = ashryn(&data);
     let mut harness = harness(app);
     let context = harness.ctx.clone();
-    harness.state_mut().act(&context, HubAction::Settings);
+    harness
+        .state_mut()
+        .act(&context, HubAction::Menu(Choice::Settings(None)));
     harness.run();
     let entries = [
-        "Hotbars", "Triggers", "Themes", "Cards", "Packs", "Web page", "Map ↗", "Survey ↗",
-        "Log ↗", "Performance",
+        "Hotbars",
+        "Triggers",
+        "Themes",
+        "Cards",
+        "Packs",
+        "Web page",
+        "Map ↗",
+        "Survey ↗",
+        "Log ↗",
+        "Performance",
     ];
     // (Web page names a Window page switch as well)
     for entry in entries {
@@ -252,7 +265,10 @@ fn every_editor_and_tool_is_in_the_side_list() {
     }
     harness.get_by_label("Log ↗").click();
     harness.run();
-    assert!(harness.state().logs.is_empty(), "no character's Log to open");
+    assert!(
+        harness.state().logs.is_empty(),
+        "no character's Log to open"
+    );
 
     harness.get_by_label("Performance").click();
     harness.run();
@@ -263,10 +279,10 @@ fn every_editor_and_tool_is_in_the_side_list() {
     harness.state_mut().surveyor.open = false;
     harness.run();
 
-    harness
-        .state_mut()
-        .settings
-        .open_at(Some(format!("{}:{}", seat.game, seat.name)), Some(KEYS_PAGE));
+    harness.state_mut().settings.open_at(
+        Some(format!("{}:{}", seat.game, seat.name)),
+        Some(KEYS_PAGE),
+    );
     harness.run();
     for entry in entries {
         assert!(
@@ -278,6 +294,55 @@ fn every_editor_and_tool_is_in_the_side_list() {
     // (its search field's cursor blinks: a few frames, not until still)
     harness.run_steps(3);
     assert!(harness.state().logs.contains_key(&seat.id), "Ashryn's Log");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// Click the play window's Menu, on its title bar: not the hub's, which is
+/// beside *Shut down*.
+fn click_play_menu(harness: &Harness<'_, App>) {
+    let shut = harness.get_by_label("Shut down").rect().center().y;
+    assert_eq!(
+        harness.query_all_by_label("Menu").count(),
+        2,
+        "the hub's and the bar's"
+    );
+    harness
+        .get_all_by_label("Menu")
+        .find(|menu| (menu.rect().center().y - shut).abs() > 1.0)
+        .expect("the play window's Menu")
+        .click();
+}
+
+/// A play window's title bar has the hub's Menu: its Performance flips
+/// the hub's switch, and Triggers opens Settings at the Triggers page on
+/// the window's own character.
+#[test]
+fn a_play_windows_menu_opens_settings_on_its_character() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-play-menu");
+    let (app, seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+
+    click_play_menu(&harness);
+    harness.run();
+    harness.get_by_label("Performance").click();
+    harness.run();
+    assert!(harness.state().hub.perf, "switched on");
+
+    click_play_menu(&harness);
+    harness.run();
+    harness.get_by_label("Triggers").click();
+    harness.run();
+    let settings = &harness.state().settings;
+    assert!(settings.open);
+    assert_eq!(settings.outside(), Some(Outside::Triggers));
+    let whose = format!("{}:{}", seat.game, seat.name);
+    assert_eq!(settings.character(), Some(whose.as_str()), "its own");
+    assert!(
+        harness.query_by_label("New").is_some(),
+        "the triggers' editor"
+    );
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -296,13 +361,17 @@ fn an_editor_is_a_page_of_settings() {
     let mut harness = harness(app);
     let context = harness.ctx.clone();
 
-    harness.state_mut().act(&context, HubAction::Highlights);
+    let page = |page| HubAction::Menu(Choice::Settings(Some(page)));
+    harness.state_mut().act(&context, page(Outside::Triggers));
     harness.run();
     assert!(harness.state().settings.open);
     assert_eq!(harness.state().settings.outside(), Some(Outside::Triggers));
-    assert!(harness.query_by_label("New").is_some(), "the triggers' editor");
+    assert!(
+        harness.query_by_label("New").is_some(),
+        "the triggers' editor"
+    );
 
-    harness.state_mut().act(&context, HubAction::Theme);
+    harness.state_mut().act(&context, page(Outside::Themes));
     harness.run();
     assert!(harness.state().themer.open, "its draft begun");
     assert!(harness.query_by_label("Wear while editing").is_some());
@@ -310,9 +379,12 @@ fn an_editor_is_a_page_of_settings() {
     harness.run();
     assert!(!harness.state().themer.open, "left: no draft worn");
 
-    harness.state_mut().act(&context, HubAction::Cards);
+    harness.state_mut().act(&context, page(Outside::Cards));
     harness.run();
-    assert!(harness.query_by_label("Add to the card").is_some(), "the cards' editor");
+    assert!(
+        harness.query_by_label("Add to the card").is_some(),
+        "the cards' editor"
+    );
 
     harness.state_mut().settings.open_page(Outside::Packs);
     harness.run();
@@ -346,7 +418,10 @@ fn the_hotbars_page_is_the_shown_characters() {
     harness.get_by_label("+ New bar").click();
     harness.run();
     assert!(harness.query_by_label("every character").is_some());
-    assert!(harness.query_by_label("Ashryn only").is_none(), "Hydra's own");
+    assert!(
+        harness.query_by_label("Ashryn only").is_none(),
+        "Hydra's own"
+    );
 
     let said = harness.state_mut().hotbars_command(&seat, "");
     assert!(said[0].contains("hotbars"), "{said:?}");
@@ -355,7 +430,10 @@ fn the_hotbars_page_is_the_shown_characters() {
     assert_eq!(harness.state().settings.outside(), Some(Outside::Hotbars));
     harness.get_by_label("+ New bar").click();
     harness.run();
-    assert!(harness.query_by_label("Ashryn only").is_some(), "Ashryn's own");
+    assert!(
+        harness.query_by_label("Ashryn only").is_some(),
+        "Ashryn's own"
+    );
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);
 }
