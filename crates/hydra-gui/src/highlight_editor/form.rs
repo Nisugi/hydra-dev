@@ -7,7 +7,10 @@ use hydra_ui::theme::{Rgb, hex, parse_hex};
 
 use super::Asked;
 
+mod kind;
 mod sentence;
+
+pub(crate) use kind::Kind;
 
 /// What a banner or a notification says, as the form chooses it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -236,11 +239,16 @@ pub(crate) struct Draft {
     off: bool,
     /// The line to try it on.
     pub(crate) test: String,
+    /// The kind *New* made it as, which hints what to look for.
+    kind: Kind,
+    /// New: its sections are opened as its kind needs when it is next
+    /// drawn, not as the last new trigger's were left.
+    fresh: bool,
 }
 
 impl Default for Draft {
     fn default() -> Self {
-        Self::of("", &Rule::default())
+        Self::new(Kind::Anything)
     }
 }
 
@@ -303,6 +311,8 @@ impl Draft {
             approved: rule.approved.clone(),
             off: rule.off,
             test: String::new(),
+            kind: Kind::Anything,
+            fresh: false,
         }
     }
 
@@ -386,9 +396,13 @@ impl Draft {
         let whose = chosen.unwrap_or_default();
         for section in Section::ALL {
             let header = self.header(ui, section);
+            let open = section == Section::Find
+                || self.uses(section)
+                || self.kind.section() == Some(section);
             egui::CollapsingHeader::new(header)
                 .id_salt(("trigger-section", section.name(), whose))
-                .default_open(section == Section::Find || self.uses(section))
+                .default_open(open)
+                .open(self.fresh.then_some(open))
                 .show(ui, |ui| {
                     grid(ui, (section.name(), false), |ui| match section {
                         Section::Find => self.find(ui),
@@ -432,6 +446,7 @@ impl Draft {
                 asked.push(Asked::Remove(chosen.to_owned()));
             }
         });
+        self.fresh = false;
         asked
     }
 
@@ -607,7 +622,11 @@ impl Draft {
         });
         ui.end_row();
         ui.label("");
-        ui.add(egui::TextEdit::singleline(&mut self.pattern).desired_width(f32::INFINITY));
+        ui.add(
+            egui::TextEdit::singleline(&mut self.pattern)
+                .hint_text(self.kind.hint(self.regex))
+                .desired_width(f32::INFINITY),
+        );
         ui.end_row();
         ui.label("");
         ui.horizontal(|ui| {
@@ -638,6 +657,7 @@ impl Draft {
         egui::CollapsingHeader::new("When")
             .id_salt(("highlight-when", whose))
             .default_open(self.when.is_some())
+            .open(self.fresh.then_some(self.when.is_some()))
             .show(ui, |ui| {
                 ui.weak("It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
                 super::when::when_ui(ui, &mut self.when);

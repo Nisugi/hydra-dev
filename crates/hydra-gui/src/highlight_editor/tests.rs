@@ -319,6 +319,96 @@ fn try_it_says_what_the_pattern_caught() {
     assert!(harness.query_by_label_contains("Caught").is_none());
 }
 
+/// New asks what kind of trigger: each kind listed with what it is for;
+/// one chosen starts a new trigger ready for it, its own section open even
+/// before it holds anything, and the sections of the last new trigger not
+/// carried over.
+#[test]
+fn new_asks_what_kind() {
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 900.0))
+        .build_ui_state(
+            |ui, (editor, file): &mut (Editor, HighlightFile)| {
+                let _ = editor.show(ui, file);
+            },
+            (Editor::default(), HighlightFile::default()),
+        );
+    harness.run();
+    let new = |harness: &mut Harness<'_, (Editor, HighlightFile)>, kind: &str| {
+        harness.get_by_label("New").click();
+        harness.run();
+        harness.get_by_label(kind).click();
+        harness.run();
+    };
+    harness.get_by_label("New").click();
+    harness.run();
+    for kind in super::Kind::ALL {
+        assert!(
+            harness.query_by_label(kind.name()).is_some(),
+            "{}",
+            kind.name()
+        );
+        assert!(
+            harness.query_by_label(kind.about()).is_some(),
+            "{}",
+            kind.about()
+        );
+    }
+    harness.get_by_label("Send a command").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Send").is_some(),
+        "Do something open"
+    );
+    assert!(harness.query_by_label("Colour").is_none(), "Show it folded");
+    new(&mut harness, "Alert me");
+    assert!(harness.query_by_label("Tell me banner").is_some());
+    assert!(harness.query_by_label("Banner").is_some(), "Tell me open");
+    assert!(
+        harness.query_by_label("Send").is_none(),
+        "Do something folded again"
+    );
+    new(&mut harness, "Watch my character");
+    assert!(
+        harness
+            .query_by_label(
+                "Each time its condition comes to hold: shows \"Health is low\" in a banner. \
+                 Its banner comes at most once every 3 s."
+            )
+            .is_some()
+    );
+    assert!(
+        harness.query_by_label("Every one of").is_none(),
+        "one condition"
+    );
+    assert!(harness.query_by_label_contains("is under").is_none());
+    new(&mut harness, "Colour words");
+    let draft = &harness.state().0.draft;
+    assert!(draft.rule().color.is_some(), "a colour on");
+    assert!(harness.query_by_label("Colour").is_some(), "Show it open");
+    assert!(
+        harness.query_by_label("Banner").is_none(),
+        "Tell me folded again"
+    );
+}
+
+/// New's list of kinds, open over the editor.
+#[test]
+fn new_as_drawn() {
+    let mut file = HighlightFile::default();
+    file.rules.insert("Bob".to_owned(), bob());
+    let mut editor = Editor::default();
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 500.0))
+        .build_ui(|ui| {
+            let _ = editor.show(ui, &file);
+        });
+    harness.run();
+    harness.get_by_label("New").click();
+    harness.run();
+    crate::fixture::picture(&mut harness, "highlight_new");
+}
+
 #[test]
 fn the_editor_as_drawn() {
     let mut file = HighlightFile::default();

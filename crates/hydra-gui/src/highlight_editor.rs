@@ -12,6 +12,7 @@ pub(crate) mod when;
 use hydra_ui::highlight::{HighlightFile, Rule};
 
 pub(crate) use form::Draft;
+use form::Kind;
 
 /// What the editor asks of the app.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,15 +116,24 @@ impl Editor {
     fn list(&mut self, ui: &mut egui::Ui, file: &HighlightFile) -> Vec<Asked> {
         let mut asked = Vec::new();
         ui.horizontal(|ui| {
-            if ui
-                .button("New")
-                .on_hover_text("A trigger of your own")
-                .clicked()
-            {
-                self.chosen = None;
-                self.draft = Draft::default();
-                self.notice = None;
-            }
+            ui.menu_button("New", |ui| {
+                ui.weak("What should it do?");
+                for kind in Kind::ALL {
+                    let chose = ui
+                        .horizontal(|ui| {
+                            let chose = ui.button(kind.name()).clicked();
+                            ui.weak(kind.about());
+                            chose
+                        })
+                        .inner;
+                    if chose {
+                        self.chosen = None;
+                        self.draft = Draft::new(kind);
+                        self.notice = None;
+                        ui.close();
+                    }
+                }
+            });
             ui.add(
                 egui::TextEdit::singleline(&mut self.filter)
                     .hint_text("Find")
