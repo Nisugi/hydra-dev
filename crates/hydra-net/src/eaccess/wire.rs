@@ -19,18 +19,18 @@ pub(super) const EACCESS_PORT: u16 = 7910;
 
 /// The client banner sent to the **game** socket, not to eaccess.
 ///
-/// **THIS STRING IS NOT COSMETIC.** `/FE:WRAYTH /VERSION:1.0.1.28` is what
-/// makes the server serve the **extended feed** -- `<pulse>`,
-/// `<exposeContainer>`, and `<inventoryManager>` in reply to
-/// `_inventory manager`. There is no other negotiation: the server keys on
-/// this string alone.
+/// **THIS STRING IS NOT COSMETIC.** The server keys the feed it serves on
+/// this string alone; there is no other negotiation.
 ///
-/// Verified live, and corroborated by
-/// `crates/hydra-protocol/tests/fixtures/login_setup.xml`, where the server
-/// echoes `<settingsInfo client='1.0.1.28' .../>`.
-///
-/// The older `/FE:STORMFRONT /VERSION:1.0.1.26` gets the **reduced** feed.
-pub const CLIENT_BANNER: &str = "/FE:WRAYTH /VERSION:1.0.1.28 /P:WIN_UNKNOWN /XML";
+/// - `/FE:WRAYTH` with a current version is what makes the server serve the
+///   **extended feed** -- `<pulse>`, `<exposeContainer>`, and
+///   `<inventoryManager>` in reply to `_inventory manager`. The older
+///   `/FE:STORMFRONT /VERSION:1.0.1.26` gets the **reduced** feed.
+/// - `/VERSION:saga-0.10.4 /P:SAGA` names the newest client the game knows,
+///   so a feed the game adds for that client -- the Ebon Gate merchants'
+///   `<egMerchant>` -- is not withheld from Hydra.
+/// - `/XML`: without it the server sends no markup at all.
+pub const CLIENT_BANNER: &str = "/FE:WRAYTH /VERSION:saga-0.10.4 /P:SAGA /XML";
 
 /// Read buffer for one handshake response.
 pub(super) const READ_BUF: usize = 8192;

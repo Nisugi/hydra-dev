@@ -100,6 +100,7 @@ fn a_widget_says_what_it_does_not_know() {
         ("Reserve unknown", 1),
         ("Containers unknown", 1),
         ("World events unknown", 1),
+        ("Ebon Gate merchants unknown", 1),
         ("Pulse ?", 1),
     ] {
         assert_eq!(harness.query_all_by_label(label).count(), count, "{label}");

@@ -26,6 +26,7 @@ pub mod inventory;
 pub mod merge;
 mod object_menu;
 pub mod perf;
+pub mod picture;
 mod run;
 pub mod settings;
 pub mod sorter;

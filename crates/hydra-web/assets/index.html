@@ -119,6 +119,7 @@
     <section data-part="cooldowns"><h2>Cooldowns</h2><div id="drawer-cooldowns" class="effect-list"></div></section>
     <section data-part="injuries"><h2>Injuries</h2><div id="drawer-injuries" class="injuries-body"></div></section>
     <section data-part="known-spells"><h2>Known spells</h2><div id="drawer-known-spells" class="spell-list"></div></section>
+    <section data-part="eg-merchants"><h2>Ebon Gate merchants</h2><div id="drawer-eg-merchants" class="merchant-list"></div></section>
     <section data-part="inventory"><h2>Inventory</h2><button id="drawer-inventory" class="drawer-link" type="button">Open the inventory ›</button></section>
     <section data-part="tasks"><h2>Tasks</h2><button id="drawer-tasks" class="drawer-link" type="button">Open the tasks ›</button></section>
   </div>
@@ -206,6 +207,10 @@
         <section class="pane" data-module="known-spells" aria-labelledby="known-spells-heading">
           <header class="pane-header"><h2 id="known-spells-heading">Known Spells</h2></header>
           <div id="known-spells-output" class="pane-output spell-list" data-module-body></div>
+        </section>
+        <section class="pane" data-module="eg-merchants" aria-labelledby="eg-merchants-heading">
+          <header class="pane-header"><h2 id="eg-merchants-heading">Ebon Gate Merchants</h2></header>
+          <div id="eg-merchants-output" class="pane-output merchant-list" data-module-body></div>
         </section>
         <section class="pane compass-pane" data-module="compass" aria-labelledby="compass-heading">
           <header class="pane-header"><h2 id="compass-heading">Compass</h2></header>
@@ -380,6 +385,7 @@
       </div>
       <h2>Also</h2>
       <label class="hl-field">Rumble pattern <input id="hl-rumble" class="hl-input" placeholder="short, long, double, or the controller file's" autocapitalize="off" spellcheck="false"></label>
+      <label class="hl-field">Picture after the line <input id="hl-picture" class="hl-input" placeholder="https address, data URI, or a file in the pictures folder" autocapitalize="off" spellcheck="false"></label>
       <div class="set-row">
         <label class="hl-field">Cooldown seconds <input id="hl-cooldown" class="hl-input" type="number" min="0" step="0.5" placeholder="3"></label>
         <label class="hl-field">Volume % <input id="hl-volume" class="hl-input" type="number" min="0" max="100" placeholder="100"></label>

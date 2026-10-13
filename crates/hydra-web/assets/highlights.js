@@ -314,6 +314,7 @@ export class HighlightEditor {
       $(clear).checked = form[key]?.clear === true;
     }
     $("hl-rumble").value = form.rumble ?? "";
+    $("hl-picture").value = form.picture ?? "";
     numbered("hl-cooldown", form.cooldown);
     numbered("hl-volume", form.volume);
     $("hl-speak-on").checked = form.speak != null;
@@ -410,6 +411,7 @@ export class HighlightEditor {
       flag: mark("hl-flag", "hl-flag-seconds", "hl-flag-clear"),
       status: mark("hl-status", "hl-status-seconds", "hl-status-clear"),
       rumble: $("hl-rumble").value.trim(),
+      picture: $("hl-picture").value.trim(),
       cooldown: number("hl-cooldown"),
       volume: number("hl-volume"),
       speak: given("hl-speak-on", "hl-speak"),

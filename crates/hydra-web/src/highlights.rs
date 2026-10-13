@@ -78,6 +78,9 @@ pub struct Form {
     pub status: Option<MarkForm>,
     /// A rumble pattern's name; empty, none.
     pub rumble: String,
+    /// The picture placed in the story after the line found: an https
+    /// address, a data URI, or a file in the pictures folder; empty, none.
+    pub picture: String,
     /// Seconds before its sound, banner or notification comes again; none, 3.
     pub cooldown: Option<f64>,
     /// How loud the sound plays, a percent; none, 100.
@@ -175,6 +178,7 @@ impl Form {
             flag: rule.flag.as_ref().map(MarkForm::of),
             status: rule.status.as_ref().map(MarkForm::of),
             rumble: rule.rumble.clone().unwrap_or_default(),
+            picture: rule.picture.clone().unwrap_or_default(),
             cooldown: rule.cooldown,
             volume: rule.volume,
             speak: said(rule.speak.as_ref()),
@@ -236,6 +240,7 @@ impl Form {
         rule.flag = self.flag.as_ref().and_then(MarkForm::mark);
         rule.status = self.status.as_ref().and_then(MarkForm::mark);
         rule.rumble = given(&self.rumble);
+        rule.picture = given(&self.picture);
         rule.cooldown = self
             .cooldown
             .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
@@ -449,6 +454,7 @@ mod tests {
             "[highlight.stun]\nregex = 'stunned for ([0-9]+)'\nsend = 'stand'\napproved = 'stand'\n\
              origin = 'friend.toml'\ntimer = 'stun'\nseconds = 10\ncaught = '$1'\n\
              flag = 'down'\nstatus = { name = 'hurt', seconds = 30 }\nrumble = 'short'\n\
+             picture = 'ebon/pumpkin.png'\n\
              cooldown = 5.0\nvolume = 50\ncharacters = ['Nisugi']\n\
              [highlight.stun.when]\ntype = 'indicator'\nid = 'stunned'\n",
         )
@@ -475,6 +481,7 @@ mod tests {
             Some(30)
         );
         assert_eq!(form.rumble, "short");
+        assert_eq!(form.picture, "ebon/pumpkin.png");
         assert_eq!(form.cooldown, Some(5.0));
         assert_eq!(form.volume, Some(50));
         assert_eq!(form.characters, "Nisugi");
@@ -492,6 +499,7 @@ mod tests {
             })
         );
         assert_eq!(rule.characters, ["Nisugi"]);
+        assert_eq!(rule.picture.as_deref(), Some("ebon/pumpkin.png"));
         // A send changed on the page is the one approved.
         let mut changed = form.clone();
         changed.send = "stand\rlook".to_owned();

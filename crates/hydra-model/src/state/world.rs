@@ -1,11 +1,14 @@
 //! What the game says of the world rather than the character: when the next
-//! pulse comes, and the world events under way.
+//! pulse comes, the world events under way, and the Ebon Gate merchants at
+//! work ([`merchants`]).
 //!
 //! A `<pulse min= max=>` bounds when the *next* pulse arrives, anchored on the
 //! server clock at arrival; a `<worldEvent expires=>` lapses that many
 //! minutes after it arrived, and lapsed events are pruned when a new one
 //! comes. Here they are kept whole and filtered when read, so nothing is
 //! lost between two events.
+
+pub mod merchants;
 
 /// The last pulse the game announced, and so when the next is due.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +57,8 @@ pub struct World {
     pub pulse: Option<Pulse>,
     /// Every event announced, oldest first.
     events: Vec<WorldEvent>,
+    /// The Ebon Gate merchants at work.
+    pub merchants: merchants::Merchants,
 }
 
 /// The most events kept, lapsed or not: a bound on what a long run holds.

@@ -28,6 +28,8 @@ export const PANELS = [
   ["cooldowns", "Cooldowns", "right"],
   ["injuries", "Injuries", "right"],
   ["known-spells", "Known spells", "right"],
+  // Seasonal: hidden until the player puts it in a drawer.
+  ["eg-merchants", "Ebon Gate merchants", "hidden"],
   ["inventory", "Inventory", "right"],
   ["tasks", "Tasks", "right"],
 ];

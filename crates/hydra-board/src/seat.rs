@@ -530,10 +530,16 @@ async fn feed(
                             built = generation;
                             seat.story().highlight_with(Some(matcher));
                         }
-                        if let Event::Frame(frame) = &event
-                            && let hydra_protocol::Frame::LaunchUrl { url } = frame.as_ref()
-                        {
-                            seat.launched(url, &wake);
+                        if let Event::Frame(frame) = &event {
+                            match frame.as_ref() {
+                                hydra_protocol::Frame::LaunchUrl { url } => {
+                                    seat.launched(url, &wake);
+                                }
+                                hydra_protocol::Frame::EbonGateMerchant(said) => {
+                                    crate::merchants::heard(&seat, said, &highlights);
+                                }
+                                _ => {}
+                            }
                         }
                         hydra_mem::part(hydra_mem::Part::Story, || seat.story().hear(&event));
                         let heard = seat.story().take_merging();
@@ -612,6 +618,7 @@ mod tests {
                 Shown::Prompt(prompt) => prompt.clone(),
                 Shown::Gap => "[gap]".to_owned(),
                 Shown::Hydra(text) => format!("[hydra] {text}"),
+                Shown::Picture(picture) => format!("[picture] {}", picture.src),
                 Shown::Said(notice) => notice.lines().join(
                     "
 ",

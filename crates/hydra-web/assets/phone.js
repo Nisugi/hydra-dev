@@ -20,6 +20,7 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderMerchants,
   renderSpells,
   renderRoom,
   runsEl,
@@ -408,6 +409,7 @@ export class Phone {
     renderEffects($("drawer-cooldowns"), view, ["Cooldowns"], "No cooldowns");
     renderInjuries($("drawer-injuries"), view, this.play?.doll);
     renderSpells($("drawer-known-spells"), view, tapped);
+    renderMerchants($("drawer-eg-merchants"), view, tapped);
     for (const grid of document.querySelectorAll(".group-grid")) {
       this.actions.renderGroup(grid, grid.dataset.group);
     }

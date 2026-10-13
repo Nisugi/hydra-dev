@@ -8,6 +8,7 @@ import {
 const MODULE_LABELS = Object.freeze({
   "active-spells": "Active Spells",
   "known-spells": "Known Spells",
+  "eg-merchants": "Ebon Gate Merchants",
   cooldowns: "Cooldowns",
   combat: "Combat",
   compass: "Compass",

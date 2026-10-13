@@ -114,6 +114,15 @@ export const DEFAULT_DESPANA_LAYOUT = deepFreeze({
       after: null,
       order: ["map", "compass", "tasks", "inventory", "injuries", "known-spells"],
     },
+    {
+      id: "eg-merchants",
+      zone: "right",
+      index: 4,
+      weight: 120,
+      before: "known-spells",
+      after: null,
+      order: ["map", "compass", "tasks", "inventory", "injuries", "known-spells", "eg-merchants"],
+    },
   ],
 });
 

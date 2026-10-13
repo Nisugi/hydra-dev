@@ -158,6 +158,11 @@ pub struct Rule {
     /// `long`, `double`, or one of the controller file's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rumble: Option<String>,
+    /// A picture placed in the story after the line it found: an `https://`
+    /// address, a data URI, or a file in the pictures folder, as a script's
+    /// is (`crate::picture`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picture: Option<String>,
     /// Seconds before its sound, banner or notification comes again; 3
     /// unless said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,6 +236,7 @@ impl Default for Rule {
             notify: None,
             speak: None,
             rumble: None,
+            picture: None,
             when: None,
             rearm: None,
             cooldown: None,

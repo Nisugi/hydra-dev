@@ -31,6 +31,16 @@ fn bob() -> Rule {
 #[test]
 fn the_form_holds_every_part_of_a_highlight() {
     assert_eq!(Draft::of("Bob", &bob()).rule(), bob());
+    let pictured = Rule {
+        text: Some("pumpkin".to_owned()),
+        picture: Some("ebon/pumpkin.png".to_owned()),
+        ..Rule::default()
+    };
+    assert_eq!(
+        Draft::of("pumpkin", &pictured).rule(),
+        pictured,
+        "its picture"
+    );
     let pattern = Rule {
         regex: Some(r"^\[LNet\]".to_owned()),
         line: true,

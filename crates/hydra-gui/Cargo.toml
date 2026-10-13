@@ -51,8 +51,12 @@ toml = "1"
 # builds, with no feature of its own, so nothing new is built.
 winit = { version = "0.30", default-features = false }
 # A bar's overlay and a doll's picture, images the player puts in the data
-# folder: the version and the one format eframe already builds.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# folder, in the format eframe already builds; and a picture a script places
+# in the story, in any of the four a frontend draws.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+# A story picture carried in its line, as a data URI: the version hydra-net
+# already builds.
+base64 = "0.22"
 # The web page's address as a code a phone's camera opens, drawn by the hub.
 qrcode = { version = "0.14", default-features = false }
 # A frame pack fetched on a click from the studio's catalogue: the HTTP

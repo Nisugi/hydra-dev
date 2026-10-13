@@ -191,7 +191,8 @@ pub struct GameState {
     pub character: Character,
     /// The containers and what is in them.
     pub inventory: Inventory,
-    /// What the game says of the world: pulses, world events.
+    /// What the game says of the world: pulses, world events, the Ebon Gate
+    /// merchants.
     pub world: world::World,
     /// The server's idle warning, when it gave one.
     idle_warning: IdleWarning,
@@ -351,6 +352,8 @@ impl GameState {
             } => self
                 .world
                 .announced(self.game_time, realm, *expires_min, text),
+            // Minutes from now: from the game's time now, as a pulse's.
+            Frame::EbonGateMerchant(said) => self.world.merchants.told(self.game_time_now(), said),
             _ => {}
         }
         false

@@ -173,6 +173,16 @@ pub(super) fn draw(
             return sent;
         }
         Widget::WorldEvents => scrolled(ui, &mut |ui| status::world_events(ui, state)),
+        // Another character's links only show: its ids are not this
+        // window's to send.
+        Widget::EbonGateMerchants => {
+            let mut clicked = None;
+            let own = seen.who.is_none();
+            scrolled(ui, &mut |ui| {
+                clicked = super::merchants::merchants(ui, id, state, own);
+            });
+            return clicked;
+        }
         Widget::Story => {
             return super::lines::story(ui, seen.story, (seen.open, seen.hydra), (id, lines));
         }

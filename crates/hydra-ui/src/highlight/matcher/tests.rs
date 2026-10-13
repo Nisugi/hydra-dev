@@ -227,6 +227,7 @@ fn a_hidden_line_still_calls_and_what_is_off_or_not_its_is_not_built() {
             notify: Some("look!".to_owned()),
             speak: None,
             rumble: None,
+            picture: None,
             cooldown: Duration::from_secs(3),
             timer: None,
             flag: None,

@@ -17,6 +17,14 @@
 //!   zoom.
 //! - **Volume**: how loud every highlight's sound plays, a percent, 100
 //!   unless chosen; a highlight's own percent is of this.
+//! - **Ebon Gate merchants**: when one opens for business, a banner in the
+//!   window of each character the game tells, and a notification from the
+//!   computer, once however many it tells (`crate::merchants`); each on
+//!   unless switched off.
+//! - **Pictures in the story**: the pictures scripts place there, on unless
+//!   switched off; and the **pictures folder** a script's files may be read
+//!   from, with the folders inside it, none unless chosen
+//!   (`hydra_ui::picture`).
 //! - **The web page**: off unless switched on, and the port it is served
 //!   on, [`WEB_PORT`] unless chosen. On, any device on the home network
 //!   that has the pairing can play; the hub shows the address.
@@ -92,6 +100,14 @@ struct File {
     check_updates: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     update_when_idle: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merchant_banners: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    merchant_notices: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    story_pictures: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pictures_folder: Option<String>,
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -191,6 +207,34 @@ impl Own {
     #[must_use]
     pub fn updates_on_its_own(&self) -> bool {
         self.file.update_when_idle.unwrap_or(false)
+    }
+
+    /// Whether an Ebon Gate merchant opening shows a banner in each
+    /// character's window: on unless switched off.
+    #[must_use]
+    pub fn merchant_banners(&self) -> bool {
+        self.file.merchant_banners.unwrap_or(true)
+    }
+
+    /// Whether an Ebon Gate merchant opening is told by a notification from
+    /// the computer, once: on unless switched off.
+    #[must_use]
+    pub fn merchant_notices(&self) -> bool {
+        self.file.merchant_notices.unwrap_or(true)
+    }
+
+    /// Whether the pictures scripts place in the story are shown: on
+    /// unless switched off.
+    #[must_use]
+    pub fn story_pictures(&self) -> bool {
+        self.file.story_pictures.unwrap_or(true)
+    }
+
+    /// The folder a script's pictures may be read from, with the folders
+    /// inside it: none unless chosen.
+    #[must_use]
+    pub fn pictures_folder(&self) -> Option<PathBuf> {
+        self.file.pictures_folder.as_ref().map(PathBuf::from)
     }
 
     /// How large everything is drawn: 1 unless chosen.
@@ -331,9 +375,11 @@ impl Own {
                 },
                 self.zoom_row(),
                 self.volume_row(),
-                self.fresh_row(),
             ]
             .into_iter()
+            .chain(self.merchant_rows())
+            .chain(self.picture_rows())
+            .chain([self.fresh_row()])
             .chain(self.update_rows())
             .collect(),
         }
@@ -383,6 +429,100 @@ impl Own {
                 "Hydra fetches a newer release on its own, to run from its next start.".to_owned()
             }
             _ => "Hydra fetches a newer release only when asked.".to_owned(),
+        }))
+    }
+
+    /// The Ebon Gate merchants' rows of the page: the banner and the
+    /// notification.
+    fn merchant_rows(&self) -> [Row; 2] {
+        [
+            toggle(
+                "merchant_banners",
+                "Ebon Gate merchant banners",
+                "A banner in each character's window when an Ebon Gate merchant \
+                 opens for business.",
+                self.merchant_banners(),
+                self.file.merchant_banners,
+            ),
+            toggle(
+                "merchant_notices",
+                "Ebon Gate merchant notifications",
+                "A notification from the computer when an Ebon Gate merchant opens \
+                 for business: once, however many characters the game tells.",
+                self.merchant_notices(),
+                self.file.merchant_notices,
+            ),
+        ]
+    }
+
+    /// The *Pictures in the story* and *Pictures folder* rows of the page.
+    fn picture_rows(&self) -> [Row; 2] {
+        [
+            toggle(
+                "story_pictures",
+                "Pictures in the story",
+                "Show the pictures scripts place in the story: from an https address, \
+                 a data URI, or a file in the pictures folder.",
+                self.story_pictures(),
+                self.file.story_pictures,
+            ),
+            Row {
+                key: "pictures_folder".to_owned(),
+                label: "Pictures folder".to_owned(),
+                help: "The folder a script's pictures may be read from, with the folders \
+                       inside it. None unless chosen, and then no file is shown."
+                    .to_owned(),
+                kind: RowKind::Text,
+                value: Value::Text(self.file.pictures_folder.clone().unwrap_or_default()),
+                here: self.file.pictures_folder.is_some(),
+                from: None,
+            },
+        ]
+    }
+
+    /// The pictures folder set to `named`, a folder there is, or to none.
+    /// What was done.
+    fn set_pictures_folder(&mut self, named: Option<&str>) -> Result<String, String> {
+        if let Some(path) = named
+            && !Path::new(path).is_dir()
+        {
+            return Err(format!("There is no folder at {path}."));
+        }
+        let mut file = self.file.clone();
+        file.pictures_folder = named.map(str::to_owned);
+        self.keep(file)?;
+        Ok(match named {
+            Some(path) => format!("Pictures are read from {path} and the folders inside it."),
+            None => "No pictures folder is set: no script's file is shown.".to_owned(),
+        })
+    }
+
+    /// The merchants' switch `key` turned to `on`, or back to its own;
+    /// `None` for another key.
+    fn merchant_change(&mut self, key: &str, on: Option<bool>) -> Option<Result<String, String>> {
+        let mut file = self.file.clone();
+        match key {
+            "merchant_banners" => file.merchant_banners = on.filter(|on| !on),
+            "merchant_notices" => file.merchant_notices = on.filter(|on| !on),
+            "story_pictures" => file.story_pictures = on.filter(|on| !on),
+            _ => return None,
+        }
+        if let Err(why) = self.keep(file) {
+            return Some(Err(why));
+        }
+        Some(Ok(match key {
+            "story_pictures" if self.story_pictures() => {
+                "The pictures scripts place in the story are shown.".to_owned()
+            }
+            "story_pictures" => "No picture a script places in the story is shown.".to_owned(),
+            "merchant_banners" if self.merchant_banners() => {
+                "An Ebon Gate merchant opening shows a banner.".to_owned()
+            }
+            "merchant_banners" => "An Ebon Gate merchant opening shows no banner.".to_owned(),
+            _ if self.merchant_notices() => {
+                "An Ebon Gate merchant opening is told by a notification.".to_owned()
+            }
+            _ => "An Ebon Gate merchant opening is told by no notification.".to_owned(),
         }))
     }
 
@@ -449,6 +589,7 @@ impl Own {
             "volume" => Some(self.set_volume_named(named)),
             "zoom" => Some(self.set_zoom_named(named)),
             "fresh_after" => Some(self.set_fresh_named(named)),
+            "pictures_folder" => Some(self.set_pictures_folder(named)),
             _ => None,
         }
     }
@@ -561,6 +702,9 @@ impl Own {
             Some(other) => return Err(format!("{key} is on or off, not {other}.")),
         };
         if let Some(done) = self.update_change(key, on) {
+            return done;
+        }
+        if let Some(done) = self.merchant_change(key, on) {
             return done;
         }
         match key {
@@ -794,6 +938,81 @@ mod tests {
         assert!(own.change("check_updates", Some("on")).is_ok());
         assert!(own.change("update_when_idle", None).is_ok());
         assert_eq!(updates(&data), (true, false));
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "the defaults are written by leaving them out"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// A merchant's banner and notification are each on unless switched
+    /// off, both on the page; switched back on, the file holds nothing.
+    #[test]
+    fn the_merchants_switches_are_kept() {
+        let data = std::env::temp_dir().join(format!("hydra-own-merchants-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let mut own = Own::load(&data);
+        assert!(
+            own.merchant_banners() && own.merchant_notices(),
+            "on by default"
+        );
+        let keys: Vec<String> = own
+            .page(&[], None)
+            .rows
+            .into_iter()
+            .map(|row| row.key)
+            .collect();
+        assert!(keys.contains(&"merchant_banners".to_owned()), "{keys:?}");
+        assert!(keys.contains(&"merchant_notices".to_owned()), "{keys:?}");
+        assert!(own.change("merchant_banners", Some("off")).is_ok());
+        assert!(own.change("merchant_notices", Some("off")).is_ok());
+        let kept = Own::load(&data);
+        assert!(!kept.merchant_banners() && !kept.merchant_notices());
+        assert!(own.change("merchant_notices", Some("soon")).is_err());
+        assert!(own.change("merchant_banners", Some("on")).is_ok());
+        assert!(own.change("merchant_notices", None).is_ok());
+        assert!(own.merchant_banners() && own.merchant_notices());
+        assert_eq!(
+            std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
+            Some(""),
+            "the defaults are written by leaving them out"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Pictures are shown unless switched off; the folder is none unless
+    /// chosen, only a folder there is, and none again when cleared.
+    #[test]
+    fn the_pictures_settings_are_kept() {
+        let data = std::env::temp_dir().join(format!("hydra-own-pictures-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let pictures = data.join("pictures");
+        std::fs::create_dir_all(&pictures).expect("made");
+        let mut own = Own::load(&data);
+        assert!(own.story_pictures(), "on by default");
+        assert_eq!(own.pictures_folder(), None, "none unless chosen");
+        assert!(own.change("story_pictures", Some("off")).is_ok());
+        assert!(!Own::load(&data).story_pictures());
+        assert!(
+            own.change(
+                "pictures_folder",
+                Some(&data.join("none").to_string_lossy())
+            )
+            .is_err(),
+            "no folder there"
+        );
+        assert!(
+            own.change("pictures_folder", Some(&pictures.to_string_lossy()))
+                .is_ok()
+        );
+        assert_eq!(Own::load(&data).pictures_folder(), Some(pictures.clone()));
+        assert!(
+            own.change("pictures_folder", Some("  ")).is_ok(),
+            "blank is none"
+        );
+        assert_eq!(own.pictures_folder(), None);
+        assert!(own.change("story_pictures", None).is_ok());
         assert_eq!(
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some(""),

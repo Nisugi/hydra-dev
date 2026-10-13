@@ -909,6 +909,16 @@ impl App {
         self.placements.drawn_at(context.zoom_factor());
         self.wear_theme(&context);
         self.sessions.highlights().set_volume(self.own.volume());
+        self.sessions
+            .highlights()
+            .set_merchants(self.own.merchant_banners(), self.own.merchant_notices());
+        crate::story_picture::set_rules(
+            &context,
+            crate::story_picture::Rules {
+                shown: self.own.story_pictures(),
+                folder: self.own.pictures_folder(),
+            },
+        );
         // Every window drawn at the zoom kept: egui draws them all at one.
         if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
             context.set_zoom_factor(self.own.zoom());

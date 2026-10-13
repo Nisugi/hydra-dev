@@ -154,6 +154,7 @@ pub(super) fn story(
             .iter()
             .filter_map(|(_, shown)| said(shown, (open, hydra), options)),
     );
+    let pictures = crate::story_picture::rules(ui.ctx()).shown;
     super::split::scrolled(ui, id.with("story"), first, scroll, |ui, tops| {
         tops.look(&options);
         let mut prompts = Prompts::default();
@@ -190,6 +191,8 @@ pub(super) fn story(
                     prompts.said();
                     true
                 }
+                // Switched off on the Window page, a picture takes no room.
+                Shown::Picture(_) => pictures,
             };
             if !draws {
                 continue;
@@ -219,6 +222,7 @@ pub(super) fn story(
                 Shown::Said(notice) => {
                     clicked = clicked.take().or(notice_lines(ui, notice));
                 }
+                Shown::Picture(picture) => crate::story_picture::draw(ui, picture),
             };
             // Each line by its own number, never its place: a selection is
             // kept by the ids of the lines it runs between, and a place's

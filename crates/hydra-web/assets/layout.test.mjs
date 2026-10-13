@@ -135,6 +135,7 @@ test("factory workspace matches the proven Calvix starting layout", () => {
       { id: "compass", zone: "right", weight: 110 },
       { id: "inventory", zone: "right", weight: 125 },
       { id: "known-spells", zone: "right", weight: 78 },
+      { id: "eg-merchants", zone: "right", weight: 120 },
     ],
   );
 });

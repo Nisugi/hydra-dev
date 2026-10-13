@@ -323,8 +323,9 @@ fn offered_codes_are_extracted_case_sensitively() {
 fn the_client_banner_requests_the_wrayth_extended_feed() {
     assert!(CLIENT_BANNER.contains("/FE:WRAYTH"), "{CLIENT_BANNER}");
     assert!(
-        CLIENT_BANNER.contains("/VERSION:1.0.1.28"),
-        "{CLIENT_BANNER}"
+        CLIENT_BANNER.contains("/VERSION:saga-0.10.4 /P:SAGA"),
+        "the newest client the game knows, so its feeds are not withheld: \
+         {CLIENT_BANNER}"
     );
     assert!(
         CLIENT_BANNER.contains("/XML"),

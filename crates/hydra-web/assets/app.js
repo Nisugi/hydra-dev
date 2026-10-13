@@ -28,6 +28,7 @@ import {
   renderHands,
   renderHotbars,
   renderInjuries,
+  renderMerchants,
   renderSpells,
   renderRoom,
   renderVitals,
@@ -603,6 +604,7 @@ register("cooldowns", ["view"], (body) =>
 );
 register("conditions", ["view"], (body) => renderConditions(body, play.view));
 register("known-spells", ["view"], (body) => renderSpells(body, play.view, tapped));
+register("eg-merchants", ["view"], (body) => renderMerchants(body, play.view, tapped));
 register("injuries", ["view"], (body) => renderInjuries(body, play.view, play.doll));
 register("hotbars", ["hotbars"], (body) => renderHotbars(body, play.hotbars, press));
 

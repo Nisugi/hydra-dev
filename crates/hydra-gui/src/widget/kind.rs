@@ -129,6 +129,8 @@ pub(crate) enum Widget {
     Pulse,
     /// The world events under way.
     WorldEvents,
+    /// The Ebon Gate merchants at work (`widget/merchants.rs`).
+    EbonGateMerchants,
     /// One of the game's own dialogs, by its id: the Betrayer panel, the
     /// combat panel, one an event adds; offered once the game has sent it.
     Dialog(String),
@@ -300,6 +302,7 @@ impl Widget {
             Widget::Resources,
             Widget::Objectives,
             Widget::WorldEvents,
+            Widget::EbonGateMerchants,
             dialog("BetrayerPanel"),
             dialog("befriend"),
             Widget::Society,
@@ -431,6 +434,7 @@ impl Widget {
             Widget::Bestiary => "Bestiary",
             Widget::Pulse => "Pulse timer",
             Widget::WorldEvents => "World events",
+            Widget::EbonGateMerchants => "Ebon Gate merchants",
             Widget::Indicator(indicator) => indicator.name(),
             Widget::Statuses => "Custom statuses",
             Widget::CustomIndicator => super::custom_indicator::UNNAMED,
@@ -496,6 +500,7 @@ impl Widget {
             Widget::Resources
             | Widget::Objectives
             | Widget::WorldEvents
+            | Widget::EbonGateMerchants
             | Widget::Society
             | Widget::EncumbranceDetail
             | Widget::Mind
@@ -679,6 +684,7 @@ impl Widget {
             Widget::Trainer => (460.0, 380.0),
             Widget::Bestiary => (420.0, 320.0),
             Widget::WorldEvents => (300.0, 80.0),
+            Widget::EbonGateMerchants => (300.0, 200.0),
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)
             }

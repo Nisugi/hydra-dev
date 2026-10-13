@@ -277,3 +277,33 @@ fn a_line_never_shown_is_shown_whichever_view_is_on_at_the_end() {
         "{shown:?}"
     );
 }
+
+/// A picture a script placed: in Lich's view, Lich's copy is shown and the
+/// game's is not; in the game's, Lich's own is shown beside the game's.
+#[test]
+fn a_scripts_picture_is_shown_once_in_either_view() {
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, "<sagaImage src=\"game.png\"/>\n");
+    lich(&mut story, "<sagaImage src=\"lich.png\"/>\n", Mark::Lich);
+    let pictures = |story: &Story| -> Vec<String> {
+        story
+            .lines
+            .iter()
+            .filter_map(|(_, shown)| match shown {
+                Shown::Picture(picture) => Some(picture.src.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(pictures(&story), ["lich.png"], "Lich's view");
+
+    story.hear(&Event::LichView(View::Game));
+    lich(&mut story, "<sagaImage src=\"own.png\"/>\n", Mark::Lich);
+    lich(&mut story, "<sagaImage src=\"copy.png\"/>\n", Mark::Game);
+    assert_eq!(
+        pictures(&story),
+        ["lich.png", "own.png"],
+        "the game's view: Lich's own, not its copy of the game's"
+    );
+}

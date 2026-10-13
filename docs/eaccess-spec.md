@@ -30,7 +30,7 @@ close the eAccess socket
 
 TCP connect GAMEHOST:GAMEPORT         (plain TCP, not TLS)
   -> <KEY>\n
-  -> /FE:WRAYTH /VERSION:1.0.1.28 /P:WIN_UNKNOWN /XML\n
+  -> /FE:WRAYTH /VERSION:saga-0.10.4 /P:SAGA /XML\n
   -> <c>\n, ~300 ms, <c>\n
 game stream begins: <mode id="GAME"/>
 ```
@@ -462,17 +462,19 @@ The game socket is plain TCP. Send, each as one write:
 
 ```
 <KEY>\n
-/FE:WRAYTH /VERSION:1.0.1.28 /P:WIN_UNKNOWN /XML\n
+/FE:WRAYTH /VERSION:saga-0.10.4 /P:SAGA /XML\n
 <c>\n
 (about 300 ms)
 <c>\n
 ```
 
-- **The banner selects the feed.** `/FE:WRAYTH /VERSION:1.0.1.28` makes the server send the
-  extended feed: `<pulse>`, `<exposeContainer>`, `<inventoryManager>`. The server echoes the
-  version back as `<settingsInfo client='1.0.1.28' .../>`. There is no other negotiation. An
-  older banner (`/FE:STORMFRONT /VERSION:1.0.1.26`) gets a reduced feed. With a wrong banner
-  the server does not enable XML at all.
+- **The banner selects the feed.** `/FE:WRAYTH` with a current version makes the server send
+  the extended feed: `<pulse>`, `<exposeContainer>`, `<inventoryManager>`.
+  `/VERSION:saga-0.10.4 /P:SAGA` names the newest client the game knows, so a feed the game
+  adds for that client (`<egMerchant>`) is not withheld. The server echoes the version back as
+  `<settingsInfo client='...' .../>`. There is no other negotiation. An older banner
+  (`/FE:STORMFRONT /VERSION:1.0.1.26`) gets a reduced feed. With a wrong banner the server does
+  not enable XML at all.
 - **LF line endings work.** CRLF is also accepted.
 - **Trim the key first.** Appending `\n` to a key that already ends in a newline sends two.
 - **The two `<c>` lines are not needed to log in, but are needed to play.** Tested both

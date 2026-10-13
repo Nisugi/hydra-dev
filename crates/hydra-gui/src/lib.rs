@@ -42,6 +42,7 @@ mod placement;
 mod play;
 mod settings_menu;
 mod snap;
+mod story_picture;
 mod surveyor;
 mod teams;
 mod text;

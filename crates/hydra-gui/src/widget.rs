@@ -33,6 +33,7 @@ pub(crate) mod labels;
 mod lines;
 mod listed;
 mod lists;
+mod merchants;
 pub(crate) mod minimap;
 pub(crate) mod quick;
 mod room;

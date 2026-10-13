@@ -85,7 +85,7 @@ impl Parser {
     }
 
     /// The stream text currently belongs to; `""` is the main window.
-    fn current_stream(&self) -> String {
+    pub(super) fn current_stream(&self) -> String {
         self.streams
             .last()
             .map(|s| s.id.clone())

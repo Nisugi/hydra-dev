@@ -1,13 +1,14 @@
 //! The highlights every character's story looks through, shared between the
 //! window, which reads the file when it changes, and each character's feed,
 //! which builds its own from them; and the desk that plays their sounds and
-//! shows their notifications.
+//! shows their notifications, and what Hydra calls attention to beside them:
+//! an Ebon Gate merchant opening, told once however many characters hear it.
 //!
 //! The feed runs whether the character's window is open or not, so a
 //! character nobody is watching still sounds.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -43,6 +44,14 @@ struct Shared {
     /// Until when what the highlights call for is let go of rather than
     /// done: the text a phone catches up on as it wakes.
     hushed_until: Mutex<Option<Instant>>,
+    /// Whether an Ebon Gate merchant opening shows a banner in each
+    /// character's window: the Window page's.
+    merchant_banners: AtomicBool,
+    /// Whether it is told by a notification from the computer, once.
+    merchant_notices: AtomicBool,
+    /// The calls made once for every character: each one's key, and until
+    /// when another by it is let go of.
+    once: Mutex<Vec<(Instant, String)>>,
 }
 
 impl Default for Shared {
@@ -53,6 +62,9 @@ impl Default for Shared {
             desk: OnceLock::new(),
             volume: AtomicU8::new(100),
             hushed_until: Mutex::default(),
+            merchant_banners: AtomicBool::new(true),
+            merchant_notices: AtomicBool::new(true),
+            once: Mutex::default(),
         }
     }
 }
@@ -153,6 +165,44 @@ impl Highlights {
             .is_some_and(|until| Instant::now() < until)
     }
 
+    /// Whether an Ebon Gate merchant opening shows a banner in each
+    /// character's window, and a notification from the computer: the Window
+    /// page's. Both are on until set.
+    pub fn set_merchants(&self, banners: bool, notices: bool) {
+        self.0.merchant_banners.store(banners, Ordering::Relaxed);
+        self.0.merchant_notices.store(notices, Ordering::Relaxed);
+    }
+
+    /// Whether a merchant opening shows a banner in each character's window.
+    #[must_use]
+    pub fn merchant_banners(&self) -> bool {
+        self.0.merchant_banners.load(Ordering::Relaxed)
+    }
+
+    /// Whether a merchant opening is told by a notification from the
+    /// computer.
+    #[must_use]
+    pub fn merchant_notices(&self) -> bool {
+        self.0.merchant_notices.load(Ordering::Relaxed)
+    }
+
+    /// `character` called for `call`, unless a call by `key` was made in the
+    /// last `within`, for this character or another: one thing the game
+    /// tells every character, called for once. Whether it was made.
+    pub fn call_once(&self, key: &str, within: Duration, character: &str, call: Call) -> bool {
+        let now = Instant::now();
+        {
+            let mut once = self.0.once.lock().unwrap_or_else(PoisonError::into_inner);
+            once.retain(|(until, _)| *until > now);
+            if once.iter().any(|(_, made)| made == key) {
+                return false;
+            }
+            once.push((now + within, key.to_owned()));
+        }
+        self.call(character, call);
+        true
+    }
+
     /// `character`'s highlight called for `call`.
     pub fn call(&self, character: &str, call: Call) {
         if let Some(desk) = self.0.desk.get() {
@@ -237,5 +287,45 @@ mod tests {
         assert!(highlights.hushed());
         highlights.hush_for(Duration::ZERO);
         assert!(!highlights.hushed(), "a hush runs out");
+    }
+
+    /// A call made once for every character is made by the first to ask,
+    /// and let go of for the others until its time is up.
+    #[test]
+    fn a_call_once_is_made_once() {
+        let highlights = Highlights::default();
+        let call = || Call {
+            name: "Ebon Gate merchant".to_owned(),
+            sound: None,
+            volume: None,
+            notify: Some("Open!".to_owned()),
+            speak: None,
+            rumble: None,
+        };
+        let minute = Duration::from_mins(1);
+        assert!(highlights.call_once("tinker", minute, "Ashryn", call()));
+        assert!(
+            !highlights.call_once("tinker", minute, "Dicate", call()),
+            "told already"
+        );
+        assert!(
+            highlights.call_once("baker", minute, "Dicate", call()),
+            "another"
+        );
+        assert!(highlights.call_once("cook", Duration::ZERO, "Ashryn", call()));
+        assert!(
+            highlights.call_once("cook", Duration::ZERO, "Dicate", call()),
+            "its time was up"
+        );
+    }
+
+    /// Merchants' banners and notices are on until the Window page says.
+    #[test]
+    fn merchants_are_told_until_switched_off() {
+        let highlights = Highlights::default();
+        assert!(highlights.merchant_banners() && highlights.merchant_notices());
+        highlights.set_merchants(false, true);
+        assert!(!highlights.merchant_banners());
+        assert!(highlights.merchant_notices());
     }
 }

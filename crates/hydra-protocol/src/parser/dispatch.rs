@@ -56,7 +56,7 @@ use super::compass::directions;
 use super::inner::{children, inner_text, open_tag};
 use super::markup::is_markup;
 use super::thin::thin_frame;
-use crate::frame::{Frame, ProgressBar};
+use crate::frame::{EbonGateMerchant, Frame, MerchantStatus, ProgressBar};
 use crate::numbers::{parse_amount, parse_duration_secs};
 use crate::runs::Runs;
 use crate::tags;
@@ -165,6 +165,7 @@ impl Parser {
                 self.flush(buffer, frames);
                 self.inline_paired(tag, frames);
             }
+            "egMerchant" => self.eg_merchant(tag, buffer, frames),
             // Also one line, always: even a 60-item menu arrives on one.
             // Assembled rather than emitted per-tag, so the coordinates stay
             // attached to the menu that answers for them.
@@ -247,6 +248,12 @@ impl Parser {
     /// (`emit.rs`).
     fn thin(&mut self, name: &str, tag: &str, buffer: &mut String, frames: &mut Vec<Frame>) {
         self.flush(buffer, frames);
+        // A picture is placed in the stream it came in, which only the
+        // parser knows.
+        if matches!(name, "sagaImage" | "sagaimage") {
+            frames.push(Frame::InlineImage(inline_image(tag, self.current_stream())));
+            return;
+        }
         frames.push(thin_frame(name, tag, self.dialog.as_deref()));
         if name.eq_ignore_ascii_case("openDialog") {
             self.panel = !tag.ends_with("/>");
@@ -374,28 +381,30 @@ impl Parser {
         // model. Emitted here rather than inside `parse_runs_reporting`
         // because only the caller knows which frame the body belonged to, and
         // an unmodelled tag shows *after* the thing it was found in.
-        for raw in unmodelled {
-            let name = text::tag_name(&raw).to_owned();
-            if tags::is_known(&name) {
-                // **Typed, not `Structural`, where the tag has a frame.**
-                // `Frame::structural` is the floor, and for a tag with no frame
-                // of its own it still is. But a tag that HAS a modelled frame
-                // must not lose it by virtue of where it appears.
-                //
-                // `<crtrStatus>` is why it matters: in recorded sessions
-                // nearly all of them (~99%) arrive inside a `<component>`,
-                // and only a few stand alone. Reported as `Structural`, its
-                // flags (`hostile`, `dead`, `stunned`, `prone`, `rooted`,
-                // `flying`, `inferior`, `immobile`) would be trapped in a raw
-                // string, and a consumer would have to re-tokenize markup to
-                // recover a fact the parser already had. Routing through
-                // `thin_frame` -- the same function the standalone path uses
-                // -- means one answer for one tag, wherever it sits.
-                frames.push(body_tag_frame(&name, &raw));
-            } else {
-                frames.push(Frame::UnknownTag { name, raw });
-            }
-        }
+        unmodelled_after(unmodelled, frames);
+    }
+
+    /// An `<egMerchant>`: its attributes from the open tag, its body as runs,
+    /// so a link in an announcement stays a link. Paired with its
+    /// announcement or rules as the body, or self-closing with none; on one
+    /// line, as every paired tag is.
+    fn eg_merchant(&mut self, tag: &str, buffer: &mut String, frames: &mut Vec<Frame>) {
+        self.flush(buffer, frames);
+        let open = open_tag(tag);
+        let mut unmodelled = Vec::new();
+        let text = self.parse_runs_reporting(&inner_text(tag), &mut unmodelled);
+        let trimmed = |name| text::attribute(open, name).map(|value| value.trim().to_owned());
+        let positive = |name| text::attribute_u32(open, name).filter(|&n| n > 0);
+        frames.push(Frame::EbonGateMerchant(EbonGateMerchant {
+            name: trimmed("name").unwrap_or_default(),
+            room: trimmed("room").unwrap_or_default(),
+            status: MerchantStatus::parse(&trimmed("status").unwrap_or_default()),
+            expires_min: positive("expires"),
+            time: positive("time"),
+            text,
+            attrs: text::attributes(open),
+        }));
+        unmodelled_after(unmodelled, frames);
     }
 
     /// A closing tag that is not markup.
@@ -560,6 +569,56 @@ fn body_tag_frame(name: &str, raw: &str) -> Frame {
         // arrive inside a `<component>`.
         "crtrStatus" => super::thin::thin_frame(name, raw, None),
         _ => Frame::structural(name, raw),
+    }
+}
+
+/// A `<sagaImage>` placed in `stream`: its size at most
+/// [`IMAGE_MOST`](crate::frame::IMAGE_MOST) each way, a size of zero or one
+/// not a number none.
+fn inline_image(tag: &str, stream: String) -> crate::frame::InlineImage {
+    let size = |name| {
+        text::attribute_u32(tag, name)
+            .filter(|&n| n > 0)
+            .map(|n| n.min(crate::frame::IMAGE_MOST))
+    };
+    crate::frame::InlineImage {
+        stream,
+        src: text::attribute(tag, "src")
+            .map(|src| src.trim().to_owned())
+            .unwrap_or_default(),
+        alt: text::attribute(tag, "alt")
+            .map(|alt| alt.trim().to_owned())
+            .filter(|alt| !alt.is_empty()),
+        width: size("width"),
+        height: size("height"),
+        attrs: text::attributes(tag),
+    }
+}
+
+/// The tags a body carried that its frame does not model, each a frame of
+/// its own, pushed after the frame the body belonged to.
+fn unmodelled_after(unmodelled: Vec<String>, frames: &mut Vec<Frame>) {
+    for raw in unmodelled {
+        let name = text::tag_name(&raw).to_owned();
+        if tags::is_known(&name) {
+            // **Typed, not `Structural`, where the tag has a frame.**
+            // `Frame::structural` is the floor, and for a tag with no frame
+            // of its own it still is. But a tag that HAS a modelled frame
+            // must not lose it by virtue of where it appears.
+            //
+            // `<crtrStatus>` is why it matters: in recorded sessions
+            // nearly all of them (~99%) arrive inside a `<component>`,
+            // and only a few stand alone. Reported as `Structural`, its
+            // flags (`hostile`, `dead`, `stunned`, `prone`, `rooted`,
+            // `flying`, `inferior`, `immobile`) would be trapped in a raw
+            // string, and a consumer would have to re-tokenize markup to
+            // recover a fact the parser already had. Routing through
+            // `thin_frame` -- the same function the standalone path uses
+            // -- means one answer for one tag, wherever it sits.
+            frames.push(body_tag_frame(&name, &raw));
+        } else {
+            frames.push(Frame::UnknownTag { name, raw });
+        }
     }
 }
 

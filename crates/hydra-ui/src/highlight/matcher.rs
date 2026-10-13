@@ -50,6 +50,8 @@ struct Built {
     notify: Option<super::Say>,
     speak: Option<super::Say>,
     rumble: Option<String>,
+    /// The picture it places after the line it found.
+    picture: Option<String>,
     cooldown: Duration,
     timer: Option<Timer>,
     /// What the words found are written as instead.
@@ -109,6 +111,9 @@ pub struct Fired {
     pub speak: Option<String>,
     /// The controller's rumble it plays, by its pattern's name.
     pub rumble: Option<String>,
+    /// The picture it places in the story, after the line it found: where
+    /// from, as a script's `src` is.
+    pub picture: Option<String>,
     /// How long before it calls again.
     pub cooldown: Duration,
     /// The timer it starts or clears.
@@ -230,6 +235,7 @@ impl Matcher {
             notify: built.notify.as_ref().and_then(|say| say.of(&built.name)),
             speak: built.speak.as_ref().and_then(|say| say.of(&built.name)),
             rumble: built.rumble.clone(),
+            picture: built.picture.clone(),
             cooldown: built.cooldown,
             timer: built.timing(""),
             flag: built.flag.clone(),
@@ -298,6 +304,7 @@ impl Matcher {
                 notify: built.notify.as_ref().and_then(|say| say.of(&text)),
                 speak: built.speak.as_ref().and_then(|say| say.of(&text)),
                 rumble: built.rumble.clone(),
+                picture: built.picture.clone(),
                 cooldown: built.cooldown,
                 timer: built.timing(&text),
                 flag: built.flag.clone(),
@@ -308,6 +315,7 @@ impl Matcher {
                 || calls.alert.is_some()
                 || calls.notify.is_some()
                 || calls.rumble.is_some()
+                || calls.picture.is_some()
                 || calls.timer.is_some()
                 || calls.flag.is_some()
                 || calls.status.is_some()
@@ -369,6 +377,7 @@ impl Built {
             notify: None,
             speak: None,
             rumble: None,
+            picture: None,
             cooldown: self.cooldown,
             flag: None,
             status: None,
@@ -443,6 +452,7 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
         || rule.alert.is_some()
         || rule.notify.is_some()
         || rule.rumble.is_some()
+        || rule.picture.is_some()
         || rule.timer.is_some()
         || rule.flag.is_some()
         || rule.status.is_some()
@@ -453,7 +463,7 @@ fn alone_does(rule: &Rule) -> Result<(), String> {
     if acts {
         Ok(())
     } else {
-        Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble or timer".to_owned())
+        Err("is a condition alone that does nothing: give it a banner, sound, notification, rumble, picture or timer".to_owned())
     }
 }
 
@@ -609,6 +619,12 @@ fn build(name: &str, rule: &Rule) -> Result<Built, String> {
             .as_deref()
             .map(str::trim)
             .filter(|rumble| !rumble.is_empty() && *rumble != "off")
+            .map(str::to_owned),
+        picture: rule
+            .picture
+            .as_deref()
+            .map(str::trim)
+            .filter(|picture| !picture.is_empty())
             .map(str::to_owned),
         cooldown,
         timer,

@@ -15,6 +15,7 @@ pub mod disk;
 pub mod highlights;
 pub mod hotbars;
 pub mod kept;
+pub mod merchants;
 pub mod own;
 pub mod pad;
 pub mod seat;

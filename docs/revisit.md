@@ -358,6 +358,12 @@ heading held in it, not over rooms alone. Open with it:
 
 ## Smaller findings not yet taken up
 
+- **A highlight that only speaks never speaks**
+  (`hydra-ui/src/highlight/matcher.rs`, `respond_in`): a line's call is
+  kept only when it has a sound, banner, notification, rumble, picture,
+  timer, flag, status or send, and speech is not in that list, so a
+  highlight whose one action is speech says nothing. A condition alone
+  with speech is taken (`fired_alone`).
 - **Routines that send again on an answer they do not know**
   (`hydra-travel/src/walk/routines`): the rune staircase, the altar
   levers, the signposts, the mirror and the bronze gate each send their
@@ -412,6 +418,38 @@ what the review said, to be confirmed first:
   fresh into the new program, and *Restart now* -- whether the hub of the
   process it starts comes to the front or waits behind other windows, and
   whether every character, with its team, logs back in.
+- **The Ebon Gate merchants** (`hydra-protocol`'s `egMerchant` arm,
+  `hydra-model/src/state/world/merchants.rs`, `hydra-board/src/merchants.rs`,
+  `hydra-gui/src/widget/merchants.rs`, the web page's `renderMerchants`):
+  the tag is read, the merchants kept and shown by the *Ebon Gate
+  merchants* widget and the page's module of that name (hidden until put
+  in place, in both the workspace and the phone's drawers), and an opening
+  called to
+  attention: a banner in each character's window and one notification from
+  the computer, each behind its switch on the Window page. Not yet seen in
+  recorded traffic. To see live: that the game sends `<egMerchant>` to
+  Hydra under its banner (`hydra-net`'s `CLIENT_BANNER`), what `room=`
+  holds (a room's name or a number), whether `time=` is the epoch second
+  the merchant opened (the one notification goes by it), and whether a
+  body ever runs past its line, which would make it a `MalformedTag`.
+  The switches reach the characters from the window: Hydra resting with
+  no window open has both on until one opens.
+- **Pictures in the story** (`hydra-protocol`'s `sagaImage`,
+  `hydra-ui/src/picture.rs`, `hydra-gui/src/story_picture.rs`): a picture a
+  Lich script places is drawn between the story's lines, from an https
+  address, a data URI or a file in the Window page's pictures folder.
+  Tested on data URIs and files; an https fetch has no test, since tests
+  reach no network. To see live: a script's https picture coming, a slow
+  host holding up only pictures, and a redirect. The web page draws them
+  too (`hydra-web`'s `story_line`, the page's `lineEl`): an https picture
+  fetched by the phone or browser itself, a data URI as written, and a
+  file of the folder read by Hydra and sent in its line as a data URI, at
+  most 2 MB. A highlight places one too (its `picture`, set in either
+  editor): after the line it found, named by the highlight; in Lich's view
+  that is after the game's line, which Lich's copy may follow. Known
+  limits: a stream's own widget shows no pictures (the
+  story does, unless the stream goes nowhere); a data URI is held to the
+  parser's 256 KB line; the newest 64 pictures are kept per window.
 - **A play window while the hub is hidden** (`hydra-gui/src/app.rs`,
   `App::close_or_hide`): the hub closed with another window open is hidden,
   and the play windows are drawn inside its frame. eframe repaints a hidden

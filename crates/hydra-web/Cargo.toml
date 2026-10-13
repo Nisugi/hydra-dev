@@ -26,6 +26,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The pairing: the version hydra-lich already builds.
 getrandom = "0.3"
+# A story picture from the pictures folder, sent to the page in its line as
+# a data URI: the version hydra-net already builds.
+base64 = "0.22"
 # The page announced on the home network (Bonjour), so the app lists this
 # Hydra: mDNS on a thread of its own, no async runtime.
 mdns-sd = { version = "0.21", default-features = false }

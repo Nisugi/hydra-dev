@@ -46,6 +46,10 @@ const MENU_FOR: Duration = Duration::from_secs(10);
 const PANEL_EVERY: Duration = Duration::from_millis(300);
 /// How often a page's hotbars files are looked at for a change.
 const HOTBARS_EVERY: Duration = Duration::from_secs(1);
+
+/// How often the Window page's picture settings are read again, while a
+/// character is shown.
+const PICTURES_EVERY: Duration = Duration::from_secs(2);
 /// The first number a page's object menus are asked by: well clear of a
 /// window's, which count from 1, so neither takes the other's answer.
 const FIRST_MENU: u32 = 900_000;
@@ -224,6 +228,8 @@ struct Page {
     out: Vec<Out>,
     /// It is on the device Hydra runs on: it may log a character in.
     here: bool,
+    /// The story's picture settings, and when they were last read.
+    pictures: (Option<Instant>, wire::Pictures),
 }
 
 /// The page's highlights editor, open.
@@ -272,6 +278,7 @@ pub async fn run<S>(
         highlights: None,
         out: vec![Out::Welcome { login: here }, Out::Themes { names: themes }],
         here,
+        pictures: (None, wire::Pictures::default()),
     };
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -348,6 +355,17 @@ impl Page {
         }
     }
 
+    /// The story's picture settings, read again from the Window page's file
+    /// at most every [`PICTURES_EVERY`].
+    fn pictures_now(&mut self) -> wire::Pictures {
+        let (read, pictures) = &mut self.pictures;
+        if read.is_none_or(|at| at.elapsed() >= PICTURES_EVERY) {
+            *read = Some(Instant::now());
+            *pictures = wire::Pictures::load(&self.server.data);
+        }
+        pictures.clone()
+    }
+
     /// Queue what changed since the page was last told.
     fn look(&mut self, hub_due: &mut Instant) {
         self.look_theme();
@@ -362,6 +380,10 @@ impl Page {
                 self.out.push(Out::Hub(hub));
             }
         }
+        if self.shown.is_none() {
+            return;
+        }
+        let pictures = self.pictures_now();
         let Some(shown) = &mut self.shown else {
             return;
         };
@@ -410,7 +432,7 @@ impl Page {
                     .filter(|(count, menu)| Some(*count) > asking.after && menu.id == number)
                     .map(|(_, menu)| menu.clone())
             });
-            (shown.follow.take(&story), answer, streams)
+            (shown.follow.take(&story, &pictures), answer, streams)
         };
         if let Some((from, lines)) = lines {
             self.out.push(Out::Lines { from, lines });

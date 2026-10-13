@@ -4,8 +4,9 @@
 //! re-exports this as `hydra_protocol::frame::Frame`.
 
 use super::{
-    ActiveEffect, Attrs, CmdListUpdate, DialogWidgets, InventoryResponse, ItemView, Link, Menu,
-    Objective, ObjectivesAction, ProgressBar, RoomMeta, TextFrame,
+    ActiveEffect, Attrs, CmdListUpdate, DialogWidgets, EbonGateMerchant, InlineImage,
+    InventoryResponse, ItemView, Link, Menu, Objective, ObjectivesAction, ProgressBar, RoomMeta,
+    TextFrame,
 };
 use crate::runs::Runs;
 
@@ -466,6 +467,12 @@ pub enum Frame {
         /// The tag's body as display text, nested markup removed.
         text: String,
     },
+    /// `<egMerchant name= room= status= expires= time=>`: an Ebon Gate
+    /// merchant opening, posting their rules, or closing.
+    EbonGateMerchant(EbonGateMerchant),
+    /// `<sagaImage src= alt= width= height=/>`, either spelling: a picture
+    /// placed in the text by a Lich script.
+    InlineImage(InlineImage),
     /// `<PantheonStatus value=>`.
     PantheonStatus {
         /// `value=` as a whole number; `0` when absent or not a number.

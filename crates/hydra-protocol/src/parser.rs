@@ -441,6 +441,8 @@ fn is_paired(tag: &str) -> bool {
             | "compDef"
             | "inv"
             | "worldEvent"
+            // A merchant's announcement or rules, with their links.
+            | "egMerchant"
             // A context menu's body is a run of `<mi>` children, so it is
             // captured whole and assembled in `dispatch.rs`. Without this the
             // items tokenize separately and arrive orphaned from the menu

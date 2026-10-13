@@ -150,6 +150,10 @@ pub enum Shown {
     /// Hydra's answer to something the player did -- a command typed --
     /// among the game's lines, as a script's own words are.
     Said(hydra_session::Notice),
+    /// A picture a script placed in the text, between the lines around it:
+    /// where it comes from is decided where it is drawn
+    /// ([`crate::picture`]).
+    Picture(hydra_protocol::frame::InlineImage),
 }
 
 /// What a window shows of one character's story.
@@ -199,6 +203,9 @@ pub struct Story {
     pub statuses: crate::condition::Flags,
     /// The game commands the triggers sent and not yet taken.
     sends: Vec<String>,
+    /// The pictures the highlights placed, each with its highlight's name,
+    /// to follow the lines they found.
+    pictures_due: Vec<(String, String)>,
     /// When the triggers last sent, for their pace.
     triggered_at: VecDeque<Instant>,
     /// When a send too many was last said to be dropped.
@@ -373,6 +380,7 @@ impl Story {
             .filter_map(|name| highlights.fired_alone(name))
             .collect();
         self.attend(fired);
+        self.place_pictures();
     }
 
     /// The world the highlights' conditions read: the character as last
@@ -399,6 +407,21 @@ impl Story {
         hydra_mem::part(hydra_mem::Part::Highlights, || {
             highlights.respond_in(line, world.as_ref())
         })
+    }
+
+    /// A banner shown as a highlight's is, saying `text`: what Hydra calls
+    /// the player's attention to without a highlight, such as an Ebon Gate
+    /// merchant opening.
+    pub fn alert(&mut self, text: String) {
+        self.alert_at(Instant::now(), text);
+    }
+
+    /// A banner from `at`, saying `text`: the newest [`MAX_ALERTS`] kept.
+    fn alert_at(&mut self, at: Instant, text: String) {
+        self.alerts.push_back((at, text));
+        while self.alerts.len() > MAX_ALERTS {
+            self.alerts.pop_front();
+        }
     }
 
     /// The banners still shown at `now`, oldest first.
@@ -503,13 +526,13 @@ impl Story {
             // A send shares its highlight's cooldown with what it calls for.
             self.send(fired.send.clone(), now);
             if let Some(alert) = fired.alert {
-                self.alerts.push_back((now, alert));
-                while self.alerts.len() > MAX_ALERTS {
-                    self.alerts.pop_front();
-                }
+                self.alert_at(now, alert);
             }
             if let Some(timing) = fired.timer {
                 self.timers.push(timing);
+            }
+            if let Some(picture) = fired.picture {
+                self.pictures_due.push((fired.name.clone(), picture));
             }
             if fired.sound.is_some()
                 || fired.notify.is_some()
@@ -710,7 +733,10 @@ impl Story {
                     Mark::Lich => Role::Own,
                     Mark::Unsure => Role::Guess,
                 };
-                if matches!(frame, Frame::Text(_) | Frame::ClearStream { .. }) {
+                if matches!(
+                    frame,
+                    Frame::Text(_) | Frame::ClearStream { .. } | Frame::InlineImage(_)
+                ) {
                     self.take(frame, role);
                 }
             }
@@ -812,6 +838,9 @@ impl Story {
                     self.beside.remove(id);
                 }
             }
+            // The game's copy is left out while Lich's text is shown: Lich's
+            // own shows it.
+            Frame::InlineImage(picture) if role != Role::Calls => self.pictured(picture, role),
             // The answer to Hydra's own request, which only the game gives.
             Frame::MenuResponse(menu) if role.games() => {
                 let count = self.menu.as_ref().map_or(0, |(count, _)| count + 1);
@@ -869,6 +898,7 @@ impl Story {
                     self.attend(fired);
                 }
             }
+            self.place_pictures();
             return;
         }
         if matches!(role, Role::Own | Role::Guess) {
@@ -919,11 +949,55 @@ impl Story {
                 .collect();
         }
         self.place(stream, lines, arrived);
+        self.place_pictures();
         // A line redirected goes to its stream's windows alone.
         for (to, runs) in redirected {
             self.merging.push((to.clone(), runs.clone()));
             self.streams.hear(&to, std::iter::once(runs));
         }
+    }
+
+    /// The pictures the highlights placed since, each after the lines it
+    /// found: in the story, named by its highlight.
+    fn place_pictures(&mut self) {
+        for (name, src) in std::mem::take(&mut self.pictures_due) {
+            self.since_prompt = true;
+            self.push(Shown::Picture(hydra_protocol::frame::InlineImage {
+                stream: String::new(),
+                src,
+                alt: Some(name),
+                width: None,
+                height: None,
+                attrs: Vec::new(),
+            }));
+            self.heard += 1;
+        }
+    }
+
+    /// A picture placed in its stream: the line under way there ends before
+    /// it, and it is shown in the story, between that line and the next,
+    /// unless its stream goes nowhere. A stream's own widget shows text
+    /// alone.
+    fn pictured(&mut self, picture: &hydra_protocol::frame::InlineImage, role: Role) {
+        let lines = if role.shown() {
+            &mut self.unfinished
+        } else {
+            &mut self.beside
+        };
+        if let Some(runs) = lines.remove(&picture.stream)
+            && !runs.is_empty()
+        {
+            self.finished(&picture.stream, &runs, role);
+        }
+        if matches!(
+            self.windows.route(&picture.stream, &|_| false),
+            Destination::Dropped
+        ) {
+            return;
+        }
+        self.since_prompt = true;
+        self.push(Shown::Picture(picture.clone()));
+        self.heard += 1;
     }
 
     /// The stream lines heard since this was last called, each with its
@@ -1095,6 +1169,7 @@ mod tests {
                 "
 ",
             ),
+            Shown::Picture(picture) => format!("[picture {}]", picture.src),
         }
     }
 
@@ -1481,6 +1556,101 @@ mod tests {
         assert_eq!(story.calls().len(), 1);
         story.see_at(seen(true), now + Duration::from_secs(2));
         assert!(story.calls().is_empty(), "still stunned");
+    }
+
+    /// A picture is shown between the lines around it: the line under way
+    /// ends before it, and the rest of its line is a line of its own. One
+    /// on a stream that goes nowhere is not shown.
+    #[test]
+    fn a_picture_is_shown_between_its_lines() {
+        let mut story = Story::default();
+        heard(
+            &mut story,
+            concat!(
+                "Before <sagaImage src=\"https://example.com/a.png\" alt=\"A\"/> after\n",
+                "<sagaImage src=\"b.png\"/>\n",
+                "<streamWindow id='room' title='Room' ifClosed='' resident='true'/>\n",
+                "<pushStream id=\"room\"/><sagaImage src=\"c.png\"/><popStream/>\n",
+                "The end.\n",
+            ),
+        );
+        assert_eq!(
+            shown(&story),
+            [
+                "Before ",
+                "[picture https://example.com/a.png]",
+                " after",
+                "[picture b.png]",
+                "The end.",
+            ]
+        );
+        let Some((_, Shown::Picture(picture))) = story.lines.get(1) else {
+            panic!("a picture");
+        };
+        assert_eq!(picture.alt.as_deref(), Some("A"));
+    }
+
+    /// A highlight's picture follows the line it found, named by the
+    /// highlight, once in its cooldown; the file keeps it as written.
+    #[test]
+    fn a_highlights_picture_follows_its_line() {
+        let file = crate::highlight::HighlightFile::parse(concat!(
+            "[highlight.pumpkin]\n",
+            "text = \"pumpkin\"\n",
+            "picture = \"ebon/pumpkin.png\"\n",
+            "cooldown = 60\n",
+        ))
+        .unwrap();
+        assert_eq!(
+            file.rules
+                .get("pumpkin")
+                .and_then(|rule| rule.picture.as_deref()),
+            Some("ebon/pumpkin.png")
+        );
+        let (matcher, problems) = crate::highlight::Matcher::new(&file, "GS3:Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let mut story = Story::default();
+        story.highlight_with(Some(Arc::new(matcher)));
+        heard(
+            &mut story,
+            concat!(
+                "A carved pumpkin grins.\n",
+                "Another pumpkin.\n",
+                "The end.\n",
+            ),
+        );
+        assert_eq!(
+            shown(&story),
+            [
+                "A carved pumpkin grins.",
+                "[picture ebon/pumpkin.png]",
+                "Another pumpkin.",
+                "The end.",
+            ],
+            "after its line, once in its cooldown"
+        );
+        let Some((_, Shown::Picture(picture))) = story.lines.get(1) else {
+            panic!("a picture");
+        };
+        assert_eq!(picture.alt.as_deref(), Some("pumpkin"));
+    }
+
+    /// A banner Hydra raises itself is shown as a highlight's, and only the
+    /// newest are kept; it calls for nothing else.
+    #[test]
+    fn a_banner_of_hydras_own_is_shown() {
+        let mut story = Story::default();
+        for n in 0..=MAX_ALERTS {
+            story.alert(format!("Banner {n}"));
+        }
+        let shown: Vec<&str> = story
+            .alerts_at(Instant::now())
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+        assert_eq!(shown.len(), MAX_ALERTS);
+        assert_eq!(shown.first(), Some(&"Banner 1"), "the oldest went");
+        assert!(story.calls().is_empty());
     }
     /// A line redirected goes to its stream's windows, out of the story;
     /// with copy, into both.

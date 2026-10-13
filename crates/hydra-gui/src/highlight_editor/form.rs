@@ -141,6 +141,8 @@ pub(crate) struct Draft {
     volume: u8,
     /// The controller's rumble, by its pattern's name.
     rumble: String,
+    /// The picture placed after the line found: where from.
+    picture: String,
     alert: (Says, String),
     notify: (Says, String),
     /// What is spoken aloud.
@@ -213,6 +215,7 @@ impl Draft {
             sound: rule.sound.clone().unwrap_or_default(),
             volume: rule.volume.unwrap_or(100).min(100),
             rumble: rule.rumble.clone().unwrap_or_default(),
+            picture: rule.picture.clone().unwrap_or_default(),
             alert: Says::of(rule.alert.as_ref()),
             notify: Says::of(rule.notify.as_ref()),
             speak: Says::of(rule.speak.as_ref()),
@@ -270,6 +273,7 @@ impl Draft {
             sound: (!self.sound.trim().is_empty()).then(|| self.sound.trim().to_owned()),
             volume: (self.volume != 100).then_some(self.volume),
             rumble: (!self.rumble.trim().is_empty()).then(|| self.rumble.trim().to_owned()),
+            picture: written(&self.picture),
             alert: self.alert.0.say(&self.alert.1),
             notify: self.notify.0.say(&self.notify.1),
             speak: self.speak.0.say(&self.speak.1),
@@ -449,6 +453,13 @@ impl Draft {
                 .hint_text("short, long, double, or a pattern's name"),
         )
         .on_hover_text("The game controller rumbles so");
+        ui.end_row();
+        ui.label("Picture");
+        ui.add(
+            egui::TextEdit::singleline(&mut self.picture)
+                .hint_text("https address, data URI, or a file in the pictures folder"),
+        )
+        .on_hover_text("A picture placed in the story after the line it finds");
         ui.end_row();
         for (label, id, (says, words)) in [
             ("Banner", "highlight-alert", &mut self.alert),
@@ -660,6 +671,9 @@ impl Draft {
             }
             if let Some(rumble) = &fired.rumble {
                 said.push(format!("Rumble: {rumble}"));
+            }
+            if let Some(picture) = &fired.picture {
+                said.push(format!("Picture: {picture}"));
             }
             if let Some(timing) = &fired.timer {
                 said.push(match timing.seconds {

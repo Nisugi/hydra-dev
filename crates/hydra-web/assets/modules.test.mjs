@@ -90,3 +90,25 @@ test("a log scrolled back stays where the reader left it when its box shrinks", 
   log.resized();
   assert.equal(el.scrollTop, 100);
 });
+
+test("a picture comes from an https address or a data URI of the four kinds", async () => {
+  const { PICTURE_SOURCE } = await import("./modules.js");
+  for (const src of [
+    "https://example.com/a.png",
+    "HTTPS://Example.com/a.png",
+    "data:image/png;base64,iVBORw0KGgo=",
+    "data:image/webp;base64,UklG",
+  ]) {
+    assert.equal(PICTURE_SOURCE.test(src), true, src);
+  }
+  for (const src of [
+    "http://example.com/a.png",
+    "javascript:alert(1)",
+    "data:image/svg+xml;base64,PHN2Zz4=",
+    "data:text/html;base64,PGI+",
+    "/picture/a.png",
+    "",
+  ]) {
+    assert.equal(PICTURE_SOURCE.test(src), false, src);
+  }
+});

@@ -478,6 +478,29 @@ pub struct View {
     pub injuries: Vec<crate::injuries::InjuryOut>,
     /// The spells the game lists for the character, in its order.
     pub spells: Vec<SpellOut>,
+    /// The Ebon Gate merchants at work, newest first.
+    pub merchants: Vec<MerchantOut>,
+}
+
+/// An Ebon Gate merchant at work.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MerchantOut {
+    /// Who.
+    pub name: String,
+    /// Where they work, in the game's words.
+    pub room: Option<String>,
+    /// A word the game last used of them that is not known: shown beside
+    /// the name.
+    pub status: Option<String>,
+    /// Seconds they stay; `None` before the game's clock is known.
+    pub left: Option<u32>,
+    /// Their announcement, its links taps.
+    pub announcement: Vec<Run>,
+    /// What a word not known came with, when it is not the announcement
+    /// again.
+    pub said: Vec<Run>,
+    /// Their rules, folded on the page.
+    pub rules: Vec<Run>,
 }
 
 /// A spell the game lists for the character.
@@ -536,12 +559,111 @@ pub struct RoomOut {
 /// One line of the story.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Line {
-    /// What it is: `game`, `typed`, `prompt`, `gap`, `hydra` or `said`.
+    /// What it is: `game`, `typed`, `prompt`, `gap`, `hydra`, `said` or
+    /// `picture`: a `picture` line's runs are the picture's words, said when
+    /// it is not drawn, and none while pictures are switched off.
     pub kind: &'static str,
     /// The stream a game line came from, when not the main one.
     pub stream: Option<String>,
     /// Its text.
     pub runs: Vec<Run>,
+    /// A `picture` line's picture, when it is shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureOut>,
+}
+
+/// A picture placed in the story, as the page draws it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct PictureOut {
+    /// Where the page has it from: an `https://` address, or a data URI --
+    /// a file of the pictures folder is sent as one.
+    pub src: String,
+    /// Its words.
+    pub alt: Option<String>,
+    /// How wide it asked to be, in pixels.
+    pub width: Option<u32>,
+    /// How tall.
+    pub height: Option<u32>,
+}
+
+/// The most bytes a file of the pictures folder is sent to the page at, as
+/// a data URI in the line; a larger one is said by its words.
+pub const PAGE_FILE_MOST: u64 = 2 * 1024 * 1024;
+
+/// Whether the story's pictures are shown, and the folder a script's files
+/// may be read from: the Window page's settings, as the page draws by them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Pictures {
+    /// Pictures are shown; none is, by default.
+    pub shown: bool,
+    /// The pictures folder.
+    pub folder: Option<std::path::PathBuf>,
+}
+
+impl Pictures {
+    /// As the settings kept in `data`, the data folder, say.
+    #[must_use]
+    pub fn load(data: &std::path::Path) -> Self {
+        let own = hydra_board::own::Own::load(data);
+        Self {
+            shown: own.story_pictures(),
+            folder: own.pictures_folder(),
+        }
+    }
+}
+
+/// `picture` as the page draws it, by `pictures`: `None` when switched off
+/// or when its source is not taken, and then why.
+fn picture_out(
+    picture: &hydra_protocol::frame::InlineImage,
+    pictures: &Pictures,
+) -> Result<PictureOut, Option<String>> {
+    use base64::Engine as _;
+    use hydra_ui::picture::{Source, kind_of, source, within};
+    if !pictures.shown {
+        return Err(None);
+    }
+    let src = match source(&picture.src, pictures.folder.as_deref()).map_err(Some)? {
+        Source::Https(address) => address,
+        Source::Data { kind, base64 } => format!("data:image/{kind};base64,{base64}"),
+        Source::File(path) => {
+            if !pictures
+                .folder
+                .as_deref()
+                .is_some_and(|folder| within(&path, folder))
+            {
+                return Err(Some(format!(
+                    "{} is not a file in the pictures folder",
+                    path.display()
+                )));
+            }
+            let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= PAGE_FILE_MOST);
+            if !small {
+                return Err(Some(format!(
+                    "{} is too large to send to the page",
+                    path.display()
+                )));
+            }
+            let bytes = std::fs::read(&path)
+                .map_err(|e| Some(format!("{} cannot be read: {e}", path.display())))?;
+            let Some(kind) = kind_of(&bytes) else {
+                return Err(Some(format!(
+                    "{} is not a picture the page draws",
+                    path.display()
+                )));
+            };
+            format!(
+                "data:image/{kind};base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            )
+        }
+    };
+    Ok(PictureOut {
+        src,
+        alt: picture.alt.clone(),
+        width: picture.width,
+        height: picture.height,
+    })
 }
 
 /// A piece of styled text.
@@ -675,9 +797,36 @@ fn plain(text: &str, token: Option<Token>) -> Run {
     }
 }
 
-/// `shown` as the page draws it.
+/// `shown` as the page draws it, with no picture shown: a stream's line, a
+/// task's.
 #[must_use]
 pub fn line(shown: &Shown) -> Line {
+    story_line(shown, &Pictures::default())
+}
+
+/// A line of the story as the page draws it, its picture drawn as
+/// `pictures` says.
+#[must_use]
+pub fn story_line(shown: &Shown, pictures: &Pictures) -> Line {
+    if let Shown::Picture(picture) = shown {
+        let words = || {
+            vec![plain(
+                &format!("[{}]", picture.alt.as_deref().unwrap_or("a picture")),
+                Some(Token::Muted),
+            )]
+        };
+        let (runs, picture) = match picture_out(picture, pictures) {
+            Ok(out) => (words(), Some(out)),
+            Err(Some(_)) => (words(), None),
+            Err(None) => (Vec::new(), None),
+        };
+        return Line {
+            kind: "picture",
+            stream: None,
+            runs,
+            picture,
+        };
+    }
     let (kind, stream, runs) = match shown {
         Shown::Game(runs) => ("game", None, runs.iter().map(run).collect()),
         Shown::From(stream, runs) => ("game", Some(stream.clone()), runs.iter().map(run).collect()),
@@ -703,8 +852,15 @@ pub fn line(shown: &Shown) -> Line {
             said.mono = notice.is_mono();
             ("said", None, vec![said])
         }
+        // Taken above.
+        Shown::Picture(_) => ("picture", None, Vec::new()),
     };
-    Line { kind, stream, runs }
+    Line {
+        kind,
+        stream,
+        runs,
+        picture: None,
+    }
 }
 
 /// The four gauges of `view`.
@@ -771,7 +927,45 @@ pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
             .collect(),
         injuries: crate::injuries::injuries(state),
         spells: spells(state),
+        merchants: merchants(state),
     }
+}
+
+/// The Ebon Gate merchants at work in `state`, newest first: by the second
+/// the game gave, else when it was heard.
+fn merchants(state: &GameState) -> Vec<MerchantOut> {
+    use hydra_protocol::MerchantStatus;
+    let now = state.game_time_now();
+    let runs = |said: &hydra_protocol::runs::Runs| -> Vec<Run> {
+        hydra_ui::styled(&said.runs).iter().map(run).collect()
+    };
+    let mut at_work: Vec<_> = state.world.merchants.at_work(now).collect();
+    at_work.sort_by_key(|merchant| std::cmp::Reverse(merchant.time.or(merchant.since)));
+    at_work
+        .into_iter()
+        .map(|merchant| {
+            let unknown = match &merchant.status {
+                MerchantStatus::Other(word) => Some(word.clone()),
+                _ => None,
+            };
+            let said = if unknown.is_some() && merchant.said != merchant.announcement {
+                runs(&merchant.said)
+            } else {
+                Vec::new()
+            };
+            MerchantOut {
+                name: merchant.name.clone(),
+                room: merchant.room.clone(),
+                status: unknown.filter(|word| !word.is_empty()),
+                left: now
+                    .zip(merchant.expires_at)
+                    .map(|(now, at)| at.saturating_sub(now)),
+                announcement: runs(&merchant.announcement),
+                said,
+                rules: runs(&merchant.rules),
+            }
+        })
+        .collect()
 }
 
 /// The spells the game lists for `state`'s character, each name its link.
@@ -1007,6 +1201,132 @@ mod tests {
             matches!(&right[0].link, Some(RunLink::Object { exist, noun, .. }) if exist == "40" && noun == "sword")
         );
         assert_eq!(hand(&state.left_hand), None, "not told");
+    }
+
+    /// The merchants at work, newest first, each announcement's link a
+    /// link, the rules beside it, and a word not known said.
+    #[test]
+    fn the_merchants_are_sent_newest_first_with_their_links() {
+        let mut state = GameState::default();
+        for line in [
+            r#"<egMerchant name="Baker" room="Fate's Holding" status="start" time="1791000000"/>"#,
+            r#"<egMerchant name="Tinker" room="Hotel Lawn" status="start" time="1791000100">Wares: <a exist="123" noun="trinkets">trinkets</a></egMerchant>"#,
+            r#"<egMerchant name="Tinker" status="rules">One each.</egMerchant>"#,
+            r#"<egMerchant name="Baker" status="Resting">Back soon.</egMerchant>"#,
+        ] {
+            for frame in hydra_protocol::Parser::new().parse_line(line) {
+                state.apply(&frame);
+            }
+        }
+        let sent = merchants(&state);
+        let names: Vec<&str> = sent.iter().map(|merchant| merchant.name.as_str()).collect();
+        assert_eq!(names, ["Tinker", "Baker"], "newest first");
+        let tinker = &sent[0];
+        assert_eq!(tinker.room.as_deref(), Some("Hotel Lawn"));
+        assert_eq!(tinker.status, None);
+        assert_eq!(tinker.left, None, "no clock yet");
+        assert!(
+            tinker.announcement.iter().any(|run| matches!(
+                &run.link,
+                Some(RunLink::Object { exist, .. }) if exist == "123"
+            )),
+            "{:?}",
+            tinker.announcement
+        );
+        let rules: String = tinker.rules.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(rules, "One each.");
+        assert!(tinker.said.is_empty());
+        let baker = &sent[1];
+        assert_eq!(baker.status.as_deref(), Some("Resting"));
+        let said: String = baker.said.iter().map(|run| run.text.as_str()).collect();
+        assert_eq!(said, "Back soon.");
+    }
+
+    /// A picture line carries its picture as the settings say: an https
+    /// address and a data URI as written, a file of the folder as a data
+    /// URI; one outside the folder, too large, or not taken, by its words;
+    /// and nothing at all while pictures are switched off.
+    #[test]
+    fn a_picture_line_carries_its_picture_as_the_settings_say() {
+        let root = std::env::temp_dir().join(format!("hydra-web-pictures-{}", std::process::id()));
+        let folder = root.join("pictures");
+        std::fs::create_dir_all(&folder).expect("made");
+        let png = b"\x89PNG\r\n\x1a\nthe rest of a picture";
+        std::fs::write(folder.join("tile.png"), png).expect("written");
+        std::fs::write(root.join("outside.png"), png).expect("written");
+        let mut big = png.to_vec();
+        big.resize(usize::try_from(PAGE_FILE_MOST).expect("small") + 1, 0);
+        std::fs::write(folder.join("big.png"), big).expect("written");
+        std::fs::write(folder.join("words.png"), b"not a picture").expect("written");
+
+        let line = |src: &str, pictures: &Pictures| {
+            story_line(
+                &Shown::Picture(hydra_protocol::frame::InlineImage {
+                    stream: String::new(),
+                    src: src.to_owned(),
+                    alt: Some("A tile".to_owned()),
+                    width: Some(32),
+                    height: None,
+                    attrs: Vec::new(),
+                }),
+                pictures,
+            )
+        };
+        let on = Pictures {
+            shown: true,
+            folder: Some(folder.clone()),
+        };
+        let src = |line: &Line| line.picture.as_ref().map(|picture| picture.src.clone());
+        let words = |line: &Line| {
+            line.runs
+                .iter()
+                .map(|run| run.text.as_str())
+                .collect::<String>()
+        };
+
+        let https = line("https://example.com/a.png", &on);
+        assert_eq!(https.kind, "picture");
+        assert_eq!(src(&https).as_deref(), Some("https://example.com/a.png"));
+        assert_eq!(
+            https.picture.as_ref().and_then(|picture| picture.width),
+            Some(32)
+        );
+        assert_eq!(
+            src(&line("data:image/gif;base64,R0lG ODlh", &on)).as_deref(),
+            Some("data:image/gif;base64,R0lGODlh")
+        );
+        let file = src(&line("tile.png", &on)).expect("sent");
+        assert!(file.starts_with("data:image/png;base64,"), "{file}");
+
+        for (refused, why) in [
+            (
+                root.join("outside.png").to_string_lossy().into_owned(),
+                "outside",
+            ),
+            ("big.png".to_owned(), "too large"),
+            ("words.png".to_owned(), "not a picture"),
+            ("http://example.com/a.png".to_owned(), "not https"),
+        ] {
+            let sent = line(&refused, &on);
+            assert_eq!(sent.picture, None, "{why}");
+            assert_eq!(words(&sent), "[A tile]", "{why}");
+        }
+        let off = line("https://example.com/a.png", &Pictures::default());
+        assert_eq!(off.picture, None);
+        assert!(off.runs.is_empty(), "switched off: nothing");
+        assert_eq!(
+            line(
+                "tile.png",
+                &Pictures {
+                    shown: true,
+                    folder: None
+                }
+            )
+            .picture,
+            None,
+            "no folder"
+        );
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
 
