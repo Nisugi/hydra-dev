@@ -1,9 +1,10 @@
-//! The theme editor: a window of its own, opened by the hub's *Theme*,
-//! where a theme is made. Generate first: a seed and a background, a
+//! The theme editor: Settings' *Themes* page, where a theme is made.
+//! Generate first: a seed and a background, a
 //! scheme, the dials, and the whole palette shown as it comes out with a
 //! sample of story text; then each token with its pin; then the shape and
 //! the type.
-//! *Wear while editing* puts the draft on every window as it changes.
+//! *Wear while editing* puts the draft on every window as it changes,
+//! while the page shows.
 //! *Save* writes the theme to the `themes` folder, holding only what
 //! differs from its base; a built-in is never written over.
 //!

@@ -30,8 +30,8 @@ const HELP: &[&str] = &[
     "trigger import <file>     a Wrayth settings file's highlights, names and ignores; or Vellum's \
      highlights: a highlights.toml, or its whole .vellum-fe folder, every character's; importing \
      it again replaces what it brought",
-    "The editor is Settings' Triggers page, also on the hub's Menu. `highlight` is another name \
-     for `trigger`.",
+    "The editor is Settings' Triggers page, also on the Menu, the hub's and each play window's. \
+     `highlight` is another name for `trigger`.",
     "Triggers are kept in highlights.toml in Hydra's data folder; sounds are played from its \
      sounds folder.",
 ];

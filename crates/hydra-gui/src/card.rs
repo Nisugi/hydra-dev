@@ -14,8 +14,9 @@
 //! map -- draws as it does with none. A bar on a card says its label and
 //! percent, not its numbers: a card is small.
 //!
-//! *Cards* on the hub's Menu opens the editor: the catalog to add from,
-//! a field picked from the game state among it, the card's size, and the card itself, drawn for a character chosen and
+//! The editor is Settings' *Cards* page, which the Menu opens: the
+//! catalog to add from, a field picked from the game state among it, the
+//! card's size, and the card itself, drawn for a character chosen and
 //! arranged as a custom window is (`play::arrange`): a cell dragged moves,
 //! an edge dragged sizes it, and one let go off the card is taken away.
 //! The design is kept in the data folder's [`FILE`] as it changes; with no

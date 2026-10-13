@@ -1,6 +1,7 @@
-//! The highlights editor: every highlight, by category, on the left, each
-//! switched on or off where it is listed; the one chosen, or a new one, in
-//! a form on the right; and a line to try it on.
+//! The highlights editor, Settings' *Triggers* page: every highlight, by
+//! category, on the left, each switched on or off where it is listed; the
+//! one chosen, or a new one *New* made ready for its kind, in a form on the
+//! right (`form.rs`), with a line to try it on.
 //!
 //! Nothing is written here: the editor asks the app ([`Asked`]), which
 //! makes it to the highlights at once and to the file with the next batch
