@@ -9,10 +9,10 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
-use hydra_ui::highlight::{HighlightFile, Matcher};
+use hydra_ui::highlight::{Compiled, HighlightFile, Matcher};
 use hydra_ui::story::Call;
 
 /// One call for attention, and whose.
@@ -38,6 +38,10 @@ struct Shared {
     /// How many times the highlights have been set; 0, never.
     generation: AtomicU64,
     file: Mutex<Arc<HighlightFile>>,
+    /// The highlights as last built, and the generation they are: held
+    /// by the characters' matchers alone, so with no character left they
+    /// go.
+    compiled: Mutex<Option<(u64, Weak<Compiled>)>>,
     desk: OnceLock<Desk>,
     /// The window's volume, a percent, which every sound is scaled by.
     volume: AtomicU8,
@@ -59,6 +63,7 @@ impl Default for Shared {
         Self {
             generation: AtomicU64::default(),
             file: Mutex::default(),
+            compiled: Mutex::default(),
             desk: OnceLock::new(),
             volume: AtomicU8::new(100),
             hushed_until: Mutex::default(),
@@ -118,11 +123,27 @@ impl Highlights {
     }
 
     /// The highlights `character` (`GAME:Name`) has now, built, and the
-    /// generation they are.
+    /// generation they are. Every character's are of the one built set: a
+    /// highlight several characters have is held once.
     pub fn for_character(&self, character: &str) -> (u64, Arc<Matcher>) {
         let generation = self.generation();
-        let file = Arc::clone(&self.0.file.lock().unwrap_or_else(PoisonError::into_inner));
-        (generation, Arc::new(Matcher::new(&file, character).0))
+        let compiled = {
+            let mut kept = self
+                .0
+                .compiled
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner);
+            let built = kept
+                .as_ref()
+                .filter(|(of, _)| *of == generation)
+                .and_then(|(_, compiled)| compiled.upgrade());
+            built.unwrap_or_else(|| {
+                let compiled = Arc::new(Compiled::new(&self.file()).0);
+                *kept = Some((generation, Arc::downgrade(&compiled)));
+                compiled
+            })
+        };
+        (generation, Arc::new(compiled.matcher(character)))
     }
 
     /// The highlights file as last set.
@@ -277,6 +298,67 @@ impl Watched {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every character's highlights are of one built set, each character's
+    /// its own of it; held only while a character holds it; built again
+    /// once the file changes.
+    #[test]
+    fn every_character_shares_one_built_set() {
+        use hydra_ui::StyledRun;
+        use hydra_ui::highlight::Rule;
+
+        let highlights = Highlights::default();
+        let mut file = HighlightFile::default();
+        file.rules.insert(
+            "everyone's".to_owned(),
+            Rule {
+                text: Some("kobold".to_owned()),
+                color: Some("#ff0000".to_owned()),
+                ..Rule::default()
+            },
+        );
+        file.rules.insert(
+            "Ashryn's".to_owned(),
+            Rule {
+                text: Some("Ashryn".to_owned()),
+                color: Some("#00ff00".to_owned()),
+                characters: vec!["Ashryn".to_owned()],
+                ..Rule::default()
+            },
+        );
+        highlights.set(file.clone());
+        let held = || {
+            highlights
+                .0
+                .compiled
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map_or(0, |(_, compiled)| compiled.strong_count())
+        };
+        let coloured = |matcher: &Matcher, line: &str| {
+            matcher
+                .respond(&[StyledRun::plain(line)])
+                .runs
+                .iter()
+                .any(|run| run.color.is_some())
+        };
+
+        let (_, ashryn) = highlights.for_character("GS3:Ashryn");
+        let (_, dicate) = highlights.for_character("GS3:Dicate");
+        assert_eq!(held(), 2, "one set, both characters'");
+        assert!(coloured(&ashryn, "a kobold") && coloured(&dicate, "a kobold"));
+        assert!(coloured(&ashryn, "Ashryn waves."));
+        assert!(!coloured(&dicate, "Ashryn waves."), "Ashryn's own");
+
+        drop((ashryn, dicate));
+        assert_eq!(held(), 0, "let go with the characters");
+
+        highlights.set(file);
+        let (generation, _ashryn) = highlights.for_character("GS3:Ashryn");
+        assert_eq!(generation, 2);
+        assert_eq!(held(), 1, "built again for the new file");
+    }
 
     /// What the highlights call for is done but for while they are hushed.
     #[test]

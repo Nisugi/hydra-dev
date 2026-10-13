@@ -13,6 +13,7 @@
 //! ("hide this, but tell me"). Hiding first would leave a hidden line
 //! unable ever to call.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use regex::{Regex, RegexBuilder};
@@ -140,36 +141,83 @@ pub struct Response {
     pub redirect: Option<(String, bool)>,
 }
 
-/// The highlights of one character, built.
+/// Every highlight of a file that is switched on, built once, in the one
+/// order: shared by every character's [`Matcher`], so a highlight several
+/// characters have is held once, not once for each.
+#[derive(Debug, Default)]
+pub struct Compiled {
+    /// Each highlight built, and the characters it names; none, everyone's.
+    built: Vec<(Built, Vec<String>)>,
+}
+
+impl Compiled {
+    /// The highlights of `file` that are switched on, built; and why each
+    /// that could not be, by name.
+    #[must_use]
+    pub fn new(file: &HighlightFile) -> (Self, Vec<String>) {
+        compile(file, |_| true)
+    }
+
+    /// The highlights of these that are `character`'s (`GAME:Name`).
+    #[must_use]
+    pub fn matcher(self: &Arc<Self>, character: &str) -> Matcher {
+        let mine = (0..self.built.len())
+            .filter(|&i| whose(&self.built[i].1, character))
+            .collect();
+        Matcher {
+            compiled: Arc::clone(self),
+            mine,
+        }
+    }
+}
+
+/// The highlights of `file` that are switched on and `keep` keeps, built
+/// in the one order; and why each that could not be, by name.
+fn compile(file: &HighlightFile, keep: impl Fn(&Rule) -> bool) -> (Compiled, Vec<String>) {
+    let mut rules: Vec<(&String, &Rule)> = file
+        .rules
+        .iter()
+        .filter(|(_, rule)| !rule.off && file.category_on(&rule.category))
+        .filter(|(_, rule)| keep(rule))
+        .collect();
+    rules.sort_by(|a, b| (&a.1.category, a.0).cmp(&(&b.1.category, b.0)));
+    let mut problems = Vec::new();
+    let built = rules
+        .into_iter()
+        .filter_map(|(name, rule)| match build(name, rule) {
+            Ok(built) => Some((built, rule.characters.clone())),
+            Err(why) => {
+                problems.push(format!("{name}: {why}"));
+                None
+            }
+        })
+        .collect();
+    (Compiled { built }, problems)
+}
+
+/// The highlights of one character: its own of those built.
 #[derive(Debug, Default)]
 pub struct Matcher {
-    built: Vec<Built>,
+    compiled: Arc<Compiled>,
+    /// Which of them are this character's, in their order.
+    mine: Vec<usize>,
 }
 
 impl Matcher {
     /// The highlights of `file` that are `character`'s (`GAME:Name`) and
-    /// switched on, built; and why each that could not be, by name.
+    /// switched on, built for it alone; and why each that could not be, by
+    /// name.
     #[must_use]
     pub fn new(file: &HighlightFile, character: &str) -> (Self, Vec<String>) {
-        let mut rules: Vec<(&String, &Rule)> = file
-            .rules
-            .iter()
-            .filter(|(_, rule)| !rule.off && file.category_on(&rule.category))
-            .filter(|(_, rule)| whose(rule, character))
-            .collect();
-        rules.sort_by(|a, b| (&a.1.category, a.0).cmp(&(&b.1.category, b.0)));
-        let mut problems = Vec::new();
-        let built = rules
-            .into_iter()
-            .filter_map(|(name, rule)| match build(name, rule) {
-                Ok(built) => Some(built),
-                Err(why) => {
-                    problems.push(format!("{name}: {why}"));
-                    None
-                }
-            })
-            .collect();
-        (Self { built }, problems)
+        let (compiled, problems) = compile(file, |rule| whose(&rule.characters, character));
+        let mine = (0..compiled.built.len()).collect();
+        let compiled = Arc::new(compiled);
+        (Self { compiled, mine }, problems)
+    }
+
+    /// Each of this character's highlights, in order.
+    fn built(&self) -> impl Iterator<Item = &Built> {
+        self.mine.iter().map(|&i| &self.compiled.built[i].0)
     }
 
     /// Why each highlight of `file` that is switched on cannot be built,
@@ -195,7 +243,7 @@ impl Matcher {
     /// Whether it has no highlights.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.built.is_empty()
+        self.mine.is_empty()
     }
 
     /// What the highlights make of the line `runs`, none with a condition
@@ -211,21 +259,17 @@ impl Matcher {
         &'a self,
         world: &'a crate::condition::World<'a>,
     ) -> impl Iterator<Item = (&'a str, bool, Duration)> + 'a {
-        self.built
-            .iter()
-            .filter(|built| built.alone)
-            .map(move |built| {
-                let holds = built.when.as_ref().is_some_and(|when| when.holds(world));
-                (built.name.as_str(), holds, built.rearm)
-            })
+        self.built().filter(|built| built.alone).map(move |built| {
+            let holds = built.when.as_ref().is_some_and(|when| when.holds(world));
+            (built.name.as_str(), holds, built.rearm)
+        })
     }
 
     /// What the condition alone `name` calls for as it comes to hold.
     #[must_use]
     pub fn fired_alone(&self, name: &str) -> Option<Fired> {
         let built = self
-            .built
-            .iter()
+            .built()
             .find(|built| built.alone && built.name == name)?;
         Some(Fired {
             name: built.name.clone(),
@@ -261,7 +305,7 @@ impl Matcher {
         let mut whole_lines = Vec::new();
         let mut redirect = None;
         let mut edits: Vec<(std::ops::Range<usize>, String)> = Vec::new();
-        for built in &self.built {
+        for built in self.built() {
             // A timer's down message ends it: its own call, apart from what
             // the up message calls for.
             if let Some(down) = built.down_fired(&text) {
@@ -348,14 +392,14 @@ impl Matcher {
     }
 }
 
-/// Whether `rule` is `character`'s (`GAME:Name`): it names none, or names
-/// it, by name or whole.
-fn whose(rule: &Rule, character: &str) -> bool {
+/// Whether a highlight naming `characters` is `character`'s (`GAME:Name`):
+/// it names none, or names it, by name or whole.
+fn whose(characters: &[String], character: &str) -> bool {
     let name = character
         .split_once(':')
         .map_or(character, |(_, name)| name);
-    rule.characters.is_empty()
-        || rule.characters.iter().any(|named| {
+    characters.is_empty()
+        || characters.iter().any(|named| {
             let named = named.trim();
             named.eq_ignore_ascii_case(name) || named.eq_ignore_ascii_case(character)
         })
@@ -724,8 +768,7 @@ impl Matcher {
     /// it for.
     #[must_use]
     pub fn timer_default(&self, name: &str) -> Option<(u32, List)> {
-        self.built
-            .iter()
+        self.built()
             .filter_map(|built| built.timer.as_ref())
             .find(|timer| timer.name.eq_ignore_ascii_case(name))
             .map(|timer| (timer.seconds, timer.list))
