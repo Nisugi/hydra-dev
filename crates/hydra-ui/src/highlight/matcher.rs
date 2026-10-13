@@ -541,18 +541,11 @@ fn seconds(written: Option<f64>, what: &str, default: Duration) -> Result<Durati
 fn build(name: &str, rule: &Rule) -> Result<Built, String> {
     let body = match (&rule.text, &rule.regex) {
         (Some(text), None) if !text.trim().is_empty() => {
-            let mut body = regex::escape(text);
-            // A boundary only where the words' own edge is a letter, digit
-            // or `_`: `[LNet]` matches at the start of `[LNet]-`.
             if rule.whole_word {
-                if text.chars().next().is_some_and(word) {
-                    body.insert_str(0, r"\b");
-                }
-                if text.chars().next_back().is_some_and(word) {
-                    body.push_str(r"\b");
-                }
+                whole(text)
+            } else {
+                regex::escape(text)
             }
-            body
         }
         (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
         (Some(_), Some(_)) => return Err("says both text and regex: say one".to_owned()),
@@ -737,6 +730,20 @@ impl Matcher {
             .find(|timer| timer.name.eq_ignore_ascii_case(name))
             .map(|timer| (timer.seconds, timer.list))
     }
+}
+
+/// `words` as a pattern finding them as written, standing alone: a
+/// boundary only where their own edge is a letter, digit or `_`, so
+/// `[LNet]` matches at the start of `[LNet]-`.
+pub(super) fn whole(words: &str) -> String {
+    let mut body = regex::escape(words);
+    if words.chars().next().is_some_and(word) {
+        body.insert_str(0, r"\b");
+    }
+    if words.chars().next_back().is_some_and(word) {
+        body.push_str(r"\b");
+    }
+    body
 }
 
 /// Whether `c` is a word's: a letter, a digit or `_`.

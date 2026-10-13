@@ -5,7 +5,7 @@
 //! | Vellum | Hydra |
 //! |---|---|
 //! | `[name]`, its `pattern` | a highlight of that name, the pattern its `regex` |
-//! | `fast_parse` | the pattern's words, `\|` between them, each found as written |
+//! | `fast_parse` | the pattern's words, `\|` between them, each trimmed and found as written, standing alone |
 //! | `case_insensitive` | capitals count unless it is set: Vellum's default is the other way round from Hydra's |
 //! | `fg`, `bg` | `color`, `background`, when `#rrggbb` |
 //! | `color_entire_line` | `line` |
@@ -218,12 +218,15 @@ impl FromVellum {
     /// The highlight `entry`, named `name`, becomes; `None`, said, when it
     /// cannot be one.
     fn rule(&mut self, name: &str, entry: &Entry) -> Option<Rule> {
+        // Vellum finds each of a fast highlight's words trimmed, and only
+        // standing alone.
         let regex = if entry.fast_parse {
             entry
                 .pattern
                 .split('|')
+                .map(str::trim)
                 .filter(|words| !words.is_empty())
-                .map(regex::escape)
+                .map(super::matcher::whole)
                 .collect::<Vec<_>>()
                 .join("|")
         } else {

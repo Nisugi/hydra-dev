@@ -62,6 +62,34 @@ fn rule<'a>(file: &'a HighlightFile, name: &str) -> &'a Rule {
         .unwrap_or_else(|| panic!("{name} in {:?}", file.rules.keys()))
 }
 
+/// A fast highlight's words are found as Vellum found them: trimmed, and
+/// only standing alone, never inside a longer word; a word that begins or
+/// ends with no letter is found beside one.
+#[test]
+fn fast_words_are_trimmed_and_stand_alone() {
+    let text = r##"
+[creatures]
+pattern = "rat | [LNet] |kobold"
+fg = "#ff0000"
+fast_parse = true
+"##;
+    let mut file = HighlightFile::default();
+    import_vellum(&mut file, &[vellum(text, None)], ORIGIN).unwrap();
+    let matcher = crate::highlight::Matcher::new(&file, "GS3:Abem").0;
+    let found = |line: &str| {
+        matcher
+            .respond(&[crate::run::StyledRun::plain(line)])
+            .runs
+            .iter()
+            .filter(|run| run.color.is_some())
+            .map(|run| run.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(found("A rat and a pirate."), ["rat"], "not inside pirate");
+    assert_eq!(found("A kobolds' den."), Vec::<String>::new());
+    assert_eq!(found("[LNet]-Abem: hi"), ["[LNet]"]);
+}
+
 fn noted(imported: &FromVellum, words: &str) -> bool {
     imported.notes.iter().any(|note| note.contains(words))
 }
@@ -81,8 +109,8 @@ fn a_characters_highlights_come_as_they_were() {
     let friends = rule(&file, "friends");
     assert_eq!(
         friends.regex.as_deref(),
-        Some(r"Mandrill|Monolis|Chi\.ora"),
-        "words as written"
+        Some(r"\bMandrill\b|\bMonolis\b|\bChi\.ora\b"),
+        "words as written, standing alone"
     );
     assert_eq!(friends.color.as_deref(), Some("#ff00ff"));
     assert!(friends.case_sensitive, "Vellum's default: capitals count");
