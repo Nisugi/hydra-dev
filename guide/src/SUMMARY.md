@@ -11,6 +11,7 @@
 - [Start a team](start/teams.md)
 - [Hydra in the tray](start/tray.md)
 - [Run your own Lich](start/lich.md)
+- [Bring your setup from Wrayth or Vellum](start/bring-your-setup.md)
 
 # Reference
 
