@@ -54,8 +54,8 @@ use crate::live::LiveSource;
 /// there; on another day, two of three. Every team whose logins were a
 /// second or more apart got through. The game takes longer to validate
 /// logins that arrive together, and `<settingsInfo>` is its word that it is
-/// ready. Should it never come, the signals go after [`READY_WAIT`], as
-/// they did before.
+/// ready. Should it never come, the signals go after 30 seconds
+/// (`READY_WAIT`), as they did before.
 ///
 /// # The endpoint fallback
 ///
