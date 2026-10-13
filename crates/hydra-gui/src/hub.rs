@@ -407,7 +407,7 @@ fn update_line(
 
 /// The web page's address, its pairing in it, and the same as a code a
 /// phone's camera opens; or why it is not served.
-fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
+pub(crate) fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
     match at {
         crate::WebAt::Failed(why) => {
             ui.colored_label(theme::color(ui.ctx(), T::Wrong), why);

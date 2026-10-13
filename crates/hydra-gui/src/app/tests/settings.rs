@@ -225,3 +225,137 @@ fn the_title_bar_page_is_rows_of_pickers() {
     }
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// Settings lists every editor and tool, whoever's settings it shows:
+/// Hotbars among the scope's own pages, the editors under Editors, and the
+/// Tools; the Log opens for a character that plays, and not for Hydra's
+/// own; the Survey opens its window, and Performance flips. (The Map is
+/// not opened here: it would lay out the whole map.)
+#[test]
+fn every_editor_and_tool_is_in_the_side_list() {
+    let data = data("settings-everything");
+    let (app, seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    let context = harness.ctx.clone();
+    harness.state_mut().act(&context, HubAction::Settings);
+    harness.run();
+    let entries = [
+        "Hotbars", "Triggers", "Themes", "Cards", "Packs", "Web page", "Map ↗", "Survey ↗",
+        "Log ↗", "Performance",
+    ];
+    // (Web page names a Window page switch as well)
+    for entry in entries {
+        assert!(
+            harness.query_all_by_label(entry).next().is_some(),
+            "{entry}, Hydra's own"
+        );
+    }
+    harness.get_by_label("Log ↗").click();
+    harness.run();
+    assert!(harness.state().logs.is_empty(), "no character's Log to open");
+
+    harness.get_by_label("Performance").click();
+    harness.run();
+    assert!(harness.state().hub.perf, "switched on");
+    harness.get_by_label("Survey ↗").click();
+    harness.run();
+    assert!(harness.state().surveyor.open);
+    harness.state_mut().surveyor.open = false;
+    harness.run();
+
+    harness
+        .state_mut()
+        .settings
+        .open_at(Some(format!("{}:{}", seat.game, seat.name)), Some(KEYS_PAGE));
+    harness.run();
+    for entry in entries {
+        assert!(
+            harness.query_all_by_label(entry).next().is_some(),
+            "{entry}, Ashryn's"
+        );
+    }
+    harness.get_by_label("Log ↗").click();
+    // (its search field's cursor blinks: a few frames, not until still)
+    harness.run_steps(3);
+    assert!(harness.state().logs.contains_key(&seat.id), "Ashryn's Log");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// The Keys page's id, which every scope has.
+const KEYS_PAGE: &str = crate::settings_menu::KEYS;
+
+/// The hub's entries open their editor as a page of Settings, drawn in it;
+/// the theme editor's draft is worn only while its page shows; Packs and
+/// the web page's address are pages too.
+#[test]
+fn an_editor_is_a_page_of_settings() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-editors");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    let context = harness.ctx.clone();
+
+    harness.state_mut().act(&context, HubAction::Highlights);
+    harness.run();
+    assert!(harness.state().settings.open);
+    assert_eq!(harness.state().settings.outside(), Some(Outside::Triggers));
+    assert!(harness.query_by_label("New").is_some(), "the triggers' editor");
+
+    harness.state_mut().act(&context, HubAction::Theme);
+    harness.run();
+    assert!(harness.state().themer.open, "its draft begun");
+    assert!(harness.query_by_label("Wear while editing").is_some());
+    harness.get_by_label("Triggers").click();
+    harness.run();
+    assert!(!harness.state().themer.open, "left: no draft worn");
+
+    harness.state_mut().act(&context, HubAction::Cards);
+    harness.run();
+    assert!(harness.query_by_label("Add to the card").is_some(), "the cards' editor");
+
+    harness.state_mut().settings.open_page(Outside::Packs);
+    harness.run();
+    assert!(harness.query_by_label("Look for packs").is_some());
+    harness.state_mut().settings.open_page(Outside::Web);
+    harness.run();
+    assert!(
+        harness
+            .query_by_label_contains("The web page is not served")
+            .is_some()
+    );
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// The Hotbars page works through the character Settings shows: its own
+/// bars and everyone's, kept for it alone or for everyone; with Hydra's own
+/// shown, everyone's alone. `.hotbars` opens it at the character's.
+#[test]
+fn the_hotbars_page_is_the_shown_characters() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-hotbars");
+    let (app, seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    harness
+        .state_mut()
+        .settings
+        .open_at(None, Some(Outside::Hotbars.id()));
+    harness.run();
+    // A bar begun shows where it may be kept.
+    harness.get_by_label("+ New bar").click();
+    harness.run();
+    assert!(harness.query_by_label("every character").is_some());
+    assert!(harness.query_by_label("Ashryn only").is_none(), "Hydra's own");
+
+    let said = harness.state_mut().hotbars_command(&seat, "");
+    assert!(said[0].contains("hotbars"), "{said:?}");
+    harness.run();
+    assert_eq!(harness.state().settings.character(), Some("GS3:Ashryn"));
+    assert_eq!(harness.state().settings.outside(), Some(Outside::Hotbars));
+    harness.get_by_label("+ New bar").click();
+    harness.run();
+    assert!(harness.query_by_label("Ashryn only").is_some(), "Ashryn's own");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}

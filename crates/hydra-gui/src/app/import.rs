@@ -62,7 +62,7 @@ impl App {
         } else if word.eq_ignore_ascii_case("controller") {
             self.controller_command(seat, rest)
         } else if word.eq_ignore_ascii_case("hotbars") {
-            self.hotbars_command(rest)
+            self.hotbars_command(seat, rest)
         } else if word.eq_ignore_ascii_case("savelayout") {
             self.layout_command(seat, rest, true)
         } else if word.eq_ignore_ascii_case("loadlayout") {

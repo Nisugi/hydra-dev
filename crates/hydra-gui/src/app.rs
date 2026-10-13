@@ -22,7 +22,6 @@
 //! Every window opens where it was last left: the data folder's
 //! `windows.json` ([`crate::placement`]).
 
-mod cards;
 mod highlights;
 mod hotbars;
 mod import;
@@ -51,6 +50,7 @@ use crate::placement::{self, Placements};
 use crate::play::{Asked, Pictures, Play, PlayView};
 use crate::seat::Seat;
 use crate::sessions::{Open, Sessions};
+use crate::settings_menu::Outside;
 use crate::widget::Character as Other;
 use keyed::Later;
 
@@ -328,15 +328,15 @@ impl App {
                 }
             }
             HubAction::Settings => self.settings.open_at(None, None),
-            HubAction::Theme => self.open_theme_editor(),
-            HubAction::Highlights => self.highlighter.open = true,
-            HubAction::Hotbars => self.hotbar_editor.open = true,
+            HubAction::Theme => self.settings.open_page(Outside::Themes),
+            HubAction::Highlights => self.settings.open_page(Outside::Triggers),
+            HubAction::Hotbars => self.settings.open_page(Outside::Hotbars),
             HubAction::Map => {
                 self.explorer.open = true;
                 self.mapped.wanted(&self.data);
             }
             HubAction::Survey => self.surveyor.open = true,
-            HubAction::Cards => self.cards.editor.open = true,
+            HubAction::Cards => self.settings.open_page(Outside::Cards),
             HubAction::Update => self.sessions.fetch_update(),
         }
     }
@@ -969,12 +969,8 @@ impl App {
         self.play_windows(&context, &glance.seats, began);
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
-        self.theme_window(&context);
-        self.highlight_window(&context);
-        self.hotbar_window(&context);
         self.explorer_window(&context, &glance.seats);
         self.survey_window(&context);
-        self.card_window(&context, &glance.seats);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());

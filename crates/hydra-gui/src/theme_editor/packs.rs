@@ -17,7 +17,7 @@ const GROUP: usize = 10;
 /// The packs the studio's catalogue offers of the kinds Hydra reads,
 /// frames, dolls and compass sets: each with its kind, version and size, installed or
 /// not, and a button to get, update or remove it.
-pub(super) fn show(ui: &mut egui::Ui) {
+pub(crate) fn show(ui: &mut egui::Ui) {
     let Some(pool) = crate::frames::pool(ui.ctx()) else {
         return;
     };

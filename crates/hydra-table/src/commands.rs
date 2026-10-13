@@ -41,7 +41,7 @@ pub const HELP: &[&str] = &[
     "portal [<n>|<word>]    a way out that is no compass direction: alone, the only one, or a list; a number or word takes one",
     "quick <page>           the quick bar shows that page: the game's main, combat or information, a script's bar, or your own",
     "hotbar <bar> <button>  press a hotbar's button by its id or nickname, as a click would",
-    "hotbars [reload]       the hotbar editor; reload reads the hotbars files again",
+    "hotbars [reload]       Settings at this character's hotbars; reload reads the hotbars files again",
     "savelayout <name>      this window's whole layout, every window sized and placed as it is, saved for any character",
     "loadlayout [<name>]    a layout so saved becomes this window's; alone, lists the layouts saved",
     "timer help             countdowns of your own: timer <name> 90, 5m or 1m30s; timer <name> off; timer lists them",

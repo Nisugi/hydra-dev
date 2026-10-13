@@ -38,9 +38,15 @@ Settings, Survey, Theme and Web page](../images/hub_menu.png)
 
 - **Cards**: the design every character's card is drawn from, which parts
   it shows and where.
-- **Triggers**, **Hotbars** and **Theme**: their editors, shared by every
-  character. A trigger answers what the game says: it colours or hides a
-  line, plays a sound, shows a banner, starts a timer or sends a command.
+- **Triggers**, **Hotbars** and **Theme**: their editors. A trigger answers
+  what the game says: it colours or hides a line, plays a sound, shows a
+  banner, starts a timer or sends a command.
+
+Every editor is a page of Settings, beside Hydra's own settings and each
+character's, so a play window's Settings reaches them too: Triggers,
+Themes, Cards and Packs under *Editors*, and Hotbars among the pages of
+whoever's settings are shown. Under *Tools* are the web page's address, the
+Map, the Survey, the character's Log, and the Performance switch.
 - **Map**: the Map Explorer, the whole map and where every character
   stands.
 - **Performance**: each live card's timings, for when something feels slow.

@@ -1,11 +1,15 @@
 //! The settings menu's window, and what the window does with what it asks:
 //! a character's pages through the binary, Hydra's own and the keys here,
-//! and a widget's page in its play window's layout.
+//! and a widget's page in its play window's layout. The editors are drawn
+//! in it, each on its page: Triggers, Themes, Hotbars, Cards, and Packs,
+//! and the web page's address.
+
+use std::sync::Arc;
 
 use super::{App, TITLE};
 use crate::keys::page::KeysView;
 use crate::sessions::Glance;
-use crate::settings_menu::{MenuAsked, MenuView};
+use crate::settings_menu::{MenuAsked, MenuView, Outside, Tool};
 
 /// The settings menu's key among the windows' places.
 const SETTINGS: &str = "settings";
@@ -83,16 +87,149 @@ impl Tried {
 }
 
 impl App {
-    /// The settings menu, in a window of its own, while it is open.
+    /// The settings menu, in a window of its own, while it is open; the
+    /// editor whose page shows drawn in it.
     pub(super) fn settings_window(&mut self, context: &egui::Context, glance: &Glance) {
+        let showing = self.settings.outside();
+        self.editors_shown(showing);
         if !self.settings.open {
             return;
         }
-        let own = [self
-            .own
-            .page(&self.themes.names(), self.theme_problem.as_deref())];
+        if self.settings.take_raise() {
+            context.send_viewport_cmd_to(viewport(), egui::ViewportCommand::Focus);
+        }
+        // What the editor showing draws from, read before the menu's view
+        // holds the window's own.
+        let trigger_file =
+            (showing == Some(Outside::Triggers)).then(|| self.sessions.highlights().file());
+        let hotbar_session = if showing == Some(Outside::Hotbars) {
+            self.hotbar_session()
+        } else {
+            None
+        };
+        let (bars, hotbar_seat, folder) = self.hotbar_bars(context, hotbar_session);
+        let gathered = self.gather();
+        let (values, world) = (gathered.tried.values(), gathered.tried.world());
+        // The hotbar editor's character's story, held while the window is
+        // drawn: taken after `gather`, which reads the same story, since a
+        // story's lock is not taken twice.
+        let hotbar_story = hotbar_seat.as_ref().map(|seat| seat.story());
+        let hotbar_world = hotbar_story.as_ref().and_then(|story| story.world());
+        let hotbar_view = hotbar_seat.as_ref().map(|seat| crate::hotbar_editor::View {
+            bars,
+            character: hotbar_session
+                .filter(|(_, own)| *own)
+                .map(|_| seat.name.as_str()),
+            world: hotbar_world.as_ref(),
+            folder,
+        });
+        let none = crate::fonts::Names::default();
+        let fonts = self.font_names.as_ref().unwrap_or(&none);
+        let view = MenuView {
+            roster: &glance.roster,
+            pages: glance
+                .settings
+                .as_ref()
+                .map(|(whose, pages)| (whose.as_str(), pages.as_slice())),
+            said: glance.said.as_deref(),
+            own: &gathered.own,
+            keys: KeysView {
+                bound: &gathered.bound,
+                numpad_always: self.keys.numpad_always(),
+                said: &gathered.keys_said,
+                caught: self.caught_for_page.as_deref(),
+                character: gathered.whose,
+                chosen: gathered.chosen,
+            },
+            controller: crate::pad::ControllerView {
+                file: &gathered.controller.0,
+                beneath: gathered.whose.then_some(&gathered.controller.1),
+                from: &gathered.controller.2,
+                connected: self.pad.connected(),
+                captured: gathered.captured,
+                sticks: self.pad.stick_values(),
+            },
+            widgets: &gathered.widgets,
+            values: &values,
+            fonts,
+            icons: &gathered.icons,
+            live: crate::highlight_editor::when::Live {
+                world: world.as_ref(),
+                names: &gathered.tried.names,
+            },
+            perf: self.hub.perf,
+            playing: gathered.playing,
+        };
+        let menu = &mut self.settings;
+        let mut editors = Editors {
+            triggers: &mut self.highlighter,
+            themes: (&mut self.themer, &self.themes),
+            hotbars: &mut self.hotbar_editor,
+            cards: (&mut self.cards, &glance.seats),
+            trigger_file: trigger_file.as_deref(),
+            hotbar_view: hotbar_view.as_ref(),
+            fonts,
+            web_at: glance.web_at.as_ref(),
+            asked: EditorsAsked::default(),
+        };
+        // What every pass asks, kept: a click is in the first pass alone.
+        let mut asked = Vec::new();
+        let closed = self.placements.show(
+            context,
+            SETTINGS,
+            viewport(),
+            ([1100.0, 760.0], format!("Settings — {TITLE}")),
+            |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    asked.extend(menu.show(ui, &view, &mut |ui, page| editors.show(ui, page)));
+                });
+            },
+        );
+        let editors_asked = editors.asked;
+        drop(hotbar_story);
+        self.settings_done(closed, asked, editors_asked, hotbar_session);
+    }
+
+    /// The Settings window drawn: closed, when `closed`; what the menu and
+    /// the editors asked, done, the hotbar editor's through `hotbars`.
+    fn settings_done(
+        &mut self,
+        closed: bool,
+        asked: Vec<MenuAsked>,
+        editors: EditorsAsked,
+        hotbars: Option<(u32, bool)>,
+    ) {
+        if closed {
+            self.settings.open = false;
+            // the statuses put on a puppet from its page come off with it
+            for character in self.characters.values_mut() {
+                character.play.forget_shown();
+            }
+        }
+        for asked in asked {
+            self.menu_asked(asked);
+        }
+        for ask in editors.triggers {
+            self.highlight_asked(ask);
+        }
+        for ask in editors.themes {
+            self.theme_asked(ask);
+        }
+        for ask in editors.hotbars {
+            self.hotbar_asked(hotbars.map(|(session, _)| session), ask);
+        }
+    }
+
+    /// What the menu draws from this frame that the window holds: Hydra's
+    /// own page, the keys and the controller file of whoever is shown, the
+    /// shown character's widget pages and its state, the icons folder.
+    fn gather(&mut self) -> Gathered {
+        let own = vec![
+            self.own
+                .page(&self.themes.names(), self.theme_problem.as_deref()),
+        ];
         let whose = self.menu_whose();
-        let (controller_file, every_controller, from) = self.controller_files(whose.as_ref());
+        let controller = self.controller_files(whose.as_ref());
         let file = whose
             .as_ref()
             .map(|(game, name)| self.mine_path_of(game, name));
@@ -110,8 +247,6 @@ impl App {
             self.font_names = Some(self.fonts.names());
         }
         let icons = self.icon_folder(std::time::Instant::now());
-        let none = crate::fonts::Names::default();
-        let fonts = self.font_names.as_ref().unwrap_or(&none);
         let shown = self
             .shown_play()
             .and_then(|session| self.characters.get(&session));
@@ -124,64 +259,58 @@ impl App {
                 character.play.widget_pages_at(&pictures, now)
             })
             .unwrap_or_default();
-        let tried = Tried::of(shown);
-        let (values, world) = (tried.values(), tried.world());
-        let beneath = whose.is_some().then_some(&every_controller);
-        let captured = self.pad_for_page.take();
-        let view = MenuView {
-            roster: &glance.roster,
-            pages: glance
-                .settings
-                .as_ref()
-                .map(|(whose, pages)| (whose.as_str(), pages.as_slice())),
-            said: glance.said.as_deref(),
-            own: &own,
-            keys: KeysView {
-                bound: &bound,
-                numpad_always: self.keys.numpad_always(),
-                said: &keys_said,
-                caught: self.caught_for_page.as_deref(),
-                character: whose.is_some(),
-                chosen,
-            },
-            controller: crate::pad::ControllerView {
-                file: &controller_file,
-                beneath,
-                from: &from,
-                connected: self.pad.connected(),
-                captured,
-                sticks: self.pad.stick_values(),
-            },
-            widgets: &widgets,
-            values: &values,
-            fonts,
-            icons: &icons,
-            live: crate::highlight_editor::when::Live {
-                world: world.as_ref(),
-                names: &tried.names,
-            },
-        };
-        let menu = &mut self.settings;
-        // What every pass asks, kept: a click is in the first pass alone.
-        let mut asked = Vec::new();
-        let closed = self.placements.show(
-            context,
-            SETTINGS,
-            viewport(),
-            ([760.0, 560.0], format!("Settings — {TITLE}")),
-            |ui| {
-                egui::CentralPanel::default().show(ui, |ui| asked.extend(menu.show(ui, &view)));
-            },
-        );
-        if closed {
-            self.settings.open = false;
-            // the statuses put on a puppet from its page come off with it
-            for character in self.characters.values_mut() {
-                character.play.forget_shown();
+        Gathered {
+            own,
+            whose: whose.is_some(),
+            bound,
+            keys_said,
+            chosen,
+            controller,
+            captured: self.pad_for_page.take(),
+            widgets,
+            playing: shown.is_some(),
+            tried: Tried::of(shown),
+            icons,
+        }
+    }
+
+    /// The editors open as their pages show: the theme editor's draft worn
+    /// only while *Themes* shows, put off as the page is left or Settings
+    /// closes.
+    fn editors_shown(&mut self, showing: Option<Outside>) {
+        let themes = showing == Some(Outside::Themes);
+        if themes && !self.themer.open {
+            self.open_theme_editor();
+        }
+        if !themes {
+            self.themer.open = false;
+            if self.preview.take().is_some() {
+                self.worn = None;
             }
         }
-        for asked in asked {
-            self.menu_asked(asked);
+        self.highlighter.open = showing == Some(Outside::Triggers);
+        self.hotbar_editor.open = showing == Some(Outside::Hotbars);
+        self.cards.editor.open = showing == Some(Outside::Cards);
+    }
+
+    /// A window of its own a *Tools* entry asked for: the Map, the Survey,
+    /// or the Log of the character the menu shows.
+    fn open_tool(&mut self, tool: Tool) {
+        match tool {
+            Tool::Map => {
+                self.explorer.open = true;
+                self.mapped.wanted(&self.data);
+            }
+            Tool::Survey => self.surveyor.open = true,
+            Tool::Log => {
+                let seat = self
+                    .shown_play()
+                    .and_then(|session| self.characters.get(&session))
+                    .map(|character| Arc::clone(&character.seat));
+                if let Some(seat) = seat {
+                    self.open_log(&seat);
+                }
+            }
         }
     }
 
@@ -217,6 +346,11 @@ impl App {
     pub(super) fn menu_asked(&mut self, asked: MenuAsked) {
         let said = match asked {
             MenuAsked::Binary(request) => return self.sessions.ask(request, &self.runtime),
+            MenuAsked::Open(tool) => return self.open_tool(tool),
+            MenuAsked::Performance(on) => {
+                self.hub.perf = on;
+                return;
+            }
             MenuAsked::Own { key, to } => {
                 let said = self.own.change(&key, to.as_deref());
                 // Worn again at the next frame, as the change says.
@@ -296,7 +430,7 @@ impl App {
     }
 
     /// The session of the character the menu shows, when it is seated.
-    fn shown_play(&self) -> Option<u32> {
+    pub(super) fn shown_play(&self) -> Option<u32> {
         let (game, name) = self.menu_whose()?;
         self.characters
             .values()
@@ -305,5 +439,102 @@ impl App {
                     && character.seat.name.eq_ignore_ascii_case(&name)
             })
             .map(|character| character.seat.id)
+    }
+}
+
+/// What the menu draws from this frame that the window holds
+/// (`App::gather`).
+struct Gathered {
+    /// Hydra's own *Window* page.
+    own: Vec<hydra_ui::settings::Page>,
+    /// A character is shown, not Hydra's own.
+    whose: bool,
+    /// The keys' rows, and what the keys files said.
+    bound: Vec<crate::keys::KeyRow>,
+    keys_said: Vec<String>,
+    /// The macro set the character uses.
+    chosen: u8,
+    /// The controller file shown, everyone's beneath it, and where it is.
+    controller: (
+        crate::pad::ControllerFile,
+        crate::pad::ControllerFile,
+        String,
+    ),
+    /// A pad button caught for the *Controller* page.
+    captured: Option<&'static str>,
+    /// The shown character's widget pages, while its window is open.
+    widgets: Vec<hydra_ui::settings::Page>,
+    /// The shown character plays.
+    playing: bool,
+    /// Its state, as a condition's row tries it.
+    tried: Tried,
+    /// The icons folder an icon's row offers.
+    icons: crate::hotbar_editor::icon::Folder,
+}
+
+/// What the editors asked as their pages were drawn, done once the window
+/// is.
+#[derive(Default)]
+struct EditorsAsked {
+    triggers: Vec<crate::highlight_editor::Asked>,
+    themes: Vec<crate::theme_editor::Asked>,
+    hotbars: Vec<crate::hotbar_editor::Asked>,
+}
+
+/// The editors Settings draws on their pages, and what each draws from.
+struct Editors<'a, 'w> {
+    triggers: &'a mut crate::highlight_editor::Editor,
+    themes: (
+        &'a mut crate::theme_editor::Editor,
+        &'a hydra_ui::theme::Themes,
+    ),
+    hotbars: &'a mut crate::hotbar_editor::Editor,
+    cards: (&'a mut crate::card::Cards, &'a [Arc<crate::seat::Seat>]),
+    /// The triggers, once read, while their page shows.
+    trigger_file: Option<&'a hydra_ui::highlight::HighlightFile>,
+    /// What the hotbar editor draws over, while its page shows and a
+    /// character it can work through plays.
+    hotbar_view: Option<&'a crate::hotbar_editor::View<'a, 'w>>,
+    fonts: &'a crate::fonts::Names,
+    web_at: Option<&'a crate::WebAt>,
+    asked: EditorsAsked,
+}
+
+impl Editors<'_, '_> {
+    /// `page` drawn in `ui`.
+    fn show(&mut self, ui: &mut egui::Ui, page: Outside) {
+        match page {
+            Outside::Triggers => {
+                if let Some(file) = self.trigger_file {
+                    self.asked.triggers.extend(self.triggers.show(ui, file));
+                }
+            }
+            Outside::Themes => {
+                let (editor, themes) = (&mut *self.themes.0, self.themes.1);
+                self.asked
+                    .themes
+                    .extend(editor.show(ui, themes, self.fonts));
+            }
+            Outside::Hotbars => match self.hotbar_view {
+                Some(view) => self.asked.hotbars.extend(self.hotbars.show(ui, view)),
+                None => {
+                    ui.weak(
+                        "Hotbars are kept with a character: they are changed while it plays. \
+                         Pick one that is playing, or start one.",
+                    );
+                }
+            },
+            Outside::Cards => self.cards.0.edit(ui, self.cards.1),
+            Outside::Packs => crate::theme_editor::packs::show(ui),
+            Outside::Web => match self.web_at {
+                Some(at) => crate::hub::web_page(ui, at),
+                None => {
+                    ui.weak(
+                        "The web page is not served: the Window page's Web page switch \
+                         serves it.",
+                    );
+                }
+            },
+        }
     }
 }

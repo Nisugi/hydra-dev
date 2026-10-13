@@ -1,80 +1,63 @@
-//! The hotbar editor's window, over the hotbars of the character whose
-//! window has the keyboard (or the first there is), and what it asks done:
-//! through that character's hotbars, which every other character reads
-//! again within a second.
+//! The hotbar editor's page in Settings: over the hotbars of the character
+//! Settings shows, or everyone's while it shows Hydra's own; and what the
+//! editor asks done, through that character's hotbars, which every other
+//! character reads again within a second.
 
 use std::sync::Arc;
 
 use hydra_ui::hotbar::Bar;
 
-use super::{App, TITLE};
-use crate::hotbar_editor::{Asked, Folder, View};
-
-/// The editor's key among the windows' places.
-const HOTBARS: &str = "hotbars";
+use super::App;
+use crate::hotbar_editor::{Asked, Folder};
+use crate::seat::Seat;
 
 impl App {
-    /// The character the editor works on: the one whose window has the
-    /// keyboard, or the first.
-    fn hotbar_session(&self) -> Option<u32> {
-        self.focused
-            .as_ref()
-            .map(|(session, _)| *session)
-            .filter(|session| self.characters.contains_key(session))
-            .or_else(|| self.characters.keys().next().copied())
+    /// The character the editor works through, and whether its own bars
+    /// are shown: the character Settings shows, while it plays; with
+    /// Hydra's own shown, the first that plays, its bars everyone's alone.
+    /// None while no character it could work through plays.
+    pub(super) fn hotbar_session(&self) -> Option<(u32, bool)> {
+        match self.settings.character() {
+            Some(_) => self.shown_play().map(|session| (session, true)),
+            None => self
+                .characters
+                .keys()
+                .next()
+                .map(|session| (*session, false)),
+        }
     }
 
-    /// The hotbar editor, in a window of its own, while it is open.
-    pub(super) fn hotbar_window(&mut self, context: &egui::Context) {
-        if !self.hotbar_editor.open {
-            return;
-        }
-        let session = self.hotbar_session();
-        let (bars, seat, folder) =
-            match session.and_then(|session| self.characters.get_mut(&session)) {
-                Some(character) => {
-                    let hotbars = character.play.hotbars_mut();
-                    hotbars.fresh(Some(context));
-                    let bars: Vec<(Bar, bool)> = hotbars
-                        .file
-                        .bars
-                        .iter()
-                        .map(|bar| (bar.clone(), hotbars.is_own(&bar.name)))
-                        .collect();
-                    let folder = Folder::read(hotbars.icons_dir(), hotbars.sheets.clone());
-                    (bars, Some(Arc::clone(&character.seat)), folder)
-                }
-                None => (Vec::new(), None, Folder::default()),
-            };
-        let story = seat.as_ref().map(|seat| seat.story());
-        let world = story.as_ref().and_then(|story| story.world());
-        let view = View {
-            bars,
-            character: seat.as_ref().map(|seat| seat.name.as_str()),
-            world: world.as_ref(),
-            folder,
+    /// The bars the editor shows from `session`'s hotbars, read fresh: each
+    /// with whether it is the character's own, and those alone that are
+    /// everyone's when its own are not shown; its seat, and the icons
+    /// folder.
+    pub(super) fn hotbar_bars(
+        &mut self,
+        context: &egui::Context,
+        session: Option<(u32, bool)>,
+    ) -> (Vec<(Bar, bool)>, Option<Arc<Seat>>, Folder) {
+        let Some((session, own)) = session else {
+            return (Vec::new(), None, Folder::default());
         };
-        let editor = &mut self.hotbar_editor;
-        let mut asked = Vec::new();
-        let closed = self.placements.show(
-            context,
-            HOTBARS,
-            egui::ViewportId::from_hash_of(HOTBARS),
-            ([980.0, 720.0], format!("Hotbars — {TITLE}")),
-            |ui| asked.extend(editor.show(ui, &view)),
-        );
-        drop(story);
-        if closed {
-            self.hotbar_editor.open = false;
-        }
-        for ask in asked {
-            self.hotbar_asked(session, ask);
-        }
+        let Some(character) = self.characters.get_mut(&session) else {
+            return (Vec::new(), None, Folder::default());
+        };
+        let hotbars = character.play.hotbars_mut();
+        hotbars.fresh(Some(context));
+        let bars: Vec<(Bar, bool)> = hotbars
+            .file
+            .bars
+            .iter()
+            .map(|bar| (bar.clone(), hotbars.is_own(&bar.name)))
+            .filter(|(_, mine)| own || !mine)
+            .collect();
+        let folder = Folder::read(hotbars.icons_dir(), hotbars.sheets.clone());
+        (bars, Some(Arc::clone(&character.seat)), folder)
     }
 
     /// Do what the editor asked, on `session`'s hotbars, and tell it what
     /// was done.
-    fn hotbar_asked(&mut self, session: Option<u32>, asked: Asked) {
+    pub(super) fn hotbar_asked(&mut self, session: Option<u32>, asked: Asked) {
         let Some(character) = session.and_then(|session| self.characters.get_mut(&session)) else {
             self.hotbar_editor
                 .said("Hotbars are kept with a character: start one first.".to_owned());
@@ -113,16 +96,19 @@ impl App {
         }
     }
 
-    /// `.hotbars`: the editor opened; `.hotbars reload`, every character's
-    /// hotbars read again now.
-    pub(super) fn hotbars_command(&mut self, rest: &str) -> Vec<String> {
+    /// `.hotbars` on `seat`'s window: Settings opened at its Hotbars page;
+    /// `.hotbars reload`, every character's hotbars read again now.
+    pub(super) fn hotbars_command(&mut self, seat: &Seat, rest: &str) -> Vec<String> {
         if rest.eq_ignore_ascii_case("reload") {
             for character in self.characters.values_mut() {
                 character.play.hotbars_mut().reload();
             }
             return vec!["The hotbars files are read again.".to_owned()];
         }
-        self.hotbar_editor.open = true;
-        vec!["The hotbar editor is open.".to_owned()]
+        self.settings.open_at(
+            Some(format!("{}:{}", seat.game, seat.name)),
+            Some(crate::settings_menu::Outside::Hotbars.id()),
+        );
+        vec!["Settings is open at this character's hotbars.".to_owned()]
     }
 }

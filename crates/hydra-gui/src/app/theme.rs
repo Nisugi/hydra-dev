@@ -1,16 +1,13 @@
-//! The theme Hydra wears, as its own settings choose it, and the theme
-//! editor's window.
+//! The theme Hydra wears, as its own settings choose it, and what the theme
+//! editor asks done, drawn on its page in Settings.
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use hydra_ui::theme::{Theme, Themes};
 
-use super::{App, TITLE};
+use super::App;
 use crate::theme_editor::Asked;
-
-/// The editor's key among the windows' places.
-const THEME: &str = "theme";
 
 /// What `worn` holds while the editor's draft is worn: no theme's name.
 const PREVIEW: &str = "\u{1}preview";
@@ -143,34 +140,10 @@ impl App {
         }
     }
 
-    /// The theme editor, in a window of its own, while it is open.
-    pub(super) fn theme_window(&mut self, context: &egui::Context) {
-        if !self.themer.open {
-            if self.preview.take().is_some() {
-                self.worn = None;
-            }
-            return;
-        }
-        let editor = &mut self.themer;
-        let themes = &self.themes;
-        let none = crate::theme_editor::Names::default();
-        let names = self.font_names.as_ref().unwrap_or(&none);
-        let mut asked = Vec::new();
-        let closed = self.placements.show(
-            context,
-            THEME,
-            egui::ViewportId::from_hash_of(THEME),
-            ([1000.0, 700.0], format!("Theme — {TITLE}")),
-            |ui| {
-                egui::CentralPanel::default()
-                    .show(ui, |ui| asked.extend(editor.show(ui, themes, names)));
-            },
-        );
-        if closed {
-            self.themer.open = false;
-            asked.push(Asked::Preview(None));
-        }
-        for ask in asked {
+    /// Do what the theme editor asked: a theme saved, its draft worn or
+    /// put off, a Wrayth theme imported and opened in it.
+    pub(super) fn theme_asked(&mut self, ask: Asked) {
+        {
             match ask {
                 Asked::Save(theme) => {
                     let said = self.save_theme(&theme);
