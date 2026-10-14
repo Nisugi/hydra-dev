@@ -10,6 +10,19 @@ use crate::state::lines::ChunkLine;
 use super::cursor::{ActiveSpawn, Cursor, Echo, FlareRef};
 use super::{DISPEL_FLARES, ECHO_FLARES, LineCtx, SINGLE_HIT_ATTACKS};
 
+/// The ensorcell flare's name.
+const ENSORCELL: &str = "ensorcell";
+
+/// Ensorcell's five benefits, each by the line that says it, the line
+/// after our ensorcell flare: the flare's kind.
+const ENSORCELL_BENEFITS: [(&str, &str); 5] = [
+    ("You feel healed!", "health"),
+    ("You feel empowered!", "mana"),
+    ("You feel reinvigorated!", "stamina"),
+    ("You feel rejuvenated!", "spirit"),
+    ("You feel energized!", "acuity"),
+];
+
 impl Cursor<'_> {
     /// A flare announce line.
     ///
@@ -114,6 +127,7 @@ impl Cursor<'_> {
         // Only damaging flares own subsequent damage lines; a buff flare
         // claiming the cursor would steal the parent swing's damage.
         self.flare_ctx = damaging.then_some(placed);
+        self.ensorcell = (ours && name == ENSORCELL).then_some(placed);
         if spawns {
             self.spawn_pending = Some((name.clone(), weapon.clone()));
         }
@@ -125,6 +139,31 @@ impl Cursor<'_> {
                 weapon,
                 owner: self.current,
             });
+        }
+    }
+
+    /// The line right after our ensorcell flare, saying which of its five
+    /// benefits it gave: that flare's kind, `health` to `acuity`. Read into
+    /// the flare rather than as a flare of its own, so one proc is counted
+    /// once; a benefit line after anything else is left alone.
+    pub fn handle_ensorcell_benefit(&mut self, ctx: &LineCtx, line: &ChunkLine) {
+        let Some(at) = self.ensorcell else {
+            return;
+        };
+        let said = line.text();
+        let Some((_, kind)) = ENSORCELL_BENEFITS
+            .iter()
+            .find(|(words, _)| *words == said.trim())
+        else {
+            return;
+        };
+        self.ensorcell = None;
+        let flare = match at {
+            FlareRef::OnEvent(id, i) => self.pool.get_mut(id).and_then(|e| e.flares.get_mut(i)),
+            FlareRef::Pending(i) => self.pending_flares.get_mut(i),
+        };
+        if let Some(flare) = flare.filter(|flare| flare.line + 1 == ctx.index) {
+            flare.kind = Some((*kind).to_owned());
         }
     }
 

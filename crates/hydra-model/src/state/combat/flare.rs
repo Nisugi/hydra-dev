@@ -32,7 +32,8 @@
 //! custom acid text is an `acid` flare. Six rows are left out: ensorcell's
 //! benefit and the spirit animal's prefix are lines of a proc a main flare
 //! already counts, and read here too each proc would count as two flares
-//! (the extractor's `NOT_PORTED`).
+//! (the extractor's `NOT_PORTED`). Ensorcell's benefit is read into its
+//! flare instead, as the flare's kind (`parse/flares.rs`).
 //!
 //! **Not on an attack or a damage line.** Three mirror rows re-read a line
 //! the attack and damage grammar own: the Wither lore benefit is the

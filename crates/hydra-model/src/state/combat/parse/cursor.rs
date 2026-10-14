@@ -107,6 +107,9 @@ pub(super) struct Cursor<'a> {
     pub nocked: Option<String>,
     /// The flare whose damage and crit lines are arriving.
     pub flare_ctx: Option<FlareRef>,
+    /// Our ensorcell flare last placed: the line after it says which
+    /// benefit it gave (`flares.rs`).
+    pub ensorcell: Option<FlareRef>,
     /// Flares seen before the swing they belong to.
     pub pending_flares: Vec<FlareEvent>,
     /// A spawn-class flare awaiting its sequence bracket: `(name, weapon)`.
@@ -165,6 +168,7 @@ impl<'a> Cursor<'a> {
             single_hit_parent: None,
             nocked: None,
             flare_ctx: None,
+            ensorcell: None,
             pending_flares: Vec::new(),
             spawn_pending: None,
             active_spawn: None,
