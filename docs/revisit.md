@@ -381,12 +381,10 @@ heading held in it, not over rooms alone. Open with it:
 
 ## Smaller findings not yet taken up
 
-- **A highlight that only speaks never speaks**
-  (`hydra-ui/src/highlight/matcher.rs`, `respond_in`): a line's call is
-  kept only when it has a sound, banner, notification, rumble, picture,
-  timer, flag, status or send, and speech is not in that list, so a
-  highlight whose one action is speech says nothing. A condition alone
-  with speech is taken (`fired_alone`).
+- **`<crtrStatus>` flags the model keeps but does not read**
+  (`hydra-model/src/state/creature/status.rs`, `CreatureStatus::unknown`):
+  the game's traffic carries `challenging` and `sympathetic`, which land
+  in `unknown`; neither is a status or a classification yet.
 - **Routines that send again on an answer they do not know**
   (`hydra-travel/src/walk/routines`): the rune staircase, the altar
   levers, the signposts, the mirror and the bronze gate each send their
@@ -416,8 +414,6 @@ heading held in it, not over rooms alone. Open with it:
 Found by a code review and not yet checked against the code, so each is
 what the review said, to be confirmed first:
 
-- **A calmed creature**: when the feed says a creature is calmed, the model
-  expires it on a 15-second timer of its own rather than when the game says.
 - **Recordings**: a flush in the middle of a stream would write a secret
   split across the flush in the clear (nothing flushes mid-stream today).
 - **Protocol**: closed XML comments make no frame.

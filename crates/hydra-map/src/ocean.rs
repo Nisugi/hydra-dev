@@ -225,6 +225,11 @@ impl Ocean {
         &self.rooms
     }
 
+    /// Where the room the game numbers `uid` sits among [`Self::rooms`].
+    pub(crate) fn index_of(&self, uid: i64) -> Option<usize> {
+        self.by_uid.get(&uid).copied()
+    }
+
     /// The room the game numbers `uid`.
     #[must_use]
     pub fn room(&self, uid: i64) -> Option<&OceanRoom> {

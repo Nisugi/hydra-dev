@@ -201,10 +201,25 @@ impl<'a> Game<'a> {
         }
     }
 
-    /// Cast `cast`.
+    /// Cast `cast`: however it ends, a stance taken for it is left for
+    /// guarded again, unless the player stopped everything or the
+    /// connection is gone, when nothing more is sent.
     async fn cast(&mut self, cast: &Cast) -> Result<(), Halt> {
+        let mut stanced = false;
+        let done = self.cast_through(cast, &mut stanced).await;
+        if stanced && !matches!(done, Ok(()) | Err(Halt::Lost)) && !self.stop.is_cancelled() {
+            // Said already, or the game's own words say why: the stance
+            // not changing back is not worth a second notice.
+            let _ = self.stance(AFTER).await;
+        }
+        done
+    }
+
+    /// Cast `cast`, `stanced` set once its stance is taken.
+    async fn cast_through(&mut self, cast: &Cast, stanced: &mut bool) -> Result<(), Halt> {
         self.out_of_roundtime().await?;
         if let Some(stance) = &cast.stance {
+            *stanced = true;
             self.stance(stance).await?;
         }
         if let Some(prepared) = self.state.prepared.clone()

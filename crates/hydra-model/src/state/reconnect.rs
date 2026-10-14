@@ -94,7 +94,7 @@ impl GameState {
         kits.clear();
         targeting.clear();
         maneuvers.clear();
-        (*cast_time_ends, *stun_ends) = (None, None);
+        *stun_ends = None;
         (*prepared, *prepared_id) = (None, None);
         // Effects keep what they had LEFT, dated again by the next prompt.
         if let Some(then) = ended_at {
@@ -133,6 +133,9 @@ impl GameState {
             left_hand,
             right_hand,
             roundtime_ends,
+            // An absolute server time, as roundtime is: cleared,
+            // `in_casttime` would say no during a live one.
+            cast_time_ends,
             vitals,
             objectives,
             learned_commands,

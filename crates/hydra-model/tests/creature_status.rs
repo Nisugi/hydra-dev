@@ -82,7 +82,7 @@ fn every_flag_round_trips() {
     for class in Classification::ALL {
         assert_eq!(Classification::parse(class.wire_name()), Some(class));
     }
-    assert_eq!(Status::ALL.len(), 13, "13 transient statuses");
+    assert_eq!(Status::ALL.len(), 20, "20 transient statuses");
     assert_eq!(Classification::ALL.len(), 11, "11 classifications");
 }
 
@@ -267,5 +267,81 @@ fn the_committed_fixture_classifies_cleanly() {
             .iter()
             .any(|s| s.is_classified(Classification::Inferior)),
         "`inferior` appears 7 times in the fixture"
+    );
+}
+
+/// The tag is the truth for every status it can carry, the ones the combat
+/// messages also name among them: a status a message set stays while the
+/// tag says so, and goes when the tag leaves it out.
+#[test]
+fn a_message_status_the_tag_carries_follows_the_tag() {
+    use hydra_model::GameState;
+    use hydra_model::state::combat::status::StatusName;
+    use hydra_protocol::Parser;
+    fn read(parser: &mut Parser, state: &mut GameState, wire: &str) {
+        for frame in parser.push_bytes(wire.as_bytes()) {
+            state.apply(&frame);
+        }
+    }
+    let mut state = GameState::default();
+    let mut parser = Parser::new();
+    read(&mut parser, &mut state, concat!(
+        "<component id='room objs'>You also see <pushBold/><a exist=\"71\" noun=\"kobold\">a kobold</a><popBold/>.</component>
+",
+        "<crtrStatus exist=\"71\" hostile=\"1\"/>
+",
+        "You notice tangleweed scrape into <pushBold/><a exist=\"71\" noun=\"kobold\">a kobold's</a><popBold/> skin. It suddenly looks very weak!
+",
+        "<prompt time=\"100\">&gt;</prompt>
+",
+    ));
+    let held = |state: &GameState| {
+        state
+            .creatures()
+            .get(71)
+            .is_some_and(|c| c.has_status(StatusName::Tangleweed, Some(100)))
+    };
+    read(
+        &mut parser,
+        &mut state,
+        "<crtrStatus exist=\"71\" hostile=\"1\" tangleweed=\"1\"/>\n<prompt time=\"100\">&gt;</prompt>\n",
+    );
+    assert!(held(&state), "the tag says so");
+    read(
+        &mut parser,
+        &mut state,
+        "<crtrStatus exist=\"71\" hostile=\"1\"/>\n<prompt time=\"100\">&gt;</prompt>\n",
+    );
+    assert!(!held(&state), "the tag left it out");
+}
+
+/// A status the tag says is on stays on while the tag says so, however
+/// long: a calmed creature is calm past the fifteen seconds a calming
+/// message alone would be trusted for.
+#[test]
+fn a_status_the_tag_carries_has_no_timer() {
+    use hydra_model::GameState;
+    use hydra_model::state::combat::status::StatusName;
+    use hydra_protocol::Parser;
+    let mut state = GameState::default();
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(
+        concat!(
+            "<component id='room objs'>You also see <pushBold/><a exist=\"71\" noun=\"kobold\">a kobold</a><popBold/>.</component>
+",
+            "<crtrStatus exist=\"71\" hostile=\"1\" calmed=\"1\"/>
+",
+            "<prompt time=\"100\">&gt;</prompt>
+",
+        )
+        .as_bytes(),
+    ) {
+        state.apply(&frame);
+    }
+    let kobold = state.creatures().get(71).expect("registered");
+    assert!(kobold.has_status(StatusName::Calm, Some(100)));
+    assert!(
+        kobold.has_status(StatusName::Calm, Some(1000)),
+        "still, a while on"
     );
 }

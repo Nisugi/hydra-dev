@@ -35,9 +35,36 @@ pub fn find_tag_start(s: &str) -> Option<usize> {
             from = p + 1;
             continue;
         }
+        if s[p..]
+            .find('>')
+            .is_some_and(|close| is_prose(&s[p..=p + close]))
+        {
+            from = p + 1;
+            continue;
+        }
         return Some(p);
     }
     None
+}
+
+/// Whether `tag`, `<...>` as it was written, cannot be an element and is
+/// prose written in angle brackets: the game's help text says
+/// `<skill#> +/- <#ranks>` and `<stat name> +/- <#>`. What follows an
+/// element's name is `key='value'` attributes, so a body with no `=` that
+/// holds a `#` or whitespace is words; one with an `=` is an element,
+/// whatever its values hold (`content_value="#2406373"`). A close tag and
+/// a comment are markup whatever they hold.
+#[must_use]
+pub fn is_prose(tag: &str) -> bool {
+    let body = tag
+        .trim_start_matches('<')
+        .trim_end_matches('>')
+        .trim_end_matches('/');
+    if body.starts_with(['/', '!']) {
+        return false;
+    }
+    body.is_empty()
+        || (!body.contains('=') && (body.contains('#') || body.contains(char::is_whitespace)))
 }
 
 /// Does what follows a `<` actually begin markup?
@@ -302,6 +329,29 @@ mod tests {
         assert_eq!(tag_name("</compDef>"), "compDef");
         assert_eq!(tag_name("<a>"), "a");
         assert_eq!(tag_name("not a tag"), "not");
+    }
+
+    /// Help text in angle brackets is prose, not a tag: it has `#`, or
+    /// words with no attribute; an element, a close tag and a comment are
+    /// not.
+    #[test]
+    fn words_in_angle_brackets_are_prose_not_a_tag() {
+        for prose in ["<skill#>", "<#ranks>", "<stat name>", "<#>", "<>"] {
+            assert!(is_prose(prose), "{prose}");
+        }
+        for tag in [
+            "<a>",
+            "<dir value=\"n\"/>",
+            "<popStream/>",
+            "</compDef>",
+            "<!-- CLIENT -->",
+            "<style id=\"roomName\" />",
+            "<dropDown id='target' content_value=\"#2406373\"/>",
+        ] {
+            assert!(!is_prose(tag), "{tag}");
+        }
+        assert_eq!(find_tag_start("enter <skill#> +/- <#ranks>"), None);
+        assert_eq!(find_tag_start("<stat name> then <b>"), Some(17));
     }
 
     #[test]

@@ -300,20 +300,53 @@ impl App {
     /// character that has quit, none the player closed: its card opens it.
     fn seat(&mut self, seats: &[Arc<Seat>]) {
         let placements = &mut self.placements;
-        self.characters.retain(|id, character| {
-            let stays = seats.iter().any(|seat| seat.id == *id);
-            if !stays {
+        // The windows of the characters gone, by game and name: a character
+        // reconnected is a new seat, and takes its window over as it was.
+        let gone: Vec<u32> = self
+            .characters
+            .keys()
+            .copied()
+            .filter(|id| !seats.iter().any(|seat| seat.id == *id))
+            .collect();
+        let mut left: Vec<(String, String, Play)> = Vec::new();
+        for id in gone {
+            if let Some(character) = self.characters.remove(&id) {
                 placements.closed(&placement::seat_key("play", &character.seat));
+                left.push((
+                    character.seat.game.clone(),
+                    character.seat.name.clone(),
+                    character.play,
+                ));
             }
-            stays
-        });
+        }
         for seat in seats {
-            let layouts = self.layouts.clone();
-            self.characters.entry(seat.id).or_insert_with(|| Character {
-                play: Play::new(seat.id, &seat.name, seat.instance.clone(), Some(layouts)),
-                seat: Arc::clone(seat),
-                open: seat.window_kept() && seat.lifecycle() != State::Closed,
-            });
+            if self.characters.contains_key(&seat.id) {
+                continue;
+            }
+            let carried = left
+                .iter()
+                .position(|(game, name, _)| *game == seat.game && *name == seat.name)
+                .map(|at| left.swap_remove(at).2);
+            let play = match carried {
+                Some(mut play) => {
+                    play.reseat(seat.id);
+                    play
+                }
+                None => Play::new(
+                    seat.id,
+                    &seat.name,
+                    seat.instance.clone(),
+                    Some(self.layouts.clone()),
+                ),
+            };
+            self.characters.insert(
+                seat.id,
+                Character {
+                    play,
+                    seat: Arc::clone(seat),
+                    open: seat.window_kept() && seat.lifecycle() != State::Closed,
+                },
+            );
         }
     }
 
@@ -874,9 +907,6 @@ impl App {
         for (seat, made) in sends {
             self.send_macro(&seat, &made, now);
         }
-        if !self.later.is_empty() {
-            context.request_repaint();
-        }
         for (seat, asked) in asks {
             self.asked(context, seats, &seat, asked);
         }
@@ -973,29 +1003,34 @@ impl App {
         let glance = self.sessions.glance(Instant::now());
         self.seat(&glance.seats);
         self.close_or_hide(&context);
-        let merged = self.sessions.merged();
-        let merged = merged
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if glance.said.is_some() {
             // A frame when the answer is due to go.
             context.request_repaint_after(Duration::from_secs(1));
         }
-        let view = HubView {
-            seats: &glance.seats,
-            offered: &glance.offered,
-            roster: &glance.roster,
-            teams: &glance.teams,
-            listing: glance.listing.as_ref(),
-            said: glance.said.as_deref(),
-            web_at: glance.web_at.as_ref(),
-            update: glance.update.as_ref(),
-            card: &self.cards.design,
-            merged: &merged,
+        // The merged lines are held while the hub alone is drawn: each feed
+        // takes the same lock to offer its lines, and would wait out every
+        // other window's drawing were it held for the frame.
+        let asked = {
+            let merged = self.sessions.merged();
+            let merged = merged
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let view = HubView {
+                seats: &glance.seats,
+                offered: &glance.offered,
+                roster: &glance.roster,
+                teams: &glance.teams,
+                listing: glance.listing.as_ref(),
+                said: glance.said.as_deref(),
+                web_at: glance.web_at.as_ref(),
+                update: glance.update.as_ref(),
+                card: &self.cards.design,
+                merged: &merged,
+            };
+            egui::CentralPanel::default()
+                .show(ui, |ui| self.hub.show(ui, &view))
+                .inner
         };
-        let asked = egui::CentralPanel::default()
-            .show(ui, |ui| self.hub.show(ui, &view))
-            .inner;
         if let Some(action) = asked {
             self.act(&context, action);
         }

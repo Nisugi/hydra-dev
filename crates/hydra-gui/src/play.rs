@@ -236,6 +236,18 @@ impl Play {
         instance: Option<String>,
         layouts: Option<PathBuf>,
     ) -> Self {
+        // A change to one of its files still waiting to be written is
+        // written first, so none is read as it was: a character started
+        // again within the minute a save waits.
+        if let Some(dir) = layouts.as_deref()
+            && crate::store::pending_for(&crate::layout::character_file(
+                dir,
+                instance.as_deref(),
+                name,
+            ))
+        {
+            crate::store::flush();
+        }
         let layout = layouts
             .as_deref()
             .and_then(|dir| Layout::load(dir, instance.as_deref(), name));
@@ -550,6 +562,27 @@ impl Play {
     }
 
     /// The character's hotbars.
+    /// This window now `session`'s: the character reconnected, a new
+    /// session, and keeps its window as it was -- its history, its layout,
+    /// its tracked effects -- rather than reading each from a file a save
+    /// may not have reached.
+    pub(crate) fn reseat(&mut self, session: u32) {
+        self.session = session;
+    }
+
+    /// The history's lines, oldest first.
+    #[cfg(test)]
+    pub(crate) fn history_lines(&self) -> &[String] {
+        self.history.lines()
+    }
+
+    /// `line` typed and entered, as the player would.
+    #[cfg(test)]
+    pub(crate) fn type_line(&mut self, line: &str) -> Option<String> {
+        self.input = line.to_owned();
+        self.enter()
+    }
+
     pub(crate) fn hotbars_mut(&mut self) -> &mut crate::hotbars::Hotbars {
         &mut self.hotbars
     }

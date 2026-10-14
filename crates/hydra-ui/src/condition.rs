@@ -437,6 +437,15 @@ impl Edge {
     ) -> bool {
         let was = self.last.replace(holds);
         if holds {
+            // Seen only as events come: not held for its rearm, however long
+            // ago it was last seen so, counts, as it would had it been seen.
+            if self.spent
+                && self
+                    .false_since
+                    .is_some_and(|since| now.saturating_duration_since(since) >= rearm)
+            {
+                self.spent = false;
+            }
             self.false_since = None;
             if was == Some(false) && !self.spent {
                 self.spent = true;

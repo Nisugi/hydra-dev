@@ -142,6 +142,23 @@ fn no_spell_prepared_is_no_object() {
     assert_eq!(state.prepared_id, None);
 }
 
+/// The login's `<roommeta>` comes before its first `<nav>`, and is the
+/// room's: a session knows its room's meta from the login, not from its
+/// first move.
+#[test]
+fn the_login_burst_alone_tells_the_rooms_meta() {
+    let mut state = GameState::default();
+    read(
+        concat!(
+            include_str!("../../hydra-protocol/tests/fixtures/login_setup.xml"),
+            include_str!("../../hydra-protocol/tests/fixtures/login_burst_full.xml"),
+        ),
+        &mut state,
+    );
+    assert!(state.room.id.is_some(), "arrived");
+    assert!(state.room.meta.is_some(), "and told the room's meta");
+}
+
 #[test]
 fn the_room() {
     let (original, told, login) = original_and_told();

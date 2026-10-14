@@ -95,11 +95,40 @@ enum Kept {
 }
 
 /// The pictures one window's context keeps, by where each came from, and
-/// the order they came in.
+/// the order they were last drawn in, the longest undrawn first.
 #[derive(Default)]
 struct Pictures {
     kept: HashMap<String, Kept>,
     order: VecDeque<String>,
+}
+
+impl Pictures {
+    /// `key` drawn now: the last to be let go. Drawn each frame, a picture
+    /// in view is never the one let go, however many came after it.
+    fn touch(&mut self, key: &str) {
+        if let Some(at) = self.order.iter().position(|kept| kept == key)
+            && let Some(key) = self.order.remove(at)
+        {
+            self.order.push_back(key);
+        }
+    }
+
+    /// Let go of the longest undrawn past [`KEPT`], but one still coming:
+    /// let go, it would only be asked for again as it is drawn.
+    fn trim(&mut self) {
+        let mut looked = 0;
+        while self.order.len() > KEPT && looked < self.order.len() {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if matches!(self.kept.get(&oldest), Some(Kept::Coming)) {
+                self.order.push_back(oldest);
+                looked += 1;
+            } else {
+                self.kept.remove(&oldest);
+            }
+        }
+    }
 }
 
 type Shared = Arc<Mutex<Pictures>>;
@@ -195,15 +224,12 @@ fn texture(
     let asked = {
         let mut kept = lock(&pictures);
         if kept.kept.contains_key(key) {
+            kept.touch(key);
             false
         } else {
             kept.kept.insert(key.to_owned(), Kept::Coming);
             kept.order.push_back(key.to_owned());
-            while kept.order.len() > KEPT {
-                if let Some(oldest) = kept.order.pop_front() {
-                    kept.kept.remove(&oldest);
-                }
-            }
+            kept.trim();
             true
         }
     };
@@ -424,6 +450,36 @@ mod tests {
     use super::*;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable as _;
+
+    /// The pictures kept are the last drawn, not the first come: one drawn
+    /// every frame stays however many come after it, and one still coming
+    /// is not let go to be asked for again.
+    #[test]
+    fn the_pictures_let_go_are_the_longest_undrawn_and_never_one_coming() {
+        let mut pictures = Pictures::default();
+        let keep = |pictures: &mut Pictures, key: &str, kept: Kept| {
+            pictures.kept.insert(key.to_owned(), kept);
+            pictures.order.push_back(key.to_owned());
+            pictures.trim();
+        };
+        for n in 0..KEPT {
+            keep(&mut pictures, &format!("p{n}"), Kept::Failed(String::new()));
+        }
+        pictures.touch("p0");
+        keep(&mut pictures, "late", Kept::Failed(String::new()));
+        assert!(pictures.kept.contains_key("p0"), "drawn again, kept");
+        assert!(
+            !pictures.kept.contains_key("p1"),
+            "the longest undrawn let go"
+        );
+        assert_eq!(pictures.kept.len(), KEPT);
+
+        let mut coming = Pictures::default();
+        for n in 0..=KEPT {
+            keep(&mut coming, &format!("c{n}"), Kept::Coming);
+        }
+        assert_eq!(coming.kept.len(), KEPT + 1, "all still coming, all kept");
+    }
 
     /// A small picture, as PNG bytes: four squares, two of them gold.
     fn png() -> Vec<u8> {

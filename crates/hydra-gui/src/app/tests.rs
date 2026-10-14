@@ -1022,3 +1022,35 @@ fn a_frame_that_panics_closes_the_windows() {
         root.commands
     );
 }
+
+/// A character reconnected is a new seat: its window is carried over as it
+/// was, the history typed into it still there, rather than read again from
+/// a file a save may not have reached.
+#[test]
+fn a_reconnected_character_keeps_its_window() {
+    let data = data("reconnected");
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("a runtime");
+    let sessions = Sessions::default();
+    let (first, _first) = Seat::idle(1, "Ashryn");
+    sessions.attach(Arc::clone(&first));
+    let mut app = App::new(sessions.clone(), runtime.handle().clone(), &data);
+    app.seat(&sessions.glance(Instant::now()).seats);
+    let typed = app
+        .characters
+        .get_mut(&1)
+        .expect("seated")
+        .play
+        .type_line("look");
+    assert_eq!(typed.as_deref(), Some("look"));
+
+    sessions.detach(1);
+    let (again, _again) = Seat::idle(2, "Ashryn");
+    sessions.attach(Arc::clone(&again));
+    app.seat(&sessions.glance(Instant::now()).seats);
+    assert!(!app.characters.contains_key(&1), "the old seat is gone");
+    let play = &app.characters.get(&2).expect("seated again").play;
+    assert_eq!(play.history_lines(), ["look"], "carried over");
+    let _ = std::fs::remove_dir_all(&data);
+}

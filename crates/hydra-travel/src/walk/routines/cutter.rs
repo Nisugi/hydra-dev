@@ -37,7 +37,7 @@ use std::collections::VecDeque;
 use cena_map::{Action, RoomId, Step};
 use hydra_protocol::frame::LinkKind;
 
-use super::{CONTAINERS, LOOKED_IN, Next, OPENED, Seen, Solver};
+use super::{Answer, CONTAINERS, LOOKED_IN, Next, OPENED, Seen, Solver};
 
 const TICKET_NOUNS: [&str; 6] = ["scrip", "scroll", "document", "parchment", "paper", "note"];
 /// How long the cutter is waited for: half an hour.
@@ -210,6 +210,19 @@ fn hidden(seen: &Seen<'_>) -> bool {
 }
 
 /// Whether the ticket looked at `reads, "…` the character's name.
+/// What answers looking at what might be a ticket: the line that reads it
+/// out, or the look's own word that there is nothing to read.
+const READS: Answer = Answer {
+    name: "a ticket looked at",
+    test: |line| line.contains("reads, \"") || line.contains("You see nothing unusual"),
+};
+
+/// Whether the last look at a ticket went unanswered: nothing read it out,
+/// so whose it is cannot be told, and no ticket is bought on it.
+fn unread(seen: &Seen<'_>) -> bool {
+    !super::holds(seen.answer, READS)
+}
+
 fn names_the_walker(seen: &Seen<'_>) -> bool {
     let Some(name) = seen.state.character.name.as_deref() else {
         return false;
@@ -293,7 +306,7 @@ impl Cutter {
     /// Look at the next thing that might be the ticket, if any is left.
     fn look(&mut self) -> Option<(String, Next)> {
         let id = self.tickets.pop_front()?;
-        let look = Next::Put(format!("look #{id}"));
+        let look = Next::Ask(format!("look #{id}"), READS);
         Some((id, look))
     }
 
@@ -308,11 +321,11 @@ impl Cutter {
         };
         if let (At::Start, Some(id)) = (&self.at, ticket_in(&state.right_hand)) {
             self.at = At::LookedRight;
-            return Next::Put(format!("look #{id}"));
+            return Next::Ask(format!("look #{id}"), READS);
         }
         if let (At::Start | At::LookedRight, Some(id)) = (&self.at, ticket_in(&state.left_hand)) {
             self.at = At::LookedLeft;
-            return Next::Put(format!("look #{id}"));
+            return Next::Ask(format!("look #{id}"), READS);
         }
         self.at = At::Emptied;
         one(Action::EmptyHands)
@@ -331,6 +344,9 @@ impl Cutter {
     }
 
     fn looked(&mut self, seen: &Seen<'_>, last: Option<String>) -> Next {
+        if last.is_some() && unread(seen) {
+            return Next::Failed;
+        }
         if let Some(found) = last.filter(|_| names_the_walker(seen)) {
             self.at = At::Board;
             return Next::Put(format!("get #{found}"));
@@ -382,6 +398,9 @@ impl Cutter {
         last: Option<String>,
     ) -> Next {
         let shut = opened.then(|| put(format!("close #{container}")));
+        if last.is_some() && unread(seen) {
+            return Next::Failed;
+        }
         if let Some(found) = last.filter(|_| names_the_walker(seen)) {
             self.queue.extend(shut);
             self.at = At::Board;
@@ -441,6 +460,7 @@ impl Cutter {
                 self.at = At::Start;
                 self.hands(seen)
             }
+            At::LookedRight | At::LookedLeft if unread(seen) => Next::Failed,
             At::LookedRight if names_the_walker(seen) => self.resume(At::Board, seen),
             At::LookedRight => {
                 self.at = At::LookedRight;

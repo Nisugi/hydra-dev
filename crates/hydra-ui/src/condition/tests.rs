@@ -214,4 +214,10 @@ fn an_edge_acts_as_it_comes_to_hold() {
     assert!(!edge.observe(false, at(6), rearm));
     assert!(!edge.observe(false, at(9), rearm), "rearmed");
     assert!(edge.observe(true, at(10), rearm));
+    // Quiet after it stops holding: nothing seen until it holds again,
+    // past its rearm, which counts as much as being seen not to hold.
+    assert!(!edge.observe(false, at(11), rearm));
+    assert!(edge.observe(true, at(20), rearm), "rearmed while quiet");
+    assert!(!edge.observe(false, at(21), rearm));
+    assert!(!edge.observe(true, at(22), rearm), "not quiet long enough");
 }

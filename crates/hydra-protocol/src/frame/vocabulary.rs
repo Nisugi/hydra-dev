@@ -503,9 +503,10 @@ pub enum Frame {
     // --- the escape hatches, both mandatory -------------------------------
     /// A tag this parser does not model, carried whole.
     ///
-    /// `raw` is the original bytes, so the tag reaches the user as text and a
-    /// diagnosing reader sees exactly what the game sent. It is the one place
-    /// raw markup crosses the vocabulary boundary.
+    /// `raw` is the original bytes, so a diagnosing reader sees exactly what
+    /// the game sent. It is the one place raw markup crosses the vocabulary
+    /// boundary. Words in angle brackets that cannot be an element are not
+    /// this: the text scanner keeps them as prose (`text::is_prose`).
     ///
     /// It is a type of its own, not `Text`, so a consumer can tell "the game
     /// said something new" from "the game said hello".

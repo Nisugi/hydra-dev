@@ -150,6 +150,41 @@ mod hunt_log_defs {
         assert_eq!(flares(ev), ["chameleon_shroud"]);
     }
 
+    /// A creature's own weapon flaring as it hits us: the flare is the
+    /// inbound swing's, and the damage after it is ours to take, none of it
+    /// the creature's, and no swing of ours is made of it.
+    #[test]
+    fn a_creatures_own_flare_books_nothing_on_the_creature() {
+        let warg = bolded(123_985_999, "warg", "a warg");
+        let mut state = hydra_model::GameState::default();
+        let f = fsm_harness::run(
+            &mut state,
+            &[
+                &format!("{warg} swings a flaming claymore at you!"),
+                "  AS: +176 vs DS: +76 with AvD: +20 + d100 roll: +64 = +184",
+                "   ... and hits for 28 points of damage!",
+                &format!("** As {warg}'s claymore hits you, it emits a burst of flame! **"),
+                "   ... 15 points of damage!",
+            ],
+        );
+        assert_eq!(f.events.len(), 1, "{:?}", names(&f));
+        let swing = &f.events[0];
+        assert!(swing.inbound);
+        assert_eq!(flares(swing), ["incoming_elemental"]);
+        assert_eq!(
+            swing.flares[0].hits.len(),
+            1,
+            "the flare's damage is its own"
+        );
+        assert!(swing.flares[0].target.is_none(), "and no creature's");
+        // Never registered by this, or registered with nothing taken.
+        let warg = state.creatures().get(123_985_999);
+        assert!(
+            warg.is_none_or(|c| c.damage_taken() == 0),
+            "the warg took none of it: {warg:?}"
+        );
+    }
+
     #[test]
     fn keeps_the_nocked_bow_when_a_creatures_inbound_swing_interleaves_before_the_fire() {
         let other = bolded(123_985_999, "warg", "A warg");

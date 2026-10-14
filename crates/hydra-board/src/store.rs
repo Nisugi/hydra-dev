@@ -150,6 +150,30 @@ pub fn pending(path: &Path) -> bool {
     state.waiting.contains_key(path) || state.writing.contains(path)
 }
 
+/// Whether a change to any of `character`'s files waits to be written, or
+/// is being: those named from its layout file (`kept::file`), `.json`,
+/// `.history.txt`, `.hotbars.toml` and the rest.
+#[must_use]
+pub fn pending_for(character: &Path) -> bool {
+    let Some(stem) = character.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    let dir = character.parent();
+    let of_character = |path: &Path| {
+        path.parent() == dir
+            && path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    name.strip_prefix(stem)
+                        .is_some_and(|rest| rest.starts_with('.'))
+                })
+    };
+    let state = lock(&saves().state);
+    state.waiting.keys().any(|path| of_character(path))
+        || state.writing.iter().any(|path| of_character(path))
+}
+
 /// Why the last write of `path` failed, while it has.
 #[must_use]
 pub fn failed(path: &Path) -> Option<String> {

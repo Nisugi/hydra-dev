@@ -199,6 +199,13 @@ impl StatusName {
             S::Flying => Self::Flying,
             S::Hovering => Self::Hovering,
             S::Hidden => Self::Hidden,
+            S::Blind => Self::Blind,
+            S::Disarmed => Self::Disarmed,
+            S::Dispelled => Self::Dispelled,
+            S::Tangleweed => Self::Tangleweed,
+            S::NaturesDecay => Self::NaturesDecay,
+            S::Terrified => Self::Terrified,
+            S::Dazed => Self::Dazed,
         }
     }
 

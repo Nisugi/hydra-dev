@@ -195,15 +195,16 @@ fn a_cast_time_is_read_and_is_not_the_action_roundtime() {
 }
 
 #[test]
-fn a_cast_does_not_survive_a_reconnect_though_a_roundtime_does() {
-    // The server enforces an action roundtime across the gap; a spell's
-    // preparation is gone with the connection.
-    let mut state = fed("<castTime value='1788719145'/><roundTime value='1788719100'/>\n");
-    state.invalidate_for_reconnect();
-    assert_eq!(state.cast_time_ends, None);
-    assert_eq!(
-        state.roundtime_ends,
-        Some(1_788_719_100),
-        "the roundtime is the server's and is KEPT"
+fn both_roundtimes_survive_a_reconnect_and_the_preparation_does_not() {
+    // The server enforces both roundtimes across the gap: each end is an
+    // absolute server time, and clearing one would say "not in roundtime"
+    // during a live one. A spell's preparation is gone with the connection.
+    let mut state = fed(
+        "<castTime value='1788719145'/><roundTime value='1788719100'/><spell exist='spell'>Tangleweed</spell>\n",
     );
+    assert!(state.prepared.is_some(), "guard");
+    state.invalidate_for_reconnect();
+    assert_eq!(state.cast_time_ends, Some(1_788_719_145));
+    assert_eq!(state.roundtime_ends, Some(1_788_719_100));
+    assert_eq!(state.prepared, None);
 }

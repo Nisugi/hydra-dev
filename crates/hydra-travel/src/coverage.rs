@@ -125,10 +125,70 @@ pub fn kinds(exit: &Exit) -> Vec<String> {
     kinds
 }
 
-/// Whether the walker can cross `exit` now.
+/// Whether the walker can cross `exit` now: each kind it needs is one of
+/// [`RUNS`]. The same answer as [`kinds`] checked against [`RUNS`], without
+/// a string made: a route search asks this of every exit it prices.
 #[must_use]
 pub fn walked(exit: &Exit) -> bool {
-    kinds(exit).iter().all(|kind| RUNS.contains(&kind.as_str()))
+    let crossing = match &exit.crossing {
+        Crossing::Command(_) => RUNS.contains(&"command"),
+        Crossing::PassThrough(_) => RUNS.contains(&"pass"),
+        Crossing::Steps(steps) => steps.iter().all(|step| runs("step ", &step.action)),
+        Crossing::Routine(Routine::Puzzle { puzzle }) => runs("routine Puzzle ", puzzle),
+        Crossing::Routine(Routine::Errand { errand }) => runs("routine Errand ", errand),
+        Crossing::Routine(other) => runs("routine ", other),
+        Crossing::Unported(_) | Crossing::Unknown(_) => false,
+    };
+    crossing
+        && match &exit.cost {
+            Some(cost) => runs("cost ", cost),
+            None => RUNS.contains(&"no cost"),
+        }
+}
+
+/// Whether `prefix` and the name of `value`'s variant make one of [`RUNS`].
+fn runs(prefix: &str, value: &impl std::fmt::Debug) -> bool {
+    RUNS.iter()
+        .filter_map(|run| run.strip_prefix(prefix))
+        .any(|name| variant_is(value, name))
+}
+
+/// Whether the name of `value`'s variant is `name`: its `Debug` read as far
+/// as the name goes and compared as it is written, nothing kept.
+fn variant_is(value: &impl std::fmt::Debug, name: &str) -> bool {
+    /// Compares what is written to the name left to match, and stops the
+    /// formatting at the name's end or the first mismatch.
+    struct Matching<'a> {
+        left: &'a str,
+        matched: bool,
+    }
+    impl std::fmt::Write for Matching<'_> {
+        fn write_str(&mut self, text: &str) -> std::fmt::Result {
+            for c in text.chars() {
+                if !c.is_ascii_alphanumeric() {
+                    // The name's end: a match when nothing of it is left.
+                    self.matched = self.left.is_empty();
+                    return Err(std::fmt::Error);
+                }
+                match self.left.strip_prefix(c) {
+                    Some(rest) => self.left = rest,
+                    None => return Err(std::fmt::Error),
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut matching = Matching {
+        left: name,
+        matched: false,
+    };
+    // Stopped on purpose at the name's end: the error is the stop. A value
+    // whose Debug is the bare name alone ends with nothing written after
+    // it, and the name left decides.
+    match std::fmt::Write::write_fmt(&mut matching, format_args!("{value:?}")) {
+        Ok(()) => matching.left.is_empty(),
+        Err(_) => matching.matched,
+    }
 }
 
 /// A routine's name; a puzzle's and an errand's are their own.
@@ -240,6 +300,34 @@ mod tests {
         let (not, all) = unwalked(&map);
         assert_eq!(not, UNWALKED, "{}", report(&map).join("\n"));
         assert!(all >= not);
+    }
+
+    /// `walked`, which makes no string, agrees with `kinds` checked
+    /// against `RUNS` for every exit of the built-in map, and for one of
+    /// each kind the map does not have.
+    #[test]
+    fn walked_agrees_with_the_kinds_named() {
+        let map = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("the built-in map");
+        let by_kinds = |exit: &Exit| kinds(exit).iter().all(|kind| RUNS.contains(&kind.as_str()));
+        for exit in map.rooms().iter().flat_map(|room| &room.exits) {
+            assert_eq!(walked(exit), by_kinds(exit), "{:?}", kinds(exit));
+        }
+        let made = |crossing, cost| Exit {
+            to: cena_map::RoomId(1),
+            kind: cena_map::ExitKind::Cardinal,
+            crossing,
+            cost,
+            dirto: None,
+        };
+        for exit in [
+            made(
+                Crossing::Unknown("ghost".to_owned()),
+                Some(Cost::Fixed(0.2)),
+            ),
+            made(Crossing::Command("north".to_owned()), None),
+        ] {
+            assert_eq!(walked(&exit), by_kinds(&exit), "{:?}", kinds(&exit));
+        }
     }
 
     /// Nothing in the map is beyond the vocabulary: every exit is a kind the

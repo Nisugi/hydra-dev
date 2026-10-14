@@ -49,8 +49,8 @@
 //!   `ignores`, `panels`, ...). It is a client-configuration document, and the
 //!   region is consumed whole.
 //! - Help text that merely looks like markup -- `<skill#>`, `<#ranks>`,
-//!   `<stat name>`. An XML name cannot contain `#` or a space; these reach the
-//!   user as text via `Frame::UnknownTag`.
+//!   `<stat name>`. An XML name cannot contain `#` or a space; the text
+//!   scanner keeps these as prose (`text::is_prose`).
 //!
 //! XML comments (`<!-- ... -->`) are also real wire content and are handled in
 //! [`crate::parser`], not here: a comment is not an element and has no name.

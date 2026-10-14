@@ -143,7 +143,7 @@ pub(crate) fn listed(ctx: &egui::Context) -> Vec<Listed> {
 
 /// The frame the theme worn by `ctx` names, if any.
 pub(crate) fn worn(ctx: &egui::Context) -> Option<Arc<Frame>> {
-    let name = crate::theme::outfit(ctx).frame?;
+    let name = crate::theme::outfit(ctx).frame.clone()?;
     recipe(ctx, &name)
 }
 

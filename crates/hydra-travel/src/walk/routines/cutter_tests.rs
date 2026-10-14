@@ -100,6 +100,11 @@ fn look_in(id: &str) -> Next {
     Next::Ask(format!("look in #{id}"), LOOKED_IN)
 }
 
+/// `look #id` at a ticket, waiting for the line that reads it.
+fn look_at(id: &str) -> Next {
+    Next::Ask(format!("look #{id}"), READS)
+}
+
 fn put(command: &str) -> Next {
     Next::Put(command.into())
 }
@@ -131,7 +136,7 @@ fn a_ticket_in_the_right_hand_boards_at_once() {
     let mut cutter = Cutter::rivers_rest();
     let mut scene = pier().showing("gangplank");
     scene.state.right_hand = holding("5", "scrip");
-    assert_eq!(scene.ask(&mut cutter), put("look #5"));
+    assert_eq!(scene.ask(&mut cutter), look_at("5"));
     assert_eq!(scene.answered(&[MINE]).ask(&mut cutter), go("go gangplank"));
     assert_eq!(Scene::at(2, 2).ask(&mut cutter), Next::Done);
 }
@@ -142,9 +147,9 @@ fn a_ticket_in_the_left_hand_is_swapped() {
     let mut scene = pier();
     scene.state.right_hand = holding("4", "note");
     scene.state.left_hand = holding("5", "scrip");
-    assert_eq!(scene.ask(&mut cutter), put("look #4"));
+    assert_eq!(scene.ask(&mut cutter), look_at("4"));
     let mut scene = scene.answered(&[NOT_MINE]);
-    assert_eq!(scene.ask(&mut cutter), put("look #5"));
+    assert_eq!(scene.ask(&mut cutter), look_at("5"));
     scene = scene.answered(&[MINE]);
     assert_eq!(scene.ask(&mut cutter), put("swap"));
     assert_eq!(scene.ask(&mut cutter), wait(&RIVERS_REST));
@@ -155,7 +160,7 @@ fn somebody_elses_ticket_is_not_the_ticket() {
     let mut cutter = Cutter::rivers_rest();
     let mut scene = pier();
     scene.state.left_hand = holding("5", "scrip");
-    assert_eq!(scene.ask(&mut cutter), put("look #5"));
+    assert_eq!(scene.ask(&mut cutter), look_at("5"));
     assert_eq!(
         scene.answered(&[NOT_MINE]).ask(&mut cutter),
         one(Action::EmptyHands)
@@ -175,9 +180,9 @@ fn a_ticket_in_a_known_container_is_found_and_taken() {
         ],
     );
     assert_eq!(scene.ask(&mut cutter), one(Action::EmptyHands));
-    assert_eq!(scene.ask(&mut cutter), put("look #11"));
+    assert_eq!(scene.ask(&mut cutter), look_at("11"));
     let scene = scene.answered(&["You see nothing unusual."]);
-    assert_eq!(scene.ask(&mut cutter), put("look #12"));
+    assert_eq!(scene.ask(&mut cutter), look_at("12"));
     let scene = scene.answered(&[MINE]);
     assert_eq!(scene.ask(&mut cutter), put("get #12"));
     assert_eq!(scene.ask(&mut cutter), wait(&RIVERS_REST));
@@ -202,7 +207,7 @@ fn a_shut_container_is_opened_searched_and_shut_again() {
     let mut scene = scene.answered(&["You open a sack."]);
     assert_eq!(scene.ask(&mut cutter), look_in("30"));
     scene.answer = inside(&[("31", "paper")]);
-    assert_eq!(scene.ask(&mut cutter), put("look #31"));
+    assert_eq!(scene.ask(&mut cutter), look_at("31"));
     let scene = scene.answered(&[MINE]);
     assert_eq!(scene.ask(&mut cutter), put("get #31"));
     assert_eq!(scene.ask(&mut cutter), put("close #30"));
@@ -256,7 +261,7 @@ fn a_ticket_is_found_by_looking_in_with_no_snapshot() {
     let mut scene = scene.answered(&["You open a sack."]);
     assert_eq!(scene.ask(&mut cutter), look_in("30"));
     scene.answer = inside(&[("31", "paper")]);
-    assert_eq!(scene.ask(&mut cutter), put("look #31"));
+    assert_eq!(scene.ask(&mut cutter), look_at("31"));
     let scene = scene.answered(&[MINE]);
     assert_eq!(scene.ask(&mut cutter), put("get #31"));
     assert_eq!(scene.ask(&mut cutter), put("close #30"));
@@ -452,4 +457,15 @@ fn an_unanswered_opening_buys_nothing() {
     assert_eq!(scene.ask(&mut cutter), Next::Ask("open #30".into(), OPENED));
     scene.answer = Vec::new();
     assert_eq!(scene.ask(&mut cutter), Next::Failed);
+}
+
+/// A look at a ticket nothing answered: whose it is cannot be told, and the
+/// routine fails rather than go on to buy another.
+#[test]
+fn a_look_nobody_answered_buys_nothing() {
+    let mut cutter = Cutter::rivers_rest();
+    let mut scene = buying(pier());
+    scene.state.right_hand = holding("5", "scrip");
+    assert_eq!(scene.ask(&mut cutter), look_at("5"));
+    assert_eq!(scene.answered(&[]).ask(&mut cutter), Next::Failed);
 }

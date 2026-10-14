@@ -146,3 +146,23 @@ fn a_cards_size_from_its_file_is_held() {
     assert_eq!(held(Vec2::new(f32::INFINITY, 84.0)), hydras().inside());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A cards file that does not read is kept beside as `.unread` when the
+/// next save lands, never written over by Hydra's own card.
+#[test]
+fn a_cards_file_that_does_not_read_is_kept_aside() {
+    let data = std::env::temp_dir().join(format!("hydra-cards-unread-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("its folder");
+    std::fs::write(data.join(FILE), "not json").expect("broken");
+    let mut cards = Cards::load(&data);
+    assert_eq!(cards.design, hydras(), "read as Hydra's own");
+    cards.save();
+    crate::store::flush();
+    let aside = hydra_board::kept::unread(&data.join(FILE));
+    assert_eq!(
+        std::fs::read_to_string(&aside).ok().as_deref(),
+        Some("not json")
+    );
+    let _ = std::fs::remove_dir_all(&data);
+}

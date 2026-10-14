@@ -8,6 +8,7 @@
 //! [`palette`] answers with a bare palette ([`Palette::bare`]).
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use egui::{Color32, CornerRadius, FontFamily, FontId, Stroke, TextStyle, Visuals};
 use hydra_ui::theme::{Buttons, Face, Outfit, Palette, Rgb, Shape, Type};
@@ -20,19 +21,20 @@ fn key() -> egui::Id {
 }
 
 /// The outfit worn for the window `ctx` is drawing: its character's own
-/// ([`wearing`]), else Hydra's, else Hydra's before it had themes.
-pub(crate) fn outfit(ctx: &egui::Context) -> Outfit {
+/// ([`wearing`]), else Hydra's, else Hydra's before it had themes. Shared,
+/// not copied: a frame asks for it at every colour it draws.
+pub(crate) fn outfit(ctx: &egui::Context) -> Arc<Outfit> {
     let viewport = ctx.viewport_id();
     ctx.data(|data| {
-        data.get_temp::<Outfit>(key().with(viewport))
-            .or_else(|| data.get_temp::<Outfit>(key()))
+        data.get_temp::<Arc<Outfit>>(key().with(viewport))
+            .or_else(|| data.get_temp::<Arc<Outfit>>(key()))
     })
     .unwrap_or_default()
 }
 
 /// The palette in force for what `ctx` is drawing.
 pub(crate) fn palette(ctx: &egui::Context) -> Palette {
-    outfit(ctx).palette
+    outfit(ctx).palette.clone()
 }
 
 /// The story's text style: the theme's story font at its story size.
@@ -86,8 +88,8 @@ pub(crate) fn typed(style: &mut egui::Style, kind: &Type, families: &BTreeSet<St
 /// kind, with `own`, the widget's own page's, over it; `None` when neither
 /// says anything.
 pub(crate) fn face(ctx: &egui::Context, key: &str, own: Option<&Face>) -> Option<Face> {
-    let kind = outfit(ctx).kind;
-    let theirs = kind.widgets.get(key).cloned().unwrap_or_default();
+    let outfit = outfit(ctx);
+    let theirs = outfit.kind.widgets.get(key).cloned().unwrap_or_default();
     let face = own.map_or_else(|| theirs.clone(), |own| theirs.under(own));
     (!face.is_empty()).then_some(face)
 }
@@ -145,7 +147,7 @@ pub(crate) fn color(ctx: &egui::Context, token: T) -> Color32 {
 /// edges, spacing and buttons from its shape -- so every stock control
 /// follows.
 pub(crate) fn wear(ctx: &egui::Context, outfit: &Outfit) {
-    ctx.data_mut(|data| data.insert_temp(key(), outfit.clone()));
+    ctx.data_mut(|data| data.insert_temp(key(), Arc::new(outfit.clone())));
     let style = style(ctx, outfit);
     // egui keeps a style for dark and one for light and picks by its own
     // theme; ours decides which, so the computer's mode changing does not
@@ -180,7 +182,7 @@ pub(crate) fn wearing(ctx: &egui::Context, outfit: Option<&Outfit>) -> Option<Wo
     let theme = ctx.theme();
     let before = ctx.global_style();
     let style = style(ctx, outfit);
-    ctx.data_mut(|data| data.insert_temp(key().with(viewport), outfit.clone()));
+    ctx.data_mut(|data| data.insert_temp(key().with(viewport), Arc::new(outfit.clone())));
     ctx.set_style_of(theme, style);
     Some(Worn {
         ctx: ctx.clone(),
@@ -202,7 +204,7 @@ impl Drop for Worn {
     fn drop(&mut self) {
         self.ctx.set_style_of(self.theme, (*self.before).clone());
         self.ctx
-            .data_mut(|data| data.remove::<Outfit>(key().with(self.viewport)));
+            .data_mut(|data| data.remove::<Arc<Outfit>>(key().with(self.viewport)));
     }
 }
 

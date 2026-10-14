@@ -329,8 +329,16 @@ impl Placements {
         let Some(file) = &self.file else { return };
         let Some(data) = file.parent() else { return };
         if let Ok(text) = serde_json::to_string_pretty(&self.kept) {
-            self.saves.write(data, file.clone(), text.into_bytes());
+            // A file there that `load` could not read is kept beside, not
+            // written over: a hand edit that broke it, or a later build's.
+            self.saves
+                .write_keeping_unread(data, file.clone(), text.into_bytes(), Self::reads);
         }
+    }
+
+    /// Whether `text` reads as the places this build keeps.
+    fn reads(text: &str) -> bool {
+        serde_json::from_str::<BTreeMap<String, Place>>(text).is_ok()
     }
 
     /// Where the window `key` was last, if anywhere.
@@ -587,6 +595,31 @@ mod tests {
             places.save_due(now + SETTLE * 2),
             None,
             "nothing more to write"
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+}
+
+#[cfg(test)]
+mod unread_tests {
+    use super::*;
+
+    /// A places file that does not read is kept beside as `.unread` when the
+    /// next save lands, never written over.
+    #[test]
+    fn a_places_file_that_does_not_read_is_kept_aside() {
+        let data = std::env::temp_dir().join(format!("hydra-places-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        std::fs::create_dir_all(&data).expect("its folder");
+        std::fs::write(data.join(FILE), "not json").expect("broken");
+        let mut placements = Placements::load(&data);
+        assert!(placements.kept.is_empty(), "read as nothing");
+        placements.save();
+        crate::store::flush();
+        let aside = hydra_board::kept::unread(&data.join(FILE));
+        assert_eq!(
+            std::fs::read_to_string(&aside).ok().as_deref(),
+            Some("not json")
         );
         let _ = std::fs::remove_dir_all(&data);
     }

@@ -23,13 +23,17 @@ impl Cursor<'_> {
         ctx.line_flare = true;
         self.announced.push((ctx.index, fl.name.clone()));
         let shipped = fl.shipped;
+        let ours = fl.is_ours();
         let mut flare = FlareEvent {
             name: fl.name,
             damaging: fl.damaging,
             aoe: fl.aoe,
             spawns: fl.spawns,
-            // `target_info` is the LINE's bolded creature, not the capture
-            target: ctx.line_target.clone(),
+            // `target_info` is the LINE's bolded creature, not the capture.
+            // A creature's own item flaring as it hits us names that
+            // creature on the line, but the damage after it is ours to take:
+            // its target is no creature.
+            target: ours.then(|| ctx.line_target.clone()).flatten(),
             weapon: fl.weapon,
             attacker: fl.attacker,
             hits: Vec::new(),
@@ -75,7 +79,7 @@ impl Cursor<'_> {
         // absorbing the blow -- and resuming on one handed the creature's
         // damage to our swing (`tests/combat_flare_mirror.rs`). It stays on
         // the attack, where the recorder reads a 2p flare as our reactive one.
-        if let (Some(cur), Some(io)) = (self.current, self.interrupted_own) {
+        if let (Some(cur), Some(io), true) = (self.current, self.interrupted_own, ours) {
             let e = self.ev(cur);
             if ((e.inbound && shipped) || e.released) && !Self::flare_contradicts_weapon(&flare, e)
             {

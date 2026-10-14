@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use hydra_session::claimant::Claimed;
@@ -40,11 +41,44 @@ struct Status {
 
 /// One character's survey under way.
 struct Running {
+    /// Which run this is: a run ending takes off its own entry alone, not
+    /// one started in its place while it was winding down.
+    id: u64,
     stop: CancellationToken,
     status: Arc<Mutex<Status>>,
 }
 
 type Surveys = Mutex<HashMap<String, Running>>;
+
+/// How many runs have started: each the next id.
+static STARTED: AtomicU64 = AtomicU64::new(0);
+
+/// Register a run for `key`: its id, or `None` while one runs already.
+fn register(key: &str, stop: &CancellationToken, status: &Arc<Mutex<Status>>) -> Option<u64> {
+    let mut running = surveys().lock().ok()?;
+    if running.contains_key(key) {
+        return None;
+    }
+    let id = STARTED.fetch_add(1, Ordering::Relaxed);
+    running.insert(
+        key.to_owned(),
+        Running {
+            id,
+            stop: stop.clone(),
+            status: Arc::clone(status),
+        },
+    );
+    Some(id)
+}
+
+/// Take the run `id` off `key`, if it is still the one registered.
+fn unregister(key: &str, id: u64) {
+    if let Ok(mut running) = surveys().lock()
+        && running.get(key).is_some_and(|running| running.id == id)
+    {
+        running.remove(key);
+    }
+}
 
 fn surveys() -> &'static Surveys {
     static SURVEYS: OnceLock<Surveys> = OnceLock::new();
@@ -113,25 +147,14 @@ fn start(handle: &SessionHandle, roster_name: &str, resume: Resume) -> Notice {
         Err(why) => return Notice::line(NoticeKind::Error, format!("Survey: {why}")),
     };
     let key = roster_name.to_lowercase();
-    let Ok(mut running) = surveys().lock() else {
-        return Notice::line(NoticeKind::Error, "Survey: its record is poisoned.");
-    };
-    if running.contains_key(&key) {
+    let stop = CancellationToken::new();
+    let status: Arc<Mutex<Status>> = Arc::default();
+    let Some(id) = register(&key, &stop, &status) else {
         return Notice::line(
             NoticeKind::Warn,
             "Survey: one is running on this character; survey stop ends it.",
         );
-    }
-    let stop = CancellationToken::new();
-    let status: Arc<Mutex<Status>> = Arc::default();
-    running.insert(
-        key.clone(),
-        Running {
-            stop: stop.clone(),
-            status: Arc::clone(&status),
-        },
-    );
-    drop(running);
+    };
     let setting = Setting {
         dir: crate::account::data_dir().join(FOLDER),
         server,
@@ -142,9 +165,7 @@ fn start(handle: &SessionHandle, roster_name: &str, resume: Resume) -> Notice {
     let handle = handle.clone();
     crate::commands::spawn(async move {
         let ended = hydra_survey::survey(handle.clone(), setting, stop, tell).await;
-        if let Ok(mut running) = surveys().lock() {
-            running.remove(&key);
-        }
+        unregister(&key, id);
         let notice = match ended {
             Ok(summary) => Notice::line(NoticeKind::Info, ended_said(&summary)),
             Err(why) => Notice::line(NoticeKind::Error, format!("Survey: {why}")),
@@ -249,4 +270,32 @@ fn status(roster_name: &str) -> Notice {
         lines.push(format!("Note: {note}."));
     }
     Notice::prose(NoticeKind::Info, lines)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run stopped and another started in its place: the stopped run,
+    /// ending after, takes off its own entry alone, and the new run stays
+    /// registered, so `survey stop` still ends it.
+    #[test]
+    fn a_run_ending_late_leaves_the_run_in_its_place() {
+        let key = "gs3:tester-late";
+        let first = register(key, &CancellationToken::new(), &Arc::default()).expect("first");
+        assert!(register(key, &CancellationToken::new(), &Arc::default()).is_none());
+        assert!(stop_survey(key));
+        let second = register(key, &CancellationToken::new(), &Arc::default()).expect("second");
+        unregister(key, first);
+        assert!(
+            surveys()
+                .lock()
+                .unwrap()
+                .get(key)
+                .is_some_and(|r| r.id == second),
+            "the second stays"
+        );
+        unregister(key, second);
+        assert!(!stop_survey(key), "gone");
+    }
 }

@@ -160,8 +160,16 @@ impl Cards {
             card: self.design.clone(),
         };
         if let Ok(text) = serde_json::to_string_pretty(&kept) {
-            self.saves.write(data, file.clone(), text.into_bytes());
+            // A file there that `load` could not read is kept beside, not
+            // written over: a hand edit that broke it, or a later build's.
+            self.saves
+                .write_keeping_unread(data, file.clone(), text.into_bytes(), Self::reads);
         }
+    }
+
+    /// Whether `text` reads as the design this build keeps.
+    fn reads(text: &str) -> bool {
+        serde_json::from_str::<Kept>(text).is_ok()
     }
 
     /// The editor's inside, over the characters `seats`, the first of them
