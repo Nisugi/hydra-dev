@@ -379,6 +379,30 @@ heading held in it, not over rooms alone. Open with it:
   chunk readers do not yet put back together, so a fact said in verse is
   not read.
 
+## The ledger and its reports: left for later
+
+- **Recordings archived and kept** (`hydra_net::sink`, the `.bytes`
+  files under `logs/<day>/`): a closed week's sessions are not yet
+  gzipped on the weekly reset, and nothing yet drops the oldest months.
+  Wanted: archive on the weekly reset by default, keep the current and
+  the previous month by default, a setting for how many; `hydra import`
+  reads plain and gzipped alike.
+- **Loot tracked** (`loottracker.lic`'s tables): held until the model
+  reads what is picked up, sold and found; the ledger file has room for
+  it, and the Reports window lists a family as it lists the others.
+- **The experience baseline across sessions** (`hydra-exp`'s `Tracker`):
+  the first bar of a session sets the baseline, so a gain between a
+  session's end and the next's first bar is not counted; seeding it from
+  the character's last pulse on file would count it.
+- **Text selected in the story pane cannot scroll** (`hydra-gui`'s
+  story view, egui's label selection): a drag past the pane's edge does
+  not scroll it. Either a patch over egui's selection, or a selection of
+  Hydra's own anchored to the buffer's lines; not yet chosen.
+- **A paged listing's pages are read off its title** (`hydra-gui`'s
+  Reports window, `hydra_combat_log::paged`): the window learns the page
+  and the pages from the listing's first line rather than from a value
+  the report returns beside its lines.
+
 ## Smaller findings not yet taken up
 
 - **`<crtrStatus>` flags the model keeps but does not read**
