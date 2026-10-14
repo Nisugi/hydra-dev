@@ -31,8 +31,8 @@ struct Looked {
     tags: Option<Style>,
     /// How its container looks are sorted; `None`, not.
     sorting: Option<Sorted>,
-    /// The fewest characters a typed line needs to be kept in its history.
-    history_min: usize,
+    /// What its history keeps of the lines it types.
+    history: Kept,
 }
 
 /// The characters' looks, by settings file.
@@ -88,11 +88,10 @@ impl Looks {
                     .as_ref()
                     .and_then(|file| file.section::<Sorting>(Sorting::SECTION).ok())
                     .and_then(|sorting| sorting.sorted());
-                looked.history_min = read
+                looked.history = read
                     .as_ref()
                     .and_then(|file| file.section::<Kept>(Kept::SECTION).ok())
-                    .unwrap_or_default()
-                    .min_length();
+                    .unwrap_or_default();
                 looked.outfit = (chosen != Chosen::default())
                     .then(|| themes.outfit_for(hydras, &chosen).ok())
                     .flatten();
@@ -115,13 +114,13 @@ impl Looks {
         self.looked.get(&file).and_then(|looked| looked.sorting)
     }
 
-    /// The fewest characters a line the character `name` on `instance`
-    /// types needs to be kept in its history, as its file said when
-    /// [`Looks::outfit`] last read it; the default until then.
-    pub(super) fn history_min(&self, dir: &Path, (instance, name): (&str, &str)) -> usize {
+    /// What the history of the character `name` on `instance` keeps of
+    /// the lines it types, as its file said when [`Looks::outfit`] last
+    /// read it; the default until then.
+    pub(super) fn history(&self, dir: &Path, (instance, name): (&str, &str)) -> Kept {
         settings_store::settings_path(dir, instance, name)
             .and_then(|file| self.looked.get(&file))
-            .map_or_else(|| Kept::default().min_length(), |looked| looked.history_min)
+            .map_or_else(Kept::default, |looked| looked.history)
     }
 
     /// Every outfit a character wears now.

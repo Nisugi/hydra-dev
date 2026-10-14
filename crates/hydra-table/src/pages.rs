@@ -32,6 +32,8 @@ const SORTER_WIDTH: &str = "sorter_width";
 /// The General page's key for the fewest characters a line needs to be
 /// kept in the history.
 const HISTORY_MIN: &str = "history_min";
+const HISTORY_MAX: &str = "history_max";
+const HISTORY_LINES: &str = "history_lines";
 const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
 pub const LOG: &str = "log";
@@ -293,20 +295,66 @@ fn general_rows(
         sorting.long_names,
         true,
     );
-    let history = Row {
-        key: HISTORY_MIN.to_owned(),
-        label: "Shortest line kept in the history".to_owned(),
-        help: format!(
-            "A line typed with fewer characters than this is sent and not kept, so `n` and \
-             `l` do not fill what up and down walk; {} unless chosen, 0 keeps every line.",
-            Kept::MIN_LENGTH
-        ),
-        kind: RowKind::Whole { min: 0, max: 200 },
-        value: Value::Text(kept.min_length().to_string()),
-        here: kept.min_length.is_some(),
+    let mut rows = vec![symbol, lich, tags, sorter, width, long];
+    rows.extend(history_rows(kept));
+    rows
+}
+
+/// The General page's rows for the history: the shortest and longest line
+/// it keeps, and how many lines.
+fn history_rows(kept: &Kept) -> [Row; 3] {
+    let row = |key: &str, label: &str, help: String, (min, max): (u32, u32)| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help,
+        kind: RowKind::Whole { min, max },
+        value: Value::Unset,
+        here: false,
         from: None,
     };
-    vec![symbol, lich, tags, sorter, width, long, history]
+    let shortest = Row {
+        value: Value::Text(kept.min_length().to_string()),
+        here: kept.min_length.is_some(),
+        ..row(
+            HISTORY_MIN,
+            "Shortest line kept in the history",
+            format!(
+                "A line typed with fewer characters than this is sent and not kept, so `n` \
+                 and `l` do not fill what up and down walk; {} unless chosen, 0 keeps every \
+                 line.",
+                Kept::MIN_LENGTH
+            ),
+            (0, 200),
+        )
+    };
+    let longest = Row {
+        value: Value::Text(kept.max_length().unwrap_or(0).to_string()),
+        here: kept.max_length.is_some(),
+        ..row(
+            HISTORY_MAX,
+            "Longest line kept in the history",
+            "A line typed with more characters than this is sent and not kept, so a long \
+             pasted line does not crowd what up and down walk; 0, unless chosen, keeps a line \
+             of any length."
+                .to_owned(),
+            (0, u32::from(Kept::LONGEST)),
+        )
+    };
+    let lines = Row {
+        value: Value::Text(kept.lines().to_string()),
+        here: kept.lines.is_some(),
+        ..row(
+            HISTORY_LINES,
+            "Lines kept in the history",
+            format!(
+                "How many lines up and down walk back through, the newest; {} unless chosen. \
+                 Fewer lets the oldest go at once.",
+                hydra_ui::history::MAX_HISTORY
+            ),
+            (u32::from(Kept::FEWEST_LINES), u32::from(Kept::MOST_LINES)),
+        )
+    };
+    [shortest, longest, lines]
 }
 
 fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
@@ -618,20 +666,13 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             symbols = Some((commands.symbol(), commands.lich_symbol()));
             format!("Lich's command symbol is {}.", commands.lich_symbol())
         }
-        (GENERAL, "targetid") => {
-            let mut tags: Shown = section(&file, Shown::SECTION)?;
-            tags.enabled = switch("targetid", to)?;
-            put(&mut file, Shown::SECTION, &tags)?;
-            if tags.enabled.unwrap_or(false) {
-                "Creature tags are shown.".to_owned()
-            } else {
-                "Creature tags are not shown.".to_owned()
-            }
-        }
+        (GENERAL, "targetid") => tags_change(&mut file, to)?,
         (GENERAL, key @ (SORTER | SORTER_WIDTH | SORTER_LONG)) => {
             sorter_change(&mut file, key, to)?
         }
-        (GENERAL, HISTORY_MIN) => history_change(&mut file, to)?,
+        (GENERAL, key @ (HISTORY_MIN | HISTORY_MAX | HISTORY_LINES)) => {
+            history_change(&mut file, key, to)?
+        }
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -665,24 +706,57 @@ fn put<T: serde::Serialize>(file: &mut SettingsFile, name: &str, value: &T) -> R
 /// A change to the sorter's switch, width or long names, made to `file`'s
 /// section.
 /// What was done.
-/// The General page's shortest-line-kept set to `to`, or back to its own.
-fn history_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
+/// The General page's creature tags switched as `to` says.
+fn tags_change(file: &mut SettingsFile, to: Option<&str>) -> Result<String, String> {
+    let mut tags: Shown = section(file, Shown::SECTION)?;
+    tags.enabled = switch("targetid", to)?;
+    put(file, Shown::SECTION, &tags)?;
+    Ok(if tags.enabled.unwrap_or(false) {
+        "Creature tags are shown.".to_owned()
+    } else {
+        "Creature tags are not shown.".to_owned()
+    })
+}
+
+/// The General page's history row `key` -- the shortest line kept, the
+/// longest, or how many lines -- set to `to`, or back to its own.
+fn history_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
     let mut kept: Kept = section(file, Kept::SECTION)?;
-    kept.min_length = match to.map(str::trim) {
-        None => None,
-        Some(typed) => Some(
-            typed
-                .parse::<u16>()
-                .ok()
-                .filter(|n| *n <= 200)
-                .ok_or_else(|| format!("`{typed}` is not a count of characters from 0 to 200."))?,
-        ),
+    let count = |(least, most): (u16, u16), what: &str| -> Result<Option<u16>, String> {
+        to.map(str::trim)
+            .map(|typed| {
+                typed
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|n| (least..=most).contains(n))
+                    .ok_or_else(|| format!("`{typed}` is not {what} from {least} to {most}."))
+            })
+            .transpose()
+    };
+    let said = match key {
+        HISTORY_MAX => {
+            kept.max_length = count((0, Kept::LONGEST), "a count of characters")?;
+            match kept.max_length() {
+                None => "A line of any length is kept in the history.".to_owned(),
+                Some(n) => {
+                    format!("A line of more than {n} characters is not kept in the history.")
+                }
+            }
+        }
+        HISTORY_LINES => {
+            kept.lines = count((Kept::FEWEST_LINES, Kept::MOST_LINES), "a number of lines")?;
+            format!("The history keeps the newest {} lines.", kept.lines())
+        }
+        _ => {
+            kept.min_length = count((0, 200), "a count of characters")?;
+            match kept.min_length() {
+                0 => "Every line typed is kept in the history.".to_owned(),
+                n => format!("A line of fewer than {n} characters is not kept in the history."),
+            }
+        }
     };
     put(file, Kept::SECTION, &kept)?;
-    Ok(match kept.min_length() {
-        0 => "Every line typed is kept in the history.".to_owned(),
-        n => format!("A line of fewer than {n} characters is not kept in the history."),
-    })
+    Ok(said)
 }
 
 fn sorter_change(file: &mut SettingsFile, key: &str, to: Option<&str>) -> Result<String, String> {
@@ -879,6 +953,41 @@ mod tests {
         assert_eq!(switch.value, Value::On(true));
         apply(&dir, &change(GENERAL, SORTER, Some("off")));
         assert_eq!(sorted(&dir), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The history's shortest and longest line and how many lines are
+    /// kept, shown on the General page; one out of its range refused, and
+    /// each put back to its own.
+    #[test]
+    fn the_historys_limits_are_kept_and_checked() {
+        let dir = scratch("history");
+        let kept = |dir: &Path| read::<Kept>(dir, "GS3:Ashryn", Kept::SECTION);
+        let done = apply(&dir, &change(GENERAL, HISTORY_MAX, Some("200")));
+        assert!(done.said.contains("more than 200"), "{}", done.said);
+        let done = apply(&dir, &change(GENERAL, HISTORY_LINES, Some("250")));
+        assert!(done.said.contains("newest 250"), "{}", done.said);
+        assert_eq!(kept(&dir).max_length(), Some(200));
+        assert_eq!(kept(&dir).lines(), 250);
+        for (key, refused) in [
+            (HISTORY_LINES, "5"),
+            (HISTORY_LINES, "5000"),
+            (HISTORY_MAX, "words"),
+        ] {
+            let done = apply(&dir, &change(GENERAL, key, Some(refused)));
+            assert!(done.said.contains("is not"), "{refused}: {}", done.said);
+        }
+        assert_eq!(kept(&dir).lines(), 250, "kept");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, GENERAL, HISTORY_LINES).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("250".to_owned()), true)
+        );
+        apply(&dir, &change(GENERAL, HISTORY_MAX, Some("0")));
+        assert_eq!(kept(&dir).max_length(), None, "0 is any length");
+        apply(&dir, &change(GENERAL, HISTORY_LINES, None));
+        assert_eq!(kept(&dir).lines(), hydra_ui::history::MAX_HISTORY);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

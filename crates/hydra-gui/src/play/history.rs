@@ -26,9 +26,9 @@ pub(super) fn load(dir: &Path, instance: Option<&str>, character: &str) -> Histo
 }
 
 impl Play {
-    /// Keep only lines of `min` characters or more in the history, from now.
-    pub(crate) fn history_min(&mut self, min: usize) {
-        self.history.set_min_length(min);
+    /// Keep lines in the history as `kept` says, from now.
+    pub(crate) fn history_kept(&mut self, kept: &hydra_ui::history::Kept) {
+        self.history.set_kept(kept);
     }
 
     /// What is typed, sent: taken from the input, kept in the history

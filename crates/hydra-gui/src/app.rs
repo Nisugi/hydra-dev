@@ -725,11 +725,13 @@ impl App {
                 .and_then(|instance| looks.sorting(data, (instance, &seat.name)));
             seat.story().sort_looks(sorting);
             // The history keeps lines as the character's General page says.
-            let min = seat.instance.as_deref().map_or_else(
-                || hydra_ui::history::Kept::default().min_length(),
-                |instance| looks.history_min(data, (instance, &seat.name)),
-            );
-            character.play.history_min(min);
+            let kept = seat
+                .instance
+                .as_deref()
+                .map_or_else(hydra_ui::history::Kept::default, |instance| {
+                    looks.history(data, (instance, &seat.name))
+                });
+            character.play.history_kept(&kept);
         }
         self.give_fonts(context);
         let (mut asks, mut sends, mut focused) = (Vec::new(), Vec::new(), Vec::new());
