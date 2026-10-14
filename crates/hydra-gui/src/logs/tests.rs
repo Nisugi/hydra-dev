@@ -328,3 +328,40 @@ fn a_link_in_a_logged_line_is_clicked_for_the_play_window() {
         }]
     );
 }
+
+/// Closed, a window asks for nothing: a day read while it is closed would
+/// wait in its inbox, unseen, as big as the day. Opened again, it asks for
+/// its days and the day it showed.
+#[test]
+fn a_closed_window_reads_nothing_until_it_opens_again() {
+    let mut logs = Logs::new("Nisugi");
+    let _ = logs.take_asks();
+    logs.answer(Reply::Days(Ok((
+        vec![("2026-09-21".to_owned(), Some(2048))],
+        hydra_session::player_log::archive::Usage::default(),
+    ))));
+    assert_eq!(logs.take_asks(), [Ask::Day("2026-09-21".to_owned())]);
+    logs.answer(Reply::Day(
+        "2026-09-21".to_owned(),
+        Ok(vec![Entry {
+            day: "2026-09-21".to_owned(),
+            at: "12:00:00.000".to_owned(),
+            stream: "main".to_owned(),
+            text: "A kobold arrives.".to_owned(),
+            links: Vec::new(),
+        }]),
+    ));
+    assert_eq!(logs.lines.len(), 1);
+    logs.close();
+    assert!(!logs.open);
+    assert!(logs.lines.is_empty(), "the day let go");
+    assert_eq!(logs.take_asks(), [], "nothing read while closed");
+    logs.reopen();
+    assert!(logs.open);
+    assert_eq!(
+        logs.take_asks(),
+        [Ask::Days, Ask::Day("2026-09-21".to_owned())]
+    );
+    logs.reopen();
+    assert_eq!(logs.take_asks(), [], "open already: asked once");
+}

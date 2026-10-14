@@ -15,12 +15,14 @@ use crate::seat::Seat;
 impl App {
     /// Open `seat`'s log window, making it the first time.
     pub(super) fn open_log(&mut self, seat: &Seat) {
-        let logs = self.logs.entry(seat.id).or_insert_with(|| {
-            let mut logs = Logs::new(&format!("{}:{}", seat.game, seat.name));
-            logs.place = crate::placement::seat_key("log", seat);
-            logs
-        });
-        logs.open = true;
+        self.logs
+            .entry(seat.id)
+            .or_insert_with(|| {
+                let mut logs = Logs::new(&format!("{}:{}", seat.game, seat.name));
+                logs.place = crate::placement::seat_key("log", seat);
+                logs
+            })
+            .reopen();
     }
 
     /// Draw each open log window, and run what each asked to read. A window

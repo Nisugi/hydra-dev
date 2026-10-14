@@ -184,7 +184,9 @@ impl Logs {
     }
 
     /// Closed: what it read is let go, a day of lines can be tens of
-    /// megabytes, and its days and day read again when it opens.
+    /// megabytes, and nothing is asked until it opens again ([`Self::reopen`]):
+    /// a read answered while it is closed would wait in its inbox, unseen,
+    /// as big as the day it read.
     pub(crate) fn close(&mut self) {
         self.open = false;
         self.lines = Vec::new();
@@ -193,6 +195,14 @@ impl Logs {
         self.day_rows = super::view::Filtered::default();
         self.found_rows = super::view::Filtered::default();
         self.generation += 1;
+    }
+
+    /// Opened again: its days and the day it showed, read again.
+    pub(crate) fn reopen(&mut self) {
+        if self.open {
+            return;
+        }
+        self.open = true;
         self.asked.push(Ask::Days);
         if let Some(day) = self.day.clone() {
             self.asked.push(Ask::Day(day));
