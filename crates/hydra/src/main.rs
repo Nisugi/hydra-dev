@@ -100,6 +100,11 @@ fn main() -> ExitCode {
         },
         _ => Err(USAGE.to_string()),
     };
+    // `login` and `play` read the terminal on a thread the runtime would
+    // otherwise wait for at its drop, until Enter is pressed.
+    if matches!(args.first().map(String::as_str), Some("login" | "play")) {
+        runtime.shutdown_background();
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

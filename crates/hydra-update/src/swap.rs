@@ -44,12 +44,23 @@ pub(crate) fn put_in_place(exe: &Path, program: &[u8]) -> Result<(), String> {
             file.sync_all()
         })
         .map_err(|why| format!("{} cannot be written: {why}", new.display()))?;
+    // Written: from here a failure takes it away again, so a failed update
+    // leaves no second program beside Hydra's.
+    let swapped = swap_in(exe, &new);
+    if swapped.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    swapped
+}
+
+/// Give `new`, written beside `exe`, `exe`'s name.
+fn swap_in(exe: &Path, new: &Path) -> Result<(), String> {
     // Executable where it is: the running program's permissions.
     if let Ok(running) = std::fs::metadata(exe) {
-        std::fs::set_permissions(&new, running.permissions())
+        std::fs::set_permissions(new, running.permissions())
             .map_err(|why| format!("{} cannot be made runnable: {why}", new.display()))?;
     }
-    if std::fs::rename(&new, exe).is_ok() {
+    if std::fs::rename(new, exe).is_ok() {
         return Ok(());
     }
     let old = beside(exe, "old");
@@ -61,9 +72,17 @@ pub(crate) fn put_in_place(exe: &Path, program: &[u8]) -> Result<(), String> {
     }
     std::fs::rename(exe, &old)
         .map_err(|why| format!("{} cannot be moved aside: {why}", exe.display()))?;
-    if let Err(why) = std::fs::rename(&new, exe) {
+    if let Err(why) = std::fs::rename(new, exe) {
         // Put back as it was, so Hydra starts as before.
-        let _ = std::fs::rename(&old, exe);
+        if std::fs::rename(&old, exe).is_err() {
+            return Err(format!(
+                "{} cannot be put in place ({why}), and {} could not be put back: \
+                 rename it to {} by hand before Hydra's next start",
+                exe.display(),
+                old.display(),
+                exe.display()
+            ));
+        }
         return Err(format!("{} cannot be put in place: {why}", exe.display()));
     }
     Ok(())

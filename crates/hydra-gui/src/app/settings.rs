@@ -337,12 +337,23 @@ impl App {
     /// character's hotbars'; read again once a second at most, `now` being
     /// now, so a picture copied in is offered soon after.
     fn icon_folder(&mut self, now: std::time::Instant) -> crate::hotbar_editor::icon::Folder {
-        let fresh = self.icon_folder.as_ref().is_some_and(|(read, _)| {
-            now.saturating_duration_since(*read) < std::time::Duration::from_secs(1)
+        let session = self.shown_play();
+        self.icon_folder_of(session, now)
+    }
+
+    /// [`Self::icon_folder`], its sheets the hotbars' of `session`'s
+    /// character: read again once a second, or when the character differs.
+    pub(super) fn icon_folder_of(
+        &mut self,
+        session: Option<u32>,
+        now: std::time::Instant,
+    ) -> crate::hotbar_editor::icon::Folder {
+        let fresh = self.icon_folder.as_ref().is_some_and(|(read, whose, _)| {
+            *whose == session
+                && now.saturating_duration_since(*read) < std::time::Duration::from_secs(1)
         });
         if !fresh {
-            let folder = self
-                .shown_play()
+            let folder = session
                 .and_then(|session| self.characters.get(&session))
                 .map(|character| {
                     let hotbars = character.play.hotbars();
@@ -352,11 +363,11 @@ impl App {
                     )
                 })
                 .unwrap_or_default();
-            self.icon_folder = Some((now, folder));
+            self.icon_folder = Some((now, session, folder));
         }
         self.icon_folder
             .as_ref()
-            .map(|(_, folder)| folder.clone())
+            .map(|(_, _, folder)| folder.clone())
             .unwrap_or_default()
     }
 

@@ -199,6 +199,12 @@ pub(crate) struct Holder {
 impl Holder {
     /// How solid it is drawn: `background`, held to 0 to 1; whole while
     /// the play window is `arranging`.
+    /// Whether it is drawn with its title: unless the player hid it or it
+    /// is clear, and always while the play window is `arranging`.
+    pub(crate) fn shows_title(&self, arranging: bool) -> bool {
+        arranging || (!self.untitled && self.solidity(arranging) > 0.0)
+    }
+
     pub(crate) fn solidity(&self, arranging: bool) -> f32 {
         match self.background {
             Some(background) if !arranging && background.is_finite() => background.clamp(0.0, 1.0),

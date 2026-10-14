@@ -93,7 +93,7 @@ impl Trainer {
         let page = response
             .text()
             .await
-            .map_err(|why| format!("the skill manager could not be read: {why}"))?;
+            .map_err(|why| format!("the skill manager could not be read: {}", why.without_url()))?;
         landed(&at)?;
         read_page(&page, &at)
     }
@@ -126,10 +126,12 @@ impl Trainer {
             .await
             .map_err(|why| format!("the goals could not be sent: {}", why.without_url()))?;
         let at = response.url().to_string();
-        let page = response
-            .text()
-            .await
-            .map_err(|why| format!("the website's answer could not be read: {why}"))?;
+        let page = response.text().await.map_err(|why| {
+            format!(
+                "the website's answer could not be read: {}",
+                why.without_url()
+            )
+        })?;
         let said = answer(&page);
         let mut told = false;
         if let Some(frame) = &said.delivery {

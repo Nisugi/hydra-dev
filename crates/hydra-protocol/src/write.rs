@@ -33,6 +33,23 @@ pub fn escape(text: &str) -> String {
     escaped
 }
 
+/// [`escape`], for an attribute's value: a line break or a tab in it is
+/// a numeric entity too, as the wire sends one, since a tag never spans a
+/// line. Written raw, the tag would split, and read back as broken.
+#[must_use]
+pub fn escape_attribute(value: &str) -> String {
+    let mut escaped = String::with_capacity(value.len());
+    for c in escape(value).chars() {
+        match c {
+            '\n' => escaped.push_str("&#10;"),
+            '\r' => escaped.push_str("&#13;"),
+            '\t' => escaped.push_str("&#9;"),
+            c => escaped.push(c),
+        }
+    }
+    escaped
+}
+
 /// `<name a="v" .../>`.
 #[must_use]
 pub fn empty(name: &str, attrs: &[(&str, &str)]) -> String {
@@ -51,7 +68,7 @@ fn attributes(attrs: &[(&str, &str)]) -> String {
         written.push(' ');
         written.push_str(name);
         written.push_str("=\"");
-        written.push_str(&escape(value));
+        written.push_str(&escape_attribute(value));
         written.push('"');
     }
     written
@@ -247,6 +264,24 @@ mod tests {
             let again = bodies(&written);
             assert_eq!(again, [(id, body)], "{written}");
         }
+    }
+
+    /// An attribute value with a line break in it is one tag on one line,
+    /// and reads back whole.
+    #[test]
+    fn a_line_break_in_an_attribute_stays_inside_the_tag() {
+        let tag = empty("label", &[("value", "two\nlines\there")]);
+        assert_eq!(tag, "<label value=\"two&#10;lines&#9;here\"/>");
+        assert!(!tag.contains('\n'));
+        let mut parser = crate::Parser::new();
+        let frames = parser.parse_line(&tag);
+        assert_eq!(frames.len(), 1, "{frames:?}");
+        assert!(
+            !frames
+                .iter()
+                .any(|f| matches!(f, crate::Frame::MalformedTag { .. })),
+            "{frames:?}"
+        );
     }
 
     #[test]

@@ -219,8 +219,14 @@ impl<S: ByteSource> SessionActor<S> {
                     match read {
                         // The game closed the connection: asked to, after a
                         // quit, or not.
-                        Ok(Ok(0)) => break self.closed(EndReason::PeerClosed),
-                        Ok(Err(_)) => break self.closed(EndReason::ReadFailed),
+                        Ok(Ok(0)) => {
+                            self.finish_reading();
+                            break self.closed(EndReason::PeerClosed);
+                        }
+                        Ok(Err(_)) => {
+                            self.finish_reading();
+                            break self.closed(EndReason::ReadFailed);
+                        }
                         Ok(Ok(n)) => self.ingest(&buf[..n]),
                         Err(_elapsed) => {}
                     }
@@ -268,6 +274,22 @@ impl<S: ByteSource> SessionActor<S> {
         crate::lich::lock(&self.lich).wire(bytes);
         self.log_wire(true, bytes);
         for frame in self.parser.push_bytes(bytes) {
+            self.take_frame(frame);
+        }
+    }
+
+    /// The connection is over: a last line the game sent with no newline
+    /// after it is read as the rest were.
+    fn finish_reading(&mut self) {
+        for frame in self.parser.finish() {
+            self.take_frame(frame);
+        }
+    }
+
+    /// One frame of the game's: offered to the queue's window, logged,
+    /// folded into the state, and published.
+    fn take_frame(&mut self, frame: Frame) {
+        {
             if self.queue.window_is_open() {
                 self.queue.offer(&frame);
             }

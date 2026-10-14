@@ -483,7 +483,14 @@ impl Play {
                 .iter_mut()
                 .find(|holder| holder.holds.placed().any(|one| one.id == placed))
                 .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+            let was = holder.shows_title(false);
             holder.untitled = !shown;
+            // Its strip taken off or given back when next drawn, so what it
+            // holds stays where it was.
+            if holder.shows_title(false) != was {
+                self.retitled.retain(|(one, _)| *one != holder.id);
+                self.retitled.push((holder.id, shown));
+            }
             self.save();
             return Ok(if shown {
                 "Its window shows its title.".to_owned()

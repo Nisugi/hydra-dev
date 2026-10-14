@@ -39,6 +39,16 @@ const TICK: Duration = Duration::from_millis(100);
 const HUB_TICK: Duration = Duration::from_millis(500);
 /// How long a page has to say its pairing.
 const HELLO_FOR: Duration = Duration::from_secs(10);
+
+/// The most a hello may be: a pairing and its wrapping, nothing like a
+/// kilobyte. Longer, it is refused before it is read.
+const HELLO_MOST: usize = 1024;
+
+/// How often a quiet connection is pinged, and how long one may say nothing
+/// -- no message, no pong -- before it is taken for gone: a phone that
+/// slept or left the network, which would otherwise be followed for ever.
+const PING_EVERY: Duration = Duration::from_secs(30);
+const SILENT_FOR: Duration = Duration::from_secs(90);
 /// How long an object's menu is waited for.
 const MENU_FOR: Duration = Duration::from_secs(10);
 /// How often a panel open on the page, the inventory or the tasks, is
@@ -253,10 +263,12 @@ pub async fn run<S>(
     let (mut sink, mut stream) = socket.split();
     let hello = tokio::time::timeout(HELLO_FOR, stream.next()).await;
     let paired = match hello {
-        Ok(Some(Ok(Message::Text(text)))) => match serde_json::from_str::<In>(&text) {
-            Ok(In::Hello { pairing: said }) => pairing::matches(&said, &server.pairing),
-            _ => false,
-        },
+        Ok(Some(Ok(Message::Text(text)))) if text.len() <= HELLO_MOST => {
+            match serde_json::from_str::<In>(&text) {
+                Ok(In::Hello { pairing: said }) => pairing::matches(&said, &server.pairing),
+                _ => false,
+            }
+        }
         _ => false,
     };
     if !paired {
@@ -282,7 +294,10 @@ pub async fn run<S>(
     };
     let mut tick = tokio::time::interval(TICK);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut ping = tokio::time::interval(PING_EVERY);
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut hub_due = Instant::now();
+    let mut heard = Instant::now();
     loop {
         page.look(&mut hub_due);
         for out in page.out.drain(..) {
@@ -293,15 +308,25 @@ pub async fn run<S>(
         tokio::select! {
             said = stream.next() => match said {
                 Some(Ok(Message::Text(text))) => {
+                    heard = Instant::now();
                     if let Ok(asked) = serde_json::from_str::<In>(&text) {
                         page.asked(asked).await;
                         hub_due = Instant::now();
                     }
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
-                Some(Ok(_)) => {}
+                Some(Ok(_)) => heard = Instant::now(),
             },
             _ = tick.tick() => {}
+            _ = ping.tick() => {
+                if heard.elapsed() > SILENT_FOR {
+                    let _ = sink.close().await;
+                    return;
+                }
+                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                    return;
+                }
+            }
             changed = wanted.changed() => {
                 if changed.is_err() || *wanted.borrow() != Some(port) {
                     let _ = sink.close().await;

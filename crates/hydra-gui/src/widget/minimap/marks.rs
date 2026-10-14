@@ -40,6 +40,7 @@ fn kind(mark: &str) -> Option<(T, &'static str)> {
 /// colour at its top right, as dim as `fade` says for its building.
 pub(crate) fn draw_marks(
     painter: &egui::Painter,
+    rect: Rect,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
     zoom: f32,
@@ -47,6 +48,8 @@ pub(crate) fn draw_marks(
 ) {
     let square = (zoom * 0.7).clamp(3.0, 10.0);
     let r = (square * 0.35).max(2.0);
+    // Those `rect` shows: a mark sits a little off its room's top right.
+    let shown = rect.expand(square + r * 10.0);
     let marked = scene
         .rooms
         .iter()
@@ -65,6 +68,9 @@ pub(crate) fn draw_marks(
                 .map(|d| (vec2(d.at.0, d.at.1), &d.marks, 2.5, fade(None))),
         );
     for (at, marks, beside, fade) in marked {
+        if !shown.contains(to_screen(at)) {
+            continue;
+        }
         for (n, (colour, _)) in marks.iter().filter_map(|m| kind(m)).enumerate() {
             #[allow(clippy::cast_precision_loss)]
             let step = n as f32 * r * 2.2;
@@ -80,6 +86,7 @@ pub(crate) fn draw_marks(
 /// no room drawn; none at all where every place would.
 pub(crate) fn draw_labels(
     painter: &egui::Painter,
+    rect: Rect,
     scene: &MapScene,
     to_screen: &dyn Fn(Vec2) -> Pos2,
     zoom: f32,
@@ -89,17 +96,24 @@ pub(crate) fn draw_labels(
         return;
     }
     let square = (zoom * 0.7).clamp(3.0, 10.0);
+    // A label may cover only rooms `rect` shows, so only those are tried.
+    let shown = rect.expand(square + 200.0);
     let rooms: Vec<Rect> = scene
         .rooms
         .iter()
         .map(|r| Rect::from_center_size(to_screen(cell(r.cell)), Vec2::splat(square)))
+        .filter(|room| shown.intersects(*room))
         .collect();
     let font = FontId::proportional(11.0);
+    let muted = theme::color(painter.ctx(), T::MapMuted);
     for label in &scene.labels {
-        let colour = theme::color(painter.ctx(), T::MapMuted).gamma_multiply(fade(label.building));
+        let anchor = to_screen(vec2(label.at.0, label.at.1));
+        if !shown.contains(anchor) {
+            continue;
+        }
+        let colour = muted.gamma_multiply(fade(label.building));
         let galley = painter.layout_no_wrap(label.text.clone(), font.clone(), colour);
         let size = galley.size();
-        let anchor = to_screen(vec2(label.at.0, label.at.1));
         let gap = square * 0.5 + 2.0;
         let tries = [
             anchor + vec2(-size.x * 0.5, -gap - size.y),

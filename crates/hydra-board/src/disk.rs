@@ -186,6 +186,17 @@ impl Disk {
         }
     }
 
+    /// What is kept under `key` made again at its next look, whether its
+    /// file changed or not -- a folder whose files change inside, which
+    /// its own time does not say -- the look coming once [`LOOK_AGAIN`] has
+    /// passed, as every look does; [`Self::look_again`] brings the look
+    /// forward as well, and asked every frame would look every frame.
+    pub fn remake(&self, key: &str) {
+        if let Some(entry) = lock(&self.state).kept.get_mut(key) {
+            entry.again = true;
+        }
+    }
+
     /// Whether something has been made of what is kept under `key`: for a
     /// frontend's tests.
     #[doc(hidden)]
@@ -300,6 +311,38 @@ mod tests {
     }
 
     /// Inline, as under test: the file at once; gone, made of nothing.
+    /// `remake` asks for the next due look to make again, and no sooner:
+    /// asked every frame, the looks still come once a second.
+    #[test]
+    fn a_remake_waits_for_the_next_due_look() {
+        let dir = folder("remake");
+        let path = dir.join("a.txt");
+        std::fs::write(&path, "one").unwrap();
+        let disk = Disk::start(true);
+        let now = Instant::now();
+        assert_eq!(
+            disk.kept_at("a", &path, (now, None), text),
+            Some((1, "one".to_owned()))
+        );
+        // The file's time unchanged: a look would not make it again.
+        disk.remake("a");
+        assert_eq!(
+            disk.kept_at("a", &path, (now + Duration::from_millis(500), None), text),
+            Some((1, "one".to_owned())),
+            "not yet due"
+        );
+        assert_eq!(
+            disk.kept_at("a", &path, (now + LOOK_AGAIN, None), text),
+            Some((2, "one".to_owned())),
+            "made again at the due look"
+        );
+        assert_eq!(
+            disk.kept_at("a", &path, (now + LOOK_AGAIN * 2, None), text),
+            Some((2, "one".to_owned())),
+            "and once"
+        );
+    }
+
     #[test]
     fn inline_a_file_is_read_at_once_and_its_going_is_seen() {
         let dir = folder("inline");

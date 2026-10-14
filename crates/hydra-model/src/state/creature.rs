@@ -311,9 +311,13 @@ pub fn creatures() -> impl Iterator<Item = &'static Creature> {
 /// Same reasoning as `resolve_noun` and the armament aliases.
 #[must_use]
 pub fn by_name(name: &str) -> Vec<&'static Creature> {
-    let wanted = name.trim();
-    creatures()
-        .filter(|c| c.name.eq_ignore_ascii_case(wanted))
+    let bestiary = bestiary();
+    bestiary
+        .by_name
+        .get(&name.trim().to_ascii_lowercase())
+        .into_iter()
+        .flatten()
+        .filter_map(|id| bestiary.by_id.get(id))
         .collect()
 }
 

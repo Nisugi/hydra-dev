@@ -689,12 +689,12 @@ impl Explorer {
                 }
             }
         }
-        minimap::draw_lines(&painter, scene, &to_screen, zoom, &all);
+        minimap::draw_lines(&painter, rect, scene, &to_screen, zoom, &all);
         minimap::draw_rooms(&painter, rect, scene, &to_screen, zoom, &all);
         if self.marks {
-            minimap::draw_marks(&painter, scene, &to_screen, zoom, &all);
+            minimap::draw_marks(&painter, rect, scene, &to_screen, zoom, &all);
         }
-        minimap::draw_labels(&painter, scene, &to_screen, zoom, &all);
+        minimap::draw_labels(&painter, rect, scene, &to_screen, zoom, &all);
         let square = (zoom * 0.7).clamp(3.0, 10.0);
         if let Some(chosen) = self.chosen.and_then(|id| scene.room(id)) {
             painter.circle_stroke(

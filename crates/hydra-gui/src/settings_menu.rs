@@ -20,7 +20,7 @@
 //! character's settings file has; the window makes the changes to its own
 //! pages, to the keys and to a widget's page itself.
 
-use hydra_ui::settings::Page;
+use hydra_ui::settings::{Change, Page, RowKind};
 use hydra_ui::{HubRequest, RosterCard};
 
 use crate::keys::page::{KeyChange, KeysPage, KeysView};
@@ -402,11 +402,7 @@ impl SettingsMenu {
                     self.note = None;
                     change.character.clone_from(&character);
                     asked = Some(if page.id.starts_with(crate::play::WIDGET_PAGE) {
-                        MenuAsked::Widget {
-                            page: change.page,
-                            key: change.key,
-                            to: change.to,
-                        }
+                        widget_asked(page, change)
                     } else {
                         MenuAsked::Binary(HubRequest::Change(change))
                     });
@@ -657,6 +653,27 @@ impl SettingsMenu {
     }
 }
 
+/// What `change` on a widget's `page` asks of the widget: a text row's
+/// words as typed, for the widget keeps them so, where a character's
+/// settings file takes them quoted.
+fn widget_asked(page: &Page, change: Change) -> MenuAsked {
+    let words = page
+        .rows
+        .iter()
+        .any(|row| row.key == change.key && row.kind == RowKind::Text);
+    MenuAsked::Widget {
+        page: change.page,
+        key: change.key,
+        to: change.to.map(|to| {
+            if words {
+                crate::menu::unquoted(&to)
+            } else {
+                to
+            }
+        }),
+    }
+}
+
 /// A heading of the contents and the pages under it; no heading for the
 /// character's own pages, which stand at the top.
 struct Group {
@@ -736,4 +753,59 @@ fn grouped(titles: &[(&str, &str)]) -> Vec<Group> {
         });
     }
     groups
+}
+
+#[cfg(test)]
+mod tests {
+    use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+
+    use super::{MenuAsked, widget_asked};
+
+    /// Words typed on a widget's page reach the widget as typed, not in the
+    /// quotes a character's settings file takes them in; a number as it is.
+    #[test]
+    fn a_widgets_words_are_kept_as_typed() {
+        let row = |key: &str, kind| Row {
+            key: key.to_owned(),
+            label: String::new(),
+            help: String::new(),
+            kind,
+            value: Value::Unset,
+            here: false,
+            from: None,
+        };
+        let page = Page {
+            id: "widget:3".to_owned(),
+            title: "Right hand".to_owned(),
+            file: String::new(),
+            takes: String::new(),
+            problem: None,
+            rows: vec![
+                row("label", RowKind::Text),
+                row("size", RowKind::Whole { min: 1, max: 9 }),
+            ],
+        };
+        let asked = |key: &str, typed: &str| {
+            let kind = &page
+                .rows
+                .iter()
+                .find(|row| row.key == key)
+                .expect("its row")
+                .kind;
+            let change = Change {
+                character: String::new(),
+                page: page.id.clone(),
+                key: key.to_owned(),
+                to: Some(crate::menu::typed(kind, typed).expect("typed")),
+            };
+            let MenuAsked::Widget { to, .. } = widget_asked(&page, change) else {
+                panic!("a widget's change");
+            };
+            to
+        };
+        assert_eq!(asked("label", "[R]").as_deref(), Some("[R]"));
+        let quoting = r#"say "hi" \o/"#;
+        assert_eq!(asked("label", quoting).as_deref(), Some(quoting));
+        assert_eq!(asked("size", "4").as_deref(), Some("4"));
+    }
 }

@@ -574,7 +574,7 @@ fn injury_level(state: &GameState, area: &str) -> u8 {
         if injury.wound > 0 {
             injury.wound
         } else if injury.scar > 0 {
-            injury.scar + 3
+            injury.scar.saturating_add(3)
         } else {
             0
         }

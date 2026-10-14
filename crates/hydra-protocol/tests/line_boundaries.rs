@@ -177,3 +177,24 @@ fn a_line_ends_in_every_stream_it_wrote_to() {
         Some(&vec!["[General] hi".to_owned()])
     );
 }
+
+/// A stream that ends without a newline: `finish` reads the last line as a
+/// newline would have, and nothing is left pending after.
+#[test]
+fn the_last_line_of_a_stream_is_read_at_its_end() {
+    let mut parser = Parser::new();
+    let frames = parser.push_bytes(b"first line\n<prompt time=\"1\">&gt;</prompt>\nlast line, cut");
+    assert!(
+        !frames
+            .iter()
+            .any(|f| matches!(f, Frame::Text(t) if t.content.contains("last"))),
+        "not read before its end: {frames:?}"
+    );
+    let last = parser.finish();
+    assert!(
+        last.iter()
+            .any(|f| matches!(f, Frame::Text(t) if t.content == "last line, cut")),
+        "{last:?}"
+    );
+    assert!(parser.finish().is_empty(), "nothing pending after");
+}

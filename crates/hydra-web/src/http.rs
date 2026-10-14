@@ -13,7 +13,13 @@ use tokio::net::TcpStream;
 use tokio::sync::watch;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
-use tokio_tungstenite::tungstenite::protocol::Role;
+use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
+
+/// The most a message from the page may be, and a frame of one: above the
+/// page's biggest ask (a merge of a megabyte), and far below the library's
+/// own default, which would let anyone on the network hold 64 MB of Hydra's
+/// memory per connection before the pairing is checked.
+const MESSAGE_MOST: usize = 2 * 1024 * 1024;
 
 /// The longest request head read.
 const HEAD_MAX: usize = 8 * 1024;
@@ -221,7 +227,10 @@ pub async fn answer(
         }
         // On the device Hydra runs on: it may log a character in.
         let here = stream.peer_addr().is_ok_and(|peer| peer.ip().is_loopback());
-        let socket = WebSocketStream::from_raw_socket(stream, Role::Server, None).await;
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(MESSAGE_MOST))
+            .max_frame_size(Some(MESSAGE_MOST));
+        let socket = WebSocketStream::from_raw_socket(stream, Role::Server, Some(config)).await;
         crate::client::run(socket, server, wanted, here).await;
         return;
     }

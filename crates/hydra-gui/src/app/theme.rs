@@ -102,25 +102,28 @@ impl App {
         let key = format!("themes:{}", folder.display());
         let disk = crate::disk::Disk::hydras();
         let had = self.theme_files.clone();
+        // Shared, not copied: every theme would otherwise be copied out
+        // every frame.
         let read = disk.kept(&key, &folder, None, move |folder| {
             let files = theme_files(folder);
             // Read whole only when what is there has changed.
             let themes = (files != had).then(|| Themes::load(folder));
-            Some((files, themes))
+            Some(std::sync::Arc::new((files, themes)))
         });
-        // Looked at again within the second: a file edited in place does
-        // not change the folder.
-        disk.look_again(&key);
-        let Some((_, (files, themes))) = read else {
+        // Listed again at each look, once a second: a file edited in place
+        // does not change the folder's own time.
+        disk.remake(&key);
+        let Some((_, read)) = read else {
             return;
         };
-        if files == self.theme_files || crate::store::pending(&folder) {
+        let (files, themes) = &*read;
+        if *files == self.theme_files || crate::store::pending(&folder) {
             return;
         }
         let first = self.theme_files.is_empty() && self.worn.is_none();
-        self.theme_files = files;
+        self.theme_files.clone_from(files);
         if !first && let Some(themes) = themes {
-            self.themes = themes;
+            self.themes = themes.clone();
             self.worn = None;
         }
     }

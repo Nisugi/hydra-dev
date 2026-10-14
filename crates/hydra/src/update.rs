@@ -20,6 +20,14 @@ use tokio::time::Instant;
 /// How often a newer release is looked for.
 const EVERY: Duration = Duration::from_hours(6);
 
+/// How long one look at the releases may take, whole: a connection that
+/// trickles a byte at a time is given up, and the next look comes as
+/// scheduled rather than never.
+const LOOK_FOR: Duration = Duration::from_mins(1);
+
+/// How long a fetch may take, whole.
+const FETCH_FOR: Duration = Duration::from_mins(15);
+
 /// How soon a look that failed is made again: started at sign-in, Hydra
 /// may look before the network is up.
 const AGAIN: Duration = Duration::from_mins(15);
@@ -71,7 +79,10 @@ async fn keep(sessions: Sessions, data: PathBuf, exe: PathBuf) {
     loop {
         let (check, on_its_own) = hydra_board::updates(&data);
         if !ready && check && Instant::now() >= next_look {
-            match releases.look(&own).await {
+            let looked = tokio::time::timeout(LOOK_FOR, releases.look(&own))
+                .await
+                .unwrap_or_else(|_| Err(format!("no answer in {} seconds", LOOK_FOR.as_secs())));
+            match looked {
                 Ok(found) => {
                     next_look = Instant::now() + EVERY;
                     let was = offer.as_ref().map(|offer| &offer.version);
@@ -114,15 +125,21 @@ async fn fetch(sessions: &Sessions, releases: &Releases, offer: &Offer, exe: &Pa
     sessions.update(Some(said(offer, Fetch::Fetching(0, 0))));
     // Said again at each whole percent, not at every piece that comes.
     let mut percent = 0;
-    let got = releases
-        .fetch(offer, exe, |got, total| {
-            let now = got.saturating_mul(100) / total.max(1);
-            if now != percent {
-                percent = now;
-                sessions.update(Some(said(offer, Fetch::Fetching(got, total))));
-            }
-        })
-        .await;
+    let fetching = releases.fetch(offer, exe, |got, total| {
+        let now = got.saturating_mul(100) / total.max(1);
+        if now != percent {
+            percent = now;
+            sessions.update(Some(said(offer, Fetch::Fetching(got, total))));
+        }
+    });
+    let got = tokio::time::timeout(FETCH_FOR, fetching)
+        .await
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "not fetched in {} minutes",
+                FETCH_FOR.as_secs() / 60
+            ))
+        });
     match got {
         Ok(()) => {
             eprintln!(

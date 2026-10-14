@@ -362,6 +362,9 @@ fn spells_by_number() -> &'static BTreeMap<u16, Spell> {
 /// be a second exception to the no-globals rule for no gain.
 struct Tables {
     spells: BTreeMap<u16, Spell>,
+    /// Each spell's number by its name, lowercased: asked for by every
+    /// tracked effect every frame.
+    by_name: std::collections::HashMap<String, u16>,
     landings: Vec<Landing>,
 }
 
@@ -412,7 +415,18 @@ fn table() -> &'static Tables {
                 })
             })
             .collect();
-        Tables { spells, landings }
+        // The first spell of a name keeps it, as a scan found it.
+        let mut by_name = std::collections::HashMap::new();
+        for spell in spells.values() {
+            by_name
+                .entry(spell.name.trim().to_ascii_lowercase())
+                .or_insert(spell.number);
+        }
+        Tables {
+            spells,
+            by_name,
+            landings,
+        }
     })
 }
 
@@ -559,9 +573,11 @@ pub fn spell(number: u16) -> Option<&'static Spell> {
 /// A spell by name, case-insensitively.
 #[must_use]
 pub fn spell_named(name: &str) -> Option<&'static Spell> {
-    spells_by_number()
-        .values()
-        .find(|spell| spell.name.eq_ignore_ascii_case(name.trim()))
+    let table = table();
+    table
+        .by_name
+        .get(&name.trim().to_ascii_lowercase())
+        .and_then(|number| table.spells.get(number))
 }
 
 /// Every spell, by number.

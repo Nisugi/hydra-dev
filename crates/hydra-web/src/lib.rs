@@ -150,21 +150,32 @@ async fn listen(
     Ok((listener, pairing))
 }
 
+/// The most connections served at once: a home network's phones and
+/// browsers are a handful, and anyone on it could otherwise open thousands.
+const CONNECTIONS_MOST: usize = 32;
+
 /// Answer each connection to `listener`, until the listener fails. A
-/// connection that fails on its way in is passed over.
+/// connection that fails on its way in is passed over; one past
+/// [`CONNECTIONS_MOST`] is closed at once.
 pub async fn accept(
     listener: TcpListener,
     server: &Server,
     wanted: (watch::Receiver<Option<u16>>, u16),
 ) {
+    let serving = Arc::new(tokio::sync::Semaphore::new(CONNECTIONS_MOST));
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
+                let Ok(permit) = Arc::clone(&serving).try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
                 let _ = stream.set_nodelay(true);
-                tokio::spawn(hydra_mem::task(
-                    hydra_mem::Part::WebPage,
-                    http::answer(stream, server.clone(), (wanted.0.clone(), wanted.1)),
-                ));
+                let answer = http::answer(stream, server.clone(), (wanted.0.clone(), wanted.1));
+                tokio::spawn(hydra_mem::task(hydra_mem::Part::WebPage, async move {
+                    answer.await;
+                    drop(permit);
+                }));
             }
             Err(why) if one_connections(&why) => {}
             Err(why) => {

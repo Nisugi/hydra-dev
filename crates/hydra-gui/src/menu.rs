@@ -712,6 +712,26 @@ fn quoted(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
+/// Words [`typed`] quoted, as they were typed; anything not in quotes, as
+/// it is.
+pub(crate) fn unquoted(written: &str) -> String {
+    let Some(inner) = written
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return written.to_owned();
+    };
+    let mut words = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        words.push(match c {
+            '\\' => chars.next().unwrap_or(c),
+            _ => c,
+        });
+    }
+    words
+}
+
 #[cfg(test)]
 mod icon_tests {
     use egui_kittest::Harness;

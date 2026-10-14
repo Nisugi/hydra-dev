@@ -62,13 +62,18 @@ impl Looks {
     ) -> Option<Outfit> {
         let file = settings_store::settings_path(dir, instance, name)?;
         let (owned, instance, name) = (dir.to_owned(), instance.to_owned(), name.to_owned());
+        // Shared, not copied: the whole file would otherwise be copied out
+        // for every character every frame.
         let kept = crate::disk::Disk::hydras().kept(&key(&file), &file, None, move |_| {
-            Some(settings_store::load(&owned, &instance, &name).ok())
+            Some(std::sync::Arc::new(
+                settings_store::load(&owned, &instance, &name).ok(),
+            ))
         });
         let looked = self.looked.entry(file).or_default();
         if let Some((generation, read)) = kept
             && looked.seen != Some(generation)
         {
+            let read: &Option<settings_store::SettingsFile> = &read;
             {
                 looked.seen = Some(generation);
                 let chosen: Chosen = read

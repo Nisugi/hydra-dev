@@ -51,8 +51,10 @@ impl App {
             .map(|bar| (bar.clone(), hotbars.is_own(&bar.name)))
             .filter(|(_, mine)| own || !mine)
             .collect();
-        let folder = Folder::read(hotbars.icons_dir(), hotbars.sheets.clone());
-        (bars, Some(Arc::clone(&character.seat)), folder)
+        let seat = Arc::clone(&character.seat);
+        // The folder as last listed, once a second: not listed every frame.
+        let folder = self.icon_folder_of(Some(session), std::time::Instant::now());
+        (bars, Some(seat), folder)
     }
 
     /// Do what the editor asked, on `session`'s hotbars, and tell it what

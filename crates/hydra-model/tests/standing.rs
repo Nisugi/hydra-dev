@@ -243,6 +243,13 @@ mod urchins {
             urchin_until("You have permanent access to the urchin guides."),
             None
         );
+        // A year past any calendar is no date, not an overflow.
+        assert_eq!(
+            urchin_until(
+                "You will have access to the urchin guides until 1/18/99999999999 21:14:07 CST."
+            ),
+            None
+        );
         // The line that follows the answer says nothing about access.
         assert_eq!(urchin_line("You cannot call a street urchin here."), None);
     }

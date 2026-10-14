@@ -79,6 +79,7 @@ fn town() -> MapScene {
         }],
         min: (0, 0),
         max: (30, 4),
+        by_id: hydra_map::ById::default(),
     }
 }
 

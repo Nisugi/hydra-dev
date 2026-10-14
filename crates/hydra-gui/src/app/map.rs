@@ -262,6 +262,22 @@ impl Mapped {
     }
 
     /// The map and its atlas, once loaded.
+    /// Whether the map is still being loaded or laid out: a view waiting on
+    /// it may be drawn soon with no event to say so.
+    pub(super) fn busy(&self) -> bool {
+        let Some(ready) = &self.ready else {
+            return false;
+        };
+        match ready.get() {
+            None => true,
+            Some(Ok((_, atlas))) => {
+                let (done, all) = atlas.progress();
+                done < all
+            }
+            Some(Err(_)) => false,
+        }
+    }
+
     pub(super) fn loaded(&self) -> Option<&(Arc<Map>, Arc<Atlas>)> {
         self.ready
             .as_ref()

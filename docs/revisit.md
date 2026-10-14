@@ -421,9 +421,6 @@ what the review said, to be confirmed first:
   a goodbye.
 - **Tests**: `Table::start`, reconnecting and taking a character off the
   table are not tested.
-- **The cutter's ticket look**: `look #id` at a ticket goes out as a plain
-  send, since a look at an item has no fixed answer to wait for; a missed
-  answer can still lead to a second ticket bought.
 
 ## Built, not yet run live
 

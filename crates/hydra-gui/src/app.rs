@@ -159,7 +159,11 @@ pub(crate) struct App {
     font_names: Option<crate::theme_editor::Names>,
     /// The icons folder an icon's row on the settings menu offers, and when
     /// it was read: read again at most once a second.
-    icon_folder: Option<(std::time::Instant, crate::hotbar_editor::icon::Folder)>,
+    icon_folder: Option<(
+        std::time::Instant,
+        Option<u32>,
+        crate::hotbar_editor::icon::Folder,
+    )>,
     /// The type of the theme Hydra wears: its fonts are given to egui with
     /// each character's own.
     hub_kind: hydra_ui::theme::Type,
@@ -183,8 +187,6 @@ pub(crate) struct App {
     cards: crate::card::Cards,
     /// The map, for the minimaps, and each character followed on it.
     mapped: map::Mapped,
-    /// Each character's saved places, for its Travel widget.
-    saved: travel::Saved,
     /// Whether the hub shows, or was closed while other windows were open.
     hub_shown: HubShown,
     /// A frame panicked: every window is closing, and nothing more is
@@ -261,7 +263,6 @@ impl App {
             cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
             mapped: map::Mapped::default(),
-            saved: travel::Saved::default(),
             hub_shown: HubShown::Showing,
             faulted: false,
         };
@@ -525,7 +526,7 @@ impl App {
         }
         if self.hub_shown == HubShown::Hidden {
             // A frame now and then, hidden, to see the last window close.
-            context.request_repaint_after(Duration::from_millis(250));
+            context.request_repaint_after(Duration::from_secs(1));
         }
     }
 
@@ -588,9 +589,11 @@ impl App {
         if maps
             .values()
             .any(|view| matches!(view, hydra_map::MinimapView::Waiting(_)))
+            && self.mapped.busy()
         {
             // The map loads and its areas are laid out with no event to
-            // say so.
+            // say so; laid out, a map still waiting -- a room not on it, a
+            // character not placed yet -- waits for the next event.
             context.request_repaint_after(Duration::from_millis(500));
         }
         let now = Instant::now();
@@ -600,7 +603,7 @@ impl App {
             .filter(|character| character.play.travels())
             .filter_map(|character| {
                 let seat = &character.seat;
-                Some((seat.id, self.saved.view(&self.data, seat, now)?))
+                Some((seat.id, travel::Saved::view(&self.data, seat, now)?))
             })
             .collect();
         let trainers: BTreeMap<u32, crate::trainer::TrainerView> = self

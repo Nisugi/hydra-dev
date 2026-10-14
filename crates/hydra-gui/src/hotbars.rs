@@ -20,6 +20,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[cfg(test)]
 use hydra_ui::condition::World;
@@ -54,7 +55,7 @@ pub(crate) struct Hotbars {
     pub(crate) sheets: hydra_ui::hotbar::Sheets,
     /// Each file's text as Hydra has it -- as last read, with the player's
     /// changes made -- by [`Text`]; none before the first read.
-    texts: [Option<Result<String, String>>; 3],
+    texts: [Option<Arc<Result<String, String>>>; 3],
     /// The disk's reads last taken, by their generations.
     seen: [Option<u64>; 3],
     /// Each button's hotkey, in the bars' order.
@@ -122,8 +123,10 @@ impl Hotbars {
             let Some(path) = self.path(text) else {
                 return;
             };
+            // Shared, not copied: three files' texts would otherwise be
+            // copied out for every open window every frame.
             let read = disk.kept(&key(&path), &path, repaint.as_ref(), |path| {
-                Some(read_or_empty(path))
+                Some(Arc::new(read_or_empty(path)))
             });
             let Some((generation, read)) = read else {
                 continue;
@@ -158,7 +161,7 @@ impl Hotbars {
                 })
                 .unwrap_or_default()
         };
-        let text = |at: Text| match &self.texts[at as usize] {
+        let text = |at: Text| match self.texts[at as usize].as_deref() {
             Some(Ok(text)) => Ok(text.as_str()),
             Some(Err(why)) => Err(why.clone()),
             None => Ok(""),
@@ -230,13 +233,13 @@ impl Hotbars {
         edit: impl Fn(&str) -> Result<String, String> + Clone + Send + 'static,
     ) -> Result<(), String> {
         let path = self.path(text).ok_or("Nothing is saved here.")?;
-        let now = match &self.texts[text as usize] {
+        let now = match self.texts[text as usize].as_deref() {
             Some(Ok(now)) => now.clone(),
             Some(Err(why)) => return Err(why.clone()),
             None => return Err("the hotbars are not read yet".to_owned()),
         };
         let changed = edit(&now)?;
-        self.texts[text as usize] = Some(Ok(changed));
+        self.texts[text as usize] = Some(Arc::new(Ok(changed)));
         self.parse();
         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
         crate::store::edit(&dir, &path, Box::new(move |now: &str| edit(now)));

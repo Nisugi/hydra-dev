@@ -151,6 +151,7 @@ pub(crate) fn convert(map: &Map, area: &str, scene: &cena_map_layout::MapScene) 
         labels,
         min: (sheet.min.x, sheet.min.y),
         max: (sheet.max.x, sheet.max.y),
+        by_id: crate::scene::ById::default(),
     }
 }
 

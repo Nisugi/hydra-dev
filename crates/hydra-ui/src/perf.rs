@@ -37,26 +37,37 @@ pub const KEPT: usize = 100;
 /// The most samples a stage holds between two rows of the log.
 const FRESH: usize = 100_000;
 
-/// One stage's last [`KEPT`] samples, and those since the log's last row.
+/// One stage's last [`KEPT`] samples, and those since the log's last row,
+/// kept only while the log collects them.
 #[derive(Clone, Debug, Default)]
-pub struct Samples(VecDeque<Duration>, Vec<Duration>);
+pub struct Samples(VecDeque<Duration>, Vec<Duration>, bool);
 
 impl Samples {
-    /// Keep `sample`, letting the oldest go past [`KEPT`].
+    /// Keep `sample`, letting the oldest go past [`KEPT`]; kept for the
+    /// log's next row too while the log is on ([`Perf::collect`]).
     pub fn push(&mut self, sample: Duration) {
         self.0.push_back(sample);
         while self.0.len() > KEPT {
             self.0.pop_front();
         }
-        if self.1.len() < FRESH {
+        if self.2 && self.1.len() < FRESH {
             self.1.push(sample);
+        }
+    }
+
+    /// Keep the samples for the log's rows from now, or stop, letting
+    /// those kept go: with no log to take them they would only pile up.
+    fn collect(&mut self, on: bool) {
+        self.2 = on;
+        if !on {
+            self.1 = Vec::new();
         }
     }
 
     /// The samples since the last time this was asked, as a log row's three
     /// cells: how many, their median and their 95th percentile, in ms.
     fn take_fresh(&mut self) -> [String; 3] {
-        let fresh = Samples(std::mem::take(&mut self.1).into(), Vec::new());
+        let fresh = Samples(std::mem::take(&mut self.1).into(), Vec::new(), false);
         let ms = |time: Duration| format!("{:.1}", time.as_secs_f64() * 1000.0);
         match fresh.spread() {
             Some((median, slow)) => [fresh.len().to_string(), ms(median), ms(slow)],
@@ -269,6 +280,23 @@ pub struct Perf {
 }
 
 impl Perf {
+    /// Keep every stage's samples for the log's rows from now, or stop.
+    pub fn collect(&mut self, on: bool) {
+        for stage in [
+            &mut self.line,
+            &mut self.lich,
+            &mut self.sent,
+            &mut self.reply,
+            &mut self.screen,
+            &mut self.paint,
+            &mut self.feed,
+            &mut self.wait,
+            &mut self.frame,
+        ] {
+            stage.collect(on);
+        }
+    }
+
     /// The log's columns after the time and the character's: what a row of
     /// [`Self::log_row`] says, in order.
     #[must_use]
@@ -349,6 +377,24 @@ impl Perf {
 mod tests {
     use super::*;
 
+    /// Samples are kept for the log only while it collects: off, the last
+    /// hundred are kept for the widgets and nothing piles up for a log
+    /// that is not written.
+    #[test]
+    fn samples_pile_up_for_the_log_only_while_it_collects() {
+        let mut perf = Perf::default();
+        for _ in 0..300 {
+            perf.frame.push(ms(10));
+        }
+        assert_eq!(perf.frame.len(), KEPT, "the widgets' hundred");
+        assert!(perf.frame.1.is_empty(), "none for a log that is off");
+        perf.collect(true);
+        perf.frame.push(ms(10));
+        assert_eq!(perf.frame.1.len(), 1);
+        perf.collect(false);
+        assert!(perf.frame.1.is_empty(), "let go as the log goes off");
+    }
+
     #[test]
     fn a_time_is_graded_by_its_stages_marks() {
         let line = STAGES[0];
@@ -372,6 +418,8 @@ mod tests {
             game_lines: 30,
             ..Perf::default()
         };
+        // The log on: its samples are kept for its rows.
+        perf.collect(true);
         perf.line.push(ms(20));
         perf.line.push(ms(40));
         let first = perf.log_row(true, "lich");

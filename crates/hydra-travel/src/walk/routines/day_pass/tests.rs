@@ -378,8 +378,11 @@ fn short_of_silver_and_not_fetching_fails() {
     assert_eq!(scene(Some("true"), 0).ask(&mut pass), Next::Failed);
 }
 
+/// A step of the bank walk failing fails the routine: the walker is on
+/// the way, at neither end of the exit, and Done would only have the trip
+/// planned through it again, and again.
 #[test]
-fn a_failed_step_on_the_way_to_the_bank_ends_it() {
+fn a_failed_step_on_the_way_to_the_bank_fails_it() {
     let mut pass = DayPass::new("wl,sol");
     assert_eq!(
         short_of_silver(&mut pass, Some("true")),
@@ -388,7 +391,7 @@ fn a_failed_step_on_the_way_to_the_bank_ends_it() {
     let mut stuck = scene(Some("true"), 0);
     stuck.failed = true;
     assert_eq!(stuck.ask(&mut pass), steps(Action::FillHands));
-    assert_eq!(scene(Some("true"), 0).ask(&mut pass), Next::Done);
+    assert_eq!(scene(Some("true"), 0).ask(&mut pass), Next::Failed);
 }
 
 #[test]

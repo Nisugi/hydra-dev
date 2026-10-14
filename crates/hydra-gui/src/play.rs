@@ -170,6 +170,12 @@ pub(crate) struct Play {
     /// Each custom window's inside as last drawn, from the play area's top
     /// left: where its cells were when a press comes.
     insides: Vec<(u32, egui::Rect)>,
+    /// How tall each window's title strip was last drawn, by holder id:
+    /// what hiding its title takes off its top (`holders.rs`).
+    title_bands: std::collections::HashMap<u32, f32>,
+    /// Windows whose title was just hidden or shown again, each with which,
+    /// their strip to be taken off or given back when next drawn.
+    retitled: Vec<(u32, bool)>,
     /// Where the main area and each open drawer lie this frame.
     zones: Zones,
     /// How far each widget that counts what it says was read, by its id: a
@@ -283,6 +289,8 @@ impl Play {
             room_parts: false,
             cell: None,
             insides: Vec::new(),
+            title_bands: std::collections::HashMap::new(),
+            retitled: Vec::new(),
             zones: Zones::default(),
             read: std::collections::HashMap::new(),
             adding: None,

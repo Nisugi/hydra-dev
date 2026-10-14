@@ -541,10 +541,16 @@ impl Story {
                 if mark.clears() {
                     kept.clear(mark.name());
                 } else {
-                    let until = mark
-                        .seconds()
-                        .and_then(|seconds| clock.map(|clock| clock.saturating_add(seconds)));
-                    kept.set(mark.name(), until);
+                    match (mark.seconds(), clock) {
+                        // Timed, with no clock yet to time it by: not set.
+                        // Set until cleared, it would stay for ever; and a
+                        // flag's time is not read before the clock is.
+                        (Some(_), None) => {}
+                        (Some(seconds), Some(clock)) => {
+                            kept.set(mark.name(), Some(clock.saturating_add(seconds)));
+                        }
+                        (None, _) => kept.set(mark.name(), None),
+                    }
                 }
             }
             let waiting = self
@@ -704,8 +710,12 @@ impl Story {
             } => {}
             // The client's own protocol commands (`_menu`, `_drag`) are not
             // the player's words, and Wrayth does not echo them.
-            Event::Sent { line, .. } if !line.starts_with('_') => {
-                if let Some(typed) = self.typed.pop_front() {
+            Event::Sent { line, origin, .. } if !line.starts_with('_') => {
+                // The typing timed is the player's: a trigger's or a walk's
+                // line was never typed, and would take a typed line's turn.
+                if *origin == Origin::Player
+                    && let Some(typed) = self.typed.pop_front()
+                {
                     let at = self.clock.unwrap_or_else(Instant::now);
                     self.perf.sent.push(at.saturating_duration_since(typed));
                     self.sent_at = Some(at);
@@ -1891,6 +1901,17 @@ text = \"You feel spent\"
         );
         assert!(story.flags.is_up("ready", Some(1029)));
         assert!(!story.flags.is_up("ready", Some(1030)), "for its seconds");
+        // With no clock yet, a timed flag is not set: it could not be timed,
+        // and set until cleared it would stay for ever.
+        let mut early = Story::default();
+        early.highlight_with(Some(Arc::new(Matcher::new(&file, "GS3:Ashryn").0)));
+        heard(
+            &mut early,
+            "You feel ready.
+",
+        );
+        assert!(!early.flags.is_up("ready", None));
+        assert!(!early.flags.is_up("ready", Some(1000)), "not set at all");
         let primed = Condition::Indicator {
             id: "primed".to_owned(),
             active: true,

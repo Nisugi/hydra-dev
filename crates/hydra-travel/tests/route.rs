@@ -161,8 +161,9 @@ fn what_the_player_typed_is_a_room() {
     assert_eq!(to(&a("Warrior"), "forge"), None, "nothing is tagged that");
 }
 
-/// Names the player saved: before tags, the exact name before a
-/// name it begins, neither minding case, and several rooms meaning the nearest.
+/// Names the player saved: an exact name before a tag, a tag before a
+/// name the words only begin, neither minding case, and several rooms
+/// meaning the nearest.
 #[test]
 fn a_name_the_player_chose_comes_before_a_tag() {
     let map = map_of(BANKS).unwrap();
@@ -175,6 +176,14 @@ fn a_name_the_player_chose_comes_before_a_tag() {
 
     // The player's `Bank` is room 4, and it wins over the tag, which is 5.
     assert_eq!(to("bank"), Some(RoomId(4)));
+    // A saved `bank alley` does not take `bank` from the banks: the tag
+    // comes before a name the words only begin.
+    let mut alley = targets.clone();
+    alley.remove("Bank");
+    alley.insert("bank alley".to_owned(), vec![3]);
+    let to_alley = |what: &str| room(destination(&map, &a("Warrior"), RoomId(1), what, &alley));
+    assert_eq!(to_alley("bank"), Some(RoomId(5)), "the nearest bank");
+    assert_eq!(to_alley("bank a"), Some(RoomId(3)), "the alley, begun");
     // Exactly `home`, though `homestead` begins with it and sorts after.
     assert_eq!(to("HOME"), Some(RoomId(4)));
     // `homes` is nobody's name, and begins one: the nearest of its rooms.

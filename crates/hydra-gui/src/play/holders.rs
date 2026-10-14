@@ -18,6 +18,11 @@
 //! each window the press reaches is let go, and whichever egui moved is the
 //! one kept. The others, let go but untouched, stay where they were.
 //!
+//! **A title hidden takes its strip off the window's top**, so what it
+//! holds stays where it was, and shown again it is given back above it,
+//! once drawn and so measured. Without its title a window can be as short
+//! as one line.
+//!
 //! **Zones**: each window lives in the main area or a
 //! drawer, drawn inside it (`crate::layout::Zones`). A window moved by a
 //! drag lands in the zone it is let go over, a drawer before the main area
@@ -26,12 +31,12 @@
 //! pass under the drawer it is being put in; a window resized is not, since
 //! egui lets a resize handle go when its window changes layer.
 
-use egui::{Id, LayerId, Order, Pos2, Rect, Stroke};
+use egui::{Id, LayerId, Order, Pos2, Rect, Stroke, Vec2, pos2};
 
 use super::drawers::backdrop;
 
 use super::{Play, PlayView, arrange, draw};
-use crate::layout::{Holds, Layout, SMALLEST, Zone, Zones};
+use crate::layout::{Holder, Holds, Layout, SMALLEST, Zone, Zones};
 use crate::snap::{self, Guide};
 use crate::theme::{self, T};
 use crate::widget::{Clicked, Seen};
@@ -207,6 +212,12 @@ impl Play {
             return ((drawn, insides), released);
         };
         let (grid, locked) = (layout.grid, layout.locked);
+        // The frame's room above what a window holds, under its title.
+        let frame_top = egui::Frame::window(&context.global_style())
+            .total_margin()
+            .top;
+        let untitled = smallest(context, false);
+        let mut retitled = false;
         let mut drawing = draw::Drawing {
             seen,
             others,
@@ -252,6 +263,18 @@ impl Play {
             entered: false,
         };
         for holder in &mut layout.holders {
+            // A title just hidden: its strip, as last drawn, off the top.
+            if let Some(at) = self
+                .retitled
+                .iter()
+                .position(|(one, back)| *one == holder.id && !back)
+            {
+                self.retitled.swap_remove(at);
+                if let Some(&band) = self.title_bands.get(&holder.id) {
+                    retitle(zones, holder, -band, untitled.y);
+                    retitled = true;
+                }
+            }
             let Some(at) = zones.fit(holder.rect(), holder.zone) else {
                 continue;
             };
@@ -284,7 +307,7 @@ impl Play {
             // a click goes through it.
             let solidity = holder.solidity(arranging);
             let bare = solidity <= 0.0;
-            let titled = (!holder.untitled && !bare) || arranging;
+            let titled = holder.shows_title(arranging);
             // Its title in its own colour and size, where it has them.
             let mut title = egui::RichText::new(title);
             if let Some(color) = holder.title_color {
@@ -293,7 +316,8 @@ impl Play {
             if let Some(size) = holder.title_size {
                 title = title.size(size);
             }
-            let mut window = holder_window(title, id, at, held, within, session, &shape)
+            let least = held.then(|| smallest(context, titled));
+            let mut window = holder_window(title, id, at, least, within, session, &shape)
                 .title_bar(titled)
                 .order(order)
                 .movable(!locked)
@@ -302,7 +326,9 @@ impl Play {
             if solidity < 1.0 {
                 window = window.frame(see_through(context, solidity));
             }
+            let mut top = None;
             let shown = window.show(context, |ui| {
+                top = Some(ui.max_rect().min.y);
                 let inside = draw::holder(ui, &mut holder.holds, &mut drawing, bare);
                 if let Holds::Custom(custom) = &mut holder.holds {
                     insides.push((id, inside.translate(-offset)));
@@ -313,6 +339,21 @@ impl Play {
                     }
                 }
             });
+            // How tall its title strip is drawn; a title just shown again,
+            // given back above what it holds.
+            if titled && let (Some(shown), Some(top)) = (&shown, top) {
+                let band = top - shown.response.rect.min.y - frame_top;
+                self.title_bands.insert(id, band);
+                if let Some(at) = self
+                    .retitled
+                    .iter()
+                    .position(|(one, back)| *one == id && *back)
+                {
+                    self.retitled.swap_remove(at);
+                    retitle(zones, holder, band, untitled.y);
+                    retitled = true;
+                }
+            }
             if holder.zone != Zone::Main && !(held && lifted) {
                 let layer = LayerId::new(Order::Foreground, self::id(session, id));
                 context.set_sublayer(backdrop(session, holder.zone), layer);
@@ -356,7 +397,7 @@ impl Play {
         if let Some((placed, key, to)) = set {
             let _ = self.widget_change(&super::options::page_id(placed), &key, Some(&to));
         }
-        if reordered {
+        if reordered || retitled {
             self.save();
         }
         ((drawn, insides), released)
@@ -387,7 +428,7 @@ impl Play {
                 input.pointer.is_decidedly_dragging(),
             )
         });
-        let zones = &self.zones;
+        let (zones, arranging) = (&self.zones, self.arranging);
         let pointer = latest.map(|at| at - area.min.to_vec2());
         let mut guides = Vec::new();
         let mut landed = Vec::new();
@@ -436,12 +477,15 @@ impl Play {
             let (snapped, engaged_guides) = if shift {
                 (*now, Vec::new())
             } else {
+                let titled = layout
+                    .holder(engaged.holder)
+                    .is_none_or(|holder| holder.shows_title(arranging));
                 snap::snap(
                     engaged.start,
                     *now,
                     bounds,
                     &siblings,
-                    SMALLEST,
+                    smallest(context, titled),
                     layout.grid,
                 )
             };
@@ -504,8 +548,6 @@ fn on_cell(
     })
 }
 
-/// Window `holder`'s egui window at `at` inside `area`, titled `title`:
-/// pinned to it, or, `held` by a gesture, let go.
 /// A window's frame drawn `solidity` solid, 0 to 1: its background, edge
 /// and shadow faded together; at 0, none at all.
 fn see_through(context: &egui::Context, solidity: f32) -> egui::Frame {
@@ -524,11 +566,13 @@ fn see_through(context: &egui::Context, solidity: f32) -> egui::Frame {
         .shadow(shadow)
 }
 
+/// Window `holder`'s egui window at `at` inside `area`, titled `title`:
+/// pinned to it, or, held by a gesture, let go, no smaller than `smallest`.
 fn holder_window(
     title: egui::RichText,
     holder: u32,
     at: Rect,
-    held: bool,
+    smallest: Option<Vec2>,
     area: Rect,
     session: u32,
     shape: &hydra_ui::theme::Shape,
@@ -554,13 +598,47 @@ fn holder_window(
         // The theme's height, or egui's own (`None`).
         .title_bar_height((title_height > 0.0).then_some(title_height))
         .title_align(align);
-    if held {
-        window.min_size(SMALLEST)
+    if let Some(smallest) = smallest {
+        window.min_size(smallest)
     } else {
         window
             .current_pos(at.min)
             .min_size(at.size())
             .max_size(at.size())
+    }
+}
+
+/// The smallest a window can be made: with its title, [`SMALLEST`];
+/// without, one line, inside its frame and the theme's room round a widget.
+fn smallest(context: &egui::Context, titled: bool) -> Vec2 {
+    if titled {
+        return SMALLEST;
+    }
+    let frame = egui::Frame::window(&context.global_style())
+        .total_margin()
+        .sum()
+        .y;
+    let padding = 2.0 * theme::shape(context).pane_padding;
+    Vec2::new(SMALLEST.x, crate::widget::LINE + frame + padding)
+}
+
+/// `holder`'s title strip, `band` tall, given back above what it holds, or
+/// taken off its top (`band` below 0), so what it holds stays where it is;
+/// where its zone has no room above, its bottom moves instead. Never
+/// shorter than `shortest`.
+fn retitle(zones: &Zones, holder: &mut Holder, band: f32, shortest: f32) {
+    let (Some(at), Some(within)) = (zones.fit(holder.rect(), holder.zone), zones.rect(holder.zone))
+    else {
+        return;
+    };
+    let band = band.max((shortest - at.height()).min(0.0));
+    let moved = if at.min.y - band >= within.min.y {
+        Rect::from_min_max(pos2(at.min.x, at.min.y - band), at.max)
+    } else {
+        Rect::from_min_max(at.min, pos2(at.max.x, at.max.y + band))
+    };
+    if let Some(inside) = zones.inside(moved, holder.zone) {
+        holder.set(zones.keep(inside, holder.zone));
     }
 }
 

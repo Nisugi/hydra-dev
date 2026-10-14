@@ -237,10 +237,15 @@ impl Own {
         self.file.pictures_folder.as_ref().map(PathBuf::from)
     }
 
-    /// How large everything is drawn: 1 unless chosen.
+    /// How large everything is drawn: 1 unless chosen, and held between
+    /// [`ZOOM_LEAST`] and [`ZOOM_MOST`] whatever the file says -- a hand
+    /// edit's 0 or `nan` would otherwise be what every window is drawn at.
     #[must_use]
     pub fn zoom(&self) -> f32 {
-        self.file.zoom.unwrap_or(1.0)
+        self.file
+            .zoom
+            .filter(|zoom| zoom.is_finite())
+            .map_or(1.0, |zoom| zoom.clamp(ZOOM_LEAST, ZOOM_MOST))
     }
 
     /// Draw everything at `zoom`, held between [`ZOOM_LEAST`] and
@@ -846,6 +851,23 @@ pub fn records_sessions(data: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A zoom the file gives that no window could be drawn at is read as
+    /// one it could: the nearest bound, or 1 for one that is no number.
+    #[test]
+    fn a_zoom_from_the_file_is_held_to_what_can_be_drawn() {
+        let mut own = Own::default();
+        for (written, read) in [
+            (Some(0.0), ZOOM_LEAST),
+            (Some(50.0), ZOOM_MOST),
+            (Some(f32::NAN), 1.0),
+            (Some(1.25), 1.25),
+            (None, 1.0),
+        ] {
+            own.file.zoom = written;
+            assert_eq!(own.zoom(), read, "{written:?}");
+        }
+    }
 
     /// The build's default until the switch is turned; turned to the
     /// default, the file holds nothing; a file that does not read is not

@@ -191,6 +191,11 @@ impl Table {
         // refused before its log is opened or its Lich started, and no other
         // start can take the account between the two.
         let mut host = self.host.lock().await;
+        // Checked again with the lock held: a shutdown that took every
+        // session meanwhile would otherwise be followed by this one.
+        if self.closing.load(Ordering::SeqCst) {
+            return Err(format!("{character} not started: Hydra is shutting down."));
+        }
         host.may_add(&login.account)
             .map_err(|e| format!("{character} not started: {e}"))?;
         let crit = self

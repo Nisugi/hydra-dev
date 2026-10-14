@@ -21,8 +21,33 @@ impl Parser {
     /// a tag split across two TCP reads is rejoined before parsing and cannot
     /// desync the parser. An unterminated trailing fragment stays pending for
     /// the next call -- and is therefore never parsed as if it were complete,
-    /// which is the failure this method exists to prevent.
+    /// which is the failure this method exists to prevent. [`Self::finish`]
+    /// reads that fragment once the stream has ended.
     pub fn push_bytes(&mut self, chunk: &[u8]) -> Vec<Frame> {
+        self.push(chunk)
+    }
+
+    /// The stream has ended: whatever waits for a newline that will not
+    /// come is parsed as the last line, a tail an oversized line left
+    /// behind dropped as the newline would have dropped it. Nothing is
+    /// pending after.
+    pub fn finish(&mut self) -> Vec<Frame> {
+        if std::mem::take(&mut self.dropping_oversized_line) {
+            self.pending.clear();
+            return Vec::new();
+        }
+        self.settings_tail.clear();
+        if self.pending.is_empty() || self.pending.iter().all(|&byte| byte == b'\r') {
+            self.pending.clear();
+            return Vec::new();
+        }
+        let line = decode_wire_line(&self.pending);
+        self.pending.clear();
+        self.parse_line(&line)
+    }
+
+    /// [`Self::push_bytes`]'s work.
+    fn push(&mut self, chunk: &[u8]) -> Vec<Frame> {
         let mut frames = Vec::new();
         for &byte in chunk {
             if byte == b'\n' {

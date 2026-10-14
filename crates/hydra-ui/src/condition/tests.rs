@@ -221,3 +221,23 @@ fn an_edge_acts_as_it_comes_to_hold() {
     assert!(!edge.observe(false, at(21), rearm));
     assert!(!edge.observe(true, at(22), rearm), "not quiet long enough");
 }
+
+/// A scar's rank past three, which no real wound has, reads as a level
+/// rather than overflowing the byte.
+#[test]
+fn a_scar_past_the_ranks_is_a_level_not_an_overflow() {
+    let mut state = GameState::default();
+    state.character.injuries.insert(
+        "leftArm".to_owned(),
+        hydra_model::state::character::Injury {
+            wound: 0,
+            scar: 255,
+        },
+    );
+    assert_eq!(injury_level(&state, "leftArm"), 255);
+    state.character.injuries.insert(
+        "neck".to_owned(),
+        hydra_model::state::character::Injury { wound: 0, scar: 2 },
+    );
+    assert_eq!(injury_level(&state, "neck"), 5);
+}

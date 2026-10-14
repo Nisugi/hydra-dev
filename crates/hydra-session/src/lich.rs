@@ -201,8 +201,10 @@ impl Tap {
 pub(crate) struct Slot {
     tap: Option<Tap>,
     pending: Option<Tap>,
-    /// What the Lich attached shows, read as it comes.
-    text: LichText,
+    /// What the Lich attached shows, read as it comes: under a lock of its
+    /// own, as reading it runs the parser, which the actor need not wait
+    /// on at every chunk of the game's.
+    text: Arc<Mutex<LichText>>,
     /// The session has ended: nothing attaches again.
     over: bool,
 }
@@ -234,7 +236,7 @@ impl Slot {
             return false;
         }
         self.pending = Some(tap);
-        self.text = LichText::default();
+        *self.text.lock().unwrap_or_else(PoisonError::into_inner) = LichText::default();
         true
     }
 
@@ -417,7 +419,11 @@ impl LichDoor {
     /// Show what Lich wrote to its standard output: each frame, marked with
     /// whose line it was, to the windows.
     pub fn show(&self, chunk: &[u8]) {
-        let frames = lock(&self.handle.lich).text.read(chunk);
+        let text = Arc::clone(&lock(&self.handle.lich).text);
+        let frames = text
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .read(chunk);
         // A script's own dialogs and timers are for the frontend, as the
         // game's are: its quick bar, its windows, its countdowns. The
         // game's, passed on, are already in.
