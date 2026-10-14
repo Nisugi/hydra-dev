@@ -134,8 +134,10 @@ impl Experience {
         super::vocabulary::DeathsSting::parse(self.deaths_sting.as_deref()?)
     }
 
-    /// A bar of the `expr` dialog; `false` for one it does not hold.
-    pub(super) fn apply_bar(&mut self, bar: &ProgressBar) -> bool {
+    /// A bar of the `expr` dialog; `false` for one it does not hold. Public
+    /// so a reader that must take the bars one at a time, in order, can keep
+    /// an `Experience` of its own from the frames.
+    pub fn apply_bar(&mut self, bar: &ProgressBar) -> bool {
         match bar.id.as_str() {
             "mindState" => {
                 self.mind_state = Some(bar.text.clone());

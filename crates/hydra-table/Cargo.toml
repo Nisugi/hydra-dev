@@ -23,6 +23,9 @@ hydra-travel = { path = "../hydra-travel" }
 hydra-cast = { path = "../hydra-cast" }
 # The room survey: every reachable room walked, asked and logged.
 hydra-survey = { path = "../hydra-survey" }
+# The ledger every character's records go to, and experience recorded on it.
+hydra-ledger = { path = "../hydra-ledger" }
+hydra-exp = { path = "../hydra-exp" }
 hydra-map = { path = "../hydra-map" }
 tokio-util = "0.7"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-std", "io-util", "net", "signal", "sync", "time"] }

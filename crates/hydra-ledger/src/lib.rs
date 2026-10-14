@@ -1,0 +1,184 @@
+//! The ledger: what Hydra records of play, kept across sessions.
+//!
+//! One `SQLite` file, `hydra.db` at the top of the data folder, holds every
+//! character's rows; each row names its instance and character. Hydra is one
+//! process, so one [`Writer`] serves every session: recorders hand it rows
+//! over a channel and a thread of its own writes them, in short transactions,
+//! so no game thread waits on the disk. Reports open a [`Reader`], read-only.
+//!
+//! - [`row`]: the rows, as the tables hold them.
+//! - [`writer`]: the writing thread and the handle recorders hold.
+//! - [`reader`]: the read-only side the reports use.
+//!
+//! The schema is versioned in `SQLite`'s `user_version`; [`Ledger::open`] applies
+//! every migration not yet applied, in order.
+
+pub mod reader;
+pub mod row;
+pub mod writer;
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::Connection;
+
+pub use reader::Reader;
+pub use row::{Pulse, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
+pub use writer::Writer;
+
+/// Why the ledger could not be opened, written or read: `SQLite`'s word for it.
+pub type Error = rusqlite::Error;
+
+/// The ledger file's name inside the data folder.
+pub const FILE_NAME: &str = "hydra.db";
+
+/// The schema, one statement block per version, applied in order. Adding a
+/// version appends here; nothing earlier changes.
+const MIGRATIONS: &[&str] = &[
+    // 1: experience pulses and the passive snapshots beside them.
+    "CREATE TABLE pulses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        exp INTEGER NOT NULL,
+        axp INTEGER NOT NULL,
+        exp_gained INTEGER NOT NULL DEFAULT 0,
+        axp_gained INTEGER NOT NULL DEFAULT 0,
+        fxp INTEGER,
+        fxp_max INTEGER,
+        until_next INTEGER,
+        lumnis INTEGER,
+        rpa TEXT,
+        fashlonae INTEGER,
+        mind_percent INTEGER,
+        mind_text TEXT,
+        source TEXT NOT NULL DEFAULT 'normal'
+    );
+    CREATE INDEX pulses_who_at ON pulses(instance, character, at);
+    CREATE TABLE snapshots (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT,
+        value INTEGER,
+        weekly INTEGER,
+        total INTEGER
+    );
+    CREATE INDEX snapshots_who_kind_at ON snapshots(instance, character, kind, at);",
+];
+
+/// The ledger file, opened and brought to the current schema.
+#[derive(Debug, Clone)]
+pub struct Ledger {
+    path: PathBuf,
+}
+
+impl Ledger {
+    /// Where the ledger lives under a data folder.
+    #[must_use]
+    pub fn path_in(data_dir: &Path) -> PathBuf {
+        data_dir.join(FILE_NAME)
+    }
+
+    /// Open the file at `path`, creating it and its folder when missing, and
+    /// apply every migration not yet applied.
+    ///
+    /// # Errors
+    ///
+    /// The folder or the file cannot be made or opened, or a migration fails.
+    pub fn open(path: impl Into<PathBuf>) -> Result<Self, Error> {
+        let path = path.into();
+        if let Some(folder) = path.parent()
+            && !folder.as_os_str().is_empty()
+        {
+            std::fs::create_dir_all(folder).map_err(|e| {
+                Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CANTOPEN),
+                    Some(format!("{}: {e}", folder.display())),
+                )
+            })?;
+        }
+        let ledger = Self { path };
+        let mut conn = ledger.connect(false)?;
+        migrate(&mut conn)?;
+        Ok(ledger)
+    }
+
+    /// The file's path.
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Drop `who`'s pulses: the ones with no gain, or with `all`, every one.
+    /// How many went. Written on a connection of its own, so the answer is
+    /// known at once.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened or written.
+    pub fn prune_pulses(&self, who: &Who, all: bool) -> Result<usize, Error> {
+        let conn = self.connect(false)?;
+        let sql = if all {
+            "DELETE FROM pulses WHERE instance = ?1 AND character = ?2"
+        } else {
+            "DELETE FROM pulses WHERE instance = ?1 AND character = ?2
+             AND exp_gained = 0 AND axp_gained = 0"
+        };
+        conn.execute(sql, rusqlite::params![who.instance, who.character])
+    }
+
+    /// The schema version the file is at.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be opened.
+    pub fn version(&self) -> Result<u32, Error> {
+        let conn = self.connect(true)?;
+        version(&conn)
+    }
+
+    /// A connection: read-only, or for writing. Write-ahead logging lets the
+    /// reports read while the writer writes; the busy timeout covers the rare
+    /// moment both want the file.
+    fn connect(&self, read_only: bool) -> Result<Connection, Error> {
+        use rusqlite::OpenFlags;
+        let flags = if read_only {
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+                | OpenFlags::SQLITE_OPEN_CREATE
+                | OpenFlags::SQLITE_OPEN_NO_MUTEX
+        };
+        let conn = Connection::open_with_flags(&self.path, flags)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        if !read_only {
+            conn.pragma_update(None, "journal_mode", "WAL")?;
+            conn.pragma_update(None, "synchronous", "NORMAL")?;
+        }
+        Ok(conn)
+    }
+}
+
+/// The schema version a connection's file is at: `user_version`.
+fn version(conn: &Connection) -> Result<u32, Error> {
+    conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+}
+
+/// Apply every migration past the file's version, each in its own
+/// transaction with the version bumped inside it.
+fn migrate(conn: &mut Connection) -> Result<(), Error> {
+    let at = version(conn)?;
+    for (index, sql) in MIGRATIONS.iter().enumerate().skip(at as usize) {
+        let next = u32::try_from(index + 1).unwrap_or(u32::MAX);
+        let tx = conn.transaction()?;
+        tx.execute_batch(sql)?;
+        tx.pragma_update(None, "user_version", next)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

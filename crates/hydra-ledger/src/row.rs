@@ -1,0 +1,181 @@
+//! The rows, as the tables hold them.
+//!
+//! Every row names whose it is ([`Who`]) and when ([`Stamp`]): the wall
+//! clock in seconds since the epoch, UTC, and the game's own clock when the
+//! prompt had said it. Days are a report's concern, counted on the game's
+//! Eastern day when asked.
+
+/// Whose row: the instance the character plays on and the character's name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Who {
+    /// The game instance, as the roster names it (`prime`, `platinum`, ...).
+    pub instance: String,
+    /// The character's name.
+    pub character: String,
+}
+
+impl Who {
+    /// A pair.
+    #[must_use]
+    pub fn new(instance: impl Into<String>, character: impl Into<String>) -> Self {
+        Self {
+            instance: instance.into(),
+            character: character.into(),
+        }
+    }
+}
+
+/// When a row happened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Stamp {
+    /// Seconds since the Unix epoch, UTC.
+    pub at: i64,
+    /// The game's clock at the prompt that closed the chunk, when known.
+    pub game_time: Option<u32>,
+}
+
+impl Stamp {
+    /// Now, by the wall clock, with the game's clock beside it when known.
+    #[must_use]
+    pub fn now(game_time: Option<u32>) -> Self {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        Self { at, game_time }
+    }
+}
+
+/// How a pulse's experience came.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// An absorption pulse, the mind draining into experience.
+    Normal,
+    /// A bounty's reward: a task was finished within the window before it.
+    Bounty,
+    /// A lump larger than any pulse: an orb, a quest, an award.
+    Instant,
+    /// Typed in by hand.
+    Manual,
+}
+
+impl Source {
+    /// As the table stores it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Normal => "normal",
+            Self::Bounty => "bounty",
+            Self::Instant => "instant",
+            Self::Manual => "manual",
+        }
+    }
+
+    /// From the table's word; an unknown word reads as normal.
+    #[must_use]
+    pub fn parse(word: &str) -> Self {
+        match word {
+            "bounty" => Self::Bounty,
+            "instant" => Self::Instant,
+            "manual" => Self::Manual,
+            _ => Self::Normal,
+        }
+    }
+}
+
+/// One change of experience, as the mind-state bar reported it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pulse {
+    /// Whose.
+    pub who: Who,
+    /// When.
+    pub stamp: Stamp,
+    /// Total experience after the pulse.
+    pub exp: u64,
+    /// Total ascension experience after the pulse.
+    pub axp: u64,
+    /// Experience this pulse brought (negative only by hand).
+    pub exp_gained: i64,
+    /// Ascension experience this pulse brought.
+    pub axp_gained: i64,
+    /// Field experience held after the pulse.
+    pub fxp: Option<u32>,
+    /// The field experience pool's size.
+    pub fxp_max: Option<u32>,
+    /// Experience left to the next level.
+    pub until_next: Option<u32>,
+    /// Lumnis multiplier, when active.
+    pub lumnis: Option<u32>,
+    /// RPA multiplier as the game wrote it, when active.
+    pub rpa: Option<String>,
+    /// Fash'lo'nae's gift: 1 redeemed but idle, 2 active.
+    pub fashlonae: Option<u32>,
+    /// Mind fullness, percent.
+    pub mind_percent: Option<u32>,
+    /// Mind fullness, as the bar said it.
+    pub mind_text: Option<String>,
+    /// How the experience came.
+    pub source: Source,
+}
+
+/// What a snapshot measures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SnapshotKind {
+    /// Voln favor.
+    Favor,
+    /// A profession resource: weekly and total.
+    Resource,
+    /// Suffused resource points.
+    Suffused,
+}
+
+impl SnapshotKind {
+    /// As the table stores it.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Favor => "favor",
+            Self::Resource => "resource",
+            Self::Suffused => "suffused",
+        }
+    }
+
+    /// From the table's word.
+    #[must_use]
+    pub fn parse(word: &str) -> Option<Self> {
+        match word {
+            "favor" => Some(Self::Favor),
+            "resource" => Some(Self::Resource),
+            "suffused" => Some(Self::Suffused),
+            _ => None,
+        }
+    }
+}
+
+/// A value the game states only in a report's text, taken down when it
+/// changed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Snapshot {
+    /// Whose.
+    pub who: Who,
+    /// When.
+    pub stamp: Stamp,
+    /// What.
+    pub kind: SnapshotKind,
+    /// The resource's name, for a resource or suffused row.
+    pub name: Option<String>,
+    /// Favor, or suffused points.
+    pub value: Option<i64>,
+    /// A resource's weekly points.
+    pub weekly: Option<i64>,
+    /// A resource's total points.
+    pub total: Option<i64>,
+}
+
+/// A row for the writer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Row {
+    /// Into `pulses`.
+    Pulse(Pulse),
+    /// Into `snapshots`.
+    Snapshot(Snapshot),
+}

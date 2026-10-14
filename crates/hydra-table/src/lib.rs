@@ -14,10 +14,12 @@ mod caster_command;
 pub mod commands;
 pub mod connector;
 mod every_command;
+mod exp_command;
 mod highlight_command;
 mod history;
 mod hotbar_command;
 mod inventory_command;
+mod ledger;
 #[cfg(feature = "lich")]
 pub mod lich_command;
 #[cfg(not(feature = "lich"))]
