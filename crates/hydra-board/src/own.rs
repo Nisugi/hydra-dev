@@ -865,7 +865,7 @@ mod tests {
             (None, 1.0),
         ] {
             own.file.zoom = written;
-            assert_eq!(own.zoom(), read, "{written:?}");
+            assert!((own.zoom() - read).abs() < f32::EPSILON, "{written:?}");
         }
     }
 
