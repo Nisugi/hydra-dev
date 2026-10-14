@@ -157,7 +157,7 @@ const CONNECTIONS_MOST: usize = 32;
 
 /// Answer each connection to `listener`, until the listener fails. A
 /// connection that fails on its way in is passed over; one past
-/// [`CONNECTIONS_MOST`] is closed at once.
+/// `CONNECTIONS_MOST` is closed at once.
 pub async fn accept(
     listener: TcpListener,
     server: &Server,
