@@ -1015,6 +1015,14 @@ textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15p
 }
 .task-description { margin: 6px 0 0; white-space: pre-wrap; }
 
+/* The skill trainer: the character, its points, and a row a skill. */
+.trainer-sheet { margin: 4px 0; }
+.trainer-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.trainer-table th { text-align: left; font-weight: normal; padding: 10px 4px 2px; letter-spacing: 0.06em; }
+.trainer-table td { padding: 3px 4px; border-top: 1px solid var(--t-line); }
+.trainer-table td.num { text-align: right; width: 3.5em; }
+.trainer-table td.goal-changed { color: var(--t-accent); font-weight: 600; }
+
 /* The injury doll: the body drawn plainly, a dot on each hurt part. */
 .injuries-body { display: flex; gap: 12px; align-items: flex-start; }
 .injuries-body .doll { flex: none; width: 96px; height: 128px; }

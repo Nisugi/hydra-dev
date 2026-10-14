@@ -32,6 +32,7 @@ export const PANELS = [
   ["eg-merchants", "Ebon Gate merchants", "hidden"],
   ["inventory", "Inventory", "right"],
   ["tasks", "Tasks", "right"],
+  ["trainer", "Skill trainer", "right"],
 ];
 
 /** Where a panel can be. */

@@ -214,6 +214,12 @@ pub enum In {
         /// Opened.
         open: bool,
     },
+    /// The page's skill trainer opened or closed: while it is open, the
+    /// shown character's trainer is sent, and again whenever it changes.
+    Trainer {
+        /// Opened.
+        open: bool,
+    },
 }
 
 /// A password the page typed, which says it is hidden when printed.
@@ -358,6 +364,8 @@ pub enum Out {
     /// The shown character's bounty and objectives, while the page's tasks
     /// are open.
     Tasks(Box<crate::tasks::TasksOut>),
+    /// The shown character's skill trainer, while the page's is open.
+    Trainer(Box<crate::trainer::TrainerOut>),
     /// The highlights file as this computer keeps it, and when it last
     /// changed, seconds since the epoch.
     HighlightsText {

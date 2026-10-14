@@ -122,6 +122,7 @@
     <section data-part="eg-merchants"><h2>Ebon Gate merchants</h2><div id="drawer-eg-merchants" class="merchant-list"></div></section>
     <section data-part="inventory"><h2>Inventory</h2><button id="drawer-inventory" class="drawer-link" type="button">Open the inventory ›</button></section>
     <section data-part="tasks"><h2>Tasks</h2><button id="drawer-tasks" class="drawer-link" type="button">Open the tasks ›</button></section>
+    <section data-part="trainer"><h2>Skill trainer</h2><button id="drawer-trainer" class="drawer-link" type="button">Open the skill trainer ›</button></section>
   </div>
 </section>
 
@@ -137,6 +138,7 @@
       <button id="desktop-view" class="menu-button" type="button">Settings</button>
       <button id="desktop-inventory" class="menu-button" type="button">Inventory</button>
       <button id="desktop-tasks" class="menu-button" type="button">Tasks</button>
+      <button id="desktop-trainer" class="menu-button" type="button">Trainer</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
@@ -263,6 +265,19 @@
     <div id="tasks-bounty" class="task-bounty"></div>
     <h2>Objectives</h2>
     <div id="tasks-objectives"></div>
+  </div>
+</div>
+
+<div id="trainer" class="settings inventory trainer" role="dialog" aria-modal="true" aria-label="Skill trainer" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Skill trainer</strong>
+      <button id="trainer-load" class="inv-refresh" type="button" title="Read your skills from play.net: sends goals">Load</button>
+      <button id="trainer-web" class="inv-refresh" type="button" title="Open play.net's skill manager instead: sends goals web">Website</button>
+      <button id="trainer-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <p id="trainer-said" class="muted" hidden></p>
+    <div id="trainer-sheet"></div>
   </div>
 </div>
 

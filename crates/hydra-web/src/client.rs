@@ -94,6 +94,43 @@ struct Shown {
     inventory: Option<Inventory>,
     /// Its tasks, while the page's are open.
     tasks: Option<Watched>,
+    /// Its skill trainer, while the page's is open.
+    trainer: Option<TrainerPanel>,
+}
+
+/// A character's skill trainer, open on the page.
+#[derive(Default)]
+struct TrainerPanel {
+    /// Its goal profiles' names, read when it opened.
+    profiles: Vec<String>,
+    watched: Watched,
+}
+
+impl TrainerPanel {
+    /// The panel for `seat`, opened now: its profiles read from `data`.
+    fn open(data: &std::path::Path, seat: &Seat) -> Self {
+        let profiles = hydra_board::trainer::GoalProfiles::load(
+            &data.join("layouts"),
+            seat.instance.as_deref(),
+            &seat.name,
+        );
+        Self {
+            profiles: profiles.names(),
+            watched: Watched::default(),
+        }
+    }
+
+    /// The trainer to send the page, as `seat` has it, when it is time to
+    /// look and it changed.
+    fn changed(&mut self, seat: &Seat) -> Option<Out> {
+        if !self.watched.due() {
+            return None;
+        }
+        let out = crate::trainer::trainer(&seat.trainer(), self.profiles.clone());
+        self.watched
+            .changed(&out)
+            .then(|| Out::Trainer(Box::new(out)))
+    }
 }
 
 /// A panel open on the page: looked at every [`PANEL_EVERY`] at most, and
@@ -338,6 +375,21 @@ pub async fn run<S>(
 }
 
 /// `out` as a text message.
+/// What the panels open on the page have to say of `shown` -- its
+/// inventory, its skill trainer -- each only when it changed, and the link
+/// its `goals web` brought.
+fn panels(shown: &mut Shown, snapshot: Option<&hydra_session::Snapshot>) -> Vec<Out> {
+    let mut out = Vec::new();
+    if let (Some(inventory), Some(snapshot)) = (&mut shown.inventory, snapshot) {
+        out.extend(inventory.changed(&snapshot.state));
+    }
+    if let Some(panel) = &mut shown.trainer {
+        out.extend(panel.changed(&shown.seat));
+    }
+    out.extend(offered(&shown.seat));
+    out
+}
+
 /// The skill manager's link a page's `goals web` brought, offered.
 fn offered(seat: &Seat) -> Option<Out> {
     seat.page_link().map(|url| Out::Offer {
@@ -480,10 +532,7 @@ impl Page {
                 self.out.push(Out::View(Box::new(view)));
             }
         }
-        if let (Some(inventory), Some(snapshot)) = (&mut shown.inventory, &snapshot) {
-            self.out.extend(inventory.changed(&snapshot.state));
-        }
-        self.out.extend(offered(&shown.seat));
+        self.out.extend(panels(shown, snapshot.as_deref()));
         if let Some(asking) = &shown.asking {
             let generation = snapshot.as_ref().map(|snapshot| snapshot.generation);
             if let Some(menu) = answer {
@@ -599,6 +648,12 @@ impl Page {
                     shown.tasks = open.then(Watched::default);
                 }
             }
+            In::Trainer { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.trainer =
+                        open.then(|| TrainerPanel::open(&self.server.data, &shown.seat));
+                }
+            }
             In::InventoryAct { id, act } => self.inventory_act(&id, &act),
             In::InventoryRefresh => {
                 if let Some(shown) = &self.shown {
@@ -669,6 +724,7 @@ impl Page {
             hotbars: Hotbars::default(),
             inventory: None,
             tasks: None,
+            trainer: None,
         });
     }
 

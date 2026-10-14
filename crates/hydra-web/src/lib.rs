@@ -22,6 +22,7 @@ pub mod inventory;
 pub mod pairing;
 pub mod phone;
 pub mod tasks;
+pub mod trainer;
 pub mod wire;
 pub mod workspace;
 

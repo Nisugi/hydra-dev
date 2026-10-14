@@ -42,6 +42,7 @@ import { read, where, write } from "./store.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
+import { TrainerPanel } from "./trainer.js";
 
 const PAIRING_KEY = "hydra.pairing";
 /** Kept for the visit only, so a reload in the app is still in the app. */
@@ -296,6 +297,7 @@ function heard(message) {
     case "detached":
       if (inventory.isOpen) inventory.close();
       if (tasks.isOpen) tasks.close();
+      if (trainer.isOpen) trainer.close();
       say(message.why);
       wanted = null;
       store(SHOWN_KEY, null);
@@ -352,6 +354,9 @@ function heard(message) {
       break;
     case "tasks":
       tasks.set(message);
+      break;
+    case "trainer":
+      trainer.set(message);
       break;
     case "highlights":
       highlighter.set(message);
@@ -773,6 +778,7 @@ function attached(message) {
   workspace.setCharacter(`${message.game}:${message.name}`);
   inventory.reopened();
   tasks.reopened();
+  trainer.reopened();
   showShape();
 }
 
@@ -955,6 +961,7 @@ walkTyped($("command-input"));
 function backToHub() {
   if (inventory.isOpen) inventory.close();
   if (tasks.isOpen) tasks.close();
+  if (trainer.isOpen) trainer.close();
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
@@ -985,6 +992,9 @@ const buttons = new Buttons({
         break;
       case "tasks":
         tasks.open();
+        break;
+      case "trainer":
+        trainer.open();
         break;
       case "settings":
         settings.open();
@@ -1111,6 +1121,9 @@ $("desktop-inventory").addEventListener("click", () => inventory.open());
 const tasks = new TasksPanel(send, tapped);
 $("drawer-tasks").addEventListener("click", () => tasks.open());
 $("desktop-tasks").addEventListener("click", () => tasks.open());
+const trainer = new TrainerPanel(send);
+$("drawer-trainer").addEventListener("click", () => trainer.open());
+$("desktop-trainer").addEventListener("click", () => trainer.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();
