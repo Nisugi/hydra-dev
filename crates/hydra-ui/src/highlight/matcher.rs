@@ -570,6 +570,7 @@ impl Matcher {
             if calls.sound.is_some()
                 || calls.alert.is_some()
                 || calls.notify.is_some()
+                || calls.speak.is_some()
                 || calls.rumble.is_some()
                 || calls.picture.is_some()
                 || calls.timer.is_some()

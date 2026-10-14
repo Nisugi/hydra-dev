@@ -199,6 +199,20 @@ pub struct Seat {
     hotbar_presses: Mutex<Vec<String>>,
 }
 
+/// The most presses or rumbles kept for the window: a script that puts more
+/// before a frame takes them loses the oldest, rather than banking them.
+const KEPT: usize = 32;
+
+/// Keep `item` among `kept`, the oldest let go past [`KEPT`].
+fn keep(kept: &Mutex<Vec<String>>, item: String) {
+    let mut kept = lock(kept);
+    kept.push(item);
+    if kept.len() > KEPT {
+        let over = kept.len() - KEPT;
+        kept.drain(..over);
+    }
+}
+
 /// Whether `line`, claimed by the command line, is `.hotbar`'s, whatever
 /// the command symbol before it.
 fn is_hotbar_press(line: &str) -> bool {
@@ -373,6 +387,32 @@ impl Seat {
         *lock(&self.lifecycle)
     }
 
+    /// A rumble its highlights called for, kept for the window to take
+    /// while the windows are open; with none, let go, as nothing would take
+    /// it.
+    fn rumble(&self, rumble: &str, wake: &Wake) {
+        if wake.is_open() {
+            keep(&self.rumbles, rumble.to_owned());
+        }
+    }
+
+    /// A `.hotbar` line claimed, kept for the window to press while the
+    /// windows are open; with none, said in the story, as nothing would
+    /// press it.
+    fn press_hotbar(&self, line: &str, wake: &Wake) {
+        if wake.is_open() {
+            keep(&self.hotbar_presses, line.to_owned());
+            wake.wake(self.id);
+        } else {
+            let said = hydra_session::Notice::line(
+                hydra_session::NoticeKind::Warn,
+                "Not pressed: a hotbar is pressed by a window, and none is open.",
+            )
+            .answering();
+            self.story().push(hydra_ui::Shown::Said(said));
+        }
+    }
+
     /// The rumbles its highlights called for since last taken.
     pub fn rumbles(&self) -> Vec<String> {
         std::mem::take(&mut *lock(&self.rumbles))
@@ -462,7 +502,7 @@ async fn triggered(handle: &SessionHandle, commands: Vec<String>) {
 /// rumbles to the pad, and its timers to the character. While the
 /// highlights are hushed (`Highlights::hush_for`), the commands, sounds and
 /// rumbles are let go of.
-async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights) {
+async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights, wake: &Wake) {
     let (calls, timers, sends) = {
         let mut story = seat.story();
         (story.calls(), story.timers(), story.sends())
@@ -473,7 +513,7 @@ async fn delivered(seat: &Seat, handle: &SessionHandle, highlights: &Highlights)
     }
     for call in calls.into_iter().filter(|_| !hushed) {
         if let Some(rumble) = &call.rumble {
-            lock(&seat.rumbles).push(rumble.clone());
+            seat.rumble(rumble, wake);
         }
         highlights.call(&seat.name, call);
     }
@@ -522,8 +562,7 @@ async fn feed(
                         if let Event::Claimed(line) = &event
                             && is_hotbar_press(line)
                         {
-                            lock(&seat.hotbar_presses).push(line.clone());
-                            wake.wake(seat.id);
+                            seat.press_hotbar(line, &wake);
                         }
                         if highlights.generation() != built {
                             let (generation, matcher) = highlights.for_character(&character);
@@ -552,7 +591,7 @@ async fn feed(
                         {
                             wake.hub();
                         }
-                        delivered(&seat, &handle, &highlights).await;
+                        delivered(&seat, &handle, &highlights, &wake).await;
                     }
                     Err(RecvError::Lagged(_)) => seat.story().missed(),
                     Err(RecvError::Closed) => ended = true,
@@ -576,7 +615,7 @@ async fn feed(
                     *lock(&seat.snapshot) = Some(snapshot);
                     // A trigger on a condition alone fires as the story
                     // sees the character, and is handed on as one on a line.
-                    delivered(&seat, &handle, &highlights).await;
+                    delivered(&seat, &handle, &highlights, &wake).await;
                 } else {
                     // The session has ended; its last snapshot stays.
                     *lock(&seat.lifecycle) = State::Closed;
@@ -672,6 +711,38 @@ mod tests {
         assert!(wake.raise_seat(3));
         wake.closed();
         assert!(wake.raised_seats().is_empty(), "closed, the ask goes");
+    }
+
+    /// A `.hotbar` line is kept for the window while the windows are open,
+    /// and the oldest let go past what a frame could take; with none open it
+    /// is said in the story, as nothing would press it. A rumble is kept the
+    /// same way, and let go with none open.
+    #[test]
+    fn a_press_or_rumble_is_kept_only_for_an_open_window_and_not_banked() {
+        let (seat, _lines) = Seat::idle(1, "Ashryn");
+        let wake = Wake::default();
+        seat.press_hotbar(".hotbar combat hide", &wake);
+        seat.rumble("knock", &wake);
+        assert!(seat.hotbar_presses().is_empty(), "no window to press it");
+        assert!(seat.rumbles().is_empty(), "nor to rumble");
+        assert!(
+            said(&seat)
+                .last()
+                .is_some_and(|line| line.starts_with("Not pressed")),
+            "{:?}",
+            said(&seat)
+        );
+
+        wake.opened(Arc::new(Drawn));
+        for n in 0..KEPT + 5 {
+            seat.press_hotbar(&format!(".hotbar combat {n}"), &wake);
+            seat.rumble(&format!("rumble {n}"), &wake);
+        }
+        let presses = seat.hotbar_presses();
+        assert_eq!(presses.len(), KEPT, "the oldest let go");
+        assert_eq!(presses[0], ".hotbar combat 5");
+        assert_eq!(seat.rumbles().len(), KEPT);
+        assert!(seat.hotbar_presses().is_empty(), "taken once");
     }
 
     #[tokio::test(start_paused = true)]

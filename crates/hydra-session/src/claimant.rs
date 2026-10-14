@@ -22,8 +22,8 @@
 //! It holds the symbol, splits the line, and asks whoever registered, with
 //! who sent the line. What `.history` *means* is the binary's.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, OnceLock};
 
 use crate::Origin;
 
@@ -99,8 +99,9 @@ pub enum Claimed {
 pub type Runner = Arc<dyn Fn(&str, Origin) -> Claimed + Send + Sync>;
 
 /// The symbol and who runs what it marks, shared by a handle and all its
-/// clones, filled once the binary has registered.
-pub(crate) type Slot = Arc<OnceLock<Desk>>;
+/// clones, filled once the binary has registered and let go when the
+/// session ends.
+pub(crate) type Slot = Arc<crate::command::Installed<Desk>>;
 
 /// What a session does with typed lines.
 #[derive(Clone)]

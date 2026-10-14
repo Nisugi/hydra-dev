@@ -1001,6 +1001,8 @@ impl Frame {
         let clear = self.sticker_size / 2.0 + width / 2.0;
         let middle = length / 2.0;
         if let Some(every) = rule.every {
+            // A point apart at the least: a run holds as many as it is long.
+            let every = every.max(1.0);
             let mut spots = vec![middle];
             let mut step = every;
             while middle + step + width / 2.0 <= length - clear {
@@ -1583,6 +1585,30 @@ mod tests {
         assert!(
             spaced.iter().all(|p| p.rect.y < 50.0),
             "the outline's top only"
+        );
+    }
+
+    /// Ornaments repeated closer than a point apart are a point apart: a run
+    /// holds a few hundred at most, however small `every` is.
+    #[test]
+    fn ornaments_are_at_least_a_point_apart() {
+        let toml = "thickness = 12\n[edge]\nimage = \"oak\"\n[stickers]\nsize = 18\n\
+            [[ornament]]\nimage = \"acorn\"\nsides = [\"top\"]\nevery = 0.000001\nheight = 8\nouter = true\n";
+        let frame = Frame::read(&recipe("tiny-every", toml)).unwrap();
+        let cell = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 200.0,
+            h: 100.0,
+        };
+        let ornaments = frame
+            .lay(&[cell])
+            .into_iter()
+            .filter(|p| p.part == Part::Ornament)
+            .count();
+        assert!(
+            (2..=200).contains(&ornaments),
+            "{ornaments} along a run of 200"
         );
     }
 

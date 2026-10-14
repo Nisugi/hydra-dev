@@ -122,3 +122,27 @@ fn a_widget_added_goes_below_and_the_design_is_kept() {
     assert_eq!(Cards::load(&data).design, cards.design);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A size the file gives that no card may have is held to what one may:
+/// a card the hub could not tile is never laid out; one that is not a
+/// size is Hydra's own card's.
+#[test]
+fn a_cards_size_from_its_file_is_held() {
+    let data = std::env::temp_dir().join(format!("hydra-cards-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&data);
+    std::fs::create_dir_all(&data).expect("its folder");
+    let mut card = hydras();
+    card.keep(Vec2::new(-500.0, 84.0));
+    let kept = Kept {
+        version: VERSION,
+        card,
+    };
+    let text = serde_json::to_string(&kept).expect("written");
+    std::fs::write(data.join(FILE), text).expect("kept");
+    assert_eq!(
+        Cards::load(&data).design.inside(),
+        Vec2::new(SMALLEST.x, 84.0)
+    );
+    assert_eq!(held(Vec2::new(f32::INFINITY, 84.0)), hydras().inside());
+    let _ = std::fs::remove_dir_all(&data);
+}

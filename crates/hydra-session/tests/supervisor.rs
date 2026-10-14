@@ -8,10 +8,13 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
+use std::sync::Arc;
+
 use hydra_net::{AnsweringSource, TranscriptHandle};
+use hydra_session::claimant::{Claimed, Desk, Runner};
 use hydra_session::{
-    ConnectError, Connector, Event, Farewell, Origin, Outcome, State, StoppedBecause,
-    SupervisedSession,
+    ConnectError, Connector, Event, Farewell, Origin, Outcome, SessionHandle, State,
+    StoppedBecause, SupervisedSession, Taker,
 };
 
 const PROMPT: &[u8] = b"<prompt time=\"100\">&gt;</prompt>\n";
@@ -306,6 +309,64 @@ async fn a_session_that_panicked_lets_its_lich_go() {
     let ended = tokio::spawn(supervised.run()).await;
     assert!(ended.is_err(), "it panicked");
     assert!(!handle.lich_running(), "let go");
+}
+
+/// A desk and a taker installed on `handle` that each hold it, as the
+/// binary's commands and caster do; the mark they hold counts who still
+/// has them.
+fn install_holding(handle: &SessionHandle) -> Arc<()> {
+    let mark = Arc::new(());
+    let (held, kept) = (handle.clone(), Arc::clone(&mark));
+    let runner: Runner = Arc::new(move |_: &str, _: Origin| {
+        let _ = (&held, &kept);
+        Claimed::Done
+    });
+    assert!(handle.set_desk(Desk::new(None, runner)));
+    let (held, kept) = (handle.clone(), Arc::clone(&mark));
+    let taker: Taker = Arc::new(move |_: &str| {
+        let _ = (&held, &kept);
+        false
+    });
+    assert!(handle.set_taker(taker));
+    assert_eq!(Arc::strong_count(&mark), 3, "the desk's and the taker's");
+    mark
+}
+
+/// A session the supervisor ends lets go of the desk and the taker, which
+/// hold its handle, so it does not outlive itself; nothing is installed on
+/// it again.
+#[tokio::test(start_paused = true)]
+async fn an_ended_session_lets_go_of_what_holds_its_handle() {
+    let connector = Scripted {
+        next: VecDeque::from([Err(ConnectError::fatal("login", "bad password"))]),
+    };
+    let supervised = SupervisedSession::new(connector);
+    let handle = supervised.handle();
+    let mark = install_holding(&handle);
+    assert_eq!(handle.symbol(), Some('.'));
+    let _ = supervised.run().await;
+    assert_eq!(Arc::strong_count(&mark), 1, "let go");
+    assert_eq!(handle.symbol(), None, "no desk");
+    let runner: Runner = Arc::new(|_: &str, _: Origin| Claimed::Done);
+    assert!(!handle.set_desk(Desk::new(None, runner)), "none again");
+}
+
+/// An aborted session, and one that panicked, let go of them all the same.
+#[tokio::test(start_paused = true)]
+async fn an_aborted_or_panicked_session_lets_go_of_what_holds_its_handle() {
+    let supervised = SupervisedSession::new(Silent);
+    let mark = install_holding(&supervised.handle());
+    let running = tokio::spawn(supervised.run());
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    running.abort();
+    let _ = running.await;
+    assert_eq!(Arc::strong_count(&mark), 1, "aborted, let go");
+
+    let supervised = SupervisedSession::new(Panics);
+    let mark = install_holding(&supervised.handle());
+    let ended = tokio::spawn(supervised.run()).await;
+    assert!(ended.is_err(), "it panicked");
+    assert_eq!(Arc::strong_count(&mark), 1, "panicked, let go");
 }
 
 /// Once the session has ended, no Lich attaches to it again: it would wait

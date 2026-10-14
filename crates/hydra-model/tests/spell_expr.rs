@@ -45,6 +45,24 @@ fn the_tables_common_shapes() {
     );
 }
 
+/// An expression nested past what the parse allows is refused, not run
+/// until the stack is out; one nested as deep as any the table writes is
+/// evaluated.
+#[test]
+fn nesting_too_deep_is_none() {
+    let nested = |depth: usize| format!("{}1{}", "(".repeat(depth), ")".repeat(depth));
+    assert_eq!(evaluate(&nested(20), &someone), Some(1.0));
+    assert_eq!(evaluate(&nested(10_000), &someone), None);
+    assert_eq!(
+        evaluate(&format!("{}1", "-".repeat(10_000)), &someone),
+        None
+    );
+    assert_eq!(
+        evaluate(&format!("{}1", "1 ? ".repeat(10_000)), &someone),
+        None
+    );
+}
+
 #[test]
 fn what_it_does_not_know_is_none_never_a_guess() {
     let at = |source: &str| evaluate(source, &someone);

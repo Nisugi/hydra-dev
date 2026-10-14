@@ -59,6 +59,13 @@ pub use icon::{Art, CELL, GradientDir, Icon, IconMode, SHEETS, Sheet, Sheets, ce
 /// The file's name in the data folder.
 pub const FILE: &str = "hotbars.toml";
 
+/// The most rows a bar's file may give it; its grid grows past them only
+/// to give every button a slot.
+pub const MOST_ROWS: u16 = 20;
+
+/// The most columns a bar's file may give it.
+pub const MOST_COLUMNS: u16 = 40;
+
 /// Every bar, in the file's order.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 pub struct HotbarFile {
@@ -75,10 +82,11 @@ pub struct Bar {
     /// What its window is titled; its name unless it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
-    /// Rows of slots; one unless it says.
+    /// Rows of slots; one unless it says, and [`MOST_ROWS`] at most.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rows: Option<u16>,
-    /// Slots in a row; as many as it has buttons unless it says.
+    /// Slots in a row; as many as it has buttons unless it says, and
+    /// [`MOST_COLUMNS`] at most when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub columns: Option<u16>,
     /// A button's size, in points; the widget's own unless it says.
@@ -325,11 +333,15 @@ impl Bar {
     #[must_use]
     pub fn grid(&self) -> Grid {
         let count = self.buttons.len();
-        let columns = self
-            .columns
-            .filter(|columns| *columns > 0)
-            .unwrap_or_else(|| u16::try_from(count.max(1)).unwrap_or(u16::MAX));
-        let mut rows = self.rows.filter(|rows| *rows > 0).unwrap_or(1);
+        let columns = self.columns.filter(|columns| *columns > 0).map_or_else(
+            || u16::try_from(count.max(1)).unwrap_or(u16::MAX),
+            |columns| columns.min(MOST_COLUMNS),
+        );
+        let mut rows = self
+            .rows
+            .filter(|rows| *rows > 0)
+            .unwrap_or(1)
+            .min(MOST_ROWS);
         let width = usize::from(columns);
         while usize::from(rows) * width < count && rows < u16::MAX {
             rows += 1;

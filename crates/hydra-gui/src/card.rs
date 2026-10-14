@@ -93,6 +93,17 @@ impl Default for Cards {
     }
 }
 
+/// A card's size as its file gives it, held to the smallest and largest a
+/// card is made, as the editor holds it: the hub lays its cards out by it.
+/// One that is not a size is Hydra's own card's.
+fn held(inside: Vec2) -> Vec2 {
+    if inside.is_finite() {
+        inside.clamp(SMALLEST, LARGEST)
+    } else {
+        hydras().inside()
+    }
+}
+
 /// Hydra's own card: the name and how it is connected; the four vitals;
 /// where it is and who with; its buttons.
 pub(crate) fn hydras() -> Custom {
@@ -128,10 +139,11 @@ impl Cards {
     #[must_use]
     pub(crate) fn load(data: &Path) -> Self {
         let file = data.join(FILE);
-        let design = std::fs::read_to_string(&file)
+        let mut design = std::fs::read_to_string(&file)
             .ok()
             .and_then(|text| serde_json::from_str::<Kept>(&text).ok())
             .map_or_else(hydras, |kept| kept.card);
+        design.keep(held(design.inside()));
         Self {
             design,
             file: Some(file),

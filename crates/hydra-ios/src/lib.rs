@@ -123,6 +123,7 @@ mod tests {
     /// says so; a second start answers the same; stopped, it is not running.
     #[test]
     fn hydra_starts_serves_its_page_here_and_stops() {
+        let _turn = crate::run::tests::one_at_a_time();
         let dir = std::env::temp_dir().join(format!("hydra-ios-{}", std::process::id()));
         let path = CString::new(dir.to_string_lossy().as_bytes()).unwrap();
         // SAFETY: a NUL-terminated string.

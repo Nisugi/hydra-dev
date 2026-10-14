@@ -266,8 +266,10 @@ impl<C: Connector> SupervisedSession<C> {
 
     /// Run until it stops.
     pub async fn run(mut self) -> SupervisedEnd {
-        // However this ends, the player's Lich is let go with it.
+        // However this ends, the player's Lich is let go with it, and what
+        // the binary installed on the handle.
         let _closes = crate::lich::Closes(self.handle.lich.clone());
+        let _lets_go = crate::command::LetsGo(self.handle.clone());
         let mut attempt = 0u32;
         let mut unattended = 0u32;
         let stopped_because = loop {

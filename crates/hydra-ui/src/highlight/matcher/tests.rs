@@ -476,6 +476,26 @@ fn a_rumble_alone_calls() {
     assert_eq!(rumbles, [Some("knock")]);
 }
 
+/// A highlight that only speaks calls for its words.
+#[test]
+fn a_speak_alone_calls() {
+    let rules = file(vec![(
+        "stunned",
+        Rule {
+            speak: Some(Say::Words("Stunned".to_owned())),
+            ..rule("You are stunned")
+        },
+    )]);
+    let (matcher, _) = Matcher::new(&rules, "GS3:Ashryn");
+    let response = matcher.respond(&[StyledRun::plain("You are stunned for 3 rounds!")]);
+    let spoken: Vec<Option<&str>> = response
+        .fired
+        .iter()
+        .map(|fired| fired.speak.as_deref())
+        .collect();
+    assert_eq!(spoken, [Some("Stunned")]);
+}
+
 /// A highlight with `when` acts only where it holds; with no world, never.
 #[test]
 fn when_gates_a_highlight() {

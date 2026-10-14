@@ -72,6 +72,11 @@ type Started = Result<(String, Sessions, tokio::runtime::Handle), String>;
 /// folders), and answer the page's address once it is served: as the
 /// running one does, when one runs.
 pub(crate) fn start(data: &Path) -> Result<String, String> {
+    start_on(data, None)
+}
+
+/// [`start`], the page on `port` when given, else on one no one listens on.
+fn start_on(data: &Path, port: Option<u16>) -> Result<String, String> {
     let mut running = running();
     if let Some(now) = running.as_ref() {
         return Ok(now.url.clone());
@@ -81,7 +86,10 @@ pub(crate) fn start(data: &Path) -> Result<String, String> {
         .map_err(|why| format!("Hydra cannot run in {}: {why}", data.display()))?;
     // Its messages kept in its folder from here on.
     crate::log::keep();
-    let port = free_port()?;
+    let port = match port {
+        Some(port) => port,
+        None => free_port()?,
+    };
     let (said, heard) = mpsc::channel();
     let (stop, stopping) = watch::channel(false);
     let thread = std::thread::Builder::new()
@@ -104,6 +112,9 @@ pub(crate) fn start(data: &Path) -> Result<String, String> {
         }
         Ok(Err(why)) => {
             let _ = stop.send(true);
+            // Let go before the thread is waited for: as it ends it takes
+            // this lock itself, and would wait for ever on it held here.
+            drop(running);
             let _ = thread.join();
             Err(why)
         }
@@ -316,5 +327,35 @@ fn long(away: Duration) -> String {
     match seconds / 60 {
         0 => format!("{seconds}s"),
         minutes => format!("{minutes}m {}s", seconds % 60),
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+
+    /// Hydra is started by one test at a time: it is one per process.
+    pub(crate) fn one_at_a_time() -> MutexGuard<'static, ()> {
+        static TURN: Mutex<()> = Mutex::new(());
+        TURN.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// A page that cannot be served -- its port taken -- is an error said in
+    /// time, not a start that never returns; and Hydra is not left running.
+    #[test]
+    fn a_page_that_cannot_be_served_is_an_error_not_a_hang() {
+        let _turn = one_at_a_time();
+        let taken = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let dir = std::env::temp_dir().join(format!("hydra-ios-taken-{}", std::process::id()));
+        let (said, heard) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = said.send(start_on(&dir, Some(port)));
+        });
+        let started = heard
+            .recv_timeout(STARTING_FOR + SERVED_FOR)
+            .expect("start returns");
+        assert!(started.is_err(), "{started:?}");
+        assert!(running().is_none(), "not left running");
     }
 }

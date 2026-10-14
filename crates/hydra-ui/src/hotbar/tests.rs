@@ -421,6 +421,23 @@ fn a_grid_too_small_grows_rows() {
     assert_eq!(grid.slots, [Some(0), Some(1), Some(2), None]);
 }
 
+/// A grid the file makes too big is held to the most a bar may have.
+#[test]
+fn a_grid_is_held_to_the_most_a_bar_may_have() {
+    let bar = Bar {
+        rows: Some(60_000),
+        columns: Some(60_000),
+        buttons: vec![button("a")],
+        ..Bar::default()
+    };
+    let grid = bar.grid();
+    assert_eq!((grid.rows, grid.columns), (MOST_ROWS, MOST_COLUMNS));
+    assert_eq!(
+        grid.slots.len(),
+        usize::from(MOST_ROWS) * usize::from(MOST_COLUMNS)
+    );
+}
+
 #[test]
 fn a_button_moved_trades_places_and_the_rest_stay() {
     let mut bar = Bar {

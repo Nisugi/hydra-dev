@@ -329,7 +329,7 @@ pub(crate) fn get(pack: &Offered, pool: &Path, repaint: impl Fn() + Send + 'stat
         .name("hydra-packs".to_owned())
         .spawn(move || {
             let sha = Some(pack.sha256.trim()).filter(|sha| !sha.is_empty());
-            let landed = fetch_bytes(&pack.url, MOST.max(pack.size)).and_then(|bytes| {
+            let landed = fetch_bytes(&pack.url, MOST).and_then(|bytes| {
                 gs_base::packs::install_zip(&bytes, sha, &pool)
                     .map(|report| report.summary())
                     .map_err(|why| format!("{}: {why:#}", pack.id))

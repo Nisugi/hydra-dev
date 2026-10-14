@@ -20,8 +20,8 @@ pub(super) fn viewport() -> egui::ViewportId {
 }
 
 /// The character a custom indicator's rule is tried on as it is built, on
-/// its page: its state, its flags and custom statuses, and its effects'
-/// names to pick from.
+/// its page, and a hotbar button's look in the hotbar editor: its state,
+/// its flags and custom statuses, and its effects' names to pick from.
 #[derive(Default)]
 struct Tried {
     /// What it knows, once its feed has seen anything.
@@ -35,16 +35,16 @@ struct Tried {
 }
 
 impl Tried {
-    /// `character`'s, read now; nothing for none.
-    fn of(character: Option<&super::Character>) -> Self {
-        let Some(character) = character else {
+    /// `seat`'s, read now; nothing for none.
+    fn of(seat: Option<&crate::seat::Seat>) -> Self {
+        let Some(seat) = seat else {
             return Self::default();
         };
         let (flags, statuses) = {
-            let story = character.seat.story();
+            let story = seat.story();
             (story.flags.clone(), story.statuses.clone())
         };
-        let snapshot = character.seat.snapshot();
+        let snapshot = seat.snapshot();
         let names: std::collections::BTreeSet<String> = snapshot
             .iter()
             .flat_map(|snapshot| snapshot.state.effects.iter())
@@ -110,11 +110,11 @@ impl App {
         let (bars, hotbar_seat, folder) = self.hotbar_bars(context, hotbar_session);
         let gathered = self.gather();
         let (values, world) = (gathered.tried.values(), gathered.tried.world());
-        // The hotbar editor's character's story, held while the window is
-        // drawn: taken after `gather`, which reads the same story, since a
-        // story's lock is not taken twice.
-        let hotbar_story = hotbar_seat.as_ref().map(|seat| seat.story());
-        let hotbar_world = hotbar_story.as_ref().and_then(|story| story.world());
+        // The hotbar editor's character, copied: no story is held while the
+        // window is drawn, since a page clicked to is drawn in the same
+        // frame and may read any story (the card editor's widgets do).
+        let hotbar_tried = Tried::of(hotbar_seat.as_deref());
+        let hotbar_world = hotbar_tried.world();
         let hotbar_view = hotbar_seat.as_ref().map(|seat| crate::hotbar_editor::View {
             bars,
             character: hotbar_session
@@ -186,7 +186,6 @@ impl App {
             },
         );
         let editors_asked = editors.asked;
-        drop(hotbar_story);
         self.settings_done(closed, asked, editors_asked, hotbar_session);
     }
 
@@ -269,7 +268,7 @@ impl App {
             captured: self.pad_for_page.take(),
             widgets,
             playing: shown.is_some(),
-            tried: Tried::of(shown),
+            tried: Tried::of(shown.map(|character| &*character.seat)),
             icons,
         }
     }

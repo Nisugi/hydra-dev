@@ -437,3 +437,30 @@ fn the_hotbars_page_is_the_shown_characters() {
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A page clicked to from Hotbars is drawn in the frame of the click, with
+/// nothing of the hotbar editor's character held: the card editor, whose
+/// widgets read the same character's story, opens.
+#[test]
+fn the_cards_page_opens_from_the_hotbars_page() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-hotbars-cards");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    harness
+        .state_mut()
+        .settings
+        .open_at(None, Some(Outside::Hotbars.id()));
+    harness.run();
+    assert!(harness.query_by_label("+ New bar").is_some(), "on Hotbars");
+
+    harness.get_by_label("Cards").click();
+    harness.run();
+    assert_eq!(harness.state().settings.outside(), Some(Outside::Cards));
+    assert!(
+        harness.query_by_label("Add to the card").is_some(),
+        "the cards' editor"
+    );
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}

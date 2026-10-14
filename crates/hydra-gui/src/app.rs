@@ -70,6 +70,10 @@ struct Character {
     open: bool,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is a fact of its own about the windows, none a state of another"
+)]
 pub(crate) struct App {
     sessions: Sessions,
     runtime: tokio::runtime::Handle,
@@ -183,6 +187,9 @@ pub(crate) struct App {
     saved: travel::Saved,
     /// Whether the hub shows, or was closed while other windows were open.
     hub_shown: HubShown,
+    /// A frame panicked: every window is closing, and nothing more is
+    /// drawn.
+    faulted: bool,
 }
 
 /// Whether the hub shows.
@@ -256,6 +263,7 @@ impl App {
             mapped: map::Mapped::default(),
             saved: travel::Saved::default(),
             hub_shown: HubShown::Showing,
+            faulted: false,
         };
         app.sessions.highlights().start_desk(|| {
             let desk = crate::attention::start(data);
@@ -877,15 +885,52 @@ impl App {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        self.catch(frame);
-        self.caught_pressed(
-            frame.numpad_keys(),
-            frame.captured_keys(),
-            cfg!(target_os = "macos"),
-        );
-        self.draw(ui);
+        let context = ui.ctx().clone();
+        if self.faulted {
+            close_all(&context);
+            return;
+        }
+        let drawn = shielded(|| {
+            self.catch(frame);
+            self.caught_pressed(
+                frame.numpad_keys(),
+                frame.captured_keys(),
+                cfg!(target_os = "macos"),
+            );
+            self.draw(ui);
+        });
+        if !drawn {
+            // What the windows hold may be half changed: drawn no more, and
+            // nothing of it written.
+            self.faulted = true;
+            eprintln!(
+                "[hydra] the windows met a fault and close; every character plays on, \
+                 and `hydra` opens them again"
+            );
+            close_all(&context);
+            return;
+        }
         crate::opened(crate::FIRST_FRAME);
     }
+}
+
+/// Run `frame`, a panic in it caught: `false` when one was. Every window is
+/// drawn on the one thread, so a panic in any of them would otherwise end
+/// Hydra and every character with it; caught, the windows close and the
+/// characters play on.
+fn shielded(frame: impl FnOnce()) -> bool {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(frame)).is_ok()
+}
+
+/// Close every window: each hidden first, as [`App::close_or_hide`] says
+/// why, then the hub, whose closing lets them all go.
+fn close_all(context: &egui::Context) {
+    let open: Vec<egui::ViewportId> =
+        context.input(|input| input.raw.viewports.keys().copied().collect());
+    for id in open {
+        context.send_viewport_cmd_to(id, egui::ViewportCommand::Visible(false));
+    }
+    context.send_viewport_cmd_to(egui::ViewportId::ROOT, egui::ViewportCommand::Close);
 }
 
 impl App {

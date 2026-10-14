@@ -278,12 +278,12 @@ impl Editor {
                     let mut columns = self.draft.columns.unwrap_or(grid.columns);
                     ui.add(
                         egui::DragValue::new(&mut rows)
-                            .range(1..=20)
+                            .range(1..=hydra_ui::hotbar::MOST_ROWS)
                             .suffix(" rows"),
                     );
                     ui.add(
                         egui::DragValue::new(&mut columns)
-                            .range(1..=40)
+                            .range(1..=hydra_ui::hotbar::MOST_COLUMNS)
                             .suffix(" columns"),
                     );
                     if Some(rows) != self.draft.rows.or(Some(grid.rows)) {

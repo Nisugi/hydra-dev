@@ -996,3 +996,29 @@ fn opened_again_the_windows_open_only_the_play_windows_left_open() {
     assert!(!shut.window_kept());
     let _ = std::fs::remove_dir_all(&data);
 }
+
+/// A frame that panics is caught, and every window is asked to close: the
+/// characters play on behind them rather than ending with Hydra.
+#[test]
+fn a_frame_that_panics_closes_the_windows() {
+    let mut harness = Harness::builder().build_ui_state(
+        |ui, caught: &mut Option<bool>| {
+            let drawn = shielded(|| panic!("a fault while drawing"));
+            if !drawn {
+                close_all(ui.ctx());
+            }
+            *caught = Some(drawn);
+        },
+        None,
+    );
+    // One frame: a window asked to close asks for another, so this never
+    // settles.
+    harness.step();
+    assert_eq!(harness.state(), &Some(false), "caught");
+    let root = &harness.output().viewport_output[&egui::ViewportId::ROOT];
+    assert!(
+        root.commands.contains(&egui::ViewportCommand::Close),
+        "{:?}",
+        root.commands
+    );
+}
