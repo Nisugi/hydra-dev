@@ -464,6 +464,7 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "font",
             "text_size",
             "tab_title",
+            "tab_width",
             "tab_quiet",
             "tab_mark",
             "tab_words",

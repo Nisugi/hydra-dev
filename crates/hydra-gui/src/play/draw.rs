@@ -636,7 +636,8 @@ pub(super) fn holder(
                     continue;
                 }
                 touching.push(whole);
-                let (tabs, body) = tabs_and_body(at, cell.tabs.len(), strip, cell.bar);
+                let widths = crate::widget::tab::widths(&cell.tabs, drawing.tabs);
+                let (tabs, body) = tabs_and_body(at, &widths, strip, cell.bar);
                 let reorder = tab_strip(ui, cell, &tabs, drawing);
                 if let Some((at, to)) = reorder
                     && cell.move_tab(at, to)

@@ -333,7 +333,14 @@ impl Play {
                     insides.push((id, inside.translate(-offset)));
                     if arranging {
                         released = released.or_else(|| {
-                            arrange::cells(ui, custom, id, inside, grid, &mut self.cell)
+                            arrange::cells(
+                                ui,
+                                custom,
+                                (id, drawing.tabs),
+                                inside,
+                                grid,
+                                &mut self.cell,
+                            )
                         });
                     }
                 }

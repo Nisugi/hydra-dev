@@ -794,3 +794,26 @@ fn the_first_layouts_room_is_one_widget() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Tabs across a strip: one given a width takes it and the others share
+/// what is left; given more than the strip holds, every tab narrows alike,
+/// a sharing one keeping some room; none given, they share alike.
+#[test]
+fn a_tab_given_a_width_takes_it_and_the_rest_share() {
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    let cell = at(0.0, 0.0, 300.0, 100.0);
+    let (tabs, body) = tabs_and_body(cell, &[None, Some(30.0), None], 20.0, Bar::Top);
+    let wide: Vec<f32> = tabs.iter().map(Rect::width).collect();
+    assert!(
+        near(wide[0], 135.0) && near(wide[1], 30.0) && near(wide[2], 135.0),
+        "{wide:?}"
+    );
+    assert!(near(tabs[1].min.x, 135.0) && near(tabs[2].min.x, 165.0));
+    assert!(near(body.min.y, 20.0), "under the strip");
+    let (tabs, _) = tabs_and_body(cell, &[Some(400.0), None], 20.0, Bar::Bottom);
+    let total: f32 = tabs.iter().map(Rect::width).sum();
+    assert!(near(total, 300.0), "{tabs:?}");
+    assert!(tabs[1].width() > 20.0, "the sharing tab keeps some room");
+    let (tabs, _) = tabs_and_body(cell, &[None, None], 20.0, Bar::Top);
+    assert!(near(tabs[0].width(), 150.0), "none given: alike");
+}

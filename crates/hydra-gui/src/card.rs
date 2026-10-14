@@ -241,10 +241,11 @@ impl Cards {
                 // Drawn to look at: nothing on it acts while it is arranged.
                 cells(ui, seat, &self.design, inside, false);
             }
+            // A card's tabs are given no widths: they share its strip.
             let released = crate::play::arrange::cells(
                 ui,
                 &mut self.design,
-                0,
+                (0, &std::collections::BTreeMap::new()),
                 inside,
                 GRID,
                 &mut self.editor.gesture,

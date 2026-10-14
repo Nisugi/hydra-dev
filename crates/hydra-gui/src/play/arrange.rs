@@ -16,6 +16,8 @@
 //! With Arrange off, a cell takes nothing, so no press in play rearranges
 //! anything: the everyday surface stays simple.
 
+use std::collections::BTreeMap;
+
 use egui::{Align2, CursorIcon, FontId, Id, LayerId, Order, Pos2, Rect, Sense, Stroke, Vec2};
 
 use crate::layout::{Cell, Custom, SMALLEST_CELL, Taking, stacks_at, tab_at, tabs_and_body};
@@ -168,11 +170,12 @@ struct Arranging<'a> {
 }
 
 /// Custom window `holder`'s cells, drawn at `inside`, arranged as the module
-/// says. A widget or stack let go outside the window, if one was.
+/// says, their tabs as wide as `tab_looks` chose. A widget or stack let go
+/// outside the window, if one was.
 pub(crate) fn cells(
     ui: &mut egui::Ui,
     custom: &mut Custom,
-    holder: u32,
+    (holder, tab_looks): (u32, &BTreeMap<u32, crate::widget::tab::TabLook>),
     inside: Rect,
     grid: f32,
     gesture: &mut Option<CellGesture>,
@@ -199,7 +202,8 @@ pub(crate) fn cells(
         let rect = rects[index].translate(inside.min.to_vec2());
         let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
         let bar = cell.bar;
-        let (tabs, body) = tabs_and_body(rect, cell.tabs.len(), strip, bar);
+        let widths = crate::widget::tab::widths(&cell.tabs, tab_looks);
+        let (tabs, body) = tabs_and_body(rect, &widths, strip, bar);
         let mut clicked = None;
         let stack = cell.tabs.clone();
         for (at, (tab, tab_rect)) in stack.iter().zip(tabs.iter().copied()).enumerate() {
