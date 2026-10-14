@@ -414,12 +414,7 @@ impl App {
         match asked {
             Asked::Send(line) => {
                 if !self.window_command(seat, &line) {
-                    // `goals` is the trainer's; `goals web`, the browser's.
-                    let (line, asked) = crate::trainer::typed(&line);
-                    if let Some(asked) = asked {
-                        seat.ask_goals(asked);
-                    }
-                    seat.send(&line);
+                    seat.typed(&line, false);
                 }
             }
             Asked::Quietly(line) => seat.send(&line),

@@ -4,9 +4,10 @@
 //! `goals` typed asks the game for the skill manager's one-time link, and
 //! the link it answers with (`<LaunchURL>`) is the trainer's: Hydra reads
 //! the page itself and the Skill trainer widget shows it. `goals web` asks
-//! the same and opens the link in the browser, the website's own trainer.
-//! A link nothing asked for opens in the browser too, as the game means,
-//! and only when it is play.net's.
+//! the same and opens the link in the browser, the website's own trainer:
+//! typed on the web page, the page's browser, where the page offers it for
+//! a tap. A link nothing asked for opens in the browser too, as the game
+//! means, and only when it is play.net's.
 //!
 //! **Profiles.** A set of goals saved under a name (`normal`, `ensorcell`)
 //! and loaded again later, each goal stepped to its ranks as the website
@@ -26,6 +27,8 @@ pub enum Asked {
     Trainer,
     /// The browser.
     Web,
+    /// The browser of the web page it was typed on: the page offers it.
+    Page,
 }
 
 /// Where the trainer is.
@@ -56,6 +59,8 @@ pub struct TrainerView {
 pub struct Trainer {
     /// What the next link is for, when `goals` was typed.
     asked: Option<Asked>,
+    /// The link for a page that typed `goals web`, until a page takes it.
+    for_page: Option<String>,
     /// What the trainer shows.
     pub view: TrainerView,
     /// The website's session the page was read in, which applying needs.
@@ -83,6 +88,8 @@ pub enum Link {
     Read(String),
     /// Open it in the browser.
     Open(String),
+    /// Offer it on the web page that asked.
+    Page(String),
     /// Nothing: not play.net's.
     Refused,
 }
@@ -277,6 +284,17 @@ impl Trainer {
         }
     }
 
+    /// A link for the page that typed `goals web`, kept until a page takes
+    /// it ([`Trainer::page_link`]).
+    pub fn offer(&mut self, url: String) {
+        self.for_page = Some(url);
+    }
+
+    /// The link a page's `goals web` brought, taken: none once taken.
+    pub fn page_link(&mut self) -> Option<String> {
+        self.for_page.take()
+    }
+
     /// `goals` was typed, for `asked`.
     pub fn ask(&mut self, asked: Asked) {
         self.asked = Some(asked);
@@ -296,6 +314,7 @@ impl Trainer {
         };
         match asked {
             Some(Asked::Trainer) => Link::Read(url),
+            Some(Asked::Page) => Link::Page(url),
             Some(Asked::Web) | None => Link::Open(url),
         }
     }
@@ -315,12 +334,18 @@ mod tests {
     }
 
     /// The link after `goals` is read; after `goals web`, or asked by none,
-    /// it is opened; one not play.net's is neither.
+    /// it is opened, or offered on the page that asked; one not play.net's
+    /// is neither.
     #[test]
     fn a_link_goes_where_it_was_asked_for() {
         let link = "/gs4/play/cm/loader.asp?hmac=x";
         let whole = "https://www.play.net/gs4/play/cm/loader.asp?hmac=x".to_owned();
         let mut trainer = Trainer::default();
+        trainer.ask(Asked::Page);
+        assert_eq!(trainer.launched(link), Link::Page(whole.clone()));
+        trainer.offer(whole.clone());
+        assert_eq!(trainer.page_link(), Some(whole.clone()));
+        assert_eq!(trainer.page_link(), None, "taken once");
         trainer.ask(Asked::Trainer);
         assert_eq!(trainer.view.status, Status::Loading);
         assert_eq!(trainer.launched(link), Link::Read(whole.clone()));

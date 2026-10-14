@@ -341,6 +341,9 @@ function heard(message) {
     case "said":
       say(message.text);
       break;
+    case "offer":
+      offer(message.text, message.url);
+      break;
     case "doll":
       if (play) play.doll = message;
       break;
@@ -394,6 +397,23 @@ function say(text) {
     $("play-said").hidden = true;
     $("desktop-said").textContent = "";
   }, SAID_FOR_MS);
+}
+
+// A link Hydra offers, shown where its answers are: a tap opens it, as a
+// page cannot unasked. It stays until the next answer.
+function offer(text, url) {
+  clearTimeout(saidTimer);
+  for (const id of ["hub-said", "play-said", "desktop-said"]) {
+    const where = $(id);
+    const link = document.createElement("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = `${text}: tap to open`;
+    link.addEventListener("click", () => say(""));
+    where.replaceChildren(link);
+    where.hidden = false;
+  }
 }
 
 function tapped(link) {

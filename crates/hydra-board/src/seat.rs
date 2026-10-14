@@ -435,6 +435,26 @@ impl Seat {
         lock(&self.trainer).ask(asked);
     }
 
+    /// A line typed for the game, sent: `goals` asks for the trainer, and
+    /// `goals web` for the browser -- on a web page (`page`), the page's.
+    pub fn typed(&self, line: &str, page: bool) {
+        use crate::trainer::Asked;
+        let (line, asked) = crate::trainer::typed(line);
+        if let Some(asked) = asked {
+            self.ask_goals(match asked {
+                Asked::Web if page => Asked::Page,
+                asked => asked,
+            });
+        }
+        self.send(&line);
+    }
+
+    /// The link a page's `goals web` brought, for the page showing this
+    /// character to offer; none once taken.
+    pub fn page_link(&self) -> Option<String> {
+        lock(&self.trainer).page_link()
+    }
+
     /// A change to its trainer's goals: `id` stepped up or down `times`
     /// ranks, every goal put back, or a profile's aimed at.
     pub fn change_goals(&self, change: crate::trainer::Change) {
@@ -468,6 +488,7 @@ impl Seat {
         let link = lock(&self.trainer).launched(url);
         match link {
             crate::trainer::Link::Open(url) => wake.open(&url),
+            crate::trainer::Link::Page(url) => lock(&self.trainer).offer(url),
             crate::trainer::Link::Refused => {}
             crate::trainer::Link::Read(url) => {
                 let seat = Arc::clone(self);

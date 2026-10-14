@@ -302,6 +302,15 @@ pub enum Out {
         /// Its entries, in groups.
         groups: Vec<MenuGroupOut>,
     },
+    /// A link the game sent for something the page asked -- the skill
+    /// manager, for `goals web` -- offered for a tap, as a page cannot open
+    /// one itself unasked.
+    Offer {
+        /// What the link is, for the page to say.
+        text: String,
+        /// The link, play.net's.
+        url: String,
+    },
     /// Hydra's answer to something the page asked.
     Said {
         /// The answer.

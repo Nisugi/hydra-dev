@@ -338,6 +338,14 @@ pub async fn run<S>(
 }
 
 /// `out` as a text message.
+/// The skill manager's link a page's `goals web` brought, offered.
+fn offered(seat: &Seat) -> Option<Out> {
+    seat.page_link().map(|url| Out::Offer {
+        text: "The skill manager".to_owned(),
+        url,
+    })
+}
+
 fn message(out: &Out) -> Message {
     Message::text(serde_json::to_string(out).unwrap_or_default())
 }
@@ -475,6 +483,7 @@ impl Page {
         if let (Some(inventory), Some(snapshot)) = (&mut shown.inventory, &snapshot) {
             self.out.extend(inventory.changed(&snapshot.state));
         }
+        self.out.extend(offered(&shown.seat));
         if let Some(asking) = &shown.asking {
             let generation = snapshot.as_ref().map(|snapshot| snapshot.generation);
             if let Some(menu) = answer {
@@ -550,7 +559,7 @@ impl Page {
             In::Attach { id } => self.attach(id),
             In::Send { line } => {
                 if let Some(shown) = &self.shown {
-                    shown.seat.send(&line);
+                    shown.seat.typed(&line, true);
                 }
             }
             In::Link { link } => self.link(link),
