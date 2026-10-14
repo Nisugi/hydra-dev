@@ -130,6 +130,10 @@ pub fn run_rgb(run: &StyledRun, palette: &Palette) -> Option<Rgb> {
         .or_else(|| Some(palette.get(token)))
 }
 
+/// The preset of a line's time, where a widget shows it: coloured by the
+/// theme's [`Token::Timestamp`].
+pub const TIMESTAMP: &str = "timestamp";
+
 /// The theme's colour for a game preset; `None` for one it does not
 /// colour. Wrayth's presets, and the `roomDesc` style; `bold` is Wrayth's
 /// name for what the wire calls `monsterbold`.
@@ -155,7 +159,8 @@ pub fn preset_token(name: &str) -> Option<Token> {
         crate::creature_line::RECOVER => Token::CreatureRecover,
         crate::combat_line::FLARE => Token::Flare,
         crate::combat_line::STATUS_YOU => Token::StatusYou,
-        _ => return None,
+        TIMESTAMP => Token::Timestamp,
+        _ => return crate::channel_line::token(name),
     })
 }
 

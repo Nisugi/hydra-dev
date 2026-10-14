@@ -13,9 +13,10 @@ use hydra_ui::combat_line;
 use hydra_ui::theme::{Group, Palette, Recipe, Role, Token, hue_variants};
 
 /// The groups in the order shown, each with what to call it.
-const GROUPS: [(Group, &str); 8] = [
+const GROUPS: [(Group, &str); 9] = [
     (Group::Surfaces, "Surfaces and text"),
     (Group::Text, "The story and the room"),
+    (Group::Channels, "Channels"),
     (Group::Vitals, "Vitals"),
     (Group::Status, "Status"),
     (Group::Injuries, "Injuries"),

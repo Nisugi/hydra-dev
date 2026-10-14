@@ -913,10 +913,11 @@ impl Story {
         if matches!(role, Role::Own | Role::Guess) {
             lines.retain(|line| visible(line));
         }
-        // A creature's own lines -- its death, a spell coming -- take their
-        // preset before the highlights paint over them.
+        // A creature's own lines -- its death, a spell coming -- and a
+        // channel's take their preset before the highlights paint over them.
         for line in &mut lines {
             crate::creature_line::mark(line);
+            crate::channel_line::mark(line);
         }
         let mut redirected = Vec::new();
         if let Some(highlights) = self.highlights.clone() {
@@ -1504,8 +1505,8 @@ mod tests {
             .collect();
         assert_eq!(
             styles,
-            [None, Some("thought"), Some("thought"), None],
-            "thoughts in their style, and voln routed through thoughts"
+            [None, Some("channel_general"), Some("thought"), None],
+            "a channel's thought in its channel's colour, another in the thoughts' style,              and voln routed through thoughts"
         );
     }
 

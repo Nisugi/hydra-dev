@@ -72,6 +72,30 @@ impl Default for Lines {
 }
 
 impl Lines {
+    /// `runs` with the time `at` where this puts it, in the theme's colour
+    /// for a line's time.
+    fn with_stamp(self, at: Stamp, runs: &[StyledRun]) -> Cow<'_, [StyledRun]> {
+        let run = |text: String| StyledRun {
+            text,
+            preset: Some(hydra_ui::TIMESTAMP.to_owned()),
+            ..StyledRun::default()
+        };
+        let said = || at.said(self.seconds, self.hours);
+        match self.stamps {
+            Stamps::None => Cow::Borrowed(runs),
+            Stamps::Start => {
+                let mut all = vec![run(format!("[{}] ", said()))];
+                all.extend_from_slice(runs);
+                Cow::Owned(all)
+            }
+            Stamps::End => {
+                let mut all = runs.to_vec();
+                all.push(run(format!(" [{}]", said())));
+                Cow::Owned(all)
+            }
+        }
+    }
+
     /// `text` with the time `at` where this puts it.
     fn stamped(self, at: Stamp, text: &str) -> String {
         let said = at.said(self.seconds, self.hours);
@@ -85,24 +109,7 @@ impl Lines {
     /// A line of the game's as this draws it: its runs, with the time `at`
     /// where this puts it; the link clicked in it, if one was.
     fn label(self, ui: &mut egui::Ui, at: Stamp, runs: &[StyledRun]) -> Option<Clicked> {
-        let run = |text: String| StyledRun {
-            text,
-            ..StyledRun::default()
-        };
-        let said = || at.said(self.seconds, self.hours);
-        let all: Cow<'_, [StyledRun]> = match self.stamps {
-            Stamps::None => Cow::Borrowed(runs),
-            Stamps::Start => {
-                let mut all = vec![run(format!("[{}] ", said()))];
-                all.extend_from_slice(runs);
-                Cow::Owned(all)
-            }
-            Stamps::End => {
-                let mut all = runs.to_vec();
-                all.push(run(format!(" [{}]", said())));
-                Cow::Owned(all)
-            }
-        };
+        let all = self.with_stamp(at, runs);
         let mut job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
         // A blank line the game sent is its formatting -- between the
         // paragraphs of `exp`, before WEALTH's last line -- and a line tall
@@ -556,6 +563,24 @@ mod tests {
                 .is_some(),
             "a stream's lines too"
         );
+    }
+
+    /// A line's time is drawn in the theme's colour for it, the line's own
+    /// words as they were.
+    #[test]
+    fn a_lines_time_takes_the_timestamp_colour() {
+        let lines = Lines {
+            stamps: Stamps::Start,
+            ..Lines::default()
+        };
+        let runs = [StyledRun::plain("You swing.")];
+        let all = lines.with_stamp(Stamp::at(19, 8, 5), &runs);
+        assert_eq!(all.len(), 2);
+        assert_eq!(
+            hydra_ui::run_token(&all[0]),
+            Some(hydra_ui::theme::Token::Timestamp)
+        );
+        assert_eq!(all[1], runs[0]);
     }
 
     /// A long line wraps in a narrow widget, or with word wrap off stays one

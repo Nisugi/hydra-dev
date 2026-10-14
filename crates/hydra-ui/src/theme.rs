@@ -135,6 +135,23 @@ pub enum Token {
     /// A status landing on the character -- stunned, webbed, knocked down --
     /// the `status_you` preset.
     StatusYou,
+    /// A line's time, where a widget shows it.
+    Timestamp,
+    // Channels: a line said on one, whole.
+    /// The Merchant channel.
+    ChannelMerchant,
+    /// The General channel.
+    ChannelGeneral,
+    /// The Help channel.
+    ChannelHelp,
+    /// The Realm channel.
+    ChannelRealm,
+    /// The OOC channel.
+    ChannelOoc,
+    /// The Society channel.
+    ChannelSociety,
+    /// The House channel.
+    ChannelHouse,
     // Vitals: each bar's fill.
     /// Health.
     Health,
@@ -242,7 +259,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 83] = [
+    pub const ALL: [Token; 91] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -277,6 +294,14 @@ impl Token {
         Token::CreatureRecover,
         Token::Flare,
         Token::StatusYou,
+        Token::Timestamp,
+        Token::ChannelMerchant,
+        Token::ChannelGeneral,
+        Token::ChannelHelp,
+        Token::ChannelRealm,
+        Token::ChannelOoc,
+        Token::ChannelSociety,
+        Token::ChannelHouse,
         Token::Health,
         Token::Mana,
         Token::Stamina,
@@ -340,6 +365,13 @@ impl Token {
                 | Token::CreatureRecover
                 | Token::Flare
                 | Token::StatusYou
+                | Token::ChannelMerchant
+                | Token::ChannelGeneral
+                | Token::ChannelHelp
+                | Token::ChannelRealm
+                | Token::ChannelOoc
+                | Token::ChannelSociety
+                | Token::ChannelHouse
         )
     }
 
@@ -381,6 +413,14 @@ impl Token {
             Token::CreatureRecover => "creature_recover",
             Token::Flare => "flare",
             Token::StatusYou => "status_you",
+            Token::Timestamp => "timestamp",
+            Token::ChannelMerchant => "channel_merchant",
+            Token::ChannelGeneral => "channel_general",
+            Token::ChannelHelp => "channel_help",
+            Token::ChannelRealm => "channel_realm",
+            Token::ChannelOoc => "channel_ooc",
+            Token::ChannelSociety => "channel_society",
+            Token::ChannelHouse => "channel_house",
             Token::Health => "health",
             Token::Mana => "mana",
             Token::Stamina => "stamina",
@@ -463,7 +503,8 @@ impl Token {
                 dl: 0.75,
                 dc: -0.28,
             },
-            Token::Muted => Role::Onto {
+            // A line's time steps back as weak text does.
+            Token::Muted | Token::Timestamp => Role::Onto {
                 dl: 0.55,
                 dc: -0.28,
             },
@@ -485,6 +526,14 @@ impl Token {
             Token::Watching => free(2, -0.06, -0.02),
             Token::Command => free(0, -0.1, 0.02),
             Token::SelectedLink => free(0, 0.08, 0.04),
+            // The channels: hues of their own, kept apart from each other.
+            Token::ChannelMerchant => free(1, 0.02, 0.02),
+            Token::ChannelGeneral => free(0, 0.04, -0.02),
+            Token::ChannelHelp => free(3, 0.04, 0.0),
+            Token::ChannelRealm => free(4, 0.0, 0.02),
+            Token::ChannelOoc => free(2, 0.02, -0.04),
+            Token::ChannelSociety => free(5, -0.02, 0.0),
+            Token::ChannelHouse => free(1, -0.08, 0.0),
             // A creature's own lines: hues that carry their meaning in every
             // theme -- a death muted, a spell coming amber, a special about
             // to land red, a recovery teal.
@@ -593,7 +642,15 @@ impl Token {
             | Token::CreatureTrigger
             | Token::CreatureRecover
             | Token::Flare
-            | Token::StatusYou => Group::Text,
+            | Token::StatusYou
+            | Token::Timestamp => Group::Text,
+            Token::ChannelMerchant
+            | Token::ChannelGeneral
+            | Token::ChannelHelp
+            | Token::ChannelRealm
+            | Token::ChannelOoc
+            | Token::ChannelSociety
+            | Token::ChannelHouse => Group::Channels,
             Token::Health
             | Token::Mana
             | Token::Stamina
@@ -656,7 +713,7 @@ impl Token {
             Token::LineStrong => [0x96, 0x96, 0x96],
             // Drawn as plain text before they had their own.
             Token::Text | Token::RoomDesc | Token::Watching => [0xb4, 0xb4, 0xb4],
-            Token::Muted => [0x8c, 0x8c, 0x8c],
+            Token::Muted | Token::Timestamp => [0x8c, 0x8c, 0x8c],
             Token::Selection => [0x00, 0x5c, 0x80],
             Token::Accent | Token::Warning | Token::RoomName => [0xd7, 0xad, 0x63],
             // A command's link was drawn as any link's.
@@ -668,6 +725,13 @@ impl Token {
             Token::CreatureRecover => [0x6c, 0xc4, 0xb4],
             Token::Flare => [0xf2, 0xd2, 0x5a],
             Token::StatusYou => [0xe0, 0x6c, 0xd0],
+            Token::ChannelMerchant => [0xe0, 0xb0, 0x5c],
+            Token::ChannelGeneral => [0x8c, 0xc8, 0xe8],
+            Token::ChannelHelp => [0x7c, 0xd0, 0x8c],
+            Token::ChannelRealm => [0xc8, 0x96, 0xe8],
+            Token::ChannelOoc => [0xe8, 0x96, 0x8c],
+            Token::ChannelSociety => [0x6c, 0xc4, 0xc0],
+            Token::ChannelHouse => [0xd8, 0xa8, 0xc8],
             Token::Hydra => [0x8f, 0xc9, 0xa8],
             Token::Wrong => [0xf0, 0x96, 0x8c],
             Token::Creature => [0xbd, 0x8c, 0xff],

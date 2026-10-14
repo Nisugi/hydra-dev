@@ -158,6 +158,8 @@ pub enum Group {
     Surfaces,
     /// The story's and the room's text, the accents.
     Text,
+    /// The lines said on the game's channels.
+    Channels,
     /// The bars.
     Vitals,
     /// The doll.

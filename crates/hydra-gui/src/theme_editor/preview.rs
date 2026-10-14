@@ -137,6 +137,7 @@ pub(super) fn show(ui: &mut egui::Ui, outfit: &Outfit) {
     for group in [
         Group::Surfaces,
         Group::Text,
+        Group::Channels,
         Group::Vitals,
         Group::Status,
         Group::Injuries,
