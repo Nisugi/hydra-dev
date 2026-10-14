@@ -358,6 +358,87 @@ fn a_shared_edge_resizes() {
     );
 }
 
+/// A window's title hidden takes its strip off the window's top, so what
+/// it holds stays where it was, and shown again gives it back. Untitled,
+/// its bottom edge drags it down to a line, past where a titled window
+/// stops.
+#[test]
+fn a_hidden_title_takes_its_strip_off_the_top() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("laid out")
+        .add_widget(Widget::RightHand, None);
+    harness.run();
+    let before = kept(&harness, "Right hand").expect("added");
+    let page = options::page_id(placed);
+    let titled = |harness: &mut Harness<'_, Scene>, on: &str| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "titled", Some(on))
+            .expect("changed");
+        harness.run();
+        kept(harness, "Right hand").expect("still there")
+    };
+    let hidden = titled(&mut harness, "off");
+    assert!(
+        hidden.min.y > before.min.y + 10.0,
+        "{before:?} -> {hidden:?}"
+    );
+    assert!(
+        (hidden.max.y - before.max.y).abs() < 0.5,
+        "the bottom stayed"
+    );
+    let shown = titled(&mut harness, "on");
+    assert!(
+        (shown.min.y - before.min.y).abs() < 0.5,
+        "{before:?} -> {shown:?}"
+    );
+    assert!((shown.max.y - before.max.y).abs() < 0.5, "and the bottom");
+
+    // Untitled and made taller, its bottom edge dragged far up: down to a
+    // line, below where a titled window stops.
+    titled(&mut harness, "off");
+    let holder = layout(&harness)
+        .titled("Right hand")
+        .map(|holder| holder.id)
+        .expect("its window");
+    let tall = egui::Rect::from_min_size(before.min, egui::vec2(before.width(), 120.0));
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.set(holder, tall);
+    }
+    harness.run();
+    harness.step();
+    harness.step();
+    let window = harness
+        .get_by_role_and_label(Role::Window, "Right hand")
+        .rect();
+    let edge = egui::pos2(window.center().x, window.max.y - 2.0);
+    let to = edge - egui::vec2(0.0, 100.0);
+    harness.hover_at(edge);
+    harness.step();
+    harness.drag_at(edge);
+    harness.step();
+    for step in 1..=4u8 {
+        harness.hover_at(edge + (to - edge) * (f32::from(step) / 4.0));
+        harness.step();
+    }
+    harness.drop_at(to);
+    harness.step();
+    harness.step();
+    let shrunk = kept(&harness, "Right hand").expect("still there");
+    assert!(
+        shrunk.height() < crate::layout::SMALLEST.y - 10.0,
+        "below a titled window's smallest: {shrunk:?}"
+    );
+    assert!(shrunk.height() >= crate::widget::LINE, "a line: {shrunk:?}");
+}
+
 /// The Layout menu lays the windows out afresh, however they were moved.
 #[test]
 fn the_layout_can_be_fitted_afresh() {

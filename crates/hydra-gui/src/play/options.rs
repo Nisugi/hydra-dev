@@ -421,6 +421,39 @@ impl Play {
         dolls.len()
     }
 
+    /// The title of the window widget `placed` is in shown, or hidden for
+    /// `to` off; its strip taken off or given back when next drawn, so what
+    /// it holds stays where it was (`holders.rs`).
+    fn title_change(&mut self, placed: u32, to: Option<&str>) -> Result<String, String> {
+        let shown = match to {
+            None => true,
+            Some(to) => on_off(to)?,
+        };
+        let holder = self
+            .layout
+            .as_mut()
+            .and_then(|layout| {
+                layout
+                    .holders
+                    .iter_mut()
+                    .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+            })
+            .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        let was = holder.shows_title(false);
+        holder.untitled = !shown;
+        if holder.shows_title(false) != was {
+            let id = holder.id;
+            self.retitled.retain(|(one, _)| *one != id);
+            self.retitled.push((id, shown));
+        }
+        self.save();
+        Ok(if shown {
+            "Its window shows its title.".to_owned()
+        } else {
+            "Its window's title is hidden, except while arranging.".to_owned()
+        })
+    }
+
     pub(crate) fn widget_change(
         &mut self,
         page: &str,
@@ -474,29 +507,7 @@ impl Play {
             return Ok(said);
         }
         if key == TITLED {
-            let shown = match to {
-                None => true,
-                Some(to) => on_off(to)?,
-            };
-            let holder = layout
-                .holders
-                .iter_mut()
-                .find(|holder| holder.holds.placed().any(|one| one.id == placed))
-                .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
-            let was = holder.shows_title(false);
-            holder.untitled = !shown;
-            // Its strip taken off or given back when next drawn, so what it
-            // holds stays where it was.
-            if holder.shows_title(false) != was {
-                self.retitled.retain(|(one, _)| *one != holder.id);
-                self.retitled.push((holder.id, shown));
-            }
-            self.save();
-            return Ok(if shown {
-                "Its window shows its title.".to_owned()
-            } else {
-                "Its window's title is hidden, except while arranging.".to_owned()
-            });
+            return self.title_change(placed, to);
         }
         // The cell's, not the tab's: every tab of the cell shares its strip.
         if key == crate::widget::tab::BAR {

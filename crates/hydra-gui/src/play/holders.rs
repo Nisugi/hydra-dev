@@ -216,7 +216,6 @@ impl Play {
         let frame_top = egui::Frame::window(&context.global_style())
             .total_margin()
             .top;
-        let untitled = smallest(context, false);
         let mut retitled = false;
         let mut drawing = draw::Drawing {
             seen,
@@ -271,7 +270,7 @@ impl Play {
             {
                 self.retitled.swap_remove(at);
                 if let Some(&band) = self.title_bands.get(&holder.id) {
-                    retitle(zones, holder, -band, untitled.y);
+                    retitle(zones, holder, -band);
                     retitled = true;
                 }
             }
@@ -350,7 +349,7 @@ impl Play {
                     .position(|(one, back)| *one == id && *back)
                 {
                     self.retitled.swap_remove(at);
-                    retitle(zones, holder, band, untitled.y);
+                    retitle(zones, holder, band);
                     retitled = true;
                 }
             }
@@ -623,15 +622,17 @@ fn smallest(context: &egui::Context, titled: bool) -> Vec2 {
 }
 
 /// `holder`'s title strip, `band` tall, given back above what it holds, or
-/// taken off its top (`band` below 0), so what it holds stays where it is;
-/// where its zone has no room above, its bottom moves instead. Never
-/// shorter than `shortest`.
-fn retitle(zones: &Zones, holder: &mut Holder, band: f32, shortest: f32) {
-    let (Some(at), Some(within)) = (zones.fit(holder.rect(), holder.zone), zones.rect(holder.zone))
-    else {
+/// taken off its top (`band` below 0), so what it holds stays where it is
+/// and as big; where its zone has no room above, its bottom moves instead.
+/// Never shorter than a line.
+fn retitle(zones: &Zones, holder: &mut Holder, band: f32) {
+    let (Some(at), Some(within)) = (
+        zones.fit(holder.rect(), holder.zone),
+        zones.rect(holder.zone),
+    ) else {
         return;
     };
-    let band = band.max((shortest - at.height()).min(0.0));
+    let band = band.max((crate::widget::LINE - at.height()).min(0.0));
     let moved = if at.min.y - band >= within.min.y {
         Rect::from_min_max(pos2(at.min.x, at.min.y - band), at.max)
     } else {
