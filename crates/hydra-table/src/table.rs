@@ -877,6 +877,7 @@ pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name:
                 &hydra_ledger::Who::new(instance, name),
             );
         }
+        crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
     }
 }
 

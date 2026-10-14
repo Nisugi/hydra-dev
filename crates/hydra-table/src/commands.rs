@@ -10,7 +10,7 @@
 //!
 //! The families so far: `help`, `version`, `history`, `theme`, `targetid`,
 //! `sorter`, `alias`, `highlight`, `to` and `all` (`relay`), `lich`, `go2` and `route2`
-//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, and `stop`.
+//! (`travel_command`), `quick`, `timer`, `inventory`, `bestiary`, `exp`, `cstats`, and `stop`.
 
 use std::sync::Arc;
 
@@ -48,6 +48,7 @@ pub const HELP: &[&str] = &[
     "every <time> <line>    a line sent at once and again every <time>, as if typed; every off stops it",
     "inventory help         the whole inventory for the Inventory panel, and an item's detail; inv too",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
+    "cstats help            combat recorded as hunts: cstats, cstats <id>, sessions, all, abilities, creature, attack, flare, def, hp, aim, accuracy, ttk, compare",
     "exp help               experience tracked: exp session, today, hour, daily, last, level, report <from> <to>",
     "survey help            the room survey: survey start, resume, status, stop",
     "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
@@ -100,6 +101,7 @@ pub fn install(
         crate::bestiary_command::family(handle.clone()),
         crate::survey_command::family(handle.clone(), roster_name.clone()),
         crate::exp_command::family(handle.clone(), roster_name.clone()),
+        crate::cstats_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name),
     ];
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {

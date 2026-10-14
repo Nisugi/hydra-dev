@@ -1,0 +1,306 @@
+//! `.cstats` on the command line: what was asked, and its answer from the
+//! ledger.
+
+use hydra_ledger::{Ledger, Who};
+
+use crate::analytics::Kind;
+use crate::report::Scope;
+
+/// What `.cstats help` says.
+pub const HELP: &[&str] = &[
+    "cstats                      the latest hunt's report",
+    "cstats <id>                 that hunt's report; cstats full [<id>], every creature listed",
+    "cstats sessions [<n>]       the last hunts, a line each",
+    "cstats all | last <n>       every hunt added up, or the last n",
+    "cstats abilities [SCOPE]    damage by ability, the flares, and the attacks against you",
+    "cstats attack [<name> [<n>]] the nth instance of an attack (the latest by default); attack #<id> by row; attack last [<n>], the recent feed",
+    "cstats creature [<id>|<noun> [<n>]] a creature's sequences; creature full <id>, its whole tree; creature last [<n>], the recent feed",
+    "cstats tree <id>            a spawn tree by its root attack",
+    "cstats flare [<name>]       a flare's proc rate, spread against the eligible, statuses and damage",
+    "cstats def [<noun>]         DS, TD and UDF readings for a creature",
+    "cstats hp [<noun>|<id>]     HP estimates for the creatures killed",
+    "cstats blind|control|family [SCOPE]  control and photo/bloom coverage",
+    "cstats aim [<location>] [SCOPE]      aimed against unaimed; the location is assumed",
+    "cstats accuracy|ttk [SCOPE]          hit rate, and kill efficiency",
+    "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
+    "SCOPE: a hunt id, all, or last <n>; the latest hunt by default.",
+    "Nothing is ever sent to the game: the hunts are recorded from what the game says.",
+];
+
+/// What was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Asked {
+    /// The words.
+    Help,
+    /// A hunt's report: the latest, or by id; `full` lists every creature.
+    Session {
+        /// Which hunt; the latest when `None`.
+        id: Option<i64>,
+        /// Every creature instance listed.
+        full: bool,
+    },
+    /// The last hunts, a line each.
+    Sessions(usize),
+    /// The numbers over a scope.
+    Aggregate(Scope),
+    /// Damage by ability over a scope.
+    Abilities(Scope),
+    /// The recent own attacks.
+    RecentAttacks(usize),
+    /// One attack by row id.
+    AttackById(i64),
+    /// The nth instance of an attack by name, or the names.
+    AttackByName(Option<String>, Option<i64>),
+    /// The recent creatures.
+    RecentCreatures(usize),
+    /// A creature's report.
+    Creature {
+        /// Its id or noun; the top twenty when `None`.
+        arg: Option<String>,
+        /// Which instance of the noun.
+        idx: Option<i64>,
+        /// The whole tree.
+        full: bool,
+        /// Every sequence, not just the ends.
+        all: bool,
+    },
+    /// A spawn tree by root.
+    Tree(i64),
+    /// A flare's analytics, or the names.
+    Flare(Option<String>),
+    /// Defensive readings, or the nouns.
+    Defense(Option<String>),
+    /// HP estimates.
+    Hp(Option<String>),
+    /// An analytics report over a scope, with an assumed aim location.
+    Analytics(Kind, Scope, String),
+    /// Two hunts compared.
+    Compare(Vec<i64>),
+}
+
+/// The trailing scope words taken off `words`: `all`, `last <n>`, or an
+/// id; the latest hunt when none.
+fn scope_from(words: &mut Vec<String>) -> Scope {
+    let last = words.last().map(|w| w.to_ascii_lowercase());
+    if last.as_deref() == Some("all") {
+        words.pop();
+        return Scope::All;
+    }
+    if words.len() >= 2
+        && words[words.len() - 2].eq_ignore_ascii_case("last")
+        && let Ok(n) = words[words.len() - 1].parse::<usize>()
+    {
+        words.truncate(words.len() - 2);
+        return Scope::Last(n);
+    }
+    if let Some(id) = last.as_deref().and_then(|w| w.parse::<i64>().ok()) {
+        words.pop();
+        return Scope::One(id);
+    }
+    Scope::Latest
+}
+
+/// The words after `cstats`. `Err` says what was wrong.
+///
+/// # Errors
+///
+/// A word that is not one of the commands.
+#[allow(clippy::too_many_lines)]
+pub fn parse(rest: &str) -> Result<Asked, String> {
+    let mut words: Vec<String> = rest.split_whitespace().map(str::to_owned).collect();
+    let word = words.first().map(|w| w.to_ascii_lowercase());
+    let number = |i: usize| words.get(i).and_then(|w| w.parse::<i64>().ok());
+    let count = |i: usize, default: usize| {
+        words
+            .get(i)
+            .and_then(|w| w.parse::<usize>().ok())
+            .unwrap_or(default)
+    };
+    Ok(match word.as_deref() {
+        None => Asked::Session {
+            id: None,
+            full: false,
+        },
+        Some("help" | "menu") => Asked::Help,
+        Some("full") => Asked::Session {
+            id: number(1),
+            full: true,
+        },
+        Some("session" | "report") => Asked::Session {
+            id: number(1),
+            full: false,
+        },
+        Some("sessions") => Asked::Sessions(count(1, 10)),
+        Some("all") => Asked::Aggregate(Scope::All),
+        Some("last") => match number(1) {
+            Some(n) if n > 0 => Asked::Aggregate(Scope::Last(usize::try_from(n).unwrap_or(1))),
+            _ => return Err("say how many: cstats last <n>.".to_owned()),
+        },
+        Some("abilities" | "ability" | "recount") => {
+            words.remove(0);
+            Asked::Abilities(scope_from(&mut words))
+        }
+        Some("attack" | "attacks") => match words.get(1).map(|w| w.to_ascii_lowercase()) {
+            None => Asked::RecentAttacks(15),
+            Some(w) if w == "last" => Asked::RecentAttacks(count(2, 15)),
+            Some(w) if w.starts_with('#') || w.parse::<i64>().is_ok() => {
+                match w.trim_start_matches('#').parse::<i64>() {
+                    Ok(id) => Asked::AttackById(id),
+                    Err(_) => return Err(format!("`{w}` is not an attack id.")),
+                }
+            }
+            Some(_) => Asked::AttackByName(words.get(1).cloned(), number(2)),
+        },
+        Some("creature" | "creatures") => match words.get(1).map(|w| w.to_ascii_lowercase()) {
+            None => Asked::Creature {
+                arg: None,
+                idx: None,
+                full: false,
+                all: false,
+            },
+            Some(w) if w == "last" => Asked::RecentCreatures(count(2, 15)),
+            Some(w) if w == "full" => Asked::Creature {
+                arg: words.get(2).cloned(),
+                idx: None,
+                full: true,
+                all: false,
+            },
+            Some(_) => {
+                let all = words.get(2).is_some_and(|w| w.eq_ignore_ascii_case("all"));
+                Asked::Creature {
+                    arg: words.get(1).cloned(),
+                    idx: if all { None } else { number(2) },
+                    full: false,
+                    all,
+                }
+            }
+        },
+        Some("tree") => match number(1) {
+            Some(id) => Asked::Tree(id),
+            None => return Err("say the root: cstats tree <id>.".to_owned()),
+        },
+        Some("flare" | "flares") => Asked::Flare(words.get(1).cloned()),
+        Some("def" | "defense") => Asked::Defense(words.get(1).cloned()),
+        Some("hp") => Asked::Hp(words.get(1).cloned()),
+        Some("blind" | "control" | "family" | "aim" | "accuracy" | "ttk") => {
+            let kind = match word.as_deref() {
+                Some("blind") => Kind::Blind,
+                Some("control") => Kind::Control,
+                Some("family") => Kind::Family,
+                Some("aim") => Kind::Aim,
+                Some("accuracy") => Kind::Accuracy,
+                _ => Kind::Ttk,
+            };
+            words.remove(0);
+            let scope = scope_from(&mut words);
+            Asked::Analytics(kind, scope, words.join(" "))
+        }
+        Some("compare") => {
+            Asked::Compare(words[1..].iter().filter_map(|w| w.parse().ok()).collect())
+        }
+        Some(n) if n.parse::<i64>().is_ok() => Asked::Session {
+            id: n.parse().ok(),
+            full: words.get(1).is_some_and(|w| w.eq_ignore_ascii_case("full")),
+        },
+        Some(other) => {
+            return Err(format!(
+                "`{other}` is not a cstats word; cstats help lists them."
+            ));
+        }
+    })
+}
+
+/// Answer `asked` for `who` out of `ledger`. Lines, in fixed width.
+///
+/// # Errors
+///
+/// The ledger cannot be read.
+pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, String> {
+    let reader = ledger.reader().map_err(|e| e.to_string())?;
+    let conn = reader.connection();
+    let said = match asked {
+        Asked::Help => {
+            let mut lines: Vec<String> = HELP.iter().map(|&l| l.to_owned()).collect();
+            lines.extend(crate::report::quick_actions(None));
+            Ok(lines)
+        }
+        Asked::Session { id, full } => crate::report::session(conn, who, *id, *full),
+        Asked::Sessions(n) => crate::report::sessions(conn, who, *n),
+        Asked::Aggregate(scope) => crate::report::aggregate(conn, who, scope),
+        Asked::Abilities(scope) => crate::report::abilities(conn, who, scope),
+        Asked::RecentAttacks(n) => crate::detail::recent_attacks(conn, who, *n),
+        Asked::AttackById(id) => crate::detail::attack_detail(conn, *id, None),
+        Asked::AttackByName(name, idx) => {
+            crate::detail::attack_by_name(conn, who, name.as_deref(), *idx)
+        }
+        Asked::RecentCreatures(n) => crate::detail::recent_creatures(conn, who, *n),
+        Asked::Creature {
+            arg,
+            idx,
+            full,
+            all,
+        } => crate::detail::creature(conn, who, arg.as_deref(), *idx, *full, *all),
+        Asked::Tree(root) => crate::detail::tree(conn, *root),
+        Asked::Flare(name) => crate::analytics::flare(conn, who, name.as_deref()),
+        Asked::Defense(noun) => crate::analytics::defense(conn, who, noun.as_deref()),
+        Asked::Hp(arg) => crate::analytics::hp(conn, who, arg.as_deref()),
+        Asked::Analytics(kind, scope, location) => {
+            crate::analytics::analytics(conn, who, *kind, scope, location)
+        }
+        Asked::Compare(ids) => crate::analytics::compare(conn, who, ids),
+    };
+    said.map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_words_are_read() {
+        assert_eq!(
+            parse(""),
+            Ok(Asked::Session {
+                id: None,
+                full: false
+            })
+        );
+        assert_eq!(
+            parse("7 full"),
+            Ok(Asked::Session {
+                id: Some(7),
+                full: true
+            })
+        );
+        assert_eq!(parse("last 3"), Ok(Asked::Aggregate(Scope::Last(3))));
+        assert_eq!(parse("abilities all"), Ok(Asked::Abilities(Scope::All)));
+        assert_eq!(
+            parse("abilities last 2"),
+            Ok(Asked::Abilities(Scope::Last(2)))
+        );
+        assert_eq!(parse("attack #12"), Ok(Asked::AttackById(12)));
+        assert_eq!(
+            parse("attack fire 3"),
+            Ok(Asked::AttackByName(Some("fire".into()), Some(3)))
+        );
+        assert_eq!(
+            parse("creature kobold all"),
+            Ok(Asked::Creature {
+                arg: Some("kobold".into()),
+                idx: None,
+                full: false,
+                all: true
+            })
+        );
+        assert_eq!(
+            parse("aim left eye 4"),
+            Ok(Asked::Analytics(
+                Kind::Aim,
+                Scope::One(4),
+                "left eye".into()
+            ))
+        );
+        assert_eq!(parse("compare 3 5"), Ok(Asked::Compare(vec![3, 5])));
+        assert!(parse("bogus").is_err());
+    }
+}

@@ -38,6 +38,7 @@ statement. Lich, the game and the Wrayth protocol are named where Hydra works wi
 | `hydra-cast` | typed spells cast: a spell number or spell alias typed becomes a cast (`.ec`) |
 | `hydra-ledger` | the ledger: one database file shared by every character, written by one thread and read by the reports |
 | `hydra-exp` | experience tracked: every absorption pulse recorded as the mind-state bar states it, and reported on |
+| `hydra-combat-log` | combat recorded: every attack, flare, hit and status the reader found, kept as hunts in the ledger, and reported on (`.cstats`) |
 | `hydra-survey` | the room survey: every reachable room walked, asked and logged on a map of its own (`.survey`) |
 | `hydra-ui` | toolkit-free views |
 | `hydra-board` | what the windows, the page and the table share: every character seated, the highlights, the hotbars and wheel as their files say; no window toolkit |

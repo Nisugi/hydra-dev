@@ -667,8 +667,10 @@ impl Story {
                     self.switched();
                 }
             }
+            // The facts whole are a recorder's; the story has its marks. And
             // Lich echoes its scripts' commands itself: `[go2]>north`.
-            Event::Sent {
+            Event::Combat(_)
+            | Event::Sent {
                 origin: Origin::Lich,
                 ..
             } => {}

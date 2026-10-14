@@ -42,6 +42,13 @@ const SNAPSHOT_COLUMNS: &str =
     "at, game_time, instance, character, kind, name, value, weekly, total";
 
 impl Reader {
+    /// The connection itself, for a report whose queries live with its
+    /// tables.
+    #[must_use]
+    pub const fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
     /// A character's pulses with `from <= at < to`, oldest first.
     ///
     /// # Errors

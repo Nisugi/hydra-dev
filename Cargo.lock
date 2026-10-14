@@ -2518,6 +2518,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-combat-log"
+version = "0.1.0-beta.3"
+dependencies = [
+ "hydra-ledger",
+ "hydra-mem",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "rusqlite",
+ "tokio",
+]
+
+[[package]]
 name = "hydra-exp"
 version = "0.1.0-beta.3"
 dependencies = [
@@ -2707,6 +2721,7 @@ version = "0.1.0-beta.3"
 dependencies = [
  "hydra-board",
  "hydra-cast",
+ "hydra-combat-log",
  "hydra-exp",
  "hydra-host",
  "hydra-ledger",

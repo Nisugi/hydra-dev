@@ -327,8 +327,17 @@ impl<S: ByteSource> SessionActor<S> {
                     feed.close(!facts.is_empty());
                 }
                 // What the combat reader found its lines were, for a
-                // frontend to colour them by.
-                let marks: Vec<_> = facts.into_iter().flat_map(|facts| facts.marks).collect();
+                // frontend to colour them by; and the facts whole, for a
+                // recorder.
+                let mut marks = Vec::new();
+                for facts in facts {
+                    marks.extend(facts.marks.iter().cloned());
+                    if !facts.is_empty() {
+                        let _ = self.events.send(Event::Combat(crate::event::Facts(
+                            std::sync::Arc::new(facts),
+                        )));
+                    }
+                }
                 if !marks.is_empty() {
                     let _ = self.events.send(Event::Marked(marks));
                 }

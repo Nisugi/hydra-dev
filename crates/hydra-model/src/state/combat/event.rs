@@ -491,6 +491,10 @@ pub struct ChunkFacts {
     /// the character or a killing blow, for a frontend to colour
     /// ([`super::marks`]).
     pub marks: Vec<super::marks::LineMark>,
+    /// How many living hostile creatures the room held as the chunk closed,
+    /// before this chunk's kills were counted: what a flare that spreads to
+    /// other targets could have reached.
+    pub room_targets: usize,
 }
 
 impl ChunkFacts {

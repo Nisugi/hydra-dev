@@ -1,0 +1,1278 @@
+//! The analytics: a flare's behaviour, a creature's defences, HP estimates,
+//! control and blind coverage, aim and accuracy, kill efficiency, and two
+//! hunts compared. These use only recorded facts: a missing status event is
+//! not a failure, and a requested aim location is an assumption, never
+//! history.
+
+use std::collections::{BTreeMap, HashSet};
+
+use hydra_ledger::Who;
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::report::{Error, Hunts, Scope, duration, fraction, grid, link, resolve, section};
+
+fn pct(num: i64, den: i64) -> String {
+    if den > 0 {
+        #[allow(clippy::cast_precision_loss)]
+        let p = num as f64 * 100.0 / den as f64;
+        format!("{p:.1}%")
+    } else {
+        "-".to_owned()
+    }
+}
+
+fn median(values: &mut [i64]) -> Option<f64> {
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_unstable();
+    let n = values.len();
+    #[allow(clippy::cast_precision_loss)]
+    Some((values[(n - 1) / 2] as f64).midpoint(values[n / 2] as f64))
+}
+
+fn said_median(values: &mut [i64]) -> String {
+    median(values).map_or_else(|| "-".to_owned(), |m| format!("{m:.1}"))
+}
+
+/// `left eye` and `right eye` as `eyes`, and so on.
+fn group_location(loc: &str) -> String {
+    match loc {
+        "left_eye" | "right_eye" => "eyes".to_owned(),
+        "left_arm" | "right_arm" => "arms".to_owned(),
+        "left_hand" | "right_hand" => "hands".to_owned(),
+        "left_leg" | "right_leg" => "legs".to_owned(),
+        "left_foot" | "right_foot" => "feet".to_owned(),
+        other => other.replace('_', " "),
+    }
+}
+
+/// The flares of ours recorded, for a pick.
+fn flare_names(conn: &Connection, all: &Hunts) -> Result<Vec<String>, Error> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.name, COUNT(h.id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+         LEFT JOIN hits h ON h.flare_id = f.id
+         WHERE a.hunt_id {} AND f.ours = 1 GROUP BY f.name ORDER BY f.name",
+        all.sql_in()
+    ))?;
+    let names: Vec<String> = stmt
+        .query_map([], |r| {
+            let name: String = r.get(0)?;
+            let hits: i64 = r.get(1)?;
+            Ok(if hits > 0 { name } else { format!("{name}*") })
+        })?
+        .collect::<Result<_, _>>()?;
+    let mut lines = vec!["Flares (click one; * = no damage recorded):".to_owned()];
+    for chunk in names.chunks(6) {
+        let clicks: Vec<String> = chunk
+            .iter()
+            .map(|n| {
+                link(
+                    format!("[{n}]"),
+                    format!("cstats flare {}", n.trim_end_matches('*')),
+                )
+            })
+            .collect();
+        lines.push(format!("  {}", clicks.join("  ")));
+    }
+    Ok(lines)
+}
+
+/// One flare of ours: its proc rate per swing, its spread over targets
+/// against what was eligible, outcomes, statuses, companions, and its
+/// damage by crit rank and location.
+///
+/// # Errors
+///
+/// The file cannot be read.
+#[allow(clippy::too_many_lines)]
+pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let Some(name) = name
+        .map(|n| n.trim().trim_end_matches('*'))
+        .filter(|n| !n.is_empty())
+    else {
+        return flare_names(conn, &all);
+    };
+    let set = all.sql_in();
+    let real: Option<String> = conn
+        .query_row(
+            &format!(
+                "SELECT f.name FROM flares f JOIN attacks a ON a.id = f.attack_id
+                 WHERE a.hunt_id {set} AND upper(f.name) = upper(?1) LIMIT 1"
+            ),
+            params![name],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(real) = real else {
+        return Ok(vec![format!("No flare named '{name}'.")]);
+    };
+    let ours = format!("JOIN attacks a ON a.id = f.attack_id AND a.hunt_id {set} AND f.ours = 1");
+    let procs: i64 = conn.query_row(
+        &format!("SELECT COUNT(DISTINCT f.attack_id) FROM flares f {ours} WHERE f.name = ?1"),
+        params![real],
+        |r| r.get(0),
+    )?;
+    let targets: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM flares f {ours} WHERE f.name = ?1"),
+        params![real],
+        |r| r.get(0),
+    )?;
+    let hunts: i64 = conn.query_row(
+        &format!("SELECT COUNT(DISTINCT a.hunt_id) FROM flares f {ours} WHERE f.name = ?1"),
+        params![real],
+        |r| r.get(0),
+    )?;
+    // Targets reached per firing, and what was eligible when it fired.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT COUNT(*), MAX(f.eligible) FROM flares f {ours} WHERE f.name = ?1 GROUP BY f.attack_id"
+    ))?;
+    let firings: Vec<(i64, Option<i64>)> = stmt
+        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut spread: BTreeMap<i64, i64> = BTreeMap::new();
+    for (n, _) in &firings {
+        *spread.entry(*n).or_insert(0) += 1;
+    }
+    // Proc rate per own swing of each attack it rode; a fatal swing that
+    // flared nothing leaves the denominator, since nothing can flare on a
+    // corpse.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.name, COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.name = ?1 AND a.ours = 1 GROUP BY a.name ORDER BY 2 DESC"
+    ))?;
+    let by_attack: Vec<(String, i64)> = stmt
+        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut rate_rows: Vec<(String, i64, i64)> = Vec::new();
+    for (attack, fired) in by_attack {
+        let swings: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.name = ?1 AND a.ours = 1
+                 AND NOT (NOT EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1)
+                          AND EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.fatal = 1))"
+            ),
+            params![attack],
+            |r| r.get(0),
+        )?;
+        rate_rows.push((attack, swings, fired));
+    }
+    let inbound_procs: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND f.name = ?1 AND a.inbound = 1 AND f.ours = 1"
+        ),
+        params![real],
+        |r| r.get(0),
+    )?;
+    if inbound_procs > 0 {
+        let inbound_swings: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM attacks WHERE hunt_id {set} AND inbound = 1 AND foreign_caster = 0 AND unowned = 0"
+            ),
+            [],
+            |r| r.get(0),
+        )?;
+        rate_rows.push((
+            "(inbound attacks on us)".to_owned(),
+            inbound_swings,
+            inbound_procs,
+        ));
+        rate_rows.sort_by_key(|(_, _, fired)| std::cmp::Reverse(*fired));
+    }
+    let grouped = |sql: &str| -> Result<Vec<(String, i64)>, Error> {
+        let mut stmt = conn.prepare(sql)?;
+        let rows = stmt.query_map(params![real], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                r.get(1)?,
+            ))
+        })?;
+        rows.collect()
+    };
+    let outcomes = grouped(&format!(
+        "SELECT f.outcome, COUNT(*) FROM flares f {ours} WHERE f.name = ?1 AND f.outcome IS NOT NULL GROUP BY f.outcome ORDER BY 2 DESC"
+    ))?;
+    let statuses = grouped(&format!(
+        "SELECT s.status, COUNT(*) FROM statuses s JOIN flares f ON f.id = s.flare_id {ours}
+         WHERE f.name = ?1 AND s.action = 'add' GROUP BY s.status ORDER BY 2 DESC"
+    ))?;
+    let children = grouped(&format!(
+        "SELECT a.name, COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.parent = ?1 AND a.ours = 1 GROUP BY a.name ORDER BY 2 DESC"
+    ))?;
+    let weapons = grouped(&format!(
+        "SELECT f.weapon, COUNT(*) FROM flares f {ours} WHERE f.name = ?1 AND f.weapon IS NOT NULL GROUP BY f.weapon ORDER BY 2 DESC"
+    ))?;
+    let companions = grouped(&format!(
+        "SELECT f2.name, COUNT(DISTINCT f.attack_id) FROM flares f {ours}
+         JOIN flares f2 ON f2.attack_id = f.attack_id AND f2.name <> f.name
+         WHERE f.name = ?1 GROUP BY f2.name ORDER BY 2 DESC LIMIT 6"
+    ))?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT h.damage, h.crit_rank, h.location, h.fatal
+         FROM hits h JOIN flares f ON f.id = h.flare_id JOIN attacks a ON a.id = h.attack_id
+         WHERE a.hunt_id {set} AND f.name = ?1 AND h.creature_id IS NOT NULL
+           AND (a.ours = 1 OR f.ours = 1)"
+    ))?;
+    let hits: Vec<(i64, Option<i64>, Option<String>, bool)> = stmt
+        .query_map(params![real], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+
+    let mut lines = vec![format!(
+        "=== {} FLARE REPORT ===",
+        real.replace('_', " ").to_uppercase()
+    )];
+    lines.push(format!(
+        "  {:<28} Sessions: {hunts}",
+        format!("Procs: {procs}")
+    ));
+    if let Some((attack, swings, fired)) = rate_rows.first() {
+        let carrier = if attack.starts_with('(') {
+            format!("{fired} procs on {swings} inbound attacks on us")
+        } else {
+            format!("{fired} of {swings} own {attack} swings")
+        };
+        lines.push(format!(
+            "  {:<28} ({carrier})",
+            format!("Proc rate: {}", pct(*fired, *swings))
+        ));
+    }
+    if targets > procs {
+        #[allow(clippy::cast_precision_loss)]
+        let mean = targets as f64 / procs as f64;
+        lines.push(format!(
+            "  {:<28} ({mean:.2} per proc: {})",
+            format!("Targets: {targets}"),
+            spread
+                .iter()
+                .map(|(n, c)| format!("{n}x {c}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        // The spread against what was there to reach: a firing that
+        // reached every eligible creature was capped, not rolled.
+        let eligible: Vec<(i64, i64)> = firings
+            .iter()
+            .filter_map(|(n, e)| e.map(|e| (*n, e)))
+            .collect();
+        if !eligible.is_empty() {
+            let capped = eligible.iter().filter(|(n, e)| *n > *e).count();
+            let roomy = eligible.iter().filter(|(_, e)| *e >= 4).count();
+            lines.push(format!(
+                "  {:<28} {} firings had 4+ other eligible; {} reached every eligible creature",
+                "Eligible targets:", roomy, capped
+            ));
+            let mut by_extra: BTreeMap<i64, i64> = BTreeMap::new();
+            for (n, _) in eligible.iter().filter(|(_, e)| *e >= 4) {
+                *by_extra.entry(n - 1).or_insert(0) += 1;
+            }
+            if !by_extra.is_empty() {
+                lines.push(format!(
+                    "  {:<28} {}",
+                    "Extra targets (4+ eligible):",
+                    by_extra
+                        .iter()
+                        .map(|(n, c)| format!("+{n}: {c}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ));
+            }
+        }
+    }
+    let unit = if targets > procs { "targets" } else { "procs" };
+    let listed = |pairs: &[(String, i64)], f: &dyn Fn(&(String, i64)) -> String| {
+        pairs.iter().map(f).collect::<Vec<_>>().join(", ")
+    };
+    if !weapons.is_empty() {
+        lines.push(format!(
+            "  Weapons: {}",
+            listed(&weapons, &|(w, c)| format!("{w} {c}"))
+        ));
+    }
+    if !outcomes.is_empty() {
+        lines.push(format!(
+            "  Outcomes: {}",
+            listed(&outcomes, &|(o, c)| format!(
+                "{o} {c} ({})",
+                pct(*c, targets)
+            ))
+        ));
+    }
+    if !statuses.is_empty() {
+        lines.push(format!(
+            "  Statuses inflicted: {}",
+            listed(&statuses, &|(s, c)| format!(
+                "{s} {c} ({} of {unit})",
+                pct(*c, targets)
+            ))
+        ));
+    }
+    if !children.is_empty() {
+        lines.push(format!(
+            "  Spawned swings: {}",
+            listed(&children, &|(a, c)| format!("{c} {a}"))
+        ));
+    }
+    if !companions.is_empty() {
+        lines.push(format!(
+            "  Fires alongside: {}",
+            listed(&companions, &|(f, c)| format!("{f} {}", pct(*c, procs)))
+        ));
+    }
+    if !rate_rows.is_empty() {
+        lines.push(String::new());
+        lines.push("Proc rate by attack:".to_owned());
+        let rows: Vec<Vec<String>> = rate_rows
+            .iter()
+            .map(|(a, sw, fp)| vec![a.clone(), sw.to_string(), fp.to_string(), pct(*fp, *sw)])
+            .collect();
+        lines.extend(grid(&["Attack", "Swings", "Procs", "Rate"], &rows));
+    }
+    if hits.is_empty() {
+        lines.push(String::new());
+        lines.push("  No damage recorded (non-damaging flare).".to_owned());
+        return Ok(lines);
+    }
+    let n = i64::try_from(hits.len()).unwrap_or(0);
+    let mut dmgs: Vec<i64> = hits.iter().map(|h| h.0).filter(|d| *d > 0).collect();
+    let fatal = i64::try_from(hits.iter().filter(|h| h.3).count()).unwrap_or(0);
+    let crits: Vec<i64> = hits.iter().filter_map(|h| h.1).collect();
+    let ncrits = i64::try_from(crits.len()).unwrap_or(0);
+    let mut ranks: BTreeMap<i64, i64> = BTreeMap::new();
+    for r in &crits {
+        *ranks.entry(*r).or_insert(0) += 1;
+    }
+    let mut locs: BTreeMap<String, i64> = BTreeMap::new();
+    for loc in hits.iter().filter_map(|h| h.2.as_deref()) {
+        *locs.entry(group_location(loc)).or_insert(0) += 1;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let avg = if dmgs.is_empty() {
+        "-".to_owned()
+    } else {
+        format!("{:.1}", dmgs.iter().sum::<i64>() as f64 / dmgs.len() as f64)
+    };
+    let range = dmgs
+        .iter()
+        .min()
+        .zip(dmgs.iter().max())
+        .map_or_else(|| "-".to_owned(), |(lo, hi)| format!("{lo}..{hi}"));
+    lines.push(String::new());
+    lines.push("Damage:".to_owned());
+    lines.push(format!(
+        "  {:<28} Average: {avg}",
+        format!("Hits: {n} ({} of {unit})", pct(n, targets.max(1)))
+    ));
+    lines.push(format!("  {:<28} Median: {}", "", said_median(&mut dmgs)));
+    lines.push(format!(
+        "  {:<28} Range: {range}",
+        format!("Fatal: {fatal} ({})", pct(fatal, n))
+    ));
+    lines.push(format!("  Crits: {ncrits} ({})", pct(ncrits, n)));
+    if !ranks.is_empty() {
+        lines.push(String::new());
+        lines.push("Crit rank:".to_owned());
+        let rows: Vec<Vec<String>> = ranks
+            .iter()
+            .map(|(r, c)| vec![format!("Rank {r}"), c.to_string(), pct(*c, ncrits.max(1))])
+            .collect();
+        lines.extend(grid(&["Rank", "N", "Pct"], &rows));
+    }
+    if !locs.is_empty() {
+        lines.push(String::new());
+        lines.push("Crit location:".to_owned());
+        let mut rows: Vec<(String, i64)> = locs.into_iter().collect();
+        rows.sort_by_key(|(_, c)| std::cmp::Reverse(*c));
+        let rows: Vec<Vec<String>> = rows
+            .iter()
+            .map(|(l, c)| vec![l.clone(), c.to_string(), pct(*c, ncrits.max(1))])
+            .collect();
+        lines.extend(grid(&["Location", "N", "Pct"], &rows));
+    }
+    Ok(lines)
+}
+
+/// DS, TD and UDF readings against a creature noun, by attack.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn defense(conn: &Connection, who: &Who, noun: Option<&str>) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = all.sql_in();
+    let Some(noun) = noun.map(str::trim).filter(|n| !n.is_empty()) else {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT DISTINCT noun FROM creatures WHERE hunt_id {set} AND noun IS NOT NULL ORDER BY noun"
+        ))?;
+        let nouns: Vec<String> = stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let mut lines = vec!["Creatures (click one for DS/TD/UDF):".to_owned()];
+        for chunk in nouns.chunks(6) {
+            let clicks: Vec<String> = chunk
+                .iter()
+                .map(|n| link(format!("[{n}]"), format!("cstats def {n}")))
+                .collect();
+            lines.push(format!("  {}", clicks.join("  ")));
+        }
+        return Ok(lines);
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT COALESCE(f.name, a.name), r.type, r.defender_stat
+         FROM resolutions r JOIN attacks a ON a.id = r.attack_id
+         LEFT JOIN flares f ON f.id = r.flare_id
+         JOIN creatures c ON c.id = COALESCE(f.creature_id, a.creature_id)
+         WHERE a.hunt_id {set} AND upper(c.noun) = upper(?1) AND r.defender_stat IS NOT NULL
+           AND r.type IN ('as_ds', 'cs_td', 'uaf_udf')"
+    ))?;
+    let raw: Vec<(String, String, i64)> = stmt
+        .query_map(params![noun], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    if raw.is_empty() {
+        return Ok(vec![format!("No DS/TD/UDF readings for '{noun}'.")]);
+    }
+    let mut buckets: BTreeMap<(String, &str), Vec<i64>> = BTreeMap::new();
+    for (attack, kind, value) in &raw {
+        let defence = match kind.as_str() {
+            "as_ds" => "DS",
+            "cs_td" => "TD",
+            _ => "UDF",
+        };
+        buckets
+            .entry((attack.clone(), defence))
+            .or_default()
+            .push(*value);
+    }
+    let rows: Vec<Vec<String>> = buckets
+        .into_iter()
+        .map(|((attack, stat), mut values)| {
+            values.sort_unstable();
+            #[allow(clippy::cast_precision_loss)]
+            let avg = values.iter().sum::<i64>() as f64 / values.len() as f64;
+            vec![
+                attack,
+                stat.to_owned(),
+                values.len().to_string(),
+                values[0].to_string(),
+                format!("{avg:.0}"),
+                said_median(&mut values),
+                values[values.len() - 1].to_string(),
+            ]
+        })
+        .collect();
+    Ok(section(
+        &format!("{noun} - defensive readings"),
+        &["Attack", "Stat", "N", "Min", "Avg", "Median", "Max"],
+        &rows,
+    ))
+}
+
+/// HP estimates for killed creatures: our damage, everyone's, and the
+/// ordered damage list. `arg` is a noun or a hunt id.
+///
+/// # Errors
+///
+/// The file cannot be read.
+// One grid, one creature per row, each row its own queries.
+#[allow(clippy::too_many_lines)]
+pub fn hp(conn: &Connection, who: &Who, arg: Option<&str>) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = all.sql_in();
+    let arg = arg.map(str::trim).filter(|a| !a.is_empty());
+    let (filter, title) = match arg {
+        None => (String::new(), String::new()),
+        Some(n) if n.parse::<i64>().is_ok() => {
+            (format!("AND c.hunt_id = {n}"), format!(" - Session #{n}"))
+        }
+        Some(noun) => (
+            format!("AND upper(c.noun) = upper('{}')", noun.replace('\'', "''")),
+            format!(" - {noun}"),
+        ),
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.exist_id, c.name FROM creatures c
+         WHERE c.hunt_id {set} AND c.killed_at IS NOT NULL {filter} ORDER BY c.first_seen"
+    ))?;
+    let creatures: Vec<(i64, Option<i64>, String)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get::<_, Option<String>>(2)?.unwrap_or_default(),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    if creatures.is_empty() {
+        return Ok(vec![format!("No killed creatures{title}.")]);
+    }
+    let mut rows = Vec::new();
+    for (cid, exist, name) in creatures {
+        let mut stmt = conn.prepare_cached(
+            "SELECT h.damage, h.fatal,
+                (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))
+             FROM hits h JOIN attacks a ON a.id = h.attack_id WHERE h.creature_id = ?1 ORDER BY h.id",
+        )?;
+        let hits: Vec<(i64, bool, bool)> = stmt
+            .query_map(params![cid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .collect::<Result<_, _>>()?;
+        let ours: Vec<&(i64, bool, bool)> = hits.iter().filter(|h| h.2).collect();
+        if ours.is_empty() {
+            continue;
+        }
+        let our_total: i64 = ours.iter().map(|h| h.0).sum();
+        let all_total: i64 = hits.iter().map(|h| h.0).sum();
+        let our_kill: bool = conn
+            .query_row(
+                "SELECT (a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id
+                            WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))
+                 FROM creatures c JOIN attacks a ON a.id = c.killed_by_attack_id WHERE c.id = ?1",
+                params![cid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        let shared = ours.len() != hits.len();
+        let kind = if hits.last().is_some_and(|h| h.1) {
+            "CRIT"
+        } else {
+            "HP"
+        };
+        let kind = if our_kill {
+            if shared {
+                format!("{kind} shared")
+            } else {
+                kind.to_owned()
+            }
+        } else {
+            "ASSIST".to_owned()
+        };
+        rows.push(vec![
+            exist.map_or_else(
+                || "#?".to_owned(),
+                |e| link(format!("#{e}"), format!("cstats creature {e}")),
+            ),
+            name,
+            our_total.to_string(),
+            if shared {
+                all_total.to_string()
+            } else {
+                String::new()
+            },
+            kind,
+            hits.iter()
+                .map(|(d, f, own)| {
+                    format!(
+                        "{}{d}{}",
+                        if *own { "" } else { "~" },
+                        if *f { "*" } else { "" }
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(" "),
+        ]);
+    }
+    if rows.is_empty() {
+        return Ok(vec!["No damage recorded for those creatures.".to_owned()]);
+    }
+    Ok(section(
+        &format!("Creature HP Estimates{title} (* = fatal crit, ~ = another owner's hit)"),
+        &["ID", "Creature", "Our DMG", "All DMG", "Kill", "Damages"],
+        &rows,
+    ))
+}
+
+/// Which analytics report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Blind coverage from the glowbark flares.
+    Blind,
+    /// Statuses landed and their creature coverage.
+    Control,
+    /// The glowbark family: phosphorescence, bloom and glowbright together.
+    Family,
+    /// Aimed against unaimed, at an assumed location.
+    Aim,
+    /// Hit rate and damage per attempt.
+    Accuracy,
+    /// Kill efficiency: attempts, seconds and damage per kill.
+    Ttk,
+}
+
+/// Kill samples by `(noun, attack, mode, ownership)`: `(attempts, seconds, damage)` each.
+type Samples = BTreeMap<(String, String, String, String), Vec<(i64, i64, i64)>>;
+
+/// One own attack of the scope: `(id, name, aimed, outcome, creature row, noun, at)`.
+type AttackRow = (
+    i64,
+    String,
+    bool,
+    Option<String>,
+    Option<i64>,
+    Option<String>,
+    i64,
+);
+
+fn attacks_of(conn: &Connection, hunts: &Hunts) -> Result<Vec<AttackRow>, Error> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.id, a.name, a.aimed, a.outcome, a.creature_id, c.noun, a.occurred_at
+         FROM attacks a LEFT JOIN creatures c ON c.id = a.creature_id
+         WHERE a.hunt_id {} AND a.ours = 1 ORDER BY a.id",
+        hunts.sql_in()
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+            r.get(6)?,
+        ))
+    })?;
+    rows.collect()
+}
+
+/// An attack's own hits on creatures: `(damage, location, fatal)`.
+fn own_hits(conn: &Connection, attack: i64) -> Result<Vec<(i64, Option<String>, bool)>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT damage, location, fatal FROM hits
+         WHERE attack_id = ?1 AND flare_id IS NULL AND creature_id IS NOT NULL",
+    )?;
+    let rows = stmt.query_map(params![attack], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
+}
+
+/// The analytics over a scope. `location` is the aim assumed, for `Aim`.
+///
+/// # Errors
+///
+/// The file cannot be read.
+// The accuracy and aim grids share their rows; splitting them would say it twice.
+#[allow(clippy::too_many_lines)]
+pub fn analytics(
+    conn: &Connection,
+    who: &Who,
+    kind: Kind,
+    scope: &Scope,
+    location: &str,
+) -> Result<Vec<String>, Error> {
+    let Some(hunts) = resolve(conn, who, scope)? else {
+        return Ok(vec!["No matching hunt.".to_owned()]);
+    };
+    if matches!(kind, Kind::Blind | Kind::Control | Kind::Family) {
+        return control(conn, &hunts, kind);
+    }
+    let attacks = attacks_of(conn, &hunts)?;
+    let location = location.trim().to_ascii_lowercase().replace(' ', "_");
+    if matches!(kind, Kind::Accuracy | Kind::Aim) {
+        let aim = kind == Kind::Aim;
+        let mut groups: BTreeMap<(String, String, &str), Vec<&AttackRow>> = BTreeMap::new();
+        for a in &attacks {
+            let mode = if aim {
+                if a.2 { "aimed" } else { "unaimed" }
+            } else {
+                "all"
+            };
+            groups
+                .entry((a.1.clone(), a.5.clone().unwrap_or_default(), mode))
+                .or_default()
+                .push(a);
+        }
+        let mut rows = Vec::new();
+        for ((name, noun, mode), group) in &groups {
+            let (mut hit, mut known, mut on_target, mut damage, mut fatal) = (0, 0, 0, 0, 0);
+            let mut outcomes: BTreeMap<String, i64> = BTreeMap::new();
+            for a in group {
+                let hs = own_hits(conn, a.0)?;
+                if !hs.is_empty() {
+                    hit += 1;
+                }
+                damage += hs.iter().map(|h| h.0).sum::<i64>();
+                if hs.iter().any(|h| h.2) {
+                    fatal += 1;
+                }
+                if hs.iter().any(|h| h.1.is_some()) {
+                    known += 1;
+                }
+                if !location.is_empty()
+                    && hs.iter().any(|h| {
+                        h.1.as_deref().is_some_and(|l| {
+                            if location == "eyes" {
+                                l == "left_eye" || l == "right_eye"
+                            } else {
+                                l == location
+                            }
+                        })
+                    })
+                {
+                    on_target += 1;
+                }
+                *outcomes
+                    .entry(
+                        a.3.clone()
+                            .unwrap_or_else(|| "no outcome recorded".to_owned()),
+                    )
+                    .or_insert(0) += 1;
+            }
+            let attempts = i64::try_from(group.len()).unwrap_or(0);
+            #[allow(clippy::cast_precision_loss)]
+            let per = damage as f64 / attempts.max(1) as f64;
+            let mut row = vec![
+                name.clone(),
+                noun.clone(),
+                (*mode).to_owned(),
+                attempts.to_string(),
+                fraction(hit, attempts),
+                format!("{per:.1}"),
+                fraction(fatal, attempts),
+                outcomes
+                    .iter()
+                    .map(|(o, c)| format!("{o}: {c}"))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            ];
+            if aim && !location.is_empty() {
+                row.push(fraction(on_target, attempts));
+                row.push(fraction(on_target, known));
+            }
+            rows.push(row);
+        }
+        let mut cols = vec![
+            "Attack",
+            "Creature",
+            "Mode",
+            "Attempts",
+            "Hit-recorded",
+            "Dmg/attempt",
+            "Fatal",
+            "Outcomes",
+        ];
+        if aim && !location.is_empty() {
+            cols.push("On-target/attempts");
+            cols.push("On-target/known");
+        }
+        let title = format!(
+            "{} - {}{}",
+            if aim { "Aim" } else { "Accuracy" },
+            hunts.label,
+            if location.is_empty() {
+                String::new()
+            } else {
+                format!(" - assumed aim: {}", location.replace('_', " "))
+            }
+        );
+        let mut lines = section(&title, &cols, &rows);
+        if aim {
+            lines.push(String::new());
+            lines.extend(efficiency(conn, &hunts, &attacks)?);
+        }
+        return Ok(lines);
+    }
+    efficiency(conn, &hunts, &attacks)
+}
+
+/// Kill efficiency: per creature kind, attack and mode, the median
+/// attempts, seconds and damage per kill; and whether aiming took fewer.
+// The samples gathered, then the two grids over them.
+#[allow(clippy::too_many_lines)]
+fn efficiency(
+    conn: &Connection,
+    hunts: &Hunts,
+    attacks: &[AttackRow],
+) -> Result<Vec<String>, Error> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.noun, c.killed_at FROM creatures c WHERE c.hunt_id {} AND c.killed_at IS NOT NULL",
+        hunts.sql_in()
+    ))?;
+    let killed: Vec<(i64, Option<String>, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    // (noun, attack, mode, ownership) -> samples of (attempts, seconds, damage)
+    let mut samples: Samples = BTreeMap::new();
+    for (cid, noun, ended) in killed {
+        let group: Vec<&AttackRow> = attacks.iter().filter(|a| a.4 == Some(cid)).collect();
+        let Some(first) = group.first() else {
+            continue;
+        };
+        let shared: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM hits h JOIN attacks a ON a.id = h.attack_id
+             WHERE h.creature_id = ?1 AND NOT (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))",
+            params![cid],
+            |r| r.get(0),
+        )?;
+        let own: bool = conn
+            .query_row(
+                "SELECT (a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id
+                            WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))
+                 FROM creatures c JOIN attacks a ON a.id = c.killed_by_attack_id WHERE c.id = ?1",
+                params![cid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(false);
+        let modes: HashSet<bool> = group.iter().map(|a| a.2).collect();
+        let mode = if modes.len() > 1 {
+            "mixed"
+        } else if modes.contains(&true) {
+            "aimed"
+        } else {
+            "unaimed"
+        };
+        let ownership = if own {
+            if shared > 0 {
+                "shared"
+            } else {
+                "solo observed"
+            }
+        } else {
+            "assist"
+        };
+        let mut by_name: BTreeMap<&str, Vec<&AttackRow>> = BTreeMap::new();
+        for a in &group {
+            by_name.entry(a.1.as_str()).or_default().push(a);
+        }
+        for (name, xs) in by_name {
+            let marks = xs
+                .iter()
+                .map(|a| a.0.to_string())
+                .collect::<Vec<_>>()
+                .join(",");
+            let damage: i64 = conn.query_row(
+                &format!(
+                    "SELECT COALESCE(SUM(h.damage), 0) FROM hits h
+                     WHERE h.creature_id = ?1 AND h.flare_id IS NULL AND h.attack_id IN ({marks})"
+                ),
+                params![cid],
+                |r| r.get(0),
+            )?;
+            samples
+                .entry((
+                    noun.clone().unwrap_or_default(),
+                    name.to_owned(),
+                    mode.to_owned(),
+                    ownership.to_owned(),
+                ))
+                .or_default()
+                .push((
+                    i64::try_from(xs.len()).unwrap_or(0),
+                    (ended - first.6).max(0),
+                    damage,
+                ));
+        }
+    }
+    let rows: Vec<Vec<String>> = samples
+        .iter()
+        .map(|((noun, name, mode, ownership), xs)| {
+            let mut attempts: Vec<i64> = xs.iter().map(|x| x.0).collect();
+            let mut seconds: Vec<i64> = xs.iter().map(|x| x.1).collect();
+            let mut damage: Vec<i64> = xs.iter().map(|x| x.2).collect();
+            seconds.sort_unstable();
+            #[allow(
+                clippy::cast_precision_loss,
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss
+            )]
+            let p90 = seconds[((seconds.len() as f64 * 0.9).ceil() as usize).saturating_sub(1)];
+            vec![
+                noun.clone(),
+                name.clone(),
+                mode.clone(),
+                ownership.clone(),
+                xs.len().to_string(),
+                said_median(&mut attempts),
+                said_median(&mut seconds),
+                p90.to_string(),
+                said_median(&mut damage),
+            ]
+        })
+        .collect();
+    let mut lines = section(
+        &format!(
+            "Kill efficiency - {} (observed association; mixed fights separate)",
+            hunts.label
+        ),
+        &[
+            "Creature",
+            "Attack",
+            "Aim",
+            "Ownership",
+            "Kills",
+            "Median-attempts",
+            "Median-seconds",
+            "P90-seconds",
+            "Median-damage",
+        ],
+        &rows,
+    );
+    // Aimed against unaimed, where both were seen solo.
+    let mut pairs: BTreeMap<(String, String), (Vec<i64>, Vec<i64>)> = BTreeMap::new();
+    for ((noun, name, mode, ownership), xs) in &samples {
+        if ownership != "solo observed" {
+            continue;
+        }
+        let entry = pairs.entry((noun.clone(), name.clone())).or_default();
+        let attempts = xs.iter().map(|x| x.0);
+        match mode.as_str() {
+            "aimed" => entry.0.extend(attempts),
+            "unaimed" => entry.1.extend(attempts),
+            _ => {}
+        }
+    }
+    let diffs: Vec<Vec<String>> = pairs
+        .iter_mut()
+        .filter(|(_, (aimed, unaimed))| !aimed.is_empty() && !unaimed.is_empty())
+        .map(|((noun, name), (aimed, unaimed))| {
+            let diff = median(unaimed).unwrap_or(0.0) - median(aimed).unwrap_or(0.0);
+            vec![
+                noun.clone(),
+                name.clone(),
+                aimed.len().to_string(),
+                unaimed.len().to_string(),
+                format!("{diff:.1}"),
+            ]
+        })
+        .collect();
+    if !diffs.is_empty() {
+        lines.push(String::new());
+        lines.extend(section(
+            "Fewer median attempts with aiming (positive favors aiming)",
+            &[
+                "Creature",
+                "Attack",
+                "Aimed-kills",
+                "Unaimed-kills",
+                "Difference",
+            ],
+            &diffs,
+        ));
+    }
+    Ok(lines)
+}
+
+/// Control: statuses landed and their creature coverage; blind and family:
+/// the glowbark flares' blind coverage, by component and by creature kind.
+#[allow(clippy::too_many_lines)]
+fn control(conn: &Connection, hunts: &Hunts, kind: Kind) -> Result<Vec<String>, Error> {
+    let set = hunts.sql_in();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT s.flare_id, s.creature_id, s.status FROM statuses s JOIN attacks a ON a.id = s.attack_id
+         WHERE s.hunt_id {set} AND s.action = 'add' AND s.creature_id IS NOT NULL AND a.ours = 1
+           AND s.status IS NOT NULL"
+    ))?;
+    let statuses: Vec<(Option<i64>, i64, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let encountered: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM creatures c WHERE c.hunt_id {set}"),
+        [],
+        |r| r.get(0),
+    )?;
+    if kind == Kind::Control {
+        let mut by_status: BTreeMap<&str, (i64, HashSet<i64>)> = BTreeMap::new();
+        for (_, cid, status) in &statuses {
+            let e = by_status.entry(status.as_str()).or_default();
+            e.0 += 1;
+            e.1.insert(*cid);
+        }
+        let rows: Vec<Vec<String>> = by_status
+            .iter()
+            .map(|(s, (n, set))| {
+                vec![
+                    (*s).to_owned(),
+                    n.to_string(),
+                    fraction(i64::try_from(set.len()).unwrap_or(0), encountered),
+                ]
+            })
+            .collect();
+        return Ok(section(
+            &format!(
+                "Observed control - {} (applications may include repeats)",
+                hunts.label
+            ),
+            &["Status", "Events", "Creature-coverage"],
+            &rows,
+        ));
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.id, f.name, f.attack_id, COALESCE(f.creature_id, a.creature_id)
+         FROM flares f JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.ours = 1
+           AND f.name IN ('phosphorescence', 'spectral_bloom', 'glowbright')"
+    ))?;
+    let flares: Vec<(i64, String, i64, Option<i64>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut all_targets: HashSet<i64> = HashSet::new();
+    let mut all_blind: HashSet<i64> = HashSet::new();
+    let mut components: Vec<(&str, HashSet<i64>, HashSet<i64>)> = Vec::new();
+    let mut rows = Vec::new();
+    for name in ["phosphorescence", "spectral_bloom"] {
+        let fs: Vec<&(i64, String, i64, Option<i64>)> =
+            flares.iter().filter(|f| f.1 == name).collect();
+        let mut targets: HashSet<i64> = HashSet::new();
+        let mut blinded: HashSet<i64> = HashSet::new();
+        let mut opportunities: HashSet<(i64, i64)> = HashSet::new();
+        let mut applications: HashSet<(i64, i64)> = HashSet::new();
+        let (mut damage, mut fatal) = (0_i64, 0_i64);
+        for (fid, _, _, cid) in &fs {
+            let mut stmt = conn.prepare_cached(
+                "SELECT creature_id, damage, fatal FROM hits WHERE flare_id = ?1 AND creature_id IS NOT NULL",
+            )?;
+            let hs: Vec<(i64, i64, bool)> = stmt
+                .query_map(params![fid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect::<Result<_, _>>()?;
+            let mut reached: Vec<i64> = hs.iter().map(|h| h.0).collect();
+            if let Some(c) = cid {
+                reached.push(*c);
+            }
+            for t in &reached {
+                targets.insert(*t);
+                opportunities.insert((*fid, *t));
+            }
+            damage += hs.iter().map(|h| h.1).sum::<i64>();
+            fatal += i64::try_from(hs.iter().filter(|h| h.2).count()).unwrap_or(0);
+            for (_, c, _) in statuses
+                .iter()
+                .filter(|(f, _, s)| *f == Some(*fid) && s == "blind")
+            {
+                blinded.insert(*c);
+                applications.insert((*fid, *c));
+            }
+        }
+        all_targets.extend(&targets);
+        all_blind.extend(&blinded);
+        let (nt, nb) = (
+            i64::try_from(targets.len()).unwrap_or(0),
+            i64::try_from(blinded.len()).unwrap_or(0),
+        );
+        rows.push(vec![
+            name.to_owned(),
+            fs.len().to_string(),
+            nt.to_string(),
+            nb.to_string(),
+            fraction(nb, nt),
+            fraction(
+                i64::try_from(applications.len()).unwrap_or(0),
+                i64::try_from(opportunities.len()).unwrap_or(0),
+            ),
+            damage.to_string(),
+            fatal.to_string(),
+        ]);
+        components.push((name, targets, blinded));
+    }
+    let mut lines = section(
+        &format!("Photo / bloom - {}", hunts.label),
+        &[
+            "Component",
+            "Procs",
+            "Targets",
+            "Blinded",
+            "Coverage",
+            "Applications/targets",
+            "Damage",
+            "Fatal",
+        ],
+        &rows,
+    );
+    let (nt, nb) = (
+        i64::try_from(all_targets.len()).unwrap_or(0),
+        i64::try_from(all_blind.len()).unwrap_or(0),
+    );
+    lines.push(format!(
+        "Combined blind coverage: {}; session coverage: {}",
+        fraction(nb, nt),
+        fraction(nb, encountered)
+    ));
+    lines.push(
+        "Observed blind applications only; eligibility, prior blindness and missing events are not inferred."
+            .to_owned(),
+    );
+    lines.push(String::new());
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.noun FROM creatures c WHERE c.hunt_id {set}"
+    ))?;
+    let creatures: Vec<(i64, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut by_noun: BTreeMap<String, HashSet<i64>> = BTreeMap::new();
+    for (id, noun) in creatures {
+        by_noun
+            .entry(noun.unwrap_or_else(|| "(unknown)".to_owned()))
+            .or_default()
+            .insert(id);
+    }
+    let coverage: Vec<Vec<String>> = by_noun
+        .iter()
+        .map(|(noun, ids)| {
+            let count = |a: &HashSet<i64>, b: &HashSet<i64>| {
+                i64::try_from(a.intersection(b).count()).unwrap_or(0)
+            };
+            let mut row = vec![noun.clone()];
+            for (_, targets, blinded) in &components {
+                row.push(fraction(count(ids, blinded), count(ids, targets)));
+            }
+            row.push(fraction(count(ids, &all_blind), count(ids, &all_targets)));
+            row.push(fraction(
+                count(ids, &all_blind),
+                i64::try_from(ids.len()).unwrap_or(0),
+            ));
+            row
+        })
+        .collect();
+    lines.extend(section(
+        "Blind coverage by creature kind",
+        &["Creature", "Photo", "Bloom", "Combined", "Session"],
+        &coverage,
+    ));
+    let photo: HashSet<i64> = flares
+        .iter()
+        .filter(|f| f.1 == "phosphorescence")
+        .map(|f| f.2)
+        .collect();
+    let triggered: HashSet<i64> = flares
+        .iter()
+        .filter(|f| f.1 == "glowbright" && photo.contains(&f.2))
+        .map(|f| f.2)
+        .collect();
+    let spread: Vec<usize> = triggered
+        .iter()
+        .map(|aid| {
+            flares
+                .iter()
+                .filter(|f| f.2 == *aid && f.1 == "spectral_bloom")
+                .filter_map(|f| f.3)
+                .collect::<HashSet<_>>()
+                .len()
+        })
+        .collect();
+    lines.push(format!(
+        "Bloom trigger / photo-bearing attacks: {}",
+        fraction(
+            i64::try_from(triggered.len()).unwrap_or(0),
+            i64::try_from(photo.len()).unwrap_or(0)
+        )
+    ));
+    let mut tally: BTreeMap<usize, usize> = BTreeMap::new();
+    for n in &spread {
+        *tally.entry(*n).or_insert(0) += 1;
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let mean = if spread.is_empty() {
+        "-".to_owned()
+    } else {
+        format!(
+            "{:.2}",
+            spread.iter().sum::<usize>() as f64 / spread.len() as f64
+        )
+    };
+    lines.push(format!(
+        "Additional targets per trigger: {mean}; distribution: {}",
+        tally
+            .iter()
+            .map(|(n, c)| format!("{n}: {c}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    ));
+    Ok(lines)
+}
+
+/// Two hunts side by side: the latest two unless named.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn compare(conn: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let ids: Vec<i64> = if ids.is_empty() {
+        all.ids.iter().rev().take(2).rev().copied().collect()
+    } else {
+        ids.to_vec()
+    };
+    if ids.len() != 2 || !ids.iter().all(|id| all.ids.contains(id)) {
+        return Ok(vec!["cstats compare: say two hunt ids.".to_owned()]);
+    }
+    let mut rows = Vec::new();
+    for id in ids {
+        let one = Hunts {
+            ids: vec![id],
+            label: String::new(),
+            words: id.to_string(),
+        };
+        let (start, finish): (i64, Option<i64>) = conn.query_row(
+            "SELECT started_at, ended_at FROM hunts WHERE id = ?1",
+            params![id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let (kills, assists, dealt, taken) = {
+            let t = crate::report::totals_of(conn, &one)?;
+            (t.0, t.1, t.2, t.3)
+        };
+        let mut stmt = conn.prepare_cached(
+            "SELECT noun, COUNT(*) FROM creatures WHERE hunt_id = ?1 GROUP BY noun",
+        )?;
+        let mix: Vec<String> = stmt
+            .query_map(params![id], |r| {
+                Ok(format!(
+                    "{}: {}",
+                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    r.get::<_, i64>(1)?
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        let lasted = finish.map(|f| f - start);
+        let attempts: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id = ?1 AND a.ours = 1",
+            params![id],
+            |r| r.get(0),
+        )?;
+        let hits: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id = ?1 AND a.ours = 1
+             AND EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)",
+            params![id],
+            |r| r.get(0),
+        )?;
+        #[allow(clippy::cast_precision_loss)]
+        let per_minute = match lasted {
+            Some(d) if d > 0 => format!("{:.2}", 60.0 * kills as f64 / d as f64),
+            _ => "-".to_owned(),
+        };
+        rows.push(vec![
+            link(id.to_string(), format!("cstats {id}")),
+            duration(lasted),
+            kills.to_string(),
+            assists.to_string(),
+            dealt.to_string(),
+            taken.to_string(),
+            per_minute,
+            fraction(hits, attempts),
+            mix.join(", "),
+        ]);
+    }
+    Ok(section(
+        "Hunt comparison (creature mix affects results)",
+        &[
+            "Session",
+            "Duration",
+            "Kills",
+            "Assists",
+            "Dealt",
+            "Taken",
+            "Kills/min",
+            "Hit-recorded",
+            "Creatures",
+        ],
+        &rows,
+    ))
+}

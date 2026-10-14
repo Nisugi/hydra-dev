@@ -205,6 +205,8 @@ impl super::GameState {
             })
         };
         self.ship.prompted();
+        // Counted before the chunk's kills land: what its flares could reach.
+        facts.room_targets = self.creatures.targets().count();
         self.creatures.apply_chunk(&mut facts, at);
         self.combat.publish(facts);
     }

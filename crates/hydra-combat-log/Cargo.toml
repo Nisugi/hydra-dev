@@ -1,0 +1,30 @@
+[package]
+name = "hydra-combat-log"
+description = "Combat recorded: every attack, flare, hit and status the combat reader found, kept as hunts in the ledger, and reported on"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The file the hunts go to, and its tables.
+hydra-ledger = { path = "../hydra-ledger" }
+# What this crate holds, counted in a build that measures (`hydra-mem`).
+hydra-mem = { path = "../hydra-mem" }
+# The combat facts, as the reader assembled them, and the crit vocabulary.
+hydra-model = { path = "../hydra-model" }
+# The game's calendar, for the reports' clocks.
+hydra-net = { path = "../hydra-net" }
+# A session joined and its combat facts heard.
+hydra-session = { path = "../hydra-session" }
+# The rows written and read.
+rusqlite = { version = "0.37", features = ["bundled"] }
+# The recorder's task, and its idle clock.
+tokio = { version = "1", features = ["rt", "sync", "time"] }
+
+[dev-dependencies]
+# The fixtures' frames, for a hunt replayed without a game.
+hydra-protocol = { path = "../hydra-protocol" }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+
+[lints]
+workspace = true
