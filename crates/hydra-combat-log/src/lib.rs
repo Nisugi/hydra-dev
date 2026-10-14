@@ -11,18 +11,24 @@
 //! - [`recorder`]: the facts into rows, on a connection of its own.
 //! - [`task`]: the recorder on a session, and its idle clock.
 //! - [`report`]: the hunts and their numbers, as lines.
-//! - [`detail`]: the feeds and the trees: attacks and creatures one by one.
+//! - [`detail`]: the trees: attacks and creatures one by one.
+//! - [`listing`]: every attack name or creature over a scope, a page at a time.
 //! - [`analytics`]: flares, defences, HP, control, aim, efficiency, compared.
 //! - [`command`]: `.cstats`, parsed and answered.
+//! - [`catalog`]: the reports named, for a window that lists them.
 
 pub mod analytics;
+pub mod catalog;
 pub mod command;
 pub mod detail;
+pub mod listing;
 pub mod recorder;
 pub mod report;
 pub mod task;
 
-pub use command::{Asked, HELP, answer, parse};
+pub use catalog::{CATALOG, Entry, Takes};
+pub use command::{Asked, HELP, answer, parse, run};
+pub use listing::{Listing, PER_PAGE, attacks, creatures, flare_names, paged};
 pub use recorder::{IDLE_TIMEOUT, Recorder};
 pub use report::{link, linked, quick_actions, visible};
 pub use task::{Teller, start};

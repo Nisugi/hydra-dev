@@ -4,19 +4,22 @@
 use hydra_ledger::{Ledger, Who};
 
 use crate::analytics::Kind;
+use crate::listing::Listing;
 use crate::report::Scope;
 
 /// What `.cstats help` says.
 pub const HELP: &[&str] = &[
     "cstats                      the latest hunt's report",
     "cstats <id>                 that hunt's report; cstats full [<id>], every creature listed",
-    "cstats sessions [<n>]       the last hunts, a line each",
+    "cstats sessions [SCOPE]     the hunts, a line each (the last ten without a scope)",
     "cstats all | last <n>       every hunt added up, or the last n",
     "cstats abilities [SCOPE]    damage by ability, the flares, and the attacks against you",
-    "cstats attack [<name> [<n>]] the nth instance of an attack (the latest by default); attack #<id> by row; attack last [<n>], the recent feed",
-    "cstats creature [<id>|<noun> [<n>]] a creature's sequences; creature full <id>, its whole tree; creature last [<n>], the recent feed",
+    "cstats attacks [SCOPE] [recent [<n>]] [page <p>] [per <n>]  every attack name by damage, a page at a time; recent, the newest first",
+    "cstats attack [<name> [<n>]] the nth instance of an attack (the latest by default); attack #<id> by row",
+    "cstats creatures [SCOPE] [recent [<n>]] [page <p>] [per <n>]  every creature by damage, a page at a time; recent, the newest first",
+    "cstats creature <id>|<noun> [<n>]  a creature's sequences; creature full <id>, its whole tree",
     "cstats tree <id>            a spawn tree by its root attack",
-    "cstats flare [<name>]       a flare's proc rate, spread against the eligible, statuses and damage",
+    "cstats flare [<name>]       a flare's proc rate, spread against the eligible, statuses and damage; a barrier's, what it stopped; flare <name> alongside, what fires with it",
     "cstats def [<noun>]         DS, TD and UDF readings for a creature",
     "cstats hp [<noun>|<id>]     HP estimates for the creatures killed",
     "cstats blind|control|family [SCOPE]  control and photo/bloom coverage",
@@ -24,9 +27,14 @@ pub const HELP: &[&str] = &[
     "cstats accuracy|ttk [SCOPE]          hit rate, and kill efficiency",
     "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
     "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
-    "SCOPE: a hunt id, all, or last <n>; the latest hunt by default.",
+    "cstats intercepts [SCOPE]   every barrier together: of the attacks that would have hit, how many were stopped, by barrier and by attacker",
+    "SCOPE: a hunt id, all, last <n>, or between <id> <id>; the latest hunt by default.",
     "Nothing is ever sent to the game: the hunts are recorded from what the game says.",
 ];
+
+/// A word after `attacks` or `creatures` that makes it a listing rather
+/// than one by name or id.
+const LISTING_WORDS: &[&str] = &["all", "last", "between", "recent", "page", "per"];
 
 /// What was asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,20 +48,20 @@ pub enum Asked {
         /// Every creature instance listed.
         full: bool,
     },
-    /// The last hunts, a line each.
-    Sessions(usize),
+    /// The hunts over a scope, a line each.
+    Sessions(Scope),
     /// The numbers over a scope.
     Aggregate(Scope),
     /// Damage by ability over a scope.
     Abilities(Scope),
-    /// The recent own attacks.
-    RecentAttacks(usize),
+    /// Every attack name by damage, or the newest attacks, a page.
+    Attacks(Listing),
     /// One attack by row id.
     AttackById(i64),
     /// The nth instance of an attack by name, or the names.
     AttackByName(Option<String>, Option<i64>),
-    /// The recent creatures.
-    RecentCreatures(usize),
+    /// Every creature by damage, or the newest, a page.
+    Creatures(Listing),
     /// A creature's report.
     Creature {
         /// Its id or noun; the top twenty when `None`.
@@ -69,6 +77,8 @@ pub enum Asked {
     Tree(i64),
     /// A flare's analytics, or the names.
     Flare(Option<String>),
+    /// The flares that fire with one.
+    FlareAlongside(String),
     /// Defensive readings, or the nouns.
     Defense(Option<String>),
     /// HP estimates.
@@ -79,15 +89,27 @@ pub enum Asked {
     Compare(Vec<i64>),
     /// Each bark cast and its absorbs.
     Barkskin,
+    /// Every barrier together over a scope.
+    Intercepts(Scope),
 }
 
-/// The trailing scope words taken off `words`: `all`, `last <n>`, or an
-/// id; the latest hunt when none.
+/// The trailing scope words taken off `words`: `all`, `last <n>`,
+/// `between <id> <id>`, or an id; the latest hunt when none.
 fn scope_from(words: &mut Vec<String>) -> Scope {
     let last = words.last().map(|w| w.to_ascii_lowercase());
     if last.as_deref() == Some("all") {
         words.pop();
         return Scope::All;
+    }
+    if words.len() >= 3
+        && words[words.len() - 3].eq_ignore_ascii_case("between")
+        && let (Ok(a), Ok(b)) = (
+            words[words.len() - 2].parse::<i64>(),
+            words[words.len() - 1].parse::<i64>(),
+        )
+    {
+        words.truncate(words.len() - 3);
+        return Scope::Between(a, b);
     }
     if words.len() >= 2
         && words[words.len() - 2].eq_ignore_ascii_case("last")
@@ -113,12 +135,6 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
     let mut words: Vec<String> = rest.split_whitespace().map(str::to_owned).collect();
     let word = words.first().map(|w| w.to_ascii_lowercase());
     let number = |i: usize| words.get(i).and_then(|w| w.parse::<i64>().ok());
-    let count = |i: usize, default: usize| {
-        words
-            .get(i)
-            .and_then(|w| w.parse::<usize>().ok())
-            .unwrap_or(default)
-    };
     Ok(match word.as_deref() {
         None => Asked::Session {
             id: None,
@@ -133,7 +149,14 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             id: number(1),
             full: false,
         },
-        Some("sessions") => Asked::Sessions(count(1, 10)),
+        Some("sessions" | "hunts") => {
+            words.remove(0);
+            Asked::Sessions(if words.is_empty() {
+                Scope::Last(10)
+            } else {
+                scope_from(&mut words)
+            })
+        }
         Some("all") => Asked::Aggregate(Scope::All),
         Some("last") => match number(1) {
             Some(n) if n > 0 => Asked::Aggregate(Scope::Last(usize::try_from(n).unwrap_or(1))),
@@ -144,8 +167,10 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             Asked::Abilities(scope_from(&mut words))
         }
         Some("attack" | "attacks") => match words.get(1).map(|w| w.to_ascii_lowercase()) {
-            None => Asked::RecentAttacks(15),
-            Some(w) if w == "last" => Asked::RecentAttacks(count(2, 15)),
+            None => Asked::Attacks(Listing::from_words(&[], scope_from)),
+            Some(w) if LISTING_WORDS.contains(&w.as_str()) => {
+                Asked::Attacks(Listing::from_words(&words[1..], scope_from))
+            }
             Some(w) if w.starts_with('#') || w.parse::<i64>().is_ok() => {
                 match w.trim_start_matches('#').parse::<i64>() {
                     Ok(id) => Asked::AttackById(id),
@@ -155,13 +180,10 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             Some(_) => Asked::AttackByName(words.get(1).cloned(), number(2)),
         },
         Some("creature" | "creatures") => match words.get(1).map(|w| w.to_ascii_lowercase()) {
-            None => Asked::Creature {
-                arg: None,
-                idx: None,
-                full: false,
-                all: false,
-            },
-            Some(w) if w == "last" => Asked::RecentCreatures(count(2, 15)),
+            None => Asked::Creatures(Listing::from_words(&[], scope_from)),
+            Some(w) if LISTING_WORDS.contains(&w.as_str()) => {
+                Asked::Creatures(Listing::from_words(&words[1..], scope_from))
+            }
             Some(w) if w == "full" => Asked::Creature {
                 arg: words.get(2).cloned(),
                 idx: None,
@@ -182,7 +204,12 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             Some(id) => Asked::Tree(id),
             None => return Err("say the root: cstats tree <id>.".to_owned()),
         },
-        Some("flare" | "flares") => Asked::Flare(words.get(1).cloned()),
+        Some("flare" | "flares") => match (words.get(1), words.get(2)) {
+            (Some(name), Some(word)) if word.eq_ignore_ascii_case("alongside") => {
+                Asked::FlareAlongside(name.clone())
+            }
+            (name, _) => Asked::Flare(name.cloned()),
+        },
         Some("def" | "defense") => Asked::Defense(words.get(1).cloned()),
         Some("hp") => Asked::Hp(words.get(1).cloned()),
         Some("blind" | "control" | "family" | "aim" | "accuracy" | "ttk") => {
@@ -199,6 +226,10 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             Asked::Analytics(kind, scope, words.join(" "))
         }
         Some("barkskin" | "bark") => Asked::Barkskin,
+        Some("intercepts" | "intercept") => {
+            words.remove(0);
+            Asked::Intercepts(scope_from(&mut words))
+        }
         Some("compare") => {
             Asked::Compare(words[1..].iter().filter_map(|w| w.parse().ok()).collect())
         }
@@ -212,6 +243,22 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             ));
         }
     })
+}
+
+/// A whole line answered, `cstats` and its words, as a link's click or a
+/// window asks: the lines, or what was wrong.
+///
+/// # Errors
+///
+/// The line is not `cstats`, a word is not one of the commands, or the
+/// ledger cannot be read.
+pub fn run(ledger: &Ledger, who: &Who, line: &str) -> Result<Vec<String>, String> {
+    let line = line.trim().trim_start_matches(['.', ';']);
+    let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    if !word.eq_ignore_ascii_case("cstats") {
+        return Err(format!("{word} is not a combat report."));
+    }
+    answer(ledger, who, &parse(rest)?)
 }
 
 /// Answer `asked` for `who` out of `ledger`. Lines, in fixed width.
@@ -229,15 +276,15 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
             Ok(lines)
         }
         Asked::Session { id, full } => crate::report::session(conn, who, *id, *full),
-        Asked::Sessions(n) => crate::report::sessions(conn, who, *n),
+        Asked::Sessions(scope) => crate::report::sessions(conn, who, scope),
         Asked::Aggregate(scope) => crate::report::aggregate(conn, who, scope),
         Asked::Abilities(scope) => crate::report::abilities(conn, who, scope),
-        Asked::RecentAttacks(n) => crate::detail::recent_attacks(conn, who, *n),
+        Asked::Attacks(listing) => crate::listing::attacks(conn, who, listing),
         Asked::AttackById(id) => crate::detail::attack_detail(conn, *id, None),
         Asked::AttackByName(name, idx) => {
             crate::detail::attack_by_name(conn, who, name.as_deref(), *idx)
         }
-        Asked::RecentCreatures(n) => crate::detail::recent_creatures(conn, who, *n),
+        Asked::Creatures(listing) => crate::listing::creatures(conn, who, listing),
         Asked::Creature {
             arg,
             idx,
@@ -246,6 +293,7 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
         } => crate::detail::creature(conn, who, arg.as_deref(), *idx, *full, *all),
         Asked::Tree(root) => crate::detail::tree(conn, *root),
         Asked::Flare(name) => crate::analytics::flare(conn, who, name.as_deref()),
+        Asked::FlareAlongside(name) => crate::analytics::alongside(conn, who, name),
         Asked::Defense(noun) => crate::analytics::defense(conn, who, noun.as_deref()),
         Asked::Hp(arg) => crate::analytics::hp(conn, who, arg.as_deref()),
         Asked::Analytics(kind, scope, location) => {
@@ -253,6 +301,7 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
         }
         Asked::Compare(ids) => crate::analytics::compare(conn, who, ids),
         Asked::Barkskin => crate::analytics::barkskin(conn, who),
+        Asked::Intercepts(scope) => crate::analytics::intercepts(conn, who, scope),
     };
     said.map_err(|e| e.to_string())
 }

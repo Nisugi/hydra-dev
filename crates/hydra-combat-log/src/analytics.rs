@@ -10,8 +10,8 @@ use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::report::{
-    Error, Hunts, INBOUND, INTERCEPTED, LANDED, Scope, duration, fraction, grid, link, resolve,
-    section,
+    Error, Hunts, INBOUND, INTERCEPTED, LANDED, REACTIVE_FLARES, Scope, duration, fraction, grid,
+    link, resolve, section,
 };
 
 fn pct(num: i64, den: i64) -> String {
@@ -124,7 +124,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         params![real],
         |r| r.get(0),
     )?;
-    let hunts: i64 = conn.query_row(
+    let hunts_fired: i64 = conn.query_row(
         &format!("SELECT COUNT(DISTINCT a.hunt_id) FROM flares f {ours} WHERE f.name = ?1"),
         params![real],
         |r| r.get(0),
@@ -172,32 +172,8 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         |r| r.get(0),
     )?;
     if inbound_procs > 0 {
-        // A reactive flare: its rate over every swing at us, and over the
-        // ones that would have hit, which an intercept certifies.
-        let inbound_swings: i64 = conn.query_row(
-            &format!("SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"),
-            [],
-            |r| r.get(0),
-        )?;
-        let would_hit: i64 = conn.query_row(
-            &format!(
-                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
-                 AND ({LANDED} OR {INTERCEPTED})"
-            ),
-            [],
-            |r| r.get(0),
-        )?;
-        rate_rows.push((
-            "(inbound attacks on us)".to_owned(),
-            inbound_swings,
-            inbound_procs,
-        ));
-        rate_rows.push((
-            "(inbound that would have hit)".to_owned(),
-            would_hit,
-            inbound_procs,
-        ));
-        rate_rows.sort_by_key(|(_, _, fired)| std::cmp::Reverse(*fired));
+        // A barrier, not a weapon's flare: its own shape.
+        return reactive_flare(conn, &all, &real, procs, hunts_fired);
     }
     let grouped = |sql: &str| -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = conn.prepare(sql)?;
@@ -222,11 +198,6 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     let weapons = grouped(&format!(
         "SELECT f.weapon, COUNT(*) FROM flares f {ours} WHERE f.name = ?1 AND f.weapon IS NOT NULL GROUP BY f.weapon ORDER BY 2 DESC"
     ))?;
-    let companions = grouped(&format!(
-        "SELECT f2.name, COUNT(DISTINCT f.attack_id) FROM flares f {ours}
-         JOIN flares f2 ON f2.attack_id = f.attack_id AND f2.name <> f.name
-         WHERE f.name = ?1 GROUP BY f2.name ORDER BY 2 DESC LIMIT 6"
-    ))?;
     let mut stmt = conn.prepare(&format!(
         "SELECT h.damage, h.crit_rank, h.location, h.fatal
          FROM hits h JOIN flares f ON f.id = h.flare_id JOIN attacks a ON a.id = h.attack_id
@@ -244,7 +215,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         real.replace('_', " ").to_uppercase()
     )];
     lines.push(format!(
-        "  {:<28} Sessions: {hunts}",
+        "  {:<28} Sessions: {hunts_fired}",
         format!("Procs: {procs}")
     ));
     if let Some((attack, swings, fired)) = rate_rows.first() {
@@ -334,12 +305,13 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
             listed(&children, &|(a, c)| format!("{c} {a}"))
         ));
     }
-    if !companions.is_empty() {
-        lines.push(format!(
-            "  Fires alongside: {}",
-            listed(&companions, &|(f, c)| format!("{f} {}", pct(*c, procs)))
-        ));
-    }
+    lines.push(format!(
+        "  {}: the flares that fire with it, and how often.",
+        link(
+            "[fires alongside]",
+            format!("cstats flare {real} alongside")
+        )
+    ));
     if !rate_rows.is_empty() {
         lines.push(String::new());
         lines.push("Proc rate by attack:".to_owned());
@@ -1309,20 +1281,9 @@ struct Bark {
     crumbled: bool,
 }
 
-/// Every bark cast: its absorbs grouped by the messages alone. An absorb
-/// that crumbled ends the bark; one that endured keeps it while the next
-/// comes within the cooldown, since nothing could be cast inside it.
-///
-/// # Errors
-///
-/// The file cannot be read.
-// The absorbs grouped, then a row per bark: one walk, read in order.
-#[allow(clippy::too_many_lines)]
-pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
-    let Some(all) = resolve(conn, who, &Scope::All)? else {
-        return Ok(vec!["No hunts recorded yet.".to_owned()]);
-    };
-    let set = all.sql_in();
+/// The barks cast over the hunts `set` names, each with its absorbs: a
+/// crumble ends one, a gap past the cooldown starts another.
+fn bark_casts(conn: &Connection, set: &str) -> Result<Vec<Bark>, Error> {
     let mut stmt = conn.prepare(&format!(
         "SELECT a.occurred_at, f.outcome FROM flares f JOIN attacks a ON a.id = f.attack_id
          WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = 'barkskin' ORDER BY a.occurred_at, f.id"
@@ -1335,9 +1296,6 @@ pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
             ))
         })?
         .collect::<Result<_, _>>()?;
-    if absorbs.is_empty() {
-        return Ok(vec!["No barkskin absorbs recorded.".to_owned()]);
-    }
     let mut barks: Vec<Bark> = Vec::new();
     for (at, kind) in &absorbs {
         let fresh = barks
@@ -1369,11 +1327,33 @@ pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
         }
         bark.crumbled = kind.ends_with("crumbled");
     }
+    Ok(barks)
+}
+
+/// Every bark cast: its absorbs grouped by the messages alone. An absorb
+/// that crumbled ends the bark; one that endured keeps it while the next
+/// comes within the cooldown, since nothing could be cast inside it.
+///
+/// # Errors
+///
+/// The file cannot be read.
+// The absorbs grouped, then a row per bark: one walk, read in order.
+#[allow(clippy::too_many_lines)]
+pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = all.sql_in();
+    let barks = bark_casts(conn, &set)?;
+    if barks.is_empty() {
+        return Ok(vec!["No barkskin absorbs recorded.".to_owned()]);
+    }
+    let absorbs: i64 = barks.iter().map(|b| b.absorbs).sum();
     let mut rows = Vec::new();
     for (i, b) in barks.iter().enumerate() {
         let (swings, would_hit): (i64, i64) = conn.query_row(
             &format!(
-                "SELECT COUNT(*), SUM({LANDED} OR {INTERCEPTED}) FROM attacks a
+                "SELECT COUNT(*), COALESCE(SUM({LANDED} OR {INTERCEPTED}), 0) FROM attacks a
                  WHERE a.hunt_id {set} AND {INBOUND} AND a.occurred_at BETWEEN ?1 AND ?2"
             ),
             params![b.began, b.ended],
@@ -1392,7 +1372,7 @@ pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
             would_hit.to_string(),
         ]);
     }
-    let total = i64::try_from(absorbs.len()).unwrap_or(0);
+    let total = absorbs;
     let endured = barks.iter().map(|b| b.endured).sum::<i64>();
     let mut lines = section(
         "Barkskin, each bark cast (grouped by its absorbs: a crumble ends one, a gap past the cooldown starts another)",
@@ -1422,4 +1402,313 @@ pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
             .to_owned(),
     );
     Ok(lines)
+}
+
+/// The barrier a reactive flare is, said plainly.
+fn barrier_name(flare: &str) -> &str {
+    match flare {
+        "barkskin" => "barkskin",
+        "mirror_image_def" => "mirror image",
+        "wthorns640_block" => "wall of thorns",
+        "sward319" => "spirit warding shield",
+        "edefenseiii414_lorebenefit" => "stone barrier",
+        other => other,
+    }
+}
+
+/// Every intercept together: of the creature attacks at us, how many would
+/// have hit and how many something of ours stopped; then by barrier, and
+/// by attacker.
+///
+/// # Errors
+///
+/// The file cannot be read.
+#[allow(clippy::too_many_lines)]
+pub fn intercepts(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, Error> {
+    let Some(hunts) = resolve(conn, who, scope)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = hunts.sql_in();
+    let (all, landed, intercepted): (i64, i64, i64) = conn.query_row(
+        &format!(
+            "SELECT COUNT(*), COALESCE(SUM({LANDED}), 0), COALESCE(SUM({INTERCEPTED}), 0)
+             FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"
+        ),
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    let would_hit = landed + intercepted;
+    let mut lines = vec![
+        format!("=== INTERCEPTS - {} ===", hunts.label),
+        format!(
+            "  Creature attacks at you: {all}    would have hit: {would_hit}    missed: {}",
+            all - would_hit
+        ),
+        format!(
+            "  Intercepted: {}    landed: {landed}",
+            fraction(intercepted, would_hit)
+        ),
+        String::new(),
+    ];
+    // By barrier: the reactive flare on each intercepted attack; bark with
+    // how its absorbs ended.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.name, COUNT(*),
+            COALESCE(SUM(f.outcome LIKE '%endured'), 0), COALESCE(SUM(f.outcome LIKE '%crumbled'), 0)
+         FROM flares f JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND {INBOUND} AND f.ours = 1 AND f.name IN {REACTIVE_FLARES}
+         GROUP BY f.name ORDER BY 2 DESC"
+    ))?;
+    let named: Vec<(String, i64, i64, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut rows: Vec<Vec<String>> = named
+        .iter()
+        .map(|(name, n, endured, crumbled)| {
+            let how = if name == "barkskin" {
+                format!("{endured} endured, {crumbled} crumbled")
+            } else {
+                String::new()
+            };
+            vec![
+                link(barrier_name(name), format!("cstats flare {name}")),
+                n.to_string(),
+                fraction(*n, intercepted),
+                how,
+            ]
+        })
+        .collect();
+    let unnamed = intercepted - named.iter().map(|n| n.1).sum::<i64>();
+    if unnamed > 0 {
+        rows.push(vec![
+            "(the game's intercept, barrier unnamed)".to_owned(),
+            unnamed.to_string(),
+            fraction(unnamed, intercepted),
+            String::new(),
+        ]);
+    }
+    lines.extend(section(
+        "By barrier:",
+        &["Barrier", "Intercepts", "Share", "Endings"],
+        &rows,
+    ));
+    // By attacker: who the barriers saved us from, and who got through.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT COALESCE(a.attacker, '(unknown)'), COUNT(*),
+            COALESCE(SUM({LANDED}), 0), COALESCE(SUM({INTERCEPTED}), 0)
+         FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
+         GROUP BY 1 ORDER BY 2 DESC LIMIT 25"
+    ))?;
+    let rows: Vec<Vec<String>> = stmt
+        .query_map([], |r| {
+            let attacker: String = r.get(0)?;
+            let n: i64 = r.get(1)?;
+            let landed: i64 = r.get(2)?;
+            let stopped: i64 = r.get(3)?;
+            Ok(vec![
+                attacker,
+                n.to_string(),
+                (landed + stopped).to_string(),
+                stopped.to_string(),
+                landed.to_string(),
+                fraction(stopped, landed + stopped),
+            ])
+        })?
+        .collect::<Result<_, _>>()?;
+    lines.push(String::new());
+    lines.extend(section(
+        "By attacker (the most attacks first):",
+        &[
+            "Attacker",
+            "Attacks",
+            "Would-hit",
+            "Intercepted",
+            "Landed",
+            "Stopped",
+        ],
+        &rows,
+    ));
+    Ok(lines)
+}
+
+/// The attack names that are spells, from the definitions: a creature's
+/// cast is magical whether it rolled AS as a bolt or CS as a warding.
+fn spell_names() -> Vec<String> {
+    hydra_model::state::combat::defs::defs()
+        .family("attack")
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.extra("group"),
+                Some("spell" | "wiki_spell" | "third_person_spell")
+            )
+        })
+        .map(|d| d.name.replace('\'', "''"))
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect()
+}
+
+/// A barrier's report: of the attacks on us that would have hit, physical
+/// and magical, how many it absorbed; how each absorb ended; and for bark,
+/// its casts.
+fn reactive_flare(
+    conn: &Connection,
+    hunts: &Hunts,
+    real: &str,
+    procs: i64,
+    hunts_fired: i64,
+) -> Result<Vec<String>, Error> {
+    let set = hunts.sql_in();
+    let spells = spell_names()
+        .iter()
+        .map(|n| format!("'{n}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let magical = format!(
+        "(a.name IN ({spells}) OR a.via = 'cast' OR EXISTS (SELECT 1 FROM resolutions r \
+         WHERE r.attack_id = a.id AND r.flare_id IS NULL AND r.type = 'cs_td'))"
+    );
+    let mut lines = vec![format!("=== {} ===", barrier_name(real).to_uppercase())];
+    if real == "barkskin" {
+        let barks = bark_casts(conn, &set)?;
+        let most = barks.iter().map(|b| b.absorbs).max().unwrap_or(0);
+        lines.push(format!(
+            "Absorbs: {procs} in {hunts_fired} hunts, {} casts; the most by one bark: {most}  {}",
+            barks.len(),
+            link("[casts]", "cstats barkskin")
+        ));
+    } else {
+        lines.push(format!("Intercepts: {procs} in {hunts_fired} hunts"));
+    }
+    let mut rows = Vec::new();
+    for (kind, test) in [
+        ("physical", format!("NOT {magical}")),
+        ("magical", magical.clone()),
+    ] {
+        let would_hit: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
+                 AND ({LANDED} OR {INTERCEPTED}) AND {test}"
+            ),
+            [],
+            |r| r.get(0),
+        )?;
+        let absorbed: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id
+                 WHERE a.hunt_id {set} AND {INBOUND} AND f.ours = 1 AND f.name = ?1
+                 AND {}",
+                if real == "barkskin" {
+                    format!("f.outcome LIKE '{kind}%'")
+                } else {
+                    test.clone()
+                }
+            ),
+            params![real],
+            |r| r.get(0),
+        )?;
+        rows.push(vec![
+            kind.to_owned(),
+            would_hit.to_string(),
+            absorbed.to_string(),
+            pct(absorbed, would_hit),
+        ]);
+    }
+    lines.push(String::new());
+    lines.extend(section(
+        "Attacks on you that would have hit:",
+        &["Kind", "Would-hit", "Absorbed", "Share"],
+        &rows,
+    ));
+    if real == "barkskin" {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT f.outcome, COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = 'barkskin' GROUP BY f.outcome"
+        ))?;
+        let counts: std::collections::BTreeMap<String, i64> = stmt
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                    r.get(1)?,
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        lines.push(String::new());
+        lines.push("Endings:".to_owned());
+        for kind in [
+            "physical_endured",
+            "physical_crumbled",
+            "magical_endured",
+            "magical_crumbled",
+        ] {
+            lines.push(format!(
+                "  {:<20} {}",
+                kind.replace('_', ", "),
+                counts.get(kind).copied().unwrap_or(0)
+            ));
+        }
+    }
+    lines.push(String::new());
+    lines.push(format!(
+        "{}  {}",
+        link(
+            "[fires alongside]",
+            format!("cstats flare {real} alongside")
+        ),
+        link("[intercepts]", format!("cstats intercepts {}", hunts.words))
+    ));
+    Ok(lines)
+}
+
+/// The flares that fire with `name`, and how often: one count per attack
+/// they shared, so an area flare's extra rows cannot push a share past
+/// every firing.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn alongside(conn: &Connection, who: &Who, name: &str) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = all.sql_in();
+    let name = name.trim().trim_end_matches('*');
+    let procs: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = ?1"
+        ),
+        params![name],
+        |r| r.get(0),
+    )?;
+    if procs == 0 {
+        return Ok(vec![format!("No flare named '{name}'.")]);
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f2.name, COUNT(DISTINCT f.attack_id) FROM flares f
+         JOIN attacks a ON a.id = f.attack_id
+         JOIN flares f2 ON f2.attack_id = f.attack_id AND f2.name <> f.name
+         WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = ?1
+         GROUP BY f2.name ORDER BY 2 DESC"
+    ))?;
+    let rows: Vec<Vec<String>> = stmt
+        .query_map(params![name], |r| {
+            let other: String = r.get(0)?;
+            let n: i64 = r.get(1)?;
+            Ok(vec![
+                link(&other, format!("cstats flare {other}")),
+                n.to_string(),
+                pct(n, procs),
+            ])
+        })?
+        .collect::<Result<_, _>>()?;
+    if rows.is_empty() {
+        return Ok(vec![format!("{name} fired alone, every time.")]);
+    }
+    Ok(section(
+        &format!("Fires alongside {name} ({procs} firings):"),
+        &["Flare", "Together", "Of its firings"],
+        &rows,
+    ))
 }

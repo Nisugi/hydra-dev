@@ -118,8 +118,8 @@ pub fn quick_actions(hunts: Option<&Hunts>) -> Vec<String> {
             link("[sessions]", "cstats sessions"),
             link("[all hunts]", "cstats all"),
             link("[abilities]", format!("cstats abilities{words}")),
-            link("[recent attacks]", "cstats attack last 20"),
-            link("[creatures]", "cstats creature last 20"),
+            link("[attacks]", format!("cstats attacks{words}")),
+            link("[creatures]", format!("cstats creatures{words}")),
             link("[flares]", "cstats flare"),
             link("[defenses]", "cstats def"),
             link("[hp]", format!("cstats hp{one}")),
@@ -207,6 +207,8 @@ pub enum Scope {
     All,
     /// The last N.
     Last(usize),
+    /// Every hunt from one id to another, both in.
+    Between(i64, i64),
 }
 
 /// The hunts resolved: their ids, and a label for the title.
@@ -292,11 +294,20 @@ pub fn resolve(conn: &Connection, who: &Who, scope: &Scope) -> Result<Option<Hun
             };
             Some(Hunts { ids, label, words })
         }
+        Scope::Between(a, b) => {
+            let (a, b) = (*a.min(b), *a.max(b));
+            let ids: Vec<i64> = all.into_iter().filter(|id| (a..=b).contains(id)).collect();
+            (!ids.is_empty()).then(|| Hunts {
+                label: format!("SESSIONS #{a}-#{b} ({})", ids.len()),
+                ids,
+                words: format!("between {a} {b}"),
+            })
+        }
     })
 }
 
 /// A hit we dealt: its attack is ours, or it rode a flare of ours.
-const OWN_HIT: &str =
+pub(crate) const OWN_HIT: &str =
     "(a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))";
 /// Damage we dealt to a creature.
 const OUR_DMG: &str = "h.creature_id IS NOT NULL AND (a.ours = 1 OR EXISTS (SELECT 1 FROM flares f WHERE f.id = h.flare_id AND f.ours = 1))";
@@ -304,17 +315,31 @@ const OUR_DMG: &str = "h.creature_id IS NOT NULL AND (a.ours = 1 OR EXISTS (SELE
 /// ours on creature `c` rode it.
 const OUR_KILL: &str = "(a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))";
 
-/// An inbound attack that was ours to receive: not a nearby player's, not
-/// an unowned tick.
-pub const INBOUND: &str = "a.inbound = 1 AND a.foreign_caster = 0 AND a.unowned = 0";
-/// An inbound attack a reactive flare of ours took: it would have hit.
-pub const INTERCEPTED: &str = "EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 \
-    AND f.name IN ('barkskin', 'mirror_image_def', 'wthorns640_block'))";
+/// A creature's attack at us: not a nearby player's, not an unowned tick,
+/// and not what we do to ourselves (the thorns' recoil) or the room does
+/// (the cold), which the reader files as inbound from `self` and
+/// `environment`.
+pub const INBOUND: &str = "a.inbound = 1 AND a.foreign_caster = 0 AND a.unowned = 0 \
+    AND COALESCE(a.attacker, '') NOT IN ('self', 'environment')";
+/// The flares that stop a creature's attack on us, by name: bark, the
+/// image, the thorns' block, the evanescent shield, the stone barrier.
+pub const REACTIVE_FLARES: &str = "('barkskin', 'mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit')";
+/// An inbound attack something of ours took before it landed: the game's
+/// own intercept outcome, or a reactive flare of ours on it. It would have
+/// hit.
+pub const INTERCEPTED: &str = concat!(
+    "(a.outcome = 'intercept' OR EXISTS (SELECT 1 FROM flares f ",
+    "WHERE f.attack_id = a.id AND f.ours = 1 AND f.name IN ",
+    "('barkskin', 'mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit')))"
+);
 /// An inbound attack that landed: a hit on us, or an outcome of hit, and
 /// not intercepted.
-pub const LANDED: &str = "NOT EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 \
-    AND f.name IN ('barkskin', 'mirror_image_def', 'wthorns640_block')) \
-    AND (a.outcome = 'hit' OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))";
+pub const LANDED: &str = concat!(
+    "NOT (a.outcome = 'intercept' OR EXISTS (SELECT 1 FROM flares f ",
+    "WHERE f.attack_id = a.id AND f.ours = 1 AND f.name IN ",
+    "('barkskin', 'mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit'))) ",
+    "AND (a.outcome = 'hit' OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))"
+);
 
 /// Inbound attacks over `hunts`: all, landed, missed and intercepted.
 ///
@@ -576,8 +601,8 @@ pub fn totals_of(conn: &Connection, hunts: &Hunts) -> Result<(i64, i64, i64, i64
 /// # Errors
 ///
 /// The file cannot be read.
-pub fn sessions(conn: &Connection, who: &Who, n: usize) -> Result<Vec<String>, Error> {
-    let Some(all) = resolve(conn, who, &Scope::Last(n))? else {
+pub fn sessions(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, scope)? else {
         return Ok(vec!["No hunts recorded yet.".to_owned()]);
     };
     let mut rows = Vec::new();
@@ -602,7 +627,7 @@ pub fn sessions(conn: &Connection, who: &Who, n: usize) -> Result<Vec<String>, E
         ]);
     }
     Ok(section(
-        &format!("Last {} hunts (cstats <id> for one):", rows.len()),
+        &format!("Hunts - {} (cstats <id> for one):", all.label),
         &[
             "ID",
             "Started At",
@@ -871,11 +896,11 @@ pub fn abilities(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Stri
     let mut lines = vec![format!("=== ABILITIES - {} ===", hunts.label)];
     let mut stmt = conn.prepare(&format!(
         "SELECT a.name, a.parent, COUNT(*),
-            SUM(EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)),
-            SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)),
-            SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)),
-            SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL AND h.crit_rank IS NOT NULL)),
-            SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL AND h.fatal = 1))
+            COALESCE(SUM(EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)), 0),
+            COALESCE(SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)), 0),
+            COALESCE(SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL)), 0),
+            COALESCE(SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL AND h.crit_rank IS NOT NULL)), 0),
+            COALESCE(SUM((SELECT COUNT(*) FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.creature_id IS NOT NULL AND h.fatal = 1)), 0)
          FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1
          GROUP BY a.name, a.parent ORDER BY 6 DESC"
     ))?;
@@ -952,9 +977,9 @@ pub fn abilities(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Stri
     }
     let mut stmt = conn.prepare(&format!(
         "SELECT a.name, a.attacker, COUNT(*),
-            SUM({LANDED}), SUM({INTERCEPTED}),
+            COALESCE(SUM({LANDED}), 0), COALESCE(SUM({INTERCEPTED}), 0),
             GROUP_CONCAT(DISTINCT a.outcome),
-            SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))
+            COALESCE(SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL)), 0)
          FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
          GROUP BY a.name, a.attacker ORDER BY 3 DESC"
     ))?;

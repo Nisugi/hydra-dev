@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use hydra_combat_log::Recorder;
+use hydra_combat_log::{Listing, Recorder};
 use hydra_ledger::{Ledger, Who};
 use hydra_model::GameState;
 use hydra_model::crit::CritTables;
@@ -160,17 +160,52 @@ fn every_report_answers_over_a_replayed_hunt() {
             id: Some(99),
             full: false,
         },
-        Asked::Sessions(10),
+        Asked::Sessions(Scope::Last(10)),
+        Asked::Sessions(Scope::Between(1, 2)),
         Asked::Aggregate(Scope::All),
         Asked::Aggregate(Scope::Last(2)),
         Asked::Abilities(Scope::Latest),
         Asked::Abilities(Scope::All),
-        Asked::RecentAttacks(20),
+        Asked::Attacks(Listing {
+            scope: Scope::All,
+            recent: None,
+            page: 1,
+            per: 5,
+        }),
+        Asked::Attacks(Listing {
+            scope: Scope::Latest,
+            recent: Some(None),
+            page: 2,
+            per: 5,
+        }),
+        Asked::Attacks(Listing {
+            scope: Scope::Latest,
+            recent: Some(Some(3)),
+            page: 1,
+            per: 20,
+        }),
         Asked::AttackById(1),
         Asked::AttackById(9999),
         Asked::AttackByName(None, None),
         Asked::AttackByName(Some("unknown".into()), None),
-        Asked::RecentCreatures(20),
+        Asked::Creatures(Listing {
+            scope: Scope::All,
+            recent: None,
+            page: 1,
+            per: 5,
+        }),
+        Asked::Creatures(Listing {
+            scope: Scope::All,
+            recent: Some(None),
+            page: 1,
+            per: 5,
+        }),
+        Asked::Creatures(Listing {
+            scope: Scope::All,
+            recent: Some(Some(2)),
+            page: 1,
+            per: 20,
+        }),
         Asked::Creature {
             arg: None,
             idx: None,
@@ -198,6 +233,8 @@ fn every_report_answers_over_a_replayed_hunt() {
         Asked::Tree(1),
         Asked::Flare(None),
         Asked::Flare(Some("nothing".into())),
+        Asked::Flare(Some("barkskin".into())),
+        Asked::FlareAlongside("nothing".into()),
         Asked::Defense(None),
         Asked::Defense(Some(noun.clone())),
         Asked::Hp(None),
@@ -212,6 +249,8 @@ fn every_report_answers_over_a_replayed_hunt() {
         Asked::Compare(vec![]),
         Asked::Compare(vec![1, 2]),
         Asked::Barkskin,
+        Asked::Intercepts(Scope::All),
+        Asked::Intercepts(Scope::Latest),
     ];
     for ask in asked {
         let said = answer(&ledger, &who(), &ask);
@@ -231,5 +270,91 @@ fn every_report_answers_over_a_replayed_hunt() {
     assert!(
         said.iter().any(|l| l.contains(&noun.to_uppercase())),
         "{said:#?}"
+    );
+}
+
+/// Every report the catalogue names is one the parser knows, with each kind
+/// of argument it says it takes; and a line run is the same as parsed and
+/// answered.
+#[test]
+fn every_catalogued_report_parses_with_what_it_takes() {
+    use hydra_combat_log::{CATALOG, Takes};
+    for entry in CATALOG {
+        let arguments: &[&str] = match entry.takes {
+            Takes::Nothing => &[""],
+            Takes::Scope => &["", "all", "last 3", "7", "between 2 5"],
+            Takes::Name => &["", "warg"],
+        };
+        for argument in arguments {
+            let line = entry.command(argument);
+            let rest = line.trim_start_matches("cstats").trim();
+            assert!(
+                hydra_combat_log::parse(rest).is_ok(),
+                "{}: `{line}` does not parse",
+                entry.name
+            );
+        }
+        assert!(entry.matches(entry.name));
+        assert!(
+            entry.matches(
+                &entry
+                    .blurb
+                    .split_whitespace()
+                    .next()
+                    .unwrap_or_default()
+                    .to_uppercase()
+            )
+        );
+    }
+    assert!(
+        hydra_combat_log::CATALOG
+            .iter()
+            .any(|e| e.matches("barrier stopped"))
+    );
+    assert!(!hydra_combat_log::CATALOG.iter().any(|e| e.matches("zebra")));
+}
+
+/// The listing words are read and said back; the page a title says is
+/// read off it.
+#[test]
+fn listing_words_are_read_and_said_back() {
+    use hydra_combat_log::Asked;
+    use hydra_combat_log::report::Scope;
+    let Ok(Asked::Attacks(listing)) = hydra_combat_log::parse("attacks all recent page 3 per 50")
+    else {
+        panic!("a listing");
+    };
+    assert_eq!(
+        listing,
+        Listing {
+            scope: Scope::All,
+            recent: Some(None),
+            page: 3,
+            per: 50
+        }
+    );
+    assert_eq!(listing.words(), "recent page 3 per 50");
+    assert!(matches!(
+        hydra_combat_log::parse("creatures between 2 5 recent 7"),
+        Ok(Asked::Creatures(Listing {
+            scope: Scope::Between(2, 5),
+            recent: Some(Some(7)),
+            page: 1,
+            per: 20
+        }))
+    ));
+    assert!(matches!(
+        hydra_combat_log::parse("attack fire 2"),
+        Ok(Asked::AttackByName(Some(_), Some(2)))
+    ));
+    assert_eq!(
+        hydra_combat_log::paged(&[
+            "Attacks by damage - ALL 3 SESSIONS (page 2 of 7, 20 a page, 130 rows)".to_owned()
+        ]),
+        Some((2, 7))
+    );
+    assert_eq!(
+        hydra_combat_log::paged(&["No attacks recorded.".to_owned()]),
+        None
     );
 }
