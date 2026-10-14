@@ -15,12 +15,14 @@
 //! - [`report`]: lines from rows.
 //! - [`command`]: `.exp`, parsed and answered.
 
+pub mod catalog;
 pub mod command;
 pub mod levels;
 pub mod recorder;
 pub mod report;
 pub mod tracker;
 
-pub use command::{Asked, HELP, answer, parse};
-pub use recorder::start;
-pub use tracker::{BOUNTY_WINDOW, INSTANT_THRESHOLD, Tracker};
+pub use catalog::{CATALOG, Entry, Takes};
+pub use command::{Asked, HELP, answer, parse, read, run};
+pub use recorder::{names_a_snapshot, start};
+pub use tracker::{BOUNTY_WINDOW, Tracker};

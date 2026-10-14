@@ -19,7 +19,8 @@ use crate::tracker::Tracker;
 
 /// A line the model takes favor or resource points from. The recorder only
 /// notices the line; the model reads it.
-fn names_a_snapshot(text: &str) -> bool {
+#[must_use]
+pub fn names_a_snapshot(text: &str) -> bool {
     text.contains("Voln Favor:") || text.contains("(Weekly)") || text.starts_with("Suffused ")
 }
 

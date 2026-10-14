@@ -2458,6 +2458,7 @@ dependencies = [
  "hydra-cast",
  "hydra-gui",
  "hydra-host",
+ "hydra-import",
  "hydra-lich",
  "hydra-map",
  "hydra-mem",
@@ -2556,6 +2557,9 @@ dependencies = [
  "gilrs",
  "gs_base",
  "hydra-board",
+ "hydra-combat-log",
+ "hydra-exp",
+ "hydra-ledger",
  "hydra-map",
  "hydra-mem",
  "hydra-model",
@@ -2591,6 +2595,19 @@ dependencies = [
  "hydra-session",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hydra-import"
+version = "0.1.0-beta.3"
+dependencies = [
+ "hydra-combat-log",
+ "hydra-exp",
+ "hydra-ledger",
+ "hydra-model",
+ "hydra-net",
+ "hydra-protocol",
+ "tokio",
 ]
 
 [[package]]

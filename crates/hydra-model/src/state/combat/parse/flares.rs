@@ -35,7 +35,9 @@ impl Cursor<'_> {
         };
         ctx.line_flare = true;
         self.announced.push((ctx.index, fl.name.clone()));
-        let shipped = fl.shipped;
+        // A reactive flare of the main table is the attack's own, as a
+        // mirror-table one is: it must not resume a swing of ours.
+        let shipped = fl.shipped && !fl.reactive;
         let ours = fl.is_ours();
         let mut flare = FlareEvent {
             name: fl.name,
@@ -53,6 +55,7 @@ impl Cursor<'_> {
             outcomes: Vec::new(),
             resolutions: Vec::new(),
             kind: fl.kind,
+            reactive: fl.reactive,
             pre: false,
             line: ctx.index,
             held: false,

@@ -12,7 +12,7 @@ pub const HELP: &[&str] = &[
     "exp today              today's totals, since midnight on the game's clock",
     "exp hour               the last hour's gains and rate",
     "exp daily              ten days of totals, a line each",
-    "exp last               the last ten pulses; exp instant, the last ten lumps and bounties",
+    "exp last               the last ten pulses; exp instant, the last ten bounties, brooch rubs and lumps",
     "exp timing             how far apart the pulses came",
     "exp level              the level reached, what is left, and when at today's pace",
     "exp favor              Voln favor as last seen; exp resource, the profession's points",
@@ -160,8 +160,8 @@ pub fn parse_time(text: &str, now: i64) -> Option<i64> {
     Some(eastern::midnight(date) + h * 3600 + m * 60 + s)
 }
 
-/// Answer `asked` for `who` out of `ledger`, writing through `writer` when
-/// something is added, at `now`. Lines, in fixed width.
+/// Answer `asked` for `who` out of `ledger`, at `now`. Lines, in fixed
+/// width. The reports read; `addgain`, `clean` and `reset` write.
 ///
 /// # Errors
 ///
@@ -173,45 +173,8 @@ pub fn answer(
     asked: &Asked,
     now: i64,
 ) -> Result<Vec<String>, String> {
-    let name = who.character.as_str();
     let reader = ledger.reader().map_err(|e| e.to_string())?;
-    let day = report::day_start(now);
-    let read = |from: i64, to: i64| reader.pulses(who, from, to).map_err(|e| e.to_string());
     Ok(match *asked {
-        Asked::Help => HELP.iter().map(|&l| l.to_owned()).collect(),
-        Asked::Session => {
-            let rows = read(now - eastern::DAY, i64::MAX)?;
-            report::session(name, &rows)
-        }
-        Asked::Last(only_instant) => {
-            let mut rows = reader
-                .last_pulses(who, if only_instant { 1000 } else { SHOWN })
-                .map_err(|e| e.to_string())?;
-            if only_instant {
-                rows.retain(|p| matches!(p.source, Source::Instant | Source::Bounty));
-                rows.truncate(SHOWN);
-            }
-            report::last(name, &rows, only_instant)
-        }
-        Asked::Today => report::today(name, &read(day, i64::MAX)?),
-        Asked::Hour => report::hour(name, &read(now - eastern::HOUR, i64::MAX)?),
-        Asked::Daily => report::daily(&read(now - 10 * eastern::DAY, i64::MAX)?, now),
-        Asked::Timing => {
-            let rows = reader.last_pulses(who, TIMED).map_err(|e| e.to_string())?;
-            report::timing(&rows)
-        }
-        Asked::Level => {
-            let latest = reader.last_pulses(who, 1).map_err(|e| e.to_string())?;
-            report::level(name, latest.first(), &read(day, i64::MAX)?, now)
-        }
-        Asked::Snapshots(kind) => {
-            let latest = reader.latest_snapshots(who).map_err(|e| e.to_string())?;
-            let today = reader
-                .snapshots(who, kind, day, i64::MAX)
-                .map_err(|e| e.to_string())?;
-            report::snapshots(kind, &latest, &today)
-        }
-        Asked::Report(from, to) => report::range(name, &read(from, to + 1)?, from, to),
         Asked::AddGain(gain) => {
             let latest = reader.last_pulses(who, 1).map_err(|e| e.to_string())?;
             let (exp, axp) = latest.first().map_or((0, 0), |p| (p.exp, p.axp));
@@ -225,6 +188,7 @@ pub fn answer(
                 axp,
                 exp_gained: gain,
                 axp_gained: 0,
+                instant: 0,
                 fxp: None,
                 fxp_max: None,
                 until_next: None,
@@ -251,6 +215,78 @@ pub fn answer(
         Asked::ConfirmReset => {
             let dropped = ledger.prune_pulses(who, true).map_err(|e| e.to_string())?;
             vec![format!("Dropped {dropped} rows; the next bar starts over.")]
+        }
+        _ => return read(ledger, who, asked, now),
+    })
+}
+
+/// A whole line answered, `exp` and its words, as a window asks: the
+/// lines, or what was wrong. Only the reports: a word that writes is
+/// refused.
+///
+/// # Errors
+///
+/// The line is not `exp`, a word is not one of the reports, or the ledger
+/// cannot be read.
+pub fn run(ledger: &Ledger, who: &Who, line: &str, now: i64) -> Result<Vec<String>, String> {
+    let line = line.trim().trim_start_matches(['.', ';']);
+    let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    if !word.eq_ignore_ascii_case("exp") {
+        return Err(format!("{word} is not an experience report."));
+    }
+    read(ledger, who, &parse(rest, now)?, now)
+}
+
+/// A report read for `who` out of `ledger`, at `now`. Lines, in fixed
+/// width.
+///
+/// # Errors
+///
+/// The ledger cannot be read, or `asked` writes.
+pub fn read(ledger: &Ledger, who: &Who, asked: &Asked, now: i64) -> Result<Vec<String>, String> {
+    let name = who.character.as_str();
+    let reader = ledger.reader().map_err(|e| e.to_string())?;
+    let day = report::day_start(now);
+    let read = |from: i64, to: i64| reader.pulses(who, from, to).map_err(|e| e.to_string());
+    Ok(match *asked {
+        Asked::Help => HELP.iter().map(|&l| l.to_owned()).collect(),
+        Asked::Session => {
+            let rows = read(now - eastern::DAY, i64::MAX)?;
+            report::session(name, &rows)
+        }
+        Asked::Last(only_instant) => {
+            let mut rows = reader
+                .last_pulses(who, if only_instant { 1000 } else { SHOWN })
+                .map_err(|e| e.to_string())?;
+            if only_instant {
+                rows.retain(|p| {
+                    matches!(p.source, Source::Instant | Source::Bounty | Source::Brooch)
+                });
+                rows.truncate(SHOWN);
+            }
+            report::last(name, &rows, only_instant)
+        }
+        Asked::Today => report::today(name, &read(day, i64::MAX)?),
+        Asked::Hour => report::hour(name, &read(now - eastern::HOUR, i64::MAX)?),
+        Asked::Daily => report::daily(&read(now - 10 * eastern::DAY, i64::MAX)?, now),
+        Asked::Timing => {
+            let rows = reader.last_pulses(who, TIMED).map_err(|e| e.to_string())?;
+            report::timing(&rows)
+        }
+        Asked::Level => {
+            let latest = reader.last_pulses(who, 1).map_err(|e| e.to_string())?;
+            report::level(name, latest.first(), &read(day, i64::MAX)?, now)
+        }
+        Asked::Snapshots(kind) => {
+            let latest = reader.latest_snapshots(who).map_err(|e| e.to_string())?;
+            let today = reader
+                .snapshots(who, kind, day, i64::MAX)
+                .map_err(|e| e.to_string())?;
+            report::snapshots(kind, &latest, &today)
+        }
+        Asked::Report(from, to) => report::range(name, &read(from, to + 1)?, from, to),
+        Asked::AddGain(_) | Asked::Clean | Asked::Reset | Asked::ConfirmReset => {
+            return Err("that changes the ledger: it is typed, never clicked.".to_owned());
         }
     })
 }
@@ -305,8 +341,8 @@ mod tests {
             .block_on(writer.flush())
             .unwrap();
         let said = answer(&ledger, &writer, &who, &Asked::Today, now).unwrap();
-        assert_eq!(said[1], "  Exp gained:  300");
-        assert_eq!(said[2], "    Normal:    300");
+        assert_eq!(said[1], "  Total gained: 300");
+        assert_eq!(said[2], "    Normal:     300");
         let said = answer(&ledger, &writer, &who, &Asked::Reset, now).unwrap();
         assert_eq!(said.len(), 2);
         let said = answer(&ledger, &writer, &who, &Asked::ConfirmReset, now).unwrap();

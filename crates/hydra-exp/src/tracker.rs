@@ -10,10 +10,14 @@
 //!
 //! # How a pulse's source is told
 //!
-//! The guild taking a task as done counts up in the model
-//! (`bounty.finished`). A gain within [`BOUNTY_WINDOW`] of that count rising
-//! is the task's reward. Any other gain above [`INSTANT_THRESHOLD`] is a
-//! lump no pulse brings: an orb, a quest, an award. The rest are pulses.
+//! The game's lines say it. The guild taking a task as done counts up in
+//! the model (`bounty.finished`): a gain within [`BOUNTY_WINDOW`] of that
+//! count rising is the task's reward. A brooch rubbed counts up too
+//! (`brooch_rubs`), and `[You have instantly absorbed N experience
+//! points!]` sums what was absorbed at once (`instant_absorbed`), whatever
+//! brought it. A pulse records that sum since the last pulse as its
+//! `instant`, and its source is bounty, brooch, instant or normal in that
+//! order of what the lines said. No threshold guesses.
 
 use std::collections::HashMap;
 
@@ -21,10 +25,6 @@ use hydra_ledger::{Pulse, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
 use hydra_model::GameState;
 use hydra_model::state::character::experience::Experience;
 use hydra_protocol::frame::ProgressBar;
-
-/// A gain above this, outside a bounty's window, is instant rather than a
-/// pulse.
-pub const INSTANT_THRESHOLD: i64 = 400;
 
 /// Seconds after the guild takes a task as done within which a gain is
 /// the task's reward.
@@ -47,6 +47,12 @@ pub struct Tracker {
     finished: u32,
     /// When the count last rose, and the gain since has not been claimed.
     bounty_at: Option<i64>,
+    /// `brooch_rubs` as of the last look.
+    rubs: u32,
+    /// When a brooch was last rubbed, and the gain since has not been claimed.
+    brooch_at: Option<i64>,
+    /// `instant_absorbed` as of the last pulse.
+    absorbed: u64,
     /// What each snapshot last said, by kind and name.
     said: HashMap<(SnapshotKind, Option<String>), Said>,
 }
@@ -61,6 +67,9 @@ impl Tracker {
             last: None,
             finished: 0,
             bounty_at: None,
+            rubs: 0,
+            brooch_at: None,
+            absorbed: 0,
             said: HashMap::new(),
         }
     }
@@ -91,7 +100,9 @@ impl Tracker {
     pub fn look(&mut self, state: &GameState, stamp: Stamp) -> Vec<Row> {
         let mut rows = Vec::new();
         self.note_finished(state.bounty.finished, stamp.at);
-        if let Some(pulse) = self.pulse(stamp) {
+        self.note_rubbed(state.character.experience.brooch_rubs, stamp.at);
+        let absorbed = state.character.experience.instant_absorbed;
+        if let Some(pulse) = self.pulse(stamp, absorbed) {
             rows.push(Row::Pulse(pulse));
         }
         rows.extend(self.snapshots(state, stamp).into_iter().map(Row::Snapshot));
@@ -107,7 +118,15 @@ impl Tracker {
         self.finished = finished;
     }
 
-    fn pulse(&mut self, stamp: Stamp) -> Option<Pulse> {
+    /// A brooch rubbed opens its window, as the guild's word does.
+    fn note_rubbed(&mut self, rubs: u32, at: i64) {
+        if rubs > self.rubs {
+            self.brooch_at = Some(at);
+        }
+        self.rubs = rubs;
+    }
+
+    fn pulse(&mut self, stamp: Stamp, absorbed: u64) -> Option<Pulse> {
         let xp = &self.xp;
         let exp = xp.experience?;
         let axp = xp.ascension_experience.unwrap_or(0);
@@ -119,10 +138,23 @@ impl Tracker {
         if exp_gained == 0 && axp_gained == 0 {
             return None;
         }
-        let source = match self.bounty_at.take() {
-            Some(opened) if stamp.at - opened <= BOUNTY_WINDOW => Source::Bounty,
-            _ if exp_gained > INSTANT_THRESHOLD => Source::Instant,
-            _ => Source::Normal,
+        // What the game said was absorbed at once since the last pulse; a
+        // reconnect's cleared sum is taken as the new base.
+        let instant = if absorbed >= self.absorbed {
+            i64::try_from(absorbed - self.absorbed).unwrap_or(i64::MAX)
+        } else {
+            i64::try_from(absorbed).unwrap_or(i64::MAX)
+        };
+        self.absorbed = absorbed;
+        let within = |opened: Option<i64>| opened.is_some_and(|at| stamp.at - at <= BOUNTY_WINDOW);
+        let source = if within(self.bounty_at.take()) {
+            Source::Bounty
+        } else if within(self.brooch_at.take()) {
+            Source::Brooch
+        } else if instant > 0 {
+            Source::Instant
+        } else {
+            Source::Normal
         };
         Some(Pulse {
             who: self.who.clone(),
@@ -131,6 +163,7 @@ impl Tracker {
             axp,
             exp_gained,
             axp_gained,
+            instant,
             fxp: xp.field_experience,
             fxp_max: xp.field_experience_max,
             until_next: xp.until_next,
@@ -306,6 +339,9 @@ mod tests {
         assert!(matches!(rows.as_slice(), [Row::Pulse(p)] if p.exp_gained == 30));
     }
 
+    const ABSORBED: &str = "[You have instantly absorbed 1,500 experience points!]\n<prompt time=\"2\">&gt;</prompt>\n";
+    const RUBBED: &str = "You trace the central orb of blue in your brooch and your fingertips begin to tingle as spiritual energy flows into you.  Within seconds, you feel Lumnis' Vigor course through your veins.\n<prompt time=\"2\">&gt;</prompt>\n";
+
     #[test]
     fn a_gain_after_the_guild_s_word_is_a_bounty_and_a_lump_is_instant() {
         let mut state = GameState::default();
@@ -314,13 +350,27 @@ mod tests {
         fed(&mut tracker, &mut state, DONE, 5);
         let rows = fed(&mut tracker, &mut state, &bar(2500, 0), 12);
         assert!(matches!(rows.as_slice(), [Row::Pulse(p)] if p.source == Source::Bounty));
-        let rows = fed(&mut tracker, &mut state, &bar(4000, 0), 40);
-        assert!(matches!(rows.as_slice(), [Row::Pulse(p)] if p.source == Source::Instant));
+        // The game says what was absorbed at once; the rest of the gain
+        // was the pulse.
+        fed(&mut tracker, &mut state, ABSORBED, 35);
+        let rows = fed(&mut tracker, &mut state, &bar(4060, 0), 40);
+        assert!(
+            matches!(rows.as_slice(), [Row::Pulse(p)] if p.source == Source::Instant && p.instant == 1500 && p.exp_gained == 1560),
+            "{rows:?}"
+        );
+        // A brooch rubbed names the lump.
+        fed(&mut tracker, &mut state, RUBBED, 45);
+        fed(&mut tracker, &mut state, ABSORBED, 46);
+        let rows = fed(&mut tracker, &mut state, &bar(5560, 0), 48);
+        assert!(
+            matches!(rows.as_slice(), [Row::Pulse(p)] if p.source == Source::Brooch && p.instant == 1500),
+            "{rows:?}"
+        );
         fed(&mut tracker, &mut state, DONE, 50);
         let rows = fed(
             &mut tracker,
             &mut state,
-            &bar(4060, 0),
+            &bar(5620, 0),
             50 + BOUNTY_WINDOW + 1,
         );
         assert!(

@@ -49,7 +49,8 @@ const USAGE: &str = "usage:
   hydra gui   [<character>... | <character> [--account <account>] [--game <code>]]   the hub
   hydra serve [<character>... | <character> [--account <account>] [--game <code>]] [--detach] [--in <dir>] [--web <port>]
                                                                     resting, no window
-  hydra replay <file.bytes|file.xml> [--summary | --text]";
+  hydra replay <file.bytes|file.xml> [--summary | --text]
+  hydra import <file.bytes|folder>...                               recordings into the ledger: hunts and experience";
 
 fn main() -> ExitCode {
     // Where this program is, found before an update can rename it aside.
@@ -92,6 +93,9 @@ fn main() -> ExitCode {
             Err(e) => Err(e),
         },
         Some("serve") => serve(&runtime, &args[1..]),
+        Some("import") if args.len() > 1 => {
+            runtime.block_on(async { hydra_import::import(&account::data_dir(), &args[1..], &mut |line| println!("{line}")).await })
+        }
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))

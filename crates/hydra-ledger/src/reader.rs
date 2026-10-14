@@ -35,7 +35,7 @@ impl Ledger {
 /// The columns every pulse query selects, in the order [`pulse`] reads them.
 const PULSE_COLUMNS: &str = "at, game_time, instance, character, exp, axp, exp_gained, \
     axp_gained, fxp, fxp_max, until_next, lumnis, rpa, fashlonae, mind_percent, mind_text, \
-    source";
+    source, instant";
 
 /// The columns every snapshot query selects, in the order [`snapshot`] reads them.
 const SNAPSHOT_COLUMNS: &str =
@@ -121,15 +121,77 @@ impl Reader {
         rows.collect()
     }
 
+    /// Whether `who`'s session `stamp` was imported already.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn imported(&self, who: &Who, stamp: &str) -> Result<bool, Error> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM imports WHERE instance = ?1 AND character = ?2 AND stamp = ?3",
+            params![who.instance, who.character, stamp],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
+    /// A hunt of `who`'s on file whose span touches `first..=last`: one
+    /// Hydra recorded live, or an earlier import.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn hunt_overlapping(&self, who: &Who, first: i64, last: i64) -> Result<Option<i64>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT h.id FROM hunts h
+             WHERE h.instance = ?1 AND h.character = ?2
+               AND h.started_at <= ?4
+               AND COALESCE(h.ended_at, (SELECT MAX(occurred_at) FROM attacks WHERE hunt_id = h.id), h.started_at) >= ?3
+             ORDER BY h.id LIMIT 1",
+        )?;
+        let mut rows = stmt.query_map(params![who.instance, who.character, first, last], |r| {
+            r.get(0)
+        })?;
+        rows.next().transpose()
+    }
+
+    /// How many of `who`'s pulses fall in `first..=last`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn pulses_between(&self, who: &Who, first: i64, last: i64) -> Result<i64, Error> {
+        self.conn.query_row(
+            "SELECT COUNT(*) FROM pulses WHERE instance = ?1 AND character = ?2 AND at BETWEEN ?3 AND ?4",
+            params![who.instance, who.character, first, last],
+            |r| r.get(0),
+        )
+    }
+
+    /// Whether `who` has a pulse at `at` with the total `exp` already.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn has_pulse(&self, who: &Who, at: i64, exp: u64) -> Result<bool, Error> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM pulses WHERE instance = ?1 AND character = ?2 AND at = ?3 AND exp = ?4",
+            params![who.instance, who.character, at, i64::try_from(exp).unwrap_or(i64::MAX)],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
     /// Every character with a pulse on file.
     ///
     /// # Errors
     ///
     /// The file cannot be read.
     pub fn characters(&self) -> Result<Vec<Who>, Error> {
-        let mut stmt = self
-            .conn
-            .prepare_cached("SELECT DISTINCT instance, character FROM pulses ORDER BY 1, 2")?;
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT instance, character FROM pulses
+                 UNION SELECT instance, character FROM hunts ORDER BY 1, 2",
+        )?;
         let rows = stmt.query_map([], |r| {
             Ok(Who::new(r.get::<_, String>(0)?, r.get::<_, String>(1)?))
         })?;
@@ -157,6 +219,7 @@ fn pulse(r: &Sql<'_>) -> Result<Pulse, Error> {
         mind_percent: r.get(14)?,
         mind_text: r.get(15)?,
         source: Source::parse(&r.get::<_, String>(16)?),
+        instant: r.get(17)?,
     })
 }
 

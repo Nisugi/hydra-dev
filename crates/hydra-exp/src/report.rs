@@ -47,12 +47,12 @@ pub struct Totals {
     pub exp_gained: i64,
     /// Ascension experience gained.
     pub axp_gained: i64,
-    /// Experience from bounties.
+    /// Both kinds, on the bounty pulses.
     pub bounty: i64,
-    /// Experience in lumps.
+    /// Absorbed at once on the brooch pulses, as the game said it.
+    pub brooch: i64,
+    /// Absorbed at once on the other pulses, as the game said it.
     pub instant: i64,
-    /// Experience from pulses, and typed in.
-    pub normal: i64,
     /// How many rows.
     pub pulses: usize,
     /// The totals after the last row.
@@ -75,13 +75,25 @@ impl Totals {
         for p in pulses {
             totals.exp_gained += p.exp_gained;
             totals.axp_gained += p.axp_gained;
-            match p.source {
-                Source::Bounty => totals.bounty += p.exp_gained,
-                Source::Instant => totals.instant += p.exp_gained,
-                Source::Normal | Source::Manual => totals.normal += p.exp_gained,
-            }
+            totals.add_source(p);
         }
         Some(totals)
+    }
+
+    /// Where a pulse's gain came from, told by its source.
+    fn add_source(&mut self, p: &Pulse) {
+        match p.source {
+            Source::Bounty => self.bounty += p.exp_gained + p.axp_gained,
+            Source::Brooch => self.brooch += p.instant,
+            Source::Instant => self.instant += p.instant,
+            Source::Normal | Source::Manual => {}
+        }
+    }
+
+    /// Experience and ascension together.
+    #[must_use]
+    pub const fn total(&self) -> i64 {
+        self.exp_gained + self.axp_gained
     }
 
     /// The totals, said under `title`.
@@ -89,12 +101,14 @@ impl Totals {
     pub fn said(&self, title: &str) -> Vec<String> {
         vec![
             format!("{title}:"),
-            format!("  Exp gained:  {}", self.exp_gained),
-            format!("    Normal:    {}", self.normal),
-            format!("    Bounty:    {}", self.bounty),
-            format!("    Instant:   {}", self.instant),
-            format!("  Ascension:   {}", self.axp_gained),
-            format!("  Pulses:      {}", self.pulses),
+            format!("  Total gained: {}", self.total()),
+            format!("    Normal:     {}", self.exp_gained),
+            format!("    Ascension:  {}", self.axp_gained),
+            "  Of which:".to_owned(),
+            format!("    Bounty:     {}", self.bounty),
+            format!("    Brooch:     {}", self.brooch),
+            format!("    Instant:    {}", self.instant),
+            format!("  Pulses:       {}", self.pulses),
             format!("  Current exp: {} (axp {})", self.end_exp, self.end_axp),
         ]
     }
@@ -157,7 +171,11 @@ pub fn hour(name: &str, pulses: &[Pulse]) -> Vec<String> {
 /// The newest pulses, newest first, as a table.
 #[must_use]
 pub fn last(name: &str, pulses: &[Pulse], only_instant: bool) -> Vec<String> {
-    let kind = if only_instant { "instant/bounty " } else { "" };
+    let kind = if only_instant {
+        "bounty/brooch/instant "
+    } else {
+        ""
+    };
     if pulses.is_empty() {
         return vec![format!("No {kind}entries found for {name}.")];
     }
@@ -203,41 +221,38 @@ pub fn daily(pulses: &[Pulse], now: i64) -> Vec<String> {
         day.exp_gained += p.exp_gained;
         day.axp_gained += p.axp_gained;
         day.pulses += 1;
-        match p.source {
-            Source::Bounty => day.bounty += p.exp_gained,
-            Source::Instant => day.instant += p.exp_gained,
-            Source::Normal | Source::Manual => day.normal += p.exp_gained,
-        }
+        day.add_source(p);
     }
     days.sort_by_key(|day| std::cmp::Reverse(day.0));
     days.truncate(10);
     let today = eastern::date(now);
     let mut lines = vec![
-        "=".repeat(78),
+        "=".repeat(89),
         format!(
-            "{:<12} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6}",
-            "Date", "Total", "Normal", "Bounty", "Instant", "Asc", "Pulses"
+            "{:<12} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6}",
+            "Date", "Total", "Normal", "Asc", "Bounty", "Brooch", "Instant", "Pulses"
         ),
-        "-".repeat(78),
+        "-".repeat(89),
     ];
     let mut grand = 0;
     for (date, day) in &days {
-        grand += day.exp_gained;
+        grand += day.total();
         let mark = if *date == today { "*" } else { "" };
         lines.push(format!(
-            "{:<12} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6}",
+            "{:<12} {:>10} {:>10} {:>10} {:>10} {:>10} {:>10} {:>6}",
             format!("{}{mark}", eastern::format(*date)),
+            day.total(),
             day.exp_gained,
-            day.normal,
-            day.bounty,
-            day.instant,
             day.axp_gained,
+            day.bounty,
+            day.brooch,
+            day.instant,
             day.pulses
         ));
     }
-    lines.push("-".repeat(78));
+    lines.push("-".repeat(89));
     lines.push(format!("{:<12} {grand:>10}", "Total:"));
-    lines.push("=".repeat(78));
+    lines.push("=".repeat(89));
     if days.iter().any(|(d, _)| *d == today) {
         lines.push("* = Today".to_owned());
     }
@@ -295,7 +310,7 @@ pub fn timing(pulses: &[Pulse]) -> Vec<String> {
         format!("  Average time: {:.1} seconds", mean(&gaps)),
         format!("  Median time: {} seconds", median(&gaps)),
         format!("  Pulses analyzed: {}", gaps.len()),
-        format!("  (Excluded: bounty, instant, manual, gaps >{GAP}s)"),
+        format!("  (Excluded: bounty, brooch, instant, manual, gaps >{GAP}s)"),
     ]
 }
 
@@ -513,8 +528,8 @@ pub fn range(name: &str, pulses: &[Pulse], from: i64, to: i64) -> Vec<String> {
     let (per_hour, active) = rate(pulses);
     #[allow(clippy::cast_precision_loss)]
     let pct = |part: i64| {
-        if totals.exp_gained > 0 {
-            part as f64 * 100.0 / totals.exp_gained as f64
+        if totals.total() > 0 {
+            part as f64 * 100.0 / totals.total() as f64
         } else {
             0.0
         }
@@ -548,16 +563,16 @@ pub fn range(name: &str, pulses: &[Pulse], from: i64, to: i64) -> Vec<String> {
         totals.exp_gained, totals.axp_gained
     ));
     lines.push(String::new());
-    lines.push("Breakdown by Type:".to_owned());
-    lines.push(format!(
-        "  Normal:   {} ({:.2}%)",
-        totals.normal,
-        pct(totals.normal)
-    ));
+    lines.push("Of which:".to_owned());
     lines.push(format!(
         "  Bounty:   {} ({:.2}%)",
         totals.bounty,
         pct(totals.bounty)
+    ));
+    lines.push(format!(
+        "  Brooch:   {} ({:.2}%)",
+        totals.brooch,
+        pct(totals.brooch)
     ));
     lines.push(format!(
         "  Instant:  {} ({:.2}%)",
@@ -608,6 +623,7 @@ mod tests {
             axp: 0,
             exp_gained: gained,
             axp_gained: 0,
+            instant: 0,
             fxp: Some(700),
             fxp_max: Some(1400),
             until_next: Some(1000),
@@ -622,20 +638,26 @@ mod tests {
 
     #[test]
     fn totals_split_by_source() {
+        let mut lump = pulse(90, 2560, 500, Source::Instant);
+        lump.instant = 480;
+        let mut rubbed = pulse(100, 3560, 1000, Source::Brooch);
+        rubbed.instant = 1000;
         let rows = [
             pulse(0, 1000, 0, Source::Normal),
             pulse(30, 1060, 60, Source::Normal),
             pulse(60, 2060, 1000, Source::Bounty),
-            pulse(90, 2560, 500, Source::Instant),
-            pulse(120, 2570, 10, Source::Manual),
+            lump,
+            rubbed,
+            pulse(120, 3570, 10, Source::Manual),
         ];
         let totals = Totals::of(&rows).unwrap();
-        assert_eq!(totals.exp_gained, 1570);
+        assert_eq!(totals.exp_gained, 2570);
+        assert_eq!(totals.total(), 2570);
         assert_eq!(
-            (totals.normal, totals.bounty, totals.instant),
-            (70, 1000, 500)
+            (totals.bounty, totals.brooch, totals.instant),
+            (1000, 1000, 480)
         );
-        assert_eq!(totals.end_exp, 2570);
+        assert_eq!(totals.end_exp, 3570);
         assert!(Totals::of(&[]).is_none());
     }
 

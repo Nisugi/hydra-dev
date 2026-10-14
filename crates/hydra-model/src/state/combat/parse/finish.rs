@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use crate::state::combat::event::{AttackEvent, ChunkFacts, EventTarget, Fact};
+use crate::state::combat::outcome::OutcomeKind;
 
 use super::cursor::Cursor;
 
@@ -60,6 +61,19 @@ impl Cursor<'_> {
         // known target are HELD for one chunk (dispel-on-nock); one already
         // held once is wrapped as its own event so the damage is not dropped.
         let pending = std::mem::take(&mut self.pending_flares);
+        // A reactive flare no attack line preceded: the bark absorbed a blow
+        // the reader has no line for. The blow was real and was stopped, so
+        // it is an inbound attack of its own, intercepted.
+        let (reactive, pending): (Vec<_>, Vec<_>) = pending.into_iter().partition(|f| f.reactive);
+        for f in reactive {
+            let mut ev = self.blank("unknown", EventTarget::None);
+            ev.inbound = true;
+            ev.attacker.clone_from(&f.attacker);
+            ev.outcomes.push(OutcomeKind::Intercept);
+            ev.flares.push(f);
+            let id = self.open(ev);
+            self.events.push(id);
+        }
         let (hold, wrap): (Vec<_>, Vec<_>) = pending
             .into_iter()
             .partition(|f| f.target.is_some() && !f.hits.is_empty() && !f.held);

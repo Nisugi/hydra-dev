@@ -203,6 +203,10 @@ pub struct FlareEvent {
     /// What the line said of it beyond its name, from its definition:
     /// barkskin's `physical_endured`, `magical_crumbled` and the two between.
     pub kind: Option<String>,
+    /// Set off by a creature's attack on us, never by a swing of ours: the
+    /// thorns' block, the bark's absorb, an image taking the blow. It is
+    /// that attack's, and no swing of ours may claim it.
+    pub reactive: bool,
     /// Fired BEFORE the swing line (dispel-on-nock, ensorcell's veil): never
     /// the cause of a status the swing's own crit inflicts afterwards.
     pub pre: bool,

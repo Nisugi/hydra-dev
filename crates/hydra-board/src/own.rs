@@ -323,7 +323,7 @@ impl Own {
                 toggle(
                     "record_sessions",
                     "Record sessions",
-                    "Write each session's raw game stream to a .bytes file in the logs folder.                      On in a development build; HYDRA_RECORD=1 or 0 overrides it.",
+                    "Write each session's raw game stream to a .bytes file in the logs folder, for hydra import to read back. On in a development build, off in a release; HYDRA_RECORD=1 or 0 overrides it.",
                     self.record_sessions(),
                     self.file.record_sessions,
                 ),

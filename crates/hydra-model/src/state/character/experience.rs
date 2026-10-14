@@ -103,6 +103,16 @@ pub struct Experience {
     pub until_ascension_point: Option<u32>,
     /// `ATPs:`: ascension points held.
     pub ascension_points: Option<u32>,
+    /// Experience absorbed at once since login, summed from every `[You
+    /// have instantly absorbed N experience points!]`: a brooch rubbed, a
+    /// bounty turned in on a full field pool, books handed in. A reader
+    /// that watches it rise knows that much of the next gain was no pulse.
+    pub instant_absorbed: u64,
+    /// How many such lines came.
+    pub instant_count: u32,
+    /// Brooch rubs since login: `You trace the central orb of ... in your
+    /// brooch`, which an instant absorb follows.
+    pub brooch_rubs: u32,
 }
 
 /// Encumbrance, from the `encum` dialog.
@@ -116,6 +126,14 @@ pub struct Encumbrance {
     pub detail: Option<String>,
 }
 
+/// `[You have instantly absorbed 869 experience points!]`: the points.
+#[must_use]
+pub fn instant_absorbed(line: &str) -> Option<u64> {
+    let rest = line.trim().strip_prefix("[You have instantly absorbed ")?;
+    let (amount, _) = rest.split_once(" experience point")?;
+    grouped(amount)
+}
+
 /// `12,736,530` and the like: a number the game printed with commas.
 fn grouped<T: std::str::FromStr>(text: &str) -> Option<T> {
     text.trim().replace(',', "").parse().ok()
@@ -127,6 +145,22 @@ fn leading<T: std::str::FromStr>(text: &str) -> Option<T> {
 }
 
 impl Experience {
+    /// One closed line: an instant absorb, or a brooch rubbed. `true` when
+    /// it was one.
+    pub fn read_line(&mut self, text: &str) -> bool {
+        let text = text.trim();
+        if let Some(amount) = instant_absorbed(text) {
+            self.instant_absorbed = self.instant_absorbed.saturating_add(amount);
+            self.instant_count = self.instant_count.saturating_add(1);
+            return true;
+        }
+        if text.starts_with("You trace the central orb of ") && text.contains(" in your brooch") {
+            self.brooch_rubs = self.brooch_rubs.saturating_add(1);
+            return true;
+        }
+        false
+    }
+
     /// `Death's Sting:` as the vocabulary names it; `None` for a word it
     /// does not know, which [`Self::deaths_sting`] still holds.
     #[must_use]

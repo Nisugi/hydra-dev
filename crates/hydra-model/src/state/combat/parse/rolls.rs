@@ -7,6 +7,7 @@
 use crate::state::combat::bracket::SequenceName;
 use crate::state::combat::event::EventTarget;
 use crate::state::combat::outcome::Outcome;
+use crate::state::combat::outcome::OutcomeKind;
 use crate::state::combat::resolution::{Resolution, ResolutionKind, crit_rider_line};
 use crate::state::lines::ChunkLine;
 
@@ -109,6 +110,12 @@ impl Cursor<'_> {
             return;
         }
         let Some(lt) = ctx.line_target.clone().filter(|a| a.id.is_some()) else {
+            // A reactive flare's own line (the bark's absorb) with no event
+            // open: the flare becomes an inbound attack of its own at the
+            // chunk's end, intercepted, so the outcome is not an orphan's.
+            if ctx.line_flare && out.kind == OutcomeKind::Intercept {
+                return;
+            }
             // No event, no named target: an initiation we have no def for.
             self.orphan_outcomes.push(out.kind);
             return;
@@ -135,6 +142,18 @@ impl Cursor<'_> {
             ev.resolutions.append(&mut self.pending_resolutions);
             self.pending_ambush = None;
             let id = self.open(ev);
+            // The line that opened it may be its own line's reactive flare
+            // too (the thorns' block names the attacker): that flare is this
+            // attack's, not a later swing's.
+            while self
+                .pending_flares
+                .last()
+                .is_some_and(|f| f.line == ctx.index && f.reactive)
+            {
+                if let Some(f) = self.pending_flares.pop() {
+                    self.ev_mut(id).flares.push(f);
+                }
+            }
             self.current = Some(id);
             self.seeking_damage = true;
         } else {

@@ -3,7 +3,7 @@ flare_mirror	xazkruvrixis		1		damaging=0;aoe=0;spawns=0;key=Xazkruvrixis	Your xa
 flare_mirror	wither_lorebenefit		2		damaging=0;aoe=0;spawns=0;key=Wither_LoreBenefit	A nebulous haze shimmers into view around .*?\, plunging inward in a dizzying spiral to envelop .*? completely
 flare_mirror	warding_flare		3		damaging=0;aoe=0;spawns=0;key=Warding_Flare	You hear a deafening wail as a ghostly white vapor surrounds you, swirling around your
 flare_mirror	wall_of_thorns		4		damaging=0;aoe=1;spawns=0;key=WThorns640_Poison	One of the vines surrounding you lashes out at
-flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;key=WThorns640_Block	The thorny barrier surrounding you blocks the attack from
+flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;reactive=1;key=WThorns640_Block	The thorny barrier surrounding you blocks the attack from
 flare_mirror	volnarmor_dsflare		6		damaging=0;aoe=0;spawns=0;key=VolnArmor_DSFlare	Your .*? hums with spiritual force, filling you with a sense of divine vigilance and a preternatural awareness of
 flare_mirror	vialflare		7		damaging=0;aoe=0;spawns=0;key=VialFlare	spits .*? vial out and onto the ground where it lands with a crystalline \*TINKLE\*.
 flare_mirror	untrammel209_lorebenefit		8		damaging=0;aoe=0;spawns=0;key=Untrammel209_LoreBenefit	you shifts abruptly, taking on an opalescent sheen that resists the web
@@ -30,7 +30,7 @@ flare_mirror	spore_symbiosis		28		damaging=0;aoe=0;spawns=0;key=Spore_Symbiosis	
 flare_mirror	spore_environment		29		damaging=0;aoe=0;spawns=0;key=Spore_Environment	As though invigorated by the subterranean surroundings, the agglomeration of .*? bloats, then releases a flurry of .*? spores
 flare_mirror	spore_dispersion		30		damaging=0;aoe=0;spawns=0;key=Spore_Dispersion	The dusty haze also entwines around .*? in a corkscrew of .*? spores|A dusty haze carries countless glowing spores to .*?
 flare_mirror	swardingii107_lorebenefit		31		damaging=0;aoe=0;spawns=0;key=SWardingII107_LoreBenefit	Starburst patterns of pale blue light sweep forward from your chest and infuses the deep blue glow with its energy
-flare_mirror	sward319		32		damaging=0;aoe=0;spawns=0;key=SWard319	The evanescent shield shrouding you flares to life
+flare_mirror	sward319		32		damaging=0;aoe=0;spawns=0;reactive=1;key=SWard319	The evanescent shield shrouding you flares to life
 flare_mirror	somnis		33		damaging=0;aoe=1;spawns=0;key=Somnis	\*\* For a split second\, the striations of your
 flare_mirror	sigil_cast		34		damaging=1;aoe=0;spawns=1;key=SigilStaff_DoubleCast	twining into an echo of your last spell
 flare_mirror	sigil_bane		35		damaging=0;aoe=0;spawns=0;key=Sigil_of_Binding	A bolt of energy leaps from your .*? within bands of concentric geometry
@@ -77,7 +77,7 @@ flare_mirror	elven_spellalacrity		75		damaging=0;aoe=0;spawns=0;key=Elven_SpellA
 flare_mirror	elementaldefenderring		76		damaging=0;aoe=0;spawns=0;key=ElementalDefenderRing	The .*? on your .*? flares brightly as it absorbs the .*?
 flare_mirror	etargeting425_lorebenefit		77		damaging=0;aoe=0;spawns=0;key=ETargeting425_LoreBenefit	elemental energy energizes you
 flare_mirror	edeflection507_lorebenefit		78		damaging=0;aoe=0;spawns=0;key=EDeflection507_LoreBenefit	A shimmering field of energy flashes around you, reflecting
-flare_mirror	edefenseiii414_lorebenefit		79		damaging=0;aoe=0;spawns=0;key=EDefenseIII414_LoreBenefit	A heavy barrier of stone momentarily forms around you
+flare_mirror	edefenseiii414_lorebenefit		79		damaging=0;aoe=0;spawns=0;reactive=1;key=EDefenseIII414_LoreBenefit	A heavy barrier of stone momentarily forms around you
 flare_mirror	ebias508_lorebenefit		80		damaging=0;aoe=0;spawns=0;key=EBias508_LoreBenefit	Your magical awareness grows more acute for an instant
 flare_mirror	ebarrier430_lorebenefit		81		damaging=0;aoe=0;spawns=0;key=EBarrier430_LoreBenefit	Your skin hardens for a moment and softens
 flare_mirror	filament_corona		82		damaging=0;aoe=0;spawns=0;key=Dramatic_Drapery_Wondorous	Branching filaments of power snap outward from your

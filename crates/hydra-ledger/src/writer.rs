@@ -145,8 +145,8 @@ fn insert_pulse(conn: &Connection, p: &Pulse) -> Result<(), Error> {
     conn.execute(
         "INSERT INTO pulses (at, game_time, instance, character, exp, axp, exp_gained,
             axp_gained, fxp, fxp_max, until_next, lumnis, rpa, fashlonae, mind_percent,
-            mind_text, source)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            mind_text, source, instant)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)",
         params![
             p.stamp.at,
             p.stamp.game_time,
@@ -165,6 +165,7 @@ fn insert_pulse(conn: &Connection, p: &Pulse) -> Result<(), Error> {
             p.mind_percent,
             p.mind_text,
             p.source.as_str(),
+            p.instant,
         ],
     )?;
     Ok(())

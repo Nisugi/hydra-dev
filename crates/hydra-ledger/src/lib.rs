@@ -201,6 +201,23 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX statuses_creature ON statuses(hunt_id, creature_id);
     CREATE INDEX statuses_attack ON statuses(attack_id);",
+    // 3: recordings imported, so none is read twice.
+    "CREATE TABLE imports (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        stamp TEXT NOT NULL,
+        path TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        imported_at INTEGER NOT NULL,
+        first_at INTEGER,
+        last_at INTEGER,
+        hunts INTEGER NOT NULL DEFAULT 0,
+        pulses INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE UNIQUE INDEX imports_session ON imports(instance, character, stamp);",
+    // 4: how much of a pulse the game said was absorbed at once.
+    "ALTER TABLE pulses ADD COLUMN instant INTEGER NOT NULL DEFAULT 0;",
 ];
 
 /// The ledger file, opened and brought to the current schema.
@@ -244,6 +261,46 @@ impl Ledger {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Note a recording imported: `who`'s session `stamp`, from `path` of
+    /// `size` bytes, spanning `first_at..=last_at`, and what it added.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written, or the session was noted already.
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_import(
+        &self,
+        who: &Who,
+        stamp: &str,
+        path: &str,
+        size: u64,
+        span: (Option<i64>, Option<i64>),
+        (hunts, pulses): (i64, i64),
+    ) -> Result<(), Error> {
+        let conn = self.connect(false)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        conn.execute(
+            "INSERT INTO imports (instance, character, stamp, path, size, imported_at, first_at,
+                last_at, hunts, pulses)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            rusqlite::params![
+                who.instance,
+                who.character,
+                stamp,
+                path,
+                i64::try_from(size).unwrap_or(i64::MAX),
+                now,
+                span.0,
+                span.1,
+                hunts,
+                pulses
+            ],
+        )?;
+        Ok(())
     }
 
     /// A connection for writing, for a recorder that must know each row's

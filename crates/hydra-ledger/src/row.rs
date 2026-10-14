@@ -52,7 +52,10 @@ pub enum Source {
     Normal,
     /// A bounty's reward: a task was finished within the window before it.
     Bounty,
-    /// A lump larger than any pulse: an orb, a quest, an award.
+    /// A brooch rubbed: the orb's experience, absorbed at once.
+    Brooch,
+    /// Absorbed at once from anything not yet named: books handed in, an
+    /// award.
     Instant,
     /// Typed in by hand.
     Manual,
@@ -65,6 +68,7 @@ impl Source {
         match self {
             Self::Normal => "normal",
             Self::Bounty => "bounty",
+            Self::Brooch => "brooch",
             Self::Instant => "instant",
             Self::Manual => "manual",
         }
@@ -75,6 +79,7 @@ impl Source {
     pub fn parse(word: &str) -> Self {
         match word {
             "bounty" => Self::Bounty,
+            "brooch" => Self::Brooch,
             "instant" => Self::Instant,
             "manual" => Self::Manual,
             _ => Self::Normal,
@@ -97,6 +102,9 @@ pub struct Pulse {
     pub exp_gained: i64,
     /// Ascension experience this pulse brought.
     pub axp_gained: i64,
+    /// How much of the gain the game said was absorbed at once, from its
+    /// own lines since the last pulse.
+    pub instant: i64,
     /// Field experience held after the pulse.
     pub fxp: Option<u32>,
     /// The field experience pool's size.

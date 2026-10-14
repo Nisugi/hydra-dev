@@ -215,6 +215,8 @@ impl super::GameState {
     fn read_chunk_line(&mut self, line: &ChunkLine, text: &str, at: Option<u32>) {
         // The bounty task and the guild's answers.
         self.bounty.read_line(text);
+        // Experience absorbed at once, and the brooch rubbed for it.
+        self.character.experience.read_line(text);
         // The character's own stun, in rounds.
         self.read_stun(text, at);
         // The six statuses that arrive only as prose, never as an indicator.

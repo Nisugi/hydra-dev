@@ -37,6 +37,7 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
         axp: 5438,
         exp_gained: gained,
         axp_gained: 0,
+        instant: 0,
         fxp: Some(1077),
         fxp_max: Some(1077),
         until_next: Some(1543),
@@ -53,10 +54,10 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 2);
+    assert_eq!(ledger.version().unwrap(), 4);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 2);
+    assert_eq!(again.version().unwrap(), 4);
 }
 
 #[tokio::test]

@@ -430,6 +430,11 @@ impl Cursor<'_> {
         let pending = std::mem::take(&mut self.pending_flares);
         let mut still = Vec::new();
         for mut f in pending {
+            // A creature's attack set it off; it is never a swing's of ours.
+            if f.reactive {
+                still.push(f);
+                continue;
+            }
             let releasing = Self::releasing(&f.name);
             let e = self.ev(id);
             let claim = if releasing {

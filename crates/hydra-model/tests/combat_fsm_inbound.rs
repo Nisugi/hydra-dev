@@ -463,5 +463,69 @@ fn barkskin_absorbing_a_blow_says_what_it_took_and_whether_it_held() {
         &format!("{warg} hurls a bolt of frost at you!"),
         "The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.",
     ]);
-    assert_eq!(f.events[0].flares[0].kind.as_deref(), Some("magical_crumbled"));
+    assert_eq!(
+        f.events[0].flares[0].kind.as_deref(),
+        Some("magical_crumbled")
+    );
+}
+
+/// Bark absorbing a creature's blow while a swing of ours is open belongs
+/// to the creature's attack, as a block does: it never hands the absorb to
+/// our swing, which resumes on its own.
+#[test]
+fn barkskin_stays_on_the_creature_s_attack_and_not_on_our_interrupted_swing() {
+    let warg = bolded(584_948_424, "warg", "A niveous giant warg");
+    let f = parse(&[
+        &format!("You fire a faewood arrow at {warg}!"),
+        &format!("With a quick lunge, {warg} tries to hamstring you with its jaws!"),
+        "The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.",
+        "[SMR result: 28 (Open d100: 114, Penalty: 3)]",
+        &format!("{warg}'s swing goes wide!"),
+        "  AS: +594 vs DS: +327 with AvD: +38 + d100 roll: +96 = +401",
+        "   ... and hit for 88 points of damage!",
+    ]);
+    let ours: Vec<&_> = f.events.iter().filter(|e| !e.inbound).collect();
+    let inbound: Vec<&_> = f.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{f:#?}");
+    assert_eq!(flares(inbound[0]), ["barkskin"]);
+    assert!(ours.iter().all(|e| e.flares.is_empty()), "{f:#?}");
+}
+
+/// An intercept whose attack line the reader has none for still counts:
+/// the thorns' block names the attacker and opens the inbound attack with
+/// the block as its flare; the bark's absorb names nobody and becomes an
+/// inbound attack of its own at the chunk's end. Neither lands on the
+/// swing of ours that follows.
+#[test]
+fn an_intercept_with_no_attack_line_is_an_inbound_attack_of_its_own() {
+    let plunderer = bolded(585_087_581, "plunderer", "a goliath plunderer");
+    let f = parse(&[
+        &format!("The thorny barrier surrounding you blocks the attack from {plunderer}!"),
+        &format!("You fire a faewood arrow at {plunderer}!"),
+        "  AS: +594 vs DS: +327 with AvD: +38 + d100 roll: +96 = +401",
+        "   ... and hit for 88 points of damage!",
+    ]);
+    let inbound: Vec<&_> = f.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{f:#?}");
+    assert_eq!(flares(inbound[0]), ["wthorns640_block"]);
+    assert_eq!(outs(inbound[0]), [OutcomeKind::Intercept]);
+    assert_eq!(
+        inbound[0].attacker.as_ref().and_then(|a| a.id),
+        Some(585_087_581)
+    );
+    let ours: Vec<&_> = f.events.iter().filter(|e| !e.inbound).collect();
+    assert!(ours.iter().all(|e| e.flares.is_empty()), "{f:#?}");
+
+    let f = parse(&[
+        "The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.",
+        &format!("You fire a faewood arrow at {plunderer}!"),
+        "   ... and hit for 88 points of damage!",
+    ]);
+    let inbound: Vec<&_> = f.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{f:#?}");
+    assert_eq!(flares(inbound[0]), ["barkskin"]);
+    assert_eq!(outs(inbound[0]), [OutcomeKind::Intercept]);
+    let ours: Vec<&_> = f.events.iter().filter(|e| !e.inbound).collect();
+    assert_eq!(ours.len(), 1);
+    assert!(ours[0].flares.is_empty(), "{f:#?}");
 }

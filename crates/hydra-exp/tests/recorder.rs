@@ -134,3 +134,32 @@ async fn bars_said_become_pulses_and_a_report_a_snapshot() {
     assert_eq!(favor.len(), 1);
     assert_eq!(favor[0].value, Some(4321));
 }
+
+/// Every report the catalogue names is one the parser knows; a line run
+/// reads, and a word that writes is refused by it.
+#[test]
+fn every_catalogued_report_parses_and_a_run_never_writes() {
+    use hydra_exp::{CATALOG, Takes};
+    for entry in CATALOG {
+        let argument = match entry.takes {
+            Takes::Nothing => "",
+            Takes::Span => "13:05 15:02",
+        };
+        let line = entry.command(argument);
+        let rest = line.trim_start_matches("exp").trim();
+        assert!(
+            hydra_exp::parse(rest, 1_700_000_000).is_ok(),
+            "{}: `{line}` does not parse",
+            entry.name
+        );
+        assert!(entry.matches(entry.name));
+    }
+    let dir = std::env::temp_dir().join(format!("hydra-exp-run-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let ledger = hydra_ledger::Ledger::open(hydra_ledger::Ledger::path_in(&dir)).unwrap();
+    let who = hydra_ledger::Who::new("prime", "Nisugi");
+    assert!(hydra_exp::run(&ledger, &who, "exp today", 1_700_000_000).is_ok());
+    let refused = hydra_exp::run(&ledger, &who, "exp clean", 1_700_000_000).unwrap_err();
+    assert!(refused.contains("never clicked"), "{refused}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
