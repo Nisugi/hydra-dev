@@ -89,7 +89,7 @@ mod bare_cast_held_across_a_chunk_boundary {
         let f = parse(&refs(&lines));
         assert_eq!(names(&f), ["tangleweed"]);
         assert!(f.events[0].via_cast);
-        assert!(flares(&f.events[0]).contains(&"mirror_image"));
+        assert!(flares(&f.events[0]).contains(&"mirror_image_atk"));
     }
 
     #[test]

@@ -200,7 +200,7 @@ mod guardian_redirect_prefix {
             .collect();
         assert_eq!(intended, [None, Some("mastodon"), None]);
         assert!(f.events[0].outcomes.is_empty());
-        assert_eq!(flares(&f.events[0]), ["mirror_image"]);
+        assert_eq!(flares(&f.events[0]), ["mirror_image_atk"]);
         assert!(f.events[0].flares[0].outcomes.is_empty());
     }
 
@@ -282,7 +282,7 @@ mod hunters_afterimage_flare {
         assert_eq!((echo2.root, echo2.parent), (Some(0), Some(1)));
         assert_eq!(
             echo2.parent_flare.as_ref().map(|p| p.flare.as_str()),
-            Some("mirror_image")
+            Some("mirror_image_atk")
         );
     }
 
@@ -423,4 +423,45 @@ fn coup_de_grace_records_the_kill_as_a_fatal_zero_damage_hit() {
     assert!(crit.fatal && crit.is_coup_de_grace());
     assert_eq!(crit.location.as_str(), "neck");
     assert_eq!(coup.resolutions.len(), 1);
+}
+
+/// The defensive half of mirror image: an image takes the creature's blow
+/// for us. The line follows the attack on us, so it is a reactive flare
+/// of ours on the inbound event, as barkskin and the thorns' block are.
+#[test]
+fn a_mirror_image_taking_the_blow_is_a_flare_of_ours_on_the_inbound_attack() {
+    let ogre = bolded(296_470_739, "ogre", "A mountain ogre");
+    let f = parse(&[
+        &format!("{ogre} swings a cudgel at you!"),
+        "A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!",
+    ]);
+    assert_eq!(f.events.len(), 1);
+    let e = &f.events[0];
+    assert!(e.inbound);
+    assert_eq!(flares(e), ["mirror_image_def"]);
+    assert!(e.flares[0].is_ours());
+    assert!(!e.flares[0].damaging);
+}
+
+/// Barkskin absorbs a blow that would have landed, and says what it took
+/// and whether it held: that is the flare's kind, from its definition.
+#[test]
+fn barkskin_absorbing_a_blow_says_what_it_took_and_whether_it_held() {
+    let warg = bolded(584_948_424, "warg", "A niveous giant warg");
+    let f = parse(&[
+        &format!("With a quick lunge, {warg} tries to hamstring you with its jaws!"),
+        "The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.",
+        "[SMR result: 28 (Open d100: 114, Penalty: 3)]",
+        &format!("{warg}'s swing goes wide!"),
+    ]);
+    assert_eq!(f.events.len(), 1);
+    let e = &f.events[0];
+    assert!(e.inbound);
+    assert_eq!(flares(e), ["barkskin"]);
+    assert_eq!(e.flares[0].kind.as_deref(), Some("physical_endured"));
+    let f = parse(&[
+        &format!("{warg} hurls a bolt of frost at you!"),
+        "The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.",
+    ]);
+    assert_eq!(f.events[0].flares[0].kind.as_deref(), Some("magical_crumbled"));
 }

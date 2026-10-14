@@ -39,6 +39,7 @@ impl Cursor<'_> {
             hits: Vec::new(),
             outcomes: Vec::new(),
             resolutions: Vec::new(),
+            kind: fl.kind,
             pre: false,
             line: ctx.index,
             held: false,

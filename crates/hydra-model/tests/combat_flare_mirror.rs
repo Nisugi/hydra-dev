@@ -155,7 +155,7 @@ fn a_reused_name_keeps_the_shipped_flags() {
     // the two that matter most to the state machine
     let named = |key: &str| mirror().iter().find(|d| d.extra("key") == Some(key));
     assert!(named("Blink").is_some_and(|d| d.name == "blink" && d.flag("spawns")));
-    assert!(named("MirrorImage_GS").is_some_and(|d| d.name == "mirror_image"));
+    assert!(named("MirrorImage_GS").is_some_and(|d| d.name == "mirror_image_atk"));
 }
 
 /// **Every message the table knows is read as its flare** -- all 458, less

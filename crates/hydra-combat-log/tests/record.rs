@@ -211,6 +211,7 @@ fn every_report_answers_over_a_replayed_hunt() {
         Asked::Analytics(Kind::Ttk, Scope::All, String::new()),
         Asked::Compare(vec![]),
         Asked::Compare(vec![1, 2]),
+        Asked::Barkskin,
     ];
     for ask in asked {
         let said = answer(&ledger, &who(), &ask);

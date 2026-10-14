@@ -23,6 +23,7 @@ pub const HELP: &[&str] = &[
     "cstats aim [<location>] [SCOPE]      aimed against unaimed; the location is assumed",
     "cstats accuracy|ttk [SCOPE]          hit rate, and kill efficiency",
     "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
+    "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
     "SCOPE: a hunt id, all, or last <n>; the latest hunt by default.",
     "Nothing is ever sent to the game: the hunts are recorded from what the game says.",
 ];
@@ -76,6 +77,8 @@ pub enum Asked {
     Analytics(Kind, Scope, String),
     /// Two hunts compared.
     Compare(Vec<i64>),
+    /// Each bark cast and its absorbs.
+    Barkskin,
 }
 
 /// The trailing scope words taken off `words`: `all`, `last <n>`, or an
@@ -195,6 +198,7 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             let scope = scope_from(&mut words);
             Asked::Analytics(kind, scope, words.join(" "))
         }
+        Some("barkskin" | "bark") => Asked::Barkskin,
         Some("compare") => {
             Asked::Compare(words[1..].iter().filter_map(|w| w.parse().ok()).collect())
         }
@@ -248,6 +252,7 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
             crate::analytics::analytics(conn, who, *kind, scope, location)
         }
         Asked::Compare(ids) => crate::analytics::compare(conn, who, ids),
+        Asked::Barkskin => crate::analytics::barkskin(conn, who),
     };
     said.map_err(|e| e.to_string())
 }

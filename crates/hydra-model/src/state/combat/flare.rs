@@ -75,6 +75,10 @@ pub struct FlareLine {
     /// resume a swing a creature's attack interrupted
     /// (`parse/flares.rs`).
     pub shipped: bool,
+    /// What its definition says of the line beyond the name, when the
+    /// same flare has more than one wording worth telling apart: barkskin's
+    /// `physical_endured`, `magical_crumbled` and the two between.
+    pub kind: Option<String>,
 }
 
 /// The link whose run follows `Your ` -- the weapon a 2p flare names.
@@ -134,6 +138,7 @@ impl FlareLine {
             attacker,
             weapon,
             shipped: def.family == "flare",
+            kind: def.extra("kind").map(str::to_owned),
         })
     }
 

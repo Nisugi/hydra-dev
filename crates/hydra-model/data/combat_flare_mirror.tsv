@@ -119,7 +119,7 @@ flare_mirror	hw_wardenofthedamned_gs		117		damaging=0;aoe=0;spawns=0;key=HW_Ward
 flare_mirror	hunters_afterimage		118		damaging=0;aoe=0;spawns=0;key=HuntersAfterimage_GS	A radiant afterimage of the arrow appears in your ready hand\, coalescing to replace its predecessor
 flare_mirror	mephiticbrume_gs		119		damaging=0;aoe=0;spawns=0;key=MephiticBrume_GS	A noxious brume\, murky and foul-smelling\, erupts from your body
 flare_mirror	metamorphicshield_gs		120		damaging=0;aoe=0;spawns=0;key=MetamorphicShield_GS	A distorted ripple of metamorphic energy races across your
-flare_mirror	mirror_image		121		damaging=1;aoe=0;spawns=0;key=MirrorImage_GS	Fleeting and insubstantial\, a mirror image of you shimmers into view at your side\, echoing your attack with one of its own
+flare_mirror	mirror_image_atk		121		damaging=1;aoe=0;spawns=0;key=MirrorImage_GS	Fleeting and insubstantial\, a mirror image of you shimmers into view at your side\, echoing your attack with one of its own
 flare_mirror	oneshotonekill_gs		122		damaging=0;aoe=0;spawns=0;key=OneShotOneKill_GS	With singular precision\, you hone in on a critical flaw in
 flare_mirror	serendipitoushex_gs		123		damaging=0;aoe=0;spawns=0;key=SerendipitousHex_GS	\*\* A deep emerald green mist coils around your forearms as your spell reforms into a hex
 flare_mirror	stolenpower_gs		124		damaging=0;aoe=0;spawns=0;key=StolenPower_GS	\*\* An inky black mist coils around your forearms as your spell reforms into a forgery of

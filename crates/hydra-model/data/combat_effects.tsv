@@ -137,10 +137,10 @@ flare	spirit_animal_growl		135		damaging=0;aoe=0;spawns=0	A deafening growl impa
 flare	gauntlet_tendrils		136		damaging=1;aoe=0;spawns=0	\*\* Tendrils of energy lash out from your (?<weapon>.+?) and surge towards (?<target>[^!]+)! \*\*
 flare	unyielding_force		137		damaging=1;aoe=0;spawns=0	\*\* (?:Your|(?<attacker>.+?)'s) (?<weapon>.+?) meets (?<target>.+?) with unyielding force! \*\*
 flare	sigil_dispel_failed		138		damaging=0;aoe=0;spawns=0	\*\* Tendrils of .+? lash out from your .+? toward (?<target>.+?) and cage .+? within bands of concentric geometry that constrict as one, but dissipate harmlessly
-flare	mirror_image		139		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
-flare	mirror_image		140		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
-flare	mirror_image		141		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
-flare	mirror_image		142		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
+flare	mirror_image_atk		139		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		140		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		141		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
+flare	mirror_image_atk		142		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
 flare	hunters_afterimage		143		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in your ready hand, coalescing to replace its predecessor! \*\*
 flare	hunters_afterimage		144		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in (?<attacker>.+?)'s ready hand, coalescing to replace its predecessor! \*\*
 flare	glittering_motes		145		damaging=1;aoe=0;spawns=0	\*\* A winking spray of glittering motes erupts from your .+?, showering (?<target>.+?) in sparkling flecks of clinging radiance! \*\*
@@ -152,6 +152,11 @@ flare	spring_rod		150		damaging=1;aoe=0;spawns=0	\*\* Your .+? releases? a small
 flare	shadow_strike		151		damaging=1;aoe=0;spawns=0	\*\* The shadows surrounding your .+? swirl off and strike! \*\*
 flare	filament_corona		152		damaging=0;aoe=0;spawns=0	\*\* Branching filaments of power snap outward from your .+? in a lambent silver corona! \*\*
 flare	shadow_shroud		153		damaging=0;aoe=0;spawns=0	As (?<attacker>.+?) attacks you, a cyclone of shadows emerges? from your .+?\.\s+The shadows swirl around in an attempt to conceal you!
+flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
+flare	barkskin		155		damaging=0;aoe=0;spawns=0;kind=physical_endured	The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.
+flare	barkskin		156		damaging=0;aoe=0;spawns=0;kind=physical_crumbled	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
+flare	barkskin		157		damaging=0;aoe=0;spawns=0;kind=magical_endured	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.
+flare	barkskin		158		damaging=0;aoe=0;spawns=0;kind=magical_crumbled	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.
 flare_weapon_link	weapon		1		markup=1	Your <a exist="(?<id>\d+)" noun="[^"]+">(?<name>[^<]+)</a>
 status	blind	add	1			You blinded (?<target>[^!]+)!
 status	blind	add	2			You are blinded!

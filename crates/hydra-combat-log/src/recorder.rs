@@ -410,7 +410,11 @@ impl ChunkWriter<'_> {
                 flare.damaging,
                 creature,
                 flare.weapon.as_ref().map(|w| w.name.clone()),
-                flare.outcomes.first().map(|o| o.as_str()),
+                flare
+                    .outcomes
+                    .first()
+                    .map(|o| o.as_str().to_owned())
+                    .or_else(|| flare.kind.clone()),
                 flare.is_ours(),
                 eligible,
             ],

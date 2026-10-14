@@ -9,7 +9,10 @@ use std::collections::{BTreeMap, HashSet};
 use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::report::{Error, Hunts, Scope, duration, fraction, grid, link, resolve, section};
+use crate::report::{
+    Error, Hunts, INBOUND, INTERCEPTED, LANDED, Scope, duration, fraction, grid, link, resolve,
+    section,
+};
 
 fn pct(num: i64, den: i64) -> String {
     if den > 0 {
@@ -169,9 +172,17 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         |r| r.get(0),
     )?;
     if inbound_procs > 0 {
+        // A reactive flare: its rate over every swing at us, and over the
+        // ones that would have hit, which an intercept certifies.
         let inbound_swings: i64 = conn.query_row(
+            &format!("SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"),
+            [],
+            |r| r.get(0),
+        )?;
+        let would_hit: i64 = conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM attacks WHERE hunt_id {set} AND inbound = 1 AND foreign_caster = 0 AND unowned = 0"
+                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
+                 AND ({LANDED} OR {INTERCEPTED})"
             ),
             [],
             |r| r.get(0),
@@ -179,6 +190,11 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         rate_rows.push((
             "(inbound attacks on us)".to_owned(),
             inbound_swings,
+            inbound_procs,
+        ));
+        rate_rows.push((
+            "(inbound that would have hit)".to_owned(),
+            would_hit,
             inbound_procs,
         ));
         rate_rows.sort_by_key(|(_, _, fired)| std::cmp::Reverse(*fired));
@@ -1275,4 +1291,135 @@ pub fn compare(conn: &Connection, who: &Who, ids: &[i64]) -> Result<Vec<String>,
         ],
         &rows,
     ))
+}
+
+/// How long after an absorb the bark could not have been cast again: the
+/// cooldown the first absorb starts. A later absorb within it is the same
+/// bark, enduring.
+const BARKSKIN_COOLDOWN: i64 = 300;
+
+/// One bark, from its first absorb to its last.
+struct Bark {
+    began: i64,
+    ended: i64,
+    absorbs: i64,
+    physical: i64,
+    magical: i64,
+    endured: i64,
+    crumbled: bool,
+}
+
+/// Every bark cast: its absorbs grouped by the messages alone. An absorb
+/// that crumbled ends the bark; one that endured keeps it while the next
+/// comes within the cooldown, since nothing could be cast inside it.
+///
+/// # Errors
+///
+/// The file cannot be read.
+// The absorbs grouped, then a row per bark: one walk, read in order.
+#[allow(clippy::too_many_lines)]
+pub fn barkskin(conn: &Connection, who: &Who) -> Result<Vec<String>, Error> {
+    let Some(all) = resolve(conn, who, &Scope::All)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = all.sql_in();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.occurred_at, f.outcome FROM flares f JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = 'barkskin' ORDER BY a.occurred_at, f.id"
+    ))?;
+    let absorbs: Vec<(i64, String)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    if absorbs.is_empty() {
+        return Ok(vec!["No barkskin absorbs recorded.".to_owned()]);
+    }
+    let mut barks: Vec<Bark> = Vec::new();
+    for (at, kind) in &absorbs {
+        let fresh = barks
+            .last()
+            .is_none_or(|b| b.crumbled || at - b.ended > BARKSKIN_COOLDOWN);
+        if fresh {
+            barks.push(Bark {
+                began: *at,
+                ended: *at,
+                absorbs: 0,
+                physical: 0,
+                magical: 0,
+                endured: 0,
+                crumbled: false,
+            });
+        }
+        let Some(bark) = barks.last_mut() else {
+            continue;
+        };
+        bark.ended = *at;
+        bark.absorbs += 1;
+        if kind.starts_with("physical") {
+            bark.physical += 1;
+        } else if kind.starts_with("magical") {
+            bark.magical += 1;
+        }
+        if kind.ends_with("endured") {
+            bark.endured += 1;
+        }
+        bark.crumbled = kind.ends_with("crumbled");
+    }
+    let mut rows = Vec::new();
+    for (i, b) in barks.iter().enumerate() {
+        let (swings, would_hit): (i64, i64) = conn.query_row(
+            &format!(
+                "SELECT COUNT(*), SUM({LANDED} OR {INTERCEPTED}) FROM attacks a
+                 WHERE a.hunt_id {set} AND {INBOUND} AND a.occurred_at BETWEEN ?1 AND ?2"
+            ),
+            params![b.began, b.ended],
+            |r| Ok((r.get(0)?, r.get::<_, Option<i64>>(1)?.unwrap_or(0))),
+        )?;
+        rows.push(vec![
+            (i + 1).to_string(),
+            crate::report::stamp(b.began),
+            duration(Some(b.ended - b.began)),
+            b.absorbs.to_string(),
+            b.physical.to_string(),
+            b.magical.to_string(),
+            b.endured.to_string(),
+            if b.crumbled { "crumbled" } else { "ran out" }.to_owned(),
+            swings.to_string(),
+            would_hit.to_string(),
+        ]);
+    }
+    let total = i64::try_from(absorbs.len()).unwrap_or(0);
+    let endured = barks.iter().map(|b| b.endured).sum::<i64>();
+    let mut lines = section(
+        "Barkskin, each bark cast (grouped by its absorbs: a crumble ends one, a gap past the cooldown starts another)",
+        &[
+            "#",
+            "First absorb",
+            "Lasted",
+            "Absorbs",
+            "Physical",
+            "Magical",
+            "Endured",
+            "Ending",
+            "Swings",
+            "Would-hit",
+        ],
+        &rows,
+    );
+    #[allow(clippy::cast_precision_loss)]
+    let per_cast = total as f64 / barks.len().max(1) as f64;
+    lines.push(format!(
+        "Casts: {}    Absorbs: {total} ({per_cast:.2} per cast)    Endured: {}",
+        barks.len(),
+        fraction(endured, total)
+    ));
+    lines.push(
+        "Swings and would-hit count every inbound attack between a bark's first and last absorb."
+            .to_owned(),
+    );
+    Ok(lines)
 }

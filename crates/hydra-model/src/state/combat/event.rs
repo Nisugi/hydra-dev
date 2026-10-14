@@ -200,6 +200,9 @@ pub struct FlareEvent {
     pub outcomes: Vec<OutcomeKind>,
     /// Its own roll lines.
     pub resolutions: Vec<Resolution>,
+    /// What the line said of it beyond its name, from its definition:
+    /// barkskin's `physical_endured`, `magical_crumbled` and the two between.
+    pub kind: Option<String>,
     /// Fired BEFORE the swing line (dispel-on-nock, ensorcell's veil): never
     /// the cause of a status the swing's own crit inflicts afterwards.
     pub pre: bool,

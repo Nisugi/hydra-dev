@@ -62,7 +62,7 @@ use crate::state::lines::{Chunk, ChunkLine};
 use cursor::Cursor;
 
 /// Flares whose announce spawns a fresh own swing of the same attack.
-pub const ECHO_FLARES: [&str; 2] = ["mirror_image", "hunters_afterimage"];
+pub const ECHO_FLARES: [&str; 2] = ["mirror_image_atk", "hunters_afterimage"];
 /// Flares that release an imbedded spell as a separate attack.
 pub const SPELL_RELEASING_FLARES: [&str; 1] = ["weapon_cast"];
 /// Effect ticks that are the creature's damage but not our deal unless our

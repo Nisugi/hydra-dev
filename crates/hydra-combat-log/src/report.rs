@@ -304,6 +304,67 @@ const OUR_DMG: &str = "h.creature_id IS NOT NULL AND (a.ours = 1 OR EXISTS (SELE
 /// ours on creature `c` rode it.
 const OUR_KILL: &str = "(a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares f ON f.id = h.flare_id WHERE h.attack_id = a.id AND h.creature_id = c.id AND f.ours = 1))";
 
+/// An inbound attack that was ours to receive: not a nearby player's, not
+/// an unowned tick.
+pub const INBOUND: &str = "a.inbound = 1 AND a.foreign_caster = 0 AND a.unowned = 0";
+/// An inbound attack a reactive flare of ours took: it would have hit.
+pub const INTERCEPTED: &str = "EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 \
+    AND f.name IN ('barkskin', 'mirror_image_def', 'wthorns640_block'))";
+/// An inbound attack that landed: a hit on us, or an outcome of hit, and
+/// not intercepted.
+pub const LANDED: &str = "NOT EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 \
+    AND f.name IN ('barkskin', 'mirror_image_def', 'wthorns640_block')) \
+    AND (a.outcome = 'hit' OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))";
+
+/// Inbound attacks over `hunts`: all, landed, missed and intercepted.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn inbound_of(conn: &Connection, hunts: &Hunts) -> Result<Inbound, Error> {
+    let set = hunts.sql_in();
+    let count = |more: &str| -> Result<i64, Error> {
+        one(
+            conn,
+            &format!("SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND {INBOUND} {more}"),
+            [],
+        )
+    };
+    let all = count("")?;
+    let intercepted = count(&format!("AND {INTERCEPTED}"))?;
+    let landed = count(&format!("AND {LANDED}"))?;
+    Ok(Inbound {
+        all,
+        landed,
+        missed: all - landed - intercepted,
+        intercepted,
+    })
+}
+
+/// Inbound attacks, sorted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Inbound {
+    /// Every one ours to receive.
+    pub all: i64,
+    /// Hit us.
+    pub landed: i64,
+    /// Evaded, parried, blocked, or short of the roll.
+    pub missed: i64,
+    /// Taken by a reactive flare of ours: would have hit.
+    pub intercepted: i64,
+}
+
+impl Inbound {
+    /// `16 (3 landed, 12 missed, 1 intercepted)`.
+    #[must_use]
+    pub fn said(&self) -> String {
+        format!(
+            "{} ({} landed, {} missed, {} intercepted)",
+            self.all, self.landed, self.missed, self.intercepted
+        )
+    }
+}
+
 /// A session's start, end and last event.
 struct HuntRow {
     id: i64,
@@ -372,7 +433,7 @@ fn kills_and_assists(conn: &Connection, hunts: &Hunts) -> Result<(i64, i64), Err
 struct Totals {
     attacks: i64,
     sequences: i64,
-    inbound: i64,
+    inbound: Inbound,
     kills: i64,
     assists: i64,
     dealt: i64,
@@ -389,11 +450,7 @@ fn totals(conn: &Connection, hunts: &Hunts) -> Result<Totals, Error> {
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
     )?;
-    let inbound = one(
-        conn,
-        &format!("SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.inbound = 1"),
-        [],
-    )?;
+    let inbound = inbound_of(conn, hunts)?;
     let (kills, assists) = kills_and_assists(conn, hunts)?;
     let dealt = one(
         conn,
@@ -603,7 +660,9 @@ pub fn session(
         "SESSION STATS:".to_owned(),
         format!(
             "  Total Attacks: {}    Sequences: {}    Inbound: {}",
-            t.attacks, t.sequences, t.inbound
+            t.attacks,
+            t.sequences,
+            t.inbound.said()
         ),
         format!(
             "  Kills: {}    Assists: {}    Damage Dealt: {}    Damage Taken: {}",
@@ -728,7 +787,9 @@ pub fn aggregate(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Stri
         "TOTALS:".to_owned(),
         format!(
             "  Total Attacks: {}    Sequences: {}    Inbound: {}",
-            t.attacks, t.sequences, t.inbound
+            t.attacks,
+            t.sequences,
+            t.inbound.said()
         ),
         format!(
             "  Kills: {}    Assists: {}    Damage Dealt: {}    Damage Taken: {}",
@@ -890,26 +951,46 @@ pub fn abilities(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Stri
         lines.extend(grid(&["Flare", "Procs", "Hits", "Dmg", "Fatal"], &rows));
     }
     let mut stmt = conn.prepare(&format!(
-        "SELECT a.name, a.attacker, COUNT(*), GROUP_CONCAT(DISTINCT a.outcome),
+        "SELECT a.name, a.attacker, COUNT(*),
+            SUM({LANDED}), SUM({INTERCEPTED}),
+            GROUP_CONCAT(DISTINCT a.outcome),
             SUM((SELECT COALESCE(SUM(h.damage), 0) FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))
-         FROM attacks a WHERE a.hunt_id {set} AND a.inbound = 1
+         FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
          GROUP BY a.name, a.attacker ORDER BY 3 DESC"
     ))?;
     let rows: Vec<Vec<String>> = stmt
         .query_map([], |r| {
+            let all: i64 = r.get(2)?;
+            let landed: i64 = r.get(3)?;
+            let intercepted: i64 = r.get(4)?;
             Ok(vec![
                 r.get::<_, String>(0)?,
                 r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                r.get::<_, i64>(2)?.to_string(),
-                r.get::<_, Option<String>>(3)?.unwrap_or_default(),
-                r.get::<_, i64>(4)?.to_string(),
+                all.to_string(),
+                landed.to_string(),
+                (all - landed - intercepted).to_string(),
+                intercepted.to_string(),
+                r.get::<_, Option<String>>(5)?.unwrap_or_default(),
+                r.get::<_, i64>(6)?.to_string(),
             ])
         })?
         .collect::<Result<_, _>>()?;
     if !rows.is_empty() {
         lines.push(String::new());
         lines.push("Attacks against you:".to_owned());
-        lines.extend(grid(&["Attack", "Attacker", "N", "Outcomes", "Dmg"], &rows));
+        lines.extend(grid(
+            &[
+                "Attack",
+                "Attacker",
+                "N",
+                "Landed",
+                "Missed",
+                "Intercepted",
+                "Outcomes",
+                "Dmg",
+            ],
+            &rows,
+        ));
     }
     lines.extend(quick_actions(Some(&hunts)));
     Ok(lines)
