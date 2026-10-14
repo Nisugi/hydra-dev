@@ -205,8 +205,11 @@ pub(crate) enum Group {
     /// Spells and effects on the character, by kind.
     Effects,
     /// Whole windows: the game's listing streams, containers, the compass,
-    /// the minimap, the quick bar, the room (and, folded under it, its parts).
+    /// the minimap, the quick bar.
     Panels,
+    /// The room, whole or by its parts: its name, description, targets,
+    /// people, objects and exits.
+    Room,
     /// Vitals, hands, clocks, the injuries: the character at a glance.
     Character,
     /// The rest of what the game says about the character and its world.
@@ -223,10 +226,11 @@ pub(crate) enum Group {
 
 impl Group {
     /// Every category, in the order the list shows them.
-    pub(crate) const ALL: [Group; 8] = [
+    pub(crate) const ALL: [Group; 9] = [
         Group::Streams,
         Group::Effects,
         Group::Panels,
+        Group::Room,
         Group::Character,
         Group::Info,
         Group::Hydra,
@@ -240,6 +244,7 @@ impl Group {
             Group::Streams => "Streams",
             Group::Effects => "Effects",
             Group::Panels => "Panels",
+            Group::Room => "Room",
             Group::Character => "Character",
             Group::Info => "Info",
             Group::Hydra => "Hydra",
@@ -331,7 +336,7 @@ impl Widget {
         matches!(self, Widget::Effects(_) | Widget::Missing | Widget::Timers)
     }
 
-    /// One of the room's parts, which the list folds under the Room.
+    /// One of the room's parts, listed with the Room.
     pub(crate) fn is_room_part(&self) -> bool {
         matches!(
             self,
@@ -461,6 +466,8 @@ impl Widget {
             Widget::Effects(_) | Widget::Missing | Widget::Timers => Group::Effects,
             Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
             Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
+            Widget::Room => Group::Room,
+            kind if kind.is_room_part() => Group::Room,
             Widget::Containers
             | Widget::Inventory
             | Widget::Bestiary
@@ -470,7 +477,6 @@ impl Widget {
             | Widget::Travel
             | Widget::Quick
             | Widget::Hotbar
-            | Widget::Room
             | Widget::RoomTitle
             | Widget::RoomDescription
             | Widget::Creatures

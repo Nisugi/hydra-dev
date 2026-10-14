@@ -132,40 +132,29 @@ fn the_list_adds_a_widget_found_by_typing() {
     ));
 }
 
-/// The list's categories show, and each kind already shown says so.
+/// The list's categories are folds, closed until opened, the room and its
+/// parts one of them; each kind already shown says so. A search lists what
+/// it finds under each category's name, without opening a fold.
 #[test]
 fn the_list_says_what_is_shown() {
     let mut harness = with_baelor();
     open_the_list(&mut harness);
-    for heading in ["STREAMS", "CHARACTER", "HYDRA"] {
+    for heading in ["PRESETS", "STREAMS", "ROOM", "CHARACTER", "HYDRA"] {
         assert!(harness.query_by_label(heading).is_some(), "{heading}");
     }
-    // The first layout shows sixteen kinds: all but the room's description
-    // of the seventeen it was made from. Five are the room's parts, folded
-    // under the Room until opened.
-    assert_eq!(harness.query_all_by_label("shown").count(), 11);
-    let part = |harness: &Harness<'_, Scene>| {
+    let targets = |harness: &Harness<'_, Scene>| {
         harness
-            .query_by_role_and_label(Role::Button, "Room name")
+            .query_by_role_and_label(Role::Button, "Targets")
             .is_some()
     };
-    assert!(!part(&harness), "folded");
-    // Down the list to the Room, with the wheel over it, as a player scrolls.
-    let entry = harness
-        .get_by_role_and_label(Role::Button, "Speech")
-        .rect()
-        .center();
-    harness.event(egui::Event::PointerMoved(entry));
-    harness.event(egui::Event::MouseWheel {
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, -600.0),
-        phase: egui::TouchPhase::Move,
-        modifiers: egui::Modifiers::NONE,
-    });
+    assert!(!targets(&harness), "folded");
+    assert_eq!(harness.query_all_by_label("shown").count(), 0);
+    harness.get_by_label("ROOM").click();
     harness.run();
-    harness.get_by_label("Room parts").click();
-    harness.run();
-    assert!(part(&harness), "unfolded");
+    assert!(targets(&harness), "unfolded");
+    // The first layout shows five of the room's parts: all but its
+    // description, and not the Room whole.
+    assert_eq!(harness.query_all_by_label("shown").count(), 5);
     search(&mut harness, "description");
     assert_eq!(harness.query_all_by_label("shown").count(), 0);
     harness
@@ -477,7 +466,8 @@ fn a_widget_of_lines_names_whose_it_is() {
 fn the_list_places_a_preset() {
     let mut harness = with_baelor();
     open_the_list(&mut harness);
-    assert!(harness.query_by_label("PRESETS").is_some());
+    harness.get_by_label("PRESETS").click();
+    harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Indicators")
         .click();
@@ -536,6 +526,8 @@ fn a_custom_window_is_saved_as_a_preset_and_forgotten() {
         library
     };
     open_the_list(&mut harness);
+    harness.get_by_label("PRESETS").click();
+    harness.run();
     harness
         .get_by_role_and_label(Role::Button, "Forget")
         .click();

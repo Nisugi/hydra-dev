@@ -1,12 +1,13 @@
 //! A play window's two menus.
 //!
-//! **Add a widget**, from the Layout menu: every kind in one list, found by
-//! typing, grouped by what they show, each saying whether one is shown
-//! already. A click adds it in a standalone window of its own. Above them
-//! the presets, Hydra's and those saved: a click places a copy. At the
-//! bottom, closed, the **Advanced** place: the character what is added
-//! follows, when another than the window's own -- a party's vitals in one
-//! window, say.
+//! **Add a widget**, from the Layout menu: every kind in one list, grouped
+//! by what they show, each group a fold, closed until opened; each kind
+//! says whether one is shown already. Typing finds a kind in every group
+//! at once, listed under its group's name. A click adds it in a standalone
+//! window of its own. Above them the presets, Hydra's and those saved: a
+//! click places a copy. At the bottom, closed, the **Advanced** place: the
+//! character what is added follows, when another than the window's own --
+//! a party's vitals in one window, say.
 //!
 //! **A right-click** on a window or a widget in one opens its menu: remove
 //! it, or add a tab beside it of a kind of its own group (a stream beside a
@@ -106,60 +107,49 @@ impl Play {
                     egui::TextEdit::singleline(&mut adding.search).hint_text("Find a widget..."),
                 );
                 let search = adding.search.to_lowercase();
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    presets(ui, &search, library, &mut preset, &mut forget);
-                    let mut offer = |ui: &mut egui::Ui, kind: &Widget| {
-                        ui.horizontal(|ui| {
-                            let own_only = adding.whose.is_some() && kind.is_story();
-                            if ui
-                                .add_enabled(!own_only, egui::Button::new(kind.name()))
-                                .clicked()
-                            {
-                                chosen = Some(kind.clone());
+                // As wide as the window, so its bar is at the window's edge.
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .show(ui, |ui| {
+                        presets(
+                            ui,
+                            (self.session, &search),
+                            library,
+                            &mut preset,
+                            &mut forget,
+                        );
+                        let mut offer = |ui: &mut egui::Ui, kind: &Widget| {
+                            ui.horizontal(|ui| {
+                                let own_only = adding.whose.is_some() && kind.is_story();
+                                if ui
+                                    .add_enabled(!own_only, egui::Button::new(kind.name()))
+                                    .clicked()
+                                {
+                                    chosen = Some(kind.clone());
+                                }
+                                if shown.contains(kind) {
+                                    ui.weak("shown");
+                                }
+                            });
+                        };
+                        for group in Group::ALL {
+                            let kinds: Vec<&Widget> = every
+                                .iter()
+                                .filter(|kind| kind.group() == group)
+                                .filter(|kind| kind.name().to_lowercase().contains(&search))
+                                .collect();
+                            if kinds.is_empty() {
+                                continue;
                             }
-                            if shown.contains(kind) {
-                                ui.weak("shown");
-                            }
-                        });
-                    };
-                    for group in Group::ALL {
-                        let kinds: Vec<&Widget> = every
-                            .iter()
-                            .filter(|kind| kind.group() == group)
-                            .filter(|kind| kind.name().to_lowercase().contains(&search))
-                            .collect();
-                        if kinds.is_empty() {
-                            continue;
+                            let heading = group.name().to_uppercase();
+                            fold(ui, (self.session, &heading), &search, |ui| {
+                                for kind in kinds {
+                                    offer(ui, kind);
+                                }
+                            });
                         }
-                        ui.label(RichText::new(group.name().to_uppercase()).small().weak());
-                        let parts: Vec<&Widget> = kinds
-                            .iter()
-                            .copied()
-                            .filter(|kind| kind.is_room_part())
-                            .collect();
-                        for kind in kinds.iter().filter(|kind| !kind.is_room_part()) {
-                            offer(ui, kind);
-                            // The room's parts fold under the Room; a search
-                            // shows the parts it matches without unfolding.
-                            if **kind == Widget::Room && search.is_empty() && !parts.is_empty() {
-                                egui::CollapsingHeader::new("Room parts")
-                                    .id_salt(("room-parts", self.session))
-                                    .default_open(false)
-                                    .show(ui, |ui| {
-                                        for part in &parts {
-                                            offer(ui, part);
-                                        }
-                                    });
-                            }
-                        }
-                        if !search.is_empty() {
-                            for part in &parts {
-                                offer(ui, part);
-                            }
-                        }
-                    }
-                    advanced(ui, &mut adding.whose, others);
-                });
+                        advanced(ui, &mut adding.whose, others);
+                    });
             });
         if let Some(shown) = shown {
             context.move_to_top(shown.response.layer_id);
@@ -309,11 +299,31 @@ impl Play {
     }
 }
 
+/// One group of the list, under `heading`, a fold closed until opened, in
+/// play window `session`'s list; while `search` holds words, every group
+/// lies open under its name, so all that is found shows at once.
+fn fold(
+    ui: &mut egui::Ui,
+    (session, heading): (u32, &str),
+    search: &str,
+    add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    if search.is_empty() {
+        egui::CollapsingHeader::new(RichText::new(heading).small())
+            .id_salt(("add-widget-group", session, heading))
+            .default_open(false)
+            .show(ui, add_contents);
+    } else {
+        ui.label(RichText::new(heading).small().weak());
+        add_contents(ui);
+    }
+}
+
 /// The presets, Hydra's and those saved, whose names hold `search`: a click
 /// on one chooses it, a player's own can be forgotten.
 fn presets(
     ui: &mut egui::Ui,
-    search: &str,
+    (session, search): (u32, &str),
     library: &Library,
     chosen: &mut Option<Preset>,
     forget: &mut Option<String>,
@@ -325,26 +335,28 @@ fn presets(
     if hydras.is_empty() && saved.is_empty() {
         return;
     }
-    ui.label(RichText::new("PRESETS").small().weak());
-    for preset in hydras {
-        if ui.button(&preset.name).clicked() {
-            *chosen = Some(preset.clone());
-        }
-    }
-    for preset in saved {
-        ui.horizontal(|ui| {
+    fold(ui, (session, "PRESETS"), search, |ui| {
+        for preset in hydras {
             if ui.button(&preset.name).clicked() {
                 *chosen = Some(preset.clone());
             }
-            if ui
-                .small_button("Forget")
-                .on_hover_text("Forget this preset; windows placed from it stay")
-                .clicked()
-            {
-                *forget = Some(preset.name.clone());
-            }
-        });
-    }
+        }
+        for preset in saved {
+            ui.horizontal(|ui| {
+                if ui.button(&preset.name).clicked() {
+                    *chosen = Some(preset.clone());
+                }
+                if ui
+                    .small_button("Forget")
+                    .on_hover_text("Forget this preset; windows placed from it stay")
+                    .clicked()
+                {
+                    *forget = Some(preset.name.clone());
+                }
+            });
+        }
+    });
+    // Outside the fold, so it is seen with the fold closed.
     if let Some(why) = library.not_saved() {
         ui.colored_label(
             crate::theme::color(ui.ctx(), crate::theme::T::Wrong),
