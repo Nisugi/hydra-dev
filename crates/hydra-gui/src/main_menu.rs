@@ -88,6 +88,12 @@ pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice
         }
         open(
             ui,
+            "Reports",
+            "Every report the ledger answers, for any character",
+            Choice::Open(Tool::Reports),
+        );
+        open(
+            ui,
             "Settings",
             "Hydra's own settings, the keys, and each character's",
             Choice::Settings(None),
@@ -135,12 +141,13 @@ pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice
 #[cfg(test)]
 pub(crate) mod tests {
     /// Every entry, in the order the Menu reads.
-    pub(crate) const ENTRIES: [&str; 10] = [
+    pub(crate) const ENTRIES: [&str; 11] = [
         "Cards",
         "Hotbars",
         "Map",
         "Packs",
         "Performance",
+        "Reports",
         "Settings",
         "Survey",
         "Themes",

@@ -1,0 +1,68 @@
+# Reports
+
+Hydra keeps a ledger of what each character does: every experience pulse
+as the mind-state bar states it, and every hunt the combat reader saw, with
+its attacks, flares, hits and statuses. The ledger is one file for every
+character, `hydra.db` in the data folder, and nothing is ever sent to the
+game to fill it.
+
+The reports read that ledger. There are two ways to them.
+
+## The Reports window
+
+**Menu → Reports** opens the window, from the hub or from a play window's
+title bar. From a play window it opens at that character; the picker at the
+top left chooses any character the ledger holds.
+
+Down the left is the list, by family: **Experience**, **Combat**, and
+**Flares**, which opens to every flare recorded for the character, by
+name. The box above it finds a report by its name or by what it shows:
+type `barrier` and Intercepts is left, `pulses` and Timing. Enter runs the
+first that fits. A click on a report runs it.
+
+The strip along the top sets what a report runs over:
+
+- **Latest hunt**, **Every hunt**, **Last n hunts** or **One hunt** by id,
+  for the combat reports that take a scope.
+- **Between**, with a *from* and a *to*: two hunt ids for the combat
+  reports, or two times for the experience report over a span. A time is
+  `13:05` for today, `07-20 13:05` for this year, or `2026-07-20
+  13:05:52`.
+- **Name**, for the reports that take one: a creature's noun.
+
+**Attacks** and **Creatures** list every one over the scope, by damage, a
+page at a time. The row above them turns **Recent** on, newest first, with
+a number for only the last so many; sets the rows a page; and walks the
+pages.
+
+The pane shows the report with its links live. A link runs that report in
+the pane: Intercepts links each barrier to its flare report, a hunt's
+report links its creatures and attacks. **Back** and **Forward** walk what
+has been run, **Refresh** runs the report shown again, and **Export**
+writes it to a file under the data folder's `reports`.
+
+A hunt closing runs the report shown again on its own, so a hunt's numbers
+are current without a click.
+
+## Typed
+
+The same reports answer on the command line, in a character's play window:
+`.exp` for the experience reports and `.cstats` for combat. `.exp help` and
+`.cstats help` list every one. Three words change the ledger and are only
+ever typed: `.exp addgain <n>` for a gain the bar did not state, `.exp
+clean` to drop pulses with no gain, and `.exp reset` to drop every row of
+that character's, which asks first.
+
+## Filling the ledger from recordings
+
+A session Hydra recorded (its `.bytes` files, when recording is on) can be
+read back into the ledger with Hydra closed:
+
+```
+hydra import logs
+```
+
+Each session is replayed as it was played, and every hunt and pulse it
+holds is recorded. A file is never read twice, a session that overlaps
+hunts or pulses already on file is refused, and a pulse already on file is
+skipped.

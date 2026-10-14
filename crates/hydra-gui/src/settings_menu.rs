@@ -112,6 +112,8 @@ pub(crate) enum Tool {
     Survey,
     /// The Log of the character shown.
     Log,
+    /// The Reports, at the character shown.
+    Reports,
 }
 
 /// What the settings menu asks for.
@@ -554,6 +556,12 @@ impl SettingsMenu {
                         "Log",
                         "What this character read, kept a file a day",
                         view.playing,
+                    ),
+                    (
+                        Tool::Reports,
+                        "Reports",
+                        "Every report the ledger answers, for any character",
+                        true,
                     ),
                 ];
                 for (tool, name, hover, can) in windows {

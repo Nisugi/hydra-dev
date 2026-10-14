@@ -29,6 +29,7 @@ mod keyed;
 mod logs;
 mod looks;
 mod map;
+mod reports;
 mod settings;
 mod theme;
 mod travel;
@@ -182,6 +183,8 @@ pub(crate) struct App {
     explorer: crate::explorer::Explorer,
     /// The Survey window.
     surveyor: crate::surveyor::Surveyor,
+    /// The Reports window.
+    reports: crate::reports::Reports,
     /// The design every character's card on the hub is drawn from, and
     /// its editor.
     cards: crate::card::Cards,
@@ -259,6 +262,7 @@ impl App {
             highlights: crate::highlights::Watched::default(),
             highlighter: crate::highlight_editor::Editor::default(),
             explorer: crate::explorer::Explorer::default(),
+            reports: crate::reports::Reports::default(),
             surveyor: crate::surveyor::Surveyor::default(),
             cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
@@ -1043,6 +1047,7 @@ impl App {
         self.settings_window(&context, &glance);
         self.explorer_window(&context, &glance.seats);
         self.survey_window(&context);
+        self.reports_window(&context, &glance.seats);
         self.left_keyboard();
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());

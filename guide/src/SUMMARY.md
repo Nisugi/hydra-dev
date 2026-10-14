@@ -19,6 +19,7 @@
   - [Finding the line](triggers/finding.md)
   - [What a trigger does](triggers/doing.md)
   - [Examples](triggers/examples.md)
+- [Reports](reports.md)
 
 # Reference
 

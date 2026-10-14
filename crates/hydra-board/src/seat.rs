@@ -9,7 +9,7 @@
 //! Lines typed in the window go to the session in order, each written at
 //! once (`SessionHandle::send_typed`), as the terminal client sends them.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -194,6 +194,9 @@ pub struct Seat {
     /// The controller rumbles its highlights called for, by their patterns'
     /// names, until the window takes them.
     rumbles: Mutex<Vec<String>>,
+    /// How many hunts the combat recorder has closed this run: a window
+    /// showing a report runs it again when the count moves.
+    hunts_closed: AtomicU64,
     /// The `.hotbar` lines its command line claimed, typed or put by a
     /// script, until the window presses them.
     hotbar_presses: Mutex<Vec<String>>,
@@ -252,6 +255,7 @@ impl Seat {
             handle: Some(handle.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hunts_closed: AtomicU64::new(0),
             hotbar_presses: Mutex::default(),
         });
         runtime.spawn(hydra_mem::task(
@@ -291,6 +295,7 @@ impl Seat {
             handle: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
+            hunts_closed: AtomicU64::new(0),
             hotbar_presses: Mutex::default(),
         });
         (seat, lines)
@@ -363,6 +368,12 @@ impl Seat {
     /// Its session's player log, when it keeps one.
     pub fn log(&self) -> Option<&hydra_session::PlayerLog> {
         self.log.get()
+    }
+
+    /// How many hunts the combat recorder has closed this run.
+    #[must_use]
+    pub fn hunts_closed(&self) -> u64 {
+        self.hunts_closed.load(Ordering::Relaxed)
     }
 
     /// Send `line` on the character, after whatever was typed before it:
@@ -589,6 +600,11 @@ async fn feed(
                             let (generation, matcher) = highlights.for_character(&character);
                             built = generation;
                             seat.story().highlight_with(Some(matcher));
+                        }
+                        if let Event::Notice(notice) = &event
+                            && notice.closes_a_hunt()
+                        {
+                            seat.hunts_closed.fetch_add(1, Ordering::Relaxed);
                         }
                         if let Event::Frame(frame) = &event {
                             match frame.as_ref() {

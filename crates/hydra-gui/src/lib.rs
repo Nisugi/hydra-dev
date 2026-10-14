@@ -42,6 +42,7 @@ mod perf_log;
 mod pictures;
 mod placement;
 mod play;
+mod reports;
 mod settings_menu;
 mod snap;
 mod story_picture;

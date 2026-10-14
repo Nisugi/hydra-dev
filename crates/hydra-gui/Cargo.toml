@@ -22,6 +22,11 @@ hydra-map = { path = "../hydra-map" }
 hydra-travel = { path = "../hydra-travel" }
 # The Survey window: a run's log read back and drawn as it grows.
 hydra-survey = { path = "../hydra-survey" }
+# The Reports window: the ledger's characters, and the experience and
+# combat reports run against the ledger file.
+hydra-ledger = { path = "../hydra-ledger" }
+hydra-exp = { path = "../hydra-exp" }
+hydra-combat-log = { path = "../hydra-combat-log" }
 # A theme's fonts: the computer's installed ones, found by family, and a
 # font file checked before egui is given it (egui stops on one it cannot
 # read). fontdb is pure Rust and reads the font folders itself.

@@ -184,6 +184,19 @@ impl Notice {
         self
     }
 
+    /// It says a hunt closed: the combat recorder's word, with the hunt's
+    /// report a click away.
+    #[must_use]
+    pub fn closes_a_hunt(&self) -> bool {
+        let Body::Linked { spans, .. } = &self.body else {
+            return false;
+        };
+        spans.iter().flatten().any(|span| {
+            span.text == "[report]"
+                && matches!(&span.link, Some(NoticeLink::Hydra(command)) if command.starts_with("cstats "))
+        })
+    }
+
     /// The lines, whichever body holds them: what a plain terminal prints.
     #[must_use]
     pub fn lines(&self) -> &[String] {

@@ -33,8 +33,8 @@ password box](../images/hub_offline.png)
 
 ## The Menu
 
-![The hub's Menu open: Cards, Hotbars, Map, Packs, Performance, Settings,
-Survey, Themes, Triggers and Web page](../images/hub_menu.png)
+![The hub's Menu open: Cards, Hotbars, Map, Packs, Performance, Reports,
+Settings, Survey, Themes, Triggers and Web page](../images/hub_menu.png)
 
 Every play window has the same Menu on its title bar, so either one
 reaches everything with the other closed.

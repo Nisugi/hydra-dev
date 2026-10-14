@@ -330,6 +330,13 @@ impl App {
                     self.open_log(&seat);
                 }
             }
+            Tool::Reports => {
+                let seat = self
+                    .shown_play()
+                    .and_then(|session| self.characters.get(&session))
+                    .map(|character| Arc::clone(&character.seat));
+                self.open_reports(seat.as_deref());
+            }
         }
     }
 
