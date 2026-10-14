@@ -44,7 +44,7 @@ pub fn duration(seconds: Option<i64>) -> String {
 }
 
 /// Words a click sends as one of Hydra's commands, inside a report line:
-/// `command` without the symbol, which the glue adds. The marker characters
+/// `command` without the symbol, which the window adds. The marker characters
 /// never occur in the game's text.
 #[must_use]
 pub fn link(text: impl Into<String>, command: impl Into<String>) -> String {
@@ -67,10 +67,11 @@ pub fn visible(line: &str) -> usize {
     shown
 }
 
-/// The lines as spans, each link a click that sends `symbol` and its
-/// command, for a notice whose cells may be links.
+/// The lines as spans, each link a click that sends its command as one of
+/// Hydra's (the window adds the symbol), for a notice whose cells may be
+/// links.
 #[must_use]
-pub fn linked(lines: &[String], symbol: char) -> Vec<Vec<hydra_session::notice::Span>> {
+pub fn linked(lines: &[String]) -> Vec<Vec<hydra_session::notice::Span>> {
     use hydra_session::notice::Span;
     lines
         .iter()
@@ -91,7 +92,7 @@ pub fn linked(lines: &[String], symbol: char) -> Vec<Vec<hydra_session::notice::
                     rest = "";
                     break;
                 };
-                spans.push(Span::hydra(text, format!("{symbol}{command}")));
+                spans.push(Span::hydra(text, command));
                 rest = tail;
             }
             if !rest.is_empty() {
@@ -922,14 +923,14 @@ mod tests {
     fn a_link_shows_its_words_and_clicks_its_command() {
         let line = format!("see {} now", link("[report]", "cstats 3"));
         assert_eq!(visible(&line), "see [report] now".len());
-        let spans = linked(&[line], '.');
+        let spans = linked(&[line]);
         assert_eq!(spans.len(), 1);
         let texts: Vec<&str> = spans[0].iter().map(|s| s.text.as_str()).collect();
         assert_eq!(texts, ["see ", "[report]", " now"]);
         assert_eq!(
             spans[0][1].link,
             Some(hydra_session::notice::NoticeLink::Hydra(
-                ".cstats 3".to_owned()
+                "cstats 3".to_owned()
             ))
         );
         assert!(spans[0][0].link.is_none());

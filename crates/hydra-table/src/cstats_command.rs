@@ -30,11 +30,8 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                     .ok_or_else(|| "the ledger could not be opened.".to_owned())?;
                 hydra_combat_log::answer(ledger, &who, &asked)
             });
-            let symbol = handle.symbol().unwrap_or('.');
             let notice = match said {
-                Ok(lines) => {
-                    Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&lines, symbol))
-                }
+                Ok(lines) => Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&lines)),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Combat: {why}")),
             };
             handle.say_unlogged(notice.answering());
@@ -51,12 +48,11 @@ pub(crate) fn start_recording(handle: &SessionHandle, who: hydra_ledger::Who) {
     };
     let teller = handle.clone();
     let tell: hydra_combat_log::Teller = Arc::new(move |hunt| {
-        let symbol = teller.symbol().unwrap_or('.');
         teller.say_unlogged(Notice::linked(
             NoticeKind::Info,
             vec![vec![
                 Span::plain(format!("Hunt #{hunt} over. ")),
-                Span::hydra("[report]", format!("{symbol}cstats {hunt}")),
+                Span::hydra("[report]", format!("cstats {hunt}")),
             ]],
         ));
     });
