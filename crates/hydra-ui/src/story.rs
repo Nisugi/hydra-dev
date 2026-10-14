@@ -101,11 +101,6 @@ pub use streams::{Kept, MAX_STREAM, STREAMS, Streams};
 
 use crate::run::{StyledRun, styled};
 
-/// The most commands the triggers send in [`SEND_WINDOW`].
-const SENDS: usize = 5;
-/// The window the triggers' sends are counted in.
-const SEND_WINDOW: Duration = Duration::from_secs(10);
-
 /// Lines a story keeps, newest last.
 pub const MAX_STORY: usize = 1000;
 /// Hydra's messages a story keeps for Hydra's own pane.
@@ -238,10 +233,6 @@ pub struct Story {
     /// The pictures the highlights placed, each with its highlight's name,
     /// to follow the lines they found.
     pictures_due: Vec<(String, String)>,
-    /// When the triggers last sent, for their pace.
-    triggered_at: VecDeque<Instant>,
-    /// When a send too many was last said to be dropped.
-    warned_at: Option<Instant>,
     /// Each condition alone, watched for the moment it comes to hold.
     edges: HashMap<String, crate::condition::Edge>,
     /// The banners raised, oldest first, each with when.
@@ -471,43 +462,16 @@ impl Story {
         std::mem::take(&mut self.sends)
     }
 
-    /// `commands` a trigger sends at `now`: none while the character is not
-    /// yet ready to play, as when the game is still logging it in; none past
-    /// [`SENDS`] in [`SEND_WINDOW`], and that said once a window.
-    fn send(&mut self, commands: Vec<String>, now: Instant) {
-        if commands.is_empty() {
-            return;
-        }
+    /// `commands` a trigger sends: none while the character is not yet
+    /// ready to play, as when the game is still logging it in. Each
+    /// trigger's cooldown is the pace of its sends.
+    fn send(&mut self, commands: Vec<String>) {
         let ready = self
             .seen
             .as_ref()
             .is_some_and(|seen| seen.lifecycle == State::Ready);
-        if !ready {
-            return;
-        }
-        while self
-            .triggered_at
-            .front()
-            .is_some_and(|at| now.saturating_duration_since(*at) >= SEND_WINDOW)
-        {
-            self.triggered_at.pop_front();
-        }
-        for command in commands {
-            if self.triggered_at.len() >= SENDS {
-                let warned = self
-                    .warned_at
-                    .is_some_and(|at| now.saturating_duration_since(at) < SEND_WINDOW);
-                if !warned {
-                    self.warned_at = Some(now);
-                    self.tell(&format!(
-                        "A trigger's `{command}` was not sent: triggers send at most {SENDS} commands each {} seconds, and one may be answering its own line.",
-                        SEND_WINDOW.as_secs()
-                    ));
-                }
-                return;
-            }
-            self.triggered_at.push_back(now);
-            self.sends.push(command);
+        if ready {
+            self.sends.extend(commands);
         }
     }
 
@@ -562,7 +526,7 @@ impl Story {
             }
             self.called.insert(fired.name.clone(), now);
             // A send shares its highlight's cooldown with what it calls for.
-            self.send(fired.send.clone(), now);
+            self.send(fired.send.clone());
             if let Some(alert) = fired.alert {
                 self.alert_at(now, alert);
             }
@@ -1932,20 +1896,24 @@ text = \"You feel spent\"
         assert!(!story.flags.is_up("ready", Some(1001)));
         assert!(story.statuses.is_up("primed", Some(5000)), "until cleared");
     }
-    /// A trigger sends only once the character is ready to play, and at
-    /// most five commands in ten seconds, the rest dropped and that said
-    /// once.
+    /// A trigger sends only once the character is ready to play, at its
+    /// cooldown's pace: at 0, for every line it finds; at its own 3
+    /// seconds, once for lines that come together.
     #[test]
     fn a_trigger_sends_when_ready_and_at_its_pace() {
         use crate::highlight::{HighlightFile, Matcher};
-        let file = HighlightFile::parse(
-            "[highlight.answer]\nregex = 'attacks (\\w+)'\nsend = \"look at $1\"\ncooldown = 0\n",
-        )
-        .expect("the file");
-        let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
-        assert!(problems.is_empty(), "{problems:?}");
-        let mut story = Story::default();
-        story.highlight_with(Some(Arc::new(matcher)));
+        let answering = |cooldown: &str| {
+            let file = HighlightFile::parse(&format!(
+                "[highlight.answer]\nregex = 'attacks (\\w+)'\nsend = \"look at $1\"\n{cooldown}"
+            ))
+            .expect("the file");
+            let (matcher, problems) = Matcher::new(&file, "GS3:Ashryn");
+            assert!(problems.is_empty(), "{problems:?}");
+            let mut story = Story::default();
+            story.highlight_with(Some(Arc::new(matcher)));
+            story
+        };
+        let mut story = answering("cooldown = 0\n");
         let seen = |lifecycle| {
             Arc::new(hydra_session::Snapshot {
                 state: GameState::default(),
@@ -1965,13 +1933,18 @@ text = \"You feel spent\"
             &mut story,
             &format!("{lines}<prompt time=\"2\">&gt;</prompt>\n"),
         );
-        assert_eq!(story.sends(), vec!["look at you".to_owned(); 5]);
-        let told = story
-            .said
-            .iter()
-            .filter(|said| said.contains("at most 5 commands"))
-            .count();
-        assert_eq!(told, 1, "{:?}", story.said);
+        assert_eq!(story.sends(), vec!["look at you".to_owned(); 7]);
+        let mut story = answering("");
+        story.see(seen(State::Ready));
+        heard(
+            &mut story,
+            &format!("{lines}<prompt time=\"2\">&gt;</prompt>\n"),
+        );
+        assert_eq!(
+            story.sends(),
+            ["look at you"],
+            "its cooldown holds the rest"
+        );
     }
 }
 

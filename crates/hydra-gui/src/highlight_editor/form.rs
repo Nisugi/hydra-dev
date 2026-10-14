@@ -785,7 +785,7 @@ impl Draft {
                     .desired_rows(2),
             )
             .on_hover_text(
-                "Never Hydra's or Lich's: at most five commands in ten seconds, and only while the character is ready to play",
+                "Never Hydra's or Lich's, and only while the character is ready to play: the cooldown below is the pace of its sends",
             );
             if self.origin.is_some() && let Some(send) = self.sends() {
                 if self.approved.as_deref() == Some(send.as_str()) {

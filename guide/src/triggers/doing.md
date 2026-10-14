@@ -57,8 +57,10 @@ can fill a command's words: `target $1`. Some care is built in:
 
 - `$1` fills a command's words, never the command itself.
 - Only game commands: never Hydra's own or Lich's.
-- At most five commands in ten seconds, and only while the character is
-  in the game and ready.
+- Only once the character is in the game and ready: nothing while it
+  logs in or reconnects.
+- The trigger's **Cooldown** is the pace of its sends: at `0` it sends
+  for every line it finds.
 - A send that an import brought waits until you read it and press
   **Approve this send**.
 

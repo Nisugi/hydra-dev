@@ -87,9 +87,9 @@ stream](../images/trigger_move.png)
 ![Cast when ready: Try it shows it would send
 cast](../images/trigger_send.png)
 
-A trigger sends at most five commands in ten seconds, and only while the
-character is in the game. Keep sends to what you would type yourself at
-that moment.
+A trigger sends only once the character is in the game and ready, never
+while it logs in. Its **Cooldown**, 3 seconds unless you change it, is the
+pace of its sends: at `0` it sends for every line it finds.
 
 ## Watch your health
 
