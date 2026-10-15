@@ -120,7 +120,7 @@ pub fn walker_from(
         .map(|thing| thing.text.clone())
         .collect();
     Walker {
-        settings: settings.for_walker(),
+        settings: settings_for(settings, state),
         memories: memories.clone().into_iter().collect(),
         flags,
         profession: identity.profession.clone(),
@@ -167,6 +167,22 @@ pub fn walker_from(
         month: now.map(month_of),
         ..Walker::default()
     }
+}
+
+/// The settings as the map asks for them, with `premium` said by the
+/// account the game named rather than by the page: set for a Premium or
+/// Platinum account, and not set otherwise or until the game has said.
+fn settings_for(settings: &TravelSettings, state: &GameState) -> HashMap<String, String> {
+    let mut map = settings.for_walker();
+    let premium = state
+        .character
+        .identity
+        .account
+        .is_some_and(|account| matches!(account, AccountType::Premium | AccountType::Platinum));
+    if premium {
+        map.insert("premium".to_owned(), "true".to_owned());
+    }
+    map
 }
 
 /// The yes-or-no facts the model holds: each only once the game has said.
@@ -312,10 +328,21 @@ mod tests {
         let walker = walker(&state);
         assert!(Cond::Flag("premium_account".into()).holds(&walker));
         assert!(Cond::Flag("platinum".into()).holds(&walker));
+        // The map's own `premium` setting is the account too, not the page.
+        assert!(Cond::SettingIsSet("premium".into()).holds(&walker));
         state.character.identity.account = Some(AccountType::Normal);
         let walker = super::tests::walker(&state);
         assert_eq!(
             Cond::Flag("premium_account".into()).ask(&walker),
+            Some(false)
+        );
+        assert_eq!(
+            Cond::SettingIsSet("premium".into()).ask(&walker),
+            Some(false)
+        );
+        let unsaid = super::tests::walker(&GameState::default());
+        assert_eq!(
+            Cond::SettingIsSet("premium".into()).ask(&unsaid),
             Some(false)
         );
     }

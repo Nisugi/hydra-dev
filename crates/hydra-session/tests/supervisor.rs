@@ -132,7 +132,7 @@ async fn a_fatal_connect_error_stops_it_at_once() {
     let connector = Scripted {
         next: VecDeque::from([Err(ConnectError::fatal("login", "bad password"))]),
     };
-    let end = SupervisedSession::new(connector).run().await;
+    let end = Box::pin(SupervisedSession::new(connector).run()).await;
     assert_eq!(
         end.stopped_because,
         StoppedBecause::Fatal(ConnectError::fatal("login", "bad password"))
@@ -212,7 +212,7 @@ async fn a_session_the_supervisor_ends_lets_its_lich_go() {
     let handle = supervised.handle();
     let mut lich = handle.lich_door().attach().expect("a Lich");
     assert!(handle.lich_running());
-    let _ = supervised.run().await;
+    let _ = Box::pin(supervised.run()).await;
     assert!(!handle.lich_running(), "let go");
     let ended =
         tokio::time::timeout(WAIT, async { while lich.wire.next().await.is_some() {} }).await;
@@ -344,7 +344,7 @@ async fn an_ended_session_lets_go_of_what_holds_its_handle() {
     let handle = supervised.handle();
     let mark = install_holding(&handle);
     assert_eq!(handle.symbol(), Some('.'));
-    let _ = supervised.run().await;
+    let _ = Box::pin(supervised.run()).await;
     assert_eq!(Arc::strong_count(&mark), 1, "let go");
     assert_eq!(handle.symbol(), None, "no desk");
     let runner: Runner = Arc::new(|_: &str, _: Origin| Claimed::Done);
@@ -378,7 +378,7 @@ async fn no_lich_attaches_to_an_ended_session() {
     };
     let supervised = SupervisedSession::new(connector);
     let handle = supervised.handle();
-    let _ = supervised.run().await;
+    let _ = Box::pin(supervised.run()).await;
     let door = handle.lich_door();
     assert!(door.attach().is_none());
     assert!(door.session_over());

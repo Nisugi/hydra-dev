@@ -10,6 +10,7 @@
 //! its file is named by the instance its game calls itself. A file there
 //! that cannot be trusted is shown with why, and never written over.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use hydra_model::targetid::Shown;
@@ -101,27 +102,28 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     let mut log = page(LOG, "Player log", "the next time the character logs in");
     let mut theme = page(THEME, "Theme", "at once");
     let mut travel = page(TRAVEL, "Travel", "the next route asked for");
-    let rows = settings_store::load(dir, instance, name)
-        .map_err(|why| why.to_string())
-        .and_then(|file| {
-            Ok((
-                general_rows(
-                    &section(&file, claimant::SECTION)?,
-                    &section(&file, Shown::SECTION)?,
-                    &section(&file, Sorting::SECTION)?,
-                    (
-                        &section(&file, Kept::SECTION)?,
-                        &section(&file, Scrollback::SECTION)?,
-                    ),
+    let rows = load_file(dir, instance, name).and_then(|file| {
+        Ok((
+            general_rows(
+                &section(&file, claimant::SECTION)?,
+                &section(&file, Shown::SECTION)?,
+                &section(&file, Sorting::SECTION)?,
+                (
+                    &section(&file, Kept::SECTION)?,
+                    &section(&file, Scrollback::SECTION)?,
                 ),
-                log_rows(&section(&file, LOG_SECTION)?, character),
-                theme_rows(
-                    &section(&file, Chosen::SECTION)?,
-                    &Themes::load(&dir.join("themes")).names(),
-                ),
-                travel_rows(&section(&file, travel::SECTION)?),
-            ))
-        });
+            ),
+            log_rows(&section(&file, LOG_SECTION)?, character),
+            theme_rows(
+                &section(&file, Chosen::SECTION)?,
+                &Themes::load(&dir.join("themes")).names(),
+            ),
+            travel_rows(
+                &section(&file, travel::SECTION)?,
+                &memories(dir, instance, name),
+            ),
+        ))
+    });
     match rows {
         Ok((general_rows, log_rows, theme_rows, travel_rows)) => {
             general.rows = general_rows;
@@ -152,9 +154,32 @@ fn section<T: serde::de::DeserializeOwned + Default>(
 fn read<T: serde::de::DeserializeOwned + Default>(dir: &Path, character: &str, name: &str) -> T {
     who(character)
         .ok()
-        .and_then(|(instance, who)| settings_store::load(dir, instance, who).ok())
+        .and_then(|(instance, who)| load_file(dir, instance, who).ok())
         .and_then(|file| file.section(name).ok())
         .unwrap_or_default()
+}
+
+/// `character`'s settings file, with the travel settings an earlier Hydra
+/// kept in travel.json carried into its travel section: once, the first
+/// time the section is found empty, and saved. A value the page no longer
+/// has is dropped.
+fn load_file(dir: &Path, instance: &str, name: &str) -> Result<SettingsFile, String> {
+    let mut file = settings_store::load(dir, instance, name).map_err(|why| why.to_string())?;
+    let mut settings: TravelSettings = section(&file, travel::SECTION)?;
+    if !settings.0.is_empty() {
+        return Ok(file);
+    }
+    let old = hydra_travel::file::take_settings(dir, instance, name)
+        .map_err(|why| format!("travel.json: {why}"))?;
+    if old.is_empty() {
+        return Ok(file);
+    }
+    for (key, value) in &old {
+        let _ = settings.set(key, Some(value));
+    }
+    put(&mut file, travel::SECTION, &settings)?;
+    settings_store::save(dir, &file).map_err(|why| format!("Not saved: {why}"))?;
+    Ok(file)
 }
 
 /// `character`'s player log settings.
@@ -187,34 +212,130 @@ pub fn travel_settings(dir: &Path, character: &str) -> TravelSettings {
     read(dir, character, travel::SECTION)
 }
 
-/// The *Travel* page's rows: every setting, in the table's order.
-fn travel_rows(settings: &TravelSettings) -> Vec<Row> {
-    travel::TABLE
-        .iter()
-        .map(|key| Row {
-            key: key.name.to_owned(),
-            label: key.label.to_owned(),
-            help: key.help.to_owned(),
-            kind: match key.kind {
-                KeyKind::Toggle => RowKind::Toggle,
-                KeyKind::Text => RowKind::Text,
-                KeyKind::Whole { min, max } => RowKind::Whole { min, max },
-                KeyKind::Seconds { min, max } => RowKind::Number { min, max },
-                KeyKind::Choice(choices) => RowKind::Choice(
-                    choices
-                        .iter()
-                        .map(|(value, said)| ((*value).to_owned(), (*said).to_owned()))
-                        .collect(),
-                ),
+/// What `character`'s crossings have written down, for the Travel page;
+/// nothing when the travel file cannot be read.
+fn memories(dir: &Path, instance: &str, name: &str) -> BTreeMap<String, String> {
+    hydra_travel::file::load(dir, instance, name)
+        .map(|notes| notes.memories)
+        .unwrap_or_default()
+}
+
+/// The *Travel* page's rows: each group under its heading, a sub-setting
+/// indented under the setting it belongs to, and the memories the map keys
+/// on shown as settings among them.
+fn travel_rows(settings: &TravelSettings, memories: &BTreeMap<String, String>) -> Vec<Row> {
+    let mut rows = Vec::new();
+    for group in travel::GROUPS {
+        rows.push(Row {
+            key: format!("group:{}", group.title),
+            label: group.title.to_owned(),
+            help: String::new(),
+            kind: if group.folded {
+                RowKind::Fold
+            } else {
+                RowKind::Heading
             },
-            value: match key.kind {
-                KeyKind::Toggle => Value::On(settings.on(key.name)),
-                _ => Value::Text(settings.shown(key)),
-            },
-            here: settings.0.contains_key(key.name),
+            value: Value::Unset,
+            here: false,
             from: None,
-        })
-        .collect()
+        });
+        if group.memories {
+            rows.extend(
+                travel::MEMORIES
+                    .iter()
+                    .map(|memory| memory_row(memory, memories)),
+            );
+        }
+        for (name, under) in group.keys {
+            let Some(key) = travel::key(name) else {
+                continue;
+            };
+            rows.push(travel_row(key, settings, *under));
+        }
+    }
+    rows
+}
+
+/// One travel setting's row, indented when it sits `under` another.
+fn travel_row(key: &travel::Key, settings: &TravelSettings, under: bool) -> Row {
+    Row {
+        key: key.name.to_owned(),
+        label: if under {
+            format!("    {}", key.label)
+        } else {
+            key.label.to_owned()
+        },
+        help: key.help.to_owned(),
+        kind: match key.kind {
+            KeyKind::Toggle => RowKind::Toggle,
+            KeyKind::Text => RowKind::Text,
+            KeyKind::Whole { min, max } => RowKind::Whole { min, max },
+            KeyKind::Seconds { min, max } => RowKind::Number { min, max },
+            KeyKind::Choice(choices) => RowKind::Choice(
+                choices
+                    .iter()
+                    .map(|(value, said)| ((*value).to_owned(), (*said).to_owned()))
+                    .collect(),
+            ),
+        },
+        value: match key.kind {
+            KeyKind::Toggle => Value::On(settings.on(key.name)),
+            _ => Value::Text(settings.shown(key)),
+        },
+        here: settings.0.contains_key(key.name),
+        from: None,
+    }
+}
+
+/// A memory's row: a choice with blank for unknown first, or a room's
+/// number; set when the memory is written.
+fn memory_row(memory: &travel::Memory, memories: &BTreeMap<String, String>) -> Row {
+    let value = memories.get(memory.name).cloned().unwrap_or_default();
+    Row {
+        key: memory.name.to_owned(),
+        label: memory.label.to_owned(),
+        help: memory.help.to_owned(),
+        kind: match memory.kind {
+            travel::MemoryKind::Choice(choices) => RowKind::Choice(
+                std::iter::once((String::new(), "not known".to_owned()))
+                    .chain(
+                        choices
+                            .iter()
+                            .map(|(value, said)| ((*value).to_owned(), (*said).to_owned())),
+                    )
+                    .collect(),
+            ),
+            travel::MemoryKind::Room => RowKind::Text,
+        },
+        value: Value::Text(value),
+        here: memories.contains_key(memory.name),
+        from: None,
+    }
+}
+
+/// A memory changed from the page: written to the travel file as a crossing
+/// would write it, or forgotten when set blank.
+fn memory_change(
+    dir: &Path,
+    (instance, name): (&str, &str),
+    memory: &travel::Memory,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let value = memory.accept(to)?;
+    let mut memories = hydra_travel::file::load(dir, instance, name)
+        .map_err(|why| format!("Nothing was changed: {why}"))?
+        .memories;
+    let said = match &value {
+        Some(value) => format!("{} is {}.", memory.label, memory.called(value)),
+        None => format!("{} is not known.", memory.label),
+    };
+    match value {
+        Some(value) => memories.insert(memory.name.to_owned(), value),
+        None => memories.remove(memory.name),
+    };
+    hydra_travel::file::save_memories(dir, instance, name, &memories)
+        .map_err(|why| format!("Not saved: {why}"))?;
+    Ok(said)
 }
 
 /// `character`'s command symbols: Hydra's, and its Lich's.
@@ -770,6 +891,10 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             put(&mut file, Chosen::SECTION, &chosen)?;
             said
         }
+        (TRAVEL, key) if travel::memory(key).is_some() => {
+            let memory = travel::memory(key).ok_or_else(|| format!("No memory {key}."))?;
+            memory_change(dir, (instance, name), memory, to)?
+        }
         (TRAVEL, key) => {
             let mut settings: TravelSettings = section(&file, travel::SECTION)?;
             let said = settings.set(key, to)?;
@@ -954,6 +1079,78 @@ mod tests {
         assert_eq!(who("GS3:Ashryn"), Ok(("Prime", "Ashryn")));
         assert!(who("Ashryn").is_err());
         assert!(who("XX:Ashryn").is_err());
+    }
+
+    /// Settings an earlier Hydra kept in travel.json come onto the page the
+    /// first time it is read, once, and are gone from travel.json.
+    #[test]
+    fn old_travel_json_settings_come_onto_the_page_once() {
+        let dir = scratch("carried");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        std::fs::write(
+            hydra_travel::file::travel_path(&dir),
+            r#"{"schema_version":3,"targets":{},"characters":{"prime_ashryn":{
+                "settings":{"fwi_trinket":"scarab","get_silvers":"true","premium":"true"},
+                "memories":{}}}}"#,
+        )
+        .expect("written");
+        let kept = travel_settings(&dir, "GS3:Ashryn");
+        assert_eq!(
+            kept.0.get("fwi_trinket").map(String::as_str),
+            Some("scarab")
+        );
+        assert!(kept.on("get_silvers"));
+        let text = std::fs::read_to_string(hydra_travel::file::travel_path(&dir)).expect("read");
+        assert!(!text.contains("scarab"), "{text}");
+        apply(&dir, &change(TRAVEL, "fwi_trinket", None));
+        let kept = travel_settings(&dir, "GS3:Ashryn");
+        assert_eq!(kept.0.get("fwi_trinket"), None, "not carried twice");
+        assert!(kept.on("get_silvers"));
+    }
+
+    /// A memory on the Travel page is the travel file's own: set from the
+    /// page it is what a crossing wrote, shown by name, and blank forgets it.
+    #[test]
+    fn a_memory_on_the_page_is_the_travel_files_own() {
+        let dir = scratch("memory");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let done = apply(
+            &dir,
+            &change(TRAVEL, "hinterwilds_location", Some("Icemule Trace")),
+        );
+        assert_eq!(done.said, "Hinterwilds side is Icemule Trace.");
+        let notes = hydra_travel::file::load(&dir, "Prime", "Ashryn").expect("loads");
+        assert_eq!(
+            notes
+                .memories
+                .get("hinterwilds_location")
+                .map(String::as_str),
+            Some("IM")
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, TRAVEL, "hinterwilds_location").expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("IM".to_owned()), true)
+        );
+        assert!(matches!(&shown.kind, RowKind::Choice(choices) if choices[0].0.is_empty()));
+        let refused = apply(&dir, &change(TRAVEL, "hinterwilds_location", Some("WL")));
+        assert!(refused.said.contains("one of"), "{}", refused.said);
+        let done = apply(&dir, &change(TRAVEL, "hinterwilds_location", None));
+        assert_eq!(done.said, "Hinterwilds side is not known.");
+        let notes = hydra_travel::file::load(&dir, "Prime", "Ashryn").expect("loads");
+        assert!(notes.memories.is_empty());
+        // The page's groups: each heading once, the properties folded.
+        let shown = super::pages(&dir, "GS3:Ashryn").expect("pages");
+        let travel = shown.iter().find(|page| page.id == TRAVEL).expect("travel");
+        let folds: Vec<&str> = travel
+            .rows
+            .iter()
+            .filter(|row| row.kind == RowKind::Fold)
+            .map(|row| row.label.as_str())
+            .collect();
+        assert_eq!(folds, ["Private properties"]);
+        assert!(travel.rows.iter().all(|row| row.key != "premium"));
     }
 
     /// Words the settings menu sends in quotes are kept without them: the

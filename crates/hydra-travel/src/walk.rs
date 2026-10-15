@@ -48,7 +48,7 @@ pub mod instability;
 mod kept;
 mod mover;
 mod pace;
-mod preflight;
+pub mod preflight;
 mod recovery;
 mod replies;
 pub(crate) mod routines;

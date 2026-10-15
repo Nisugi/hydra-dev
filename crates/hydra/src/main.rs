@@ -93,9 +93,12 @@ fn main() -> ExitCode {
             Err(e) => Err(e),
         },
         Some("serve") => serve(&runtime, &args[1..]),
-        Some("import") if args.len() > 1 => {
-            runtime.block_on(async { hydra_import::import(&account::data_dir(), &args[1..], &mut |line| println!("{line}")).await })
-        }
+        Some("import") if args.len() > 1 => runtime.block_on(async {
+            hydra_import::import(&account::data_dir(), &args[1..], &mut |line| {
+                println!("{line}");
+            })
+            .await
+        }),
         Some("replay") => match args.get(1) {
             Some(file) => {
                 replay::replay(std::path::Path::new(file), replay::Show::from_args(&args))

@@ -533,9 +533,9 @@ mod groups {
 
     #[test]
     fn the_group_count_is_stated_and_checked() {
-        // `Group::ALL`'s doc says "All seven". A doc comment is a copy of a
+        // `Group::ALL`'s doc says "All eight". A doc comment is a copy of a
         // number like any other; this is the command that proves it.
-        assert_eq!(Group::ALL.len(), 7);
+        assert_eq!(Group::ALL.len(), 8);
     }
 }
 /// Through the real parser, from live wire bytes.

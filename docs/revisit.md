@@ -585,3 +585,7 @@ docks first. Stamina spent in the water is only waited for, never restored.
 An item that teleports between the places is not used.
 
 - **Emoji are drawn in one colour.** A `:shortcode:` in game text and in a hand's label becomes its emoji (`hydra-ui`'s `emoji`), drawn by egui's own emoji fonts, which are monochrome. Colour emoji would need the glyphs drawn as images; custom emoji from a folder would come with that.
+
+- `hydra-travel` `Key::on_word`: a travel switch whose on-word the map asks for is not `true`
+  (`yes`). Annoy Ylandra was the one such switch and was taken off the page on 2026-10-15;
+  the builder stays for the next.

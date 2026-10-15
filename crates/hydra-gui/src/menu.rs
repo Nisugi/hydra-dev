@@ -43,6 +43,8 @@ pub(crate) struct Menu {
     tables: HashMap<(String, String), TableEdit>,
     /// What the page last said: why a value was not sent.
     note: Option<String>,
+    /// The folded headings opened, by page and key.
+    unfolded: std::collections::HashSet<(String, String)>,
 }
 
 /// What a row that picks from what there is offers: the fonts, the icons
@@ -107,6 +109,7 @@ impl Menu {
                     .striped(true)
                     .show(ui, |ui| {
                         let mut table = None;
+                        let mut folded = false;
                         for row in &page.rows {
                             // (a row of buttons is drawn under the rest,
                             // across the page)
@@ -114,8 +117,29 @@ impl Menu {
                                 continue;
                             }
                             if row.kind == RowKind::Heading {
+                                folded = false;
                                 ui.strong(&row.label);
                                 ui.end_row();
+                                continue;
+                            }
+                            if row.kind == RowKind::Fold {
+                                let key = (page.id.clone(), row.key.clone());
+                                let open = self.unfolded.contains(&key);
+                                let mark = if open { "\u{25be}" } else { "\u{25b8}" };
+                                let heading =
+                                    egui::RichText::new(format!("{mark} {}", row.label)).strong();
+                                if ui.add(egui::Button::new(heading).frame(false)).clicked() {
+                                    if open {
+                                        self.unfolded.remove(&key);
+                                    } else {
+                                        self.unfolded.insert(key);
+                                    }
+                                }
+                                ui.end_row();
+                                folded = !open;
+                                continue;
+                            }
+                            if folded {
                                 continue;
                             }
                             // A heading where a page's settings are in
@@ -232,7 +256,7 @@ impl Menu {
             }
             (RowKind::TimeOfDay, value) => wanted = clock_row(ui, row, value),
             // (drawn by the page: `page_drawn`)
-            (RowKind::Buttons(_) | RowKind::Heading, _) => {}
+            (RowKind::Buttons(_) | RowKind::Heading | RowKind::Fold, _) => {}
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
             (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
             (RowKind::Condition, value) => {
@@ -267,8 +291,14 @@ impl Menu {
                     .cloned()
                     .unwrap_or_else(|| shown.clone());
                 // Sized outright: a grid gives a field only its column's
-                // width from the last frame, which would never grow.
-                let size = egui::vec2(220.0, ui.spacing().interact_size.y);
+                // width from the last frame, which would never grow. As wide
+                // as what is in it, within reason: a short word takes a short
+                // field.
+                #[expect(clippy::cast_precision_loss, reason = "a count of letters")]
+                let width = (text.chars().count() as f32)
+                    .mul_add(8.0, 36.0)
+                    .clamp(90.0, 220.0);
+                let size = egui::vec2(width, ui.spacing().interact_size.y);
                 let field = ui
                     .add_sized(size, egui::TextEdit::singleline(&mut text))
                     .labelled_by(label.id);
@@ -288,16 +318,21 @@ impl Menu {
                 }
             }
         }
+        // Set here: a mark to put it back. Not set: where its value comes
+        // from, when there is more than one place; else nothing, so the page
+        // is not a column of the word *default*.
         if row.here {
             if ui
-                .small_button("Use default")
-                .on_hover_text("Take this setting out of the file")
+                .small_button("\u{21ba}")
+                .on_hover_text("Back to the default: take this setting out of the file")
                 .clicked()
             {
                 wanted = Some(Wanted::Default);
             }
+        } else if let Some(from) = &row.from {
+            ui.weak(from);
         } else {
-            ui.weak(row.from.as_deref().unwrap_or("default"));
+            ui.label("");
         }
         wanted
     }
@@ -460,6 +495,7 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::TimeOfDay
         | RowKind::Buttons(_)
         | RowKind::Heading
+        | RowKind::Fold
         | RowKind::Icon
         | RowKind::Condition
         | RowKind::GameValue => Err("changed another way".to_owned()),

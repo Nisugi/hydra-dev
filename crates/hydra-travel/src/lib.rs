@@ -25,5 +25,5 @@ pub mod settings;
 pub mod swim;
 pub mod walk;
 
-pub use cena_map::{Map, RoomId, Target, Uid, Walker};
+pub use cena_map::{Map, Room, RoomId, Target, Uid, Walker};
 pub use hydra_map::shared as shared_map;

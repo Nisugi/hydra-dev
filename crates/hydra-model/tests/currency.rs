@@ -225,7 +225,7 @@ mod persistence {
         // Separately staleable: silver changes with every purchase while
         // skills change when you train.
         assert!(Group::ALL.contains(&Group::Currency));
-        assert_eq!(Group::ALL.len(), 7, "the doc says seven");
+        assert_eq!(Group::ALL.len(), 8, "the doc says eight");
     }
 
     #[test]

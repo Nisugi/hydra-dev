@@ -199,6 +199,31 @@ mod local {
         );
     }
 
+    /// A room's location names the town inside longer words, and one bank
+    /// names no town at all.
+    #[test]
+    fn a_towns_word_inside_the_location_matches_and_elanith_is_the_landing() {
+        let bank = state_after(LISTING).bank;
+        assert_eq!(
+            bank.local("the free port of Solhaven")
+                .map(|b| b.bank.as_str()),
+            Some("Vornavis Bank of Solhaven")
+        );
+        assert_eq!(
+            bank.local("the Isle of Four Winds")
+                .map(|b| b.bank.as_str()),
+            Some("Four Winds Bank")
+        );
+        assert_eq!(
+            bank.local("Wehnimer's Landing").map(|b| b.bank.as_str()),
+            Some("First Elanith Secured Bank")
+        );
+        assert_eq!(
+            bank.local("Kraken's Fall").map(|b| b.bank.as_str()),
+            Some("Kraken's Fall Bank")
+        );
+    }
+
     #[test]
     fn an_unknown_town_names_no_bank() {
         let bank = state_after(LISTING).bank;

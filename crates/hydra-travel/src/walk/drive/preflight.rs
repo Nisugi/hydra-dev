@@ -271,7 +271,10 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         // Known before the walk here, and the model keeps a stated amount;
         // were it to forget, the amount known before withdraws the most.
         let have = self.silver(trip).await?.unwrap_or(have);
-        if needed > have {
+        // Priced again from the bank, the walk may ask for nothing: then
+        // nothing is asked of the teller.
+        let short = needed.saturating_sub(have);
+        if short > 0 {
             let walker = self.walker(setting);
             let unseen = ["hidden", "invisible"]
                 .iter()
@@ -279,7 +282,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
             if unseen {
                 self.put(trip, "unhide").await?;
             }
-            let command = withdraw_command(self.state.room.title.as_deref(), needed - have);
+            let command = withdraw_command(self.state.room.title.as_deref(), short);
             self.put(trip, &command).await?;
             // Only a shortfall the game stated halts the trip.
             if self.silver(trip).await?.is_some_and(|have| have < needed) {

@@ -102,6 +102,10 @@ impl Key {
         self
     }
 
+    #[expect(
+        dead_code,
+        reason = "a switch the map asks for by another word than true: none on the page now (docs/revisit.md)"
+    )]
     const fn on_word(mut self, word: &'static str) -> Key {
         self.default = word;
         self
@@ -209,21 +213,10 @@ pub const TABLE: &[Key] = &[
     )
     .also(&["keysack"]),
     Key::toggle(
-        "premium",
-        "Premium",
-        "This account is Premium, for the routes only Premium may take.",
-    ),
-    Key::toggle(
         "allow_vornavis",
         "Allow Vornavis",
         "Let a route pass through Vornavis.",
     ),
-    Key::toggle(
-        "annoy_ylandra",
-        "Annoy Ylandra",
-        "Let a route take the way that annoys Ylandra.",
-    )
-    .on_word("yes"),
     Key::text("mularos_lover", "Mularos' Lover", PROPERTY).also(&["Mularos_Lover"]),
     Key::text("peregrine", "Peregrine", PROPERTY),
     Key::text("journeys_end", "Journey's End", PROPERTY),
@@ -286,6 +279,244 @@ pub const TABLE: &[Key] = &[
         "Halt the walk beside a dead character, rather than walking on.",
     ),
 ];
+
+/// One group of the Travel page: its heading, whether it starts folded
+/// shut, and its settings in order, each with whether it sits under the
+/// setting before it (a sub-setting the page indents).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Group {
+    /// Its heading.
+    pub title: &'static str,
+    /// Folded shut until the heading is clicked.
+    pub folded: bool,
+    /// Its settings, by name, each with whether it is indented under the
+    /// one before.
+    pub keys: &'static [(&'static str, bool)],
+    /// The group that shows [`MEMORIES`] instead of settings.
+    pub memories: bool,
+}
+
+/// The Travel page, top to bottom.
+pub const GROUPS: &[Group] = &[
+    Group {
+        title: "Walking",
+        folded: false,
+        keys: &[
+            ("typeahead", false),
+            ("delay", false),
+            ("stop_for_dead", false),
+            ("ice_mode", false),
+            ("get_silvers", false),
+            ("get_return_trip_silvers", true),
+        ],
+        memories: false,
+    },
+    Group {
+        title: "Ways between towns",
+        folded: false,
+        keys: &[
+            ("use_urchins", false),
+            ("use_portmasters", false),
+            ("use_own_ship", false),
+            ("call_wind", true),
+            ("use_day_pass", false),
+            ("day_pass_sack", true),
+            ("buy_day_pass", true),
+            ("fwi_trinket", false),
+            ("use_gigas_hwtravel", false),
+            ("gigas_min_number", true),
+            ("use_seeking", false),
+            ("car_to_sos", false),
+            ("car_from_sos", false),
+            ("vaalor_shortcut", false),
+            ("allow_vornavis", false),
+        ],
+        memories: false,
+    },
+    Group {
+        title: "Where you came in from",
+        folded: false,
+        keys: &[],
+        memories: true,
+    },
+    Group {
+        title: "Keys and passwords",
+        folded: false,
+        keys: &[
+            ("rogue_password", false),
+            ("key", false),
+            ("key_sack", true),
+        ],
+        memories: false,
+    },
+    Group {
+        title: "Private properties",
+        folded: true,
+        keys: &[
+            ("mularos_lover", false),
+            ("peregrine", false),
+            ("journeys_end", false),
+            ("safe_harbor", false),
+            ("spindrift", false),
+            ("sunset_cabin", false),
+            ("black_swan", false),
+            ("prestidigitorium", false),
+            ("cuddfan_hollow", false),
+            ("elaienaran_haven", false),
+            ("oleander_house", false),
+            ("shivergale", false),
+        ],
+        memories: false,
+    },
+];
+
+/// What a memory takes.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MemoryKind {
+    /// One of these: the value the map asks for, and what a player calls it.
+    Choice(&'static [(&'static str, &'static str)]),
+    /// A room of the map, by its number.
+    Room,
+}
+
+/// A memory the map keys on: which side of a place the character came in
+/// by, or where it left from. **The memory is the setting**: Hydra writes
+/// it on the crossing and clears it on the way out, and the page shows the
+/// same value for the player to set between. Blank is unknown, and the way
+/// back is then priced impassable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Memory {
+    /// Its name, as the map spells it.
+    pub name: &'static str,
+    /// What the page calls it.
+    pub label: &'static str,
+    /// What the page says of it.
+    pub help: &'static str,
+    /// What it takes.
+    pub kind: MemoryKind,
+}
+
+/// The towns an event ground is entered from, each the room the map
+/// remembers for it.
+const EVENT_TOWNS: &[(&str, &str)] = &[
+    ("284", "Wehnimer's Landing, Town Square"),
+    ("9652", "Wehnimer's Landing, Wayside Inn"),
+    ("1448", "Solhaven"),
+    ("10862", "River's Rest"),
+    ("1944", "Kharam-Dzu"),
+    ("2426", "Icemule Trace"),
+    ("28908", "Kraken's Fall"),
+    ("3669", "Mist Harbor"),
+    ("4651", "Cysaegir"),
+    ("7", "Ta'Illistim"),
+    ("9410", "Zul Logoth"),
+];
+
+/// Every memory the map keys on, in the page's order.
+pub const MEMORIES: &[Memory] = &[
+    Memory {
+        name: "hinterwilds_location",
+        label: "Hinterwilds side",
+        help: "Which side the Hinterwilds was entered from: the caravan home goes back there.",
+        kind: MemoryKind::Choice(&[("IM", "Icemule Trace"), ("EN", "Elven Nations")]),
+    },
+    Memory {
+        name: "redforest_location",
+        label: "Red Forest side",
+        help: "Which side the Red Forest was entered from, by the symbol of seeking.",
+        kind: MemoryKind::Choice(&[("WL", "Wehnimer's Landing"), ("EN", "Elven Nations")]),
+    },
+    Memory {
+        name: "duskruin_origin",
+        label: "Duskruin entered from",
+        help: "The town Duskruin was entered from: the way back lands there.",
+        kind: MemoryKind::Choice(EVENT_TOWNS),
+    },
+    Memory {
+        name: "ebon_gate_origin",
+        label: "Ebon Gate entered from",
+        help: "The town Ebon Gate was entered from: the way back lands there.",
+        kind: MemoryKind::Choice(EVENT_TOWNS),
+    },
+    Memory {
+        name: "talondown_origin",
+        label: "Talondown entered from",
+        help: "The town Talondown Arena was entered from: the way back lands there.",
+        kind: MemoryKind::Choice(&[
+            ("417", "Wehnimer's Landing"),
+            ("17425", "Solhaven"),
+            ("10883", "River's Rest"),
+            ("1955", "Kharam-Dzu"),
+            ("3660", "Mist Harbor"),
+            ("1005", "Zul Logoth"),
+            ("13920", "Ravelin"),
+            ("682", "Sylvarraend"),
+            ("3158", "the Frozen Garden"),
+        ]),
+    },
+    Memory {
+        name: "marksofthebeast_origin",
+        label: "Marks of the Beast entered from",
+        help: "Where the Marks of the Beast quest was entered from.",
+        kind: MemoryKind::Choice(&[("28802", "Talondown Arena")]),
+    },
+    Memory {
+        name: "fwi_return_room",
+        label: "Mist Harbor return room",
+        help: "The room the trinket was turned in, by its number: the trinket goes back there.",
+        kind: MemoryKind::Room,
+    },
+];
+
+/// The memory called `name`, without regard to case.
+#[must_use]
+pub fn memory(name: &str) -> Option<&'static Memory> {
+    MEMORIES
+        .iter()
+        .find(|memory| memory.name.eq_ignore_ascii_case(name))
+}
+
+impl Memory {
+    /// `to` as this memory keeps it: a choice by its value or its name, a
+    /// room by its number; `None` for blank, which forgets it.
+    ///
+    /// # Errors
+    ///
+    /// A value it does not take.
+    pub fn accept(&self, to: Option<&str>) -> Result<Option<String>, String> {
+        let Some(to) = to.map(str::trim).filter(|to| !to.is_empty()) else {
+            return Ok(None);
+        };
+        match self.kind {
+            MemoryKind::Choice(choices) => choices
+                .iter()
+                .find(|(value, said)| {
+                    value.eq_ignore_ascii_case(to) || said.eq_ignore_ascii_case(to)
+                })
+                .map(|(value, _)| Some((*value).to_owned()))
+                .ok_or_else(|| {
+                    let names: Vec<&str> = choices.iter().map(|(_, said)| *said).collect();
+                    format!("{} is one of {}, or blank.", self.label, names.join(", "))
+                }),
+            MemoryKind::Room => to
+                .parse::<u32>()
+                .map(|room| Some(room.to_string()))
+                .map_err(|_| format!("{} is a room number, or blank.", self.label)),
+        }
+    }
+
+    /// The value as the page calls it: a choice's name, a room's number.
+    #[must_use]
+    pub fn called(&self, value: &str) -> String {
+        match self.kind {
+            MemoryKind::Choice(choices) => choices
+                .iter()
+                .find(|(is, _)| *is == value)
+                .map_or_else(|| value.to_owned(), |(_, said)| (*said).to_owned()),
+            MemoryKind::Room => value.to_owned(),
+        }
+    }
+}
 
 /// Call wind into the sail while Hydra sails the character's ship.
 pub const CALL_WIND: &str = "call_wind";
@@ -438,8 +669,53 @@ mod tests {
 
     use super::*;
 
+    /// Every setting stands in one group of the page, and no group names a
+    /// setting that is not there.
+    #[test]
+    fn every_setting_is_on_the_page_once() {
+        let mut seen = std::collections::HashMap::new();
+        for group in GROUPS {
+            for (name, _) in group.keys {
+                assert!(key(name).is_some(), "{name} is no setting");
+                *seen.entry(*name).or_insert(0) += 1;
+            }
+        }
+        for key in TABLE {
+            assert_eq!(
+                seen.get(key.name),
+                Some(&1),
+                "{} on the page once",
+                key.name
+            );
+        }
+        assert!(GROUPS.iter().filter(|group| group.memories).count() == 1);
+    }
+
+    /// A memory takes a choice by its value or its name, a room by its
+    /// number, and blank to forget.
+    #[test]
+    fn a_memory_takes_its_choices_a_room_or_blank() {
+        let side = memory("Hinterwilds_Location").expect("the side");
+        assert_eq!(side.accept(Some("im")), Ok(Some("IM".to_owned())));
+        assert_eq!(
+            side.accept(Some("Elven Nations")),
+            Ok(Some("EN".to_owned()))
+        );
+        assert_eq!(side.accept(Some("  ")), Ok(None));
+        assert_eq!(side.accept(None), Ok(None));
+        assert!(side.accept(Some("WL")).is_err());
+        assert_eq!(side.called("IM"), "Icemule Trace");
+        let room = memory("fwi_return_room").expect("the room");
+        assert_eq!(room.accept(Some("3669")), Ok(Some("3669".to_owned())));
+        assert!(room.accept(Some("Mist Harbor")).is_err());
+        assert!(memory("nothing").is_none());
+    }
+
     /// Every name the built-in map asks about is a setting here, so none is
-    /// left unknown to every walker; and each is named once.
+    /// left unknown to every walker, but for the two answered elsewhere:
+    /// `premium`, which the account the game named answers
+    /// (`crate::facts`), and `annoy_ylandra`, a way never taken; and each
+    /// is named once.
     #[test]
     fn every_setting_the_map_asks_about_is_here() {
         let map = cena_map::binary::decode(cena_gs_map::GS_MAP).expect("the built-in map");
@@ -452,7 +728,7 @@ mod tests {
                     .any(|key| key.name == name || key.also.contains(&name.as_str()))
             })
             .collect();
-        assert_eq!(missing, Vec::<String>::new());
+        assert_eq!(missing, ["annoy_ylandra", "premium"]);
         let mut names: Vec<&str> = TABLE
             .iter()
             .flat_map(|key| std::iter::once(key.name).chain(key.also.iter().copied()))
@@ -489,9 +765,6 @@ mod tests {
             Ok("Use the portmasters is on.".into())
         );
         settings
-            .set("annoy_ylandra", Some("yes"))
-            .expect("a switch");
-        settings
             .set("Cuddfan_Hollow", Some("true"))
             .expect("a switch");
         settings.set("keysack", Some("cloak")).expect("words");
@@ -500,7 +773,6 @@ mod tests {
             ..cena_map::Walker::default()
         };
         assert!(Cond::Setting("use_portmasters".into(), "true".into()).holds(&walker));
-        assert!(Cond::Setting("annoy_ylandra".into(), "yes".into()).holds(&walker));
         assert!(Cond::Setting("Cuddfan_Hollow".into(), "true".into()).holds(&walker));
         assert!(Cond::SettingIsSet("key_sack".into()).holds(&walker));
         assert!(Cond::SettingIsSet("keysack".into()).holds(&walker));
@@ -513,10 +785,10 @@ mod tests {
     #[test]
     fn off_and_unset_are_the_same_and_a_bad_value_is_refused() {
         let mut settings = TravelSettings::default();
-        settings.set("premium", Some("on")).expect("a switch");
-        settings.set("premium", Some("off")).expect("a switch");
+        settings.set("use_urchins", Some("on")).expect("a switch");
+        settings.set("use_urchins", Some("off")).expect("a switch");
         assert_eq!(settings, TravelSettings::default());
-        assert!(settings.set("premium", Some("maybe")).is_err());
+        assert!(settings.set("use_urchins", Some("maybe")).is_err());
         assert!(settings.set("ice_mode", Some("skate")).is_err());
         assert!(settings.set("typeahead", Some("9")).is_err());
         assert!(settings.set("nonsense", Some("on")).is_err());

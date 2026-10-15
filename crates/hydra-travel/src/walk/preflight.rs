@@ -10,7 +10,8 @@ use cena_map::{Map, RoomId};
 /// for the room that follows it. `path` begins where the walker stands. A
 /// cost that does not parse costs nothing here rather than a guess
 /// (MEASURED: all 88 of the map's parse).
-pub(super) fn silver_for(map: &Map, path: &[RoomId]) -> u64 {
+#[must_use]
+pub fn silver_for(map: &Map, path: &[RoomId]) -> u64 {
     path.windows(2)
         .filter_map(|pair| {
             let (from, to) = (map.room(*pair.first()?)?, *pair.get(1)?);
@@ -24,12 +25,13 @@ pub(super) fn silver_for(map: &Map, path: &[RoomId]) -> u64 {
 }
 
 /// What to say to a banker for this much: Pinefar's has no `withdraw`, and
-/// hands out no less than twenty.
-pub(super) fn withdraw_command(room_title: Option<&str>, silver: u64) -> String {
+/// hands out no less than twenty. Never for nothing: the least asked is one.
+#[must_use]
+pub fn withdraw_command(room_title: Option<&str>, silver: u64) -> String {
     if room_title.is_some_and(|title| title.contains("Pinefar, Depository")) {
         format!("ask banker for {} silvers", silver.max(20))
     } else {
-        format!("withdraw {silver} silvers")
+        format!("withdraw {} silvers", silver.max(1))
     }
 }
 
@@ -64,5 +66,6 @@ mod tests {
             "ask banker for 20 silvers"
         );
         assert_eq!(withdraw_command(None, 300), "withdraw 300 silvers");
+        assert_eq!(withdraw_command(None, 0), "withdraw 1 silvers");
     }
 }
