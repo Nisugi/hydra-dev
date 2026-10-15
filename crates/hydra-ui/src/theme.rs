@@ -21,7 +21,7 @@ mod wrayth;
 pub use file::{Chosen, Outfit, RecipeFile, Theme, Themes, file_stem};
 pub use harmony::{Group, Recipe, Role, Scheme, generate, hue_variants, seed_swatches};
 pub use oklch::{contrast, delta_e, hue_distance};
-pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile, TitleAlign};
+pub use shape::{Buttons, Corners, CornersFile, Density, Shape, ShapeFile, TabStyle, TitleAlign};
 pub use typeface::{Face, Type, TypeFile};
 pub use wrayth::{Skin, import as import_wrayth, pins_from_wrayth, read_skin, settings_presets};
 
@@ -75,6 +75,10 @@ pub enum Token {
     Muted,
     /// Behind selected text.
     Selection,
+    /// A tab's ground, where its style fills it.
+    Tab,
+    /// The shown tab's ground.
+    TabShown,
     // Accents and Hydra's own text.
     /// The accent: what is chosen, a guide while arranging, a find's hit.
     Accent,
@@ -259,7 +263,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 91] = [
+    pub const ALL: [Token; 93] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -269,6 +273,8 @@ impl Token {
         Token::Text,
         Token::Muted,
         Token::Selection,
+        Token::Tab,
+        Token::TabShown,
         Token::Accent,
         Token::Link,
         Token::Hydra,
@@ -388,6 +394,8 @@ impl Token {
             Token::Text => "text",
             Token::Muted => "muted",
             Token::Selection => "selection",
+            Token::Tab => "tab",
+            Token::TabShown => "tab_shown",
             Token::Accent => "accent",
             Token::Link => "link",
             Token::Hydra => "hydra",
@@ -494,7 +502,8 @@ impl Token {
             // Surfaces step up from the background; the text on them is the
             // seed's hue nearly greyed, lifted to read.
             Token::Canvas => Role::Surface { dl: 0.0 },
-            Token::Surface => Role::Surface { dl: 0.05 },
+            // A tab's ground is a control's, the shown one the selection's.
+            Token::Surface | Token::Tab => Role::Surface { dl: 0.05 },
             Token::Raised => Role::Surface { dl: 0.09 },
             Token::Inset => Role::Surface { dl: -0.02 },
             Token::Line => Role::Surface { dl: 0.14 },
@@ -508,7 +517,7 @@ impl Token {
                 dl: 0.55,
                 dc: -0.28,
             },
-            Token::Selection => free(0, -0.2, 0.0),
+            Token::Selection | Token::TabShown => free(0, -0.2, 0.0),
             // Accents and Hydra's own text: the seed's own hue, and the next.
             Token::Accent => free(0, 0.0, 0.0),
             Token::Link => free(0, -0.06, 0.02),
@@ -617,7 +626,9 @@ impl Token {
             | Token::LineStrong
             | Token::Text
             | Token::Muted
-            | Token::Selection => Group::Surfaces,
+            | Token::Selection
+            | Token::Tab
+            | Token::TabShown => Group::Surfaces,
             Token::Accent
             | Token::Link
             | Token::Hydra
@@ -707,14 +718,14 @@ impl Token {
         match self {
             // egui's dark visuals, which the window wore (`Visuals::dark`).
             Token::Canvas => [0x1b, 0x1b, 0x1b],
-            Token::Surface | Token::Line => [0x3c, 0x3c, 0x3c],
+            Token::Surface | Token::Line | Token::Tab => [0x3c, 0x3c, 0x3c],
             Token::Raised => [0x46, 0x46, 0x46],
             Token::Inset => [0x0a, 0x0a, 0x0a],
             Token::LineStrong => [0x96, 0x96, 0x96],
             // Drawn as plain text before they had their own.
             Token::Text | Token::RoomDesc | Token::Watching => [0xb4, 0xb4, 0xb4],
             Token::Muted | Token::Timestamp => [0x8c, 0x8c, 0x8c],
-            Token::Selection => [0x00, 0x5c, 0x80],
+            Token::Selection | Token::TabShown => [0x00, 0x5c, 0x80],
             Token::Accent | Token::Warning | Token::RoomName => [0xd7, 0xad, 0x63],
             // A command's link was drawn as any link's.
             Token::Link | Token::Command => [0x47, 0x7a, 0xb3],

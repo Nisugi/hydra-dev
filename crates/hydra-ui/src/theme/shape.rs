@@ -76,6 +76,49 @@ impl Buttons {
     }
 }
 
+/// How a cell's tabs are drawn, so each reads as a tab to press: the shown
+/// tab always marked.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabStyle {
+    /// Only their words, the shown one on the selection's ground.
+    Plain,
+    /// Their words, a line between each two.
+    Separated,
+    /// An edge round each, the shown one filled.
+    #[default]
+    Boxed,
+    /// Each on the tab ground, the shown one on its own.
+    Filled,
+}
+
+impl TabStyle {
+    /// Every style, in order.
+    pub const ALL: [TabStyle; 4] = [
+        TabStyle::Plain,
+        TabStyle::Separated,
+        TabStyle::Boxed,
+        TabStyle::Filled,
+    ];
+
+    /// Its name, as a theme file writes it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            TabStyle::Plain => "plain",
+            TabStyle::Separated => "separated",
+            TabStyle::Boxed => "boxed",
+            TabStyle::Filled => "filled",
+        }
+    }
+
+    /// The style called `name`.
+    #[must_use]
+    pub fn named(name: &str) -> Option<TabStyle> {
+        TabStyle::ALL.into_iter().find(|style| style.name() == name)
+    }
+}
+
 /// Where a window's title sits in its title bar.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -156,6 +199,8 @@ pub struct Shape {
     pub title_align: TitleAlign,
     /// How a button is drawn at rest.
     pub buttons: Buttons,
+    /// How a cell's tabs are drawn, unless the cell says.
+    pub tabs: TabStyle,
 }
 
 impl Default for Shape {
@@ -172,6 +217,7 @@ impl Default for Shape {
             title_height: 0.0,
             title_align: TitleAlign::Center,
             buttons: Buttons::Filled,
+            tabs: TabStyle::Boxed,
         }
     }
 }
@@ -239,6 +285,9 @@ pub struct ShapeFile {
     /// The button style, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub buttons: Option<Buttons>,
+    /// The tab style, by name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tabs: Option<TabStyle>,
 }
 
 impl ShapeFile {
@@ -271,6 +320,7 @@ impl ShapeFile {
             title_height: differs(shape.title_height, base.title_height),
             title_align: (shape.title_align != base.title_align).then_some(shape.title_align),
             buttons: (shape.buttons != base.buttons).then_some(shape.buttons),
+            tabs: (shape.tabs != base.tabs).then_some(shape.tabs),
         }
     }
 
@@ -306,6 +356,7 @@ impl ShapeFile {
                 .clamp(0.0, 64.0),
             title_align: self.title_align.unwrap_or(shape.title_align),
             buttons: self.buttons.unwrap_or(shape.buttons),
+            tabs: self.tabs.unwrap_or(shape.tabs),
         }
     }
 }
@@ -335,6 +386,24 @@ mod tests {
         assert!(toml::from_str::<ShapeFile>("bevel = 2\n").is_err());
         assert!(toml::from_str::<ShapeFile>("[corners]\ntabs = 2\n").is_err());
         assert!(ShapeFile::default().is_empty());
+    }
+
+    /// A theme's tabs are boxed unless its file says another style, and a
+    /// style chosen is written by its name.
+    #[test]
+    fn tabs_are_boxed_unless_the_file_says() {
+        assert_eq!(Shape::default().tabs, TabStyle::Boxed);
+        let file: ShapeFile = toml::from_str("tabs = \"separated\"\n").expect("reads");
+        assert_eq!(file.over(Shape::default()).tabs, TabStyle::Separated);
+        assert!(toml::from_str::<ShapeFile>("tabs = \"round\"\n").is_err());
+        let shape = Shape {
+            tabs: TabStyle::Filled,
+            ..Shape::default()
+        };
+        let written = ShapeFile::differing(&shape, &Shape::default());
+        assert_eq!(written.tabs, Some(TabStyle::Filled));
+        assert_eq!(TabStyle::named("filled"), Some(TabStyle::Filled));
+        assert_eq!(TabStyle::named("round"), None);
     }
 
     #[test]

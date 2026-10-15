@@ -49,6 +49,9 @@ pub(crate) struct Cell {
     /// Which side its tab strip runs along.
     #[serde(default, skip_serializing_if = "Bar::is_top")]
     pub(crate) bar: Bar,
+    /// How its tabs are drawn; `None`, as the theme says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) look: Option<hydra_ui::theme::TabStyle>,
 }
 
 /// Which side of a cell its tab strip runs along.
@@ -148,6 +151,7 @@ impl Custom {
                 tabs,
                 showing,
                 bar: Bar::default(),
+                look: None,
             }],
         }
     }
@@ -195,6 +199,7 @@ impl Custom {
             tabs,
             showing,
             bar: Bar::default(),
+            look: None,
         });
     }
 
@@ -288,6 +293,7 @@ impl Custom {
                     tabs: vec![placed],
                     showing: 0,
                     bar: Bar::default(),
+                    look: None,
                 });
                 x += width;
             }
@@ -572,6 +578,36 @@ impl Layout {
             .flat_map(|custom| custom.cells.iter())
             .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
             .map(|cell| cell.bar)
+    }
+
+    /// How the tabs of the cell holding tab `placed` are drawn, when the
+    /// cell says; `None` as the theme says, or for a widget in no cell.
+    pub(crate) fn tab_look(&self, placed: u32) -> Option<hydra_ui::theme::TabStyle> {
+        self.holders
+            .iter()
+            .filter_map(|holder| match &holder.holds {
+                Holds::Custom(custom) => Some(custom),
+                Holds::One(_) => None,
+            })
+            .flat_map(|custom| custom.cells.iter())
+            .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
+            .and_then(|cell| cell.look)
+    }
+
+    /// The tabs of the cell holding tab `placed` drawn as `look`, or as the
+    /// theme says for none. Whether there was such a cell.
+    pub(crate) fn set_tab_look(
+        &mut self,
+        placed: u32,
+        look: Option<hydra_ui::theme::TabStyle>,
+    ) -> bool {
+        match self.cell_of(placed) {
+            Some((cell, _)) => {
+                cell.look = look;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The strip of the cell holding tab `placed` along `bar`. Whether

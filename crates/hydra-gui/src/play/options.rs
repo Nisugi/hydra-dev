@@ -283,6 +283,7 @@ impl Play {
                 if one.widget.tab_group() == crate::widget::Group::Streams {
                     rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
+                    rows.push(crate::widget::tab::look_row(layout.tab_look(one.id)));
                 }
                 rows.push(title_row(holder.untitled));
                 rows.extend(title_look_rows(holder));
@@ -510,20 +511,10 @@ impl Play {
             return self.title_change(placed, to);
         }
         // The cell's, not the tab's: every tab of the cell shares its strip.
-        if key == crate::widget::tab::BAR {
-            let bar = match to.map(str::trim) {
-                None => crate::layout::Bar::default(),
-                Some(to) => crate::layout::Bar::of_key(to)
-                    .ok_or_else(|| format!("`{to}` is not a side of the cell."))?,
-            };
-            if !layout.set_tab_bar(placed, bar) {
-                return Err("That widget is in no cell.".to_owned());
-            }
+        if key == crate::widget::tab::BAR || key == crate::widget::tab::LOOK {
+            let said = strip_change(layout, placed, (key, to))?;
             self.save();
-            return Ok(format!(
-                "Its tabs run along the {}.",
-                bar.label().to_lowercase()
-            ));
+            return Ok(said);
         }
         if key.starts_with(crate::widget::tab::PREFIX) {
             keep(
@@ -549,6 +540,43 @@ impl Play {
         self.save();
         Ok(format!("{}: changed.", widget.name()))
     }
+}
+
+/// The strip of the cell holding widget `placed` -- the side it runs along,
+/// or how its tabs are drawn -- set as `key` and `to` say. What was done.
+fn strip_change(
+    layout: &mut crate::layout::Layout,
+    placed: u32,
+    (key, to): (&str, Option<&str>),
+) -> Result<String, String> {
+    if key == crate::widget::tab::LOOK {
+        let look = match to.map(str::trim) {
+            None | Some(crate::widget::tab::THEMES) => None,
+            Some(to) => Some(
+                hydra_ui::theme::TabStyle::named(to)
+                    .ok_or_else(|| format!("`{to}` is not a tab look."))?,
+            ),
+        };
+        if !layout.set_tab_look(placed, look) {
+            return Err("That widget is in no cell.".to_owned());
+        }
+        return Ok(match look {
+            Some(look) => format!("Its tabs are drawn {}.", look.name()),
+            None => "Its tabs are drawn as the theme says.".to_owned(),
+        });
+    }
+    let bar = match to.map(str::trim) {
+        None => crate::layout::Bar::default(),
+        Some(to) => crate::layout::Bar::of_key(to)
+            .ok_or_else(|| format!("`{to}` is not a side of the cell."))?,
+    };
+    if !layout.set_tab_bar(placed, bar) {
+        return Err("That widget is in no cell.".to_owned());
+    }
+    Ok(format!(
+        "Its tabs run along the {}.",
+        bar.label().to_lowercase()
+    ))
 }
 
 /// `key` set to `to` on the widget `widget` placed as `placed`, kept in

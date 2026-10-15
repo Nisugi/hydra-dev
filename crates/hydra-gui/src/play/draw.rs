@@ -5,6 +5,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use egui::{Id, UiBuilder};
+use hydra_ui::theme::TabStyle;
 
 use super::PlayView;
 use crate::layout::{Holds, Placed, tabs_and_body};
@@ -672,6 +673,7 @@ fn tab_strip(
     drawing: &mut Drawing<'_>,
 ) -> Option<(usize, usize)> {
     let bar = cell.bar;
+    let style = cell.look.unwrap_or_else(|| theme::shape(ui.ctx()).tabs);
     let mut reorder = None;
     for (index, (tab, rect)) in cell.tabs.iter().zip(tabs.iter().copied()).enumerate() {
         let showing = index == cell.showing;
@@ -693,8 +695,14 @@ fn tab_strip(
             None => egui::RichText::new(name),
         };
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
-        let button =
-            egui::Button::selectable(showing, name).wrap_mode(egui::TextWrapMode::Truncate);
+        let button = match style {
+            TabStyle::Plain | TabStyle::Separated => egui::Button::selectable(showing, name),
+            TabStyle::Boxed | TabStyle::Filled => {
+                tab_ground(ui, rect, style, showing);
+                egui::Button::new(name).frame(false)
+            }
+        }
+        .wrap_mode(egui::TextWrapMode::Truncate);
         let response = child.add_sized(rect.size(), button);
         if response.clicked() {
             cell.showing = index;
@@ -715,7 +723,49 @@ fn tab_strip(
             }
         }
     }
+    if style == TabStyle::Separated {
+        tab_separators(ui, tabs, bar.vertical());
+    }
     reorder
+}
+
+/// A tab at `rect` given its ground and edge under its words, as `style`
+/// draws a tab `showing` or not: boxed, an edge round it and the shown one
+/// on its ground; filled, every one on the tab ground and the shown one on
+/// its own. Under the pointer a tab not shown takes the raised ground.
+fn tab_ground(ui: &egui::Ui, rect: egui::Rect, style: TabStyle, showing: bool) {
+    let ctx = ui.ctx();
+    let rect = rect.shrink(1.0);
+    let corner = f32::from(theme::shape(ctx).corners.controls);
+    let pointed = !showing && ui.rect_contains_pointer(rect);
+    let fill = match (style, showing, pointed) {
+        (_, true, _) => theme::color(ctx, T::TabShown),
+        (_, false, true) => theme::color(ctx, T::Raised),
+        (TabStyle::Filled, false, false) => theme::color(ctx, T::Tab),
+        _ => egui::Color32::TRANSPARENT,
+    };
+    let edge = match style {
+        TabStyle::Boxed => egui::Stroke::new(1.0, theme::color(ctx, T::Line)),
+        _ => egui::Stroke::NONE,
+    };
+    ui.painter()
+        .rect(rect, corner, fill, edge, egui::StrokeKind::Inside);
+}
+
+/// A line between each two of the strip's tabs at `tabs`: across a strip
+/// down a side (`vertical`), else upright.
+fn tab_separators(ui: &egui::Ui, tabs: &[egui::Rect], vertical: bool) {
+    let stroke = egui::Stroke::new(1.0, theme::color(ui.ctx(), T::Line));
+    for pair in tabs.windows(2) {
+        let tab = pair[0];
+        if vertical {
+            ui.painter()
+                .hline(tab.x_range().shrink(4.0), tab.max.y, stroke);
+        } else {
+            ui.painter()
+                .vline(tab.max.x, tab.y_range().shrink(3.0), stroke);
+        }
+    }
 }
 
 /// The place in the strip a tab dragged from `from` would take at `to`,

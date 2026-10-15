@@ -502,17 +502,10 @@ fn a_tab_switches_while_arranging() {
     );
 }
 
-/// A tab stack as drawn: Hydra's messages showing, and the Thoughts tab.
-#[test]
-fn a_tab_stack_as_drawn() {
-    let mut scene = Scene::new();
-    scene.snapshot.state.roundtime_ends = None;
-    let mut harness = Harness::builder()
-        .with_size((1000.0, 700.0))
-        .wgpu()
-        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
-    harness.run();
-    let thoughts = with_thoughts(&mut harness);
+/// Hydra's messages and a Thoughts window stacked in one cell, Hydra's
+/// showing: the Thoughts tab, by its placed id.
+fn hydra_and_thoughts(harness: &mut Harness<'_, Scene>) -> u32 {
+    let thoughts = with_thoughts(harness);
     if let Some(layout) = harness.state_mut().play.layout.as_mut() {
         let (window, _) = stack_of_layout(layout, thoughts);
         let hydra = layout
@@ -527,8 +520,51 @@ fn a_tab_stack_as_drawn() {
         ));
     }
     harness.run();
+    thoughts
+}
+
+/// A tab stack as drawn: Hydra's messages showing, and the Thoughts tab,
+/// each tab boxed as the theme draws tabs unless a cell says.
+#[test]
+fn a_tab_stack_as_drawn() {
+    let mut scene = Scene::new();
+    scene.snapshot.state.roundtime_ends = None;
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .wgpu()
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), scene);
+    harness.run();
+    hydra_and_thoughts(&mut harness);
     harness.step();
     crate::fixture::picture(&mut harness, "tabs");
+}
+
+/// A cell's tab look is the cell's, set on any of its tabs' pages: a look
+/// of its own, refused for one that is none, and back to the theme's.
+#[test]
+fn a_cells_tab_look_is_set_on_a_tabs_page() {
+    let mut harness = harness();
+    harness.run();
+    let thoughts = hydra_and_thoughts(&mut harness);
+    let page = options::page_id(thoughts);
+    let play = &mut harness.state_mut().play;
+    let look = |play: &Play| {
+        play.layout
+            .as_ref()
+            .and_then(|layout| layout.tab_look(thoughts))
+    };
+    assert_eq!(look(play), None, "the theme's");
+    play.widget_change(&page, "tab_look", Some("filled"))
+        .expect("set");
+    assert_eq!(look(play), Some(hydra_ui::theme::TabStyle::Filled));
+    assert!(
+        play.widget_change(&page, "tab_look", Some("round"))
+            .is_err()
+    );
+    assert_eq!(look(play), Some(hydra_ui::theme::TabStyle::Filled), "kept");
+    play.widget_change(&page, "tab_look", Some("theme"))
+        .expect("back");
+    assert_eq!(look(play), None);
 }
 
 /// While a cell is carried over the middle of another, the other lights up:

@@ -90,6 +90,10 @@ const UNREAD: &str = "tab_unread";
 const SHOWING: &str = "tab_showing";
 /// The key of the strip's side, which is the cell's, not the tab's.
 pub(crate) const BAR: &str = "tab_bar";
+/// The key of how the strip's tabs are drawn, the cell's too.
+pub(crate) const LOOK: &str = "tab_look";
+/// The tab look that is the theme's.
+pub(crate) const THEMES: &str = "theme";
 
 /// The row for which side the strip of the tab's cell runs along; `bar` as
 /// it is, or `None` for a widget in no cell.
@@ -110,6 +114,33 @@ pub(crate) fn bar_row(bar: Option<crate::layout::Bar>) -> Row {
         ),
         value: Value::Text(now.key().to_owned()),
         here: now != Bar::default(),
+        from: None,
+    }
+}
+
+/// The row for how the tabs of the cell are drawn: as the theme says
+/// (`look` none), or a style of the cell's own.
+pub(crate) fn look_row(look: Option<hydra_ui::theme::TabStyle>) -> Row {
+    use hydra_ui::theme::TabStyle;
+    let mut choices = vec![(THEMES.to_owned(), "As the theme says".to_owned())];
+    choices.extend(TabStyle::ALL.into_iter().map(|style| {
+        let label = match style {
+            TabStyle::Plain => "Plain words",
+            TabStyle::Separated => "A line between each",
+            TabStyle::Boxed => "An edge round each",
+            TabStyle::Filled => "Each filled",
+        };
+        (style.name().to_owned(), label.to_owned())
+    }));
+    Row {
+        key: LOOK.to_owned(),
+        label: "Tab look".to_owned(),
+        help: "How the cell's tabs are drawn, for every tab in the cell, so each reads as a \
+               tab to press: the shown one is always marked."
+            .to_owned(),
+        kind: RowKind::Choice(choices),
+        value: Value::Text(look.map_or(THEMES, TabStyle::name).to_owned()),
+        here: look.is_some(),
         from: None,
     }
 }

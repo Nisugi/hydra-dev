@@ -471,6 +471,7 @@ fn with_tab_keys(own: &[&str]) -> Vec<String> {
             "tab_unread",
             "tab_showing",
             "tab_bar",
+            "tab_look",
         ])
         .chain(WINDOW_ROWS)
         .map(str::to_owned)

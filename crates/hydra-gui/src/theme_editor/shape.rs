@@ -2,7 +2,7 @@
 //! density, the scrollbar, the shadows, the panes' gap and padding, the
 //! bars' thickness, the title bars' height and the buttons.
 
-use hydra_ui::theme::{Buttons, Density, Shape, TitleAlign};
+use hydra_ui::theme::{Buttons, Density, Shape, TabStyle, TitleAlign};
 
 /// Draw the shape's controls into `ui`, changing `shape` as the player
 /// does.
@@ -64,4 +64,15 @@ pub(super) fn show(ui: &mut egui::Ui, shape: &mut Shape) {
     })
     .response
     .on_hover_text("Where a window's title sits in its title bar");
+    ui.horizontal(|ui| {
+        ui.label("Tabs");
+        for style in TabStyle::ALL {
+            ui.selectable_value(&mut shape.tabs, style, style.name());
+        }
+    })
+    .response
+    .on_hover_text(
+        "How a cell's tabs are drawn: their words alone, a line between them, an edge \
+         round each, or each on the tab ground; a cell may choose its own",
+    );
 }
