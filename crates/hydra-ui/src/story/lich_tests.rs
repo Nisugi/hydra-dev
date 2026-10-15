@@ -370,7 +370,8 @@ fn lichs_copy_takes_the_marks_that_came_before_it() {
             line(STUN, Some("status_you:stunned")),
             line("A kobold swings at you.", None),
             line(FLARE, Some("flare:acid")),
-            line(FALLS, Some(crate::creature_line::DEATH)),
+            // Marked a killing blow: the fatal crit's colour, not a death's.
+            line(FALLS, Some(crate::combat_line::FATAL)),
             line(STUN, None),
         ],
         "the stun Lich hid was let go when the kobold fell"

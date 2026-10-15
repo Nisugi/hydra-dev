@@ -6,8 +6,10 @@
 //!
 //! A preset carries the flare's or the status's name after a colon --
 //! `flare:acid`, `status_you:stunned` -- and is coloured as its kind
-//! ([`crate::run::preset_token`]). A killing blow is coloured as a creature's
-//! death.
+//! ([`crate::run::preset_token`]). A killing blow -- a fatal critical hit --
+//! has a preset of its own, apart from a creature's death, since a creature
+//! immune to them dies by its death message alone: plain until a theme
+//! pins it.
 
 use std::sync::OnceLock;
 
@@ -22,6 +24,8 @@ use crate::theme::Token;
 pub const FLARE: &str = "flare";
 /// The preset of a status landing on the character.
 pub const STATUS_YOU: &str = "status_you";
+/// The preset of a fatal critical hit.
+pub const FATAL: &str = "fatal_crit";
 
 /// The kinds of line named one by one, each with the token it is coloured
 /// by: a theme can give each of their names a colour of its own.
@@ -54,7 +58,7 @@ pub fn preset(kind: &MarkKind) -> String {
     match kind {
         MarkKind::Flare(name) => format!("{FLARE}:{name}"),
         MarkKind::StatusYou(name) => format!("{STATUS_YOU}:{name}"),
-        MarkKind::Fatal => crate::creature_line::DEATH.to_owned(),
+        MarkKind::Fatal => FATAL.to_owned(),
     }
 }
 
@@ -77,7 +81,7 @@ mod tests {
         for (kind, token) in [
             (MarkKind::Flare("acid".to_owned()), Token::Flare),
             (MarkKind::StatusYou("stunned"), Token::StatusYou),
-            (MarkKind::Fatal, Token::CreatureDeath),
+            (MarkKind::Fatal, Token::FatalCrit),
         ] {
             assert_eq!(
                 crate::run::preset_token(&preset(&kind)),

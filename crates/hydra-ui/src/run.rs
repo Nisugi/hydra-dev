@@ -159,6 +159,7 @@ pub fn preset_token(name: &str) -> Option<Token> {
         crate::creature_line::RECOVER => Token::CreatureRecover,
         crate::combat_line::FLARE => Token::Flare,
         crate::combat_line::STATUS_YOU => Token::StatusYou,
+        crate::combat_line::FATAL => Token::FatalCrit,
         TIMESTAMP => Token::Timestamp,
         _ => return crate::channel_line::token(name),
     })

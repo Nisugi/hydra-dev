@@ -339,7 +339,8 @@ pub fn generate(recipe: &Recipe) -> Palette {
     let mut palette = Palette::bare();
     let mut used: BTreeMap<Group, Vec<Rgb>> = BTreeMap::new();
     for token in Token::ALL {
-        if token.may_be_plain() && recipe.plain.contains(&token) {
+        let unpinned = token.plain_unless_pinned() && !recipe.pins.contains_key(&token);
+        if token.may_be_plain() && (recipe.plain.contains(&token) || unpinned) {
             palette.set(token, palette.get(Token::Text));
             continue;
         }

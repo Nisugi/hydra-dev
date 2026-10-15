@@ -47,7 +47,10 @@ pub(super) fn show(ui: &mut egui::Ui, recipe: &mut Recipe, palette: &Palette) {
 fn row(ui: &mut egui::Ui, recipe: &mut Recipe, palette: &Palette, token: Token) {
     ui.horizontal(|ui| {
         if token.may_be_plain() {
-            let mut none = recipe.plain.contains(&token);
+            // One plain until pinned starts at None: a colour of its own is
+            // a pin, which unticking it gives.
+            let unpinned = token.plain_unless_pinned() && !recipe.pins.contains_key(&token);
+            let mut none = recipe.plain.contains(&token) || unpinned;
             if ui
                 .checkbox(&mut none, "None")
                 .on_hover_text("Drawn as the story's own text, with no colour of its own")
@@ -58,6 +61,10 @@ fn row(ui: &mut egui::Ui, recipe: &mut Recipe, palette: &Palette, token: Token) 
                     recipe.pins.remove(&token);
                 } else {
                     recipe.plain.remove(&token);
+                    // Started at the theme's red, for something gone wrong.
+                    if token.plain_unless_pinned() {
+                        recipe.pins.insert(token, palette.get(Token::Wrong));
+                    }
                 }
             }
             if none {

@@ -124,6 +124,10 @@ pub enum Token {
     /// A creature's death, the `creature_death` preset: its line as the
     /// bestiary has it.
     CreatureDeath,
+    /// A fatal critical hit, the `fatal_crit` preset: the crit the combat
+    /// reader read as a killing blow, which a creature immune to them never
+    /// suffers. Drawn as the story's own text until a theme pins it.
+    FatalCrit,
     /// A creature preparing a spell, the `creature_prep` preset: the warning
     /// before the cast lands.
     CreaturePrep,
@@ -263,7 +267,7 @@ pub enum Token {
 
 impl Token {
     /// Every token, in the order they are listed.
-    pub const ALL: [Token; 93] = [
+    pub const ALL: [Token; 94] = [
         Token::Canvas,
         Token::Surface,
         Token::Raised,
@@ -295,6 +299,7 @@ impl Token {
         Token::Command,
         Token::SelectedLink,
         Token::CreatureDeath,
+        Token::FatalCrit,
         Token::CreaturePrep,
         Token::CreatureTrigger,
         Token::CreatureRecover,
@@ -366,6 +371,7 @@ impl Token {
         matches!(
             self,
             Token::CreatureDeath
+                | Token::FatalCrit
                 | Token::CreaturePrep
                 | Token::CreatureTrigger
                 | Token::CreatureRecover
@@ -379,6 +385,13 @@ impl Token {
                 | Token::ChannelSociety
                 | Token::ChannelHouse
         )
+    }
+
+    /// Whether it is drawn as the story's own text until a theme pins it:
+    /// a kind of line coloured only by those who ask.
+    #[must_use]
+    pub const fn plain_unless_pinned(self) -> bool {
+        matches!(self, Token::FatalCrit)
     }
 
     /// Its name, as a theme file will write it: `health`, `map_room`.
@@ -416,6 +429,7 @@ impl Token {
             Token::Command => "command",
             Token::SelectedLink => "selected_link",
             Token::CreatureDeath => "creature_death",
+            Token::FatalCrit => "fatal_crit",
             Token::CreaturePrep => "creature_prep",
             Token::CreatureTrigger => "creature_trigger",
             Token::CreatureRecover => "creature_recover",
@@ -555,6 +569,7 @@ impl Token {
             // recovery keep theirs.
             Token::CreaturePrep
             | Token::CreatureRecover
+            | Token::FatalCrit
             | Token::Flare
             | Token::StatusYou
             | Token::Warning
@@ -649,6 +664,7 @@ impl Token {
             | Token::Command
             | Token::SelectedLink
             | Token::CreatureDeath
+            | Token::FatalCrit
             | Token::CreaturePrep
             | Token::CreatureTrigger
             | Token::CreatureRecover
@@ -723,7 +739,10 @@ impl Token {
             Token::Inset => [0x0a, 0x0a, 0x0a],
             Token::LineStrong => [0x96, 0x96, 0x96],
             // Drawn as plain text before they had their own.
-            Token::Text | Token::RoomDesc | Token::Watching => [0xb4, 0xb4, 0xb4],
+            // A fatal crit too, until a theme pins it.
+            Token::Text | Token::RoomDesc | Token::Watching | Token::FatalCrit => {
+                [0xb4, 0xb4, 0xb4]
+            }
             Token::Muted | Token::Timestamp => [0x8c, 0x8c, 0x8c],
             Token::Selection | Token::TabShown => [0x00, 0x5c, 0x80],
             Token::Accent | Token::Warning | Token::RoomName => [0xd7, 0xad, 0x63],

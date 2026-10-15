@@ -190,11 +190,15 @@ impl Theme {
     pub const LIGHT: &str = "Light";
 
     /// **Despana**: a dark slate chrome round Hydra's plain colours
-    /// ([`Token::bare`]), every one pinned.
+    /// ([`Token::bare`]), every one pinned but those plain until a theme
+    /// pins them ([`Token::plain_unless_pinned`]).
     #[must_use]
     pub fn despana() -> Self {
-        let mut pins: BTreeMap<Token, Rgb> =
-            Token::ALL.into_iter().map(|t| (t, t.bare())).collect();
+        let mut pins: BTreeMap<Token, Rgb> = Token::ALL
+            .into_iter()
+            .filter(|token| !token.plain_unless_pinned())
+            .map(|t| (t, t.bare()))
+            .collect();
         for (token, css) in [
             (Token::Canvas, [0x0d, 0x11, 0x15]),
             (Token::Surface, [0x18, 0x1e, 0x24]),
