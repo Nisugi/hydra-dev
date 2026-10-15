@@ -49,6 +49,7 @@ pub const HELP: &[&str] = &[
     "inventory help         the whole inventory for the Inventory panel, and an item's detail; inv too",
     "bestiary help          the creature codex: bestiary <name>, here, level <n>, area, family, undead, search",
     "cstats help            combat recorded as hunts: cstats, cstats <id>, sessions, all, abilities, attacks, creatures, creature, attack, flare, def, hp, aim, accuracy, ttk, compare, barkskin, intercepts; Menu > Reports shows them in a window",
+    "sync help              the reports that teach the character's facts, sent again: sync, sync <group>, sync reset",
     "exp help               experience tracked: exp session, today, hour, daily, last, instant, timing, level, favor, resource, report <from> <to>",
     "survey help            the room survey: survey start, resume, status, stop",
     "map [<room>|<creature>] the Map Explorer: any area, a room found, where everyone stands; a creature's grounds tinted",
@@ -101,6 +102,7 @@ pub fn install(
         crate::bestiary_command::family(handle.clone()),
         crate::survey_command::family(handle.clone(), roster_name.clone()),
         crate::exp_command::family(handle.clone(), roster_name.clone()),
+        crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
         stop(handle.clone(), roster_name),
     ];

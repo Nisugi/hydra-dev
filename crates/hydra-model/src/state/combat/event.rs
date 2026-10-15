@@ -502,13 +502,18 @@ pub struct ChunkFacts {
     /// before this chunk's kills were counted: what a flare that spreads to
     /// other targets could have reached.
     pub room_targets: usize,
+    /// The character's gemstones, when they changed since the last chunk
+    /// that carried them: the first listing, a gemstone equipped or
+    /// unequipped. A recorder keeps the last it was handed; a set cannot
+    /// change in combat, so a change ends a hunt.
+    pub gemstones: Option<std::sync::Arc<crate::state::character::gemstones::Gemstones>>,
 }
 
 impl ChunkFacts {
-    /// Nothing at all.
+    /// Nothing at all: no event, no fact, and no set of gemstones to carry.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         // `at` is when, not what: a stamped chunk with nothing in it is empty
-        self.events.is_empty() && self.facts.is_empty()
+        self.events.is_empty() && self.facts.is_empty() && self.gemstones.is_none()
     }
 }

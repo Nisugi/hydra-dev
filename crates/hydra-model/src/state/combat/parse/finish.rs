@@ -153,8 +153,10 @@ impl Cursor<'_> {
             facts,
             at: self.at,
             marks,
-            // Stamped by the state as the chunk closes, from the room.
+            // Stamped by the state as the chunk closes, from the room and
+            // the character.
             room_targets: 0,
+            gemstones: None,
         }
     }
 }

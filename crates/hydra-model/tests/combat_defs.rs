@@ -270,3 +270,25 @@ fn the_flare_names_are_the_flare_families_names() {
     assert_eq!(flare_names(), loaded);
     assert!(flare_names().contains("acid"));
 }
+
+/// The gemstone flares say which property they are: mirror image's two
+/// halves one property, the thorns' kinds known as gemstone flares with
+/// their property's word still to be read off a listing.
+#[test]
+fn gemstone_flares_name_their_property() {
+    let d = defs();
+    assert_eq!(d.gemstone_property("mirror_image_atk"), Some(Some("mirrorimage")));
+    assert_eq!(d.gemstone_property("mirror_image_def"), Some(Some("mirrorimage")));
+    assert_eq!(d.gemstone_property("hunters_afterimage"), Some(Some("hunterafter")));
+    assert_eq!(d.gemstone_property("chameleon_shroud"), Some(Some("chamshroud")));
+    assert_eq!(d.gemstone_property("thornsfrost_gs"), Some(None));
+    assert_eq!(d.gemstone_property("fire"), None);
+    assert_eq!(d.gemstone_property("barkskin"), None);
+    let named: std::collections::BTreeSet<&str> = ["flare", "flare_mirror"]
+        .into_iter()
+        .flat_map(|family| d.family(family))
+        .filter(|def| def.flag("gemstone"))
+        .map(|def| def.name.as_str())
+        .collect();
+    assert_eq!(named.len(), 28, "{named:?}");
+}

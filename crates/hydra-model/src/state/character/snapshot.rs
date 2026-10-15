@@ -83,6 +83,9 @@ pub enum Group {
     Psms,
     /// Enhancive totals, from `inventory enhancive totals`.
     Enhancives,
+    /// The gemstones collected and equipped, from `gem list all`; the
+    /// equip answers keep it current between listings.
+    Gemstones,
     /// Silver, notes and the event currencies.
     ///
     /// Its own group because it goes stale on its own schedule: silver changes
@@ -98,13 +101,14 @@ pub enum Group {
 }
 
 impl Group {
-    /// All seven.
-    pub const ALL: [Self; 7] = [
+    /// All eight.
+    pub const ALL: [Self; 8] = [
         Self::Stats,
         Self::Identity,
         Self::Skills,
         Self::Psms,
         Self::Enhancives,
+        Self::Gemstones,
         Self::Standing,
         Self::Currency,
     ];
@@ -137,6 +141,7 @@ impl Group {
                 "ascension list all all",
             ],
             Self::Enhancives => &["inventory enhancive totals"],
+            Self::Gemstones => &["gem list all"],
             Self::Standing => &["society", "citizenship", "warcry", "resource"],
             // `wealth` states silver; `tickets` states every event balance in
             // one report. Without them a character who has never run them
@@ -162,6 +167,7 @@ impl Group {
             Self::Skills => "skills full",
             Self::Psms => "cman list all all",
             Self::Enhancives => "inventory enhancive totals",
+            Self::Gemstones => "gem list all",
             // One of four, like `Psms`: `citizenship`, `warcry` and
             // `resource` each teach a different part. `society` is the one a
             // caller refreshing a single group most likely means.
@@ -198,6 +204,10 @@ pub struct CharacterSnapshot {
     pub psms: PsmSet,
     /// Enhancive totals.
     pub enhancives: EnhanciveTotals,
+    /// The gemstones collected and equipped. Absent in a file written
+    /// before they were kept: an empty collection, until the next listing.
+    #[serde(default)]
+    pub gemstones: super::gemstones::Gemstones,
     /// Silver, notes and the event currencies.
     pub currency: Currency,
     /// Society, citizenship, warcries and resources.
@@ -247,6 +257,7 @@ impl CharacterSnapshot {
             skills: character.skills.clone(),
             psms: character.psms.clone(),
             enhancives: character.enhancives.clone(),
+            gemstones: character.gemstones.clone(),
             currency: character.currency,
             standing: character.standing.clone(),
             updated_at,
@@ -273,6 +284,7 @@ impl CharacterSnapshot {
         character.skills.clone_from(&self.skills);
         character.psms.clone_from(&self.psms);
         character.enhancives.clone_from(&self.enhancives);
+        character.gemstones.clone_from(&self.gemstones);
         character.currency = self.currency;
         character.standing.clone_from(&self.standing);
         true

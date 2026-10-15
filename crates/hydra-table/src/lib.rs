@@ -33,6 +33,7 @@ pub mod roster;
 pub mod session;
 mod sorter_command;
 mod survey_command;
+mod sync;
 pub mod table;
 mod targetid_command;
 pub mod teams;

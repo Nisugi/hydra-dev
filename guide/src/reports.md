@@ -44,6 +44,24 @@ writes it to a file under the data folder's `reports`.
 A hunt closing runs the report shown again on its own, so a hunt's numbers
 are current without a click.
 
+## Gemstones
+
+A hunt is recorded with the gemstones equipped as it opened, since a set
+cannot change in combat. A hunt's report lists them with their ranks, and
+a gemstone flare's report (mirror image, hunter's afterimage, the shroud)
+says the property it belongs to and its rate at each rank it ran at. The
+set comes from `gem list all`, read when it passes and kept in the
+character's file; equipping or unequipping a gemstone keeps it current.
+
+## Syncing
+
+The first time a character is seated with nothing stored, Hydra sends the
+reports that teach its facts once: `info full`, `skills full`, the PSM
+lists, `inventory enhancive totals`, `gem list all`, `society` and the
+rest. After that, play keeps them current and nothing is sent at login.
+`.sync` sends them all again, `.sync <group>` one of them, and `.sync
+reset` drops what is stored first.
+
 ## Typed
 
 The same reports answer on the command line, in a character's play window:

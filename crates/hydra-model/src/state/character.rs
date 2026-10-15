@@ -5,6 +5,7 @@ pub mod body;
 pub mod currency;
 pub mod enhancive;
 pub mod experience;
+pub mod gemstones;
 pub mod identity;
 pub mod injured;
 pub mod nerves;
@@ -101,6 +102,9 @@ pub struct Character {
     pub currency: currency::Currency,
     /// Society, citizenship, warcries, resources, shadow essence.
     pub standing: standing::Standing,
+    /// The gemstones collected and equipped, from `gem list all` and the
+    /// equip answers.
+    pub gemstones: gemstones::Gemstones,
     /// Whether Shroud of Deception (spell 1212) is believed up, set from the
     /// active spells as each chunk is read. While it is, an `info` report's
     /// identity is refused: the spell falsifies it, and a stored lie is
@@ -165,6 +169,9 @@ impl Character {
         self.consume_psms(chunk);
         self.consume_skills(chunk);
         self.consume_enhancives(&lines);
+        if self.gemstones.read_chunk(chunk.lines()) {
+            self.taught.insert(snapshot::Group::Gemstones);
+        }
         self.experience.read_report(chunk.lines());
         self.consume_nerves(&lines);
     }
@@ -201,6 +208,7 @@ impl Character {
             enhancives,
             currency,
             standing,
+            gemstones,
             shrouded,
         } = self;
         // A refusal to believe whose evidence is gone: cleared, the worst is
@@ -229,6 +237,7 @@ impl Character {
             enhancives,
             currency,
             standing,
+            gemstones,
         );
     }
 

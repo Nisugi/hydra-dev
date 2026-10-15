@@ -358,3 +358,110 @@ fn listing_words_are_read_and_said_back() {
         None
     );
 }
+
+/// `wire` through the parser and `state`, each closed chunk's facts into
+/// `recorder`.
+fn feed(state: &mut GameState, recorder: &mut Recorder, wire: &[u8]) {
+    let mut parser = Parser::new();
+    for frame in parser.push_bytes(wire) {
+        let prompt = matches!(frame, Frame::Prompt { .. });
+        state.apply(&frame);
+        if prompt {
+            for facts in state.combat_mut().take_facts() {
+                recorder.record(&facts, 1_000_000).expect("recorded");
+            }
+        }
+    }
+}
+
+/// A hunt is recorded with the gemstones equipped as it opened, a row per
+/// property; a gemstone unequipped between hunts ends the hunt under way,
+/// and the next opens with the new set.
+#[test]
+fn a_hunt_keeps_the_set_it_ran_with_and_a_change_ends_it() {
+    let dir = std::env::temp_dir().join(format!("hydra-combat-log-gems-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _scratch = Scratch(dir.clone());
+    let ledger = Ledger::open(Ledger::path_in(&dir)).expect("a ledger");
+    let mut recorder = Recorder::open(&ledger, who()).expect("a recorder");
+    let tables = Arc::new(CritTables::load().expect("crit tables"));
+    let mut state = GameState::default();
+    state.combat_mut().set_crit_tables(tables);
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../hydra-model/tests/fixtures/"
+    );
+    let kill = std::fs::read(format!("{path}smithy_kill.xml")).expect("the fixture");
+    let listing = include_bytes!("../../hydra-protocol/tests/fixtures/gem_list_all.xml");
+    feed(&mut state, &mut recorder, listing);
+    assert_eq!(recorder.hunt(), None, "a listing alone opens no hunt");
+    feed(&mut state, &mut recorder, &kill);
+    let first = recorder.hunt().expect("a hunt open");
+    assert_eq!(
+        count(
+            &ledger,
+            &format!("SELECT COUNT(*) FROM hunt_gemstones WHERE hunt_id = {first}")
+        ),
+        8,
+        "four gemstones equipped, eight properties between them"
+    );
+    assert_eq!(
+        count(
+            &ledger,
+            &format!(
+                "SELECT rank FROM hunt_gemstones WHERE hunt_id = {first} AND mnemonic = 'mirrorimage'"
+            )
+        ),
+        1
+    );
+    feed(
+        &mut state,
+        &mut recorder,
+        // The fixture ends mid-line, inside a stream: a pop and a prompt
+        // close it first.
+        b"<popStream/>\n<prompt time=\"1791346081\">&gt;</prompt>\n\
+          Focusing briefly, you release your attunement on your sanguine jewel and cease to \
+          benefit from its powers.\n<prompt time=\"1791346082\">&gt;</prompt>\n",
+    );
+    assert_eq!(recorder.hunt(), None, "a set changed: the hunt is over");
+    feed(&mut state, &mut recorder, &kill);
+    let second = recorder.hunt().expect("a hunt open");
+    assert_ne!(second, first);
+    assert_eq!(
+        count(
+            &ledger,
+            &format!("SELECT COUNT(*) FROM hunt_gemstones WHERE hunt_id = {second}")
+        ),
+        5
+    );
+    assert_eq!(
+        count(
+            &ledger,
+            &format!(
+                "SELECT COUNT(*) FROM hunt_gemstones WHERE hunt_id = {second} AND mnemonic = 'mirrorimage'"
+            )
+        ),
+        0
+    );
+    // The hunt's report says what it ran with.
+    let conn = ledger.reader().expect("a reader");
+    let said = hydra_combat_log::report::session(conn.connection(), &who(), Some(first), false)
+        .expect("the report");
+    let gems = said
+        .iter()
+        .find(|l| l.starts_with("  Gemstones: "))
+        .expect("a gemstones line");
+    assert!(
+        gems.contains(
+            "a broken sanguine jewel (Bold Brawler 1/5, Hunter's Afterimage 3/5, Mirror Image 1/5)"
+        ),
+        "{gems}"
+    );
+    let said = hydra_combat_log::report::session(conn.connection(), &who(), Some(second), false)
+        .expect("the report");
+    let gems = said
+        .iter()
+        .find(|l| l.starts_with("  Gemstones: "))
+        .expect("a gemstones line");
+    assert!(!gems.contains("Mirror Image"), "{gems}");
+}

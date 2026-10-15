@@ -641,6 +641,43 @@ pub fn sessions(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Strin
     ))
 }
 
+/// The gemstones a hunt ran with, as one line: each equipped gemstone and
+/// its properties with their ranks. Nothing when the hunt's set was never
+/// known.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn gemstones_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT description, name, rank, ranks FROM hunt_gemstones WHERE hunt_id = ?1 ORDER BY number, id",
+    )?;
+    let rows: Vec<(String, String, Option<i64>, Option<i64>)> = stmt
+        .query_map(params![hunt], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut gems: Vec<(String, Vec<String>)> = Vec::new();
+    for (description, name, rank, ranks) in rows {
+        let property = match (rank, ranks) {
+            (Some(rank), Some(ranks)) => format!("{name} {rank}/{ranks}"),
+            _ => name,
+        };
+        match gems.last_mut() {
+            Some((last, properties)) if *last == description => properties.push(property),
+            _ => gems.push((description, vec![property])),
+        }
+    }
+    let said: Vec<String> = gems
+        .into_iter()
+        .map(|(description, properties)| format!("{description} ({})", properties.join(", ")))
+        .collect();
+    Ok(vec![format!("  Gemstones: {}", said.join("; "))])
+}
+
 /// A hunt's report: header, the numbers, the creatures by kind; `full`
 /// lists every creature instance instead.
 ///
@@ -693,8 +730,9 @@ pub fn session(
             "  Kills: {}    Assists: {}    Damage Dealt: {}    Damage Taken: {}",
             t.kills, t.assists, t.dealt, t.taken
         ),
-        String::new(),
     ];
+    lines.extend(gemstones_line(conn, id)?);
+    lines.push(String::new());
     if full {
         lines.push(format!("CREATURES ENCOUNTERED ({}):", creatures.len()));
         lines.push("-".repeat(60));

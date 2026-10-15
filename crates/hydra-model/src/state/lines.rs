@@ -207,6 +207,12 @@ impl super::GameState {
         self.ship.prompted();
         // Counted before the chunk's kills land: what its flares could reach.
         facts.room_targets = self.creatures.targets().count();
+        // The gemstones go with the first chunk after they move.
+        let generation = self.character.gemstones.generation;
+        if generation != self.gemstones_published {
+            self.gemstones_published = generation;
+            facts.gemstones = Some(std::sync::Arc::new(self.character.gemstones.clone()));
+        }
         self.creatures.apply_chunk(&mut facts, at);
         self.combat.publish(facts);
     }

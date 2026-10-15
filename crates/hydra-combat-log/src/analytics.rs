@@ -171,9 +171,18 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         params![real],
         |r| r.get(0),
     )?;
+    // A gemstone's flare: the property, and the rate by the rank it ran
+    // at, hunt by hunt.
+    let rode: Vec<String> = rate_rows.iter().map(|(a, _, _)| a.clone()).collect();
+    let gemstone = gemstone_lines(conn, &all, &real, &rode, inbound_procs > 0)?;
     if inbound_procs > 0 {
         // A barrier, not a weapon's flare: its own shape.
-        return reactive_flare(conn, &all, &real, procs, hunts_fired);
+        let mut lines = reactive_flare(conn, &all, &real, procs, hunts_fired)?;
+        if !gemstone.is_empty() {
+            lines.push(String::new());
+            lines.extend(gemstone);
+        }
+        return Ok(lines);
     }
     let grouped = |sql: &str| -> Result<Vec<(String, i64)>, Error> {
         let mut stmt = conn.prepare(sql)?;
@@ -229,6 +238,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
             format!("Proc rate: {}", pct(*fired, *swings))
         ));
     }
+    lines.extend(gemstone);
     if targets > procs {
         #[allow(clippy::cast_precision_loss)]
         let mean = targets as f64 / procs as f64;
@@ -1711,4 +1721,117 @@ pub fn alongside(conn: &Connection, who: &Who, name: &str) -> Result<Vec<String>
         &["Flare", "Together", "Of its firings"],
         &rows,
     ))
+}
+
+/// A gemstone flare's property line and its rate by rank: for each rank
+/// the property ran at over `hunts` (from each hunt's equipped set), the
+/// hunts, the base (own swings of the attacks it rode; inbound attacks for
+/// a barrier), the firings and the rate. Hunts whose set had no such
+/// property, and hunts whose set was never known, each get a row of their
+/// own. Nothing for a flare that is no gemstone's.
+fn gemstone_lines(
+    conn: &Connection,
+    hunts: &Hunts,
+    real: &str,
+    rode: &[String],
+    inbound: bool,
+) -> Result<Vec<String>, Error> {
+    let Some(property) = hydra_model::state::combat::defs::defs().gemstone_property(real) else {
+        return Ok(Vec::new());
+    };
+    let set = hunts.sql_in();
+    let Some(mnemonic) = property else {
+        return Ok(vec![
+            "  Gemstone flare: its property's word is not yet known.".to_owned(),
+        ]);
+    };
+    // Each hunt's rank for the property, and whether its set was known.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT h.id,
+            (SELECT g.rank FROM hunt_gemstones g WHERE g.hunt_id = h.id AND g.mnemonic = ?1),
+            (SELECT g.name FROM hunt_gemstones g WHERE g.hunt_id = h.id AND g.mnemonic = ?1),
+            EXISTS (SELECT 1 FROM hunt_gemstones g WHERE g.hunt_id = h.id)
+         FROM hunts h WHERE h.id {set} ORDER BY h.id"
+    ))?;
+    let rows: Vec<(i64, Option<i64>, Option<String>, bool)> = stmt
+        .query_map(params![mnemonic], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    let name = rows
+        .iter()
+        .find_map(|(_, _, name, _)| name.clone())
+        .unwrap_or_else(|| mnemonic.to_owned());
+    let equipped = rows.iter().filter(|(_, rank, _, _)| rank.is_some()).count();
+    let mut lines = vec![format!(
+        "  Gemstone property: {name} ({mnemonic}), equipped over {equipped} of {} hunts",
+        rows.len()
+    )];
+    // The hunts by rank: `-1` not equipped, `-2` set unknown.
+    let mut by_rank: std::collections::BTreeMap<i64, Vec<i64>> = std::collections::BTreeMap::new();
+    for (hunt, rank, _, known) in &rows {
+        let key = match (rank, known) {
+            (Some(rank), _) => *rank,
+            (None, true) => -1,
+            (None, false) => -2,
+        };
+        by_rank.entry(key).or_default().push(*hunt);
+    }
+    let names = rode
+        .iter()
+        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut table = Vec::new();
+    for (key, ids) in by_rank.iter().rev() {
+        let these = Hunts {
+            ids: ids.clone(),
+            label: String::new(),
+            words: String::new(),
+        };
+        let these = these.sql_in();
+        let base: i64 = if inbound {
+            conn.query_row(
+                &format!("SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {these} AND {INBOUND}"),
+                [],
+                |r| r.get(0),
+            )?
+        } else if names.is_empty() {
+            0
+        } else {
+            conn.query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {these} AND a.ours = 1 AND a.name IN ({names})"
+                ),
+                [],
+                |r| r.get(0),
+            )?
+        };
+        let fired: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+                 WHERE a.hunt_id {these} AND f.name = ?1 AND f.ours = 1"
+            ),
+            params![real],
+            |r| r.get(0),
+        )?;
+        let rank = match key {
+            -1 => "not equipped".to_owned(),
+            -2 => "set unknown".to_owned(),
+            rank => format!("rank {rank}"),
+        };
+        table.push(vec![
+            rank,
+            ids.len().to_string(),
+            base.to_string(),
+            fired.to_string(),
+            pct(fired, base),
+        ]);
+    }
+    lines.extend(section(
+        "  By rank:",
+        &["Rank", "Hunts", "Base", "Fired", "Rate"],
+        &table,
+    ));
+    Ok(lines)
 }

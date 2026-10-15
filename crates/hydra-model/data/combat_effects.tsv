@@ -22,7 +22,7 @@ flare	breeze		20		damaging=0;aoe=1;spawns=0	(?<target>.+?) is buffeted by a burs
 flare	breeze		21		damaging=0;aoe=1;spawns=0	(?<target>.+?) is buffeted by a sudden gust of wind!
 flare	breeze		22		damaging=0;aoe=1;spawns=0	A gust of wind shoves (?<target>.+?) back!
 flare	briar		23		damaging=1;aoe=1;spawns=0	Vines of vicious briars whip out from your [^,]+, raking the \w+ with its thorns\.  The \w+ looks slightly ill as the glistening emerald coating from each briar works itself under its skin\.
-flare	chameleon_shroud		24		damaging=0;aoe=1;spawns=0	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows!
+flare	chameleon_shroud		24		damaging=0;aoe=1;spawns=0;gemstone=1;property=chamshroud	A tenebrous shroud stitches itself into existence around you as you gracefully retreat into the shadows!
 flare	cold		25		damaging=1;aoe=1;spawns=0	Your .+? glows intensely with a cold blue light!
 flare	cold		26		damaging=1;aoe=1;spawns=0	(?<attacker>.+?)'s .+? glows intensely with a cold blue light!
 flare	cold_gef		27		damaging=1;aoe=1;spawns=0	\*\* A vortex of razor-sharp ice gusts from .+? and coalesces around (?<target>[^!]+)! \*\*
@@ -108,7 +108,7 @@ flare	water_flourish		106		damaging=1;aoe=1;spawns=0	\*\* A watery deluge erupts
 flare	shield_spike		107		damaging=1;aoe=0;spawns=0	\*\* A spike on (?<attacker>.+?)'s .+? jabs into (?<target>[^!]+)! \*\*
 flare	shield_spike		108		damaging=1;aoe=0;spawns=0	\*\* A spike on your .+? jabs into (?<target>[^!]+)! \*\*
 flare	shield_spike		109		damaging=1;aoe=0;spawns=0	A spike on your (?<weapon>.+?) jabs into (?<target>[^!]+)!
-flare	boil_blood		110		damaging=1;aoe=0;spawns=0	\*\* A fiery aura spirals from (?<attacker>.+?) hands into (?<target>.+?) body, roiling .+? blood to a boil! \*\*
+flare	boil_blood		110		damaging=1;aoe=0;spawns=0;gemstone=1;property=burningblood	\*\* A fiery aura spirals from (?<attacker>.+?) hands into (?<target>.+?) body, roiling .+? blood to a boil! \*\*
 flare	weapon_poison		111		damaging=0;aoe=0;spawns=0	\*\* (?:Afflicted|Envenomed) by (?<attacker>.+?), (?<target>.*?) reels as the .+? poison does its work! \*\*
 flare	thundercloud		112		damaging=1;aoe=0;spawns=0	Suddenly a lightning bolt explodes from the .+? thundercloud and strikes (?<target>.+?) with a brilliant flash!
 flare	vulnerability		113		damaging=0;aoe=0;spawns=0	The attack exposes (?:a vulnerability in )?(?<target>.+?) defenses!
@@ -137,12 +137,12 @@ flare	spirit_animal_growl		135		damaging=0;aoe=0;spawns=0	A deafening growl impa
 flare	gauntlet_tendrils		136		damaging=1;aoe=0;spawns=0	\*\* Tendrils of energy lash out from your (?<weapon>.+?) and surge towards (?<target>[^!]+)! \*\*
 flare	unyielding_force		137		damaging=1;aoe=0;spawns=0	\*\* (?:Your|(?<attacker>.+?)'s) (?<weapon>.+?) meets (?<target>.+?) with unyielding force! \*\*
 flare	sigil_dispel_failed		138		damaging=0;aoe=0;spawns=0	\*\* Tendrils of .+? lash out from your .+? toward (?<target>.+?) and cage .+? within bands of concentric geometry that constrict as one, but dissipate harmlessly
-flare	mirror_image_atk		139		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
-flare	mirror_image_atk		140		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
-flare	mirror_image_atk		141		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
-flare	mirror_image_atk		142		damaging=1;aoe=0;spawns=0	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
-flare	hunters_afterimage		143		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in your ready hand, coalescing to replace its predecessor! \*\*
-flare	hunters_afterimage		144		damaging=0;aoe=0;spawns=0	\*\* A radiant afterimage of the .+? appears in (?<attacker>.+?)'s ready hand, coalescing to replace its predecessor! \*\*
+flare	mirror_image_atk		139		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a mirror image of you shimmers into view at your side, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		140		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside you, echoing your attack with one of its own! \*\*
+flare	mirror_image_atk		141		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a mirror image of (?<attacker>.+?) shimmers into view beside (?:him|her), echoing (?:his|her) attack with one of its own! \*\*
+flare	mirror_image_atk		142		damaging=1;aoe=0;spawns=0;gemstone=1;property=mirrorimage	\*\* Fleeting and insubstantial, a whisper of shadow coalesces beside (?<attacker>.+?), echoing (?:his|her) attack with one of its own! \*\*
+flare	hunters_afterimage		143		damaging=0;aoe=0;spawns=0;gemstone=1;property=hunterafter	\*\* A radiant afterimage of the .+? appears in your ready hand, coalescing to replace its predecessor! \*\*
+flare	hunters_afterimage		144		damaging=0;aoe=0;spawns=0;gemstone=1;property=hunterafter	\*\* A radiant afterimage of the .+? appears in (?<attacker>.+?)'s ready hand, coalescing to replace its predecessor! \*\*
 flare	glittering_motes		145		damaging=1;aoe=0;spawns=0	\*\* A winking spray of glittering motes erupts from your .+?, showering (?<target>.+?) in sparkling flecks of clinging radiance! \*\*
 flare	glittering_motes		146		damaging=1;aoe=0;spawns=0	\*\* A winking spray of glittering motes erupts from (?<attacker>.+?)'s .+?, showering (?<target>.+?) in sparkling flecks of clinging radiance! \*\*
 flare	reckoning		147		damaging=1;aoe=0;spawns=0	\*\* Falling like a hammer from the sky, a golden light strikes (?:the )?(?<target>.+?) with resounding force! \*\*
@@ -152,7 +152,7 @@ flare	spring_rod		150		damaging=1;aoe=0;spawns=0	\*\* Your .+? releases? a small
 flare	shadow_strike		151		damaging=1;aoe=0;spawns=0	\*\* The shadows surrounding your .+? swirl off and strike! \*\*
 flare	filament_corona		152		damaging=0;aoe=0;spawns=0	\*\* Branching filaments of power snap outward from your .+? in a lambent silver corona! \*\*
 flare	shadow_shroud		153		damaging=0;aoe=0;spawns=0	As (?<attacker>.+?) attacks you, a cyclone of shadows emerges? from your .+?\.\s+The shadows swirl around in an attempt to conceal you!
-flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0;reactive=1	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
+flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0;reactive=1;gemstone=1;property=mirrorimage	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
 flare	barkskin		155		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_endured	The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.
 flare	barkskin		156		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_crumbled	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
 flare	barkskin		157		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_endured	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.

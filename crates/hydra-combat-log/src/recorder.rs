@@ -15,9 +15,11 @@
 //! | none | the death was confirmed with no damaging attack on record |
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use hydra_ledger::{Ledger, Who};
 use hydra_model::crit::DamageType;
+use hydra_model::state::character::gemstones::{Binding, Gemstones};
 use hydra_model::state::combat::attack::AmbushKind;
 use hydra_model::state::combat::event::{
     AttackEvent, ChunkFacts, Crit, EventTarget, Fact, FlareEvent, Subject, UcsKind,
@@ -57,6 +59,12 @@ pub struct Recorder {
     last_hit: HashMap<i64, (i64, bool)>,
     /// Creature rows already marked killed this hunt.
     killed: HashSet<i64>,
+    /// The character's gemstones as last carried on a chunk's facts; `None`
+    /// until a listing has been.
+    gemstones: Option<Arc<Gemstones>>,
+    /// The set the hunt under way was written with; `None` when none was
+    /// known as it opened.
+    hunt_gemstones: Option<Arc<Gemstones>>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -84,6 +92,8 @@ impl Recorder {
             creatures: HashMap::new(),
             last_hit: HashMap::new(),
             killed: HashSet::new(),
+            gemstones: None,
+            hunt_gemstones: None,
         })
     }
 
@@ -123,7 +133,53 @@ impl Recorder {
         self.last_hit.clear();
         self.killed.clear();
         self.seq = 0;
+        self.hunt_gemstones = None;
         Ok(Some(hunt.id))
+    }
+
+    /// The gemstones a chunk carried: kept as the set the next hunt opens
+    /// with. The hunt under way takes them when it opened with none known;
+    /// a different set ends it, since a set cannot change in combat.
+    fn take_gemstones(&mut self, set: &Arc<Gemstones>) -> Result<Option<i64>, Error> {
+        let mut closed = None;
+        if let Some(hunt) = self.hunt {
+            match &self.hunt_gemstones {
+                None => {
+                    Self::write_gemstones(&self.conn, hunt.id, set)?;
+                    self.hunt_gemstones = Some(Arc::clone(set));
+                }
+                Some(known) if !same_set(known, set) => closed = self.close()?,
+                Some(_) => {}
+            }
+        }
+        self.gemstones = Some(Arc::clone(set));
+        Ok(closed)
+    }
+
+    /// The hunt's rows: each equipped gemstone's properties.
+    fn write_gemstones(conn: &Connection, hunt: i64, set: &Gemstones) -> Result<(), Error> {
+        let mut stmt = conn.prepare_cached(
+            "INSERT INTO hunt_gemstones (hunt_id, number, description, binding, mnemonic, name, rank, ranks)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )?;
+        for (gemstone, property) in set.equipped_properties() {
+            let binding = match gemstone.binding {
+                Binding::Greater => Some("greater"),
+                Binding::Lesser => Some("lesser"),
+                Binding::Unknown => None,
+            };
+            stmt.execute(params![
+                hunt,
+                gemstone.number,
+                gemstone.description,
+                binding,
+                property.mnemonic,
+                property.name,
+                property.rank.map(|(held, _)| held),
+                property.rank.map(|(_, of)| of),
+            ])?;
+        }
+        Ok(())
     }
 
     /// Record one chunk's facts. `now` stands in for the chunk's own time
@@ -134,11 +190,15 @@ impl Recorder {
     ///
     /// The file cannot be written.
     pub fn record(&mut self, facts: &ChunkFacts, now: i64) -> Result<Option<i64>, Error> {
-        if facts.is_empty() {
-            return Ok(None);
+        let mut closed = None;
+        if let Some(set) = &facts.gemstones {
+            closed = self.take_gemstones(set)?;
+        }
+        // A chunk with the set alone opens no hunt.
+        if facts.events.is_empty() && facts.facts.is_empty() {
+            return Ok(closed);
         }
         let at = facts.at.map_or(now, i64::from);
-        let mut closed = None;
         if let Some(hunt) = self.hunt
             && at - hunt.last_at >= IDLE_TIMEOUT
         {
@@ -182,8 +242,28 @@ impl Recorder {
             last_at: at,
         };
         self.hunt = Some(hunt);
+        if let Some(set) = &self.gemstones {
+            Self::write_gemstones(&self.conn, hunt.id, set)?;
+            self.hunt_gemstones = Some(Arc::clone(set));
+        }
         Ok(hunt)
     }
+}
+
+/// A property as a set is judged by: the gemstone's number and words, the
+/// property's mnemonic and its rank.
+type PropertyRow = (u32, String, String, Option<(u8, u8)>);
+
+/// Whether two sets equip the same properties at the same ranks: what a
+/// hunt is judged to have run with.
+fn same_set(a: &Gemstones, b: &Gemstones) -> bool {
+    let rows = |set: &Gemstones| -> Vec<PropertyRow> {
+        set.equipped_properties()
+            .into_iter()
+            .map(|(g, p)| (g.number, g.description.clone(), p.mnemonic.clone(), p.rank))
+            .collect()
+    };
+    rows(a) == rows(b)
 }
 
 /// One chunk's writing, inside its transaction.

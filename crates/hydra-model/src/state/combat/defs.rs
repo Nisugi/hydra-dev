@@ -451,6 +451,19 @@ impl Defs {
         self.by_family.get(name).map_or(&[], |f| f.defs.as_slice())
     }
 
+    /// Whether the flare `name` is a gemstone's (`gemstone=1` on its row,
+    /// in the main table or the mirror), and the property's mnemonic when
+    /// the row names it (`property=`): `Some(None)` for a gemstone flare
+    /// whose property is not yet known by its game word.
+    #[must_use]
+    pub fn gemstone_property(&self, name: &str) -> Option<Option<&str>> {
+        ["flare", "flare_mirror"]
+            .into_iter()
+            .flat_map(|family| self.family(family))
+            .find(|def| def.name == name && def.flag("gemstone"))
+            .map(|def| def.extra("property"))
+    }
+
     /// The defs in `family` that can match `text`, in first-match order.
     fn candidates(&self, family: &str, text: &str) -> Vec<&Def> {
         self.by_family

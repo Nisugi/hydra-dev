@@ -215,6 +215,8 @@ pub struct GameState {
     creatures: creatures::Creatures,
     /// The main-window lines since the last prompt.
     chunk: Chunk,
+    /// The gemstones' generation last carried on a chunk's facts.
+    gemstones_published: u64,
 }
 
 impl GameState {

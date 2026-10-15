@@ -218,6 +218,21 @@ const MIGRATIONS: &[&str] = &[
     CREATE UNIQUE INDEX imports_session ON imports(instance, character, stamp);",
     // 4: how much of a pulse the game said was absorbed at once.
     "ALTER TABLE pulses ADD COLUMN instant INTEGER NOT NULL DEFAULT 0;",
+    // 5: the gemstones equipped over a hunt, a row per property: a set
+    // cannot change in combat, so a hunt has one.
+    "CREATE TABLE hunt_gemstones (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        number INTEGER NOT NULL,
+        description TEXT NOT NULL,
+        binding TEXT,
+        mnemonic TEXT NOT NULL,
+        name TEXT NOT NULL,
+        rank INTEGER,
+        ranks INTEGER
+    );
+    CREATE INDEX hunt_gemstones_hunt ON hunt_gemstones(hunt_id);
+    CREATE INDEX hunt_gemstones_property ON hunt_gemstones(mnemonic);",
 ];
 
 /// The ledger file, opened and brought to the current schema.
