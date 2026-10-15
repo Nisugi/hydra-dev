@@ -150,11 +150,19 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
     let by_attack: Vec<(String, i64)> = stmt
         .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<Result<_, _>>()?;
+    // A first-flight flare cannot ride a volley's later rounds: those
+    // arrows leave its base.
+    let first_flight = hydra_model::state::combat::defs::defs().first_flight(&real);
+    let flight = if first_flight {
+        " AND (a.round IS NULL OR a.round <= 1)"
+    } else {
+        ""
+    };
     let mut rate_rows: Vec<(String, i64, i64)> = Vec::new();
     for (attack, fired) in by_attack {
         let swings: i64 = conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.name = ?1 AND a.ours = 1
+                "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.name = ?1 AND a.ours = 1{flight}
                  AND NOT (NOT EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1)
                           AND EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.flare_id IS NULL AND h.fatal = 1))"
             ),
@@ -239,6 +247,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
         ));
     }
     lines.extend(gemstone);
+    lines.extend(gear_lines(conn, &all, &real, &rode, first_flight)?);
     if targets > procs {
         #[allow(clippy::cast_precision_loss)]
         let mean = targets as f64 / procs as f64;
@@ -1833,5 +1842,246 @@ fn gemstone_lines(
         &["Rank", "Hunts", "Base", "Fired", "Rate"],
         &table,
     ));
+    Ok(lines)
+}
+
+/// A flare's firings by what made them: the weapon in hand (by the
+/// item's id, so two bows of one noun are two rows), the volley round,
+/// and the source when the gauntlets lent it or a gemstone fired it. The
+/// base is own swings of the attacks it rode; a first-flight flare's base
+/// leaves a volley's later rounds out.
+#[allow(clippy::too_many_lines)] // three tables, one query each
+fn gear_lines(
+    conn: &Connection,
+    hunts: &Hunts,
+    real: &str,
+    rode: &[String],
+    first_flight: bool,
+) -> Result<Vec<String>, Error> {
+    let set = hunts.sql_in();
+    let names = rode
+        .iter()
+        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let flight = if first_flight {
+        " AND (a.round IS NULL OR a.round <= 1)"
+    } else {
+        ""
+    };
+    let mut lines = Vec::new();
+    if first_flight {
+        lines.push(
+            "  First flight: fires on a first shot only; a volley's later rounds are not in the base."
+                .to_owned(),
+        );
+    }
+    // By source: the weapon's own, the gauntlets', a gemstone's.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT COALESCE(f.source, 'weapon'), COUNT(DISTINCT f.attack_id) FROM flares f
+         JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.name = ?1 AND f.ours = 1 GROUP BY 1 ORDER BY 2 DESC"
+    ))?;
+    let sources: Vec<(String, i64)> = stmt
+        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if sources.len() > 1 || sources.first().is_some_and(|(s, _)| s != "weapon") {
+        lines.push(format!(
+            "  {:<28} {}",
+            "Source:",
+            sources
+                .iter()
+                .map(|(s, n)| format!("{s} {n}"))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    // By the item in hand: the hand whose item the flare named, else the
+    // left, where a bow is held.
+    let hand = "CASE WHEN a.right_name = f.weapon THEN a.right_item ELSE a.left_item END";
+    let hand_name = "CASE WHEN a.right_name = f.weapon THEN a.right_name ELSE a.left_name END";
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {hand}, {hand_name}, COUNT(DISTINCT f.attack_id) FROM flares f
+         JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.name = ?1 AND f.ours = 1
+         GROUP BY 1, 2 ORDER BY 3 DESC"
+    ))?;
+    let held: Vec<(Option<i64>, Option<String>, i64)> = stmt
+        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    if held.iter().any(|(id, _, _)| id.is_some()) {
+        let mut rows = Vec::new();
+        for (id, name, fired) in &held {
+            let swings: i64 = match id {
+                Some(id) => conn.query_row(
+                    &format!(
+                        "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1
+                         AND a.name IN ({names}) AND (a.left_item = ?1 OR a.right_item = ?1){flight}"
+                    ),
+                    params![id],
+                    |r| r.get(0),
+                )?,
+                None => 0,
+            };
+            rows.push(vec![
+                name.clone()
+                    .unwrap_or_else(|| "(hands not known)".to_owned()),
+                id.map_or_else(String::new, |id| id.to_string()),
+                swings.to_string(),
+                fired.to_string(),
+                if swings > 0 {
+                    pct(*fired, swings)
+                } else {
+                    String::new()
+                },
+            ]);
+        }
+        lines.push(String::new());
+        lines.extend(section(
+            "  By the weapon in hand:",
+            &["Item", "Id", "Swings", "Fired", "Rate"],
+            &rows,
+        ));
+    }
+    // By round: ordinary shots, then a volley's rounds.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.round, COUNT(*),
+            (SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks b ON b.id = f.attack_id
+             WHERE b.hunt_id {set} AND f.name = ?1 AND f.ours = 1 AND b.round IS a.round)
+         FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.name IN ({names})
+         GROUP BY a.round ORDER BY a.round"
+    ))?;
+    let rounds: Vec<(Option<i64>, i64, i64)> = stmt
+        .query_map(params![real], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    if rounds.iter().any(|(round, _, _)| round.is_some()) {
+        let rows: Vec<Vec<String>> = rounds
+            .iter()
+            .map(|(round, swings, fired)| {
+                vec![
+                    round.map_or_else(|| "shot".to_owned(), |r| format!("volley round {r}")),
+                    swings.to_string(),
+                    fired.to_string(),
+                    pct(*fired, *swings),
+                ]
+            })
+            .collect();
+        lines.push(String::new());
+        lines.extend(section(
+            "  By round:",
+            &["Round", "Swings", "Fired", "Rate"],
+            &rows,
+        ));
+    }
+    Ok(lines)
+}
+
+/// The gear over a scope: every item held as a swing was made, with the
+/// flares seen on it; the items worn over the hunts; and the gauntlets'
+/// flares, told by `You feel drained.`.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn gear(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, Error> {
+    let Some(hunts) = resolve(conn, who, scope)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = hunts.sql_in();
+    let mut lines = vec![format!("=== GEAR - {} ===", hunts.label)];
+    // Held: each item by id, in either hand, over our swings.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT item, name, COUNT(*) FROM (
+            SELECT a.left_item AS item, a.left_name AS name FROM attacks a
+             WHERE a.hunt_id {set} AND a.ours = 1 AND a.left_item IS NOT NULL
+            UNION ALL
+            SELECT a.right_item, a.right_name FROM attacks a
+             WHERE a.hunt_id {set} AND a.ours = 1 AND a.right_item IS NOT NULL)
+         GROUP BY item, name ORDER BY 3 DESC LIMIT 40"
+    ))?;
+    let held: Vec<(i64, String, i64)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut rows = Vec::new();
+    for (id, name, swings) in &held {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT f.name, COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND f.ours = 1 AND f.source IS NULL
+               AND (a.left_item = ?1 OR a.right_item = ?1)
+               AND (f.weapon IS NULL OR f.weapon = ?2)
+             GROUP BY f.name ORDER BY 2 DESC"
+        ))?;
+        let flares: Vec<String> = stmt
+            .query_map(params![id, name], |r| {
+                Ok(format!(
+                    "{} {}",
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?
+                ))
+            })?
+            .collect::<Result<_, _>>()?;
+        rows.push(vec![
+            name.clone(),
+            id.to_string(),
+            swings.to_string(),
+            flares.join(", "),
+        ]);
+    }
+    if rows.is_empty() {
+        lines.push("No swing has its hands on record yet.".to_owned());
+    } else {
+        lines.extend(section(
+            "Held as a swing was made:",
+            &["Item", "Id", "Swings", "Flares seen on it"],
+            &rows,
+        ));
+    }
+    // The gauntlets' flares.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.name, COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+         WHERE a.hunt_id {set} AND f.ours = 1 AND f.source = 'gloves' GROUP BY f.name ORDER BY 2 DESC"
+    ))?;
+    let gloves: Vec<String> = stmt
+        .query_map([], |r| {
+            Ok(format!(
+                "{} {}",
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    if !gloves.is_empty() {
+        lines.push(String::new());
+        lines.push(format!(
+            "The gauntlets' flares (You feel drained.): {}",
+            gloves.join(", ")
+        ));
+    }
+    // Worn over the hunts.
+    let mut stmt = conn.prepare(&format!(
+        "SELECT w.name, w.exist_id, COUNT(DISTINCT w.hunt_id) FROM hunt_worn w
+         WHERE w.hunt_id {set} GROUP BY w.name, w.exist_id ORDER BY 3 DESC, w.name"
+    ))?;
+    let worn: Vec<Vec<String>> = stmt
+        .query_map([], |r| {
+            Ok(vec![
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<i64>>(1)?
+                    .map_or_else(String::new, |id| id.to_string()),
+                r.get::<_, i64>(2)?.to_string(),
+            ])
+        })?
+        .collect::<Result<_, _>>()?;
+    if !worn.is_empty() {
+        lines.push(String::new());
+        lines.extend(section(
+            "Worn over the hunts:",
+            &["Item", "Id", "Hunts"],
+            &worn,
+        ));
+    }
     Ok(lines)
 }

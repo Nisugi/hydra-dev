@@ -112,6 +112,9 @@ pub(super) struct Cursor<'a> {
     pub ensorcell: Option<FlareRef>,
     /// Flares seen before the swing they belong to.
     pub pending_flares: Vec<FlareEvent>,
+    /// `You feel drained.` was said and no flare of ours has taken it yet:
+    /// the gauntlets' tell, which marks the flare they lend.
+    pub gloves_tell: bool,
     /// A spawn-class flare awaiting its sequence bracket: `(name, weapon)`.
     pub spawn_pending: Option<(String, Option<Actor>)>,
     pub active_spawn: Option<ActiveSpawn>,
@@ -170,6 +173,7 @@ impl<'a> Cursor<'a> {
             flare_ctx: None,
             ensorcell: None,
             pending_flares: Vec::new(),
+            gloves_tell: false,
             spawn_pending: None,
             active_spawn: None,
             pending_echoes: VecDeque::new(),

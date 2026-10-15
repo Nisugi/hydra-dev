@@ -217,6 +217,8 @@ pub struct GameState {
     chunk: Chunk,
     /// The gemstones' generation last carried on a chunk's facts.
     gemstones_published: u64,
+    /// The worn list's generation last carried on a chunk's facts.
+    worn_published: u64,
 }
 
 impl GameState {

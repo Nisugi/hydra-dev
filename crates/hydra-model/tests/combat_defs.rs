@@ -277,10 +277,22 @@ fn the_flare_names_are_the_flare_families_names() {
 #[test]
 fn gemstone_flares_name_their_property() {
     let d = defs();
-    assert_eq!(d.gemstone_property("mirror_image_atk"), Some(Some("mirrorimage")));
-    assert_eq!(d.gemstone_property("mirror_image_def"), Some(Some("mirrorimage")));
-    assert_eq!(d.gemstone_property("hunters_afterimage"), Some(Some("hunterafter")));
-    assert_eq!(d.gemstone_property("chameleon_shroud"), Some(Some("chamshroud")));
+    assert_eq!(
+        d.gemstone_property("mirror_image_atk"),
+        Some(Some("mirrorimage"))
+    );
+    assert_eq!(
+        d.gemstone_property("mirror_image_def"),
+        Some(Some("mirrorimage"))
+    );
+    assert_eq!(
+        d.gemstone_property("hunters_afterimage"),
+        Some(Some("hunterafter"))
+    );
+    assert_eq!(
+        d.gemstone_property("chameleon_shroud"),
+        Some(Some("chamshroud"))
+    );
     assert_eq!(d.gemstone_property("thornsfrost_gs"), Some(None));
     assert_eq!(d.gemstone_property("fire"), None);
     assert_eq!(d.gemstone_property("barkskin"), None);

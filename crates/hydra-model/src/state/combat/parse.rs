@@ -149,6 +149,7 @@ pub(super) fn parse_chunk(
             text,
         };
 
+        c.note_volley_and_gloves(&ctx.text);
         c.handle_status(&mut ctx, line);
         c.handle_spell_loss(line);
         c.handle_ucs(line);
@@ -233,6 +234,34 @@ impl Cursor<'_> {
         match unhonored {
             Some(cur) => self.ev_mut(cur).redirect = Some(redirect),
             None => self.pending_redirect = Some(redirect),
+        }
+    }
+}
+
+/// The line that looses a volley: its hails fall over the rounds after.
+const VOLLEY_LOOSED: &str =
+    "you loose arrow after arrow as fast as you can, filling the sky with a volley";
+/// One hail of the volley: a round.
+const VOLLEY_HAIL: &str = "hail of arrows arcs down from above";
+/// The volley is spent.
+const VOLLEY_ABATES: &str = "The air clears as the deadly volley of arrows abates";
+/// The gauntlets' tell: said before the flare they lend, and it costs stamina.
+const GLOVES_TELL: &str = "You feel drained.";
+
+impl Cursor<'_> {
+    /// A volley's rounds counted off its hails, and the gloves' tell armed
+    /// for the flare that follows it.
+    fn note_volley_and_gloves(&mut self, text: &str) {
+        let text = text.trim();
+        if text.contains(VOLLEY_LOOSED) {
+            self.tracker.volley_round = Some(0);
+        } else if text.contains(VOLLEY_HAIL) {
+            self.tracker.volley_round =
+                Some(self.tracker.volley_round.unwrap_or(0).saturating_add(1));
+        } else if text.contains(VOLLEY_ABATES) {
+            self.tracker.volley_round = None;
+        } else if text == GLOVES_TELL {
+            self.gloves_tell = true;
         }
     }
 }

@@ -251,6 +251,8 @@ fn every_report_answers_over_a_replayed_hunt() {
         Asked::Barkskin,
         Asked::Intercepts(Scope::All),
         Asked::Intercepts(Scope::Latest),
+        Asked::Gear(Scope::All),
+        Asked::Gear(Scope::Latest),
     ];
     for ask in asked {
         let said = answer(&ledger, &who(), &ask);
@@ -464,4 +466,121 @@ fn a_hunt_keeps_the_set_it_ran_with_and_a_change_ends_it() {
         .find(|l| l.starts_with("  Gemstones: "))
         .expect("a gemstones line");
     assert!(!gems.contains("Mirror Image"), "{gems}");
+}
+
+/// A swing's hands, a volley arrow's round, the gauntlets' flare and the
+/// worn list reach the rows, and the reports read them: the hunt's worn
+/// line, the flare report's weapon and round tables, the gear report.
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_swing_is_recorded_with_what_made_it() {
+    let dir = std::env::temp_dir().join(format!("hydra-combat-log-gear-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _scratch = Scratch(dir.clone());
+    let ledger = Ledger::open(Ledger::path_in(&dir)).expect("a ledger");
+    let mut recorder = Recorder::open(&ledger, who()).expect("a recorder");
+    let tables = Arc::new(CritTables::load().expect("crit tables"));
+    let mut state = GameState::default();
+    state.combat_mut().set_crit_tables(tables);
+    let skald = "<pushBold/><a exist=\"860068900\" noun=\"skald\">a grim gigas skald</a><popBold/>";
+    let wire = format!(
+        "<clearStream id='inv' ifClosed=''/><pushStream id='inv'/>Your worn items are:\n  a <a exist=\"859975832\" noun=\"gauntlets\">pair of dusky centaur hide gauntlets</a>\n<popStream/>\n\
+         <left exist=\"859975828\" noun=\"bow\">glowbark long bow</left>\n\
+         You nock a faewood arrow fletched with plain white feathers in your glowbark long bow.\n\
+         You feel drained.\n\
+         You fire a faewood arrow at {skald}!\n\
+           AS: +594 vs DS: +327 with AvD: +38 + d100 roll: +96 = +401\n\
+            ... and hit for 88 points of damage!\n\
+          ** Your glowbark long bow glows brightly for a moment, consuming the magical energies around {skald}! **\n\
+         <prompt time=\"1791346081\">&gt;</prompt>\n\
+         <left exist=\"859975948\" noun=\"longbow\">ruic longbow</left>\n\
+         Raising your ruic longbow high, you loose arrow after arrow as fast as you can, filling the sky with a volley of deadly projectiles!\n\
+         An ominous shadow falls over your surroundings as a whistling hail of arrows arcs down from above!\n\
+         An arrow pierces {skald}!\n\
+         Vines of vicious briars whip out from your ruic longbow, raking the skald with its thorns.  The skald looks slightly weakened.\n\
+         <prompt time=\"1791346082\">&gt;</prompt>\n\
+         An ominous shadow falls over your surroundings as a whistling hail of arrows arcs down from above!\n\
+         An arrow skewers {skald}!\n\
+         <prompt time=\"1791346083\">&gt;</prompt>\n"
+    );
+    feed(&mut state, &mut recorder, wire.as_bytes());
+    let hunt = recorder.hunt().expect("a hunt open");
+    let q = |sql: &str| count(&ledger, &sql.replace("{hunt}", &hunt.to_string()));
+    assert_eq!(
+        q("SELECT left_item FROM attacks WHERE hunt_id = {hunt} AND name = 'fire'"),
+        859_975_828
+    );
+    assert_eq!(
+        q(
+            "SELECT COUNT(*) FROM attacks WHERE hunt_id = {hunt} AND name = 'volley' AND left_item = 859975948"
+        ),
+        2
+    );
+    assert_eq!(
+        q(
+            "SELECT round FROM attacks WHERE hunt_id = {hunt} AND name = 'volley' ORDER BY seq LIMIT 1"
+        ),
+        1
+    );
+    assert_eq!(
+        q("SELECT MAX(round) FROM attacks WHERE hunt_id = {hunt} AND name = 'volley'"),
+        2
+    );
+    assert_eq!(
+        q(
+            "SELECT COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id WHERE a.hunt_id = {hunt} AND f.name = 'dispel' AND f.source = 'gloves'"
+        ),
+        1
+    );
+    assert_eq!(
+        q(
+            "SELECT COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id WHERE a.hunt_id = {hunt} AND f.name = 'briar' AND f.source IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        q("SELECT COUNT(*) FROM hunt_worn WHERE hunt_id = {hunt}"),
+        1
+    );
+    let conn = ledger.reader().expect("a reader");
+    let said = hydra_combat_log::report::session(conn.connection(), &who(), Some(hunt), false)
+        .expect("the report");
+    assert!(
+        said.iter()
+            .any(|l| l == "  Worn: pair of dusky centaur hide gauntlets"),
+        "{said:#?}"
+    );
+    let said = hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("briar"))
+        .expect("the report");
+    let text = said.join("\n");
+    assert!(text.contains("ruic longbow"), "{text}");
+    assert!(
+        text.contains("volley round 1") && text.contains("volley round 2"),
+        "{text}"
+    );
+    let said = hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("dispel"))
+        .expect("the report");
+    let text = said.join("\n");
+    assert!(text.contains("gloves 1"), "{text}");
+    assert!(text.contains("First flight"), "{text}");
+    let said = hydra_combat_log::analytics::gear(
+        conn.connection(),
+        &who(),
+        &hydra_combat_log::report::Scope::Latest,
+    )
+    .expect("the report");
+    let text = said.join("\n");
+    assert!(
+        text.contains("glowbark long bow") && text.contains("ruic longbow"),
+        "{text}"
+    );
+    assert!(text.contains("briar 1"), "{text}");
+    assert!(
+        text.contains("The gauntlets' flares (You feel drained.): dispel 1"),
+        "{text}"
+    );
+    assert!(
+        text.contains("pair of dusky centaur hide gauntlets"),
+        "{text}"
+    );
 }

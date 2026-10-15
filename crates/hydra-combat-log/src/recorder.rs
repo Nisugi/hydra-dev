@@ -26,6 +26,7 @@ use hydra_model::state::combat::event::{
 };
 use hydra_model::state::combat::resolution::Resolution;
 use hydra_model::state::combat::target::Actor;
+use hydra_model::state::containers::ItemRef;
 use hydra_model::state::creatures::body::BodyPart;
 use rusqlite::{Connection, Transaction, params};
 
@@ -65,6 +66,10 @@ pub struct Recorder {
     /// The set the hunt under way was written with; `None` when none was
     /// known as it opened.
     hunt_gemstones: Option<Arc<Gemstones>>,
+    /// The items worn as last carried on a chunk's facts.
+    worn: Option<Arc<Vec<ItemRef>>>,
+    /// The worn list the hunt under way last had written.
+    hunt_worn: Option<Arc<Vec<ItemRef>>>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -94,6 +99,8 @@ impl Recorder {
             killed: HashSet::new(),
             gemstones: None,
             hunt_gemstones: None,
+            worn: None,
+            hunt_worn: None,
         })
     }
 
@@ -134,7 +141,32 @@ impl Recorder {
         self.killed.clear();
         self.seq = 0;
         self.hunt_gemstones = None;
+        self.hunt_worn = None;
         Ok(Some(hunt.id))
+    }
+
+    /// The worn list a chunk carried: kept for the next hunt, and written
+    /// to the hunt under way at `at` when it differs from its last.
+    fn take_worn(&mut self, items: &Arc<Vec<ItemRef>>, at: i64) -> Result<(), Error> {
+        if let Some(hunt) = self.hunt
+            && self.hunt_worn.as_ref() != Some(items)
+        {
+            Self::write_worn(&self.conn, hunt.id, at, items)?;
+            self.hunt_worn = Some(Arc::clone(items));
+        }
+        self.worn = Some(Arc::clone(items));
+        Ok(())
+    }
+
+    /// The hunt's worn rows at `at`: one per item.
+    fn write_worn(conn: &Connection, hunt: i64, at: i64, items: &[ItemRef]) -> Result<(), Error> {
+        let mut stmt = conn.prepare_cached(
+            "INSERT INTO hunt_worn (hunt_id, listed_at, exist_id, name) VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for item in items {
+            stmt.execute(params![hunt, at, item.id.parse::<i64>().ok(), item.text])?;
+        }
+        Ok(())
     }
 
     /// The gemstones a chunk carried: kept as the set the next hunt opens
@@ -194,11 +226,14 @@ impl Recorder {
         if let Some(set) = &facts.gemstones {
             closed = self.take_gemstones(set)?;
         }
-        // A chunk with the set alone opens no hunt.
+        let at = facts.at.map_or(now, i64::from);
+        if let Some(items) = &facts.worn {
+            self.take_worn(items, at)?;
+        }
+        // A chunk with the set or the list alone opens no hunt.
         if facts.events.is_empty() && facts.facts.is_empty() {
             return Ok(closed);
         }
-        let at = facts.at.map_or(now, i64::from);
         if let Some(hunt) = self.hunt
             && at - hunt.last_at >= IDLE_TIMEOUT
         {
@@ -246,7 +281,26 @@ impl Recorder {
             Self::write_gemstones(&self.conn, hunt.id, set)?;
             self.hunt_gemstones = Some(Arc::clone(set));
         }
+        if let Some(items) = &self.worn {
+            Self::write_worn(&self.conn, hunt.id, at, items)?;
+            self.hunt_worn = Some(Arc::clone(items));
+        }
         Ok(hunt)
+    }
+}
+
+/// Where a flare came from when not the weapon's own: the gauntlets lent
+/// it (`gloves`), or a gemstone's property fired (`gemstone`).
+fn flare_source(flare: &hydra_model::state::combat::event::FlareEvent) -> Option<&'static str> {
+    if flare.gloves {
+        Some("gloves")
+    } else if hydra_model::state::combat::defs::defs()
+        .gemstone_property(&flare.name)
+        .is_some()
+    {
+        Some("gemstone")
+    } else {
+        None
     }
 }
 
@@ -348,9 +402,10 @@ impl ChunkWriter<'_> {
             "INSERT INTO attacks (hunt_id, seq, occurred_at, name, parent, parent_weapon,
                 parent_confidence, via, creature_id, target_kind, attacker, attacker_exist_id,
                 weapon, outcome, outcomes_all, aimed, ambush, attack_kind, inbound, orphan,
-                foreign_caster, unowned, ours, chunk_seq, redirected_from)
+                foreign_caster, unowned, ours, chunk_seq, redirected_from,
+                round, right_item, right_name, left_item, left_name)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 self.hunt,
                 *self.seq,
@@ -383,6 +438,27 @@ impl ChunkWriter<'_> {
                 event.is_ours(),
                 self.chunk_seq,
                 event.redirect.as_ref().map(|r| r.intended.clone()),
+                event.round,
+                event
+                    .hands
+                    .as_ref()
+                    .and_then(|h| h.right.as_ref())
+                    .and_then(|i| i.id),
+                event
+                    .hands
+                    .as_ref()
+                    .and_then(|h| h.right.as_ref())
+                    .map(|i| i.name.clone()),
+                event
+                    .hands
+                    .as_ref()
+                    .and_then(|h| h.left.as_ref())
+                    .and_then(|i| i.id),
+                event
+                    .hands
+                    .as_ref()
+                    .and_then(|h| h.left.as_ref())
+                    .map(|i| i.name.clone()),
             ],
         )?;
         Ok(self.tx.last_insert_rowid())
@@ -481,8 +557,8 @@ impl ChunkWriter<'_> {
             .then(|| i64::try_from(self.room_targets.saturating_sub(1)).unwrap_or(0));
         self.tx.execute(
             "INSERT INTO flares (attack_id, seq, name, damaging, creature_id, weapon, outcome,
-                ours, eligible)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                ours, eligible, source)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 attack,
                 i64::try_from(seq).unwrap_or(0),
@@ -497,6 +573,7 @@ impl ChunkWriter<'_> {
                     .or_else(|| flare.kind.clone()),
                 flare.is_ours(),
                 eligible,
+                flare_source(flare),
             ],
         )?;
         Ok(self.tx.last_insert_rowid())

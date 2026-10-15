@@ -207,11 +207,30 @@ impl super::GameState {
         self.ship.prompted();
         // Counted before the chunk's kills land: what its flares could reach.
         facts.room_targets = self.creatures.targets().count();
-        // The gemstones go with the first chunk after they move.
+        // The gemstones go with the first chunk after they move; the worn
+        // list likewise.
         let generation = self.character.gemstones.generation;
         if generation != self.gemstones_published {
             self.gemstones_published = generation;
             facts.gemstones = Some(std::sync::Arc::new(self.character.gemstones.clone()));
+        }
+        if self.worn.generation != self.worn_published
+            && let Some(items) = self.worn.items()
+        {
+            self.worn_published = self.worn.generation;
+            facts.worn = Some(std::sync::Arc::new(items.to_vec()));
+        }
+        // Our swings are stamped with the hands as the chunk closed: the
+        // tags come with every change, so a swap lands before the swing
+        // after it.
+        let held = super::combat::event::Held {
+            right: held_item(&self.right_hand),
+            left: held_item(&self.left_hand),
+        };
+        for ev in &mut facts.events {
+            if !ev.inbound {
+                ev.hands = Some(held.clone());
+            }
         }
         self.creatures.apply_chunk(&mut facts, at);
         self.combat.publish(facts);
@@ -248,5 +267,16 @@ impl super::GameState {
         if let Some(event) = super::containers::classify_text(line, text) {
             self.containers.apply(&event);
         }
+    }
+}
+
+/// A hand as a swing's record keeps it: the item when holding one.
+fn held_item(hand: &super::hands::Hand) -> Option<super::combat::event::HeldItem> {
+    match hand {
+        super::hands::Hand::Holding { id, name, .. } => Some(super::combat::event::HeldItem {
+            id: id.as_deref().and_then(|id| id.parse().ok()),
+            name: name.clone(),
+        }),
+        super::hands::Hand::Unknown | super::hands::Hand::Empty => None,
     }
 }

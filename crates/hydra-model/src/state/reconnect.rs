@@ -71,6 +71,7 @@ impl GameState {
             pending,
             chunk,
             gemstones_published,
+            worn_published,
             character,
             inventory,
             inventory_snapshot,
@@ -126,6 +127,7 @@ impl GameState {
         // --- Kept: facts the drop did not change, or the burst restates -----
         let _ = (
             gemstones_published,
+            worn_published,
             arrivals,
             messages,
             bank,

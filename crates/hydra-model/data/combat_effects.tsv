@@ -31,15 +31,15 @@ flare	concussive_blows		29		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s bl
 flare	disintegration		30		damaging=1;aoe=1;spawns=0	\*\* Your .+? releases a shimmering beam of disintegration! \*\*
 flare	disintegration		31		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? releases a shimmering beam of disintegration! \*\*
 flare	dispel_flux		32		damaging=1;aoe=0;spawns=0	The (?:elemental aura|hazy film|murky veil) around (?<target>.+?) fluxes chaotically!
-flare	dispel		33		damaging=1;aoe=0;spawns=0	\*\* Your .+? glows? brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
-flare	dispel		34		damaging=1;aoe=0;spawns=0	\*\* (?<attacker>.+?)'s .+? glows brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
+flare	dispel		33		damaging=1;aoe=0;spawns=0;first_flight=1	\*\* Your .+? glows? brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
+flare	dispel		34		damaging=1;aoe=0;spawns=0;first_flight=1	\*\* (?<attacker>.+?)'s .+? glows brightly for a moment, consuming the magical energies around (?<target>[^!]+)! \*\*
 flare	disruption		35		damaging=1;aoe=1;spawns=0	\*\* Your .+? releases a quivering wave of disruption! \*\*
 flare	disruption		36		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? releases a quivering wave of disruption! \*\*
 flare	earth_flourish		37		damaging=1;aoe=1;spawns=0	\*\* Chunks of earth violently orbit .+?, pelting (?<target>.+?) with heavy debris and stone! \*\*
 flare	earth_gef		38		damaging=1;aoe=1;spawns=0	\*\* A violent explosion of frenetic energy rumbles from .+? and pummels (?<target>[^!]+)! \*\*
 flare	energy		39		damaging=1;aoe=1;spawns=0;markup=1	\*\* A beam of .+? energy emits from the tip of your .+? and collides with (?<target>.+?</a>) .+?! \*\*
-flare	ensorcell		40		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from your .+? overflows into you! \*\*
-flare	ensorcell		41		damaging=0;aoe=1;spawns=0	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
+flare	ensorcell		40		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from your .+? overflows into you! \*\*
+flare	ensorcell		41		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Necrotic energy from (?<attacker>.+?) flares up momentarily! \*\*
 flare	fire		42		damaging=1;aoe=1;spawns=0	\*\* Your .+? flares with a burst of flame! \*\*
 flare	fire		43		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? flares with a burst of flame! \*\*
 flare	fire_flourish		44		damaging=1;aoe=1;spawns=0	\*\* A blazing inferno erupts around .+?, engulfing (?<target>.+?) and scorching everything in its wake! \*\*
@@ -68,9 +68,9 @@ flare	parasite		66		damaging=1;aoe=1;spawns=0	A slender .+? and black tendril la
 flare	physical_prowess		67		damaging=0;aoe=1;spawns=0	The vitality of nature bestows you with a burst of strength!
 flare	plasma		68		damaging=1;aoe=1;spawns=0	\*\* Your .+? pulses with a burst of plasma energy(?: at (?<target>[^!]+))?! \*\*
 flare	plasma		69		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? pulses with a burst of plasma energy(?: at (?<target>[^!]+))?! \*\*
-flare	phosphorescence		70		damaging=1;aoe=1;spawns=0	\*\* Countless points of pale phosphorescence awaken across your .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
-flare	phosphorescence		71		damaging=1;aoe=1;spawns=0	\*\* Countless points of pale phosphorescence awaken across (?<attacker>.+?)'s .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
-flare	glowbright		72		damaging=0;aoe=1;spawns=0	\*\* Phosphorescent light races through the .+? as its entire surface blossoms with dazzling radiance, flooding the surroundings in ghostly light! \*\*
+flare	phosphorescence		70		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across your .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
+flare	phosphorescence		71		damaging=1;aoe=1;spawns=0;first_flight=1	\*\* Countless points of pale phosphorescence awaken across (?<attacker>.+?)'s .+?, rapidly brightening before bursting into brilliant light around (?<target>.+?)! \*\*
+flare	glowbright		72		damaging=0;aoe=1;spawns=0;first_flight=1	\*\* Phosphorescent light races through the .+? as its entire surface blossoms with dazzling radiance, flooding the surroundings in ghostly light! \*\*
 flare	spectral_bloom		73		damaging=1;aoe=1;spawns=0	\*\* A bloom of spectral light blossoms around (?<target>.+?), engulfing .+? in searing brilliance! \*\*
 flare	psychic_assault		74		damaging=1;aoe=1;spawns=0	\*\* Your .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*
 flare	psychic_assault		75		damaging=1;aoe=1;spawns=0	\*\* (?<attacker>.+?)'s .+? unleashes a blast of psychic energy(?: at the (?<target>[^!]+))?! \*\*

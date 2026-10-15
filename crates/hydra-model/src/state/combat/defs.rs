@@ -451,6 +451,17 @@ impl Defs {
         self.by_family.get(name).map_or(&[], |f| f.defs.as_slice())
     }
 
+    /// Whether the flare `name` fires on a first flight only
+    /// (`first_flight=1` on its row): an arrow of a volley's later rounds
+    /// cannot carry it, where an older flare rides every round.
+    #[must_use]
+    pub fn first_flight(&self, name: &str) -> bool {
+        ["flare", "flare_mirror"]
+            .into_iter()
+            .flat_map(|family| self.family(family))
+            .any(|def| def.name == name && def.flag("first_flight"))
+    }
+
     /// Whether the flare `name` is a gemstone's (`gemstone=1` on its row,
     /// in the main table or the mirror), and the property's mnemonic when
     /// the row names it (`property=`): `Some(None)` for a gemstone flare

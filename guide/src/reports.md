@@ -53,6 +53,18 @@ says the property it belongs to and its rate at each rank it ran at. The
 set comes from `gem list all`, read when it passes and kept in the
 character's file; equipping or unequipping a gemstone keeps it current.
 
+## Gear
+
+Every swing of yours is recorded with what the hands held as it was made,
+by the item's own id, so two bows of one noun are two bows to the reports.
+A volley's arrows carry their round. A flare the gauntlets lent, told by
+"You feel drained." before it, is the gauntlets' and not the bow's. The
+items worn are kept per hunt, with any change during it. A flare's report
+then shows its rate by the weapon in hand, by round, and by source; a
+flare that fires on a first flight only leaves a volley's later rounds out
+of its base. **Gear** lists each item held with the flares seen on it, the
+gauntlets' flares, and the items worn over the hunts.
+
 ## Syncing
 
 The first time a character is seated with nothing stored, Hydra sends the

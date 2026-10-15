@@ -233,6 +233,24 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX hunt_gemstones_hunt ON hunt_gemstones(hunt_id);
     CREATE INDEX hunt_gemstones_property ON hunt_gemstones(mnemonic);",
+    // 6: what a swing was made with. A volley arrow's round; the hands as
+    // the swing was made, by the item's id; a flare's source when it was
+    // not the weapon's own (the gauntlets', a gemstone's); and the items
+    // worn over a hunt, a list per change.
+    "ALTER TABLE attacks ADD COLUMN round INTEGER;
+    ALTER TABLE attacks ADD COLUMN right_item INTEGER;
+    ALTER TABLE attacks ADD COLUMN right_name TEXT;
+    ALTER TABLE attacks ADD COLUMN left_item INTEGER;
+    ALTER TABLE attacks ADD COLUMN left_name TEXT;
+    ALTER TABLE flares ADD COLUMN source TEXT;
+    CREATE TABLE hunt_worn (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        hunt_id INTEGER NOT NULL REFERENCES hunts(id),
+        listed_at INTEGER NOT NULL,
+        exist_id INTEGER,
+        name TEXT NOT NULL
+    );
+    CREATE INDEX hunt_worn_hunt ON hunt_worn(hunt_id, listed_at);",
 ];
 
 /// The ledger file, opened and brought to the current schema.

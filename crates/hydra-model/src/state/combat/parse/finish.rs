@@ -148,6 +148,13 @@ impl Cursor<'_> {
             .collect();
         let marks =
             crate::state::combat::marks::line_marks(&events, &facts, &self.announced, self.lines);
+        let round = self.tracker.volley_round.filter(|r| *r > 0);
+        let mut events = events;
+        for ev in &mut events {
+            if ev.name == "volley" && !ev.inbound {
+                ev.round = round;
+            }
+        }
         ChunkFacts {
             events,
             facts,
@@ -157,6 +164,7 @@ impl Cursor<'_> {
             // the character.
             room_targets: 0,
             gemstones: None,
+            worn: None,
         }
     }
 }

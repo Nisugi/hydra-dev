@@ -119,6 +119,12 @@ pub const CATALOG: &[Entry] = &[
         blurb: "Every barrier together: of the attacks that would have hit, how many were stopped",
         takes: Takes::Scope,
     },
+    Entry {
+        name: "Gear",
+        words: "gear",
+        blurb: "What the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
+        takes: Takes::Scope,
+    },
 ];
 
 impl Entry {

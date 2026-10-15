@@ -678,6 +678,47 @@ pub fn gemstones_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error
     Ok(vec![format!("  Gemstones: {}", said.join("; "))])
 }
 
+/// The items worn as the hunt opened, as one line; a change during the
+/// hunt is noted with its time. Nothing when no list was known.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn worn_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT listed_at, name FROM hunt_worn WHERE hunt_id = ?1 ORDER BY listed_at, id",
+    )?;
+    let rows: Vec<(i64, String)> = stmt
+        .query_map(params![hunt], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let Some((first, _)) = rows.first() else {
+        return Ok(Vec::new());
+    };
+    let first = *first;
+    let opened: Vec<&str> = rows
+        .iter()
+        .filter(|(at, _)| *at == first)
+        .map(|(_, name)| name.as_str())
+        .collect();
+    let changes = rows
+        .iter()
+        .filter(|(at, _)| *at != first)
+        .map(|(at, _)| *at)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut lines = vec![format!("  Worn: {}", opened.join(", "))];
+    if !changes.is_empty() {
+        lines.push(format!(
+            "  Worn list changed at {}",
+            changes
+                .iter()
+                .map(|at| clock(*at))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
+    Ok(lines)
+}
+
 /// A hunt's report: header, the numbers, the creatures by kind; `full`
 /// lists every creature instance instead.
 ///
@@ -732,6 +773,7 @@ pub fn session(
         ),
     ];
     lines.extend(gemstones_line(conn, id)?);
+    lines.extend(worn_line(conn, id)?);
     lines.push(String::new());
     if full {
         lines.push(format!("CREATURES ENCOUNTERED ({}):", creatures.len()));

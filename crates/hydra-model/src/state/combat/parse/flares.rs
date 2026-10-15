@@ -56,6 +56,8 @@ impl Cursor<'_> {
             resolutions: Vec::new(),
             kind: fl.kind,
             reactive: fl.reactive,
+            // The gloves' tell arms the next flare of ours in the chunk.
+            gloves: ours && std::mem::take(&mut self.gloves_tell),
             pre: false,
             line: ctx.index,
             held: false,

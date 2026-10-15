@@ -28,6 +28,7 @@ pub const HELP: &[&str] = &[
     "cstats compare [<id> <id>]  two hunts side by side (the latest two by default)",
     "cstats barkskin             each bark cast: its absorbs, what they took, whether it held",
     "cstats intercepts [SCOPE]   every barrier together: of the attacks that would have hit, how many were stopped, by barrier and by attacker",
+    "cstats gear [SCOPE]         what the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",
     "SCOPE: a hunt id, all, last <n>, or between <id> <id>; the latest hunt by default.",
     "Nothing is ever sent to the game: the hunts are recorded from what the game says.",
 ];
@@ -91,6 +92,8 @@ pub enum Asked {
     Barkskin,
     /// Every barrier together over a scope.
     Intercepts(Scope),
+    /// What the swings were made with, over a scope.
+    Gear(Scope),
 }
 
 /// The trailing scope words taken off `words`: `all`, `last <n>`,
@@ -230,6 +233,10 @@ pub fn parse(rest: &str) -> Result<Asked, String> {
             words.remove(0);
             Asked::Intercepts(scope_from(&mut words))
         }
+        Some("gear" | "equipment") => {
+            words.remove(0);
+            Asked::Gear(scope_from(&mut words))
+        }
         Some("compare") => {
             Asked::Compare(words[1..].iter().filter_map(|w| w.parse().ok()).collect())
         }
@@ -302,6 +309,7 @@ pub fn answer(ledger: &Ledger, who: &Who, asked: &Asked) -> Result<Vec<String>, 
         Asked::Compare(ids) => crate::analytics::compare(conn, who, ids),
         Asked::Barkskin => crate::analytics::barkskin(conn, who),
         Asked::Intercepts(scope) => crate::analytics::intercepts(conn, who, scope),
+        Asked::Gear(scope) => crate::analytics::gear(conn, who, scope),
     };
     said.map_err(|e| e.to_string())
 }
