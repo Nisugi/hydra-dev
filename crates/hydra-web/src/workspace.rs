@@ -6,7 +6,9 @@
 //! `PUT` keeps a new one. What is kept is the page's own: an envelope of a
 //! storage version, a revision and the layout, read here only for its
 //! revision. A `PUT` older than what is kept is refused with what is kept,
-//! so two pages saving at once settle on the newer.
+//! so two pages saving at once settle on the newer: each answer has the
+//! file to itself from its read to its write, and a write replaces the file
+//! whole.
 
 use std::path::{Path, PathBuf};
 
@@ -35,9 +37,22 @@ pub fn path(data: &Path, game: &str, name: &str) -> PathBuf {
 }
 
 /// Answer `method` on the workspace kept at `path`, `body` what a `PUT`
-/// keeps: the status, as HTTP's, and what is kept when it is said.
+/// keeps: the status, as HTTP's, and what is kept when it is said. No other
+/// answer for that file is given meanwhile, by any page.
 pub async fn answer(path: &Path, method: &str, body: Option<&str>) -> (u16, Option<String>) {
-    let kept = match tokio::fs::read_to_string(path).await {
+    let (path, method, body) = (path.to_owned(), method.to_owned(), body.map(str::to_owned));
+    // The file is read and written as one change, on a thread that may
+    // wait for it.
+    tokio::task::spawn_blocking(move || {
+        hydra_session::store::changing(&path, || answered(&path, &method, body.as_deref()))
+    })
+    .await
+    .unwrap_or((500, None))
+}
+
+/// [`answer`], the file held.
+fn answered(path: &Path, method: &str, body: Option<&str>) -> (u16, Option<String>) {
+    let kept = match std::fs::read_to_string(path) {
         Ok(kept) => Some(kept),
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return (500, None),
@@ -62,15 +77,9 @@ pub async fn answer(path: &Path, method: &str, body: Option<&str>) -> (u16, Opti
             {
                 return (412, Some(kept));
             }
-            let written = match path.parent() {
-                Some(folder) => tokio::fs::create_dir_all(folder).await,
-                None => Ok(()),
-            };
-            match written {
-                Ok(()) => match tokio::fs::write(path, body).await {
-                    Ok(()) => (200, None),
-                    Err(_) => (500, None),
-                },
+            let folder = path.parent().unwrap_or_else(|| Path::new("."));
+            match hydra_session::store::save_bytes(folder, path, body.as_bytes()) {
+                Ok(()) => (200, None),
                 Err(_) => (500, None),
             }
         }
@@ -123,6 +132,29 @@ mod tests {
         );
         assert_eq!(answer(&path, "PUT", Some(&envelope(6))).await, (200, None));
         assert_eq!(answer(&path, "PUT", Some("{}")).await, (400, None));
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    /// Pages saving at once settle on the newest, whatever order their
+    /// saves land in: each answer reads, checks and writes the file before
+    /// another may.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn saves_at_once_settle_on_the_newest() {
+        let data =
+            std::env::temp_dir().join(format!("hydra-web-workspace-race-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&data);
+        let path = path(&data, "GS3", "Tester");
+        let saves: Vec<_> = (1..=40)
+            .map(|revision| {
+                let path = path.clone();
+                tokio::spawn(async move { answer(&path, "PUT", Some(&envelope(revision))).await })
+            })
+            .collect();
+        for save in saves {
+            let (status, _) = save.await.expect("answered");
+            assert!(status == 200 || status == 412, "{status}");
+        }
+        assert_eq!(answer(&path, "GET", None).await, (200, Some(envelope(40))));
         let _ = std::fs::remove_dir_all(&data);
     }
 
