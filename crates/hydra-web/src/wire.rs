@@ -308,6 +308,10 @@ pub enum Out {
         /// The streams read alongside the story, which the page offers a
         /// chip for and can keep out of the story.
         streams: Vec<StreamOut>,
+        /// How many of the story's lines the page keeps.
+        story_lines: usize,
+        /// How many of each stream's lines the page keeps.
+        stream_lines: usize,
     },
     /// The character shown is no longer on the table.
     Detached {

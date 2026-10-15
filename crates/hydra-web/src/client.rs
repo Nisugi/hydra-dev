@@ -398,6 +398,17 @@ fn panels(shown: &mut Shown, snapshot: Option<&hydra_session::Snapshot>) -> Vec<
     out
 }
 
+/// How many lines `seat`'s story and streams keep, as its settings file in
+/// `data` says.
+fn scrollback_of(data: &std::path::Path, seat: &Seat) -> hydra_ui::story::Scrollback {
+    use hydra_ui::story::Scrollback;
+    seat.instance
+        .as_deref()
+        .and_then(|instance| hydra_session::settings_store::load(data, instance, &seat.name).ok())
+        .and_then(|file| file.section::<Scrollback>(Scrollback::SECTION).ok())
+        .unwrap_or_default()
+}
+
 /// The skill manager's link a page's `goals web` brought, offered.
 fn offered(seat: &Seat) -> Option<Out> {
     seat.page_link().map(|url| Out::Offer {
@@ -815,11 +826,16 @@ impl Page {
             return;
         };
         let follow = Follow::from_end(&seat.story());
+        // The character's scrollback, kept by its story and the page alike.
+        let scrollback = scrollback_of(&self.server.data, &seat);
+        seat.story().scrollback(scrollback);
         self.out.push(Out::Attached {
             id,
             name: seat.name.clone(),
             game: seat.game.clone(),
             streams: wire::streams(),
+            story_lines: scrollback.story(),
+            stream_lines: scrollback.streams(),
         });
         self.out.push(Out::Doll(Box::new(crate::injuries::doll())));
         self.out.push(Out::Wheel {

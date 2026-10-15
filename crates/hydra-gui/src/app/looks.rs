@@ -16,6 +16,7 @@ use hydra_model::targetid::{Shown, Style};
 use hydra_session::settings_store;
 use hydra_ui::history::Kept;
 use hydra_ui::sorter::{Sorted, Sorting};
+use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Outfit, Themes};
 
 /// One character's look, as its file last said.
@@ -33,6 +34,8 @@ struct Looked {
     sorting: Option<Sorted>,
     /// What its history keeps of the lines it types.
     history: Kept,
+    /// How many lines its story and streams keep.
+    scrollback: Scrollback,
 }
 
 /// The characters' looks, by settings file.
@@ -92,6 +95,10 @@ impl Looks {
                     .as_ref()
                     .and_then(|file| file.section::<Kept>(Kept::SECTION).ok())
                     .unwrap_or_default();
+                looked.scrollback = read
+                    .as_ref()
+                    .and_then(|file| file.section::<Scrollback>(Scrollback::SECTION).ok())
+                    .unwrap_or_default();
                 looked.outfit = (chosen != Chosen::default())
                     .then(|| themes.outfit_for(hydras, &chosen).ok())
                     .flatten();
@@ -121,6 +128,15 @@ impl Looks {
         settings_store::settings_path(dir, instance, name)
             .and_then(|file| self.looked.get(&file))
             .map_or_else(Kept::default, |looked| looked.history)
+    }
+
+    /// How many lines the story and streams of the character `name` on
+    /// `instance` keep, as its file said when [`Looks::outfit`] last read
+    /// it; the default until then.
+    pub(super) fn scrollback(&self, dir: &Path, (instance, name): (&str, &str)) -> Scrollback {
+        settings_store::settings_path(dir, instance, name)
+            .and_then(|file| self.looked.get(&file))
+            .map_or_else(Scrollback::default, |looked| looked.scrollback)
     }
 
     /// Every outfit a character wears now.

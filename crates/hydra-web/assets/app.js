@@ -146,7 +146,9 @@ function newPlay(message) {
     id: message.id,
     name: message.name,
     game: message.game,
-    lines: new Lines(),
+    lines: new Lines(message.story_lines ?? 1000),
+    // How many of each stream's lines are kept, as the character's settings say.
+    streamLines: message.stream_lines ?? 500,
     streams: new Map(),
     view: null,
     hotbars: null,
@@ -313,7 +315,7 @@ function heard(message) {
       break;
     case "stream":
       if (play) {
-        if (!play.streams.has(message.id)) play.streams.set(message.id, new Lines(500));
+        if (!play.streams.has(message.id)) play.streams.set(message.id, new Lines(play.streamLines));
         const lines = play.streams.get(message.id);
         lines.take(message.from, message.lines);
         if (wide()) streamLogs.get(message.id)?.update(lines);
@@ -694,10 +696,10 @@ function restream() {
     .join("\n");
   if (!play) return;
   for (const { id } of chips) {
-    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(play.streamLines));
   }
   for (const id of STREAMS) {
-    if (!play.streams.has(id)) play.streams.set(id, new Lines(500));
+    if (!play.streams.has(id)) play.streams.set(id, new Lines(play.streamLines));
   }
   send({ t: "streams", ids: [...new Set([...chips.map(({ id }) => id), ...STREAMS])] });
 }

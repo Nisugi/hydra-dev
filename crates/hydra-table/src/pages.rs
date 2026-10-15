@@ -22,6 +22,7 @@ use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
 use hydra_ui::history::Kept;
 use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
+use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Themes};
 
 /// The *General* page's id.
@@ -34,6 +35,8 @@ const SORTER_WIDTH: &str = "sorter_width";
 const HISTORY_MIN: &str = "history_min";
 const HISTORY_MAX: &str = "history_max";
 const HISTORY_LINES: &str = "history_lines";
+const STORY_LINES: &str = "story_lines";
+const STREAM_LINES: &str = "stream_lines";
 const SORTER_LONG: &str = "sorter_long";
 /// The *Player log* page's id.
 pub const LOG: &str = "log";
@@ -106,7 +109,10 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
                     &section(&file, claimant::SECTION)?,
                     &section(&file, Shown::SECTION)?,
                     &section(&file, Sorting::SECTION)?,
-                    &section(&file, Kept::SECTION)?,
+                    (
+                        &section(&file, Kept::SECTION)?,
+                        &section(&file, Scrollback::SECTION)?,
+                    ),
                 ),
                 log_rows(&section(&file, LOG_SECTION)?, character),
                 theme_rows(
@@ -235,7 +241,7 @@ fn general_rows(
     commands: &claimant::Settings,
     tags: &Shown,
     sorting: &Sorting,
-    kept: &Kept,
+    (kept, scrollback): (&Kept, &Scrollback),
 ) -> Vec<Row> {
     let symbol = Row {
         key: "symbol".to_owned(),
@@ -297,7 +303,85 @@ fn general_rows(
     );
     let mut rows = vec![symbol, lich, tags, sorter, width, long];
     rows.extend(history_rows(kept));
+    rows.extend(scrollback_rows(scrollback));
     rows
+}
+
+/// The General page's rows for the scrollback: how many lines the story
+/// keeps, and how many each stream does.
+fn scrollback_rows(scrollback: &Scrollback) -> [Row; 2] {
+    let row = |key: &str, label: &str, help: String, (value, here): (usize, bool)| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help,
+        kind: RowKind::Whole {
+            min: Scrollback::FEWEST,
+            max: Scrollback::MOST,
+        },
+        value: Value::Text(value.to_string()),
+        here,
+        from: None,
+    };
+    [
+        row(
+            STORY_LINES,
+            "Story lines kept",
+            format!(
+                "How many lines the story keeps to scroll back through, in the window and \
+                 on the web page; {} unless chosen. Fewer lets the oldest go at once.",
+                hydra_ui::story::MAX_STORY
+            ),
+            (scrollback.story(), scrollback.story.is_some()),
+        ),
+        row(
+            STREAM_LINES,
+            "Stream lines kept",
+            format!(
+                "How many lines each stream -- Thoughts, Speech and the rest -- keeps; {} \
+                 unless chosen.",
+                hydra_ui::story::MAX_STREAM
+            ),
+            (scrollback.streams(), scrollback.streams.is_some()),
+        ),
+    ]
+}
+
+/// The General page's scrollback row `key` -- the story's lines or each
+/// stream's -- set to `to`, or back to its own.
+fn scrollback_change(
+    file: &mut SettingsFile,
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    let mut scrollback: Scrollback = section(file, Scrollback::SECTION)?;
+    let lines = to
+        .map(str::trim)
+        .map(|typed| {
+            typed
+                .parse::<u32>()
+                .ok()
+                .filter(|n| (Scrollback::FEWEST..=Scrollback::MOST).contains(n))
+                .ok_or_else(|| {
+                    format!(
+                        "`{typed}` is not a number of lines from {} to {}.",
+                        Scrollback::FEWEST,
+                        Scrollback::MOST
+                    )
+                })
+        })
+        .transpose()?;
+    let said = if key == STORY_LINES {
+        scrollback.story = lines;
+        format!("The story keeps the newest {} lines.", scrollback.story())
+    } else {
+        scrollback.streams = lines;
+        format!(
+            "Each stream keeps the newest {} lines.",
+            scrollback.streams()
+        )
+    };
+    put(file, Scrollback::SECTION, &scrollback)?;
+    Ok(said)
 }
 
 /// The General page's rows for the history: the shortest and longest line
@@ -673,6 +757,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
         (GENERAL, key @ (HISTORY_MIN | HISTORY_MAX | HISTORY_LINES)) => {
             history_change(&mut file, key, to)?
         }
+        (GENERAL, key @ (STORY_LINES | STREAM_LINES)) => scrollback_change(&mut file, key, to)?,
         (LOG, key) => {
             let mut log: LogSettings = section(&file, LOG_SECTION)?;
             let said = log_change(&mut log, key, to)?;
@@ -988,6 +1073,32 @@ mod tests {
         assert_eq!(kept(&dir).max_length(), None, "0 is any length");
         apply(&dir, &change(GENERAL, HISTORY_LINES, None));
         assert_eq!(kept(&dir).lines(), hydra_ui::history::MAX_HISTORY);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The scrollback's two numbers, shown on the General page; one out of
+    /// its range refused, and each put back to its own.
+    #[test]
+    fn the_scrollback_is_kept_and_checked() {
+        let dir = scratch("scrollback");
+        let kept = |dir: &Path| read::<Scrollback>(dir, "GS3:Ashryn", Scrollback::SECTION);
+        let done = apply(&dir, &change(GENERAL, STORY_LINES, Some("5000")));
+        assert!(done.said.contains("newest 5000"), "{}", done.said);
+        apply(&dir, &change(GENERAL, STREAM_LINES, Some("800")));
+        assert_eq!((kept(&dir).story(), kept(&dir).streams()), (5000, 800));
+        for refused in ["50", "50000", "lots"] {
+            let done = apply(&dir, &change(GENERAL, STORY_LINES, Some(refused)));
+            assert!(done.said.contains("is not"), "{refused}: {}", done.said);
+        }
+        assert_eq!(kept(&dir).story(), 5000, "kept");
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, GENERAL, STORY_LINES).expect("row");
+        assert_eq!(
+            (&shown.value, shown.here),
+            (&Value::Text("5000".to_owned()), true)
+        );
+        apply(&dir, &change(GENERAL, STORY_LINES, None));
+        assert_eq!(kept(&dir).story(), hydra_ui::story::MAX_STORY);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -166,6 +166,11 @@ async fn a_paired_page_plays_the_character_from_the_hub() {
     say(&mut socket, json!({"t": "attach", "id": 4})).await;
     let attached = next(&mut socket, "attached").await;
     assert_eq!(attached["name"], "Tester");
+    assert_eq!(
+        (&attached["story_lines"], &attached["stream_lines"]),
+        (&json!(1000), &json!(500)),
+        "the scrollback unless the General page says"
+    );
     assert_eq!(attached["streams"][1]["id"], "thoughts");
     assert_eq!(attached["streams"][1]["name"], "Thoughts");
     say(&mut socket, json!({"t": "send", "line": "look"})).await;

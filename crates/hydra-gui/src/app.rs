@@ -722,7 +722,18 @@ impl App {
                 .instance
                 .as_deref()
                 .and_then(|instance| looks.sorting(data, (instance, &seat.name)));
-            seat.story().sort_looks(sorting);
+            // And keeps as many lines as its General page says.
+            let scrollback = seat
+                .instance
+                .as_deref()
+                .map_or_else(hydra_ui::story::Scrollback::default, |instance| {
+                    looks.scrollback(data, (instance, &seat.name))
+                });
+            {
+                let mut story = seat.story();
+                story.sort_looks(sorting);
+                story.scrollback(scrollback);
+            }
             // The history keeps lines as the character's General page says.
             let kept = seat
                 .instance

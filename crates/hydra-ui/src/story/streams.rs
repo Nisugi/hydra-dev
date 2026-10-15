@@ -11,7 +11,8 @@ use crate::StyledRun;
 
 use super::Stamp;
 
-/// Lines a stream keeps, newest last.
+/// Lines a stream keeps, newest last, unless its character's scrollback
+/// says ([`super::Scrollback`]).
 pub const MAX_STREAM: usize = 500;
 
 /// The streams read alongside the story, in the order a list shows them:
@@ -31,6 +32,8 @@ pub const STREAMS: [(&str, &str); 8] = [
 #[derive(Debug, Default)]
 pub struct Streams {
     by_id: BTreeMap<String, Kept>,
+    /// The most lines each keeps; [`MAX_STREAM`] until set.
+    most: Option<usize>,
 }
 
 /// One stream's lines.
@@ -45,11 +48,23 @@ pub struct Kept {
 impl Streams {
     /// Keep `lines`, heard on stream `id`.
     pub fn hear(&mut self, id: &str, lines: impl IntoIterator<Item = Vec<StyledRun>>) {
+        let most = self.most.unwrap_or(MAX_STREAM);
         let kept = self.by_id.entry(id.to_owned()).or_default();
         for line in lines {
             kept.lines.push_back((Stamp::now(), line));
             kept.heard += 1;
-            while kept.lines.len() > MAX_STREAM {
+            while kept.lines.len() > most {
+                kept.lines.pop_front();
+            }
+        }
+    }
+
+    /// Keep `most` lines in each stream, from now: the oldest past it let
+    /// go at once.
+    pub fn keep(&mut self, most: usize) {
+        self.most = Some(most);
+        for kept in self.by_id.values_mut() {
+            while kept.lines.len() > most {
                 kept.lines.pop_front();
             }
         }

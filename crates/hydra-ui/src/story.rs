@@ -80,6 +80,7 @@
 //! live prompt drops its `R` once roundtime has
 //! run out ([`Story::settle`]): the game sends no prompt when it ends.
 
+mod scrollback;
 mod stamp;
 mod streams;
 
@@ -96,12 +97,14 @@ use hydra_protocol::runs::Run;
 use hydra_session::lich::{Mark, View};
 use hydra_session::{Event, Origin, State};
 
+pub use scrollback::Scrollback;
 pub use stamp::{Hours, Stamp};
 pub use streams::{Kept, MAX_STREAM, STREAMS, Streams};
 
 use crate::run::{StyledRun, styled};
 
-/// Lines a story keeps, newest last.
+/// Lines a story keeps, newest last, unless its character's scrollback
+/// says ([`Scrollback`]).
 pub const MAX_STORY: usize = 1000;
 /// Hydra's messages a story keeps for Hydra's own pane.
 pub const MAX_SAID: usize = 200;
@@ -177,6 +180,9 @@ pub enum Shown {
 pub struct Story {
     /// The story, oldest first, each line with when it arrived.
     pub lines: VecDeque<(Stamp, Shown)>,
+    /// The most lines kept; [`MAX_STORY`] until its character's scrollback
+    /// says.
+    most: Option<usize>,
     /// Lines dropped from the front, ever: the first kept line's number.
     pub dropped: u64,
     /// Hydra's messages, oldest first, for Hydra's own pane.
@@ -1177,7 +1183,21 @@ impl Story {
     /// Add `shown` to the story, now; a test stamps lines as it likes.
     pub fn push(&mut self, shown: Shown) {
         self.lines.push_back((Stamp::now(), shown));
-        while self.lines.len() > MAX_STORY {
+        self.trim();
+    }
+
+    /// Keep as many lines as `scrollback` says, in the story and in each
+    /// stream, from now: the oldest past them let go at once.
+    pub fn scrollback(&mut self, scrollback: Scrollback) {
+        self.most = Some(scrollback.story());
+        self.trim();
+        self.streams.keep(scrollback.streams());
+    }
+
+    /// The oldest lines past what is kept, let go and counted.
+    fn trim(&mut self) {
+        let most = self.most.unwrap_or(MAX_STORY);
+        while self.lines.len() > most {
             self.lines.pop_front();
             self.dropped += 1;
         }
@@ -1619,6 +1639,43 @@ mod tests {
             "echoed on the prompt, the answer among the lines, the news in the pane's fallback"
         );
         assert_eq!(story.said, ["Not an answer: Hydra's own news."]);
+    }
+
+    /// The story and each stream keep as many lines as the scrollback
+    /// says: more once raised, and lowered, the oldest let go at once and
+    /// counted as dropped, so the lines keep their numbers.
+    #[test]
+    fn the_scrollback_is_kept_as_set() {
+        let lines = |count: usize, said: &str| -> String {
+            use std::fmt::Write as _;
+            (0..count).fold(String::new(), |mut wire, n| {
+                let _ = writeln!(wire, "{said} {n}");
+                wire
+            })
+        };
+        let mut story = Story::default();
+        story.scrollback(Scrollback {
+            story: Some(5000),
+            streams: Some(300),
+        });
+        heard(&mut story, &lines(4000, "line"));
+        assert_eq!(story.lines.len(), 4000, "past the first thousand");
+        let dropped = story.dropped;
+        story.scrollback(Scrollback {
+            story: Some(200),
+            streams: Some(200),
+        });
+        assert_eq!(story.lines.len(), 200);
+        assert_eq!(story.dropped, dropped + 3800);
+        story.streams.hear(
+            "thoughts",
+            (0..250).map(|n| vec![StyledRun::plain(&n.to_string())]),
+        );
+        let thoughts = story.streams.get("thoughts").expect("heard");
+        assert_eq!(thoughts.lines.len(), 200);
+        assert_eq!(thoughts.heard, 250);
+        assert_eq!(Scrollback::default().story(), MAX_STORY);
+        assert_eq!(Scrollback::default().streams(), MAX_STREAM);
     }
 
     #[test]
