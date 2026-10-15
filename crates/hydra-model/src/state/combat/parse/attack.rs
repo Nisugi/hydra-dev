@@ -86,8 +86,21 @@ impl Cursor<'_> {
         }
 
         // A new swing claims held pre-flares and held rolls. An inbound
-        // attack claims neither: both were produced by OUR weapon.
-        if !self.ev(id).inbound {
+        // attack claims neither: both were produced by OUR weapon. It does
+        // claim its own line's reactive flare (the bark's absorb written on
+        // the attack's line): that flare is this attack's, not a later
+        // swing's, and not an attack of its own.
+        if self.ev(id).inbound {
+            while self
+                .pending_flares
+                .last()
+                .is_some_and(|f| f.line == ctx.index && f.reactive)
+            {
+                if let Some(f) = self.pending_flares.pop() {
+                    self.ev_mut(id).flares.push(f);
+                }
+            }
+        } else {
             self.claim_pending_flares(id);
             let mut rolls = std::mem::take(&mut self.pending_resolutions);
             self.ev_mut(id).resolutions.append(&mut rolls);
