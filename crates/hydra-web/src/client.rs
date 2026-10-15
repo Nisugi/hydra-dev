@@ -102,11 +102,15 @@ struct Shown {
     trainer: Option<TrainerPanel>,
 }
 
+/// The most ranks a step on the page's trainer moves.
+const STEP_MOST: u32 = 1000;
+
 /// A character's skill trainer, open on the page.
 #[derive(Default)]
 struct TrainerPanel {
-    /// Its goal profiles' names, read when it opened.
-    profiles: Vec<String>,
+    /// Its goal profiles, read when it opened and kept as the page changes
+    /// them.
+    profiles: hydra_board::trainer::GoalProfiles,
     watched: Watched,
 }
 
@@ -119,7 +123,7 @@ impl TrainerPanel {
             &seat.name,
         );
         Self {
-            profiles: profiles.names(),
+            profiles,
             watched: Watched::default(),
         }
     }
@@ -130,7 +134,7 @@ impl TrainerPanel {
         if !self.watched.due() {
             return None;
         }
-        let out = crate::trainer::trainer(&seat.trainer(), self.profiles.clone());
+        let out = crate::trainer::trainer(&seat.trainer(), self.profiles.names());
         self.watched
             .changed(&out)
             .then(|| Out::Trainer(Box::new(out)))
@@ -576,6 +580,67 @@ impl Page {
         }
     }
 
+    /// What the page's skill trainer asked of the shown character's, done
+    /// as the window's widget does it: a goal stepped, every goal put back,
+    /// the goals applied, or a profile loaded, saved or deleted.
+    fn trainer_asked(&mut self, asked: In) {
+        use hydra_board::trainer::{Change, GoalProfiles};
+        let Some(shown) = &mut self.shown else {
+            return;
+        };
+        let seat = Arc::clone(&shown.seat);
+        match asked {
+            In::TrainerStep { id, up, times } => seat.change_goals(Change::Step {
+                id,
+                up,
+                times: times.clamp(1, STEP_MOST),
+            }),
+            In::TrainerReset => seat.change_goals(Change::Reset),
+            In::TrainerApply => seat.apply_goals(
+                &tokio::runtime::Handle::current(),
+                self.server.sessions.wake(),
+            ),
+            In::TrainerProfile { act, name } => {
+                let Some(panel) = &mut shown.trainer else {
+                    return;
+                };
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return;
+                }
+                let goals = match act.as_str() {
+                    "load" => {
+                        if let Some(goals) = panel.profiles.profiles.get(&name).cloned() {
+                            seat.change_goals(Change::Aim { name, goals });
+                        }
+                        return;
+                    }
+                    "save" => match seat.trainer().goals {
+                        Some(read) => Some(read.targets()),
+                        None => return,
+                    },
+                    "delete" => None,
+                    _ => return,
+                };
+                match &goals {
+                    Some(goals) => {
+                        panel.profiles.profiles.insert(name.clone(), goals.clone());
+                    }
+                    None => {
+                        panel.profiles.profiles.remove(&name);
+                    }
+                }
+                GoalProfiles::change(
+                    &self.server.data.join("layouts"),
+                    seat.instance.as_deref(),
+                    &seat.name,
+                    (&name, goals),
+                );
+            }
+            _ => {}
+        }
+    }
+
     /// The workspace file a request is for: the character it names,
     /// `GAME:Name`, when that one is on the table, though the page shows
     /// another by now; one naming none, the character shown. `None` for a
@@ -695,6 +760,10 @@ impl Page {
                     shown.tasks = open.then(Watched::default);
                 }
             }
+            asked @ (In::TrainerStep { .. }
+            | In::TrainerReset
+            | In::TrainerApply
+            | In::TrainerProfile { .. }) => self.trainer_asked(asked),
             In::Trainer { open } => {
                 if let Some(shown) = &mut self.shown {
                     shown.trainer =

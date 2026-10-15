@@ -214,6 +214,45 @@ impl GoalProfiles {
     }
 }
 
+impl GoalProfiles {
+    /// The profile `name` kept as `goals`, or deleted for none, in the file
+    /// `character` on `instance` keeps in `dir`: made to the file as it
+    /// stands when it is written, so what the window and a web page each
+    /// change of it is kept, neither writing over the other. A file that
+    /// does not read is left as it is, and the change not made.
+    pub fn change(
+        dir: &Path,
+        instance: Option<&str>,
+        character: &str,
+        (name, goals): (&str, Option<BTreeMap<u32, i64>>),
+    ) {
+        let name = name.to_owned();
+        crate::store::edit(
+            dir,
+            &file(dir, instance, character),
+            Box::new(move |text: &str| {
+                let mut kept = if text.trim().is_empty() {
+                    Self::default()
+                } else {
+                    serde_json::from_str::<Self>(text)
+                        .ok()
+                        .filter(|kept| kept.version == VERSION)
+                        .ok_or_else(|| "the goal profiles do not read".to_owned())?
+                };
+                match goals {
+                    Some(goals) => {
+                        kept.profiles.insert(name, goals);
+                    }
+                    None => {
+                        kept.profiles.remove(&name);
+                    }
+                }
+                serde_json::to_string_pretty(&kept).map_err(|why| why.to_string())
+            }),
+        );
+    }
+}
+
 /// The file `character` on `instance` keeps its profiles in.
 fn file(dir: &Path, instance: Option<&str>, character: &str) -> PathBuf {
     let layout = crate::kept::file(dir, instance, character);
@@ -364,6 +403,30 @@ mod tests {
         trainer.ask(Asked::Trainer);
         assert_eq!(trainer.launched("javascript:alert(1)"), Link::Refused);
         assert!(matches!(trainer.view.status, Status::Said(_)));
+    }
+
+    /// A profile saved or deleted is made to the file as it stands: two
+    /// changed one after another, as a window and a page may, are both
+    /// kept, and a delete takes only its own.
+    #[test]
+    fn a_profile_change_keeps_the_others() {
+        let dir = std::env::temp_dir().join(format!("hydra-goals-change-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let who = (dir.as_path(), Some("GS3"), "Ashryn");
+        let change = |name: &str, goals: Option<BTreeMap<u32, i64>>| {
+            GoalProfiles::change(who.0, who.1, who.2, (name, goals));
+        };
+        change("normal", Some(BTreeMap::from([(0, 3)])));
+        change("ensorcell", Some(BTreeMap::from([(1, 5)])));
+        crate::store::flush();
+        let read = GoalProfiles::load(who.0, who.1, who.2);
+        assert_eq!(read.names(), ["ensorcell", "normal"]);
+        change("normal", None);
+        crate::store::flush();
+        let read = GoalProfiles::load(who.0, who.1, who.2);
+        assert_eq!(read.names(), ["ensorcell"]);
+        assert_eq!(read.profiles["ensorcell"], BTreeMap::from([(1, 5)]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// Profiles are kept beside the layout and read back; a profile's goals

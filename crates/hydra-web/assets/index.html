@@ -277,6 +277,23 @@
       <button id="trainer-close" class="ghost" type="button" aria-label="Close">✕</button>
     </header>
     <p id="trainer-said" class="muted" hidden></p>
+    <div id="trainer-controls" class="trainer-controls" hidden>
+      <div class="trainer-row">
+        <button id="trainer-apply" type="button" title="Save these goals on play.net, and tell the game">Apply</button>
+        <button id="trainer-reset" type="button" title="Every goal back to the ranks it has">Reset</button>
+        <span class="muted small">Step</span>
+        <span id="trainer-steps" class="trainer-steps"></span>
+      </div>
+      <div class="trainer-row">
+        <select id="trainer-profiles" aria-label="Goal profiles"></select>
+        <button id="trainer-profile-load" type="button" title="Load these goals: Apply saves them">Load</button>
+        <button id="trainer-profile-delete" type="button" title="Delete this profile">Delete</button>
+      </div>
+      <div class="trainer-row">
+        <input id="trainer-profile-name" type="text" placeholder="Profile name" aria-label="Profile name">
+        <button id="trainer-profile-save" type="button" title="Save the goals now under this name">Save</button>
+      </div>
+    </div>
     <div id="trainer-sheet"></div>
   </div>
 </div>

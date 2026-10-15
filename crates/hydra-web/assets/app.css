@@ -1022,6 +1022,12 @@ textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15p
 .trainer-table td { padding: 3px 4px; border-top: 1px solid var(--t-line); }
 .trainer-table td.num { text-align: right; width: 3.5em; }
 .trainer-table td.goal-changed { color: var(--t-accent); font-weight: 600; }
+.trainer-table td.steps { white-space: nowrap; width: 5.5em; text-align: right; }
+.trainer-table td.steps button { min-width: 2.2em; padding: 2px 6px; }
+.trainer-controls[hidden] { display: none; }
+.trainer-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.trainer-row input { flex: 1; min-width: 8em; }
+.trainer-steps button[aria-pressed="true"] { border-color: var(--t-accent); color: var(--t-accent); }
 
 /* The injury doll: the body drawn plainly, a dot on each hurt part. */
 .injuries-body { display: flex; gap: 12px; align-items: flex-start; }

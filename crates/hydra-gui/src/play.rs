@@ -624,20 +624,28 @@ impl Play {
                 return Some(Ask::Change(Change::Aim { name, goals }));
             }
             Profiled::Save { name, goals } => {
-                self.profiles.profiles.insert(name, goals);
+                self.profiles.profiles.insert(name.clone(), goals.clone());
+                self.change_profile(&name, Some(goals));
             }
             Profiled::Delete(name) => {
                 self.profiles.profiles.remove(&name)?;
+                self.change_profile(&name, None);
             }
         }
-        if let Some(dir) = &self.layouts {
-            self.unsaved = self
-                .profiles
-                .save(dir, self.instance.as_deref(), &self.name)
-                .err()
-                .map(|why| why.to_string());
-        }
         None
+    }
+
+    /// The profile `name` kept as `goals`, or deleted, in the character's
+    /// file as it stands, beside what a web page keeps there.
+    fn change_profile(&self, name: &str, goals: Option<std::collections::BTreeMap<u32, i64>>) {
+        if let Some(dir) = &self.layouts {
+            crate::trainer::GoalProfiles::change(
+                dir,
+                self.instance.as_deref(),
+                &self.name,
+                (name, goals),
+            );
+        }
     }
 
     /// Keep the layout under the character's name, or say why it could not

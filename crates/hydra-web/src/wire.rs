@@ -223,6 +223,27 @@ pub enum In {
         /// Opened.
         open: bool,
     },
+    /// A goal on the shown character's trainer stepped `times` ranks.
+    TrainerStep {
+        /// The skill's id.
+        id: u32,
+        /// Up rather than down.
+        up: bool,
+        /// How many ranks.
+        times: u32,
+    },
+    /// Every goal on the trainer back to the ranks it has.
+    TrainerReset,
+    /// The trainer's goals applied on play.net.
+    TrainerApply,
+    /// A goal profile loaded into the trainer, the goals now saved under
+    /// its name, or it deleted: `act` is `load`, `save` or `delete`.
+    TrainerProfile {
+        /// What to do with it.
+        act: String,
+        /// The profile's name.
+        name: String,
+    },
 }
 
 /// A password the page typed, which says it is hidden when printed.

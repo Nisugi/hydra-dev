@@ -583,3 +583,46 @@ async fn a_page_that_stops_reading_is_let_go() {
         .expect("ran");
     drop(page);
 }
+
+/// The page's trainer lists the goal profiles kept beside the character's
+/// layout, and a profile deleted from it is gone from the file and the
+/// list, the others kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_deleted_on_the_page_is_gone_from_the_file() {
+    use hydra_board::trainer::GoalProfiles;
+    let (sessions, _game, port) = served().await;
+    let layouts = std::env::temp_dir()
+        .join(format!("hydra-web-socket-{port}"))
+        .join("layouts");
+    let instance = sessions.glance(std::time::Instant::now()).seats[0]
+        .instance
+        .clone();
+    let goals = std::collections::BTreeMap::from([(0, 3)]);
+    for name in ["normal", "spare"] {
+        GoalProfiles::change(
+            &layouts,
+            instance.as_deref(),
+            "Tester",
+            (name, Some(goals.clone())),
+        );
+    }
+    hydra_board::store::flush();
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    say(&mut socket, json!({"t": "attach", "id": 4})).await;
+    next(&mut socket, "attached").await;
+    say(&mut socket, json!({"t": "trainer", "open": true})).await;
+    let shown = next(&mut socket, "trainer").await;
+    assert_eq!(shown["profiles"], json!(["normal", "spare"]));
+    say(
+        &mut socket,
+        json!({"t": "trainer_profile", "act": "delete", "name": "spare"}),
+    )
+    .await;
+    let shown = next(&mut socket, "trainer").await;
+    assert_eq!(shown["profiles"], json!(["normal"]));
+    hydra_board::store::flush();
+    let kept = GoalProfiles::load(&layouts, instance.as_deref(), "Tester");
+    assert_eq!(kept.names(), ["normal"]);
+}
