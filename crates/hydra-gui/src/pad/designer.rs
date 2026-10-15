@@ -12,7 +12,8 @@
 //!
 //! **The tools.** *Even out* lets every width go, *Mirror* turns the ring
 //! over (the first slice where it is), *Back* adds a Back to a folder or
-//! takes it out, the turns move the first slice round, and *Undo* (Ctrl+Z)
+//! takes it out, the turns move the ring shown round -- at the top the
+//! wheel's first slice, in a folder that folder's ring alone -- and *Undo* (Ctrl+Z)
 //! puts back the last change made here or in the tree. The stick, while a
 //! pad is connected, is drawn where it points.
 
@@ -37,6 +38,23 @@ pub(crate) fn level_mut<'a>(
         ring = &mut ring.get_mut(*at)?.slices;
     }
     Some(ring)
+}
+
+/// The folder at `path` of `whole`; none at the top.
+fn folder_mut<'a>(whole: &'a mut Vec<Slice>, path: &[usize]) -> Option<&'a mut Slice> {
+    let (at, above) = path.split_last()?;
+    level_mut(whole, above)?.get_mut(*at)
+}
+
+/// The folder at `path` of `whole` turned `by` degrees further, its turn
+/// kept from 0 to 360, none at 0. Whether there was such a folder.
+fn turn_folder(whole: &mut Vec<Slice>, path: &[usize], by: f32) -> bool {
+    let Some(folder) = folder_mut(whole, path) else {
+        return false;
+    };
+    let turned = (folder.start.unwrap_or(0.0) + by).rem_euclid(360.0);
+    folder.start = (turned > 0.0).then_some(turned);
+    true
 }
 
 /// The widths `ring` shows now, laid out as `view` has it: each slice's
@@ -264,7 +282,9 @@ impl Designer {
     }
 
     /// The tools, over the folder at `path` of `whole` (the wheel's top for
-    /// none): how far the first slice is to be turned, when asked.
+    /// none): how far the wheel's first slice is to be turned, when asked
+    /// at the top. In a folder the turns turn that folder's ring alone,
+    /// made here, as the other tools' changes are.
     pub(crate) fn tools(
         &mut self,
         ui: &mut egui::Ui,
@@ -310,12 +330,21 @@ impl Designer {
                     self.keep(&snapshot);
                     toggle_back(level);
                 }
+            }
+            let turning = if in_folder {
+                "This folder's ring alone"
             } else {
-                if ui.button("Turn -15°").clicked() {
-                    turned = Some(-15.0);
-                }
-                if ui.button("Turn +15°").clicked() {
-                    turned = Some(15.0);
+                "The whole wheel, its first slice"
+            };
+            for by in [-15.0_f32, 15.0] {
+                let label = if by < 0.0 { "Turn -15°" } else { "Turn +15°" };
+                if ui.button(label).on_hover_text(turning).clicked() {
+                    if in_folder {
+                        self.keep(&snapshot);
+                        turn_folder(whole, path, by);
+                    } else {
+                        turned = Some(by);
+                    }
                 }
             }
             let undo =
@@ -658,6 +687,28 @@ mod tests {
         assert!(ring.last().is_some_and(|slice| slice.back));
         toggle_back(&mut ring);
         assert!(ring.iter().all(|slice| !slice.back));
+    }
+
+    /// A folder turned turns its own ring alone: its turn kept from 0 to
+    /// 360, none at 0, and the ring above it, and every other folder, as
+    /// they were.
+    #[test]
+    fn a_folder_turns_alone() {
+        let folder = |label: &str| Slice {
+            slices: vec![leaf("x"), leaf("y")],
+            ..leaf(label)
+        };
+        let mut whole = vec![folder("one"), folder("two"), leaf("c")];
+        assert!(turn_folder(&mut whole, &[0], -15.0));
+        assert_eq!(whole[0].start, Some(345.0));
+        assert_eq!(whole[1].start, None, "the other folder");
+        assert!(turn_folder(&mut whole, &[0], 15.0));
+        assert_eq!(whole[0].start, None, "back at 0");
+        assert!(
+            !turn_folder(&mut whole, &[], 15.0),
+            "the top is the wheel's"
+        );
+        assert!(!turn_folder(&mut whole, &[2, 0], 15.0), "no such folder");
     }
 
     /// Undo puts back the changes in turn, the last first.

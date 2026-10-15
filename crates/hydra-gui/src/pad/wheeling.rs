@@ -131,12 +131,7 @@ impl Pad {
         if slices.is_empty() {
             return None;
         }
-        let start = binds
-            .wheels
-            .meta
-            .get(name)
-            .and_then(|meta| meta.start)
-            .unwrap_or(0.0);
+        let start = binds.wheels.start_of(name, path);
         Some(View::build(
             &slices,
             !path.is_empty(),

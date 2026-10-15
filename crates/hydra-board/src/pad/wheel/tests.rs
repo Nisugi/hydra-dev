@@ -257,3 +257,40 @@ fn the_ring_closes_at_360() {
         "never narrower than the least, scaled"
     );
 }
+
+/// A folder's own turn turns its ring, Back with it, that much further
+/// than Back places it; the wheel's turn is the top ring's alone, and a
+/// folder without one is not turned by it.
+#[test]
+fn a_folders_turn_is_its_own() {
+    let inside = vec![leaf("a"), leaf("b"), leaf("c")];
+    let placed = View::build(&inside, true, "down", 0.0);
+    let turned = View::build(&inside, true, "down", 30.0);
+    for (was, now) in placed.seats.iter().zip(&turned.seats) {
+        let moved = (now.start - was.start).rem_euclid(360.0);
+        assert!((moved - 30.0).abs() < 0.01, "{moved}");
+    }
+    let mut wheels = Wheels::default();
+    wheels.rings.insert(
+        "w".to_owned(),
+        vec![
+            Slice {
+                start: Some(30.0),
+                ..folder("turned", inside.clone())
+            },
+            folder("plain", inside),
+            leaf("d"),
+        ],
+    );
+    wheels.meta.insert(
+        "w".to_owned(),
+        Meta {
+            start: Some(90.0),
+            ..Meta::default()
+        },
+    );
+    let near = |a: f32, b: f32| (a - b).abs() < f32::EPSILON;
+    assert!(near(wheels.start_of("w", &[]), 90.0), "the wheel's");
+    assert!(near(wheels.start_of("w", &[0]), 30.0), "the folder's own");
+    assert!(near(wheels.start_of("w", &[1]), 0.0), "not the wheel's");
+}

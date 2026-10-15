@@ -99,6 +99,9 @@ fn slice_table(slice: &Slice) -> InlineTable {
     if let Some(fire) = &slice.fire_type {
         table.insert("fire_type", Value::from(fire.as_str()));
     }
+    if let Some(start) = slice.start {
+        table.insert("start", Value::from(f64::from(start)));
+    }
     if !slice.slices.is_empty() {
         let mut inner = Array::new();
         for child in &slice.slices {
@@ -618,5 +621,24 @@ command = "look"
         let (file, _) = ControllerFile::read(&text);
         assert!(file.wheels.level("combat", &[]).is_none());
         assert!(!file.wheels.meta.contains_key("combat"));
+    }
+
+    /// A folder's own turn is written with it, and read back as it was.
+    #[test]
+    fn a_folders_turn_is_written_and_read_back() {
+        let folder = Slice {
+            label: "spells".to_owned(),
+            start: Some(30.0),
+            slices: vec![Slice {
+                label: "look".to_owned(),
+                command: "look".to_owned(),
+                ..Slice::default()
+            }],
+            ..Slice::default()
+        };
+        let written = format!("folder = {}", slice_table(&folder));
+        let read: std::collections::BTreeMap<String, Slice> =
+            toml::from_str(&written).expect("reads");
+        assert_eq!(read["folder"], folder, "{written}");
     }
 }

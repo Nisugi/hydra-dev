@@ -55,6 +55,8 @@ pub struct TouchSlice {
     pub none: bool,
     /// Its own slices: a folder.
     pub slices: Vec<TouchSlice>,
+    /// A folder's own turn, in degrees; none, 0.
+    pub start: Option<f32>,
 }
 
 impl TouchSlice {
@@ -67,6 +69,7 @@ impl TouchSlice {
             back: slice.back,
             none: slice.is_none_type(),
             slices: slice.slices.iter().map(Self::of).collect(),
+            start: slice.start,
         }
     }
 }

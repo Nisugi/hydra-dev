@@ -18,7 +18,8 @@
 //! rest follow clockwise. Inside a folder a Back slice is added last, and
 //! the ring turned so Back sits where `back_slice` says (down, unless it
 //! says otherwise or `none`); a folder with a slice of its own marked
-//! `back` is used as it is.
+//! `back` is used as it is. A folder's own `start` turns its ring, and only
+//! its, that much further: the wheel's turn is the top ring's alone.
 //!
 //! **Aiming.** The slice under the stick, past its floor, is the
 //! candidate. Held on it [`Timing::aim_ms`] a leaf is committed; held on a
@@ -63,6 +64,10 @@ pub struct Slice {
     /// Its own slices: a folder.
     #[serde(default)]
     pub slices: Vec<Slice>,
+    /// A folder's own turn, in degrees clockwise, on top of where its ring
+    /// is placed; none, 0.
+    #[serde(default)]
+    pub start: Option<f32>,
     /// Aimed, it goes up out of the folder.
     #[serde(default)]
     pub back: bool,
@@ -175,6 +180,20 @@ impl Wheels {
             level = &level.get(*at)?.slices;
         }
         Some(level)
+    }
+
+    /// The turn of the ring at `path` of wheel `name`: the wheel's own at
+    /// the top, the folder's own inside one, each the others' none of.
+    #[must_use]
+    pub fn start_of(&self, name: &str, path: &[usize]) -> f32 {
+        match path.split_last() {
+            None => self.meta.get(name).and_then(|meta| meta.start),
+            Some((at, above)) => self
+                .level(name, above)
+                .and_then(|ring| ring.get(*at))
+                .and_then(|folder| folder.start),
+        }
+        .unwrap_or(0.0)
     }
 }
 
@@ -355,10 +374,11 @@ pub struct View {
 }
 
 impl View {
-    /// The ring of `real` slices: at the top, laid out from `start`; in a
-    /// folder (`in_folder`), with Back added last and the ring turned so it
-    /// sits toward `back_side`, unless that is `none` or a slice is marked
-    /// `back` already.
+    /// The ring of `real` slices, turned by `start`, its own turn ([`Wheels::start_of`]):
+    /// at the top, laid out from it; in a folder (`in_folder`), with Back
+    /// added last and the ring turned so it sits toward `back_side`, unless
+    /// that is `none` or a slice is marked `back` already, and then turned
+    /// by `start` further.
     #[must_use]
     pub fn build(real: &[Slice], in_folder: bool, back_side: &str, start: f32) -> Self {
         let spans: Vec<Option<f32>> = real.iter().map(|slice| slice.span).collect();
@@ -380,7 +400,7 @@ impl View {
         let mut spans = spans;
         spans.push(None);
         let unturned = lay_out(&spans, 0.0);
-        let turn = anchor(back_side) - unturned[slices.len() - 1].centre();
+        let turn = anchor(back_side) - unturned[slices.len() - 1].centre() + start;
         Self {
             slices,
             real: indexes,

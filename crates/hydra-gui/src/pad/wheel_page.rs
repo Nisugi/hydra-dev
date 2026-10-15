@@ -220,8 +220,17 @@ impl WheelEditor {
             ui.weak("No slices yet: add one.");
             return asked;
         }
+        // The ring shown turned as its own: the wheel's at the top, the
+        // folder's inside one.
+        let own = match self.level.split_last() {
+            None => start,
+            Some((at, above)) => super::designer::level_mut(&mut self.ring, above)
+                .and_then(|ring| ring.get(*at))
+                .and_then(|folder| folder.start)
+                .unwrap_or(0.0),
+        };
         let shown =
-            super::designer::view_of(&level, !self.level.is_empty(), &tuning.back_slice, start);
+            super::designer::view_of(&level, !self.level.is_empty(), &tuning.back_slice, own);
         let aim_right = match meta.stick.as_deref() {
             Some("right") => true,
             Some("left") => false,

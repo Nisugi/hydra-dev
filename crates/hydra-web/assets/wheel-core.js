@@ -93,12 +93,13 @@ function anchorAngleDeg(anchor) {
   }
 }
 
-// The displayed ring for a wheel level. Top level: the real slices laid
+// The displayed ring for a wheel level, `start` its own turn: the wheel's
+// at the top, the folder's inside one. Top level: the real slices laid
 // out by their spans and rotated by `start`. Inside a folder: Back is
 // appended as the LAST seat (reals keep order 0..n-1), and the ring is
-// rotated by ANGLE so Back's center lands on the anchor. backAnchor
-// "none" skips Back. Mirrors WheelView::build (Rust). Returns
-// { slices, realIndex, layout }.
+// rotated by ANGLE so Back's center lands on the anchor, then by `start`
+// further. backAnchor "none" skips Back. Mirrors WheelView::build (Rust).
+// Returns { slices, realIndex, layout }.
 function buildWheelView(real, inFolder, backAnchor, start) {
   const startDeg = start || 0;
   const realSpans = () => real.map((s) => (s.span == null ? null : s.span));
@@ -125,7 +126,7 @@ function buildWheelView(real, inFolder, backAnchor, start) {
   const backIdx = slices.length - 1;
   const atZero = resolveSpans(spans, 0);
   const backCenter = atZero.seats[backIdx].startDeg + atZero.seats[backIdx].spanDeg / 2;
-  const rotation = anchorAngleDeg(backAnchor) - backCenter;
+  const rotation = anchorAngleDeg(backAnchor) - backCenter + startDeg;
   return { slices, realIndex, layout: resolveSpans(spans, rotation) };
 }
 
