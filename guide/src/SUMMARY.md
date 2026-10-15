@@ -19,6 +19,11 @@
   - [Finding the line](triggers/finding.md)
   - [What a trigger does](triggers/doing.md)
   - [Examples](triggers/examples.md)
+- [Themes](themes/index.md)
+  - [Making the colours](themes/colours.md)
+  - [Pins](themes/pins.md)
+  - [Shape, frame and type](themes/shape.md)
+  - [Examples](themes/examples.md)
 - [Reports](reports.md)
 
 # Reference

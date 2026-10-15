@@ -65,6 +65,124 @@ fn theme_editor() {
     guide_picture(&mut harness, "theme_editor");
 }
 
+/// The theme editor over a draft started from the built-in `from`, `made`
+/// as the picture wants it, the sections and groups `opened` clicked in
+/// turn; drawn as `name`.
+fn theme_picture(
+    name: &str,
+    from: &str,
+    made: impl FnOnce(&mut crate::theme_editor::Editor),
+    opened: &[&str],
+) {
+    let themes = hydra_ui::theme::Themes::built_in();
+    let mut editor = crate::theme_editor::Editor::default();
+    editor.open();
+    editor.start_from(&themes, from);
+    made(&mut editor);
+    let mut harness = crate::theme_editor::tests::drawn_with(editor, themes);
+    for label in opened {
+        harness.get_by_label(label).click();
+        harness.run();
+    }
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, name);
+}
+
+/// A theme from one colour: over nothing, an orange seed, three hues.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_generate() {
+    theme_picture(
+        "theme_generate",
+        hydra_ui::theme::Theme::DEFAULT,
+        |editor| {
+            editor.set_base(None);
+            let recipe = editor.recipe_mut();
+            recipe.seed = [0xc9, 0x73, 0x3a];
+            recipe.scheme = hydra_ui::theme::Scheme::Triadic;
+        },
+        &[],
+    );
+}
+
+/// A draft from Light: its warm white ground and its blue.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_light() {
+    theme_picture("theme_light", hydra_ui::theme::Theme::LIGHT, |_| {}, &[]);
+}
+
+/// Pins, open on the story's colours: the kinds of line and their None.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_pins() {
+    theme_picture(
+        "theme_pins",
+        hydra_ui::theme::Theme::DEFAULT,
+        |_| {},
+        &["Generate", "Pins", "The story and the room"],
+    );
+}
+
+/// Pins, open on the channels, each pinned a colour of its own.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_channels() {
+    use hydra_ui::theme::Token;
+    theme_picture(
+        "theme_channels",
+        hydra_ui::theme::Theme::DEFAULT,
+        |editor| {
+            let pins = &mut editor.recipe_mut().pins;
+            for (token, color) in [
+                (Token::ChannelMerchant, [0xe8, 0xb8, 0x4a]),
+                (Token::ChannelGeneral, [0x7c, 0xb8, 0xf0]),
+                (Token::ChannelHelp, [0x6c, 0xd8, 0x84]),
+                (Token::ChannelOoc, [0xf0, 0x8c, 0x80]),
+            ] {
+                pins.insert(token, color);
+            }
+        },
+        &["Generate", "Pins", "Channels"],
+    );
+}
+
+/// Shape, open as a theme starts.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_shape() {
+    theme_picture(
+        "theme_shape",
+        hydra_ui::theme::Theme::DEFAULT,
+        |_| {},
+        &["Generate", "Shape"],
+    );
+}
+
+/// A square, tight look: no corners, tight controls, outlined buttons and
+/// filled tabs.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn theme_square() {
+    use hydra_ui::theme::{Buttons, Density, TabStyle};
+    theme_picture(
+        "theme_square",
+        hydra_ui::theme::Theme::DEFAULT,
+        |editor| {
+            let shape = editor.shape_mut();
+            shape.corners.controls = 0;
+            shape.corners.windows = 0;
+            shape.corners.bars = 0;
+            shape.corners.panes = 0;
+            shape.density = Density::Tight;
+            shape.buttons = Buttons::Outlined;
+            shape.tabs = TabStyle::Filled;
+        },
+        &["Generate", "Shape"],
+    );
+}
+
 /// The minimap: the test town, you at its middle room, drawn at twice the
 /// scale, since the widget is small.
 #[test]

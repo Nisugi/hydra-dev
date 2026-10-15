@@ -409,13 +409,14 @@ const HOW_TO: &[(&str, &[&str])] = &[
         &[
             "A pin keeps a colour exactly as you set it; the rest are generated round it. Tick a colour's box to pin it as it is now, or click its swatch to choose one.",
             "The small swatches beside a colour are other hues the generator could give it: a click pins it to one.",
-            "Despana pins every colour, so over Despana the generator's dials change nothing until you unpin one, or set Over to nothing, or start from Light.",
+            "Despana pins every colour, and a theme over it takes its pins: over Despana the generator's dials change nothing. Set over to nothing, or start from Light, and every colour you have not pinned is generated.",
+            "A kind of line -- a creature's death, a fatal crit, a flare, a channel -- can be None: drawn as the story's own text. A fatal crit is None until you pin it a colour.",
         ],
     ),
     (
         "Shape",
         &[
-            "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), and how buttons are drawn.",
+            "Corners for each kind of thing, the edges, how roomy the controls are, the scrollbar, the shadows, the gap between a custom window's cells and the room inside each pane, how thick a bar may be (0 fills its pane), the title bars' height (0 is the usual), how buttons are drawn, and how a cell's tabs are drawn.",
         ],
     ),
     (

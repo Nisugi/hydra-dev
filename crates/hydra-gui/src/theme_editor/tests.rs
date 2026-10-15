@@ -159,3 +159,21 @@ pub(crate) fn drawn() -> Harness<'static, ()> {
     };
     drawn_with(editor, Themes::built_in())
 }
+
+/// The draft set as the guide's pictures set it.
+impl Editor {
+    /// The draft's recipe: its seed, scheme and pins.
+    pub(crate) fn recipe_mut(&mut self) -> &mut hydra_ui::theme::Recipe {
+        &mut self.recipe
+    }
+
+    /// The draft's shape.
+    pub(crate) fn shape_mut(&mut self) -> &mut hydra_ui::theme::Shape {
+        &mut self.shape
+    }
+
+    /// The theme the draft is laid over; none, nothing.
+    pub(crate) fn set_base(&mut self, base: Option<&str>) {
+        self.base = base.map(str::to_owned);
+    }
+}
