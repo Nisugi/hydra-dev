@@ -49,6 +49,10 @@ const HELLO_MOST: usize = 1024;
 /// slept or left the network, which would otherwise be followed for ever.
 const PING_EVERY: Duration = Duration::from_secs(30);
 const SILENT_FOR: Duration = Duration::from_secs(90);
+/// The longest a write to the page, or its close, is waited on: a page
+/// that stops reading has its connection ended past it, so the loop that
+/// hears its silence and the web page's switch is never held.
+const WRITE_FOR: Duration = Duration::from_secs(10);
 /// How long an object's menu is waited for.
 const MENU_FOR: Duration = Duration::from_secs(10);
 /// How often a panel open on the page, the inventory or the tasks, is
@@ -312,8 +316,9 @@ pub async fn run<S>(
         let refused = Out::Refused {
             why: "This device is not paired: open the address the hub shows.".to_owned(),
         };
-        let _ = sink.send(message(&refused)).await;
-        let _ = sink.close().await;
+        if sent(&mut sink, message(&refused)).await {
+            closed(&mut sink).await;
+        }
         return;
     }
     let themes = hydra_ui::theme::Themes::load(&server.data.join("themes")).names();
@@ -338,7 +343,7 @@ pub async fn run<S>(
     loop {
         page.look(&mut hub_due);
         for out in page.out.drain(..) {
-            if sink.send(message(&out)).await.is_err() {
+            if !sent(&mut sink, message(&out)).await {
                 return;
             }
         }
@@ -357,16 +362,16 @@ pub async fn run<S>(
             _ = tick.tick() => {}
             _ = ping.tick() => {
                 if heard.elapsed() > SILENT_FOR {
-                    let _ = sink.close().await;
+                    closed(&mut sink).await;
                     return;
                 }
-                if sink.send(Message::Ping(Vec::new().into())).await.is_err() {
+                if !sent(&mut sink, Message::Ping(Vec::new().into())).await {
                     return;
                 }
             }
             changed = wanted.changed() => {
                 if changed.is_err() || *wanted.borrow() != Some(port) {
-                    let _ = sink.close().await;
+                    closed(&mut sink).await;
                     return;
                 }
             }
@@ -374,7 +379,6 @@ pub async fn run<S>(
     }
 }
 
-/// `out` as a text message.
 /// What the panels open on the page have to say of `shown` -- its
 /// inventory, its skill trainer -- each only when it changed, and the link
 /// its `goals web` brought.
@@ -398,6 +402,26 @@ fn offered(seat: &Seat) -> Option<Out> {
     })
 }
 
+/// `message` sent on `sink` within [`WRITE_FOR`]: whether it went.
+async fn sent<K>(sink: &mut K, message: Message) -> bool
+where
+    K: futures_util::Sink<Message> + Unpin,
+{
+    matches!(
+        tokio::time::timeout(WRITE_FOR, sink.send(message)).await,
+        Ok(Ok(()))
+    )
+}
+
+/// `sink` closed, waited on [`WRITE_FOR`] at most.
+async fn closed<K>(sink: &mut K)
+where
+    K: futures_util::Sink<Message> + Unpin,
+{
+    let _ = tokio::time::timeout(WRITE_FOR, sink.close()).await;
+}
+
+/// `out` as a text message.
 fn message(out: &Out) -> Message {
     Message::text(serde_json::to_string(out).unwrap_or_default())
 }

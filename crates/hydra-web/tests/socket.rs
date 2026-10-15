@@ -550,3 +550,36 @@ async fn an_inventory_act_sends_what_the_panel_sends() {
     .expect("the act sent");
     assert_eq!(game.lines(), ["_drag #800 RIGHT"]);
 }
+
+/// A page that stops reading cannot hold its connection: a write it does
+/// not take ends the connection in time, so the server never waits on it
+/// for ever, its silence and the web page's switch unheard.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_stops_reading_is_let_go() {
+    use tokio_tungstenite::WebSocketStream;
+    use tokio_tungstenite::tungstenite::protocol::Role;
+    let (near, far) = tokio::io::duplex(64);
+    let data = std::env::temp_dir().join(format!("hydra-web-stalled-{}", std::process::id()));
+    let server = hydra_web::Server {
+        sessions: Sessions::new(Wake::default()),
+        pairing: PAIRING.into(),
+        data: data.as_path().into(),
+    };
+    let (_wanted, watched) = tokio::sync::watch::channel(Some(1));
+    let answering = tokio::spawn(async move {
+        let socket = WebSocketStream::from_raw_socket(far, Role::Server, None).await;
+        hydra_web::client::run(socket, server, (watched, 1), false).await;
+    });
+    let mut page = WebSocketStream::from_raw_socket(near, Role::Client, None).await;
+    page.send(Message::text(
+        json!({"t": "hello", "pairing": PAIRING}).to_string(),
+    ))
+    .await
+    .expect("said");
+    // From here the page reads nothing: Hydra's answers fill the pipe.
+    tokio::time::timeout(Duration::from_mins(1), answering)
+        .await
+        .expect("let go in time")
+        .expect("ran");
+    drop(page);
+}
