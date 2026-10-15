@@ -272,6 +272,13 @@ impl Saves {
         state.flush = true;
         self.wake.notify_all();
         while !state.waiting.is_empty() || !state.writing.is_empty() {
+            // A change made while a batch is written is waited for too: the
+            // batch the flush asked for taken, it asks again for this one,
+            // or the change would wait out the next batch's whole time.
+            if !state.waiting.is_empty() && !state.flush {
+                state.flush = true;
+                self.wake.notify_all();
+            }
             state = self
                 .wake
                 .wait(state)
@@ -476,6 +483,51 @@ mod tests {
         saves.change(&dir, &path, whole("four"));
         saves.flush();
         assert_eq!(read(&path).as_deref(), Some("four"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A flush asked while a batch is being written also has written what
+    /// comes meanwhile: it does not wait out the next batch's whole time.
+    #[test]
+    fn a_flush_writes_what_comes_while_it_waits() {
+        let dir = folder("flush-meanwhile");
+        let (first, second) = (dir.join("first.txt"), dir.join("second.txt"));
+        let saves = Saves::start(Duration::from_mins(1), false);
+        // The first file's write held until it is let go.
+        let (go, held) = std::sync::mpsc::channel::<()>();
+        saves.change(
+            &dir,
+            &first,
+            text(Box::new(move |text| {
+                let _ = held.recv();
+                Ok(format!("{text}one"))
+            })),
+        );
+        let (done, flushed) = std::sync::mpsc::channel();
+        let flushing = Arc::clone(&saves);
+        std::thread::spawn(move || {
+            flushing.flush();
+            let _ = done.send(());
+        });
+        while !lock(&saves.state).writing.contains(&first) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // While the first is written, a change to the second.
+        saves.change(
+            &dir,
+            &second,
+            Change::Whole {
+                bytes: b"two".to_vec(),
+                reads: None,
+            },
+        );
+        go.send(()).expect("let go");
+        assert!(
+            flushed.recv_timeout(Duration::from_secs(10)).is_ok(),
+            "the flush waited out the batch"
+        );
+        assert_eq!(read(&first).as_deref(), Some("one"));
+        assert_eq!(read(&second).as_deref(), Some("two"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
