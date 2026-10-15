@@ -138,6 +138,9 @@ pub enum In {
         /// What a `PUT` keeps.
         #[serde(default)]
         body: Option<String>,
+        /// The character it is for, `GAME:Name`; none, the character shown.
+        #[serde(default)]
+        character: Option<String>,
     },
     /// The page's highlights editor opened or closed: while it is open the
     /// highlights are sent, and again whenever they change.

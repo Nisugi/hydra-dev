@@ -545,11 +545,14 @@ $("login-form").addEventListener("submit", (event) => {
 const asked = new Map();
 let asks = 0;
 
-/** A `fetch` for the workspace's store: its requests asked over the socket. */
-function socketFetch(_endpoint, { method, body } = {}) {
+/**
+ * A `fetch` for the workspace's store: its requests asked over the socket,
+ * each naming the character it is for.
+ */
+function socketFetch(_endpoint, { method, body, character } = {}) {
   return new Promise((resolve, reject) => {
     const ask = ++asks;
-    if (!send({ t: "workspace", ask, method, body: body ?? null })) {
+    if (!send({ t: "workspace", ask, method, body: body ?? null, character: character ?? null })) {
       reject(new Error("Hydra is not answering"));
       return;
     }

@@ -182,6 +182,37 @@ async fn a_paired_page_plays_the_character_from_the_hub() {
     assert_eq!(view["vitals"][0]["label"], "Health");
 }
 
+/// A workspace request is kept for the character it names, whoever the
+/// page shows by then -- here none, from the hub -- and refused for one not
+/// on the table.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_workspace_save_is_kept_for_the_character_it_names() {
+    let (_sessions, _game, port) = served().await;
+    let mut socket = open(port).await;
+    say(&mut socket, json!({"t": "hello", "pairing": PAIRING})).await;
+    next(&mut socket, "welcome").await;
+    let envelope = r#"{"storage_version":1,"revision":5,"layout":{"version":1}}"#;
+    let save = |ask: u32, character: &str| json!({"t": "workspace", "ask": ask, "method": "PUT", "body": envelope, "character": character});
+    say(&mut socket, save(1, "GS3:Tester")).await;
+    let kept = next(&mut socket, "workspace").await;
+    assert_eq!((&kept["ask"], &kept["status"]), (&json!(1), &json!(200)));
+    let file = std::env::temp_dir()
+        .join(format!("hydra-web-socket-{port}"))
+        .join("web")
+        .join("GS3_tester.workspace.json");
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("kept"),
+        envelope,
+        "Tester's, though the page shows nobody"
+    );
+    say(&mut socket, save(2, "GS3:Nobody")).await;
+    let refused = next(&mut socket, "workspace").await;
+    assert_eq!(
+        (&refused["ask"], &refused["status"]),
+        (&json!(2), &json!(409))
+    );
+}
+
 /// The hub's requests go to what answers the window's, and its answer is
 /// said to the page.
 #[tokio::test(flavor = "multi_thread")]

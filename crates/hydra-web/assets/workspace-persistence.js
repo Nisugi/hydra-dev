@@ -10,9 +10,10 @@ const KEEPALIVE_MAX_BYTES = 48 * 1024;
  * Each character has one origin-local, revisioned envelope. It is written
  * before any request to Hydra and remains marked unconfirmed until Hydra has
  * accepted that exact revision. Hydra's file, in its data folder, is shared by
- * every browser and device, and is kept for the character the page shows.
- * Requests are made as HTTP's would be, through `fetchImpl`: the page hands
- * one that asks over its socket.
+ * every browser and device. Requests are made as HTTP's would be, through
+ * `fetchImpl`: the page hands one that asks over its socket. Each names the
+ * character it is for (`init.character`), so a save still waiting when the
+ * page shows another character is kept as the first's.
  */
 export function createDesktopWorkspaceStore({
   localStorage = null,
@@ -118,8 +119,9 @@ export function createDesktopWorkspaceStore({
     return text.length;
   }
 
-  async function putRemote(record, authorizationHeader) {
+  async function putRemote(character, record, authorizationHeader) {
     const response = await fetchImpl(endpoint, {
+      character,
       method: "PUT",
       cache: "no-store",
       keepalive: utf8Length(record.body) <= KEEPALIVE_MAX_BYTES,
@@ -177,11 +179,12 @@ export function createDesktopWorkspaceStore({
     const startingRaw = localRead(key);
     const local = decodeEnvelope(startingRaw);
     if (local && !local.confirmed && local.revision > 0) {
-      const result = reconcile(character, local, await putRemote(local, authorizationHeader));
+      const result = reconcile(character, local, await putRemote(character, local, authorizationHeader));
       return result.layout;
     }
 
     const response = await fetchImpl(endpoint, {
+      character,
       method: "GET",
       cache: "no-store",
       headers: { Authorization: authorizationHeader },
@@ -224,7 +227,7 @@ export function createDesktopWorkspaceStore({
       .then(async () => reconcile(
         character,
         record,
-        await putRemote(record, authorizationHeader),
+        await putRemote(character, record, authorizationHeader),
       ));
     saveChains.set(key, current);
     const release = () => {
@@ -242,7 +245,7 @@ export function createDesktopWorkspaceStore({
     if (!record || record.confirmed || record.revision === 0) return Promise.resolve(null);
     // putRemote calls fetchImpl before its first suspension, handing the sole
     // durable, unconfirmed envelope to the browser's keepalive queue now.
-    return putRemote(record, authorizationHeader)
+    return putRemote(character, record, authorizationHeader)
       .then((result) => reconcile(character, record, result));
   }
 

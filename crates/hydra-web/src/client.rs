@@ -552,6 +552,29 @@ impl Page {
         }
     }
 
+    /// The workspace file a request is for: the character it names,
+    /// `GAME:Name`, when that one is on the table, though the page shows
+    /// another by now; one naming none, the character shown. `None` for a
+    /// character not on the table, or none shown.
+    fn workspace_of(&self, character: Option<&str>) -> Option<std::path::PathBuf> {
+        let seat = match character {
+            Some(named) => self
+                .server
+                .sessions
+                .glance(Instant::now())
+                .seats
+                .iter()
+                .find(|seat| format!("{}:{}", seat.game, seat.name).eq_ignore_ascii_case(named))
+                .map(Arc::clone)?,
+            None => Arc::clone(&self.shown.as_ref()?.seat),
+        };
+        Some(crate::workspace::path(
+            &self.server.data,
+            &seat.game,
+            &seat.name,
+        ))
+    }
+
     /// The hub as it is now.
     fn hub_now(&self) -> HubOut {
         let glance = self.server.sessions.glance(Instant::now());
@@ -674,16 +697,14 @@ impl Page {
             In::HighlightRemove { name } => self.highlight(None, move |file| {
                 file.remove(&name).map(|name| format!("{name} taken away."))
             }),
-            In::Workspace { ask, method, body } => {
-                let (status, body) = match &self.shown {
-                    Some(shown) => {
-                        let path = crate::workspace::path(
-                            &self.server.data,
-                            &shown.seat.game,
-                            &shown.seat.name,
-                        );
-                        crate::workspace::answer(&path, &method, body.as_deref()).await
-                    }
+            In::Workspace {
+                ask,
+                method,
+                body,
+                character,
+            } => {
+                let (status, body) = match self.workspace_of(character.as_deref()) {
+                    Some(path) => crate::workspace::answer(&path, &method, body.as_deref()).await,
                     None => (409, None),
                 };
                 self.out.push(Out::Workspace { ask, status, body });
