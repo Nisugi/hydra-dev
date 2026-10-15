@@ -23,6 +23,7 @@ import {
   renderMerchants,
   renderSpells,
   renderRoom,
+  runEl,
   runsEl,
 } from "./modules.js";
 
@@ -534,7 +535,8 @@ function who(el, who, none, tapped) {
   for (const one of who) {
     const row = document.createElement("div");
     row.className = "who-row";
-    row.append(runsEl(one, tapped));
+    // Each one is a single run: its name, linked.
+    row.append(runEl(one, tapped));
     el.append(row);
   }
 }
