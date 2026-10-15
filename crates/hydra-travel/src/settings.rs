@@ -217,6 +217,12 @@ pub const TABLE: &[Key] = &[
         "Allow Vornavis",
         "Let a route pass through Vornavis.",
     ),
+    Key::toggle(
+        "hate_familiar",
+        "Send the familiar home",
+        "After the familiar has opened the Vaalorn ring doors, send it home to stay.",
+    )
+    .also(&["mapdb_hate_familiar"]),
     Key::text("mularos_lover", "Mularos' Lover", PROPERTY).also(&["Mularos_Lover"]),
     Key::text("peregrine", "Peregrine", PROPERTY),
     Key::text("journeys_end", "Journey's End", PROPERTY),
@@ -330,6 +336,7 @@ pub const GROUPS: &[Group] = &[
             ("car_from_sos", false),
             ("vaalor_shortcut", false),
             ("allow_vornavis", false),
+            ("hate_familiar", false),
         ],
         memories: false,
     },

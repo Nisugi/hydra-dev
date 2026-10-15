@@ -703,7 +703,11 @@ async fn go(
                 // No way there: said before setting out, so the walk under
                 // way is not stopped for one that cannot go.
                 if !reachable(&here, goal) && into.is_none() {
-                    return by_sea(&here, &what, format!("I know no way to {what} from here."));
+                    let none = match side_unknown(&here) {
+                        Some(why) => format!("I know no way to {what} from here: {why}"),
+                        None => format!("I know no way to {what} from here."),
+                    };
+                    return by_sea(&here, &what, none);
                 }
                 Ok(Way::Land(goal, into))
             }
@@ -1187,6 +1191,31 @@ fn notes(dir: &Path, instance: &str, name: &str) -> Result<Notes, String> {
     file::load(dir, instance, name).map_err(|why| why.to_string())
 }
 
+/// The places the way out of which is priced on which side the character
+/// came in by: the place's location on the map, the memory, and what the
+/// Travel page calls it.
+const SIDED: [(&str, &str, &str); 2] = [
+    (
+        "the Hinterwilds",
+        "hinterwilds_location",
+        "Hinterwilds side",
+    ),
+    ("the Red Forest", "redforest_location", "Red Forest side"),
+];
+
+/// Why there may be no way out of here: the character stands in a place
+/// left by the side it came in by, and no side is remembered. Said so the
+/// player can set it on the Travel page rather than wonder at the map.
+fn side_unknown(here: &Here) -> Option<String> {
+    let location = here.map.room(here.room)?.location.as_deref()?;
+    let (place, memory, called) = SIDED.iter().find(|(place, ..)| *place == location)?;
+    (!here.notes.memories.contains_key(*memory)).then(|| {
+        format!(
+            "I do not know which side you came into {place} from, so the way back is not              priced. Set {called} on the Travel page, or ride in again."
+        )
+    })
+}
+
 /// The character as it is now.
 async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<Here, String> {
     let (instance, name) = crate::pages::who(roster_name)?;
@@ -1211,6 +1240,39 @@ async fn here(handle: &SessionHandle, dir: &Path, roster_name: &str) -> Result<H
 #[cfg(test)]
 mod tests {
     use super::{Claim, stop_walk, to_whom, way_named, ways_listed};
+
+    /// Inside a place left by the side it was entered from, with no side
+    /// remembered, a walk with no way out says which setting to set; with
+    /// the side remembered, or anywhere else, it says nothing more.
+    #[test]
+    fn no_way_out_names_the_side_not_known() {
+        use std::sync::Arc;
+
+        use hydra_travel::{Map, Room, RoomId, Walker, file::Notes};
+
+        use super::{Here, side_unknown};
+
+        let rooms: Vec<Room> = serde_json::from_str(
+            r#"[{"id":1,"location":"the Hinterwilds"},{"id":2,"location":"Icemule Trace"}]"#,
+        )
+        .expect("rooms");
+        let map = Arc::new(Map::from_rooms(rooms).expect("a map"));
+        let mut here = Here {
+            map,
+            walker: Walker::default(),
+            notes: Notes::default(),
+            room: RoomId(1),
+        };
+        let why = side_unknown(&here).expect("not known");
+        assert!(why.contains("Hinterwilds side"), "{why}");
+        here.notes
+            .memories
+            .insert("hinterwilds_location".to_owned(), "IM".to_owned());
+        assert_eq!(side_unknown(&here), None);
+        here.room = RoomId(2);
+        here.notes.memories.clear();
+        assert_eq!(side_unknown(&here), None);
+    }
 
     /// A way is named by its number or by a word of its label; a word that
     /// names none or more than one is refused.
