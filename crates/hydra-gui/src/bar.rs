@@ -143,15 +143,7 @@ pub struct Look {
     pub outline: u8,
 }
 
-/// From `from` percent up, a bar fills in `color`, until a higher
-/// threshold takes over.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Threshold {
-    /// The percent it begins at, 0-100.
-    pub from: u8,
-    /// Its colour, red, green and blue.
-    pub color: [u8; 3],
-}
+pub use hydra_board::targets::Threshold;
 
 impl Look {
     /// A ring's thickness unless the player chose: a quarter of its radius.

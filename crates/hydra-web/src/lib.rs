@@ -19,6 +19,7 @@ pub mod highlights;
 pub mod http;
 pub mod injuries;
 pub mod inventory;
+pub mod notes;
 pub mod pairing;
 pub mod phone;
 pub mod tasks;

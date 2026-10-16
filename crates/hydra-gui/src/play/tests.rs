@@ -47,6 +47,7 @@ impl Scene {
             set: 0,
             minimap: None,
             travel: None,
+            notes: None,
             trainer: None,
             tags: None,
             symbol: Some('.'),

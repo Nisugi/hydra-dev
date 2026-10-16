@@ -587,6 +587,12 @@ a.link, span.link {
 /* Over a translucent drawer the head is as translucent. */
 .drawer > .drawer-head { background: inherit; }
 .drawer .who-row { padding: 4px 0; }
+/* A target's line: its parts a space apart, wrapping unless the name is to
+   give way to its noun, when the line is measured whole. */
+.target-row { display: flex; flex-wrap: wrap; gap: 0 6px; align-items: baseline; }
+.target-row.nowrap { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.target-bar { width: 100%; background: var(--t-inset); border-radius: 2px; margin: 0 0 4px; overflow: hidden; }
+.target-fill { height: 100%; }
 .drawer h2 {
   margin: 14px 0 6px;
   color: var(--t-accent);
@@ -1061,6 +1067,21 @@ textarea.hl-input { width: 100%; resize: vertical; font: inherit; font-size: 15p
 
 /* A picture a script placed in the story, between its lines. */
 .line.picture img { display: block; max-width: 100%; max-height: 1024px; object-fit: contain; margin: 4px 0; }
+
+/* The notes: the names beside the note chosen, edited in place. */
+.notes-panes { display: flex; gap: 12px; min-height: 240px; }
+.notes-side { flex: 0 0 150px; display: flex; flex-direction: column; gap: 6px; }
+.notes-list { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.notes-writer { color: var(--t-muted); font-weight: 600; margin-top: 6px; }
+.notes-name { text-align: left; background: none; border: 0; color: inherit; padding: 4px 6px; border-radius: 4px; cursor: pointer; }
+.notes-name.chosen { background: var(--t-inset); }
+.notes-make { display: flex; gap: 4px; }
+.notes-make input { flex: 1; min-width: 0; }
+.notes-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.notes-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; }
+.notes-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.notes-text { width: 100%; box-sizing: border-box; font: inherit; }
+@media (max-width: 600px) { .notes-panes { flex-direction: column; } .notes-side { flex-basis: auto; } }
 
 /* The Ebon Gate merchants at work: a block each, the rules folded. */
 .merchant-list { display: flex; flex-direction: column; gap: 10px; font-size: 13px; line-height: 1.4; }

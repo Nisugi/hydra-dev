@@ -23,6 +23,7 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use hydra_board::Seat;
 use hydra_session::Generation;
+use hydra_session::notes;
 use hydra_ui::{HubRequest, RunLink, game_line, link_command, object_menu};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::watch;
@@ -94,16 +95,58 @@ struct Shown {
     streams: BTreeMap<String, StreamFollow>,
     /// Its hotbars, as last read.
     hotbars: Hotbars,
+    /// The look of its Targets widget, as its layout last said.
+    targets: TargetsLookFile,
     /// Its inventory, while the page's is open.
     inventory: Option<Inventory>,
     /// Its tasks, while the page's are open.
     tasks: Option<Watched>,
     /// Its skill trainer, while the page's is open.
     trainer: Option<TrainerPanel>,
+    /// The notes, while the page's are open.
+    notes: Option<Watched>,
 }
 
 /// The most ranks a step on the page's trainer moves.
 const STEP_MOST: u32 = 1000;
+
+/// The look of a character's Targets widget, from its layout file, read
+/// again when the file changes, looked at every [`HOTBARS_EVERY`]: the
+/// page's Targets panel follows the window's widget.
+#[derive(Default)]
+struct TargetsLookFile {
+    look: hydra_board::targets::TargetsLook,
+    /// When the layout last changed, as last looked.
+    changed: Option<std::time::SystemTime>,
+    /// When it was last looked at.
+    looked: Option<Instant>,
+}
+
+impl TargetsLookFile {
+    /// Read the layout again if it changed since last looked, at most
+    /// every [`HOTBARS_EVERY`].
+    fn fresh(&mut self, data: &std::path::Path, seat: &Seat) {
+        if self.looked.is_some_and(|at| at.elapsed() < HOTBARS_EVERY) {
+            return;
+        }
+        let first = self.looked.is_none();
+        self.looked = Some(Instant::now());
+        let layouts = data.join("layouts");
+        let changed = std::fs::metadata(hydra_board::kept::file(
+            &layouts,
+            seat.instance.as_deref(),
+            &seat.name,
+        ))
+        .and_then(|meta| meta.modified())
+        .ok();
+        if !first && changed == self.changed {
+            return;
+        }
+        self.changed = changed;
+        self.look =
+            hydra_board::targets::TargetsLook::load(&layouts, seat.instance.as_deref(), &seat.name);
+    }
+}
 
 /// A character's skill trainer, open on the page.
 #[derive(Default)]
@@ -206,6 +249,17 @@ fn tasks_changed(
     }
     let out = crate::tasks::tasks(story, state);
     watched.changed(&out).then(|| Out::Tasks(Box::new(out)))
+}
+
+/// The notes to send the page, as the file under `data` has them, when
+/// they are open on it and changed.
+fn notes_changed(notes: Option<&mut Watched>, data: &std::path::Path) -> Option<Out> {
+    let watched = notes?;
+    if !watched.due() {
+        return None;
+    }
+    let out = crate::notes::read(data);
+    watched.changed(&out).then(|| Out::Notes(Box::new(out)))
 }
 
 /// A character's hotbars as the page has them: read again when a file of
@@ -529,6 +583,7 @@ impl Page {
         }
         let snapshot = shown.seat.snapshot();
         shown.hotbars.fresh(&self.server.data, &shown.seat);
+        shown.targets.fresh(&self.server.data, &shown.seat);
         let (lines, answer, streams) = {
             let story = shown.seat.story();
             if let Some(out) = shown.hotbars.changed_bars(&story) {
@@ -537,6 +592,8 @@ impl Page {
             let state = snapshot.as_ref().map(|snapshot| &snapshot.state);
             self.out
                 .extend(tasks_changed(shown.tasks.as_mut(), &story, state));
+            self.out
+                .extend(notes_changed(shown.notes.as_mut(), &self.server.data));
             let streams: Vec<Out> = shown
                 .streams
                 .iter_mut()
@@ -564,7 +621,7 @@ impl Page {
         }
         self.out.extend(streams);
         if let Some(snapshot) = &snapshot {
-            let view = wire::view(snapshot, shown.seat.lifecycle());
+            let view = wire::view(snapshot, shown.seat.lifecycle(), &shown.targets.look);
             let said = serde_json::to_string(&view).unwrap_or_default();
             if shown.view.as_ref() != Some(&said) {
                 shown.view = Some(said);
@@ -734,6 +791,11 @@ impl Page {
                     shown.seat.typed(&line, true);
                 }
             }
+            In::Clip { text } => {
+                if let Some(shown) = &self.shown {
+                    hydra_board::clip::keep_copied(std::slice::from_ref(&shown.seat), &text);
+                }
+            }
             In::Link { link } => self.link(link),
             In::Choose { command } => self.game_said(&command),
             asked @ (In::Characters { .. } | In::Login { .. }) => self.logging_in(asked).await,
@@ -757,20 +819,16 @@ impl Page {
             In::Theme { name } => self.wear(name),
             In::Hotbar { bar, button } => self.press(&bar, &button),
             In::Button { command } => self.button(&command),
-            In::Inventory { open } => {
-                if let Some(shown) = &mut self.shown {
-                    shown.inventory = open.then(Inventory::default);
-                }
-            }
             In::HighlightsText => self.highlights_text(),
             In::HighlightsMerge { text } => self.highlights_merge(text),
             In::PhoneGet { kind } => self.phone(&kind),
             In::PhonePut { kind, text } => self.phone_put(&kind, &text),
-            In::Tasks { open } => {
-                if let Some(shown) = &mut self.shown {
-                    shown.tasks = open.then(Watched::default);
-                }
-            }
+            asked @ (In::Inventory { .. }
+            | In::Tasks { .. }
+            | In::Notes { .. }
+            | In::NoteNew { .. }
+            | In::NoteWrite { .. }
+            | In::NoteForget { .. }) => self.panel(asked),
             asked @ (In::TrainerStep { .. }
             | In::TrainerReset
             | In::TrainerApply
@@ -852,10 +910,60 @@ impl Page {
             asking: None,
             streams: BTreeMap::new(),
             hotbars: Hotbars::default(),
+            targets: TargetsLookFile::default(),
             inventory: None,
             tasks: None,
             trainer: None,
+            notes: None,
         });
+    }
+
+    /// The page's panels: the inventory, the tasks and the notes opened or
+    /// closed; a note made, edited or taken out, which has the notes sent
+    /// again at once.
+    fn panel(&mut self, asked: In) {
+        match asked {
+            In::Inventory { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.inventory = open.then(Inventory::default);
+                }
+            }
+            In::Tasks { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.tasks = open.then(Watched::default);
+                }
+            }
+            In::Notes { open } => {
+                if let Some(shown) = &mut self.shown {
+                    shown.notes = open.then(Watched::default);
+                }
+            }
+            In::NoteNew { name } => {
+                let name = name.trim().to_owned();
+                if let Some(shown) = &mut self.shown
+                    && !name.is_empty()
+                    && !name.contains(char::is_whitespace)
+                    && let Some(instance) = shown.seat.instance.as_deref()
+                {
+                    let who = (instance, shown.seat.name.as_str());
+                    let _ = notes::write(&self.server.data, who, &name, "", &notes::stamp());
+                    shown.notes = shown.notes.take().map(|_| Watched::default());
+                }
+            }
+            In::NoteWrite { who, name, text } => {
+                let _ = notes::rewrite(&self.server.data, &who, &name, &text, &notes::stamp());
+                if let Some(shown) = &mut self.shown {
+                    shown.notes = shown.notes.take().map(|_| Watched::default());
+                }
+            }
+            In::NoteForget { who, name } => {
+                let _ = notes::remove(&self.server.data, &who, &name);
+                if let Some(shown) = &mut self.shown {
+                    shown.notes = shown.notes.take().map(|_| Watched::default());
+                }
+            }
+            _ => {}
+        }
     }
 
     /// A link tapped: a command sent; an object's own command sent, or its

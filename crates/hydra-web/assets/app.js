@@ -42,6 +42,7 @@ import { read, where, write } from "./store.js";
 import { HighlightEditor, offerSelection } from "./highlights.js";
 import { InventoryPanel } from "./inventory.js";
 import { TasksPanel } from "./tasks.js";
+import { NotesPanel } from "./notes.js";
 import { TrainerPanel } from "./trainer.js";
 
 const PAIRING_KEY = "hydra.pairing";
@@ -234,6 +235,13 @@ function reconnectNow() {
 // word, and the wait before the next try may have grown to ten seconds:
 // back after a while, or with no connection, the page connects at once.
 let hiddenAt = null;
+// Text copied out of the story goes to Hydra too, with its links found
+// again there, for `.note clip`.
+document.addEventListener("copy", () => {
+  const text = String(document.getSelection() ?? "");
+  if (text.trim()) send({ t: "clip", text });
+});
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") {
     hiddenAt = Date.now();
@@ -300,6 +308,7 @@ function heard(message) {
       if (inventory.isOpen) inventory.close();
       if (tasks.isOpen) tasks.close();
       if (trainer.isOpen) trainer.close();
+      if (notes.isOpen) notes.close();
       say(message.why);
       wanted = null;
       store(SHOWN_KEY, null);
@@ -353,6 +362,9 @@ function heard(message) {
       break;
     case "inventory":
       inventory.set(message);
+      break;
+    case "notes":
+      notes.set(message);
       break;
     case "tasks":
       tasks.set(message);
@@ -784,6 +796,7 @@ function attached(message) {
   inventory.reopened();
   tasks.reopened();
   trainer.reopened();
+  notes.reopened();
   showShape();
 }
 
@@ -967,6 +980,7 @@ function backToHub() {
   if (inventory.isOpen) inventory.close();
   if (tasks.isOpen) tasks.close();
   if (trainer.isOpen) trainer.close();
+  if (notes.isOpen) notes.close();
   wanted = null;
   store(SHOWN_KEY, null);
   showHub();
@@ -1000,6 +1014,9 @@ const buttons = new Buttons({
         break;
       case "trainer":
         trainer.open();
+        break;
+      case "notes":
+        notes.open();
         break;
       case "settings":
         settings.open();
@@ -1129,6 +1146,9 @@ $("desktop-tasks").addEventListener("click", () => tasks.open());
 const trainer = new TrainerPanel(send);
 $("drawer-trainer").addEventListener("click", () => trainer.open());
 $("desktop-trainer").addEventListener("click", () => trainer.open());
+const notes = new NotesPanel(send, tapped);
+$("drawer-notes").addEventListener("click", () => notes.open());
+$("desktop-notes").addEventListener("click", () => notes.open());
 $("view-open").addEventListener("click", () => settings.open());
 $("desktop-view").addEventListener("click", () => settings.open());
 wearTextSize();

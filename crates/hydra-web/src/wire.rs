@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use hydra_board::targets::TargetsLook;
 use hydra_model::state::hands::Hand;
 use hydra_model::{GameState, RoomItem};
 use hydra_session::{NoticeKind, Snapshot, State};
@@ -37,6 +38,11 @@ pub enum In {
     Send {
         /// What was typed.
         line: String,
+    },
+    /// Text copied from the story shown, kept for `.note clip`.
+    Clip {
+        /// What was copied, as the page read it.
+        text: String,
     },
     /// A link tapped in what the character shown sees.
     Link {
@@ -223,6 +229,33 @@ pub enum In {
         /// Opened.
         open: bool,
     },
+    /// The page's notes opened or closed: while they are open, every note
+    /// is sent, and again whenever one changes.
+    Notes {
+        /// Opened.
+        open: bool,
+    },
+    /// A note made, empty, under the character shown.
+    NoteNew {
+        /// Its name, one word.
+        name: String,
+    },
+    /// A note's words, as the page edited them.
+    NoteWrite {
+        /// Its writer's key, as the note was sent.
+        who: String,
+        /// Its name.
+        name: String,
+        /// Its words now.
+        text: String,
+    },
+    /// A note taken out.
+    NoteForget {
+        /// Its writer's key, as the note was sent.
+        who: String,
+        /// Its name.
+        name: String,
+    },
     /// A goal on the shown character's trainer stepped `times` ranks.
     TrainerStep {
         /// The skill's id.
@@ -394,6 +427,8 @@ pub enum Out {
     Tasks(Box<crate::tasks::TasksOut>),
     /// The shown character's skill trainer, while the page's is open.
     Trainer(Box<crate::trainer::TrainerOut>),
+    /// Every note, while the page's notes are open.
+    Notes(Box<crate::notes::NotesOut>),
     /// The highlights file as this computer keeps it, and when it last
     /// changed, seconds since the epoch.
     HighlightsText {
@@ -528,6 +563,45 @@ pub struct View {
     pub spells: Vec<SpellOut>,
     /// The Ebon Gate merchants at work, newest first.
     pub merchants: Vec<MerchantOut>,
+    /// The targets in the room, as the window's Targets widget shows them.
+    pub targets: TargetsOut,
+}
+
+/// The Targets panel: the creatures to fight, and the look the window's
+/// Targets widget was given, which the panel follows.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct TargetsOut {
+    /// What the player chose for the window's Targets widget.
+    pub look: TargetsLook,
+    /// The game has said what is in the room.
+    pub known: bool,
+    /// Each target, in the game's order.
+    pub targets: Vec<TargetOut>,
+    /// How many appendages (arms, claws, tentacles) were left out.
+    pub arms: usize,
+}
+
+/// One target on the panel.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct TargetOut {
+    /// Its name as the room's line says it, a link to it, in the targeted
+    /// colour when targeted, the boss colour for a boss.
+    pub name: Run,
+    /// Its name without its article.
+    pub bare: String,
+    /// Its noun.
+    pub noun: String,
+    /// The one targeted now.
+    pub current: bool,
+    /// Its statuses, the most important first and no more than the look
+    /// shows, each as the look says it and in its colour.
+    pub statuses: Vec<Run>,
+    /// Its health, 0-100, when the game states it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub health: Option<u32>,
+    /// What the bestiary says of it, when it knows it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
 }
 
 /// An Ebon Gate merchant at work.
@@ -989,7 +1063,7 @@ pub fn card(
 /// What the play page shows of `snapshot`'s character, connected as
 /// `lifecycle`.
 #[must_use]
-pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
+pub fn view(snapshot: &Snapshot, lifecycle: State, targets_look: &TargetsLook) -> View {
     let state = &snapshot.state;
     let projected = PlayView::project(state, lifecycle, state.game_time_now());
     let (said, token) = hydra_board::connection(lifecycle);
@@ -1013,6 +1087,65 @@ pub fn view(snapshot: &Snapshot, lifecycle: State) -> View {
         injuries: crate::injuries::injuries(state),
         spells: spells(state),
         merchants: merchants(state),
+        targets: targets(state, targets_look),
+    }
+}
+
+/// The targets in `state`'s room as `look` shows them: each a link to it,
+/// its statuses said and coloured as chosen.
+fn targets(state: &GameState, look: &TargetsLook) -> TargetsOut {
+    let hex = |[r, g, b]: [u8; 3]| format!("#{r:02x}{g:02x}{b:02x}");
+    let Some((listed, arms)) = hydra_board::targets::targets(state, None, look) else {
+        return TargetsOut {
+            look: look.clone(),
+            ..TargetsOut::default()
+        };
+    };
+    let targets = listed
+        .into_iter()
+        .map(|target| {
+            let (token, color) = if target.current {
+                (Token::Accent, look.current)
+            } else if target.boss {
+                (Token::Creature, look.boss)
+            } else {
+                (Token::Creature, None)
+            };
+            TargetOut {
+                name: Run {
+                    text: target.name.clone(),
+                    token: Some(token.name()),
+                    color: color.map(hex),
+                    link: Some(RunLink::Object {
+                        exist: target.id.to_string(),
+                        noun: target.noun.clone().unwrap_or_default(),
+                        coord: None,
+                    }),
+                    ..Run::default()
+                },
+                bare: target.bare().to_owned(),
+                noun: target.noun().to_owned(),
+                current: target.current,
+                statuses: target
+                    .statuses
+                    .iter()
+                    .map(|(status, color)| Run {
+                        text: status.clone(),
+                        token: Some(Token::Muted.name()),
+                        color: color.map(hex),
+                        ..Run::default()
+                    })
+                    .collect(),
+                health: target.health,
+                hint: target.hint(),
+            }
+        })
+        .collect();
+    TargetsOut {
+        look: look.clone(),
+        known: true,
+        targets,
+        arms,
     }
 }
 
@@ -1293,6 +1426,50 @@ mod tests {
             matches!(&right[0].link, Some(RunLink::Object { exist, noun, .. }) if exist == "40" && noun == "sword")
         );
         assert_eq!(hand(&state.left_hand), None, "not told");
+    }
+
+    /// The targets follow the look: the creature a link in the creature
+    /// colour, its statuses as the look says them; unknown before the
+    /// room is seen.
+    #[test]
+    fn the_targets_follow_the_look() {
+        let look = TargetsLook {
+            statuses: vec![hydra_board::targets::StatusLook {
+                status: "stunned".to_owned(),
+                shown: Some("STN".to_owned()),
+                color: Some([255, 0, 0]),
+            }],
+            ..TargetsLook::default()
+        };
+        let mut state = GameState::default();
+        let unseen = targets(&state, &look);
+        assert!(!unseen.known);
+        assert_eq!(unseen.look, look, "the look goes even before the room");
+        for frame in hydra_protocol::Parser::new().push_bytes(
+            concat!(
+                "<nav rm='7'/><streamWindow id='room' title='Room' subtitle=\" - [Town Square]\"/>",
+                "<component id='room objs'>You also see<crtrStatus exist=\"12\" hostile=\"1\" stunned=\"1\"/> <pushBold/>a <a exist=\"12\" noun=\"kobold\">kobold</a><popBold/>.</component>
+",
+            )
+            .as_bytes(),
+        ) {
+            state.apply(&frame);
+        }
+        let out = targets(&state, &look);
+        assert!(out.known);
+        assert_eq!(out.targets.len(), 1, "{out:?}");
+        let kobold = &out.targets[0];
+        assert_eq!(kobold.name.text, "kobold", "the link's words");
+        assert_eq!(kobold.bare, "kobold");
+        assert_eq!(kobold.noun, "kobold");
+        assert_eq!(kobold.name.token, Some("creature"));
+        assert!(matches!(&kobold.name.link, Some(RunLink::Object { exist, .. }) if exist == "12"));
+        let statuses: Vec<(&str, Option<&str>)> = kobold
+            .statuses
+            .iter()
+            .map(|run| (run.text.as_str(), run.color.as_deref()))
+            .collect();
+        assert_eq!(statuses, [("STN", Some("#ff0000"))]);
     }
 
     /// The merchants at work, newest first, each announcement's link a

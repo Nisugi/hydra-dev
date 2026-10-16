@@ -884,6 +884,7 @@ fn drawn_in(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
                 who: Some(if who.contains(':') { who } else { &other.name }),
                 minimap: other.minimap.as_ref(),
                 travel: None,
+                notes: None,
                 trainer: None,
                 ..drawing.seen
             };

@@ -29,6 +29,7 @@ mod keyed;
 mod logs;
 mod looks;
 mod map;
+mod notes;
 mod reports;
 mod settings;
 mod theme;
@@ -605,6 +606,15 @@ impl App {
                 Some((seat.id, travel::Saved::view(&self.data, seat, now)?))
             })
             .collect();
+        let notes: BTreeMap<u32, crate::widget::notes::NotesView> = self
+            .characters
+            .values()
+            .filter(|character| character.play.notes())
+            .filter_map(|character| {
+                let seat = &character.seat;
+                Some((seat.id, notes::Saved::view(&self.data, seat, now)?))
+            })
+            .collect();
         let trainers: BTreeMap<u32, crate::trainer::TrainerView> = self
             .characters
             .values()
@@ -835,6 +845,7 @@ impl App {
                     set: chosen,
                     minimap: maps.get(&seat.id),
                     travel: travels.get(&seat.id),
+                    notes: notes.get(&seat.id),
                     trainer: trainers.get(&seat.id),
                     tags: tags.get(&seat.id).copied(),
                     symbol: seat.symbol(),
@@ -1060,6 +1071,17 @@ impl App {
         self.survey_window(&context);
         self.reports_window(&context, &glance.seats);
         self.left_keyboard();
+        // What was copied in a story this frame, kept with its links for
+        // `.note clip`: the copy goes to the clipboard as it always did.
+        let copied = context.output(|output| {
+            output.commands.iter().find_map(|command| match command {
+                egui::OutputCommand::CopyText(text) => Some(text.clone()),
+                _ => None,
+            })
+        });
+        if let Some(copied) = copied {
+            hydra_board::clip::keep_copied(&glance.seats, &copied);
+        }
         let seen = context.input(|input| input.viewport().clone());
         self.placements.note(HUB, &seen, Instant::now());
         if let Some(after) = self.placements.save_due(Instant::now()) {

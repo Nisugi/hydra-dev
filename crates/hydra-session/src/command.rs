@@ -151,6 +151,9 @@ pub struct SessionHandle {
     /// What takes a typed line the game would otherwise be sent, once the
     /// binary has said ([`Self::set_taker`]).
     taker: std::sync::Arc<Installed<Taker>>,
+    /// What the player last copied in the story, with its links, for
+    /// `.note clip`: a window or the page puts it here as the copy is made.
+    clip: std::sync::Arc<std::sync::Mutex<Option<crate::notes::Clip>>>,
 }
 
 /// What takes a typed line, by its text: `true` when it was taken, and the
@@ -252,6 +255,7 @@ impl SessionHandle {
             lich: crate::lich::Shared::default(),
             aliases: std::sync::Arc::default(),
             alias_waits: std::sync::Arc::default(),
+            clip: std::sync::Arc::default(),
             taker: std::sync::Arc::default(),
         }
     }
@@ -298,6 +302,24 @@ impl SessionHandle {
     #[must_use]
     pub fn set_taker(&self, taker: Taker) -> bool {
         self.taker.set(taker)
+    }
+
+    /// What the player copied in the story just now, with its links: kept
+    /// for `.note clip`, in place of what was copied before.
+    pub fn set_clip(&self, clip: crate::notes::Clip) {
+        *self
+            .clip
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(clip);
+    }
+
+    /// What the player last copied in the story, if anything yet.
+    #[must_use]
+    pub fn clip(&self) -> Option<crate::notes::Clip> {
+        self.clip
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// Let go of the desk and the taker: the session has ended. Each holds

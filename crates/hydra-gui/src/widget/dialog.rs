@@ -183,6 +183,7 @@ mod tests {
                     tags: None,
                     minimap: None,
                     travel: None,
+                    notes: None,
                     trainer: None,
                     hydra: true,
                 };

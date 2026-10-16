@@ -460,6 +460,7 @@ fn drawn_widget(
         tags: None,
         minimap: None,
         travel: None,
+        notes: None,
         trainer: trainer.as_ref(),
     };
     // A bar says its label and percent: a card is small.

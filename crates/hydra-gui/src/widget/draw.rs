@@ -204,6 +204,7 @@ pub(super) fn draw(
         Widget::GameState => super::state::game_state(ui, state, seen.who, id),
         Widget::Lag => lag(ui, seen.story, &named("Lag")),
         Widget::Travel => return super::travel::travel(ui, seen.travel, seen.who.is_none()),
+        Widget::Notes => return super::notes::notes(ui, id, seen.notes, seen.who.is_none()),
         Widget::Health => vital(
             ui,
             &named("HP"),

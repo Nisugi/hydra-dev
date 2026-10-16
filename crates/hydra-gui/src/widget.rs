@@ -35,6 +35,7 @@ mod listed;
 mod lists;
 mod merchants;
 pub(crate) mod minimap;
+pub(crate) mod notes;
 pub(crate) mod quick;
 mod room;
 pub(crate) mod roster;
@@ -83,6 +84,9 @@ pub(crate) struct Seen<'a> {
     /// Its saved places and the way travel shows, for a Travel widget;
     /// `None` on another character's window.
     pub(crate) travel: Option<&'a travel::TravelView>,
+    /// Every note, for a Notes widget; `None` on another character's
+    /// window.
+    pub(crate) notes: Option<&'a notes::NotesView>,
     /// Its skill trainer, for a Skill trainer widget; `None` on another
     /// character's window.
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,

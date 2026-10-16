@@ -118,6 +118,8 @@ pub(crate) struct PlayView<'a> {
     pub(crate) minimap: Option<&'a hydra_map::MinimapView>,
     /// What its Travel widget shows; `None` with none placed.
     pub(crate) travel: Option<&'a crate::widget::travel::TravelView>,
+    /// What its Notes widget shows; `None` with none placed.
+    pub(crate) notes: Option<&'a crate::widget::notes::NotesView>,
     /// What its skill trainer shows.
     pub(crate) trainer: Option<&'a crate::trainer::TrainerView>,
     /// How its creatures' tags look, while `.targetid` shows them.
@@ -530,6 +532,11 @@ impl Play {
     /// Whether its layout holds a Travel widget.
     pub(crate) fn travels(&self) -> bool {
         self.layout.as_ref().is_some_and(Layout::travels)
+    }
+
+    /// Whether a Notes widget is placed: the notes file is read once one is.
+    pub(crate) fn notes(&self) -> bool {
+        self.layout.as_ref().is_some_and(Layout::notes)
     }
 
     /// What the window asked and has not yet given up: taken.

@@ -383,6 +383,12 @@ impl Seat {
         let _ = self.typed.send(line.to_owned());
     }
 
+    /// The session's handle, while the seat has one: an idle seat has none.
+    #[must_use]
+    pub fn handle(&self) -> Option<&SessionHandle> {
+        self.handle.as_ref()
+    }
+
     /// The story, held while the window draws it.
     pub fn story(&self) -> MutexGuard<'_, Story> {
         lock(&self.story)

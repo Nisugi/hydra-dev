@@ -123,6 +123,7 @@
     <section data-part="inventory"><h2>Inventory</h2><button id="drawer-inventory" class="drawer-link" type="button">Open the inventory ›</button></section>
     <section data-part="tasks"><h2>Tasks</h2><button id="drawer-tasks" class="drawer-link" type="button">Open the tasks ›</button></section>
     <section data-part="trainer"><h2>Skill trainer</h2><button id="drawer-trainer" class="drawer-link" type="button">Open the skill trainer ›</button></section>
+    <section data-part="notes"><h2>Notes</h2><button id="drawer-notes" class="drawer-link" type="button">Open the notes ›</button></section>
   </div>
 </section>
 
@@ -139,6 +140,7 @@
       <button id="desktop-inventory" class="menu-button" type="button">Inventory</button>
       <button id="desktop-tasks" class="menu-button" type="button">Tasks</button>
       <button id="desktop-trainer" class="menu-button" type="button">Trainer</button>
+      <button id="desktop-notes" class="menu-button" type="button">Notes</button>
       <div class="workspace-menu-control">
         <button id="workspace-menu-button" class="menu-button" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="workspace-menu">Workspace</button>
         <div id="workspace-menu" class="module-menu" role="menu" aria-labelledby="workspace-menu-button" hidden></div>
@@ -268,6 +270,33 @@
   </div>
 </div>
 
+<div id="notes" class="settings inventory notes" role="dialog" aria-modal="true" aria-label="Notes" hidden>
+  <div class="settings-body">
+    <header class="drawer-head">
+      <strong>Notes</strong>
+      <button id="notes-close" class="ghost" type="button" aria-label="Close">✕</button>
+    </header>
+    <div class="notes-panes">
+      <div class="notes-side">
+        <div id="notes-list" class="notes-list"></div>
+        <div class="notes-make">
+          <input id="notes-new-name" type="text" placeholder="new note" autocomplete="off" autocapitalize="off" spellcheck="false">
+          <button id="notes-new" class="inv-refresh" type="button">New</button>
+        </div>
+      </div>
+      <div class="notes-main">
+        <div class="notes-head">
+          <strong id="notes-head"></strong>
+          <button id="notes-edit" class="inv-refresh" type="button" hidden>Edit</button>
+          <button id="notes-save" class="inv-refresh" type="button" hidden>Save</button>
+          <button id="notes-forget" class="ghost" type="button" title="Take this note out" hidden>Forget</button>
+        </div>
+        <div id="notes-body" class="notes-body"></div>
+        <textarea id="notes-text" class="notes-text" rows="10" spellcheck="false" hidden></textarea>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="trainer" class="settings inventory trainer" role="dialog" aria-modal="true" aria-label="Skill trainer" hidden>
   <div class="settings-body">
     <header class="drawer-head">

@@ -474,6 +474,7 @@ fn a_tab_first_seen_hidden_counts_from_then() {
         tags: None,
         minimap: None,
         travel: None,
+        notes: None,
         trainer: None,
         hydra: true,
     };

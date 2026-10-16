@@ -359,6 +359,14 @@ impl Layout {
             .any(|placed| placed.widget == Widget::Travel)
     }
 
+    /// Whether a Notes widget is here, showing or a tab behind another: the
+    /// notes file is read once one is.
+    pub(crate) fn notes(&self) -> bool {
+        self.placed()
+            .into_iter()
+            .any(|placed| placed.widget == Widget::Notes)
+    }
+
     /// Whether a minimap is here, showing or a tab behind another: the map
     /// is loaded once one is.
     pub(crate) fn maps(&self) -> bool {

@@ -337,9 +337,10 @@ impl Menu {
         wanted
     }
 
-    /// A table's rows to edit, a field to a cell, with a button to take a row
-    /// out and one to add a row. The rows to send when a cell is left changed
-    /// or a row taken out; a row with nothing in it is not sent.
+    /// A table's rows to edit, a field to a cell, with buttons to move a row
+    /// up or down, one to take it out and one to add a row. The rows to send
+    /// when a cell is left changed or a row moved or taken out; a row with
+    /// nothing in it is not sent.
     fn table(
         &mut self,
         ui: &mut egui::Ui,
@@ -369,6 +370,8 @@ impl Menu {
         let draft = &mut edit.draft;
         let mut edited = false;
         let mut gone = None;
+        let mut moved = None;
+        let count = draft.len();
         ui.vertical(|ui| {
             egui::Grid::new(("settings-table", &key.0, &key.1))
                 .striped(true)
@@ -392,6 +395,20 @@ impl Menu {
                             }
                         }
                         if ui
+                            .add_enabled(at > 0, egui::Button::new("\u{25b4}").small())
+                            .on_hover_text("Move this row up")
+                            .clicked()
+                        {
+                            moved = Some((at, at - 1));
+                        }
+                        if ui
+                            .add_enabled(at + 1 < count, egui::Button::new("\u{25be}").small())
+                            .on_hover_text("Move this row down")
+                            .clicked()
+                        {
+                            moved = Some((at, at + 1));
+                        }
+                        if ui
                             .small_button("✕")
                             .on_hover_text("Take this row out")
                             .clicked()
@@ -405,6 +422,10 @@ impl Menu {
                 draft.push(vec![String::new(); headings.len()]);
             }
         });
+        if let Some((from, to)) = moved {
+            draft.swap(from, to);
+            edited = true;
+        }
         if let Some(at) = gone {
             draft.remove(at);
             edited = true;

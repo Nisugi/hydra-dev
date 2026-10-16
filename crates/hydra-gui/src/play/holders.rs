@@ -135,6 +135,7 @@ impl Play {
             tags: view.tags,
             minimap: view.minimap,
             travel: view.travel,
+            notes: view.notes,
             trainer: view.trainer,
             hydra,
         };

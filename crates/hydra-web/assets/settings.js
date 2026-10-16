@@ -33,6 +33,7 @@ export const PANELS = [
   ["inventory", "Inventory", "right"],
   ["tasks", "Tasks", "right"],
   ["trainer", "Skill trainer", "right"],
+  ["notes", "Notes", "right"],
 ];
 
 /** Where a panel can be. */

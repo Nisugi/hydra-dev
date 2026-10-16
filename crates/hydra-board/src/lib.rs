@@ -11,6 +11,7 @@
 //!
 //!
 pub mod binding;
+pub mod clip;
 pub mod disk;
 pub mod highlights;
 pub mod hotbars;
@@ -21,6 +22,7 @@ pub mod pad;
 pub mod seat;
 pub mod sessions;
 pub mod store;
+pub mod targets;
 pub mod trainer;
 
 use hydra_session::State;

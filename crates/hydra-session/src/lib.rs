@@ -12,6 +12,7 @@ pub mod event;
 pub mod lich;
 pub mod lifecycle;
 pub mod menu_store;
+pub mod notes;
 pub mod notice;
 pub mod player_log;
 mod queue;
