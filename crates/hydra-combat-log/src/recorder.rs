@@ -372,9 +372,12 @@ impl ChunkWriter<'_> {
             return Ok(None);
         };
         if let Some(&row) = self.creatures.get(&exist) {
+            // A line may shorten the name; the fullest form seen is kept.
             self.tx.execute(
-                "UPDATE creatures SET last_seen = ?1 WHERE id = ?2",
-                params![self.at, row],
+                "UPDATE creatures SET last_seen = ?1,
+                    name = CASE WHEN length(?3) > length(COALESCE(name, '')) THEN ?3 ELSE name END
+                 WHERE id = ?2",
+                params![self.at, row, actor.name],
             )?;
             return Ok(Some(row));
         }
@@ -403,9 +406,9 @@ impl ChunkWriter<'_> {
                 parent_confidence, via, creature_id, target_kind, attacker, attacker_exist_id,
                 weapon, outcome, outcomes_all, aimed, ambush, attack_kind, inbound, orphan,
                 foreign_caster, unowned, ours, chunk_seq, redirected_from,
-                round, right_item, right_name, left_item, left_name)
+                round, right_item, right_name, left_item, left_name, thorns_up, bark_up)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)",
             params![
                 self.hunt,
                 *self.seq,
@@ -459,6 +462,8 @@ impl ChunkWriter<'_> {
                     .as_ref()
                     .and_then(|h| h.left.as_ref())
                     .map(|i| i.name.clone()),
+                event.barriers.map(|b| b.thorns),
+                event.barriers.map(|b| b.bark),
             ],
         )?;
         Ok(self.tx.last_insert_rowid())

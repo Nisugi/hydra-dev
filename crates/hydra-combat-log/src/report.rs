@@ -320,13 +320,30 @@ const OUR_KILL: &str = "(a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares 
 /// (the cold), which the reader files as inbound from `self` and
 /// `environment`.
 pub const INBOUND: &str = "a.inbound = 1 AND a.foreign_caster = 0 AND a.unowned = 0 \
-    AND COALESCE(a.attacker, '') NOT IN ('self', 'environment')";
+    AND COALESCE(a.attacker, '') NOT IN ('self', 'environment') \
+    AND NOT (COALESCE(a.attacker_exist_id, 0) < 0 AND a.outcome IS NULL \
+             AND NOT EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id))";
 /// The flares that stop a creature's attack on us, by name: bark, the
 /// image, the thorns' block, the evanescent shield, the stone barrier.
 pub const REACTIVE_FLARES: &str = "('barkskin', 'mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit')";
-/// An inbound attack something of ours took before it landed: the game's
-/// own intercept outcome, or a reactive flare of ours on it. It would have
-/// hit.
+/// The barrier flares that stop an attack before any roll: the thorns,
+/// the image, and the two whose way is not yet known. A block says nothing
+/// of whether the attack would have hit.
+pub const BLOCK_FLARES: &str =
+    "('mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit')";
+/// An inbound attack a barrier blocked before any roll: a block flare of
+/// ours on it, or the game's own intercept outcome with no bark absorb.
+pub const BLOCKED: &str = concat!(
+    "(EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 AND f.name IN ",
+    "('mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit')) ",
+    "OR (a.outcome = 'intercept' AND NOT EXISTS (SELECT 1 FROM flares f ",
+    "WHERE f.attack_id = a.id AND f.ours = 1 AND f.name = 'barkskin')))"
+);
+/// An inbound attack the bark absorbed: it would have hit.
+pub const ABSORBED: &str = "EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id \
+    AND f.ours = 1 AND f.name = 'barkskin')";
+/// An inbound attack something of ours took before it landed: blocked
+/// before any roll, or absorbed when it would have hit.
 pub const INTERCEPTED: &str = concat!(
     "(a.outcome = 'intercept' OR EXISTS (SELECT 1 FROM flares f ",
     "WHERE f.attack_id = a.id AND f.ours = 1 AND f.name IN ",
@@ -338,7 +355,7 @@ pub const LANDED: &str = concat!(
     "NOT (a.outcome = 'intercept' OR EXISTS (SELECT 1 FROM flares f ",
     "WHERE f.attack_id = a.id AND f.ours = 1 AND f.name IN ",
     "('barkskin', 'mirror_image_def', 'wthorns640_block', 'sward319', 'edefenseiii414_lorebenefit'))) ",
-    "AND (a.outcome = 'hit' OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))"
+    "AND (a.outcome IN ('hit', 'ward_failed') OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))"
 );
 
 /// Inbound attacks over `hunts`: all, landed, missed and intercepted.

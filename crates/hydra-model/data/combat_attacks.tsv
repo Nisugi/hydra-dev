@@ -367,6 +367,7 @@ attack_class	howl	room_targeted	3
 attack_class	trumpet	room_targeted	4			
 attack_class	shrapnel_spray	room_targeted	5			
 attack_class	rift_tentacles	room_targeted	6			
+attack_class	fear	room_targeted	7			
 coup_kill	neck		1			You stiffen your fingers and drive them into .+? neck, tearing out a handful of dripping trachea!
 ambush_prefix	ambush		1			\AYou leap from hiding to (?:attack|strike)!
 ambush_prefix	ambush		2			\AYou quickly leap from hiding to deliver your attack!
@@ -375,3 +376,4 @@ ambush_prefix	waylay		4			\AYou step out of hiding to waylay
 ambush_prefix	ambush		5			\A(?<attacker>.+?) leaps from hiding to (?:attack|strike)!
 reaction_prefix	reverse_strike		1			\ASpotting an opening in .+? defenses, you quickly reverse the direction of your .+? and strike from a different angle!
 redirect_prefix	guardian		1			\A(?:Gritting (?:her|his|its) teeth with determination, )?(?<interceptor>.+?) raises (?:her|his|its) \S+ and throws (?:herself|himself|itself) between you and the (?<intended>[^!]+?) to intercept your attack!
+attack	fear		363		group=third_person	The horrific nature of (?<attacker>.+?) startles you

@@ -65,6 +65,24 @@ impl Cursor<'_> {
         // the reader has no line for. The blow was real and was stopped, so
         // it is an inbound attack of its own, intercepted.
         let (reactive, pending): (Vec<_>, Vec<_>) = pending.into_iter().partition(|f| f.reactive);
+        // The game prints an absorb before the maneuver it absorbed: a
+        // reactive flare with no attack line before it goes to the first
+        // inbound attack of the chunk that has no barrier of its own yet.
+        let mut reactive = reactive;
+        let mut kept = Vec::new();
+        for f in reactive.drain(..) {
+            let later = self.events.iter().copied().find(|id| {
+                let e = self.ev(*id);
+                // A flare after the attack's line is claimed as it is read,
+                // so what is still pending here came before any attack.
+                e.inbound && !e.flares.iter().any(|g| g.reactive)
+            });
+            match later {
+                Some(id) => self.ev_mut(id).flares.push(f),
+                None => kept.push(f),
+            }
+        }
+        let reactive = kept;
         for f in reactive {
             let mut ev = self.blank("unknown", EventTarget::None);
             ev.inbound = true;

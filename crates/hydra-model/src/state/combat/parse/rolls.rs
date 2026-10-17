@@ -86,6 +86,7 @@ impl Cursor<'_> {
     }
 
     /// Route an outcome line.
+    #[allow(clippy::too_many_lines)] // one branch per way a line ends an attack
     fn handle_outcome(&mut self, ctx: &mut LineCtx, out: &Outcome) {
         // A pre-emptive evade ("bounds to safety as you move to attack it")
         // is OUR swing resolving. Scoped to a live nock: only there do we
@@ -105,9 +106,33 @@ impl Cursor<'_> {
             self.flare_mut(fc).outcomes.push(out.kind);
             return;
         }
-        if let Some(cur) = self.current.filter(|_| !preempts_open_inbound) {
+        // A barrier's line that names the attacker while that attacker's
+        // intercepted attack is already open is another attack blocked: a
+        // creature swinging twice. It opens its own below.
+        let another_block = ctx.line_flare
+            && out.kind == OutcomeKind::Intercept
+            && out.names_attacker
+            && self.current.is_some_and(|cur| {
+                let e = self.ev(cur);
+                e.inbound && e.outcomes.contains(&OutcomeKind::Intercept)
+            });
+        if let Some(cur) = self
+            .current
+            .filter(|_| !preempts_open_inbound && !another_block)
+        {
             self.ev_mut(cur).outcomes.push(out.kind);
             return;
+        }
+        // The second block's own flare went to the first attack as the
+        // line was read; it comes along to the attack opened below.
+        let mut blocks_own = Vec::new();
+        if another_block && let Some(cur) = self.current {
+            let flares = &mut self.ev_mut(cur).flares;
+            let (own, rest): (Vec<_>, Vec<_>) = std::mem::take(flares)
+                .into_iter()
+                .partition(|f| f.line == ctx.index);
+            *flares = rest;
+            blocks_own = own;
         }
         let Some(lt) = ctx.line_target.clone().filter(|a| a.id.is_some()) else {
             // A reactive flare's own line (the bark's absorb) with no event
@@ -142,6 +167,7 @@ impl Cursor<'_> {
             ev.resolutions.append(&mut self.pending_resolutions);
             self.pending_ambush = None;
             let id = self.open(ev);
+            self.ev_mut(id).flares.append(&mut blocks_own);
             // The line that opened it may be its own line's reactive flare
             // too (the thorns' block names the attacker): that flare is this
             // attack's, not a later swing's.

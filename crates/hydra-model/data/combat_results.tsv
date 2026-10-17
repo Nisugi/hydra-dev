@@ -221,3 +221,11 @@ outcome	already_dead		175			(?<target>.+?) is quite dead already\.
 outcome	fumble		176			d100 == 1 FUMBLE!
 outcome	hindrance		177			\[Spell Hindrance for (?<armor>.+?) is (?<hindrance_amount>\d+)% with current Armor Use skill, d100= (?<roll>\d+)\]
 outcome	confused		178			Something confusing enters your mind at the worst possible moment, and the distraction disrupts your .+?!
+outcome	resisted		179			The horrific nature of .+? startles you, but you manage to steel yourself\.
+outcome	resisted		180			Taking a deep breath, you stand fast against (?<attacker>.+?)'s unnerving howl!
+outcome	resisted		181			Fear still claws at your heart, but you stand fast against (?<attacker>.+?)'s unnerving howl!
+outcome	hit		182			You fall further into the clutches of primal terror, insensate with the sound of (?<attacker>.+?)'s cries!
+outcome	miss		183			(?<attacker>.+?) fails to bring you down, but manages to scramble to (?:his|her|its) feet!
+outcome	hit		184			(?<attacker>.+?) pins you to the ground and quickly jumps to (?:his|her|its) feet!
+outcome	evade		185			You take a quick half step back\.
+outcome	fumble		186			(?<attacker>.+?)'s attempt to bash fails miserably and managed to hit (?:himself|herself|itself) instead!

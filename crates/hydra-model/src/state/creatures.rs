@@ -124,6 +124,23 @@ impl Creatures {
         self.instances.get(&id)
     }
 
+    /// Give `actor` the fuller name its record carries when the line
+    /// shortened it: `the giant warg` of a niveous giant warg. Only a
+    /// record name that ends in the line's own is taken, so a record made
+    /// from a line's raw link text never overwrites a cleaned name.
+    pub fn rename_actor(&self, actor: &mut crate::state::combat::target::Actor) {
+        if let Some(id) = actor.id.filter(|id| *id > 0)
+            && let Some(known) = self.get(id)
+            && known.name.len() > actor.name.len()
+            && known
+                .name
+                .strip_suffix(actor.name.as_str())
+                .is_some_and(|before| before.ends_with(' '))
+        {
+            actor.name.clone_from(&known.name);
+        }
+    }
+
     /// A creature by id, to change it.
     pub fn get_mut(&mut self, id: i64) -> Option<&mut CreatureInstance> {
         self.instances.get_mut(&id)

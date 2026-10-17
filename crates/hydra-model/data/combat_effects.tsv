@@ -152,11 +152,11 @@ flare	spring_rod		150		damaging=1;aoe=0;spawns=0	\*\* Your .+? releases? a small
 flare	shadow_strike		151		damaging=1;aoe=0;spawns=0	\*\* The shadows surrounding your .+? swirl off and strike! \*\*
 flare	filament_corona		152		damaging=0;aoe=0;spawns=0	\*\* Branching filaments of power snap outward from your .+? in a lambent silver corona! \*\*
 flare	shadow_shroud		153		damaging=0;aoe=0;spawns=0	As (?<attacker>.+?) attacks you, a cyclone of shadows emerges? from your .+?\.\s+The shadows swirl around in an attempt to conceal you!
-flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0;reactive=1;gemstone=1;property=mirrorimage	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
-flare	barkskin		155		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_endured	The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.
-flare	barkskin		156		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_crumbled	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
-flare	barkskin		157		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_endured	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.
-flare	barkskin		158		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_crumbled	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.
+flare	mirror_image_def		154		damaging=0;aoe=0;spawns=0;reactive=1;gemstone=1;property=mirrorimage;barrier=block	A mirror image of you shimmers into view, gaining substance just long enough to intercept the attack!
+flare	barkskin		155		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_endured;barrier=absorb	The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.
+flare	barkskin		156		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
+flare	barkskin		157		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_endured;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.
+flare	barkskin		158		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.
 flare_weapon_link	weapon		1		markup=1	Your <a exist="(?<id>\d+)" noun="[^"]+">(?<name>[^<]+)</a>
 status	blind	add	1			You blinded (?<target>[^!]+)!
 status	blind	add	2			You are blinded!

@@ -451,6 +451,18 @@ impl Defs {
         self.by_family.get(name).map_or(&[], |f| f.defs.as_slice())
     }
 
+    /// How the barrier flare `name` stops an attack (`barrier=` on its
+    /// row): `block`, before any roll, so the attack may or may not have
+    /// hit (the thorns, the mirror image); `absorb`, a hit taken instead
+    /// (bark). `None` for a flare that is no barrier, or one not yet known.
+    #[must_use]
+    pub fn barrier(&self, name: &str) -> Option<&str> {
+        ["flare", "flare_mirror"]
+            .into_iter()
+            .flat_map(|family| self.family(family))
+            .find_map(|def| (def.name == name).then(|| def.extra("barrier")).flatten())
+    }
+
     /// Whether the flare `name` fires on a first flight only
     /// (`first_flight=1` on its row): an arrow of a volley's later rounds
     /// cannot carry it, where an older flare rides every round.

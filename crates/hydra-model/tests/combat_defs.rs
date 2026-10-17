@@ -8,8 +8,8 @@
 //! combat_attacks.tsv: 376 rows
 //! combat_results.tsv: 222 rows
 //! combat_effects.tsv: 361 rows
-//! total: 959 rows
-//!   attack 362  outcome 178  flare 158  status 144  damage 34  spell_loss 18
+//! total: 969 rows
+//!   attack 363  outcome 186  flare 158  status 144  damage 34  spell_loss 18
 //!   assault 16  sequence 15  resolution 9  attack_class 6  ucs 6 ...
 //! patterns kept verbatim with markup=1 (hand-written in Rust): 8
 //! ```
@@ -26,8 +26,8 @@ use hydra_model::{AmbushKind, AssaultName, OutcomeKind, ResolutionKind, Sequence
 fn every_family_loads_with_its_count() {
     let table = defs();
     let expected: &[(&str, usize)] = &[
-        ("attack", 362),
-        ("outcome", 178),
+        ("attack", 363),
+        ("outcome", 186),
         ("flare", 158),
         ("status", 144),
         ("damage", 34),
@@ -35,7 +35,7 @@ fn every_family_loads_with_its_count() {
         ("assault", 16),
         ("sequence", 15),
         ("resolution", 9),
-        ("attack_class", 6),
+        ("attack_class", 7),
         ("ucs", 6),
         ("ambush_prefix", 5),
         ("ucs_tier", 3),
@@ -57,8 +57,8 @@ fn every_family_loads_with_its_count() {
     let total: usize = table.families().map(|f| table.family(f).len()).sum();
     assert_eq!(
         total,
-        959 + 277,
-        "959 rows across the three def files, 277 mirror flares"
+        969 + 277,
+        "969 rows across the three def files, 277 mirror flares"
     );
 }
 
@@ -196,7 +196,13 @@ fn the_attack_classes_are_the_declared_lists() {
     assert_eq!(names(Role::SelfInflicted), ["thorn_recoil"]);
     assert_eq!(
         names(Role::RoomTargeted),
-        ["howl", "trumpet", "shrapnel_spray", "rift_tentacles"]
+        [
+            "howl",
+            "trumpet",
+            "shrapnel_spray",
+            "rift_tentacles",
+            "fear"
+        ]
     );
 }
 

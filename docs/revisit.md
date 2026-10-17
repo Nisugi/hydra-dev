@@ -403,6 +403,12 @@ heading held in it, not over rooms alone. Open with it:
   and the pages from the listing's first line rather than from a value
   the report returns beside its lines.
 
+- **Inbound attacks with no outcome** (`cstats intercepts`' Unresolved
+  column): a creature's maneuver whose result line the tables do not map
+  yet, or one aimed at another player with only their result printed. The
+  howl, the tackle, the shield bash and the fear maneuver have their lines
+  now; the rest show in the column as they come.
+
 ## Smaller findings not yet taken up
 
 - **`<crtrStatus>` flags the model keeps but does not read**

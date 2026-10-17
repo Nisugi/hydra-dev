@@ -53,6 +53,19 @@ says the property it belongs to and its rate at each rank it ran at. The
 set comes from `gem list all`, read when it passes and kept in the
 character's file; equipping or unequipping a gemstone keeps it current.
 
+## Barriers
+
+Wall of Thorns blocks an attack before any roll, so a block says nothing
+of whether it would have hit; Barkskin absorbs the next hit, so every
+absorb would have. The reports keep the two apart: Intercepts counts the
+attacks blocked before any roll, then of those past the barriers, the
+ones that would have hit, absorbed or landed. Each inbound attack is
+recorded with the barrier spells up as it came, so the thorns' report
+gives blocks over the attacks that came while the wall was up, beside the
+one in five the spell says, and the lash that poisons over the blocks,
+beside its one in four; the bark's, absorbs over what would have hit while
+it was up.
+
 ## Gear
 
 Every swing of yours is recorded with what the hands held as it was made,

@@ -251,6 +251,10 @@ const MIGRATIONS: &[&str] = &[
         name TEXT NOT NULL
     );
     CREATE INDEX hunt_worn_hunt ON hunt_worn(hunt_id, listed_at);",
+    // 7: the barrier spells up as a creature's attack came in, so a
+    // barrier's rate is over the attacks it could have stopped.
+    "ALTER TABLE attacks ADD COLUMN thorns_up INTEGER;
+    ALTER TABLE attacks ADD COLUMN bark_up INTEGER;",
 ];
 
 /// The ledger file, opened and brought to the current schema.

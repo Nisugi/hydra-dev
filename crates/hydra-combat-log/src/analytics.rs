@@ -10,8 +10,8 @@ use hydra_ledger::Who;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::report::{
-    Error, Hunts, INBOUND, INTERCEPTED, LANDED, REACTIVE_FLARES, Scope, duration, fraction, grid,
-    link, resolve, section,
+    ABSORBED, BLOCKED, Error, Hunts, INBOUND, INTERCEPTED, LANDED, REACTIVE_FLARES, Scope,
+    duration, fraction, grid, link, resolve, section,
 };
 
 fn pct(num: i64, den: i64) -> String {
@@ -1448,31 +1448,35 @@ pub fn intercepts(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Str
         return Ok(vec!["No hunts recorded yet.".to_owned()]);
     };
     let set = hunts.sql_in();
-    let (all, landed, intercepted): (i64, i64, i64) = conn.query_row(
+    let (all, blocked, absorbed, landed): (i64, i64, i64, i64) = conn.query_row(
         &format!(
-            "SELECT COUNT(*), COALESCE(SUM({LANDED}), 0), COALESCE(SUM({INTERCEPTED}), 0)
+            "SELECT COUNT(*), COALESCE(SUM({BLOCKED}), 0), COALESCE(SUM({ABSORBED} AND NOT {BLOCKED}), 0),
+                COALESCE(SUM({LANDED}), 0)
              FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"
         ),
         [],
-        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
     )?;
-    let would_hit = landed + intercepted;
+    let past = all - blocked;
+    let would_hit = landed + absorbed;
     let mut lines = vec![
         format!("=== INTERCEPTS - {} ===", hunts.label),
         format!(
-            "  Creature attacks at you: {all}    would have hit: {would_hit}    missed: {}",
-            all - would_hit
+            "  Creature attacks at you: {all}    blocked before any roll: {}",
+            fraction(blocked, all)
         ),
         format!(
-            "  Intercepted: {}    landed: {landed}",
-            fraction(intercepted, would_hit)
+            "  Past the barriers: {past}    would have hit: {would_hit}    absorbed by bark: {}    landed: {landed}    did not hit: {}",
+            fraction(absorbed, would_hit),
+            past - would_hit
         ),
         String::new(),
     ];
-    // By barrier: the reactive flare on each intercepted attack; bark with
-    // how its absorbs ended.
+    // By barrier: the attacks each stopped (an attack, not a row: the
+    // thorns may write two rows on one), a block's share of every attack
+    // and an absorb's share of what would have hit.
     let mut stmt = conn.prepare(&format!(
-        "SELECT f.name, COUNT(*),
+        "SELECT f.name, COUNT(DISTINCT f.attack_id),
             COALESCE(SUM(f.outcome LIKE '%endured'), 0), COALESCE(SUM(f.outcome LIKE '%crumbled'), 0)
          FROM flares f JOIN attacks a ON a.id = f.attack_id
          WHERE a.hunt_id {set} AND {INBOUND} AND f.ours = 1 AND f.name IN {REACTIVE_FLARES}
@@ -1484,54 +1488,87 @@ pub fn intercepts(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Str
     let mut rows: Vec<Vec<String>> = named
         .iter()
         .map(|(name, n, endured, crumbled)| {
-            let how = if name == "barkskin" {
+            let absorbs = name == "barkskin";
+            let how = if absorbs {
                 format!("{endured} endured, {crumbled} crumbled")
             } else {
                 String::new()
             };
             vec![
                 link(barrier_name(name), format!("cstats flare {name}")),
+                if absorbs {
+                    "absorbs a hit"
+                } else {
+                    "blocks before the roll"
+                }
+                .to_owned(),
                 n.to_string(),
-                fraction(*n, intercepted),
+                if absorbs {
+                    fraction(*n, would_hit)
+                } else {
+                    fraction(*n, all)
+                },
                 how,
             ]
         })
         .collect();
-    let unnamed = intercepted - named.iter().map(|n| n.1).sum::<i64>();
+    let unnamed = blocked
+        - named
+            .iter()
+            .filter(|n| n.0 != "barkskin")
+            .map(|n| n.1)
+            .sum::<i64>();
     if unnamed > 0 {
         rows.push(vec![
             "(the game's intercept, barrier unnamed)".to_owned(),
+            "blocks before the roll".to_owned(),
             unnamed.to_string(),
-            fraction(unnamed, intercepted),
+            fraction(unnamed, all),
             String::new(),
         ]);
     }
     lines.extend(section(
-        "By barrier:",
-        &["Barrier", "Intercepts", "Share", "Endings"],
+        "By barrier (a block's share is of every attack; an absorb's, of what would have hit):",
+        &["Barrier", "How", "Attacks stopped", "Share", "Endings"],
         &rows,
     ));
-    // By attacker: who the barriers saved us from, and who got through.
+    // By attacker: each creature by its record, every outcome in its
+    // column, so a row adds up to its attacks.
     let mut stmt = conn.prepare(&format!(
-        "SELECT COALESCE(a.attacker, '(unknown)'), COUNT(*),
-            COALESCE(SUM({LANDED}), 0), COALESCE(SUM({INTERCEPTED}), 0)
+        "SELECT COALESCE(
+            (SELECT c.name FROM creatures c WHERE c.exist_id = a.attacker_exist_id AND c.hunt_id = a.hunt_id),
+            a.attacker, '(no attacker named)') AS who,
+            COUNT(*),
+            COALESCE(SUM({BLOCKED}), 0),
+            COALESCE(SUM({LANDED}), 0),
+            COALESCE(SUM({ABSORBED} AND NOT {BLOCKED}), 0),
+            COALESCE(SUM(a.outcome IN ('miss', 'fumble') AND NOT {INTERCEPTED}), 0),
+            COALESCE(SUM(a.outcome = 'evade' AND NOT {INTERCEPTED}), 0),
+            COALESCE(SUM(a.outcome = 'parry' AND NOT {INTERCEPTED}), 0),
+            COALESCE(SUM(a.outcome = 'block' AND NOT {INTERCEPTED}), 0),
+            COALESCE(SUM(a.outcome IN ('warded', 'resisted', 'unaffected') AND NOT {INTERCEPTED}), 0)
          FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}
-         GROUP BY 1 ORDER BY 2 DESC LIMIT 25"
+         GROUP BY who ORDER BY 2 DESC LIMIT 30"
     ))?;
     let rows: Vec<Vec<String>> = stmt
         .query_map([], |r| {
             let attacker: String = r.get(0)?;
             let n: i64 = r.get(1)?;
-            let landed: i64 = r.get(2)?;
-            let stopped: i64 = r.get(3)?;
-            Ok(vec![
-                attacker,
-                n.to_string(),
-                (landed + stopped).to_string(),
-                stopped.to_string(),
-                landed.to_string(),
-                fraction(stopped, landed + stopped),
-            ])
+            let got: [i64; 8] = [
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+                r.get(8)?,
+                r.get(9)?,
+            ];
+            let unresolved = n - got.iter().sum::<i64>();
+            let mut row = vec![attacker, n.to_string()];
+            row.extend(got.iter().map(ToString::to_string));
+            row.push(unresolved.to_string());
+            Ok(row)
         })?
         .collect::<Result<_, _>>()?;
     lines.push(String::new());
@@ -1540,10 +1577,15 @@ pub fn intercepts(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Str
         &[
             "Attacker",
             "Attacks",
-            "Would-hit",
-            "Intercepted",
-            "Landed",
-            "Stopped",
+            "Barrier",
+            "Hit",
+            "Absorbed",
+            "Missed",
+            "Evaded",
+            "Parried",
+            "Blocked",
+            "Warded",
+            "Unresolved",
         ],
         &rows,
     ));
@@ -1571,6 +1613,7 @@ fn spell_names() -> Vec<String> {
 /// A barrier's report: of the attacks on us that would have hit, physical
 /// and magical, how many it absorbed; how each absorb ended; and for bark,
 /// its casts.
+#[allow(clippy::too_many_lines)] // one shape per kind of barrier
 fn reactive_flare(
     conn: &Connection,
     hunts: &Hunts,
@@ -1589,6 +1632,7 @@ fn reactive_flare(
          WHERE r.attack_id = a.id AND r.flare_id IS NULL AND r.type = 'cs_td'))"
     );
     let mut lines = vec![format!("=== {} ===", barrier_name(real).to_uppercase())];
+    let blocks = hydra_model::state::combat::defs::defs().barrier(real) != Some("absorb");
     if real == "barkskin" {
         let barks = bark_casts(conn, &set)?;
         let most = barks.iter().map(|b| b.absorbs).max().unwrap_or(0);
@@ -1597,6 +1641,28 @@ fn reactive_flare(
             barks.len(),
             link("[casts]", "cstats barkskin")
         ));
+        // Of the attacks that would have hit while the bark was up, the
+        // bark took these.
+        let (would_hit, absorbed): (i64, i64) = conn.query_row(
+            &format!(
+                "SELECT COALESCE(SUM(({LANDED} OR {ABSORBED}) AND a.bark_up = 1), 0),
+                    COALESCE(SUM({ABSORBED} AND a.bark_up = 1), 0)
+                 FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"
+            ),
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        lines.push(format!(
+            "While the bark was up: {} of the attacks that would have hit were absorbed",
+            fraction(absorbed, would_hit)
+        ));
+    } else if blocks {
+        lines.push(format!(
+            "Blocks: {procs} in {hunts_fired} hunts, before any roll"
+        ));
+        if real == "wthorns640_block" {
+            lines.extend(thorns_lines(conn, &set)?);
+        }
     } else {
         lines.push(format!("Intercepts: {procs} in {hunts_fired} hunts"));
     }
@@ -1634,12 +1700,15 @@ fn reactive_flare(
             pct(absorbed, would_hit),
         ]);
     }
-    lines.push(String::new());
-    lines.extend(section(
-        "Attacks on you that would have hit:",
-        &["Kind", "Would-hit", "Absorbed", "Share"],
-        &rows,
-    ));
+    // A block says nothing of a hit: the table is the absorb's alone.
+    if !blocks {
+        lines.push(String::new());
+        lines.extend(section(
+            "Attacks on you that would have hit:",
+            &["Kind", "Would-hit", "Absorbed", "Share"],
+            &rows,
+        ));
+    }
     if real == "barkskin" {
         let mut stmt = conn.prepare(&format!(
             "SELECT f.outcome, COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id
@@ -2082,6 +2151,66 @@ pub fn gear(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, 
             &["Item", "Id", "Hunts"],
             &worn,
         ));
+    }
+    Ok(lines)
+}
+
+/// The thorns' own numbers: blocks over the attacks that came while the
+/// wall was up, beside the one in five the spell says; the lash that
+/// poisons over the blocks, beside its one in four; and whom it poisoned.
+fn thorns_lines(conn: &Connection, set: &str) -> Result<Vec<String>, Error> {
+    let (came, blocked): (i64, i64) = conn.query_row(
+        &format!(
+            "SELECT COUNT(*), COALESCE(SUM(EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id
+                AND f.ours = 1 AND f.name = 'wthorns640_block')), 0)
+             FROM attacks a WHERE a.hunt_id {set} AND {INBOUND} AND a.thorns_up = 1"
+        ),
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let blocks_all: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND {INBOUND} AND f.ours = 1 AND f.name = 'wthorns640_block'"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let lashes: i64 = conn.query_row(
+        &format!(
+            "SELECT COUNT(DISTINCT f.attack_id) FROM flares f JOIN attacks a ON a.id = f.attack_id
+             WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = 'wall_of_thorns'"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let mut lines = vec![
+        format!(
+            "While the wall was up: {} of the attacks at you were blocked (the spell says one in five)",
+            fraction(blocked, came)
+        ),
+        format!(
+            "Poisoned: {} of the blocks lashed the attacker (the spell says one in four)",
+            fraction(lashes, blocks_all)
+        ),
+    ];
+    let mut stmt = conn.prepare(&format!(
+        "SELECT COALESCE(c.name, '(unnamed)'), COUNT(DISTINCT f.attack_id) FROM flares f
+         JOIN attacks a ON a.id = f.attack_id LEFT JOIN creatures c ON c.id = f.creature_id
+         WHERE a.hunt_id {set} AND f.ours = 1 AND f.name = 'wall_of_thorns'
+         GROUP BY 1 ORDER BY 2 DESC LIMIT 12"
+    ))?;
+    let poisoned: Vec<String> = stmt
+        .query_map([], |r| {
+            Ok(format!(
+                "{} {}",
+                r.get::<_, String>(0)?,
+                r.get::<_, i64>(1)?
+            ))
+        })?
+        .collect::<Result<_, _>>()?;
+    if !poisoned.is_empty() {
+        lines.push(format!("Poisoned, by creature: {}", poisoned.join(", ")));
     }
     Ok(lines)
 }

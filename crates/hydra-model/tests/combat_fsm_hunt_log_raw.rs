@@ -381,18 +381,15 @@ mod hunt_log_defs {
             .map(|e| (e.name.as_str(), outs(e)))
             .collect();
         got.sort();
-        assert_eq!(
-            got,
-            [
-                ("natural", vec![OutcomeKind::Evade]),
-                ("unknown", vec![OutcomeKind::Intercept])
-            ]
-        );
+        // The bark's absorb, printed before the fling it absorbed, is the
+        // fling's: one attack, dodged and absorbed both, as the game said.
+        assert_eq!(got, [("natural", vec![OutcomeKind::Evade])]);
         let fling = f
             .events
             .iter()
             .find(|e| e.name == "natural")
             .expect("fling");
+        assert_eq!(flares(fling), ["barkskin"]);
         assert_eq!(
             (
                 fling.inbound,

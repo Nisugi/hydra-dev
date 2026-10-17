@@ -207,6 +207,16 @@ impl Held {
     }
 }
 
+/// The barrier spells up as an attack came in: what could have stopped
+/// it, so a rate has its denominator.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Barriers {
+    /// Wall of Thorns (640): a block before any roll, one attack in five.
+    pub thorns: bool,
+    /// Barkskin (605): the next hit absorbed.
+    pub bark: bool,
+}
+
 /// A flare that rode an attack, with what it did.
 #[allow(clippy::struct_excessive_bools)] // see `Crit`
 #[derive(Debug, Clone, PartialEq)]
@@ -329,6 +339,10 @@ pub struct AttackEvent {
     /// What the hands held as the swing was made; stamped by the state as
     /// the chunk closes, from the hand tags, for our own swings only.
     pub hands: Option<Held>,
+    /// The barrier spells up as a creature's attack came in; stamped by
+    /// the state as the chunk closes, from the active spells, for inbound
+    /// attacks only.
+    pub barriers: Option<Barriers>,
     /// Opened by a bare `cast` gesture the spell line superseded.
     pub via_cast: bool,
     /// The flare that spawned it.

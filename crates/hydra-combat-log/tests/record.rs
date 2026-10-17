@@ -584,3 +584,79 @@ fn a_swing_is_recorded_with_what_made_it() {
         "{text}"
     );
 }
+
+/// The thorns' block and lash reach the rows with the wall known to be
+/// up, and the reports read them as a block before any roll, not a hit
+/// that would have been: the thorns' own rates, and the intercepts'
+/// layers.
+#[test]
+fn a_block_before_the_roll_is_not_a_hit_that_would_have_been() {
+    let dir = std::env::temp_dir().join(format!("hydra-combat-log-thorns-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _scratch = Scratch(dir.clone());
+    let ledger = Ledger::open(Ledger::path_in(&dir)).expect("a ledger");
+    let mut recorder = Recorder::open(&ledger, who()).expect("a recorder");
+    let tables = Arc::new(CritTables::load().expect("crit tables"));
+    let mut state = GameState::default();
+    state.combat_mut().set_crit_tables(tables);
+    let warg = "<pushBold/><a exist=\"698661495\" noun=\"warg\">a niveous giant warg</a><popBold/>";
+    let wire = format!(
+        "<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'><progressBar id='640' value='99' text=\"Wall of Thorns\" left='22%' top='0' width='76%' height='15' time='01:00:00'/></dialogData>\n\
+         The thorny barrier surrounding you blocks the attack from the {warg}!\n\
+         One of the vines surrounding you lashes out at the {warg}, scraping a thorn across its body!  The niveous giant warg flinches slightly.\n\
+         <prompt time=\"1791346081\">&gt;</prompt>\n\
+         With a quick lunge, {warg} tries to hamstring you with its jaws!\n\
+         [SMR result: 28 (Open d100: 114, Penalty: 3)]\n\
+         {warg}'s swing goes wide!\n\
+         <prompt time=\"1791346082\">&gt;</prompt>\n\
+         With a quick lunge, {warg} tries to hamstring you with its jaws!\n\
+         [SMR result: 140 (Open d100: 114, Penalty: 3)]\n\
+         The warg's jaws close on your left arm!\n\
+            ... 20 points of damage!\n\
+         <prompt time=\"1791346083\">&gt;</prompt>\n"
+    );
+    feed(&mut state, &mut recorder, wire.as_bytes());
+    let hunt = recorder.hunt().expect("a hunt open");
+    let q = |sql: &str| count(&ledger, &sql.replace("{hunt}", &hunt.to_string()));
+    assert_eq!(
+        q("SELECT COUNT(*) FROM attacks WHERE hunt_id = {hunt} AND inbound = 1 AND thorns_up = 1"),
+        3
+    );
+    assert_eq!(
+        q(
+            "SELECT COUNT(*) FROM flares f JOIN attacks a ON a.id = f.attack_id WHERE a.hunt_id = {hunt} AND f.name = 'wall_of_thorns'"
+        ),
+        1
+    );
+    let conn = ledger.reader().expect("a reader");
+    let said =
+        hydra_combat_log::analytics::flare(conn.connection(), &who(), Some("wthorns640_block"))
+            .expect("the report");
+    let text = said.join("\n");
+    assert!(
+        text.contains("Blocks: 1 in 1 hunts, before any roll"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1/3 (33.3%) of the attacks at you were blocked"),
+        "{text}"
+    );
+    assert!(text.contains("1/1 (100.0%) of the blocks lashed"), "{text}");
+    assert!(
+        !text.contains("would have hit:"),
+        "a block says nothing of a hit: {text}"
+    );
+    let said = hydra_combat_log::analytics::intercepts(
+        conn.connection(),
+        &who(),
+        &hydra_combat_log::report::Scope::Latest,
+    )
+    .expect("the report");
+    let text = said.join("\n");
+    assert!(
+        text.contains("Creature attacks at you: 3    blocked before any roll: 1/3"),
+        "{text}"
+    );
+    assert!(text.contains("Past the barriers: 2"), "{text}");
+    assert!(text.contains("blocks before the roll"), "{text}");
+}

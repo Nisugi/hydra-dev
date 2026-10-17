@@ -3,7 +3,7 @@ flare_mirror	xazkruvrixis		1		damaging=0;aoe=0;spawns=0;key=Xazkruvrixis	Your xa
 flare_mirror	wither_lorebenefit		2		damaging=0;aoe=0;spawns=0;key=Wither_LoreBenefit	A nebulous haze shimmers into view around .*?\, plunging inward in a dizzying spiral to envelop .*? completely
 flare_mirror	warding_flare		3		damaging=0;aoe=0;spawns=0;key=Warding_Flare	You hear a deafening wail as a ghostly white vapor surrounds you, swirling around your
 flare_mirror	wall_of_thorns		4		damaging=0;aoe=1;spawns=0;key=WThorns640_Poison	One of the vines surrounding you lashes out at
-flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;reactive=1;key=WThorns640_Block	The thorny barrier surrounding you blocks the attack from
+flare_mirror	wthorns640_block		5		damaging=0;aoe=0;spawns=0;reactive=1;key=WThorns640_Block;barrier=block	The thorny barrier surrounding you blocks the attack from
 flare_mirror	volnarmor_dsflare		6		damaging=0;aoe=0;spawns=0;key=VolnArmor_DSFlare	Your .*? hums with spiritual force, filling you with a sense of divine vigilance and a preternatural awareness of
 flare_mirror	vialflare		7		damaging=0;aoe=0;spawns=0;key=VialFlare	spits .*? vial out and onto the ground where it lands with a crystalline \*TINKLE\*.
 flare_mirror	untrammel209_lorebenefit		8		damaging=0;aoe=0;spawns=0;key=Untrammel209_LoreBenefit	you shifts abruptly, taking on an opalescent sheen that resists the web

@@ -220,6 +220,25 @@ impl super::GameState {
             self.worn_published = self.worn.generation;
             facts.worn = Some(std::sync::Arc::new(items.to_vec()));
         }
+        // Every creature is named as its record names it, by id: a line
+        // that shortens the name (the thorns' block says "the giant warg"
+        // of a niveous giant warg) must not make a second creature of it.
+        for ev in &mut facts.events {
+            if let Some(actor) = &mut ev.attacker {
+                self.creatures.rename_actor(actor);
+            }
+            if let super::combat::event::EventTarget::Creature(actor) = &mut ev.target {
+                self.creatures.rename_actor(actor);
+            }
+            for flare in &mut ev.flares {
+                if let Some(actor) = &mut flare.attacker {
+                    self.creatures.rename_actor(actor);
+                }
+                if let Some(actor) = &mut flare.target {
+                    self.creatures.rename_actor(actor);
+                }
+            }
+        }
         // Our swings are stamped with the hands as the chunk closed: the
         // tags come with every change, so a swap lands before the swing
         // after it.
@@ -227,8 +246,15 @@ impl super::GameState {
             right: held_item(&self.right_hand),
             left: held_item(&self.left_hand),
         };
+        // A creature's attack is stamped with the barriers up as it came.
+        let barriers = super::combat::event::Barriers {
+            thorns: self.spell_is_up("640"),
+            bark: self.spell_is_up("605"),
+        };
         for ev in &mut facts.events {
-            if !ev.inbound {
+            if ev.inbound {
+                ev.barriers = Some(barriers);
+            } else {
                 ev.hands = Some(held.clone());
             }
         }
