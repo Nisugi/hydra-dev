@@ -35,6 +35,7 @@ mod keys;
 mod launch;
 mod layout;
 mod logs;
+mod macro_editor;
 mod main_menu;
 mod menu;
 mod pad;

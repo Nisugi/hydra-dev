@@ -4,6 +4,7 @@
 pub mod actor;
 pub mod alias;
 pub mod ask;
+pub mod behaviour;
 pub mod bestiary;
 pub mod character_store;
 pub mod claimant;

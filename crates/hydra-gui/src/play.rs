@@ -50,6 +50,17 @@ pub(crate) use hydra_ui::game_line;
 pub(crate) enum Asked {
     /// Send this line on the character, as typed.
     Send(String),
+    /// Run this chain on the character (`hydra_session::steps`): a hotbar
+    /// button's, a macro's.
+    Chain(String),
+    /// Press the hotbar `bar`'s button `id`, as a click on it does: its
+    /// chain run as the button's state chooses now.
+    Press {
+        /// The bar.
+        bar: String,
+        /// The button's id.
+        id: String,
+    },
     /// Send this line the game gave -- a link's command, a dialog's button,
     /// an object menu's entry -- once checked ([`game_line`]): one line, and
     /// never Hydra's or Lich's.
@@ -615,7 +626,31 @@ impl Play {
         world: &hydra_ui::condition::World<'_>,
     ) -> Result<String, String> {
         self.hotbars.fresh(None);
-        crate::hotbars::press(&self.hotbars.file, bar, key, world)
+        let hotbars = &mut self.hotbars;
+        crate::hotbars::press(
+            &hotbars.file,
+            (&hotbars.macros, &mut hotbars.runs),
+            bar,
+            key,
+            world,
+        )
+    }
+
+    /// The chain the macro `name` runs in `world`, as a key or `.macro`
+    /// asks; or why nothing is.
+    pub(crate) fn macro_run(
+        &mut self,
+        name: &str,
+        world: &hydra_ui::condition::World<'_>,
+    ) -> Result<String, String> {
+        self.hotbars.fresh(None);
+        let hotbars = &mut self.hotbars;
+        hydra_board::macro_chain(
+            &hotbars.macros,
+            name,
+            world,
+            (&mut hotbars.runs, std::time::Instant::now()),
+        )
     }
 
     /// A goal profile saved or deleted, and kept; or loaded, which is the

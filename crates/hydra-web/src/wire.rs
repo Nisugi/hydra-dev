@@ -848,10 +848,12 @@ pub struct ButtonOut {
     pub countdown: Option<u32>,
 }
 
-/// `file`'s bars as they look in `world`.
+/// `file`'s bars as they look in `world`, a button's macro read from
+/// `macros`.
 #[must_use]
 pub fn hotbars(
     file: &hydra_ui::hotbar::HotbarFile,
+    macros: &hydra_ui::macros::MacroFile,
     world: &hydra_ui::condition::World<'_>,
 ) -> Vec<BarOut> {
     file.bars
@@ -867,7 +869,7 @@ pub fn hotbars(
                     .iter()
                     .map(|slot| {
                         let button = bar.buttons.get((*slot)?)?;
-                        let look = button.look(world);
+                        let look = hydra_ui::macros::button_look(button, world, macros);
                         Some(ButtonOut {
                             id: button.id.clone(),
                             label: look.label,

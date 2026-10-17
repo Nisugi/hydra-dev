@@ -10,8 +10,11 @@
 //! mark, lit when it holds for the character now; and an effect's name
 //! picked from those the character has had.
 
+use hydra_model::state::combat::status::StatusName;
+use hydra_model::state::creature::status::Classification;
 use hydra_ui::condition::{
-    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, VitalKind, VitalUnit, World,
+    Cmp, Condition, DayPhase, EffectCategory, HandSlot, NameMatch, ResourceKind, TargetKindName,
+    VitalKind, VitalUnit, World,
 };
 
 /// What the builder shows beside the tests: whether each holds now, and
@@ -42,7 +45,7 @@ impl Live<'_, '_> {
 }
 
 /// The tests the form offers, by name.
-const KINDS: [&str; 15] = [
+const KINDS: [&str; 22] = [
     "effect up",
     "effect not up",
     "effect time left",
@@ -58,7 +61,17 @@ const KINDS: [&str; 15] = [
     "spell prepared",
     "flag",
     "room",
+    "encumbrance",
+    "resource",
+    "target status",
+    "target flag",
+    "target kind",
+    "target health",
+    "creatures",
 ];
+
+/// What the target is, on a hover.
+const TARGET: &str = "The target is the first creature in the room the character may attack";
 
 /// A stance's names.
 const STANCES: [&str; 6] = [
@@ -160,10 +173,47 @@ fn fresh(kind: &str) -> Condition {
             name: String::new(),
             name_match: NameMatch::Contains,
         },
-        _ => Condition::Stance {
+        kind => fresh_beyond(kind).unwrap_or(Condition::Stance {
             stance: "offensive".to_owned(),
-        },
+        }),
     }
+}
+
+/// The test of the kind named `kind` among Hydra's own: the encumbrance,
+/// a resource, the target, the room's creatures; none for another kind.
+fn fresh_beyond(kind: &str) -> Option<Condition> {
+    Some(match kind {
+        "encumbrance" => Condition::Encumbrance {
+            cmp: Cmp::Lt,
+            percent: 50,
+        },
+        "resource" => Condition::Resource {
+            resource: ResourceKind::ShadowEssence,
+            cmp: Cmp::Ge,
+            value: 1,
+        },
+        "target status" => Condition::CrtrStatus {
+            id: "stunned".to_owned(),
+            active: true,
+        },
+        "target flag" => Condition::TargetFlag {
+            flag: "hostile".to_owned(),
+            active: true,
+        },
+        "target kind" => Condition::TargetKind {
+            kind: TargetKindName::Undead,
+        },
+        "target health" => Condition::TargetHealth {
+            cmp: Cmp::Le,
+            percent: 20,
+        },
+        "creatures" => Condition::Creatures {
+            cmp: Cmp::Ge,
+            count: 1,
+            hostile: true,
+        },
+        _ => return None,
+    })
 }
 
 /// The form's name for the kind of `test`.
@@ -185,7 +235,13 @@ fn kind_of(test: &Condition) -> &'static str {
         Condition::Flag { .. } => "flag",
         Condition::Room { .. } => "room",
         Condition::Stance { .. } => "stance",
-        Condition::CrtrStatus { .. } => "creature status",
+        Condition::CrtrStatus { .. } => "target status",
+        Condition::Encumbrance { .. } => "encumbrance",
+        Condition::Resource { .. } => "resource",
+        Condition::TargetFlag { .. } => "target flag",
+        Condition::TargetKind { .. } => "target kind",
+        Condition::TargetHealth { .. } => "target health",
+        Condition::Creatures { .. } => "creatures",
         Condition::All { .. } | Condition::Any { .. } | Condition::Not { .. } => "group",
     }
 }
@@ -406,10 +462,81 @@ fn fields(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize), names: &[
         }
         Condition::Room { name, name_match } => named(ui, name, name_match, &[]),
         Condition::Stance { stance } => pick(ui, stance, &STANCES, salt("stance")),
-        Condition::CrtrStatus { id, .. } => {
-            ui.weak(format!("a creature's {id}: no character has one"));
-        }
         Condition::All { .. } | Condition::Any { .. } | Condition::Not { .. } => {}
+        beyond => fields_beyond(ui, beyond, id),
+    }
+}
+
+/// The fields of a test of Hydra's own: the encumbrance, a resource, the
+/// target, the room's creatures.
+fn fields_beyond(ui: &mut egui::Ui, test: &mut Condition, id: (usize, usize)) {
+    let salt = |what: &str| egui::Id::new(("highlight-field", id, what.to_owned()));
+    match test {
+        Condition::CrtrStatus { id, active } => {
+            let statuses: Vec<&str> = StatusName::ALL.iter().map(|s| s.as_str()).collect();
+            pick(ui, id, &statuses, salt("status"));
+            ui.checkbox(active, "on");
+            ui.weak("on the target").on_hover_text(TARGET);
+        }
+        Condition::Encumbrance { cmp, percent } => {
+            cmp_ui(ui, cmp, salt("cmp"));
+            ui.add(egui::DragValue::new(percent).range(0..=100).suffix("%"));
+        }
+        Condition::Resource {
+            resource,
+            cmp,
+            value,
+        } => {
+            choose(
+                ui,
+                resource,
+                &[
+                    (ResourceKind::ShadowEssence, "shadow essence"),
+                    (ResourceKind::ResourceWeekly, "society resource this week"),
+                    (ResourceKind::ResourceTotal, "society resource in all"),
+                    (ResourceKind::CovertArts, "covert arts charges"),
+                ],
+                salt("resource"),
+            );
+            cmp_ui(ui, cmp, salt("cmp"));
+            ui.add(egui::DragValue::new(value).range(0..=1_000_000));
+        }
+        Condition::TargetFlag { flag, active } => {
+            let flags: Vec<&str> = Classification::ALL.iter().map(|c| c.wire_name()).collect();
+            pick(ui, flag, &flags, salt("flag"));
+            ui.checkbox(active, "set");
+            ui.weak("on the target").on_hover_text(TARGET);
+        }
+        Condition::TargetKind { kind } => {
+            choose(
+                ui,
+                kind,
+                &[
+                    (TargetKindName::Undead, "undead"),
+                    (TargetKindName::Living, "living"),
+                    (TargetKindName::Noncorporeal, "noncorporeal"),
+                ],
+                salt("kind"),
+            );
+            ui.weak("the target, by the bestiary").on_hover_text(TARGET);
+        }
+        Condition::TargetHealth { cmp, percent } => {
+            ui.weak("the target's health").on_hover_text(TARGET);
+            cmp_ui(ui, cmp, salt("cmp"));
+            ui.add(egui::DragValue::new(percent).range(0..=100).suffix("%"));
+        }
+        Condition::Creatures {
+            cmp,
+            count,
+            hostile,
+        } => {
+            cmp_ui(ui, cmp, salt("cmp"));
+            ui.add(egui::DragValue::new(count).range(0..=100));
+            ui.checkbox(hostile, "that can be attacked").on_hover_text(
+                "Off: every creature in the room, the friendly and the dead among them",
+            );
+        }
+        _ => {}
     }
 }
 

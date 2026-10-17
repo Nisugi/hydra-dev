@@ -26,6 +26,7 @@ mod hub;
 pub mod injuries;
 mod input;
 pub mod inventory;
+pub mod macros;
 pub mod merge;
 mod object_menu;
 pub mod perf;

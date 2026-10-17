@@ -24,6 +24,13 @@ use crate::seat::Seat;
 /// What `.hotbar` says when it is not given a bar and a button.
 const HOTBAR_HELP: &str = "hotbar <bar> <button>: press a hotbar's button, by its id or its \
                            nickname: it sends what a click would.";
+/// Whether `rest`, after `macro`, names a macro to run, rather than one of
+/// the words the command line answers itself (`hydra-table`'s `.macro`).
+fn is_macro_run(rest: &str) -> bool {
+    let first = rest.split_whitespace().next().unwrap_or_default();
+    !first.is_empty()
+        && !["help", "list", "show", "alias"].contains(&first.to_ascii_lowercase().as_str())
+}
 
 /// Whether `rest`, a line's words after its command symbol, is `.hotbar`.
 fn is_hotbar_word(rest: &str) -> bool {
@@ -108,20 +115,29 @@ impl App {
                 continue;
             };
             for line in lines {
-                let rest = line
+                let after_symbol = line
                     .trim()
                     .strip_prefix(symbol)
                     .map(str::trim_start)
-                    .and_then(|rest| rest.get("hotbar".len()..))
                     .unwrap_or_default();
+                let (first, rest) = after_symbol
+                    .split_once(char::is_whitespace)
+                    .map_or((after_symbol, ""), |(first, rest)| (first, rest.trim()));
+                let is_macro = first.eq_ignore_ascii_case("macro");
+                // `.macro` alone, and its help, list, show and alias, are
+                // the command line's own answers: not the window's to run.
+                if is_macro && !is_macro_run(rest) {
+                    continue;
+                }
                 let pressed = {
                     let story = seat.story();
-                    match (crate::hotbars::named(rest), story.world()) {
-                        (None, _) => Err(HOTBAR_HELP.to_owned()),
-                        (Some(_), None) => {
-                            Err("Not yet: the character is not known yet.".to_owned())
+                    match (is_macro, crate::hotbars::named(rest), story.world()) {
+                        (_, _, None) => Err("Not yet: the character is not known yet.".to_owned()),
+                        (true, _, Some(world)) => character.play.macro_run(rest, &world),
+                        (false, None, _) => Err(HOTBAR_HELP.to_owned()),
+                        (false, Some(named), Some(world)) => {
+                            character.play.hotbar_press(named, &world)
                         }
-                        (Some(named), Some(world)) => character.play.hotbar_press(named, &world),
                     }
                 };
                 // A button that presses buttons would press for ever.
@@ -137,7 +153,7 @@ impl App {
                     }
                 });
                 match pressed {
-                    Ok(command) => asks.push((Arc::clone(&seat), Asked::Send(command))),
+                    Ok(command) => asks.push((Arc::clone(&seat), Asked::Chain(command))),
                     Err(why) => {
                         let said = Notice::line(NoticeKind::Warn, why).answering();
                         seat.story().push(hydra_ui::Shown::Said(said));

@@ -75,6 +75,7 @@ impl Bound {
             }
             Self::Does(Macro::Act(action)) => action.name().to_owned(),
             Self::Does(Macro::Hotbar { bar, button }) => format!("hotbar {bar} {button}"),
+            Self::Does(Macro::Run(name)) => format!("macro {name}"),
             Self::Modifier => "controller_modifier".to_owned(),
             Self::Overlay => "controller_overlay".to_owned(),
             Self::InteractMode => "interact_mode".to_owned(),

@@ -45,6 +45,10 @@ pub const LOG: &str = "log";
 pub const THEME: &str = "theme";
 /// The *Travel* page's id.
 pub const TRAVEL: &str = "travel";
+/// The *Macros* page's id.
+pub const MACROS: &str = "macros";
+/// The *Macros* page's one table: the macros.
+const MACROS_TABLE: &str = "macros";
 
 /// The *Player log* page's key for how old days are kept.
 const ARCHIVE: &str = "archive";
@@ -102,6 +106,7 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
     let mut log = page(LOG, "Player log", "the next time the character logs in");
     let mut theme = page(THEME, "Theme", "at once");
     let mut travel = page(TRAVEL, "Travel", "the next route asked for");
+    let mut macros = macros_page(dir, instance, name);
     let rows = load_file(dir, instance, name).and_then(|file| {
         Ok((
             general_rows(
@@ -132,12 +137,137 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
             travel.rows = travel_rows;
         }
         Err(why) => {
-            for page in [&mut general, &mut log, &mut theme, &mut travel] {
+            for page in [&mut general, &mut log, &mut theme, &mut travel, &mut macros] {
                 page.problem = Some(format!("Nothing here is changed while {why}"));
             }
         }
     }
-    Ok(vec![general, log, theme, travel])
+    Ok(vec![general, log, theme, travel, macros])
+}
+
+/// The *Macros* page: the character's own macros file, its macros in one
+/// table; a macro's condition is built in the window's macro editor.
+fn macros_page(dir: &Path, instance: &str, name: &str) -> Page {
+    use hydra_ui::macros::MacroFile;
+    let path = hydra_board::macros_paths(dir, Some(instance), name)[1].clone();
+    let file_name = path
+        .strip_prefix(dir)
+        .unwrap_or(&path)
+        .display()
+        .to_string();
+    let mut page = Page {
+        id: MACROS.to_owned(),
+        title: "Macros".to_owned(),
+        file: file_name,
+        takes: "at once".to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    match MacroFile::load(&path) {
+        Ok(file) => page.rows = macros_rows(&file),
+        Err(why) => page.problem = Some(format!("Nothing here is changed while {why}")),
+    }
+    page
+}
+
+/// The *Macros* page's rows.
+fn macros_rows(file: &hydra_ui::macros::MacroFile) -> Vec<Row> {
+    let macros = Row {
+        key: MACROS_TABLE.to_owned(),
+        label: "Macros".to_owned(),
+        help: "Each macro: its name, one word; its commands, with a comma or a line between \
+               them, s1.5 a wait, rt and ct the clock's, and the behaviour words such as \
+               stance; a key that runs it, as the Keys page writes one; the macro set that \
+               key is in, or none for every set; and a word that runs it from the command \
+               line. Its condition is built in the window's macro editor. Every character's \
+               macros are in macros.toml in the data folder."
+            .to_owned(),
+        kind: RowKind::Table(
+            ["Name", "Commands", "Key", "Set", "Alias"]
+                .into_iter()
+                .map(str::to_owned)
+                .collect(),
+        ),
+        value: Value::Table(
+            file.macros
+                .iter()
+                .map(|made| {
+                    vec![
+                        made.name.clone(),
+                        made.chain.clone(),
+                        made.key.clone().unwrap_or_default(),
+                        made.set.map(|set| set.to_string()).unwrap_or_default(),
+                        made.alias.clone().unwrap_or_default(),
+                    ]
+                })
+                .collect(),
+        ),
+        here: !file.macros.is_empty(),
+        from: None,
+    };
+    vec![macros]
+}
+
+/// A change to the *Macros* page: `key`'s table as the page wrote it, a
+/// JSON list of rows; `None` empties it. What was done.
+fn macros_change(
+    dir: &Path,
+    (instance, name): (&str, &str),
+    key: &str,
+    to: Option<&str>,
+) -> Result<String, String> {
+    use hydra_ui::macros::{MacroDef, MacroFile};
+    let path = hydra_board::macros_paths(dir, Some(instance), name)[1].clone();
+    let mut file = MacroFile::load(&path).map_err(|why| format!("Nothing was changed: {why}"))?;
+    let rows: Vec<Vec<String>> = match to {
+        None => Vec::new(),
+        Some(text) => serde_json::from_str(text).map_err(|why| format!("Not a table: {why}"))?,
+    };
+    let cell =
+        |row: &[String], at: usize| row.get(at).map(|s| s.trim()).unwrap_or_default().to_owned();
+    let said = match key {
+        MACROS_TABLE => {
+            let mut macros = Vec::new();
+            for row in &rows {
+                let (made_name, chain) = (cell(row, 0), cell(row, 1));
+                if made_name.is_empty() && chain.is_empty() {
+                    continue;
+                }
+                if made_name.is_empty() || made_name.contains(char::is_whitespace) {
+                    return Err(format!("A macro's name is one word: `{made_name}` is not."));
+                }
+                hydra_session::steps::steps(&chain)
+                    .map_err(|why| format!("The macro {made_name}'s commands: {why}."))?;
+                let set = match cell(row, 3).as_str() {
+                    "" => None,
+                    digit => Some(
+                        digit
+                            .parse::<u8>()
+                            .ok()
+                            .filter(|set| *set <= 9)
+                            .ok_or_else(|| format!("A set is 0 to 9: `{digit}` is not."))?,
+                    ),
+                };
+                let mut made = file.named(&made_name).cloned().unwrap_or_else(|| MacroDef {
+                    name: made_name.clone(),
+                    ..MacroDef::default()
+                });
+                made.name = made_name;
+                made.chain = chain;
+                made.key = Some(cell(row, 2)).filter(|key| !key.is_empty());
+                made.set = set;
+                made.alias = Some(cell(row, 4)).filter(|word| !word.is_empty());
+                macros.push(made);
+            }
+            file.macros = macros;
+            format!("{} macros kept.", file.macros.len())
+        }
+        other => return Err(format!("The Macros page has no setting {other}.")),
+    };
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    hydra_session::store::save_bytes(&folder, &path, file.to_toml().as_bytes())
+        .map_err(|why| format!("Not saved: {why}"))?;
+    Ok(said)
 }
 
 /// One section of `file`, or why it does not read.
@@ -891,6 +1021,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             put(&mut file, Chosen::SECTION, &chosen)?;
             said
         }
+        (MACROS, key) => macros_change(dir, (instance, name), key, to)?,
         (TRAVEL, key) if travel::memory(key).is_some() => {
             let memory = travel::memory(key).ok_or_else(|| format!("No memory {key}."))?;
             memory_change(dir, (instance, name), memory, to)?
@@ -1106,6 +1237,54 @@ mod tests {
         let kept = travel_settings(&dir, "GS3:Ashryn");
         assert_eq!(kept.0.get("fwi_trinket"), None, "not carried twice");
         assert!(kept.on("get_silvers"));
+    }
+
+    /// The Macros page writes the character's own macros file: the table of
+    /// macros, a macro's condition kept as it was.
+    #[test]
+    fn the_macros_page_writes_the_characters_own_macros_file() {
+        let dir = scratch("macros");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let rows = r#"[["barrage","stance off, rt, weapon barrage","F5","1","wb"],["flee","stance def, hide","","",""]]"#;
+        let done = apply(&dir, &change(MACROS, MACROS_TABLE, Some(rows)));
+        assert_eq!(done.said, "2 macros kept.");
+        let path = hydra_board::macros_paths(&dir, Some("Prime"), "Ashryn")[1].clone();
+        let mut kept = hydra_ui::macros::MacroFile::load(&path).expect("reads");
+        kept.macros[0].when = Some(hydra_ui::condition::Condition::RtActive);
+        hydra_board::keep_macro(&path, &kept.macros[0], Some("barrage")).expect("kept");
+        let rows = r#"[["barrage","stance off, rt, weapon barrage","F5","1","wb"],["flee","stance def, hide","","",""]]"#;
+        let done = apply(&dir, &change(MACROS, MACROS_TABLE, Some(rows)));
+        assert_eq!(done.said, "2 macros kept.");
+        let (file, problems) = hydra_board::macros_for(&dir, Some("Prime"), "Ashryn");
+        assert!(problems.is_empty(), "{problems:?}");
+        let barrage = file.named("barrage").expect("kept");
+        assert_eq!(
+            (
+                barrage.key.as_deref(),
+                barrage.set,
+                barrage.alias.as_deref()
+            ),
+            (Some("F5"), Some(1), Some("wb"))
+        );
+        assert_eq!(
+            barrage.when,
+            Some(hydra_ui::condition::Condition::RtActive),
+            "the condition is the editor's, kept through the table"
+        );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        let shown = row(&pages, MACROS, MACROS_TABLE).expect("row");
+        assert!(matches!(&shown.kind, RowKind::Table(heads) if heads[1] == "Commands"));
+        // Commands that read wrong are refused; a set past 9 is refused.
+        let refused = apply(
+            &dir,
+            &change(MACROS, MACROS_TABLE, Some(r#"[["bad","s1, rt","","",""]]"#)),
+        );
+        assert!(refused.said.contains("commands"), "{}", refused.said);
+        let refused = apply(
+            &dir,
+            &change(MACROS, MACROS_TABLE, Some(r#"[["x","look","F1","12",""]]"#)),
+        );
+        assert!(refused.said.contains("0 to 9"), "{}", refused.said);
     }
 
     /// A memory on the Travel page is the travel file's own: set from the

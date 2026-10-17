@@ -11,6 +11,10 @@ use super::App;
 use crate::hotbar_editor::{Asked, Folder};
 use crate::seat::Seat;
 
+/// What the hotbar editor is drawn over: the bars, each with whether it is
+/// the character's own; the seat; the icons folder; the macros' names.
+pub(super) type EditorBars = (Vec<(Bar, bool)>, Option<Arc<Seat>>, Folder, Vec<String>);
+
 impl App {
     /// The character the editor works through, and whether its own bars
     /// are shown: the character Settings shows, while it plays; with
@@ -35,15 +39,21 @@ impl App {
         &mut self,
         context: &egui::Context,
         session: Option<(u32, bool)>,
-    ) -> (Vec<(Bar, bool)>, Option<Arc<Seat>>, Folder) {
+    ) -> EditorBars {
         let Some((session, own)) = session else {
-            return (Vec::new(), None, Folder::default());
+            return (Vec::new(), None, Folder::default(), Vec::new());
         };
         let Some(character) = self.characters.get_mut(&session) else {
-            return (Vec::new(), None, Folder::default());
+            return (Vec::new(), None, Folder::default(), Vec::new());
         };
         let hotbars = character.play.hotbars_mut();
         hotbars.fresh(Some(context));
+        let macros: Vec<String> = hotbars
+            .macros
+            .macros
+            .iter()
+            .map(|made| made.name.clone())
+            .collect();
         let bars: Vec<(Bar, bool)> = hotbars
             .file
             .bars
@@ -54,7 +64,7 @@ impl App {
         let seat = Arc::clone(&character.seat);
         // The folder as last listed, once a second: not listed every frame.
         let folder = self.icon_folder_of(Some(session), std::time::Instant::now());
-        (bars, Some(seat), folder)
+        (bars, Some(seat), folder, macros)
     }
 
     /// Do what the editor asked, on `session`'s hotbars, and tell it what
@@ -67,6 +77,44 @@ impl App {
         };
         let hotbars = character.play.hotbars_mut();
         match asked {
+            Asked::Lift { name, chain } => {
+                let path = hydra_board::macros_paths(
+                    &self.data,
+                    character.seat.instance.as_deref(),
+                    &character.seat.name,
+                )[1]
+                .clone();
+                let kept = hydra_ui::macros::MacroFile::load(&path).and_then(|mut file| {
+                    let made = hydra_ui::macros::MacroDef {
+                        name: name.clone(),
+                        chain,
+                        ..hydra_ui::macros::MacroDef::default()
+                    };
+                    match file
+                        .macros
+                        .iter_mut()
+                        .find(|had| had.name.eq_ignore_ascii_case(&name))
+                    {
+                        Some(had) => *had = made,
+                        None => file.macros.push(made),
+                    }
+                    let folder = path
+                        .parent()
+                        .map(std::path::Path::to_path_buf)
+                        .unwrap_or_default();
+                    hydra_session::store::save_bytes(&folder, &path, file.to_toml().as_bytes())
+                        .map_err(|why| why.to_string())
+                });
+                match kept {
+                    Ok(()) => {
+                        hotbars.reload();
+                        self.hotbar_editor.said(format!(
+                            "{name} is a macro now, in the character's own macros file: save the bar to have the button run it."
+                        ));
+                    }
+                    Err(why) => self.hotbar_editor.said(format!("Not lifted: {why}")),
+                }
+            }
             Asked::Save { bar, own, was } => {
                 let was = was.as_ref().map(|(name, own)| (name.as_str(), *own));
                 match hotbars.save_bar(&bar, own, was) {

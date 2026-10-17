@@ -49,31 +49,10 @@ pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice
                 ui.close();
             }
         };
-        let page = |page| Choice::Settings(Some(page));
-        open(
-            ui,
-            "Cards",
-            "What every character's card on the hub shows, and how it is laid out",
-            page(Outside::Cards),
-        );
-        open(
-            ui,
-            "Hotbars",
-            "Your own bars of buttons, restyled by the character's state",
-            page(Outside::Hotbars),
-        );
-        open(
-            ui,
-            "Map",
-            "The whole map: any area, a room found, and where everyone stands",
-            Choice::Open(Tool::Map),
-        );
-        open(
-            ui,
-            "Packs",
-            "Pictures to fetch: frames, the Injuries doll, compasses",
-            page(Outside::Packs),
-        );
+        let (before, after) = entries();
+        for (name, hover, choice) in before {
+            open(ui, name, hover, choice);
+        }
         let mut on = perf;
         if ui
             .checkbox(&mut on, "Performance")
@@ -86,37 +65,9 @@ pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice
             asked.set(Some(Choice::Performance(on)));
             ui.close();
         }
-        open(
-            ui,
-            "Reports",
-            "Every report the ledger answers, for any character",
-            Choice::Open(Tool::Reports),
-        );
-        open(
-            ui,
-            "Settings",
-            "Hydra's own settings, the keys, and each character's",
-            Choice::Settings(None),
-        );
-        open(
-            ui,
-            "Survey",
-            "The map a survey is making, drawn as its rooms are walked",
-            Choice::Open(Tool::Survey),
-        );
-        open(
-            ui,
-            "Themes",
-            "Make a theme: its colours and its shape",
-            page(Outside::Themes),
-        );
-        open(
-            ui,
-            "Triggers",
-            "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
-             a command sent",
-            page(Outside::Triggers),
-        );
+        for (name, hover, choice) in after {
+            open(ui, name, hover, choice);
+        }
         let hover = "The web page's address, and a code a phone scans to open it";
         match web {
             Web::Shown { on, served } => {
@@ -132,18 +83,84 @@ pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice
                     ui.close();
                 }
             }
-            Web::Page => open(ui, "Web page", hover, page(Outside::Web)),
+            Web::Page => open(ui, "Web page", hover, Choice::Settings(Some(Outside::Web))),
         }
     });
     asked.into_inner()
 }
 
+/// One entry: its name, its hover, and what it asks.
+type Entry = (&'static str, &'static str, Choice);
+
+/// The entries before the *Performance* switch, and those after it, in
+/// the order read.
+fn entries() -> ([Entry; 5], [Entry; 5]) {
+    let page = |page| Choice::Settings(Some(page));
+    let before = [
+        (
+            "Cards",
+            "What every character's card on the hub shows, and how it is laid out",
+            page(Outside::Cards),
+        ),
+        (
+            "Hotbars",
+            "Your own bars of buttons, restyled by the character's state",
+            page(Outside::Hotbars),
+        ),
+        (
+            "Macros",
+            "Chains of commands with the logic, each a key, a word and a button",
+            page(Outside::Macros),
+        ),
+        (
+            "Map",
+            "The whole map: any area, a room found, and where everyone stands",
+            Choice::Open(Tool::Map),
+        ),
+        (
+            "Packs",
+            "Pictures to fetch: frames, the Injuries doll, compasses",
+            page(Outside::Packs),
+        ),
+    ];
+    let after = [
+        (
+            "Reports",
+            "Every report the ledger answers, for any character",
+            Choice::Open(Tool::Reports),
+        ),
+        (
+            "Settings",
+            "Hydra's own settings, the keys, and each character's",
+            Choice::Settings(None),
+        ),
+        (
+            "Survey",
+            "The map a survey is making, drawn as its rooms are walked",
+            Choice::Open(Tool::Survey),
+        ),
+        (
+            "Themes",
+            "Make a theme: its colours and its shape",
+            page(Outside::Themes),
+        ),
+        (
+            "Triggers",
+            "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
+             a command sent",
+            page(Outside::Triggers),
+        ),
+    ];
+    (before, after)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     /// Every entry, in the order the Menu reads.
-    pub(crate) const ENTRIES: [&str; 11] = [
+    pub(crate) const ENTRIES: [&str; 12] = [
         "Cards",
         "Hotbars",
+        "Macros",
         "Map",
         "Packs",
         "Performance",

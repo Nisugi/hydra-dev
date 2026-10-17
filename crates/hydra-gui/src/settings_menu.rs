@@ -47,6 +47,8 @@ pub(crate) enum Outside {
     Themes,
     /// The hotbar editor, over the character's bars and everyone's.
     Hotbars,
+    /// The macro editor, over the character's macros and everyone's.
+    Macros,
     /// The cards' editor.
     Cards,
     /// The packs the studio's catalogue offers.
@@ -70,6 +72,7 @@ impl Outside {
             Outside::Triggers => "triggers",
             Outside::Themes => "themes",
             Outside::Hotbars => "hotbars",
+            Outside::Macros => "macros",
             Outside::Cards => "cards",
             Outside::Packs => "packs",
             Outside::Web => "web",
@@ -82,6 +85,7 @@ impl Outside {
             Outside::Triggers => "Triggers",
             Outside::Themes => "Themes",
             Outside::Hotbars => "Hotbars",
+            Outside::Macros => "Macros",
             Outside::Cards => "Cards",
             Outside::Packs => "Packs",
             Outside::Web => "Web page",
@@ -94,6 +98,7 @@ impl Outside {
             Outside::Triggers,
             Outside::Themes,
             Outside::Hotbars,
+            Outside::Macros,
             Outside::Cards,
             Outside::Packs,
             Outside::Web,
@@ -613,6 +618,7 @@ impl SettingsMenu {
         titles.push((KEYS, "Keys"));
         titles.push((CONTROLLER, "Controller"));
         titles.push((Outside::Hotbars.id(), Outside::Hotbars.title()));
+        titles.push((Outside::Macros.id(), Outside::Macros.title()));
         titles.extend(everyones());
         let mut asked = None;
         ui.horizontal_top(|ui| {

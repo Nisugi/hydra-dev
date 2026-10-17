@@ -12,6 +12,7 @@ mod button;
 pub(crate) mod icon;
 mod said;
 
+pub(crate) use button::{Caught, caught, countdown_ui, optional};
 pub(crate) use icon::{Adding, Folder};
 
 use std::collections::BTreeSet;
@@ -35,12 +36,22 @@ pub(crate) enum Asked {
     Remove { name: String, own: bool },
     /// Copy a file into the icons folder: a sheet, named so, or an image.
     CopyIn(Adding),
+    /// Lift a button's command into a macro of this name, in the
+    /// character's own macros file, which the button then names.
+    Lift {
+        /// The macro's name: the button's id.
+        name: String,
+        /// Its chain: the button's command.
+        chain: String,
+    },
 }
 
 /// What the editor is drawn over: the character's bars, each with whether
 /// it is the character's own; the character, and its state now.
 pub(crate) struct View<'a, 'w> {
     pub(crate) bars: Vec<(Bar, bool)>,
+    /// The macros a button may name, by name.
+    pub(crate) macros: Vec<String>,
     /// The character, by name; none while no character is in Hydra.
     pub(crate) character: Option<&'a str>,
     pub(crate) world: Option<&'a World<'w>>,
@@ -205,8 +216,15 @@ impl Editor {
             egui::Id::new("hotbar-editor-preview"),
         );
         ui.separator();
-        self.button
-            .show(ui, &mut self.draft, view.world, (&self.names, &view.folder));
+        if let Some((name, chain)) = self.button.show(
+            ui,
+            &mut self.draft,
+            view.world,
+            (&self.names, &view.folder),
+            &view.macros,
+        ) {
+            asked.push(Asked::Lift { name, chain });
+        }
         ui.separator();
         ui.horizontal(|ui| {
             let changed = self.changed();

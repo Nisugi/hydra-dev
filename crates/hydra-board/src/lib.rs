@@ -16,6 +16,7 @@ pub mod disk;
 pub mod highlights;
 pub mod hotbars;
 pub mod kept;
+pub mod macros;
 pub mod merchants;
 pub mod own;
 pub mod pad;
@@ -30,6 +31,9 @@ use hydra_ui::theme::Token;
 
 pub use highlights::{Called, Highlights};
 pub use hotbars::{button_lines, hotbar_command, hotbars_for, hotbars_paths};
+pub use macros::{
+    keep as keep_macro, macro_chain, macros_for, macros_paths, remove as remove_macro,
+};
 pub use own::{
     RECORD_ENV, keeps_player_log, records_sessions, starts_fresh_after, updates, web_page,
     web_page_port,

@@ -450,6 +450,110 @@ fn triggers_editor() {
     guide_picture(&mut harness, "triggers_editor");
 }
 
+/// The Macros page: the editor over a macro with its key, its commands
+/// read back, and its condition.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn macros_page() {
+    use hydra_ui::condition::{Cmp, Condition, VitalKind, VitalUnit};
+    use hydra_ui::macros::MacroDef;
+    let barrage = MacroDef {
+        name: "barrage".to_owned(),
+        chain: "stance off
+rt
+weapon barrage"
+            .to_owned(),
+        key: Some("F5".to_owned()),
+        set: Some(1),
+        alias: Some("wb".to_owned()),
+        when: Some(Condition::Vital {
+            vital: VitalKind::Stamina,
+            cmp: Cmp::Ge,
+            value: 60,
+            unit: VitalUnit::Absolute,
+        }),
+        ..MacroDef::default()
+    };
+    let flee = MacroDef {
+        name: "flee".to_owned(),
+        chain: "stance def, hide".to_owned(),
+        key: Some("F6".to_owned()),
+        ..MacroDef::default()
+    };
+    let view = crate::macro_editor::View {
+        macros: vec![(barrage, true), (flee, false)],
+        character: Some("Ashryn"),
+        world: None,
+    };
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 560.0))
+        .build_ui_state(
+            |ui, editor: &mut crate::macro_editor::Editor| {
+                let _ = editor.show(ui, &view);
+            },
+            crate::macro_editor::Editor::default(),
+        );
+    harness.run();
+    harness.get_by_label("barrage  [own]").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, "macros_page");
+}
+
+/// The hotbar editor over a bar whose button runs a macro.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn hotbar_macro() {
+    use hydra_ui::hotbar::{Bar, Button};
+    let bar = Bar {
+        name: "combat".to_owned(),
+        rows: Some(1),
+        columns: Some(4),
+        buttons: vec![
+            Button {
+                id: "barrage".to_owned(),
+                label: "Barrage".to_owned(),
+                macro_name: Some("barrage".to_owned()),
+                ..Button::default()
+            },
+            Button {
+                id: "hide".to_owned(),
+                label: "Hide".to_owned(),
+                command: "hide".to_owned(),
+                ..Button::default()
+            },
+        ],
+        ..Bar::default()
+    };
+    let view = crate::hotbar_editor::View {
+        bars: vec![(bar, true)],
+        macros: vec!["barrage".to_owned(), "flee".to_owned()],
+        character: Some("Ashryn"),
+        world: None,
+        folder: crate::hotbar_editor::icon::Folder::default(),
+    };
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .build_ui_state(
+            |ui, editor: &mut crate::hotbar_editor::Editor| {
+                let _ = editor.show(ui, &view);
+            },
+            crate::hotbar_editor::Editor::default(),
+        );
+    harness.run();
+    harness.get_by_label("combat  [own]").click();
+    harness.run();
+    // The bar's preview shows the button too: the chooser's is the last.
+    if let Some(chooser) = harness.get_all_by_label("Barrage").last() {
+        chooser.click();
+    }
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, "hotbar_macro");
+}
+
 /// The trigger editor's New, open on the kinds of trigger.
 #[test]
 #[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]

@@ -174,6 +174,14 @@ impl Widget {
 pub(crate) enum Clicked {
     /// A line to send, as if typed: a compass's direction.
     Send(String),
+    /// A hotbar's button clicked: pressed as `.hotbar` presses it, its
+    /// chain run as its state chooses.
+    Press {
+        /// The bar.
+        bar: String,
+        /// The button's id.
+        id: String,
+    },
     /// A line the game gave, to send when clicked: a dialog's button, its
     /// own quick link. Checked before it goes ([`Asked::FromGame`]).
     ///

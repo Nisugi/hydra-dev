@@ -8,8 +8,9 @@
 //! and every key egui has no name for, and hands the press here, so a numpad
 //! key is never taken for its digit and Pause can be bound.
 //!
-//! A send macro's commands are typed with `\r` between them, as the file
-//! writes them and Wrayth's players write them.
+//! A send macro's commands are typed with a comma between them, or `\r`
+//! as the file writes them and Wrayth's players write them; `s1.5` waits,
+//! `rt` and `ct` wait on the clock (`hydra_session::steps`).
 //!
 //! **Every character's keys, or one character's**: the
 //! page is Hydra's, and changes every character's keybinds file, or a
@@ -143,7 +144,7 @@ impl Kind {
 
     fn of(made: &Macro) -> Self {
         match made {
-            Macro::Send(_) | Macro::Hotbar { .. } => Self::Send,
+            Macro::Send(_) | Macro::Hotbar { .. } | Macro::Run(_) => Self::Send,
             Macro::Fill(_) => Self::Fill,
             Macro::Act(_) => Self::Act,
         }
@@ -247,7 +248,10 @@ impl KeysPage {
         {
             asked = Some(KeyChange::NumpadAlways(always));
         }
-        ui.weak("Commands are sent one after another with \\r between them; s1.5 waits a second and a half.");
+        ui.weak(
+            "Commands one after another with a comma between them; s1.5 waits a second and a \
+             half; rt and ct wait for the roundtime and the cast roundtime.",
+        );
         // Above the list, which Hydra's own keys make long: a key being
         // added is in sight while it is bound.
         if self.waiting == Some(Waiting::New) {

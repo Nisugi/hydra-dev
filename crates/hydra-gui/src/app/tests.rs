@@ -181,37 +181,25 @@ fn a_bound_key_sends_on_its_window() {
     );
 }
 
-/// The commands a key's macro sends, in order: those before a wait at
-/// once, the rest once it is over, and a wait's frame asked for.
+/// A key's macro is a chain the session runs, its waits the session's:
+/// the window keeps nothing back. A seat with no session sends each
+/// command at once, in order, and a chain that reads wrong sends nothing.
 #[test]
-fn a_macro_waits_between_its_commands() {
+fn a_macro_is_a_chain_the_session_runs() {
     let data = data("waits");
     let (mut app, seat, mut lines, _runtime) = ashryn(&data);
     let seats = [Arc::clone(&seat)];
     let now = Instant::now();
-    let made = Macro::Send("stance off\rprep 118\rs1.5\rcast\rs1\rstance def".to_owned());
-    app.send_macro(&seat, &made, now);
-    assert_eq!(sent(&mut lines), ["stance off", "prep 118"]);
+    let made = Macro::Send("stance off, prep 118, s1.5, cast, rt, stance def".to_owned());
+    App::send_macro(&seat, &made);
     assert_eq!(
-        app.send_due(&seats, now + Duration::from_millis(1400)),
-        Some(Duration::from_millis(100)),
-        "nothing yet, and a frame asked for when the first is due"
+        sent(&mut lines),
+        ["stance off", "prep 118", "cast", "stance def"],
+        "an idle seat, with no session to run the chain, sends its commands"
     );
-    assert_eq!(
-        app.send_due(&seats, now + Duration::from_millis(1500)),
-        Some(Duration::from_secs(1))
-    );
-    assert_eq!(sent(&mut lines), ["cast"]);
     assert_eq!(app.send_due(&seats, now + Duration::from_secs(3)), None);
-    assert_eq!(sent(&mut lines), ["stance def"]);
-
-    // A command due on a character that has gone is dropped, not kept for
-    // a seat that may be given out again; the wait it was in is over.
-    let now = Instant::now();
-    app.send_macro(&seat, &Macro::Send("s1\rhide".to_owned()), now);
-    assert_eq!(app.send_due(&[], now + Duration::from_secs(2)), None);
-    assert_eq!(app.send_due(&seats, now + Duration::from_secs(3)), None);
-    assert!(sent(&mut lines).is_empty(), "gone: its hide is dropped");
+    App::send_macro(&seat, &Macro::Send("s1, rt".to_owned()));
+    assert!(sent(&mut lines).is_empty(), "nothing to send");
 }
 
 /// A key that fills the input puts its text there, not sent, the cursor

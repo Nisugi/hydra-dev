@@ -15,9 +15,9 @@
 //! the one meant: `go n` over `go`.
 //!
 //! **The target** is commands and waits, as a key macro's
-//! ([`crate::steps`]): `\r` between two commands, written as the two
-//! characters, and a piece `s1.5` a wait of a second and a half. `\?` is the
-//! rest:
+//! ([`crate::steps`]): a comma, or `\r` written as the two characters,
+//! between two commands, a piece `s1.5` a wait of a second and a half, `rt`
+//! and `ct` the clock's. `\?` is the rest:
 //!
 //! - no rest: each `\?` is dropped;
 //! - a target with a `\?`: each is the rest; a command `;e… "\?"`, run by
@@ -212,10 +212,9 @@ fn fitting<'a>(
 /// `target`'s steps with `rest` put where it says; and the rest, when it
 /// had nowhere to go.
 fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), String> {
-    let mut pieces: Vec<String> = target
-        .replace(BREAK, "\r")
-        .split(['\r', '\n'])
-        .map(str::to_owned)
+    let mut pieces: Vec<String> = steps::pieces(&target.replace(BREAK, "\r"))
+        .into_iter()
+        .map(|piece| piece.replace(',', "\\,"))
         .collect();
     let mut dropped = None;
     if rest.is_empty() {
@@ -234,7 +233,9 @@ fn expanded(target: &str, rest: &str) -> Result<(Vec<Step>, Option<String>), Str
         let commands: Vec<usize> = pieces
             .iter()
             .enumerate()
-            .filter(|(_, piece)| !piece.trim().is_empty() && steps::wait(piece.trim()).is_none())
+            .filter(|(_, piece)| {
+                steps::steps(piece).is_ok_and(|steps| steps.iter().any(Step::sends))
+            })
             .map(|(at, _)| at)
             .collect();
         match commands.as_slice() {
@@ -399,6 +400,7 @@ mod tests {
             .map(|step| match step {
                 Step::Line(line) => line.clone(),
                 Step::Wait(wait) => format!("wait {}ms", wait.as_millis()),
+                other => steps::said(std::slice::from_ref(other)),
             })
             .collect();
         Some((steps, expanded.dropped))

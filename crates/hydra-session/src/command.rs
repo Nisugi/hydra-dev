@@ -497,7 +497,6 @@ impl SessionHandle {
     /// Send an alias's commands as typed, in order; from its first wait on,
     /// on a task of its own, which [`Self::clear_queue`] stops.
     async fn run_alias(&self, expanded: crate::alias::Expanded) -> Outcome {
-        use crate::steps::Step;
         if let Some(rest) = &expanded.dropped {
             self.say_unlogged(
                 crate::Notice::line(
@@ -511,13 +510,47 @@ impl SessionHandle {
                 .answering(),
             );
         }
+        // What an alias makes is sent as typed, and is never expanded again.
+        self.run_steps(expanded.steps, false).await
+    }
+
+    /// Run a chain: each command sent -- through the aliases when `typed`,
+    /// as typed otherwise -- a wait slept, `rt` and `ct` waited out on the
+    /// model's clock, a behaviour carried out. Whatever comes before the
+    /// first wait goes now and its outcome is answered; the rest runs in a
+    /// task of its own, stopped with everything else a typed line set going
+    /// ([`Self::stopping`]).
+    ///
+    /// Boxed: a typed command may be an alias, whose chain runs through
+    /// here again.
+    #[must_use]
+    pub fn run_steps(
+        &self,
+        steps: Vec<crate::steps::Step>,
+        typed: bool,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Outcome> + Send + '_>> {
+        Box::pin(self.run_steps_now(steps, typed))
+    }
+
+    async fn run_steps_now(&self, steps: Vec<crate::steps::Step>, typed: bool) -> Outcome {
+        use crate::steps::Step;
         let mut outcome = Outcome::Claimed;
-        let mut steps = expanded.steps.into_iter();
+        let mut steps = steps.into_iter();
         while let Some(step) = steps.next() {
             match step {
-                Step::Line(line) => outcome = self.send_as_typed(&line).await,
-                Step::Wait(wait) => {
-                    let rest: Vec<Step> = std::iter::once(Step::Wait(wait)).chain(steps).collect();
+                Step::Line(line) => outcome = self.send_line(&line, typed).await,
+                Step::Behaviour { word, rest } => {
+                    let stopped = self.stopping();
+                    match self.behave(&word, &rest, typed, &stopped).await {
+                        Ok(went) => outcome = went,
+                        Err(why) => {
+                            self.chain_stopped(&why);
+                            return outcome;
+                        }
+                    }
+                }
+                waits @ (Step::Wait(_) | Step::Roundtime | Step::Casttime) => {
+                    let rest: Vec<Step> = std::iter::once(waits).chain(steps).collect();
                     let stopped = self
                         .alias_waits
                         .lock()
@@ -526,6 +559,9 @@ impl SessionHandle {
                     let handle = self.clone();
                     tokio::spawn(async move {
                         for step in rest {
+                            if stopped.is_cancelled() {
+                                return;
+                            }
                             match step {
                                 Step::Wait(wait) => {
                                     tokio::select! {
@@ -533,11 +569,18 @@ impl SessionHandle {
                                         () = tokio::time::sleep(wait) => {}
                                     }
                                 }
+                                Step::Roundtime => handle.clock_clear(&stopped, false).await,
+                                Step::Casttime => handle.clock_clear(&stopped, true).await,
                                 Step::Line(line) => {
-                                    if stopped.is_cancelled() {
+                                    let _ = handle.send_line(&line, typed).await;
+                                }
+                                Step::Behaviour { word, rest } => {
+                                    if let Err(why) =
+                                        handle.behave(&word, &rest, typed, &stopped).await
+                                    {
+                                        handle.chain_stopped(&why);
                                         return;
                                     }
-                                    let _ = handle.send_as_typed(&line).await;
                                 }
                             }
                         }
@@ -549,6 +592,74 @@ impl SessionHandle {
         outcome
     }
 
+    /// One command of a chain: through the aliases when `typed`, else as
+    /// typed.
+    async fn send_line(&self, line: &str, typed: bool) -> Outcome {
+        if typed {
+            self.send_typed(line).await
+        } else {
+            self.send_as_typed(line).await
+        }
+    }
+
+    /// A behaviour word of a chain, carried out (`crate::behaviour`); a
+    /// word with no behaviour yet is sent as the command it reads as.
+    /// `Err`: why it could not, said, and the chain stops.
+    async fn behave(
+        &self,
+        word: &str,
+        rest: &str,
+        typed: bool,
+        stopped: &tokio_util::sync::CancellationToken,
+    ) -> Result<Outcome, String> {
+        if word == "stance" {
+            return crate::behaviour::stance(self, rest, stopped)
+                .await
+                .map(|()| Outcome::Claimed);
+        }
+        let line = if rest.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{word} {rest}")
+        };
+        Ok(self.send_line(&line, typed).await)
+    }
+
+    /// Why a chain stopped, said in the story.
+    fn chain_stopped(&self, why: &str) {
+        self.say_unlogged(
+            crate::Notice::line(crate::NoticeKind::Warn, format!("Not run: {why}")).answering(),
+        );
+    }
+
+    /// Wait until the model's roundtime -- or, `cast`, its cast roundtime
+    /// -- is over, looking every quarter second, no longer than
+    /// [`crate::steps::LONGEST_WAIT`]; or until `stopped`.
+    pub(crate) async fn clock_clear(
+        &self,
+        stopped: &tokio_util::sync::CancellationToken,
+        cast: bool,
+    ) {
+        let by = tokio::time::Instant::now() + crate::steps::LONGEST_WAIT;
+        while tokio::time::Instant::now() < by {
+            let Some(snapshot) = self.snapshot().await else {
+                return;
+            };
+            let running = if cast {
+                snapshot.state.in_casttime()
+            } else {
+                snapshot.state.in_roundtime()
+            };
+            if running != Some(true) {
+                return;
+            }
+            tokio::select! {
+                () = stopped.cancelled() => return,
+                () = tokio::time::sleep(Duration::from_millis(250)) => {}
+            }
+        }
+    }
+
     /// A line as the player typed it, past the aliases. Hydra's, by its
     /// symbol; then Lich's, by Lich's symbol, or, while the player's Lich
     /// runs, any line, for its aliases and hooks, and Lich sends what it
@@ -557,7 +668,12 @@ impl SessionHandle {
     /// straight through, and the game paces what it is sent. Waiting for each
     /// answer, a key held on `look` was still being sent seconds after it was
     /// let go. Only Hydra's own lines ([`Self::send`]) wait in the queue.
-    async fn send_as_typed(&self, line: &str) -> Outcome {
+    ///
+    /// A line sent on another character by `.to` or `.all` comes here on
+    /// that character: typed there, Lich included, but never through its
+    /// aliases, so two characters' aliases cannot pass a line back and
+    /// forth without end.
+    pub async fn send_as_typed(&self, line: &str) -> Outcome {
         if self.claim(line, Origin::Player).is_some() {
             return Outcome::Claimed;
         }
@@ -570,7 +686,7 @@ impl SessionHandle {
         {
             return Outcome::Claimed;
         }
-        if self.lich_running() {
+        if self.lich_takes_typing() {
             return self.hand_to_lich(line);
         }
         match self.write_now(line, Origin::Player).await {

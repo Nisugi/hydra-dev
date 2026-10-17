@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use hydra_ui::condition::World;
 use hydra_ui::hotbar::{Bar, FILE, HotbarFile};
+use hydra_ui::macros::{MacroFile, Runs};
 
 /// The file of the character `name` on `instance`, beside its layout.
 #[must_use]
@@ -18,13 +19,28 @@ pub fn character_path(layouts: &Path, instance: Option<&str>, name: &str) -> Pat
 /// # Errors
 ///
 /// No such bar or button, or a button that sends nothing.
-pub fn press(file: &HotbarFile, bar: &str, key: &str, world: &World<'_>) -> Result<String, String> {
+pub fn press(
+    file: &HotbarFile,
+    (macros, runs): (&MacroFile, &mut Runs),
+    bar: &str,
+    key: &str,
+    world: &World<'_>,
+) -> Result<String, String> {
     let found: &Bar = file
         .bar(bar)
         .ok_or_else(|| format!("There is no hotbar {bar}."))?;
     let button = found
         .button(key)
         .ok_or_else(|| format!("The hotbar {} has no button {key}.", found.name))?;
+    // A button that names a macro runs the macro: its chain, its states.
+    if let Some(name) = button
+        .macro_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        return crate::macros::macro_chain(macros, name, world, (runs, std::time::Instant::now()));
+    }
     let command = button.look(world).command;
     if command.trim().is_empty() {
         return Err(format!("The button {} sends nothing.", button.id));
@@ -70,11 +86,12 @@ pub fn hotbars_paths(data: &Path, instance: Option<&str>, name: &str) -> [PathBu
 /// another.
 pub fn hotbar_command(
     file: &HotbarFile,
+    macros: (&MacroFile, &mut Runs),
     (bar, key): (&str, &str),
     world: &World<'_>,
     symbol: char,
 ) -> Result<String, String> {
-    let command = press(file, bar, key, world)?;
+    let command = press(file, macros, bar, key, world)?;
     if presses_another(&command, symbol) {
         return Err("Not sent: a hotbar button never presses another.".to_owned());
     }

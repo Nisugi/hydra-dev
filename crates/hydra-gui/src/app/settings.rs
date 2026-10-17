@@ -14,6 +14,16 @@ use crate::settings_menu::{MenuAsked, MenuView, Outside, Tool};
 /// The settings menu's key among the windows' places.
 const SETTINGS: &str = "settings";
 
+/// The character an editor works through, and whether its own files are
+/// shown; none while no character it could work through plays.
+type Shown = Option<(u32, bool)>;
+
+/// The character's name an editor shows its own files under: none while
+/// everyone's alone are shown.
+fn own_name(shown: Shown, seat: &crate::seat::Seat) -> Option<&str> {
+    shown.filter(|(_, own)| *own).map(|_| seat.name.as_str())
+}
+
 /// The settings menu's native window.
 pub(super) fn viewport() -> egui::ViewportId {
     crate::settings_menu::viewport()
@@ -100,14 +110,9 @@ impl App {
         }
         // What the editor showing draws from, read before the menu's view
         // holds the window's own.
-        let trigger_file =
-            (showing == Some(Outside::Triggers)).then(|| self.sessions.highlights().file());
-        let hotbar_session = if showing == Some(Outside::Hotbars) {
-            self.hotbar_session()
-        } else {
-            None
-        };
-        let (bars, hotbar_seat, folder) = self.hotbar_bars(context, hotbar_session);
+        let (trigger_file, (hotbar_session, macro_session)) = self.editor_files(showing);
+        let (bars, hotbar_seat, folder, macro_names) = self.hotbar_bars(context, hotbar_session);
+        let (macro_defs, macro_seat) = self.macro_defs(context, macro_session);
         let gathered = self.gather();
         let (values, world) = (gathered.tried.values(), gathered.tried.world());
         // The hotbar editor's character, copied: no story is held while the
@@ -117,11 +122,17 @@ impl App {
         let hotbar_world = hotbar_tried.world();
         let hotbar_view = hotbar_seat.as_ref().map(|seat| crate::hotbar_editor::View {
             bars,
-            character: hotbar_session
-                .filter(|(_, own)| *own)
-                .map(|_| seat.name.as_str()),
+            macros: macro_names,
+            character: own_name(hotbar_session, seat),
             world: hotbar_world.as_ref(),
             folder,
+        });
+        let macro_tried = Tried::of(macro_seat.as_deref());
+        let macro_world = macro_tried.world();
+        let macro_view = macro_seat.as_ref().map(|seat| crate::macro_editor::View {
+            macros: macro_defs,
+            character: own_name(macro_session, seat),
+            world: macro_world.as_ref(),
         });
         let none = crate::fonts::Names::default();
         let fonts = self.font_names.as_ref().unwrap_or(&none);
@@ -165,9 +176,11 @@ impl App {
             triggers: &mut self.highlighter,
             themes: (&mut self.themer, &self.themes),
             hotbars: &mut self.hotbar_editor,
+            macros: &mut self.macro_editor,
             cards: (&mut self.cards, &glance.seats),
             trigger_file: trigger_file.as_deref(),
             hotbar_view: hotbar_view.as_ref(),
+            macro_view: macro_view.as_ref(),
             fonts,
             web_at: glance.web_at.as_ref(),
             asked: EditorsAsked::default(),
@@ -186,17 +199,47 @@ impl App {
             },
         );
         let editors_asked = editors.asked;
-        self.settings_done(closed, asked, editors_asked, hotbar_session);
+        self.settings_done(
+            closed,
+            asked,
+            editors_asked,
+            (hotbar_session, macro_session),
+        );
+    }
+
+    /// What the editor showing draws from: the triggers, once read, while
+    /// their page shows; the character the hotbar editor and the macro
+    /// editor each work through, while its page shows; none for a page not
+    /// showing.
+    fn editor_files(
+        &self,
+        showing: Option<Outside>,
+    ) -> (
+        Option<Arc<hydra_ui::highlight::HighlightFile>>,
+        (Shown, Shown),
+    ) {
+        let trigger_file =
+            (showing == Some(Outside::Triggers)).then(|| self.sessions.highlights().file());
+        let shown = |page| {
+            (showing == Some(page))
+                .then(|| self.hotbar_session())
+                .flatten()
+        };
+        (
+            trigger_file,
+            (shown(Outside::Hotbars), shown(Outside::Macros)),
+        )
     }
 
     /// The Settings window drawn: closed, when `closed`; what the menu and
-    /// the editors asked, done, the hotbar editor's through `hotbars`.
+    /// the editors asked, done, the hotbar editor's through `hotbars` and
+    /// the macro editor's through `macros`.
     fn settings_done(
         &mut self,
         closed: bool,
         asked: Vec<MenuAsked>,
         editors: EditorsAsked,
-        hotbars: Option<(u32, bool)>,
+        (hotbars, macros): (Shown, Shown),
     ) {
         if closed {
             self.settings.open = false;
@@ -217,6 +260,9 @@ impl App {
         for ask in editors.hotbars {
             self.hotbar_asked(hotbars.map(|(session, _)| session), ask);
         }
+        for ask in editors.macros {
+            self.macro_asked(macros.map(|(session, _)| session), ask);
+        }
     }
 
     /// What the menu draws from this frame that the window holds: Hydra's
@@ -235,7 +281,30 @@ impl App {
         self.load_mine(file.as_deref());
         let read = file.as_ref().and_then(|file| self.mine.get(file));
         let mine = read.map(|(mine, _)| mine);
-        let bound = self.keys.rows(self.settings.keys_set(), mine);
+        let mut bound = self.keys.rows(self.settings.keys_set(), mine);
+        // A macro's key is on the page too, as `macro: <name>`, in the set
+        // it names or every set, so a key two things claim is seen.
+        if let Some((game, name)) = &whose
+            && let Some(character) = self
+                .characters
+                .values()
+                .find(|character| character.seat.game == *game && character.seat.name == *name)
+        {
+            let set = self.settings.keys_set();
+            for made in &character.play.hotbars().macros.macros {
+                if let Some(key) = &made.key
+                    && made.set.is_none_or(|own| own == set)
+                {
+                    bound.push(crate::keys::KeyRow {
+                        key: key.clone(),
+                        does: Some(crate::keys::Macro::Run(made.name.clone())),
+                        default: None,
+                        from: Some(crate::keys::Whose::Character),
+                        beneath: None,
+                    });
+                }
+            }
+        }
         let keys_said = match &whose {
             Some((_, name)) => self.keys_said(read, name),
             None => self.keys_said.clone(),
@@ -289,6 +358,7 @@ impl App {
         }
         self.highlighter.open = showing == Some(Outside::Triggers);
         self.hotbar_editor.open = showing == Some(Outside::Hotbars);
+        self.macro_editor.open = showing == Some(Outside::Macros);
         self.cards.editor.open = showing == Some(Outside::Cards);
     }
 
@@ -516,6 +586,7 @@ struct EditorsAsked {
     triggers: Vec<crate::highlight_editor::Asked>,
     themes: Vec<crate::theme_editor::Asked>,
     hotbars: Vec<crate::hotbar_editor::Asked>,
+    macros: Vec<crate::macro_editor::Asked>,
 }
 
 /// The editors Settings draws on their pages, and what each draws from.
@@ -526,12 +597,16 @@ struct Editors<'a, 'w> {
         &'a hydra_ui::theme::Themes,
     ),
     hotbars: &'a mut crate::hotbar_editor::Editor,
+    macros: &'a mut crate::macro_editor::Editor,
     cards: (&'a mut crate::card::Cards, &'a [Arc<crate::seat::Seat>]),
     /// The triggers, once read, while their page shows.
     trigger_file: Option<&'a hydra_ui::highlight::HighlightFile>,
     /// What the hotbar editor draws over, while its page shows and a
     /// character it can work through plays.
     hotbar_view: Option<&'a crate::hotbar_editor::View<'a, 'w>>,
+    /// What the macro editor draws over, while its page shows and a
+    /// character it can work through plays.
+    macro_view: Option<&'a crate::macro_editor::View<'a, 'w>>,
     fonts: &'a crate::fonts::Names,
     web_at: Option<&'a crate::WebAt>,
     asked: EditorsAsked,
@@ -557,6 +632,15 @@ impl Editors<'_, '_> {
                 None => {
                     ui.weak(
                         "Hotbars are kept with a character: they are changed while it plays. \
+                         Pick one that is playing, or start one.",
+                    );
+                }
+            },
+            Outside::Macros => match self.macro_view {
+                Some(view) => self.asked.macros.extend(self.macros.show(ui, view)),
+                None => {
+                    ui.weak(
+                        "Macros are kept with a character: they are changed while it plays. \
                          Pick one that is playing, or start one.",
                     );
                 }

@@ -24,7 +24,6 @@ use winit::keyboard::KeyCode;
 
 use super::App;
 use crate::PlayWindow as _;
-use crate::keys::binding::Step;
 use crate::keys::page::{KeyChange, Place};
 use crate::keys::{self, Action, KeyFile, Macro, Whose};
 use crate::play::{Asked, Play};
@@ -285,24 +284,14 @@ impl App {
         }
     }
 
-    /// `made`, a send macro, on `seat` from `now`: its commands before any
-    /// wait sent at once, the rest kept until their waits are over.
-    pub(super) fn send_macro(&mut self, seat: &Seat, made: &Macro, now: Instant) {
+    /// `made`, a send macro, on `seat`: its chain run by the session, which
+    /// sleeps its waits, waits out its `rt` and `ct` on the clock, and
+    /// carries out its behaviours.
+    pub(super) fn send_macro(seat: &Seat, made: &Macro) {
         let Ok(steps) = made.steps() else {
             return;
         };
-        let mut at = now;
-        for step in steps {
-            match step {
-                Step::Wait(wait) => at += wait,
-                Step::Line(line) if at <= now => seat.send(&line),
-                Step::Line(line) => self.later.push(Later {
-                    at,
-                    session: seat.id,
-                    line,
-                }),
-            }
-        }
+        seat.run_steps(steps);
     }
 
     /// The kept commands whose wait is over by `now`, sent in the order

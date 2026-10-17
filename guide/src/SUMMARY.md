@@ -24,6 +24,9 @@
   - [Pins](themes/pins.md)
   - [Shape, frame and type](themes/shape.md)
   - [Examples](themes/examples.md)
+- [Keybinds, macros and hotbars](macros/index.md)
+  - [Macros](macros/macros.md)
+  - [Keybinds and hotbars](macros/hotbars.md)
 - [Reports](reports.md)
 
 # Reference

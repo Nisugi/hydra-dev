@@ -267,6 +267,10 @@ fn notes_changed(notes: Option<&mut Watched>, data: &std::path::Path) -> Option<
 #[derive(Default)]
 struct Hotbars {
     file: hydra_ui::hotbar::HotbarFile,
+    /// The macros its buttons may name.
+    macros: hydra_ui::macros::MacroFile,
+    /// When each macro last ran, and where.
+    runs: hydra_ui::macros::Runs,
     problems: Vec<String>,
     /// When each file last changed, as last looked.
     changed: Vec<Option<std::time::SystemTime>>,
@@ -281,7 +285,7 @@ impl Hotbars {
     /// they look other than as last sent.
     fn changed_bars(&mut self, story: &hydra_ui::Story) -> Option<Out> {
         let world = story.world()?;
-        let bars = wire::hotbars(&self.file, &world);
+        let bars = wire::hotbars(&self.file, &self.macros, &world);
         let said = serde_json::to_string(&bars).unwrap_or_default();
         if self.sent.as_ref() == Some(&said) {
             return None;
@@ -303,6 +307,7 @@ impl Hotbars {
         let changed: Vec<Option<std::time::SystemTime>> =
             hydra_board::hotbars_paths(data, seat.instance.as_deref(), &seat.name)
                 .iter()
+                .chain(hydra_board::macros_paths(data, seat.instance.as_deref(), &seat.name).iter())
                 .map(|path| {
                     std::fs::metadata(path)
                         .and_then(|meta| meta.modified())
@@ -313,8 +318,13 @@ impl Hotbars {
             return;
         }
         self.changed = changed;
-        let (file, problems) = hydra_board::hotbars_for(data, seat.instance.as_deref(), &seat.name);
+        let (file, mut problems) =
+            hydra_board::hotbars_for(data, seat.instance.as_deref(), &seat.name);
+        let (macros, macro_problems) =
+            hydra_board::macros_for(data, seat.instance.as_deref(), &seat.name);
+        problems.extend(macro_problems);
         self.file = file;
+        self.macros = macros;
         self.problems = problems;
         self.sent = None;
     }
@@ -1004,14 +1014,16 @@ impl Page {
     /// The hotbar `bar`'s button `button` pressed: what it sends now, sent
     /// as typed; or why nothing is, said.
     fn press(&mut self, bar: &str, button: &str) {
-        let Some(shown) = &self.shown else {
+        let Some(shown) = self.shown.as_mut() else {
             return;
         };
         let pressed = {
             let story = shown.seat.story();
+            let hotbars = &mut shown.hotbars;
             match story.world() {
                 Some(world) => hydra_board::hotbar_command(
-                    &shown.hotbars.file,
+                    &hotbars.file,
+                    (&hotbars.macros, &mut hotbars.runs),
                     (bar, button),
                     &world,
                     shown.seat.symbol().unwrap_or('.'),
@@ -1019,8 +1031,10 @@ impl Page {
                 None => Err("Not yet: the character is not known yet.".to_owned()),
             }
         };
-        match pressed {
-            Ok(command) => shown.seat.send(&command),
+        // A button's command is a chain: run by the session, as the window
+        // runs it.
+        match pressed.and_then(|command| hydra_session::steps::steps(&command)) {
+            Ok(steps) => shown.seat.run_steps(steps),
             Err(why) => self.out.push(Out::Said { text: why }),
         }
     }

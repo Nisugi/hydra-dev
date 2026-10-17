@@ -128,6 +128,51 @@ pub(crate) fn opened_on_ashryns_pages() -> Opened {
     }
 }
 
+/// The settings menu open on Ashryn's `pages`, the page titled `shown`
+/// clicked to.
+pub(crate) fn opened_on(pages: Vec<Page>, shown: &str) -> Opened {
+    let data = data(&format!("settings-{}", shown.to_lowercase()));
+    let (mut app, seat, lines, runtime) = ashryn(&data);
+    app.sessions.settings("GS3:Ashryn".to_owned(), pages);
+    app.settings
+        .open_at(Some(format!("{}:{}", seat.game, seat.name)), None);
+    let mut harness = harness(app);
+    harness.run();
+    harness.run();
+    // The contents list the page first; its own heading may read the same.
+    if let Some(entry) = harness.get_all_by_label(shown).next() {
+        entry.click();
+    }
+    harness.run();
+    Opened {
+        harness,
+        data,
+        _seat: seat,
+        _lines: lines,
+        _runtime: runtime,
+    }
+}
+
+/// A character's Macros page, which the binary lists as a table, is the
+/// macro editor in the window.
+#[test]
+fn the_characters_macros_page_is_the_editor() {
+    let macros = Page {
+        id: "macros".to_owned(),
+        title: "Macros".to_owned(),
+        file: "layouts/prime_ashryn.macros.toml".to_owned(),
+        takes: "at once".to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    let opened = opened_on(vec![general(), macros], "Macros");
+    assert!(
+        opened.harness.query_by_label("+ New macro").is_some(),
+        "the editor, not the table"
+    );
+    opened.tidy();
+}
+
 /// A play window's Settings opens its character's pages: the binary's, its
 /// keys, and the widgets' own pages of its window.
 #[test]

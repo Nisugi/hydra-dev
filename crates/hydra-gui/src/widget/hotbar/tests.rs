@@ -99,7 +99,11 @@ fn a_click_sends_what_the_state_chooses_and_another_characters_only_shows() {
         harness.get_by_label("Hidden").click();
         harness.run();
         drop(harness);
-        let expected = own.then(|| Clicked::Send("hide".to_owned()));
+        // A click is a press of the button, run as its state chooses.
+        let expected = own.then(|| Clicked::Press {
+            bar: "combat".to_owned(),
+            id: "hide".to_owned(),
+        });
         assert_eq!(clicked.into_inner(), expected, "own: {own}");
     }
 }

@@ -122,6 +122,10 @@ pub struct Button {
     pub label: String,
     /// What a press sends.
     pub command: String,
+    /// The macro it runs (`crate::macros`), by name: then the macro's chain
+    /// and states, not `command`, are what a press sends.
+    #[serde(default, rename = "macro", skip_serializing_if = "Option::is_none")]
+    pub macro_name: Option<String>,
     /// A key that presses it, written as a chord: `alt+h`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hotkey: Option<String>,

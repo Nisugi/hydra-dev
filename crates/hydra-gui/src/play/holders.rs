@@ -380,6 +380,7 @@ impl Play {
         let (reordered, entered) = (drawing.reordered, drawing.entered);
         match drawing.sent {
             Some(Clicked::Send(line)) => self.out = Some(super::Asked::Send(line)),
+            Some(Clicked::Press { bar, id }) => self.out = Some(super::Asked::Press { bar, id }),
             Some(Clicked::FromGame(line)) => self.out = Some(super::Asked::FromGame(line)),
             Some(Clicked::Quietly(line)) => self.out = Some(super::Asked::Quietly(line)),
             Some(Clicked::Link(link, at)) => self.clicked(context, (link, at), (snapshot, story)),

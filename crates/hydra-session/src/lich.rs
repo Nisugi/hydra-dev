@@ -265,6 +265,15 @@ impl Slot {
         self.tap.iter().chain(&self.pending).any(Tap::is_open)
     }
 
+    /// Whether a Lich has connected and takes what the player types: the
+    /// one attached, or one claimed that has begun. While Ruby and Lich
+    /// start, a plain line goes to the game as it would with no Lich; only
+    /// a line with Lich's symbol waits for it.
+    pub(crate) fn takes_typing(&self) -> bool {
+        self.tap.iter().any(Tap::is_open)
+            || self.pending.iter().any(|tap| tap.is_open() && tap.begun())
+    }
+
     /// Copy a chunk of the game's bytes to the Lich attached. One that
     /// stopped, or fell behind, is let go here.
     pub(crate) fn wire(&mut self, chunk: &[u8]) {
@@ -348,6 +357,13 @@ impl SessionHandle {
     #[must_use]
     pub fn lich_running(&self) -> bool {
         lock(&self.lich).attached()
+    }
+
+    /// Whether the player's Lich has connected and takes what the player
+    /// types: false while it starts, when a plain line is the game's.
+    #[must_use]
+    pub fn lich_takes_typing(&self) -> bool {
+        lock(&self.lich).takes_typing()
     }
 
     /// Hand `line` to the player's Lich, as if typed for it: whether one

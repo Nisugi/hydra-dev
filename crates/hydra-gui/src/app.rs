@@ -28,6 +28,7 @@ mod import;
 mod keyed;
 mod logs;
 mod looks;
+mod macro_editor;
 mod map;
 mod notes;
 mod reports;
@@ -180,6 +181,8 @@ pub(crate) struct App {
     highlighter: crate::highlight_editor::Editor,
     /// The hotbar editor (`.hotbars`).
     hotbar_editor: crate::hotbar_editor::Editor,
+    /// The macro editor, on the Macros page.
+    macro_editor: crate::macro_editor::Editor,
     /// The Map Explorer, in a window of its own.
     explorer: crate::explorer::Explorer,
     /// The Survey window.
@@ -267,6 +270,7 @@ impl App {
             surveyor: crate::surveyor::Surveyor::default(),
             cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
+            macro_editor: crate::macro_editor::Editor::default(),
             mapped: map::Mapped::default(),
             hub_shown: HubShown::Showing,
             faulted: false,
@@ -414,12 +418,49 @@ impl App {
         }
     }
 
+    /// `text`, a chain, run on `seat`'s session; one that reads wrong is
+    /// said in the story and nothing is sent.
+    fn run_chain(seat: &Seat, text: &str) {
+        match hydra_session::steps::steps(text) {
+            Ok(steps) => seat.run_steps(steps),
+            Err(why) => {
+                let said = hydra_session::Notice::line(
+                    hydra_session::NoticeKind::Warn,
+                    format!("Not run: {why}."),
+                )
+                .answering();
+                seat.story().push(hydra_ui::Shown::Said(said));
+            }
+        }
+    }
+
     /// What a play window asked for, done.
     fn asked(&mut self, context: &egui::Context, seats: &[Arc<Seat>], seat: &Seat, asked: Asked) {
         match asked {
             Asked::Send(line) => {
                 if !self.window_command(seat, &line) {
                     seat.typed(&line, false);
+                }
+            }
+            Asked::Chain(text) => Self::run_chain(seat, &text),
+            Asked::Press { bar, id } => {
+                let pressed = {
+                    let story = seat.story();
+                    match (self.characters.get_mut(&seat.id), story.world()) {
+                        (Some(character), Some(world)) => {
+                            character.play.hotbar_press((&bar, &id), &world)
+                        }
+                        _ => Err("Not yet: the character is not known yet.".to_owned()),
+                    }
+                };
+                match pressed {
+                    Ok(chain) => Self::run_chain(seat, &chain),
+                    Err(why) => {
+                        let said =
+                            hydra_session::Notice::line(hydra_session::NoticeKind::Warn, why)
+                                .answering();
+                        seat.story().push(hydra_ui::Shown::Said(said));
+                    }
                 }
             }
             Asked::Quietly(line) => seat.send(&line),
@@ -825,7 +866,15 @@ impl App {
                                 .world()
                                 .map(|world| play.hotbar_press((&bar, &button), &world));
                             match pressed {
-                                Some(Ok(command)) => asked.push(Asked::Send(command)),
+                                Some(Ok(command)) => asked.push(Asked::Chain(command)),
+                                Some(Err(why)) => pad_notes.push(why),
+                                None => {}
+                            }
+                        }
+                        Macro::Run(name) => {
+                            let run = story.world().map(|world| play.macro_run(&name, &world));
+                            match run {
+                                Some(Ok(chain)) => asked.push(Asked::Chain(chain)),
                                 Some(Err(why)) => pad_notes.push(why),
                                 None => {}
                             }
@@ -929,9 +978,8 @@ impl App {
         for (session, file) in focused {
             self.took_keyboard(session, file);
         }
-        let now = Instant::now();
         for (seat, made) in sends {
-            self.send_macro(&seat, &made, now);
+            Self::send_macro(&seat, &made);
         }
         for (seat, asked) in asks {
             self.asked(context, seats, &seat, asked);

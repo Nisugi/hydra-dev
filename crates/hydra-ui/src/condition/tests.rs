@@ -241,3 +241,105 @@ fn a_scar_past_the_ranks_is_a_level_not_an_overflow() {
     );
     assert_eq!(injury_level(&state, "neck"), 5);
 }
+
+/// A room with one hostile creature in it, stunned and hurt, as the wire
+/// states it, after the state `state()` holds.
+fn with_creature(status: &str) -> GameState {
+    let mut state = state();
+    let mut parser = hydra_protocol::Parser::new();
+    let wire = format!(
+        "<component id='room objs'>  You also see<crtrStatus exist=\"123456\" hostile=\"1\" \
+         {status} health=\"30\" maxhealth=\"100\"/><b><pushBold/>a <a exist=\"123456\" \
+         noun=\"kobold\">grimy kobold</a><popBold/></b></component>"
+    );
+    for frame in parser.parse_line(&wire) {
+        state.apply(&frame);
+    }
+    state
+}
+
+/// The target is the first creature the character may attack: its status,
+/// its flag, its kind and its health are read off it; the creatures in the
+/// room are counted; with no creature, every target test is false.
+#[test]
+fn the_target_and_the_rooms_creatures_are_tested() {
+    let flags = Flags::default();
+    let room = with_creature("stunned=\"1\"");
+    assert!(
+        room.creatures().targets().next().is_some(),
+        "guard: a target"
+    );
+    let holds_now = |text: &str| holds(&read(text), &room, &flags);
+    assert!(holds_now(
+        r#"when = { type = "crtr_status", id = "stunned" }"#
+    ));
+    assert!(!holds_now(
+        r#"when = { type = "crtr_status", id = "prone" }"#
+    ));
+    assert!(holds_now(
+        r#"when = { type = "crtr_status", id = "prone", active = false }"#
+    ));
+    assert!(holds_now(
+        r#"when = { type = "target_flag", flag = "hostile" }"#
+    ));
+    assert!(!holds_now(
+        r#"when = { type = "target_flag", flag = "MiniBoss" }"#
+    ));
+    assert!(holds_now(
+        r#"when = { type = "target_health", cmp = "<=", percent = 30 }"#
+    ));
+    assert!(!holds_now(
+        r#"when = { type = "target_health", cmp = "<", percent = 30 }"#
+    ));
+    assert!(holds_now(
+        r#"when = { type = "creatures", cmp = ">=", count = 1 }"#
+    ));
+    assert!(holds_now(
+        r#"when = { type = "creatures", cmp = "<", count = 2, hostile = true }"#
+    ));
+    assert!(
+        !holds_now(r#"when = { type = "target_kind", kind = "undead" }"#),
+        "a kobold is not undead"
+    );
+    let empty = state();
+    let none = |text: &str| !holds(&read(text), &empty, &flags);
+    assert!(none(r#"when = { type = "crtr_status", id = "stunned" }"#));
+    assert!(none(
+        r#"when = { type = "target_health", cmp = "<=", percent = 100 }"#
+    ));
+    assert!(none(
+        r#"when = { type = "creatures", cmp = ">=", count = 1 }"#
+    ));
+}
+
+/// The encumbrance and the counted resources are compared as the vitals
+/// are; one not yet told is false.
+#[test]
+fn encumbrance_and_resources_are_compared() {
+    let flags = Flags::default();
+    let mut state = state();
+    assert!(!holds(
+        &read(r#"when = { type = "encumbrance", cmp = "<", percent = 50 }"#),
+        &state,
+        &flags
+    ));
+    state.character.encumbrance.percent = Some(20);
+    state.character.standing.shadow_essence = Some(3);
+    assert!(holds(
+        &read(r#"when = { type = "encumbrance", cmp = "<", percent = 50 }"#),
+        &state,
+        &flags
+    ));
+    assert!(holds(
+        &read(
+            r#"when = { type = "resource", resource = "shadow_essence", cmp = ">=", value = 3 }"#
+        ),
+        &state,
+        &flags
+    ));
+    assert!(!holds(
+        &read(r#"when = { type = "resource", resource = "covert_arts", cmp = ">=", value = 0 }"#),
+        &state,
+        &flags
+    ));
+}

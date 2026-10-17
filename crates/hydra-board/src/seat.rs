@@ -189,6 +189,9 @@ pub struct Seat {
     keeps_window: AtomicBool,
     /// Its session; `None` for a seat over none, in a test.
     handle: Option<SessionHandle>,
+    /// The runtime the session runs on, where a chain is run: a window
+    /// thread has none of its own.
+    runtime: Option<tokio::runtime::Handle>,
     /// Its skill trainer (`trainer.rs`).
     trainer: Mutex<crate::trainer::Trainer>,
     /// The controller rumbles its highlights called for, by their patterns'
@@ -220,9 +223,9 @@ fn keep(kept: &Mutex<Vec<String>>, item: String) {
 /// the command symbol before it.
 fn is_hotbar_press(line: &str) -> bool {
     let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
-    line.split_whitespace()
-        .next()
-        .is_some_and(|word| word.eq_ignore_ascii_case("hotbar"))
+    line.split_whitespace().next().is_some_and(|word| {
+        word.eq_ignore_ascii_case("hotbar") || word.eq_ignore_ascii_case("macro")
+    })
 }
 
 impl Seat {
@@ -253,6 +256,7 @@ impl Seat {
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
             handle: Some(handle.clone()),
+            runtime: Some(runtime.clone()),
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
             hunts_closed: AtomicU64::new(0),
@@ -293,6 +297,7 @@ impl Seat {
             team: std::sync::OnceLock::new(),
             keeps_window: AtomicBool::new(true),
             handle: None,
+            runtime: None,
             trainer: Mutex::default(),
             rumbles: Mutex::default(),
             hunts_closed: AtomicU64::new(0),
@@ -381,6 +386,29 @@ impl Seat {
     pub fn send(&self, line: &str) {
         self.story().typing(std::time::Instant::now());
         let _ = self.typed.send(line.to_owned());
+    }
+
+    /// A chain run on the session, each command through the aliases as a
+    /// typed line is; an idle seat, with no session, sends each command.
+    pub fn run_steps(&self, steps: Vec<hydra_session::steps::Step>) {
+        use hydra_session::steps::Step;
+        self.story().typing(std::time::Instant::now());
+        if let (Some(handle), Some(runtime)) = (&self.handle, &self.runtime) {
+            let handle = handle.clone();
+            runtime.spawn(async move {
+                let _ = handle.run_steps(steps, true).await;
+            });
+            return;
+        }
+        for step in steps {
+            let line = match step {
+                Step::Line(line) => line,
+                Step::Behaviour { word, rest } if rest.is_empty() => word,
+                Step::Behaviour { word, rest } => format!("{word} {rest}"),
+                Step::Wait(_) | Step::Roundtime | Step::Casttime => continue,
+            };
+            let _ = self.typed.send(line);
+        }
     }
 
     /// The session's handle, while the seat has one: an idle seat has none.

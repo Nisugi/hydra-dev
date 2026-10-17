@@ -123,21 +123,75 @@ fn a_press_sends_what_the_buttons_state_chooses() {
         text: ">".to_owned(),
     });
     assert_eq!(
-        press(&file, "Combat", "attack", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "Combat",
+            "attack",
+            &world(&state)
+        )
+        .unwrap(),
         "attack"
     );
     state.apply(&Frame::RoundTime { value: 1004 });
     assert_eq!(
-        press(&file, "combat", "attack", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "attack",
+            &world(&state)
+        )
+        .unwrap(),
         "stance defensive"
     );
     // By its nickname, whatever its slot.
     assert_eq!(
-        press(&file, "combat", "Sneak", &world(&state)).unwrap(),
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "Sneak",
+            &world(&state)
+        )
+        .unwrap(),
         "hide"
     );
-    assert!(press(&file, "combat", "stab", &world(&state)).is_err());
-    assert!(press(&file, "travel", "go", &world(&state)).is_err());
+    assert!(
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "combat",
+            "stab",
+            &world(&state)
+        )
+        .is_err()
+    );
+    assert!(
+        press(
+            &file,
+            (
+                &hydra_ui::macros::MacroFile::default(),
+                &mut hydra_ui::macros::Runs::default(),
+            ),
+            "travel",
+            "go",
+            &world(&state)
+        )
+        .is_err()
+    );
 }
 
 #[test]
@@ -199,8 +253,12 @@ hotkey = "x"
     let mut hotbars = Hotbars::load(&data.join("layouts"), None, "Ashryn");
     let f5 = Chord::parse("F5").unwrap();
     let alt_h = Chord::parse("Alt+KeyH").unwrap();
-    assert_eq!(hotbars.pressed_by(&f5), Some(("combat", "attack")));
-    assert_eq!(hotbars.pressed_by(&alt_h), Some(("combat", "hide")));
+    let button = |bar: &str, id: &str| Pressed::Button {
+        bar: bar.to_owned(),
+        id: id.to_owned(),
+    };
+    assert_eq!(hotbars.pressed_by(&f5), Some(&button("combat", "attack")));
+    assert_eq!(hotbars.pressed_by(&alt_h), Some(&button("combat", "hide")));
     assert_eq!(
         hotbars.hotkey_of("combat", "attack"),
         Some(Ok("F5".to_owned()))

@@ -443,7 +443,7 @@ pub(crate) fn repeats(made: &Macro) -> bool {
     use binding::Action;
     match made {
         Macro::Send(_) => true,
-        Macro::Fill(_) | Macro::Hotbar { .. } => false,
+        Macro::Fill(_) | Macro::Hotbar { .. } | Macro::Run(_) => false,
         Macro::Act(action) => !matches!(
             action,
             Action::Set(_)
