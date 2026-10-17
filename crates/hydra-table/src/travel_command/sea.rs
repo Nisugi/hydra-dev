@@ -674,10 +674,13 @@ const DOCK_NOUNS: [&str; 2] = ["handler", "master"];
 /// The dock NPC in the room, by exist id, so the ask reaches it whatever
 /// the port calls it; `None` when none is in sight.
 fn dock_npc(state: &GameState) -> Option<String> {
+    // Among the creatures, where the room puts a bold NPC, and the objects,
+    // where it puts a plain one: ports differ.
     state
         .room
-        .objects
+        .creatures
         .iter()
+        .chain(state.room.objects.iter())
         .find(|thing| DOCK_NOUNS.contains(&thing.noun.as_str()) && thing.text.contains("dock"))
         .map(|thing| format!("#{}", thing.id))
 }
@@ -725,10 +728,27 @@ async fn ask(handle: &SessionHandle, stop: &CancellationToken, hull: &str) -> Re
     })
 }
 
+/// How long the ship put at a pier is waited for, and how often the pier
+/// is walked again meanwhile: the handler has it there "momentarily".
+const ARRIVES_WITHIN: Duration = Duration::from_secs(45);
+const PIER_AGAIN: Duration = Duration::from_secs(5);
+
+/// Whether the room `state` shows holds the character's ship `info`, and
+/// not another's of the same hull.
+fn own_ship_here(state: &GameState, info: &hydra_model::state::ship::reports::ShipInfo) -> bool {
+    state
+        .room
+        .objects
+        .iter()
+        .any(|thing| SHIPS.contains(&thing.noun.as_str()) && info.is_mine(&thing.text))
+}
+
 /// To the ship: to the port's dock handler, who is asked for it and names
 /// its pier, whether it puts the ship there or it is out already; to the
 /// bank and back for the fee when the character has not got it; and along
-/// the pier until the ship is in sight.
+/// the pier until the character's own ship is in sight -- known by its
+/// hull and its look, since another's of the same hull may lie there too
+/// -- walked again while the ship put there is still on its way.
 async fn to_the_ship(
     handle: &SessionHandle,
     dir: &Path,
@@ -794,26 +814,58 @@ async fn to_the_ship(
             ));
         }
     };
-    // A pier is several rooms: the ship is in one.
-    for room in ocean.piers_titled(&pier) {
-        let from = here(handle, dir, roster_name).await?;
-        let Some(room) = room_of(&from.map, room) else {
-            continue;
-        };
-        Box::pin(walk(handle, dir, roster_name, stop, from, room)).await?;
-        let state = state_of(handle).await?;
-        if state
-            .room
-            .objects
-            .iter()
-            .any(|thing| SHIPS.contains(&thing.noun.as_str()))
-        {
-            return Ok(());
+    let info = ship_known(handle, stop, &hull).await?;
+    // A pier is several rooms: the ship is in one, once it is there.
+    let by = tokio::time::Instant::now() + ARRIVES_WITHIN;
+    loop {
+        for room in ocean.piers_titled(&pier) {
+            let from = here(handle, dir, roster_name).await?;
+            let Some(room) = room_of(&from.map, room) else {
+                continue;
+            };
+            Box::pin(walk(handle, dir, roster_name, stop, from, room)).await?;
+            if own_ship_here(&state_of(handle).await?, &info) {
+                return Ok(());
+            }
         }
+        if tokio::time::Instant::now() >= by {
+            break;
+        }
+        say(format!("your {hull} is not at {pier} yet: looking again."));
+        until(handle, stop, PIER_AGAIN, |_| false).await?;
     }
     Err(Halt::Because(format!(
-        "I could not find your ship at {pier}."
+        "I could not find your {hull} at {pier}."
     )))
+}
+
+/// The character's `hull` as SHIP INFO describes it, asked of the game
+/// when its look has not been told: by it the ship is known among others
+/// of its hull.
+async fn ship_known(
+    handle: &SessionHandle,
+    stop: &CancellationToken,
+    hull: &str,
+) -> Result<hydra_model::state::ship::reports::ShipInfo, Halt> {
+    let known = |state: &GameState| {
+        state
+            .ship
+            .owned
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(hull))
+            .map(|(_, info)| info.clone())
+    };
+    let told = |state: &GameState| known(state).filter(|info| !info.fields.is_empty());
+    if let Some(info) = told(&state_of(handle).await?) {
+        return Ok(info);
+    }
+    send(handle, stop, &format!("ship info {hull}")).await?;
+    until(handle, stop, Duration::from_secs(3), |state| {
+        told(state).is_some()
+    })
+    .await?;
+    let state = state_of(handle).await?;
+    Ok(told(&state).or_else(|| known(&state)).unwrap_or_default())
 }
 
 /// The hull the character owns, in the word a dock handler takes: asked of
@@ -962,6 +1014,55 @@ mod tests {
         );
     }
 
+    /// The ship in the room is the character's by its hull and its look:
+    /// another's sloop at the same pier is not.
+    #[test]
+    fn the_own_ship_is_known_by_its_look_among_others_of_its_hull() {
+        let item = |id: &str, noun: &str, text: &str| hydra_model::state::room::RoomItem {
+            id: id.to_owned(),
+            noun: noun.to_owned(),
+            text: text.to_owned(),
+            before: None,
+            after: None,
+            status: None,
+        };
+        let mut info = hydra_model::state::ship::reports::ShipInfo {
+            hull: "Sloop".to_owned(),
+            ..Default::default()
+        };
+        for (label, value) in [
+            ("Hull Color", "shadowy black"),
+            ("Hull Material", "mistwood"),
+        ] {
+            info.fields.push(hydra_model::state::ship::reports::Field {
+                section: "Customization".to_owned(),
+                label: label.to_owned(),
+                value: value.to_owned(),
+            });
+        }
+        let mut state = GameState::default();
+        state.room.objects = vec![
+            item("2", "gangplank", "slender gangplank"),
+            item("1", "sloop", "sloop"),
+        ];
+        assert!(!own_ship_here(&state, &info), "another's plain sloop");
+        state.room.objects = vec![item(
+            "3",
+            "sloop",
+            "shadowy black mistwood sloop flying an obsidian cendal flag",
+        )];
+        assert!(own_ship_here(&state, &info));
+        let plain = hydra_model::state::ship::reports::ShipInfo {
+            hull: "Sloop".to_owned(),
+            ..Default::default()
+        };
+        state.room.objects = vec![item("1", "sloop", "sloop")];
+        assert!(
+            own_ship_here(&state, &plain),
+            "a plain ship is named by its hull alone"
+        );
+    }
+
     /// The dock NPC is asked by exist id, whatever noun the port gives it.
     #[test]
     fn the_dock_npc_is_found_by_either_noun_and_asked_by_id() {
@@ -982,6 +1083,11 @@ mod tests {
         assert_eq!(dock_npc(&state).as_deref(), Some("#-482309"));
         state.room.objects = vec![item("-482307", "handler", "dock handler")];
         assert_eq!(dock_npc(&state).as_deref(), Some("#-482307"));
+        // Solhaven's is bold: a creature to the room, not an object.
+        state.room.objects = vec![item("-482304", "board", "large board")];
+        state.room.creatures = vec![item("-482307", "handler", "dock handler")];
+        assert_eq!(dock_npc(&state).as_deref(), Some("#-482307"));
+        state.room.creatures.clear();
         state.room.objects = vec![item("12", "master", "harbor master's ledger")];
         assert_eq!(dock_npc(&state), None);
     }

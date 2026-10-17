@@ -217,13 +217,15 @@ impl MakeReady {
     }
 
     /// From the pier: up the gangplank when it is out, else toward the ship,
-    /// which puts it out.
+    /// which puts it out. A gangplank the room shows is out, whatever the
+    /// gear has been told: a ship left at a pier in an earlier session has
+    /// its gangplank down and nothing has said so this one.
     fn board(&mut self, state: &GameState) -> Act {
         if self.sent.board >= 4 {
             return Act::Stop("I could not get aboard.".to_owned());
         }
         self.sent.board += 1;
-        if state.ship.gear.gangplank_out == Some(true)
+        if state.ship.gear.gangplank_out != Some(false)
             && state
                 .room
                 .objects
@@ -388,7 +390,22 @@ impl Runner<'_> {
                 _ => self.wheel_already_turned(line),
             }
         }
+        if self.not_the_captain() {
+            return Err(Sailed::Halted(
+                "this is not your ship: only its captain can sail it.".to_owned(),
+            ));
+        }
         self.out_of_roundtime().await
+    }
+
+    /// `[Only the Captain can begin your voyage.]`: the ship stood on is
+    /// another's, whatever it looks like.
+    fn not_the_captain(&self) -> bool {
+        self.state.open_chunk().lines().iter().any(|heard| {
+            heard
+                .text()
+                .contains("Only the Captain can begin your voyage")
+        })
     }
 
     /// `turn wheel <way>` answered with `The wooden wheel is already turned
@@ -864,6 +881,18 @@ mod tests {
         );
         // The gangplank is out, but the room does not show it yet.
         assert_eq!(ready.next(&state), send("go sloop"));
+        // A gangplank the room shows is taken, though nothing has said it
+        // is out: the ship was left at the pier by an earlier session.
+        let mut left = GameState::default();
+        told(
+            &mut left,
+            &[
+                "<nav rm='7118240'/><streamWindow id='room' title='Room' subtitle=\" - Kraken's Fall, Fourth Pier\" location='center' target='drop'/>",
+                "<component id='room objs'>You also see a <a exist=\"2\" noun=\"gangplank\">slender gangplank</a> and a <a exist=\"1\" noun=\"sloop\">sloop</a>.</component>",
+            ],
+        );
+        assert_eq!(left.ship.gear.gangplank_out, None);
+        assert_eq!(MakeReady::new(None).next(&left), send("go gangplank"));
         let mut bare = GameState::default();
         told(
             &mut bare,

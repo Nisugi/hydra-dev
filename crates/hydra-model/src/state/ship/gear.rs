@@ -223,6 +223,7 @@ impl Gear {
             true
         } else if text.contains("chain is unfurled and the anchor is deployed")
             || text.starts_with("The anchor is already released")
+            || text == "You must raise your anchor before attempting to depart from the port!"
             || text.contains("a solid kick, releasing the anchor")
             // A swell lets the anchor go.
             || text.starts_with("A large swell crashes into the side of the ")
@@ -239,6 +240,7 @@ impl Gear {
             || text.contains("gangplank suddenly protrudes from the side of the")
             || (text.starts_with("As you approach the ") && text.ends_with("gangplank deployed!"))
             || text == "You can't set sail without retracting your gangplank!"
+            || text.starts_with("You will need to use the gangplank to get on board")
         {
             true
         } else if text.contains("gangplank in both hands and pull it back up on the deck")

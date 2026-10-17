@@ -102,6 +102,38 @@ fn the_weather_is_read_by_sea() {
     );
 }
 
+/// Stepping aboard from land, nothing of an earlier ship's fittings is
+/// kept but the gangplank just walked: the deck may be another ship's.
+#[test]
+fn boarding_from_land_forgets_an_earlier_ships_fittings() {
+    let mut state = after(&[BOARD, DECK_WALK]);
+    assert_eq!(state.ship.gear.anchor_up, Some(false), "read on deck");
+    let again = after(&[BOARD]);
+    assert_eq!(again.ship.gear.gangplank_out, Some(true));
+    assert_eq!(
+        again.ship.gear.anchor_up, None,
+        "nothing read of this deck yet"
+    );
+    state.ship.gear.anchor_up = Some(true);
+    assert_eq!(state.ship.gear.anchor_up, Some(true));
+}
+
+/// One ship's SHIP INFO keys as the listing keys it, carries the listing's
+/// port, and tells the ship's look.
+#[test]
+fn one_ships_report_joins_the_listings_entry_and_tells_its_look() {
+    let state = after(&[REPORTS]);
+    let sloop = state
+        .ship
+        .owned
+        .get("Sloop")
+        .expect("one entry, as the listing keys it");
+    assert_eq!(sloop.look().as_deref(), Some("shadowy black mistwood"));
+    assert!(sloop.is_mine("shadowy black mistwood sloop flying an obsidian cendal flag"));
+    assert!(!sloop.is_mine("sloop"));
+    assert_eq!(state.ship.owned.len(), 1);
+}
+
 #[test]
 fn the_deck_is_known_by_its_title_and_the_fittings_by_what_was_looked_at() {
     let state = after(&[BOARD, DECK_WALK]);
