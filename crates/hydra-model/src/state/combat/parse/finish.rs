@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::state::combat::defs::defs;
 use crate::state::combat::event::{AttackEvent, ChunkFacts, EventTarget, Fact};
 use crate::state::combat::outcome::OutcomeKind;
 
@@ -11,16 +12,35 @@ use super::cursor::Cursor;
 impl Cursor<'_> {
     /// Close the chunk and produce its facts.
     pub fn finish(mut self) -> ChunkFacts {
+        // A shake of the ground that did not fell us: the game prints
+        // nothing for a warding made, so the shake stands as it.
+        for id in 0..self.pool.len() {
+            let e = &self.pool[id];
+            if e.name == "tremors" && e.inbound && e.outcomes.is_empty() && e.attack_born {
+                self.pool[id].outcomes.push(OutcomeKind::Resisted);
+            }
+        }
         // The last event -- unless it is a bare gesture whose spell result
         // has not arrived: "You gesture at X." ends a chunk, and the lash
         // opens the next. Held for ONE chunk.
         if let Some(cur) = self.current {
             let e = self.ev(cur);
-            if self.bare_cast(cur) && !e.held && e.attacker.is_none() {
+            // A creature's attack rolled but not yet resolved is held the
+            // same way: its "Warded off!" or its fear's result can come
+            // after the prompt.
+            let rolled_inbound = e.inbound
+                && !e.held
+                && e.outcomes.is_empty()
+                && e.hits.is_empty()
+                && !e.resolutions.is_empty();
+            if (self.bare_cast(cur) && !e.held && e.attacker.is_none()) || rolled_inbound {
                 let mut held = e.clone();
                 held.root = None;
                 held.parent = None;
                 self.tracker.held_cast = Some(held);
+                // Queued already by an earlier line: it leaves with the
+                // next chunk, not this one.
+                self.events.retain(|&id| id != cur);
             } else if self.savable(cur) {
                 self.save_event(cur);
             }
@@ -64,7 +84,11 @@ impl Cursor<'_> {
         // A reactive flare no attack line preceded: the bark absorbed a blow
         // the reader has no line for. The blow was real and was stopped, so
         // it is an inbound attack of its own, intercepted.
-        let (reactive, pending): (Vec<_>, Vec<_>) = pending.into_iter().partition(|f| f.reactive);
+        // Only a barrier's: a sidestep or a warding's flare says nothing
+        // was stopped.
+        let (reactive, pending): (Vec<_>, Vec<_>) = pending
+            .into_iter()
+            .partition(|f| f.reactive && defs().barrier(&f.name).is_some());
         // The game prints an absorb before the maneuver it absorbed: a
         // reactive flare with no attack line before it goes to the first
         // inbound attack of the chunk that has no barrier of its own yet.

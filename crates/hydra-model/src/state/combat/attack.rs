@@ -173,9 +173,13 @@ impl AttackLine {
             ),
             None => TargetKind::None,
         };
-        let foreign_caster = attacker
-            .as_ref()
-            .is_some_and(|a| a.is_player() || a.id.is_none());
+        // A companion's shot from hiding names nobody: another's all the
+        // same, or its roll would land on a swing of ours.
+        let anothers = table.attack_class(Role::Anothers).any(|n| n == name);
+        let foreign_caster = anothers
+            || attacker
+                .as_ref()
+                .is_some_and(|a| a.is_player() || a.id.is_none());
 
         Some(Self {
             name,

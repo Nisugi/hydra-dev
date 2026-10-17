@@ -404,10 +404,22 @@ heading held in it, not over rooms alone. Open with it:
   the report returns beside its lines.
 
 - **Inbound attacks with no outcome** (`cstats intercepts`' Unresolved
-  column): a creature's maneuver whose result line the tables do not map
-  yet, or one aimed at another player with only their result printed. The
-  howl, the tackle, the shield bash and the fear maneuver have their lines
-  now; the rest show in the column as they come.
+  column): of 1,176 inbound attacks on Prime in the recordings on file,
+  19 stay unresolved and 2 unnamed, and none of them is a line the tables
+  lack. An attack on us while we lie dead ends as `already_dead` with no
+  roll of ours, and the inbound counts leave it out. Fifteen fall in a server hiccup of 2026-10-09 10:32:36 to 10:33:21
+  (GS3_Nisugi-2026-10-09_10-13-03-000.bytes lines 33814 to 34404, bracketed
+  on the Help channel by "Something just break?" and "Appears to be back
+  now"): eleven plunderer swings, three thought lashes and a mastodon's
+  tusks the game printed nothing after. Two are a diviner's meteor
+  swarm ("throws his arms skyward", then "Several flaming meteors light
+  the nearby sky!" eight seconds on), cast as we left the room. Two are a gesture with no spell:
+  one lost to a knockdown, one cast at nobody while we hid. A thorns block
+  with no swing line before it is a swing of its own, named by the block
+  line: a two-weapon creature's second swing prints no line of its own.
+- **An evanescent shield's absorb with no attack line before it** (Dicate,
+  five rows): only the "ethereal necrotic film ... shrivels away" line
+  that follows names the attacker; an anomaly, left as it is.
 
 ## Smaller findings not yet taken up
 
@@ -592,6 +604,10 @@ An item that teleports between the places is not used.
 
 - **Emoji are drawn in one colour.** A `:shortcode:` in game text and in a hand's label becomes its emoji (`hydra-ui`'s `emoji`), drawn by egui's own emoji fonts, which are monochrome. Colour emoji would need the glyphs drawn as images; custom emoji from a folder would come with that.
 
+- `hydra-gui` `app/keyed.rs` `Later` and `send_due`: the window's own queue for a key
+  macro's commands after a wait. Since 2026-10-17 a key's chain runs on the session
+  (`SessionHandle::run_steps`), which sleeps its waits itself; the queue is kept, never
+  filled.
 - `hydra-travel` `Key::on_word`: a travel switch whose on-word the map asks for is not `true`
   (`yes`). Annoy Ylandra was the one such switch and was taken off the page on 2026-10-15;
   the builder stays for the next.

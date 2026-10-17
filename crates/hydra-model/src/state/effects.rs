@@ -240,14 +240,17 @@ impl super::GameState {
     /// applied, so a session and its replay decide alike. With the game's
     /// clock not yet known, listed is taken as up: refusing one true
     /// identity costs less than keeping a false one.
-    /// Whether the spell numbered `id` is up now in the active spells.
-    pub(super) fn spell_is_up(&self, id: &str) -> bool {
+    /// Whether the spell called `name` is up now in the active spells. By
+    /// name: a bar's id is the spell's number for some (Wall of Thorns is
+    /// `640`) and an id of the game's own for others (Barkskin's is not
+    /// `605`).
+    pub(super) fn spell_is_up(&self, name: &str) -> bool {
         match self.game_time {
-            Some(now) => self.effects.active_in("Active Spells", id, now) == Some(true),
+            Some(now) => self.effects.active_named("Active Spells", name, now) == Some(true),
             None => self
                 .effects
-                .get(id)
-                .is_some_and(|effect| effect.category == "Active Spells"),
+                .in_category("Active Spells")
+                .any(|(_, effect)| effect.text.eq_ignore_ascii_case(name)),
         }
     }
 

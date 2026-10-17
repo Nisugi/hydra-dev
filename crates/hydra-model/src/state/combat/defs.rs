@@ -162,6 +162,9 @@ pub enum Role {
     SelfInflicted,
     /// `attack_class`: a creature maneuver aimed at the whole room.
     RoomTargeted,
+    /// `attack_class`: another player's attack told without naming them
+    /// (a shot from hiding): never ours, never at us.
+    Anothers,
 }
 
 impl Role {
@@ -174,6 +177,7 @@ impl Role {
             "environmental" => Self::Environmental,
             "self_inflicted" => Self::SelfInflicted,
             "room_targeted" => Self::RoomTargeted,
+            "anothers" => Self::Anothers,
             _ => Self::None,
         }
     }

@@ -248,12 +248,20 @@ impl super::GameState {
         };
         // A creature's attack is stamped with the barriers up as it came.
         let barriers = super::combat::event::Barriers {
-            thorns: self.spell_is_up("640"),
-            bark: self.spell_is_up("605"),
+            thorns: self.spell_is_up("Wall of Thorns"),
+            bark: self.bark_up,
         };
+        // The game rolls nothing against the dead: a creature's attack
+        // while we lie dead has no result of ours, and any roll under it
+        // is a living companion's.
+        let dead = self.status.dead();
         for ev in &mut facts.events {
             if ev.inbound {
                 ev.barriers = Some(barriers);
+                if dead && ev.outcomes.is_empty() && ev.hits.is_empty() {
+                    ev.outcomes.push(crate::OutcomeKind::AlreadyDead);
+                    ev.resolutions.clear();
+                }
             } else {
                 ev.hands = Some(held.clone());
             }
@@ -266,6 +274,17 @@ impl super::GameState {
     fn read_chunk_line(&mut self, line: &ChunkLine, text: &str, at: Option<u32>) {
         // The bounty task and the guild's answers.
         self.bounty.read_line(text);
+        // Barkskin, from the line that forms it to the one that ends it:
+        // worn off, crumbled on an absorb, or never there.
+        let text_trim = text.trim();
+        if text_trim == BARK_FORMS {
+            self.bark_up = true;
+        } else if text_trim == BARK_FAILS
+            || text_trim == BARK_WEARS_OFF
+            || text_trim.ends_with(BARK_CRUMBLES)
+        {
+            self.bark_up = false;
+        }
         // Experience absorbed at once, and the brooch rubbed for it.
         self.character.experience.read_line(text);
         // The character's own stun, in rounds.
@@ -306,3 +325,13 @@ fn held_item(hand: &super::hands::Hand) -> Option<super::combat::event::HeldItem
         super::hands::Hand::Unknown | super::hands::Hand::Empty => None,
     }
 }
+
+/// Barkskin formed.
+const BARK_FORMS: &str = "A knobby layer of bark swiftly forms on you.";
+/// Barkskin failed to form.
+const BARK_FAILS: &str = "A knobby layer of bark begins to form on you, but rapidly crumbles away.";
+/// Barkskin wore off.
+const BARK_WEARS_OFF: &str =
+    "The knobby layer of bark on you creaks and twists briefly before disintegrating.";
+/// The bark absorbed and crumbled: gone.
+const BARK_CRUMBLES: &str = "The bark crackles as it crumbles to dust.";

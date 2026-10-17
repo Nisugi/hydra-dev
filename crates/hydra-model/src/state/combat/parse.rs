@@ -150,6 +150,7 @@ pub(super) fn parse_chunk(
         };
 
         c.note_volley_and_gloves(&ctx.text);
+        c.note_stomp(line, &ctx.text);
         c.handle_status(&mut ctx, line);
         c.handle_spell_loss(line);
         c.handle_ucs(line);
@@ -203,6 +204,11 @@ pub(super) fn parse_chunk(
     c.finish()
 }
 
+/// The stomp that starts a tremor.
+const STOMP: &str = "slams a gigantic foot down, sending tremors rippling outward";
+/// How long a tremor's shakes follow its stomp.
+const TREMOR_SECONDS: u32 = 15;
+
 impl Cursor<'_> {
     /// A guardian redirect prefix. UAC shape (corpus: 21 of 130): the
     /// announce comes AFTER the attack line and the roll still lands on the
@@ -249,6 +255,18 @@ const VOLLEY_ABATES: &str = "The air clears as the deadly volley of arrows abate
 const GLOVES_TELL: &str = "You feel drained.";
 
 impl Cursor<'_> {
+    /// A creature's stomp starts a tremor: the shakes that follow, this
+    /// chunk or the next, are its warding rolls on everyone in the room.
+    /// The stomp itself is not one of them.
+    fn note_stomp(&mut self, line: &ChunkLine, text: &str) {
+        if !text.contains(STOMP) {
+            return;
+        }
+        if let (Some(at), Some(who)) = (self.at, target::bolded_link(line)) {
+            self.tracker.tremors = Some((at, who));
+        }
+    }
+
     /// A volley's rounds counted off its hails, and the gloves' tell armed
     /// for the flare that follows it.
     fn note_volley_and_gloves(&mut self, text: &str) {

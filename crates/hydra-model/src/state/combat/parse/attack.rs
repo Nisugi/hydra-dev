@@ -11,6 +11,7 @@ use crate::state::combat::event::{Confidence, EventTarget, Hit, ParentFlare};
 use crate::state::combat::resolution::ResolutionKind;
 use crate::state::lines::ChunkLine;
 
+use super::TREMOR_SECONDS;
 use super::cursor::{Cursor, EvId, ReleasedParent, starts_you};
 use super::{LineCtx, SINGLE_HIT_ATTACKS, SUMMARY_DAMAGE_ATTACKS, UNOWNED_TICK_ATTACKS};
 
@@ -129,6 +130,12 @@ impl Cursor<'_> {
         if !supersedes {
             return false;
         }
+        // The spell line that follows a creature's gesture seldom names
+        // it: the gesture's caster is the spell's.
+        if e.attacker.as_ref().is_some_and(|a| !a.is_player()) {
+            let caster = e.attacker.clone();
+            self.last_inbound_attacker = caster;
+        }
         let e = self.ev_mut(cur);
         let mut rolls = std::mem::take(&mut e.resolutions);
         let mut flares = std::mem::take(&mut e.flares);
@@ -222,6 +229,36 @@ impl Cursor<'_> {
         })
     }
 
+    /// `cur` is a creature's inbound attack with nothing resolved yet, and
+    /// `atk` the same creature's next line: the spell its gesture led to.
+    /// `cur` takes the spell's name and stays current.
+    fn spell_of_the_cast(&mut self, cur: EvId, atk: &AttackLine) -> Option<EvId> {
+        let e = self.ev(cur);
+        // The spell line often names no caster ("The radiant burst of
+        // light engulfs you!"): the gesture before it did.
+        let same = match (&e.attacker, &atk.attacker) {
+            (Some(a), Some(b)) => a.id.is_some() && a.id == b.id,
+            (Some(_), None) => true,
+            _ => false,
+        };
+        if !(same
+            && e.attacker.as_ref().is_some_and(|a| !a.is_player())
+            && e.outcomes.is_empty()
+            && e.resolutions.is_empty()
+            && e.hits.is_empty()
+            && e.flares.is_empty())
+        {
+            return None;
+        }
+        let e = self.ev_mut(cur);
+        e.name.clone_from(&atk.name);
+        // A gesture at another creature whose spell reaches us: at us.
+        e.inbound = true;
+        e.foreign_caster = false;
+        e.target = EventTarget::None;
+        Some(cur)
+    }
+
     /// Build the event from the line, and make it current.
     fn open_attack_event(
         &mut self,
@@ -246,6 +283,16 @@ impl Cursor<'_> {
         let eff_foreign = atk.foreign_caster
             || (self.foreign_latch.is_some() && atk.attacker.is_none() && !our_2p);
 
+        // A creature's cast is two lines, the gesture and the spell, and
+        // the roll follows the second: the second line is the same attack,
+        // not a new one, so the first does not stand with no result.
+        if atk.inbound
+            && let Some(cur) = self.current
+            && let Some(id) = self.spell_of_the_cast(cur, &atk)
+        {
+            return id;
+        }
+
         let target = match atk.target {
             TargetKind::Creature(a) => EventTarget::Creature(a),
             TargetKind::Foreign(n) => EventTarget::Foreign(n),
@@ -267,6 +314,28 @@ impl Cursor<'_> {
         ev.attacker.clone_from(&atk.attacker);
         ev.inbound = atk.inbound;
         ev.foreign_caster = eff_foreign;
+        // A shake of the ground is the last stomp's warding roll on us.
+        if atk.name == "tremors"
+            && atk.inbound
+            && ev.attacker.is_none()
+            && let Some((at, who)) = &self.tracker.tremors
+            && self
+                .at
+                .is_some_and(|now| now.saturating_sub(*at) <= TREMOR_SECONDS)
+        {
+            ev.attacker = Some(who.clone());
+        }
+        // A creature's spell line at another creature, after its gesture:
+        // the creature's, not ours.
+        if !atk.inbound
+            && atk.attacker.is_none()
+            && !starts_you(text)
+            && atk.group.contains("spell")
+            && let Some(c) = &self.last_creature_cast
+        {
+            ev.attacker = Some(c.clone());
+            ev.foreign_caster = true;
+        }
         ev.unowned = unowned;
         ev.ambush = self.pending_ambush.as_ref().is_some_and(|a| a.hidden);
         ev.attack_kind = self.pending_ambush.as_ref().map(|a| a.kind);
@@ -281,6 +350,14 @@ impl Cursor<'_> {
         ev.attack_born = true;
         let id = self.open(ev);
         self.current = Some(id);
+        if our_2p {
+            self.last_creature_cast = None;
+        } else if matches!(atk.name.as_str(), "cast" | "area_cast")
+            && let Some(a) = &atk.attacker
+            && !a.is_player()
+        {
+            self.last_creature_cast = Some(a.clone());
+        }
 
         // Only OUR own attack can be the swing the nock announced.
         if !(atk.inbound || eff_foreign) {
@@ -290,7 +367,7 @@ impl Cursor<'_> {
         // that caster's.
         if atk.inbound
             && atk.attacker.is_none()
-            && !attackerless_line(line)
+            && (superseded_cast || !attackerless_line(line))
             && let Some(lia) = self.last_inbound_attacker.clone()
         {
             self.ev_mut(id).attacker = Some(lia);

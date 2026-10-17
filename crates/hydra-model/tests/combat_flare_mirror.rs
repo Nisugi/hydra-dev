@@ -151,7 +151,7 @@ fn a_reused_name_keeps_the_shipped_flags() {
             None => assert!(!d.flag("aoe") && !d.flag("spawns"), "{}", d.name),
         }
     }
-    assert_eq!(reused, 75);
+    assert_eq!(reused, 77);
     // the two that matter most to the state machine
     let named = |key: &str| mirror().iter().find(|d| d.extra("key") == Some(key));
     assert!(named("Blink").is_some_and(|d| d.name == "blink" && d.flag("spawns")));

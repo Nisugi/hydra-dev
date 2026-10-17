@@ -302,16 +302,27 @@ fn a_creature_attacking_another_creature_resolves_both() {
     assert_eq!(attack.attacker.as_ref().and_then(|a| a.id), Some(7));
 }
 
-/// `tremors` has an attacker capture and no target capture, so a line scan
-/// would return the attacker. Nothing can attack itself.
+/// `cold_wave` has an attacker capture and no target capture, so a line
+/// scan would return the attacker. Nothing can attack itself.
 #[test]
 fn a_self_referential_target_on_an_untargeted_aoe_is_dropped() {
+    let line = line_of(&format!(
+        "Intense light begins to bleed from within {}, shimmering blue and unsavory scarlet warring with one another for brilliance.",
+        bolded(22_219_124, "golem", "a behemothic gorefrost golem")
+    ));
+    let attack = AttackLine::classify(&line).expect("an attack");
+    assert_eq!(target_id(&attack), None);
+}
+
+/// The stomp starts a tremor and is no attack line itself: the shakes of
+/// the ground that follow it are the warding rolls.
+#[test]
+fn a_stomp_is_not_an_attack_line() {
     let line = line_of(&format!(
         "{} slams a gigantic foot down, sending tremors rippling outward from the point of impact!",
         bolded(22_219_124, "mastodon", "A heavily armored battle mastodon")
     ));
-    let attack = AttackLine::classify(&line).expect("an attack");
-    assert_eq!(target_id(&attack), None);
+    assert!(AttackLine::classify(&line).is_none());
 }
 
 #[test]

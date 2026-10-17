@@ -157,6 +157,8 @@ flare	barkskin		155		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_endured;
 flare	barkskin		156		damaging=0;aoe=0;spawns=0;reactive=1;kind=physical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.
 flare	barkskin		157		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_endured;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles, but maintains its form.
 flare	barkskin		158		damaging=0;aoe=0;spawns=0;reactive=1;kind=magical_crumbled;barrier=absorb	The layer of bark on you hardens and absorbs the magical energy!  The bark crackles as it crumbles to dust.
+flare	sidestep		159		damaging=0;aoe=0;spawns=0;reactive=1	You take a quick half step back\.
+flare	swardingii107_lorebenefit		160		damaging=0;aoe=0;spawns=0;reactive=1	Starburst patterns of pale blue light sweep forward from your chest and infuses? the deep blue glow with (?:its|their) energy\.
 flare_weapon_link	weapon		1		markup=1	Your <a exist="(?<id>\d+)" noun="[^"]+">(?<name>[^<]+)</a>
 status	blind	add	1			You blinded (?<target>[^!]+)!
 status	blind	add	2			You are blinded!

@@ -101,6 +101,9 @@ pub(super) struct Cursor<'a> {
     pub deferred_casts: Vec<EvId>,
     /// Attacker of the last inbound event saved this chunk.
     pub last_inbound_attacker: Option<Actor>,
+    /// The creature whose cast gesture this chunk read last: its spell's
+    /// lines name no caster, and the ones at other creatures are its.
+    pub last_creature_cast: Option<Actor>,
     /// The event a one-hit side effect cut in front of.
     pub single_hit_parent: Option<EvId>,
     /// The bow a nock line named, until the swing that follows.
@@ -168,6 +171,7 @@ impl<'a> Cursor<'a> {
             pending_release_cast: None,
             deferred_casts: Vec::new(),
             last_inbound_attacker: None,
+            last_creature_cast: None,
             single_hit_parent: None,
             nocked: None,
             flare_ctx: None,

@@ -321,6 +321,7 @@ const OUR_KILL: &str = "(a.ours = 1 OR EXISTS (SELECT 1 FROM hits h JOIN flares 
 /// `environment`.
 pub const INBOUND: &str = "a.inbound = 1 AND a.foreign_caster = 0 AND a.unowned = 0 \
     AND COALESCE(a.attacker, '') NOT IN ('self', 'environment') \
+    AND COALESCE(a.outcome, '') <> 'already_dead' \
     AND NOT (COALESCE(a.attacker_exist_id, 0) < 0 AND a.outcome IS NULL \
              AND NOT EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id))";
 /// The flares that stop a creature's attack on us, by name: bark, the

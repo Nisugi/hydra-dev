@@ -1573,11 +1573,11 @@ pub fn intercepts(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<Str
         .collect::<Result<_, _>>()?;
     lines.push(String::new());
     lines.extend(section(
-        "By attacker (the most attacks first):",
+        "By attacker (the most attacks first; Intercepted is a block before any roll, Absorbed the bark taking a hit; Unresolved, no result line the tables know):",
         &[
             "Attacker",
             "Attacks",
-            "Barrier",
+            "Intercepted",
             "Hit",
             "Absorbed",
             "Missed",

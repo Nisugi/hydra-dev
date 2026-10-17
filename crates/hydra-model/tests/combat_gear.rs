@@ -309,3 +309,426 @@ fn an_inbound_attack_carries_the_barriers_up_as_it_came() {
     assert_eq!(defs().barrier("barkskin"), Some("absorb"));
     assert_eq!(defs().barrier("fire"), None);
 }
+
+/// One chunk closed by a prompt at `time` on the game's clock: the harness
+/// closes with a prompt of its own, so a test of a clock feeds its own.
+fn run_at(
+    state: &mut GameState,
+    lines: &[&str],
+    time: u32,
+) -> hydra_model::state::combat::ChunkFacts {
+    let mut wire = String::new();
+    for l in lines {
+        wire.push_str(l);
+        wire.push('\n');
+    }
+    wire.push_str("<prompt time=\"");
+    wire.push_str(&time.to_string());
+    wire.push_str("\">&gt;</prompt>\n");
+    for frame in hydra_protocol::Parser::new().push_bytes(wire.as_bytes()) {
+        state.apply(&frame);
+    }
+    state.combat_mut().take_facts().pop().unwrap_or_default()
+}
+
+/// Barkskin shows no bar while up, only its cooldown after: the bark is
+/// up from the line that forms it to the line that wears it off or
+/// crumbles it.
+#[test]
+fn the_bark_is_up_from_the_line_that_forms_it_to_the_line_that_ends_it() {
+    let warg = bolded(698_661_495, "warg", "a niveous giant warg");
+    let lunge = [
+        format!("With a quick lunge, {warg} tries to hamstring you with its jaws!"),
+        "[SMR result: 28 (Open d100: 114, Penalty: 3)]".to_owned(),
+        format!("{warg}'s swing goes wide!"),
+    ];
+    let lunge: Vec<&str> = lunge.iter().map(String::as_str).collect();
+    let bark_of = |facts: &hydra_model::state::combat::ChunkFacts| {
+        facts
+            .events
+            .iter()
+            .find(|e| e.inbound)
+            .and_then(|e| e.barriers)
+            .map(|b| b.bark)
+    };
+    let mut state = GameState::default();
+    assert_eq!(bark_of(&run_at(&mut state, &lunge, 1000)), Some(false));
+    run_at(
+        &mut state,
+        &["A knobby layer of bark swiftly forms on you."],
+        1001,
+    );
+    assert_eq!(bark_of(&run_at(&mut state, &lunge, 1030)), Some(true));
+    assert_eq!(
+        bark_of(&run_at(&mut state, &lunge, 1062)),
+        Some(true),
+        "still up"
+    );
+    run_at(
+        &mut state,
+        &["The knobby layer of bark on you creaks and twists briefly before disintegrating."],
+        1090,
+    );
+    assert_eq!(
+        bark_of(&run_at(&mut state, &lunge, 1095)),
+        Some(false),
+        "worn off"
+    );
+    run_at(
+        &mut state,
+        &["A knobby layer of bark swiftly forms on you."],
+        1100,
+    );
+    run_at(
+        &mut state,
+        &[
+            "The layer of bark on you hardens and absorbs the attack!  The bark crackles as it crumbles to dust.",
+        ],
+        1105,
+    );
+    assert_eq!(
+        bark_of(&run_at(&mut state, &lunge, 1110)),
+        Some(false),
+        "it crumbled"
+    );
+}
+
+/// A creature's cast is two lines and the roll follows the second: one
+/// attack. A creature's attack rolled but not yet resolved is held for a
+/// chunk, so a "Warded off!" after the prompt is its own. A bark's absorb
+/// before a fumble the tables now know goes to that fumble.
+#[test]
+fn a_creatures_cast_is_one_attack_and_its_result_may_come_after_the_prompt() {
+    let warlock = bolded(700_000_001, "warlock", "a triton warlock");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("{warlock} points a single golden nail toward you!"),
+            &format!("{warlock} glares malevolently at you."),
+            "  CS: +411 - TD: +429 + CvA: +15 + d100: +98 - -5 == +100",
+            "  Warded off!",
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Warded]);
+
+    let mut state = GameState::default();
+    let first = run(
+        &mut state,
+        &[
+            &format!("{warlock} points a single golden nail toward you!"),
+            &format!("{warlock} glares malevolently at you."),
+            "  CS: +411 - TD: +429 + CvA: +15 + d100: +98 - -5 == +100",
+        ],
+    );
+    assert!(
+        first.events.iter().all(|e| !e.inbound),
+        "held for the result: {first:#?}"
+    );
+    let second = run(
+        &mut state,
+        &[
+            "  Warded off!",
+            "The residual psychic energy from the attack disperses.",
+        ],
+    );
+    let inbound: Vec<&_> = second.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{second:#?}");
+    assert_eq!(inbound[0].name, "creature_spell");
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Warded]);
+    assert_eq!(inbound[0].resolutions.len(), 1);
+
+    let berserker = bolded(700_000_002, "berserker", "a tattooed gigas berserker");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            "The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.",
+            "[SMR result: 0 (Open d100: 83, Penalty: 3)]",
+            &format!(
+                "{berserker} attempts to attack you, but fails miserably, leaving himself vulnerable and off-balance."
+            ),
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(
+        inbound[0].attacker.as_ref().map(|a| a.name.as_str()),
+        Some("a tattooed gigas berserker")
+    );
+    assert_eq!(flares_of(inbound[0]), ["barkskin"]);
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Fumble]);
+}
+
+/// A companion's arrow from hiding is another's attack, never a swing of
+/// ours; the plunderer's flourished swing is an attack the bark can take,
+/// and the thorns' block after it is the second swing; a room maneuver is
+/// at us, so the shield that thickens against it is its own.
+#[test]
+fn anothers_shot_a_flourished_swing_and_a_room_maneuver() {
+    let maiden = bolded(743_567_703, "shield-maiden", "a brawny gigas shield-maiden");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("A faewood arrow flies out of the shadows toward {maiden}!"),
+            "  AS: +657 vs DS: +540 with AvD: +32 + d100 roll: +92 = +241",
+            "   ... and hits for 69 points of damage!",
+        ],
+    );
+    assert_eq!(facts.events.len(), 1, "{facts:#?}");
+    assert_eq!(facts.events[0].name, "hidden_fire");
+    assert!(facts.events[0].foreign_caster, "{facts:#?}");
+    assert!(!facts.events[0].is_ours(), "{facts:#?}");
+
+    let pl = bolded(749_062_383, "plunderer", "a masked goliath plunderer");
+    let his = bolded(749_062_383, "plunderer", "his");
+    let short = bolded(749_062_383, "plunderer", "goliath plunderer");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!(
+                "{} shining eyes agleam with cunning, {pl} lashes out at you with {his} {}!",
+                bolded(749_062_383, "plunderer", "His"),
+                bolded(749_062_387, "poignard", "rainbow glaes poignard")
+            ),
+            "The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.",
+            &format!("The thorny barrier surrounding you blocks the attack from the {short}!"),
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 2, "{facts:#?}");
+    assert_eq!(inbound[0].name, "attack");
+    assert_eq!(flares_of(inbound[0]), ["barkskin"]);
+    assert!(
+        flares_of(inbound[1]).contains(&"wthorns640_block"),
+        "{facts:#?}"
+    );
+
+    let mastodon = bolded(744_382_859, "mastodon", "a heavily armored battle mastodon");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!(
+                "{mastodon} slams a gigantic foot down, sending tremors rippling outward from the point of impact!"
+            ),
+            "The ground begins to shake violently, making it hard to stand.",
+            "<a exist=\"-11147573\" noun=\"Sugiin\">Sugiin</a> loses <a exist=\"-11147573\" noun=\"Sugiin\">his</a> balance and falls over.",
+            "The evanescent shield shrouding you flares to life and thickens to create a substantial buffer around you.",
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].name, "tremors");
+    assert_eq!(flares_of(inbound[0]), ["sward319"]);
+}
+
+/// The sidestep is a flare of ours, not an evade, and the bark's absorb
+/// after it stands; a spell line naming no caster takes the gesture
+/// before it.
+#[test]
+fn the_sidestep_is_a_flare_and_a_casterless_spell_line_takes_its_gesture() {
+    let pegasus = bolded(749_193_942, "pegasus", "a tawny armor-clad pegasus");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("{pegasus} hurtles down from on high, hooves outstretched!"),
+            "You take a quick half step back.",
+            "The layer of bark on you hardens and absorbs the attack!  The bark crackles, but maintains its form.",
+            "[SMR result: 0 (Open d100: 142, Penalty: 3)]",
+            &format!(
+                "You narrowly avoid {}'s flailing hooves!",
+                bolded(749_193_942, "pegasus", "the armor-clad pegasus")
+            ),
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].name, "dive");
+    assert_eq!(flares_of(inbound[0]), ["sidestep", "barkskin"]);
+    assert!(
+        inbound[0].outcomes.contains(&OutcomeKind::Intercept),
+        "{facts:#?}"
+    );
+
+    let aur = bolded(
+        722_918_647,
+        "auramancer",
+        "a radiant-eyed goliath auramancer",
+    );
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!(
+                "{aur} turns both palms skyward, the glow about {} almost blinding!",
+                bolded(722_918_647, "auramancer", "him")
+            ),
+            "The radiant burst of light engulfs you!",
+            "  CS: +441 - TD: +460 + CvA: +13 + d100: +18 - -5 == +17",
+            "  Warded off!",
+            "You endure the luminescence and are unscathed!",
+        ],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].name, "searing_light");
+    assert_eq!(
+        inbound[0].attacker.as_ref().map(|a| a.name.as_str()),
+        Some("a radiant-eyed goliath auramancer")
+    );
+    assert_eq!(
+        inbound[0].outcomes,
+        [OutcomeKind::Warded, OutcomeKind::Resisted]
+    );
+}
+
+/// A creature's stomp starts a tremor and is no attack itself: each shake
+/// of the ground within it is that creature's warding roll on us, a hit
+/// when we fall and a warding made when nothing more is said.
+#[test]
+fn a_tremors_shake_is_the_stompers_warding_roll_on_us() {
+    let mastodon = bolded(749_076_846, "mastodon", "a heavily armored battle mastodon");
+    let mut state = GameState::default();
+    let stomp = run_at(
+        &mut state,
+        &[&format!(
+            "{mastodon} slams a gigantic foot down, sending tremors rippling outward from the point of impact!"
+        )],
+        1_000,
+    );
+    assert!(
+        stomp.events.iter().all(|e| e.name != "tremors"),
+        "{stomp:#?}"
+    );
+    let fell = run_at(
+        &mut state,
+        &[
+            "The ground begins to shake violently, making it hard to stand.",
+            "<a exist=\"-11147573\" noun=\"Sugiin\">Sugiin</a> loses <a exist=\"-11147573\" noun=\"Sugiin\">his</a> balance and falls over.",
+            "You lose your balance and fall over.",
+        ],
+        1_004,
+    );
+    let inbound: Vec<&_> = fell.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{fell:#?}");
+    assert_eq!(inbound[0].name, "tremors");
+    assert_eq!(
+        inbound[0].attacker.as_ref().map(|a| a.name.as_str()),
+        Some("a heavily armored battle mastodon")
+    );
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Hit]);
+    let stood = run_at(
+        &mut state,
+        &["The ground begins to shake violently, making it hard to stand."],
+        1_009,
+    );
+    let inbound: Vec<&_> = stood.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{stood:#?}");
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Resisted]);
+    assert!(inbound[0].attacker.is_some());
+}
+
+/// A maneuver line naming nobody is at us until its result names another
+/// player; a creature's gesture at another creature whose spell reaches
+/// us is at us, and the spell's lines at other creatures are its; a
+/// spell cast at nobody is its caster's miss.
+#[test]
+fn an_unnamed_dive_at_another_player_and_a_spell_at_another_creature_that_reaches_us() {
+    let pegasus = bolded(749_475_018, "pegasus", "a tawny armor-clad pegasus");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("{pegasus} hurtles down from on high, hooves outstretched!"),
+            "[SMR result: 0 (Open d100: 69, Penalty: 21)]",
+            &format!(
+                "<a exist=\"-11038089\" noun=\"Nidal\">Nidal</a> narrowly avoids {}'s flailing hooves!",
+                bolded(749_475_018, "pegasus", "the armor-clad pegasus")
+            ),
+        ],
+    );
+    assert_eq!(facts.events.len(), 1, "{facts:#?}");
+    assert!(!facts.events[0].inbound, "{facts:#?}");
+    assert!(facts.events[0].is_foreign_target(), "{facts:#?}");
+
+    let aur = bolded(
+        749_220_152,
+        "auramancer",
+        "a radiant-eyed goliath auramancer",
+    );
+    let other = bolded(
+        749_231_037,
+        "auramancer",
+        "a radiant-eyed goliath auramancer",
+    );
+    let mastodon = bolded(749_076_846, "mastodon", "a heavily armored battle mastodon");
+    let facts = run(
+        &mut GameState::default(),
+        &[
+            &format!("{aur} raises a glowing palm toward {other}!"),
+            "The radiant burst of light engulfs you!",
+            "  CS: +435 - TD: +480 + CvA: +13 + d100: +83 - -5 == +56",
+            "  Warded off!",
+            &format!("The radiant burst of light engulfs {mastodon}!"),
+            "  CS: +441 - TD: +377 + CvA: +25 + d100: +29 == +118",
+            "  Warding failed!",
+        ],
+    );
+    let ours: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(ours.len(), 1, "{facts:#?}");
+    assert_eq!(ours[0].name, "searing_light");
+    assert_eq!(
+        ours[0].attacker.as_ref().and_then(|a| a.id),
+        Some(749_220_152)
+    );
+    assert_eq!(ours[0].outcomes, [OutcomeKind::Warded]);
+    let theirs: Vec<&_> = facts
+        .events
+        .iter()
+        .filter(|e| !e.inbound && e.name == "searing_light")
+        .collect();
+    assert_eq!(theirs.len(), 1, "{facts:#?}");
+    assert!(theirs[0].foreign_caster, "{facts:#?}");
+    assert!(!theirs[0].is_ours(), "{facts:#?}");
+
+    let facts = run(
+        &mut GameState::default(),
+        &[&format!(
+            "{aur} traces a brightly prismatic sigil in the air with one finger.  It sparkles away into harmless motes."
+        )],
+    );
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::Miss]);
+    assert_eq!(
+        inbound[0].attacker.as_ref().and_then(|a| a.id),
+        Some(749_220_152)
+    );
+}
+
+/// Nothing is rolled against the dead: a creature's attack while we lie
+/// dead ends as already dead, and the roll printed under it, a living
+/// companion's, is not ours.
+#[test]
+fn an_attack_on_us_while_dead_is_already_dead_and_claims_no_roll() {
+    let warg = bolded(703_433_626, "warg", "a niveous giant warg");
+    let mut state = GameState::default();
+    let _ = run(&mut state, &["<indicator id='IconDEAD' visible='y'/>"]);
+    let facts = run(
+        &mut state,
+        &[
+            &format!(
+                "{warg} sits back on {} haunches and unleashes a long, high-pitched howl that sends a shiver of primal terror down your spine.",
+                bolded(703_433_626, "warg", "its")
+            ),
+            "[SSR result: 119 (Open d100: 60)]",
+            "<a exist=\"-10966483\" noun=\"Nisugi\">Nisugi</a> falls further into the clutches of primal terror, clearly insensate with the sound of the warg's cries!",
+        ],
+    );
+    // Rolled with no result of ours, the howl waits one chunk for one.
+    assert!(facts.events.is_empty(), "{facts:#?}");
+    let facts = run(&mut state, &["The warg's howl echoes off the longhouses."]);
+    let inbound: Vec<&_> = facts.events.iter().filter(|e| e.inbound).collect();
+    assert_eq!(inbound.len(), 1, "{facts:#?}");
+    assert_eq!(inbound[0].name, "howl");
+    assert_eq!(inbound[0].outcomes, [OutcomeKind::AlreadyDead]);
+    assert!(inbound[0].resolutions.is_empty(), "{facts:#?}");
+}

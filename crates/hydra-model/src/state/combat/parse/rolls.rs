@@ -14,6 +14,10 @@ use crate::state::lines::ChunkLine;
 use super::LineCtx;
 use super::cursor::{Cursor, Sink};
 
+/// Single-target maneuvers whose line names nobody: at us unless the
+/// result names someone else.
+const UNNAMED_SINGLE_TARGET: &[&str] = &["dive", "sigil", "prismatic_spray"];
+
 impl Cursor<'_> {
     /// Route a roll line to its sink.
     ///
@@ -104,6 +108,20 @@ impl Cursor<'_> {
         }
         if let Some(fc) = self.flare_ctx {
             self.flare_mut(fc).outcomes.push(out.kind);
+            return;
+        }
+        // A maneuver line that names no target was taken as at us; the
+        // result naming another player says whose it was.
+        if let Some(cur) = self.current
+            && let Some(t) = &out.target
+            && t.is_player()
+            && UNNAMED_SINGLE_TARGET.contains(&self.ev(cur).name.as_str())
+            && self.ev(cur).inbound
+        {
+            let e = self.ev_mut(cur);
+            e.inbound = false;
+            e.target = EventTarget::Foreign(t.name.clone());
+            e.outcomes.push(out.kind);
             return;
         }
         // A barrier's line that names the attacker while that attacker's
