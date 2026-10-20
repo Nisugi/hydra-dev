@@ -26,8 +26,8 @@ pub struct Outfit {
     pub shape: Shape,
     /// The fonts and their sizes.
     pub kind: Type,
-    /// The frame drawn round its windows, by its recipe's name; none, a
-    /// plain edge.
+    /// The frame drawn round its windows, by its kit's name, `pack/style`
+    /// (`crate::frame`); none, a plain edge.
     pub frame: Option<String>,
 }
 
@@ -82,8 +82,8 @@ pub struct Theme {
     pub shape: ShapeFile,
     /// The parts of the type it sets.
     pub kind: TypeFile,
-    /// The frame round its windows, by its recipe's name; left out, the
-    /// base's; empty, none though the base has one.
+    /// The frame round its windows, by its kit's name, `pack/style`; left
+    /// out, the base's; empty, none though the base has one.
     pub frame: Option<String>,
 }
 

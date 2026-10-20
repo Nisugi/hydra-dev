@@ -517,6 +517,7 @@ impl Seat {
                 return;
             };
             trainer.view.status = crate::trainer::Status::Applying;
+            trainer.view.saved = false;
             (session, goals)
         };
         let seat = Arc::clone(self);

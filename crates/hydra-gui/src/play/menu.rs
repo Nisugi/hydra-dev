@@ -72,13 +72,14 @@ enum Act {
 
 impl Play {
     /// The Add-a-widget list, while it is open, over the play `area`, with
-    /// `others` the characters a widget could follow. Whether it changed the
-    /// layout.
+    /// `others` the characters a widget could follow and `state` the
+    /// character's, a field of which may be picked as a widget. Whether it
+    /// changed the layout.
     pub(super) fn add_list(
         &mut self,
         context: &egui::Context,
         area: Rect,
-        others: &[Character],
+        (others, state): (&[Character], Option<&hydra_model::GameState>),
         library: &Library,
         received: &[Widget],
     ) -> bool {
@@ -147,6 +148,9 @@ impl Play {
                                     offer(ui, kind);
                                 }
                             });
+                        }
+                        if let Some(field) = field_fold(ui, (self.session, &search), state) {
+                            chosen = Some(field);
                         }
                         advanced(ui, &mut adding.whose, others);
                     });
@@ -317,6 +321,33 @@ fn fold(
         ui.label(RichText::new(heading).small().weak());
         add_contents(ui);
     }
+}
+
+/// The fold a value of the game state is picked under.
+pub(crate) const FIELD_FOLD: &str = "A VALUE FROM THE GAME STATE";
+
+/// Any one value of the game state, as a Field widget: the room's id, the
+/// silver, a count; the one picked, if one was. Not while the list is
+/// narrowed to something else: the picker has a filter of its own.
+fn field_fold(
+    ui: &mut egui::Ui,
+    (session, search): (u32, &str),
+    state: Option<&hydra_model::GameState>,
+) -> Option<Widget> {
+    let wanted =
+        search.is_empty() || FIELD_FOLD.to_lowercase().contains(search) || "field".contains(search);
+    if !wanted {
+        return None;
+    }
+    let mut chosen = None;
+    fold(ui, (session, FIELD_FOLD), search, |ui| {
+        ui.weak("One value, on a line of its own: pick it from the game state.");
+        let key = Id::new(("play-field-pick", session));
+        if let Some(path) = crate::widget::field::pick(ui, state, key) {
+            chosen = Some(Widget::Field(path));
+        }
+    });
+    chosen
 }
 
 /// The presets, Hydra's and those saved, whose names hold `search`: a click

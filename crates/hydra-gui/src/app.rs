@@ -183,6 +183,10 @@ pub(crate) struct App {
     hotbar_editor: crate::hotbar_editor::Editor,
     /// The macro editor, on the Macros page.
     macro_editor: crate::macro_editor::Editor,
+    /// The hotbars of a character the editors work through while it is not
+    /// playing, by its game and name: a cache over its files, as its
+    /// window would keep.
+    offline_hotbars: Option<((String, String), crate::hotbars::Hotbars)>,
     /// The Map Explorer, in a window of its own.
     explorer: crate::explorer::Explorer,
     /// The Survey window.
@@ -271,6 +275,7 @@ impl App {
             cards: crate::card::Cards::load(data),
             hotbar_editor: crate::hotbar_editor::Editor::default(),
             macro_editor: crate::macro_editor::Editor::default(),
+            offline_hotbars: None,
             mapped: map::Mapped::default(),
             hub_shown: HubShown::Showing,
             faulted: false,
@@ -496,16 +501,11 @@ impl App {
             Asked::ReloadKeys => self.read_keys(),
             Asked::Log => self.open_log(seat),
             Asked::Menu(choice) => self.menu_chosen(choice, Some(seat)),
+            // This character's window alone, kept with its layout.
             Asked::Zoom(by) => {
-                if let Err(why) = self
-                    .own
-                    .set_zoom(context.zoom_factor() + f32::from(by) * crate::own::ZOOM_STEP)
-                {
-                    let said = hydra_session::Notice::line(
-                        hydra_session::NoticeKind::Warn,
-                        format!("The zoom was not kept: {why}"),
-                    );
-                    seat.story().push(hydra_ui::Shown::Said(said.answering()));
+                let from = context.viewport_zoom_factor(seat.viewport());
+                if let Some(character) = self.characters.get_mut(&seat.id) {
+                    character.play.zoom_by(by, from);
                 }
             }
             Asked::Room { id, brief } => {
@@ -828,6 +828,9 @@ impl App {
             let (mut asked, mut pressed_sends, mut has) = (Vec::new(), Vec::new(), false);
             let mut seen = None;
             let outfit = outfits.get(&seat.id).and_then(Option::as_ref);
+            // Drawn at its layout's zoom, else Hydra's: its window keeps its
+            // size, what is in it grows or shrinks.
+            context.set_viewport_zoom_factor(seat.viewport(), play.zoom());
             let closed = context.show_viewport_immediate(seat.viewport(), builder, |ui, _| {
                 let drawing = Instant::now();
                 let worn = crate::theme::wearing(ui.ctx(), outfit);
@@ -904,7 +907,7 @@ impl App {
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.
                 let framed = crate::frames::worn(ui.ctx());
-                let margin = framed.as_deref().map_or(0.0, crate::frames::margin);
+                let margin = framed.as_ref().map_or(0.0, crate::frames::Worn::margin);
                 asked.extend(
                     egui::CentralPanel::default()
                         .frame(egui::Frame::NONE.inner_margin(margin))
@@ -912,8 +915,7 @@ impl App {
                         .inner,
                 );
                 if let Some(framed) = &framed {
-                    let bound = ui.max_rect().shrink(crate::frames::inset(framed));
-                    crate::frames::paint(ui.ctx(), ui.painter(), framed, &[bound]);
+                    framed.paint(ui.painter(), ui.max_rect());
                 }
                 if let Some(binds) = pad_here {
                     if pad.legend {
@@ -1060,7 +1062,8 @@ impl App {
                 folder: self.own.pictures_folder(),
             },
         );
-        // Every window drawn at the zoom kept: egui draws them all at one.
+        // Every window drawn at the zoom kept, but a play window whose
+        // layout has a zoom of its own.
         if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
             context.set_zoom_factor(self.own.zoom());
         }
@@ -1154,21 +1157,28 @@ impl App {
 #[cfg(test)]
 pub(crate) mod tests;
 
-/// How the windows are drawn: on Windows by one graphics API alone, Vulkan
-/// where the computer's graphics card has it and DirectX 12 otherwise.
-/// wgpu otherwise opens every API it knows to choose among them, and each
-/// loads its driver for the life of the process, Vulkan's beside
-/// DirectX's, a hundred megabytes and more of driver for nothing. Vulkan
-/// first: DirectX 12's device can take half a minute to open on some
-/// computers, with overlays and drivers in its way, where Vulkan's opens at
-/// once. `WGPU_BACKEND` still chooses.
-fn graphics() -> eframe::egui_wgpu::WgpuConfiguration {
+/// How the windows are drawn: on Windows by one graphics API alone, the
+/// one `chosen` on the Window page, or, with none chosen, Vulkan where the
+/// computer's graphics card has it and DirectX 12 otherwise. wgpu otherwise
+/// opens every API it knows to choose among them, and each loads its driver
+/// for the life of the process, Vulkan's beside DirectX's, a hundred
+/// megabytes and more of driver for nothing. Vulkan first: DirectX 12's
+/// device can take half a minute to open on some computers, with overlays
+/// and drivers in its way, where Vulkan's opens at once. DirectX 12 is
+/// there to choose where Vulkan's driver crashes. `WGPU_BACKEND` still
+/// chooses over both.
+fn graphics(chosen: crate::own::Graphics) -> eframe::egui_wgpu::WgpuConfiguration {
+    use crate::own::Graphics;
     let mut config = eframe::egui_wgpu::WgpuConfiguration::default();
     if cfg!(windows)
         && eframe::wgpu::Backends::from_env().is_none()
         && let eframe::egui_wgpu::WgpuSetup::CreateNew(create) = &mut config.wgpu_setup
     {
-        create.instance_descriptor.backends = windows_backend();
+        create.instance_descriptor.backends = match chosen {
+            Graphics::Auto => windows_backend(),
+            Graphics::Vulkan => eframe::wgpu::Backends::VULKAN,
+            Graphics::DirectX12 => eframe::wgpu::Backends::DX12,
+        };
     }
     config
 }
@@ -1219,7 +1229,7 @@ pub fn run(
             .builder(HUB, [660.0, 520.0])
             .with_title(TITLE)
             .with_visible(!hidden),
-        wgpu_options: graphics(),
+        wgpu_options: graphics(crate::own::graphics(data)),
         ..Default::default()
     };
     let wake = sessions.wake();

@@ -223,10 +223,10 @@ impl KeysPage {
         view: &KeysView<'_>,
         note: &mut Option<String>,
     ) -> Option<KeyChange> {
-        ui.strong("Keys");
+        crate::form::head(ui, "Keys", None);
         for (at, said) in view.said.iter().enumerate() {
             if at == 0 {
-                ui.weak(said);
+                crate::form::hint(ui, said);
             } else {
                 ui.colored_label(ui.visuals().error_fg_color, said);
             }
@@ -248,15 +248,24 @@ impl KeysPage {
         {
             asked = Some(KeyChange::NumpadAlways(always));
         }
-        ui.weak(
+        crate::form::hint(
+            ui,
             "Commands one after another with a comma between them; s1.5 waits a second and a \
              half; rt and ct wait for the roundtime and the cast roundtime.",
         );
+        crate::form::section(ui, "The keys");
         // Above the list, which Hydra's own keys make long: a key being
         // added is in sight while it is bound.
         if self.waiting == Some(Waiting::New) {
             ui.label("Press the key to bind (Escape cancels)...");
-        } else if ui.button("Add a key").clicked() {
+        } else if ui
+            .button("Add a key")
+            .on_hover_text(
+                "Press the key next, then say what it does: commands sent, text put in the \
+                 command line, one of Hydra's actions, or a macro",
+            )
+            .clicked()
+        {
             self.waiting = Some(Waiting::New);
             *note = None;
         }
@@ -309,7 +318,11 @@ impl KeysPage {
                     }
                 })
                 .response
-                .labelled_by(label.id);
+                .labelled_by(label.id)
+                .on_hover_text(
+                    "Which of the ten sets of keys is listed: set 0 is always in use, and the \
+                     active set is over it",
+                );
             if view.character {
                 let label = ui.label("Active set (over set 0)");
                 let mut using = view.chosen;
@@ -520,7 +533,12 @@ impl KeysPage {
                     place,
                 });
             }
-            if row.does.is_some() && ui.small_button("Remove").clicked() {
+            if row.does.is_some()
+                && ui
+                    .small_button("Remove")
+                    .on_hover_text("Take this key out of the file: it does nothing")
+                    .clicked()
+            {
                 asked = Some(KeyChange::Unbind {
                     key: key.to_owned(),
                     place,
@@ -643,7 +661,9 @@ impl KeysPage {
                             chosen = Some(Macro::Act(action));
                         }
                     }
-                });
+                })
+                .response
+                .on_hover_text("Which of Hydra's own actions the new key runs");
             chosen
         } else {
             let field = ui
@@ -671,7 +691,10 @@ impl KeysPage {
         } else {
             ui.label("");
         }
-        let cancelled = ui.small_button("Cancel").clicked();
+        let cancelled = ui
+            .small_button("Cancel")
+            .on_hover_text("Forget this key: nothing is bound")
+            .clicked();
         ui.end_row();
         let asked = made.map(|does| KeyChange::Bind {
             key: key.clone(),
@@ -696,7 +719,12 @@ fn kind_box(ui: &mut egui::Ui, salt: egui::Id, picked: &mut Option<Kind>) {
             for kind in Kind::ALL {
                 ui.selectable_value(picked, Some(kind), kind.label());
             }
-        });
+        })
+        .response
+        .on_hover_text(
+            "What the key does when pressed: send commands as typed, put text in the command \
+             line to finish, run one of Hydra's actions, or run a macro",
+        );
 }
 
 /// `key`'s action box, showing `action`; another chosen, if one was.
@@ -709,7 +737,9 @@ fn action_box(ui: &mut egui::Ui, key: &str, action: Action) -> Option<Action> {
             for each in Action::ALL {
                 ui.selectable_value(&mut chosen, each, each.label());
             }
-        });
+        })
+        .response
+        .on_hover_text("Which of Hydra's own actions the key runs");
     (chosen != action).then_some(chosen)
 }
 

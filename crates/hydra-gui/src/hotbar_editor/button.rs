@@ -163,7 +163,6 @@ impl Form {
     /// The bar's buttons, one chosen by a click; one added.
     fn chooser(&mut self, ui: &mut egui::Ui, bar: &mut Bar) {
         ui.horizontal_wrapped(|ui| {
-            ui.label("Buttons:");
             for (at, button) in bar.buttons.iter().enumerate() {
                 let shown = if button.label.trim().is_empty() {
                     button.id.as_str()
@@ -310,10 +309,7 @@ impl Form {
         seen: Seen<'_>,
     ) {
         let names = seen.names;
-        ui.horizontal(|ui| {
-            ui.strong("States");
-            ui.weak("the first that holds styles it");
-        });
+        crate::form::section_with(ui, "States", "the first that holds styles it");
         self.offers(ui, button);
         let winning = world.and_then(|world| button.look(world).state);
         let shadowed = said::shadowed(&button.states);
@@ -427,7 +423,7 @@ impl Form {
                 }
             });
             if !suggested.is_empty() {
-                ui.weak("Suggested:");
+                crate::form::hint(ui, "Suggested:");
             }
             for offered in suggested {
                 if ui
@@ -561,7 +557,7 @@ pub(super) fn colour_ui(ui: &mut egui::Ui, colour: &mut Option<String>) {
         ui.checkbox(&mut on, "");
         if !on {
             *colour = None;
-            ui.weak("as it is otherwise");
+            crate::form::hint(ui, "as it is otherwise");
             return;
         }
         let mut rgb = colour

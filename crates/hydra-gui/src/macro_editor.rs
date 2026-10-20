@@ -66,9 +66,19 @@ pub(crate) struct Editor {
     notice: Option<String>,
 }
 
-/// The syntax, in a line under the commands.
-const SYNTAX: &str = "a command  ·  s1.5 wait  ·  rt roundtime  ·  ct casttime  ·  stance off  \
-                      ·  a comma or a new line ends a piece, \\, keeps a comma";
+/// What goes under the commands: a sentence, each key in the code face.
+/// Each pair is words, then a key; an empty key is words alone.
+const SYNTAX: [(&str, &str); 6] = [
+    (
+        "One command per line, or commas between. Besides commands:",
+        "",
+    ),
+    ("waits 2 seconds,", "s2"),
+    ("waits out roundtime,", "rt"),
+    ("waits out cast time,", "ct"),
+    ("changes stance with care.", "stance def"),
+    ("Hover for the whole of it.", ""),
+];
 
 /// The syntax, at length, on a hover over that line.
 const SYNTAX_HELP: &str = "Each piece is one of:\n\
@@ -205,11 +215,14 @@ impl Editor {
             return asked;
         }
         self.fields(ui, view);
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        ui.separator();
         self.commands(ui);
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        ui.separator();
         self.condition(ui, view);
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        ui.separator();
         self.advanced(ui, view);
         ui.separator();
         ui.horizontal(|ui| {
@@ -228,7 +241,7 @@ impl Editor {
                 });
             }
             if changed {
-                ui.weak("unsaved changes");
+                crate::form::hint(ui, "unsaved changes");
             }
             if ui
                 .add_enabled(
@@ -343,7 +356,7 @@ impl Editor {
     /// The commands, several lines tall, the syntax under them, and what
     /// they read as.
     fn commands(&mut self, ui: &mut egui::Ui) {
-        ui.label("Commands")
+        ui.label(egui::RichText::new("Commands").strong())
             .on_hover_text("What the macro does, a piece per line or with commas between: commands, waits, and the behaviour words");
         ui.add(
             egui::TextEdit::multiline(&mut self.draft.chain)
@@ -351,13 +364,33 @@ impl Editor {
                 .desired_width(f32::INFINITY)
                 .hint_text("stance off\nrt\nweapon barrage"),
         );
-        ui.weak(SYNTAX).on_hover_text(SYNTAX_HELP);
+        // Small and faint under the box, so it is not read as part of what
+        // was typed; the keys in the code face, so they stand apart.
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let small = egui::TextStyle::Small.resolve(ui.style()).size;
+            for (words, key) in SYNTAX {
+                if !key.is_empty() {
+                    ui.label(egui::RichText::new(key).monospace().size(small));
+                }
+                ui.label(egui::RichText::new(words).small().weak());
+            }
+        })
+        .response
+        .on_hover_text(SYNTAX_HELP);
         if self.draft.chain.trim().is_empty() {
             return;
         }
+        ui.add_space(4.0);
         match hydra_session::steps::steps(&self.draft.chain) {
             Ok(steps) => {
-                ui.label(format!("Reads as: {}.", hydra_session::steps::said(&steps)));
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(egui::RichText::new("Reads as:").weak());
+                    ui.label(
+                        egui::RichText::new(format!("{}.", hydra_session::steps::said(&steps)))
+                            .italics(),
+                    );
+                });
             }
             Err(why) => {
                 ui.colored_label(ui.visuals().warn_fg_color, format!("Not run: {why}."));
@@ -367,7 +400,7 @@ impl Editor {
 
     /// The condition the macro runs under, built as a trigger's *When* is.
     fn condition(&mut self, ui: &mut egui::Ui, view: &View<'_, '_>) {
-        ui.label("Runs only when")
+        ui.label(egui::RichText::new("Runs only when").strong())
             .on_hover_text("The macro's condition. With none, it always runs. Not holding, the macro is unavailable: its button greys, and a press, its key or its word sends nothing and the story says why. A reserve is one of these: stamina at least 60. Each test is marked as it holds on the character now.");
         let names: Vec<String> = self.names.iter().cloned().collect();
         let live = Live {

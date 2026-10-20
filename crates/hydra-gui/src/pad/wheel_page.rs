@@ -102,7 +102,10 @@ impl WheelEditor {
         asked = asked.or_else(|| meta(ui, &name, &wheels, view));
         ui.separator();
         if name == PORTALS {
-            ui.weak("The portals wheel is made from the room's ways out as it opens.");
+            crate::form::hint(
+                ui,
+                "The portals wheel is made from the room's ways out as it opens.",
+            );
             return asked;
         }
         let changed = self.read.as_deref().unwrap_or_default() != self.ring.as_slice();
@@ -118,12 +121,17 @@ impl WheelEditor {
             }
             if ui
                 .add_enabled(changed, egui::Button::new("Undo changes"))
+                .on_hover_text("Every change since the wheel was read, undone")
                 .clicked()
             {
                 self.ring = self.read.clone().unwrap_or_default();
                 self.selected.clear();
             }
-            if ui.button("Add a slice").clicked() {
+            if ui
+                .button("Add a slice")
+                .on_hover_text("A slice of the wheel: a command to aim at, or a folder of slices")
+                .clicked()
+            {
                 self.ring.push(Slice {
                     label: "new".to_owned(),
                     ..Slice::default()
@@ -150,12 +158,15 @@ impl WheelEditor {
                 }
             });
         });
-        ui.separator();
+        crate::form::section(ui, "The slice");
         let in_folder = self.selected.len() > 1;
         match at_mut(&mut self.ring, &self.selected) {
             Some(slice) => fields(ui, slice, in_folder),
             None => {
-                ui.weak("Pick a slice, in the tree or on the ring, to change it.");
+                crate::form::hint(
+                    ui,
+                    "Pick a slice, in the tree or on the ring, to change it.",
+                );
             }
         }
         asked
@@ -201,7 +212,12 @@ impl WheelEditor {
                 ring = &folder.slices;
             }
             ui.label(RichText::new(trail).strong());
-            if !self.level.is_empty() && ui.small_button("Up").clicked() {
+            if !self.level.is_empty()
+                && ui
+                    .small_button("Up")
+                    .on_hover_text("Back out of this folder")
+                    .clicked()
+            {
                 self.level.pop();
                 self.selected.clone_from(&self.level);
             }
@@ -217,7 +233,7 @@ impl WheelEditor {
             .map(|level| level.clone())
             .unwrap_or_default();
         if level.is_empty() {
-            ui.weak("No slices yet: add one.");
+            crate::form::hint(ui, "No slices yet: add one.");
             return asked;
         }
         // The ring shown turned as its own: the wheel's at the top, the
@@ -288,7 +304,9 @@ impl WheelEditor {
                     for name in &names {
                         ui.selectable_value(&mut picked, name.clone(), name);
                     }
-                });
+                })
+                .response
+                .on_hover_text("The wheel edited below");
             if picked != self.name() {
                 self.picked = Some(picked);
                 self.read = None;
@@ -298,7 +316,8 @@ impl WheelEditor {
                 egui::TextEdit::singleline(&mut self.new_name)
                     .hint_text("a new wheel's name")
                     .desired_width(140.0),
-            );
+            )
+            .on_hover_text("A new wheel's name, one word, made with New wheel");
             let new = self.new_name.trim().to_owned();
             let free = !new.is_empty() && !names.contains(&new) && !new.contains(['.', '"', ' ']);
             if ui
@@ -325,7 +344,11 @@ impl WheelEditor {
                 } else {
                     "Take this wheel out"
                 };
-                if ui.button(label).clicked() {
+                if ui
+                    .button(label)
+                    .on_hover_text("Pressed twice, the wheel and its slices are gone")
+                    .clicked()
+                {
                     if self.deleting {
                         asked = Some(PageAsked::Change(ControllerChange::Wheel {
                             name,
@@ -424,7 +447,9 @@ fn meta(
                 for choice in BUTTONS {
                     ui.selectable_value(&mut button, choice.to_owned(), choice);
                 }
-            });
+            })
+            .response
+            .on_hover_text("The controller button that opens this wheel");
         if button != opener {
             asked = Some(PageAsked::Change(ControllerChange::WheelButton {
                 name: name.to_owned(),
@@ -446,7 +471,9 @@ fn meta(
                 ui.selectable_value(&mut stick, String::new(), "the other stick");
                 ui.selectable_value(&mut stick, "left".to_owned(), "left");
                 ui.selectable_value(&mut stick, "right".to_owned(), "right");
-            });
+            })
+            .response
+            .on_hover_text("The stick that aims at a slice while the wheel is open");
         if stick != meta.stick.clone().unwrap_or_default() {
             asked = Some(PageAsked::Change(ControllerChange::WheelMeta {
                 name: name.to_owned(),
@@ -458,12 +485,14 @@ fn meta(
         let id = ui.id().with(("controller-wheel-start", name));
         let now = meta.start.unwrap_or(0.0);
         let mut shown: f32 = ui.data_mut(|data| data.get_temp(id)).unwrap_or(now);
-        let response = ui.add(
-            egui::DragValue::new(&mut shown)
-                .range(0.0..=359.0)
-                .speed(1.0)
-                .suffix("°"),
-        );
+        let response = ui
+            .add(
+                egui::DragValue::new(&mut shown)
+                    .range(0.0..=359.0)
+                    .speed(1.0)
+                    .suffix("°"),
+            )
+            .on_hover_text("Where the first slice starts: degrees clockwise from the top");
         if response.dragged() || response.has_focus() {
             ui.data_mut(|data| data.insert_temp(id, shown));
         } else {
@@ -539,12 +568,14 @@ fn fields(ui: &mut egui::Ui, slice: &mut Slice, in_folder: bool) {
         .num_columns(2)
         .show(ui, |ui| {
             ui.label("Label");
-            ui.text_edit_singleline(&mut slice.label);
+            ui.text_edit_singleline(&mut slice.label)
+                .on_hover_text("What the slice shows on the wheel");
             ui.end_row();
             let inert = slice.back || slice.is_none_type();
             if !slice.is_folder() {
                 ui.label("Sends");
-                ui.add_enabled(!inert, egui::TextEdit::singleline(&mut slice.command));
+                ui.add_enabled(!inert, egui::TextEdit::singleline(&mut slice.command))
+                    .on_hover_text("The command sent when the slice fires");
                 ui.end_row();
                 ui.label("Fires");
                 let mut fire = slice.fire_type.clone().unwrap_or_default();
@@ -562,14 +593,20 @@ fn fields(ui: &mut egui::Ui, slice: &mut Slice, in_folder: bool) {
                         for mode in ["release", "edge", "retract", "none"] {
                             ui.selectable_value(&mut fire, mode.to_owned(), mode);
                         }
-                    });
+                    })
+                    .response
+                    .on_hover_text(
+                        "When it fires: as the stick is let go, as it reaches the edge, as it \
+                         comes back, or never",
+                    );
                 slice.fire_type = (!fire.is_empty()).then_some(fire);
                 ui.end_row();
             }
             ui.label("Colour");
             ui.horizontal(|ui| {
                 let mut tinted = slice.color.is_some();
-                ui.checkbox(&mut tinted, "");
+                ui.checkbox(&mut tinted, "")
+                    .on_hover_text("A colour of its own; unticked, the wheel's");
                 if tinted {
                     let mut rgb = slice
                         .color
@@ -592,13 +629,22 @@ fn fields(ui: &mut egui::Ui, slice: &mut Slice, in_folder: bool) {
                 ui,
                 &mut slice.span,
                 (MIN_SPAN, 360.0),
-                "°",
+                ("°", "How wide the slice is, in degrees"),
                 "a share of what is left",
             );
             ui.end_row();
             ui.label("Floor");
             let mut inner = slice.inner.map(f32::from);
-            optional(ui, &mut inner, (5.0, 95.0), " %", "the dead zone");
+            optional(
+                ui,
+                &mut inner,
+                (5.0, 95.0),
+                (
+                    " %",
+                    "How far the stick must move before this slice is aimed at",
+                ),
+                "the dead zone",
+            );
             #[expect(
                 clippy::cast_possible_truncation,
                 clippy::cast_sign_loss,
@@ -610,23 +656,26 @@ fn fields(ui: &mut egui::Ui, slice: &mut Slice, in_folder: bool) {
             ui.end_row();
             if in_folder && !slice.is_folder() {
                 ui.label("Back");
-                ui.checkbox(&mut slice.back, "Aimed, it goes up out of the folder");
+                ui.checkbox(&mut slice.back, "Aimed, it goes up out of the folder")
+                    .on_hover_text("This slice leaves the folder instead of firing a command");
                 ui.end_row();
             }
         });
 }
 
-/// An optional number: ticked, its value in `range`; not, `otherwise`.
+/// An optional number: ticked, its value in `range`, `hover` what it is;
+/// not, `otherwise`.
 fn optional(
     ui: &mut egui::Ui,
     value: &mut Option<f32>,
     range: (f32, f32),
-    suffix: &str,
+    (suffix, hover): (&str, &str),
     otherwise: &str,
 ) {
     ui.horizontal(|ui| {
         let mut set = value.is_some();
-        ui.checkbox(&mut set, "");
+        ui.checkbox(&mut set, "")
+            .on_hover_text(format!("{hover}; unticked, {otherwise}"));
         if set {
             let mut now = value.unwrap_or(range.0);
             ui.add(
@@ -637,7 +686,7 @@ fn optional(
             *value = Some(now);
         } else {
             *value = None;
-            ui.weak(otherwise);
+            crate::form::hint(ui, otherwise);
         }
     });
 }

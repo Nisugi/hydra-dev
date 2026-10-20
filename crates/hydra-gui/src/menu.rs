@@ -84,11 +84,14 @@ impl Menu {
         page: &Page,
         pickers: Pickers<'_>,
     ) -> Option<Change> {
-        ui.strong(&page.title);
-        ui.weak(format!(
-            "Saved in {}; a change takes effect {}.",
-            page.file, page.takes
-        ));
+        crate::form::head(
+            ui,
+            &page.title,
+            Some(&format!(
+                "Saved in {}; a change takes effect {}.",
+                page.file, page.takes
+            )),
+        );
         if let Some(problem) = &page.problem {
             ui.colored_label(ui.visuals().error_fg_color, problem);
             return None;
@@ -118,25 +121,16 @@ impl Menu {
                             }
                             if row.kind == RowKind::Heading {
                                 folded = false;
+                                // An empty row above: a grid takes no space
+                                // added, and a heading wants air over it.
+                                ui.label("");
+                                ui.end_row();
                                 ui.strong(&row.label);
                                 ui.end_row();
                                 continue;
                             }
                             if row.kind == RowKind::Fold {
-                                let key = (page.id.clone(), row.key.clone());
-                                let open = self.unfolded.contains(&key);
-                                let mark = if open { "\u{25be}" } else { "\u{25b8}" };
-                                let heading =
-                                    egui::RichText::new(format!("{mark} {}", row.label)).strong();
-                                if ui.add(egui::Button::new(heading).frame(false)).clicked() {
-                                    if open {
-                                        self.unfolded.remove(&key);
-                                    } else {
-                                        self.unfolded.insert(key);
-                                    }
-                                }
-                                ui.end_row();
-                                folded = !open;
+                                folded = !self.fold_row(ui, page, row);
                                 continue;
                             }
                             if folded {
@@ -190,6 +184,25 @@ impl Menu {
         wanted
     }
 
+    /// A fold's row: its heading, clicked open or shut. Whether it is open.
+    fn fold_row(&mut self, ui: &mut egui::Ui, page: &Page, row: &Row) -> bool {
+        let key = (page.id.clone(), row.key.clone());
+        let open = self.unfolded.contains(&key);
+        let mark = if open { "\u{25be}" } else { "\u{25b8}" };
+        let heading = egui::RichText::new(format!("{mark} {}", row.label)).strong();
+        ui.label("");
+        ui.end_row();
+        if ui.add(egui::Button::new(heading).frame(false)).clicked() {
+            if open {
+                self.unfolded.remove(&key);
+            } else {
+                self.unfolded.insert(key);
+            }
+        }
+        ui.end_row();
+        open
+    }
+
     /// One row: its name, its value to change, and *Use default* when the
     /// file sets it. What it asks, when anything.
     #[expect(
@@ -205,7 +218,9 @@ impl Menu {
     ) -> Option<Wanted> {
         let label = ui.label(&row.label).on_hover_text(&row.help);
         let mut wanted = None;
-        match (&row.kind, &row.value) {
+        // The help on the control too, not the name alone: a checkbox, a
+        // list or a field is what a player points at.
+        let drawn = ui.scope(|ui| match (&row.kind, &row.value) {
             (RowKind::Toggle, value) => {
                 let mut on = matches!(value, Value::On(true));
                 let toggled = ui.add(egui::Checkbox::without_text(&mut on));
@@ -317,6 +332,9 @@ impl Menu {
                     }
                 }
             }
+        });
+        if !row.help.is_empty() {
+            drawn.response.on_hover_text(&row.help);
         }
         // Set here: a mark to put it back. Not set: where its value comes
         // from, when there is more than one place; else nothing, so the page

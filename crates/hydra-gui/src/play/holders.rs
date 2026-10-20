@@ -233,6 +233,7 @@ impl Play {
             lines: &layout.lines,
             dolls: &layout.dolls,
             circles: layout.circles.as_ref(),
+            indicator_style: layout.indicator_style.as_ref(),
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
             labels: &layout.labels,

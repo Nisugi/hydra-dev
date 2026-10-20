@@ -210,7 +210,7 @@ fn a_character_named_presets_keeps_the_library_whole() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Hydra's Indicators preset holds all nineteen, three a row; its Effects
+/// Hydra's Indicators preset holds all twenty, three a row; its Effects
 /// preset is one tab stack of the four lists, Active Spells showing.
 #[test]
 fn the_indicators_and_effects_presets_are_whole() {
@@ -227,7 +227,11 @@ fn the_indicators_and_effects_presets_are_whole() {
     let Some(Holds::Custom(custom)) = layout.holder(indicators).map(|holder| &holder.holds) else {
         panic!("a custom window");
     };
-    assert_eq!(custom.cells.len(), 19);
+    assert_eq!(
+        custom.cells.len(),
+        20,
+        "the game's nineteen and the group leader"
+    );
     let effects = layout.add_preset(&found("Effects"), None);
     let Some(Holds::Custom(custom)) = layout.holder(effects).map(|holder| &holder.holds) else {
         panic!("a custom window");

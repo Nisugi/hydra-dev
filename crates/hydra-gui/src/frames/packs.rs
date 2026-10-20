@@ -1,14 +1,17 @@
-//! Frame packs: libraries of parts and recipes published in the studio's
-//! catalogue, fetched on a click and installed by the studio's own pack
-//! module into the data folder, the pool every pack of art goes into.
+//! Packs of art published in the studio's catalogue -- dolls, compasses,
+//! gauge pieces and frame kits -- fetched on a click and installed by the
+//! studio's own pack module into the data folder, the pool every pack of
+//! art goes into.
 //!
 //! The catalogue, `packs.toml` at the top of the studio's assets
 //! repository, lists every pack with its kind, version, size, SHA-256 and
-//! zip; Hydra lists those of kind `frames`, `dolls` and `compass`. A pack's
-//! files land under `global/` (a frame pack's in `images/frames/packs/<id>/`,
-//! a doll's picture in `images/dolls/`, a compass set's in
-//! `images/compass/<set>/`), its version in the pool's ledger. Nothing is fetched without a click, and what is installed keeps
-//! working offline.
+//! zip; Hydra lists those of the kinds it reads ([`KINDS`]): dolls, compass
+//! sets, the gauge art -- orb and strip fills, backgrounds and overlays,
+//! vessels and emblems -- indicator icons, and frame kits. A pack's files land under `global/` where
+//! the zip puts them (a doll's picture in `images/dolls/`, a compass set's
+//! in `images/compass/<set>/`, an orb fill's in `images/fills/orb/<id>/`),
+//! its version in the pool's ledger. Nothing is fetched without a click,
+//! and what is installed keeps working offline.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -23,8 +26,23 @@ use serde::Deserialize;
 pub(crate) const CATALOGUE_URL: &str =
     "https://raw.githubusercontent.com/Nisugi/studio_assets/main/packs.toml";
 
-/// The kinds of pack Hydra reads: frames, doll pictures, and compass sets.
-pub(crate) const KINDS: [&str; 3] = ["frames", "dolls", "compass"];
+/// The kinds of pack Hydra reads, in the order the list shows them: doll
+/// pictures, compass sets, the gauge art, and frame kits. Frame packs of
+/// recipes are not listed: frame kits take their place.
+pub(crate) const KINDS: [&str; 12] = [
+    "dolls",
+    "compass",
+    "orb_fills",
+    "orb_backgrounds",
+    "orb_overlays",
+    "vessels",
+    "emblems",
+    "indicators",
+    "strip_fills",
+    "strip_backgrounds",
+    "strip_overlays",
+    "frame_kits",
+];
 
 /// How long a fetch may take.
 const TIMEOUT: Duration = Duration::from_mins(2);
@@ -67,8 +85,9 @@ pub(crate) struct Offered {
     pub(crate) preview: String,
 }
 
-/// The most a preview may be, in bytes.
-const MOST_PREVIEW: u64 = 2 * 1024 * 1024;
+/// The most a preview may be, in bytes: a gauge pack's is a contact sheet,
+/// every piece in seven colours.
+const MOST_PREVIEW: u64 = 8 * 1024 * 1024;
 
 /// Where a pack's preview is kept under `pool`, once fetched; beside it,
 /// `<id>.url` says which URL it came from, so a changed one is fetched
@@ -142,7 +161,7 @@ impl Catalogue {
         Ok(catalogue)
     }
 
-    /// The packs of a kind Hydra reads, frames and dolls, as listed.
+    /// The packs of a kind Hydra reads, as listed.
     pub(crate) fn hydras(&self) -> impl Iterator<Item = &Offered> {
         self.packs
             .iter()
@@ -297,18 +316,29 @@ pub(crate) fn preview_asked(id: &str) -> bool {
         .contains(id)
 }
 
-/// What a kind of pack is called in the list: `compass`, Compasses.
+/// What a kind of pack is called in the list: `compass`, Compasses; a
+/// strip kind says it serves rings and bars both.
 pub(crate) fn kind_title(kind: &str) -> String {
     match kind {
         "dolls" => "Dolls".to_owned(),
-        "frames" => "Frames".to_owned(),
         "compass" => "Compasses".to_owned(),
+        "orb_fills" => "Orb fills".to_owned(),
+        "orb_backgrounds" => "Orb backgrounds".to_owned(),
+        "orb_overlays" => "Orb overlays".to_owned(),
+        "vessels" => "Vessels (orb overlays)".to_owned(),
+        "emblems" => "Emblems (panel overlays)".to_owned(),
+        "indicators" => "Indicators".to_owned(),
+        "strip_fills" => "Strip fills (rings and bars)".to_owned(),
+        "strip_backgrounds" => "Strip backgrounds (rings and bars)".to_owned(),
+        "strip_overlays" => "Strip overlays (rings and bars)".to_owned(),
+        "frame_kits" => "Frame kits".to_owned(),
         other => {
             let mut letters = other.chars();
             letters
                 .next()
-                .map(|first| first.to_uppercase().chain(letters).collect())
+                .map(|first| first.to_uppercase().chain(letters).collect::<String>())
                 .unwrap_or_default()
+                .replace('_', " ")
         }
     }
 }
@@ -425,10 +455,13 @@ mod tests {
              size = 915910\nsha256 = \"adb8\"\nurl = \"https://x/n.zip\"\n\
              preview = \"https://x/previews/doll_nishi.png\"\n\
              [[pack]]\nid = \"compass_amber\"\ntitle = \"amber\"\nkind = \"compass\"\nversion = \"1\"\n\
-             url = \"https://x/a.zip\"\n",
+             url = \"https://x/a.zip\"\n\
+             [[pack]]\nid = \"orb_fill_lava\"\nkind = \"orb_fills\"\nversion = \"1\"\nurl = \"https://x/l.zip\"\n\
+             [[pack]]\nid = \"strip_ov_vine\"\nkind = \"strip_overlays\"\nversion = \"1\"\n\
+             url = \"https://x/v.zip\"\n",
         )
         .unwrap();
-        assert_eq!(catalogue.packs.len(), 5);
+        assert_eq!(catalogue.packs.len(), 7);
         assert_eq!(
             catalogue.packs[3].preview,
             "https://x/previews/doll_nishi.png"
@@ -440,9 +473,19 @@ mod tests {
         let hydras: Vec<&str> = catalogue.hydras().map(|pack| pack.id.as_str()).collect();
         assert_eq!(
             hydras,
-            ["rangerly", "ember", "doll_nishi", "compass_amber"],
-            "frames, dolls and compass sets; the forms pack is not Hydra's"
+            [
+                "doll_nishi",
+                "compass_amber",
+                "orb_fill_lava",
+                "strip_ov_vine"
+            ],
+            "dolls, compass sets and the gauge art; frame recipes and forms are not Hydra's"
         );
+        assert_eq!(kind_title("strip_fills"), "Strip fills (rings and bars)");
+        assert!(KINDS.contains(&"vessels"), "vessels are listed");
+        assert!(KINDS.contains(&"emblems"), "emblems are listed");
+        assert!(KINDS.contains(&"indicators"), "indicators are listed");
+        assert_eq!(kind_title("some_new_kind"), "Some new kind");
         assert_eq!(catalogue.packs[0].shown(), "Rangerly");
         assert_eq!(catalogue.packs[2].shown(), "ember", "untitled: its id");
         assert_eq!(catalogue.packs[2].size, 0, "left out");
@@ -466,11 +509,16 @@ mod tests {
             gs_base::packs::ledger_path(&pool),
             "[pack.rangerly]\nversion = \"1.0.0\"\nkind = \"frames\"\n\
              [pack.forms]\nversion = \"3\"\nkind = \"forms\"\n\
-             [pack.doll_nishi]\nversion = \"1\"\nkind = \"dolls\"\n",
+             [pack.doll_nishi]\nversion = \"1\"\nkind = \"dolls\"\n\
+             [pack.orb_fill_lava]\nversion = \"2\"\nkind = \"orb_fills\"\n",
         )
         .unwrap();
         let have = installed(&pool);
-        assert_eq!(have.get("rangerly").map(String::as_str), Some("1.0.0"));
+        assert!(
+            !have.contains_key("rangerly"),
+            "a frame recipe pack is not listed"
+        );
+        assert_eq!(have.get("orb_fill_lava").map(String::as_str), Some("2"));
         assert_eq!(have.get("doll_nishi").map(String::as_str), Some("1"));
         assert!(!have.contains_key("forms"));
         assert!(remove(&pool, "nope").unwrap_err().contains("nope"));

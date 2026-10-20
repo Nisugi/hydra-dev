@@ -31,6 +31,9 @@ pub(super) struct Drawing<'a> {
     pub(super) lines: &'a BTreeMap<u32, crate::widget::Lines>,
     /// The spell circles' colours, when chosen (`Layout::circles`).
     pub(super) circles: Option<&'a crate::widget::circles::Circles>,
+    /// The indicator style the layout wears, its folder
+    /// (`Layout::indicator_style`).
+    pub(super) indicator_style: Option<&'a String>,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Aim widget's look, by id (`Layout::aims`).
@@ -141,7 +144,13 @@ impl Drawing<'_> {
             chip: self.chips.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
             indicator: match widget {
-                crate::widget::Widget::Indicator(_) => self.indicators.get(&placed).cloned(),
+                // With a style worn, every game indicator draws from it.
+                crate::widget::Widget::Indicator(_) => {
+                    self.indicators.get(&placed).cloned().or_else(|| {
+                        self.indicator_style
+                            .map(|_| crate::widget::IndicatorLook::default())
+                    })
+                }
                 crate::widget::Widget::CustomIndicator => {
                     self.customs.get(&placed).map(|custom| custom.look.clone())
                 }
@@ -153,6 +162,15 @@ impl Drawing<'_> {
                     dir: self.hotbars.icons_dir(),
                     sheets: self.hotbars.sheets.clone(),
                     size: None,
+                },
+                styled: match (widget, self.indicator_style) {
+                    (crate::widget::Widget::Indicator(which), Some(style)) => Some(
+                        std::path::Path::new(style)
+                            .join(format!("{}.png", which.id()))
+                            .to_string_lossy()
+                            .into_owned(),
+                    ),
+                    _ => None,
                 },
             }),
             custom: self.customs.get(&placed).cloned(),

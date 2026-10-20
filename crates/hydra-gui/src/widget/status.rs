@@ -58,11 +58,14 @@ pub(crate) enum Indicator {
     Poisoned,
     /// Diseased.
     Diseased,
+    /// Leading a group with members: the model's own status, from the
+    /// group's lines.
+    Leader,
 }
 
 impl Indicator {
     /// Every indicator, in the order the model lists them.
-    pub(crate) const ALL: [Indicator; 19] = [
+    pub(crate) const ALL: [Indicator; 20] = [
         Indicator::Standing,
         Indicator::Kneeling,
         Indicator::Sitting,
@@ -82,6 +85,7 @@ impl Indicator {
         Indicator::Thorned,
         Indicator::Poisoned,
         Indicator::Diseased,
+        Indicator::Leader,
     ];
 
     /// The model's id for it (`StatusInfo`), which is its name there.
@@ -106,6 +110,7 @@ impl Indicator {
             Indicator::Thorned => "thorned",
             Indicator::Poisoned => "poisoned",
             Indicator::Diseased => "diseased",
+            Indicator::Leader => "leader",
         }
     }
 
@@ -131,6 +136,7 @@ impl Indicator {
             Indicator::Thorned => "Thorned",
             Indicator::Poisoned => "Poisoned",
             Indicator::Diseased => "Diseased",
+            Indicator::Leader => "Group leader",
         }
     }
 
@@ -149,7 +155,8 @@ impl Indicator {
             | Indicator::Kneeling
             | Indicator::Sitting
             | Indicator::Prone
-            | Indicator::Joined => T::Posture,
+            | Indicator::Joined
+            | Indicator::Leader => T::Posture,
         }
     }
 }
@@ -234,6 +241,9 @@ pub(crate) struct IndicatorShown {
     pub(crate) look: IndicatorLook,
     /// The icons folder and its sheets.
     pub(crate) icons: crate::widget::hotbar::Icons,
+    /// Its picture in the indicator style the layout wears, when it wears
+    /// one and this is a game indicator: drawn while lit, nothing while off.
+    pub(crate) styled: Option<String>,
 }
 
 /// The key of an indicator's page row for its icon.
@@ -389,9 +399,13 @@ pub(super) fn lamp(
     let lit = *told == Ok(true);
     let look = shown.map(|shown| &shown.look);
     let iconed = shown.and_then(|shown| shown.look.icon.as_ref().map(|icon| (icon, shown)));
+    // An icon of its own wins over the layout's style.
+    let styled = shown
+        .and_then(|shown| shown.styled.as_deref())
+        .filter(|_| iconed.is_none());
     // An icon takes the room it is given, up to its size; a pill, a line.
-    let size = match iconed {
-        Some(_) => {
+    let size = match iconed.map(|_| ()).or(styled.map(|_| ())) {
+        Some(()) => {
             let room = ui.available_size().max(Vec2::splat(LINE));
             #[expect(
                 clippy::cast_precision_loss,
@@ -418,6 +432,27 @@ pub(super) fn lamp(
     });
     if let Err((_, why)) = told {
         response.clone().on_hover_text(why);
+    }
+    // A style's icon shows while lit and is hidden while off, never greyed.
+    if let Some(path) = styled {
+        if !lit {
+            return;
+        }
+        if let Some(picture) = crate::pictures::picture(ui.ctx(), path) {
+            #[expect(
+                clippy::cast_precision_loss,
+                reason = "an icon is a few hundred points"
+            )]
+            let most = look
+                .and_then(|look| look.size)
+                .map_or(f32::INFINITY, |size| size as f32);
+            let edge = rect.width().min(rect.height()).min(most);
+            let place = egui::Rect::from_center_size(rect.center(), Vec2::splat(edge));
+            let whole = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            ui.painter()
+                .image(picture.id(), place, whole, egui::Color32::WHITE);
+            return;
+        }
     }
     if !lit && look.is_some_and(|look| look.hide_off) {
         return;
@@ -705,6 +740,7 @@ mod tests {
                 hide_off,
             },
             icons: icons.clone(),
+            styled: None,
         };
         let mut state = crate::fixture::snapshot().state;
         state.status.set("stunned", true);
@@ -735,6 +771,77 @@ mod tests {
             "hidden, and heard"
         );
         crate::fixture::picture(&mut harness, "indicator_icons");
+        drop(harness);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An indicator style worn: each indicator's picture by its name, shown
+    /// while lit and nothing while off, not greyed; one with an icon of its
+    /// own keeps it; a picture the style lacks falls back to the pill. The
+    /// leader lit as the model says.
+    #[test]
+    fn an_indicator_style_shows_each_while_lit() {
+        let dir =
+            std::env::temp_dir().join(format!("hydra-indicator-style-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("made");
+        // A disc in each indicator's colour, so which is drawn shows.
+        for (name, colour) in [
+            ("standing", [0x40, 0xa0, 0x60]),
+            ("stunned", [0xd0, 0xa0, 0x30]),
+            ("leader", [0xd4, 0xaf, 0x37]),
+        ] {
+            let picture = image::RgbaImage::from_fn(32, 32, |x, y| {
+                let (dx, dy) = (x.abs_diff(16), y.abs_diff(16));
+                if dx * dx + dy * dy < 196 {
+                    image::Rgba([colour[0], colour[1], colour[2], 0xff])
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            });
+            picture
+                .save(dir.join(format!("{name}.png")))
+                .expect("saved");
+        }
+        let styled = |which: Indicator| IndicatorShown {
+            look: IndicatorLook::default(),
+            icons: crate::widget::hotbar::Icons::default(),
+            styled: Some(
+                dir.join(format!("{}.png", which.id()))
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+        };
+        let mut state = crate::fixture::snapshot().state;
+        state.status.set("standing", true);
+        state.status.set("stunned", false);
+        state.status.set("leader", true);
+        state.status.set("hidden", true);
+        let drawn = [
+            (Indicator::Standing, Some(styled(Indicator::Standing))),
+            (Indicator::Stunned, Some(styled(Indicator::Stunned))),
+            (Indicator::Leader, Some(styled(Indicator::Leader))),
+            (Indicator::Hidden, Some(styled(Indicator::Hidden))),
+        ];
+        let mut harness = Harness::builder()
+            .with_size((280.0, 60.0))
+            .build_ui(move |ui| {
+                ui.horizontal(|ui| {
+                    for (kind, shown) in &drawn {
+                        ui.allocate_ui(Vec2::new(56.0, 48.0), |ui| {
+                            indicator(ui, *kind, Some(&state), kind.name(), shown.as_ref());
+                        });
+                    }
+                });
+            });
+        harness.run();
+        harness.run();
+        assert!(
+            harness.query_by_label("Stunned: no").is_some(),
+            "hidden, and heard"
+        );
+        assert!(harness.query_by_label("Group leader: yes").is_some());
+        crate::fixture::picture(&mut harness, "indicator_style");
         drop(harness);
         let _ = std::fs::remove_dir_all(&dir);
     }

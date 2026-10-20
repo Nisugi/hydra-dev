@@ -340,7 +340,10 @@ pub(crate) fn web_page(ui: &mut egui::Ui, at: &crate::WebAt) {
                     if ui.button("Copy").clicked() {
                         ui.ctx().copy_text(address.clone());
                     }
-                    ui.weak("The address holds the pairing: give it only to your own devices.");
+                    crate::form::hint(
+                        ui,
+                        "The address holds the pairing: give it only to your own devices.",
+                    );
                 });
             });
         }

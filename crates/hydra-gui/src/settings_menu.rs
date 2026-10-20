@@ -342,6 +342,11 @@ impl SettingsMenu {
         titles.push((KEYS, "Keys"));
         titles.push((CONTROLLER, "Controller"));
         titles.push((Outside::Hotbars.id(), Outside::Hotbars.title()));
+        // The binary lists the Macros page among the character's; while its
+        // pages are not read yet, the window lists it, so it can be opened.
+        if !titles.iter().any(|(id, _)| *id == Outside::Macros.id()) {
+            titles.push((Outside::Macros.id(), Outside::Macros.title()));
+        }
         titles.extend(
             view.widgets
                 .iter()

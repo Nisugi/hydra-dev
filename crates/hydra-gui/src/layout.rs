@@ -151,6 +151,15 @@ pub(crate) struct Layout {
     /// chose them; none, Hydra's palette (`crate::widget::circles`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) circles: Option<crate::widget::circles::Circles>,
+    /// The indicator style every game indicator wears, its folder: each
+    /// indicator's picture in it by name, shown while lit and hidden while
+    /// off. An indicator with an icon of its own keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) indicator_style: Option<String>,
+    /// How large its play window draws everything, this character's own;
+    /// none, Hydra's zoom. Read by `Play::zoom`, held in Hydra's bounds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) zoom: Option<f32>,
     /// Each Injuries widget's picture, by the widget's id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) dolls: BTreeMap<u32, crate::widget::doll::DollLook>,
@@ -387,6 +396,8 @@ impl Layout {
             lines: BTreeMap::new(),
             dolls: BTreeMap::new(),
             circles: None,
+            indicator_style: None,
+            zoom: None,
             aims: BTreeMap::new(),
             labels: BTreeMap::new(),
             tabs: BTreeMap::new(),

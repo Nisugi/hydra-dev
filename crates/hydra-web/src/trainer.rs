@@ -128,6 +128,7 @@ mod tests {
             let view = TrainerView {
                 status: Status::Idle,
                 goals: Some(goals.clone()),
+                saved: false,
             };
             let out = trainer(&view, vec!["normal".to_owned()]);
             assert_eq!(out.said, None);

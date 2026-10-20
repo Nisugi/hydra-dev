@@ -388,9 +388,9 @@ impl Draft {
         let mut asked = Vec::new();
         ui.heading(chosen.map_or_else(|| "A new trigger".to_owned(), str::to_owned));
         if let Some(origin) = &self.origin {
-            ui.weak(format!("Brought by an import: {origin}"));
+            crate::form::hint(ui, format!("Brought by an import: {origin}"));
         }
-        ui.label(self.sentence());
+        ui.label(egui::RichText::new(self.sentence()).italics());
         ui.add_space(4.0);
         grid(ui, ("what", true), |ui| self.what(ui, categories));
         let whose = chosen.unwrap_or_default();
@@ -431,7 +431,8 @@ impl Draft {
                 ui.end_row();
             });
         }
-        ui.add_space(6.0);
+        ui.add_space(8.0);
+        ui.separator();
         ui.horizontal(|ui| {
             if ui.button("Save").clicked() {
                 asked.push(Asked::Save {
@@ -454,10 +455,14 @@ impl Draft {
     /// shown in them. Read aloud, the same words with a space between.
     fn header(&self, ui: &egui::Ui, section: Section) -> egui::text::LayoutJob {
         let font = egui::TextStyle::Body.resolve(ui.style());
-        let plain = |color| egui::TextFormat::simple(font.clone(), color);
+        let small = egui::TextStyle::Small.resolve(ui.style());
+        let strong = egui::TextFormat::simple(font.clone(), ui.visuals().strong_text_color());
+        // The summary beside the name in the small print, so the name
+        // stands and the summary is read as a note.
+        let plain = |color| egui::TextFormat::simple(small.clone(), color);
         let weak = ui.visuals().weak_text_color();
         let mut job = egui::text::LayoutJob::default();
-        job.append(section.name(), 0.0, plain(ui.visuals().strong_text_color()));
+        job.append(section.name(), 0.0, strong);
         job.append(" ", 12.0, plain(weak));
         let parts = self.parts(section);
         if parts.is_empty() {
@@ -659,7 +664,7 @@ impl Draft {
             .default_open(self.when.is_some())
             .open(self.fresh.then_some(self.when.is_some()))
             .show(ui, |ui| {
-                ui.weak("It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
+                crate::form::hint(ui, "It acts only while this holds. With no words to look for, it acts each time this comes to hold.");
                 super::when::when_ui(ui, &mut self.when);
                 if self.when.is_some() && self.pattern.trim().is_empty() {
                     ui.horizontal(|ui| {
@@ -789,7 +794,7 @@ impl Draft {
             );
             if self.origin.is_some() && let Some(send) = self.sends() {
                 if self.approved.as_deref() == Some(send.as_str()) {
-                    ui.weak("This send is approved.");
+                    crate::form::hint(ui, "This send is approved.");
                 } else {
                     ui.colored_label(
                         ui.visuals().warn_fg_color,
@@ -892,12 +897,18 @@ impl Draft {
             return;
         }
         if self.pattern.trim().is_empty() {
-            ui.weak("A condition alone acts as its condition comes to hold, not on a line.");
+            crate::form::hint(
+                ui,
+                "A condition alone acts as its condition comes to hold, not on a line.",
+            );
             return;
         }
         // Tried as if its condition held: the window has no character here.
         if rule.when.take().is_some() {
-            ui.weak("It acts only while its condition holds; tried here as if it did.");
+            crate::form::hint(
+                ui,
+                "It acts only while its condition holds; tried here as if it did.",
+            );
         }
         let caught = hydra_ui::highlight::caught(&rule, &self.test)
             .ok()

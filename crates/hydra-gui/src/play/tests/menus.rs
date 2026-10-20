@@ -474,7 +474,7 @@ fn the_list_places_a_preset() {
     harness.run();
     assert!(matches!(
         holds(&harness, "Indicators"),
-        Some(Holds::Custom(custom)) if custom.cells.len() == 19
+        Some(Holds::Custom(custom)) if custom.cells.len() == 20
     ));
     search(&mut harness, "loadout");
     harness.get_by_label("Advanced").click();
@@ -643,4 +643,42 @@ fn a_streams_menu_offers_no_following() {
     harness.run();
     assert!(harness.query_by_label("Remove").is_some(), "a menu");
     assert!(harness.query_by_label("Advanced").is_none());
+}
+
+/// A value of the game state is a widget from the list: picked by its
+/// path, the room's id here, it is placed as a Field widget.
+#[test]
+fn a_value_of_the_game_state_is_picked_from_the_list() {
+    let mut harness = harness();
+    open_the_list(&mut harness);
+    harness.get_by_label(super::menu::FIELD_FOLD).click();
+    harness.run();
+    // The picker's filter, as typing into it leaves it.
+    let session = harness.state().play.session;
+    let filter = Id::new(("play-field-pick", session)).with("pick-filter");
+    harness
+        .ctx
+        .data_mut(|data| data.insert_temp(filter, "id:".to_owned()));
+    harness.run();
+    harness.run();
+    let found = harness
+        .query_all_by_label_contains("room › id =")
+        .next()
+        .expect("the room's id, found by the filter");
+    found.click();
+    harness.run();
+    let placed: Vec<Widget> = harness
+        .state()
+        .play
+        .layout
+        .as_ref()
+        .expect("a layout")
+        .placed()
+        .into_iter()
+        .map(|placed| placed.widget.clone())
+        .collect();
+    assert!(
+        placed.contains(&Widget::Field(vec!["room".to_owned(), "id".to_owned()])),
+        "{placed:?}"
+    );
 }

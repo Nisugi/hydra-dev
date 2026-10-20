@@ -563,18 +563,31 @@ what the review said, to be confirmed first:
   compass's direction), not a link's menu. A custom indicator is left off
   the cards' list: its rule is set on a play window's page, which a card
   has none of.
+- **Per-character zoom** (`Play::zoom`, `Layout::zoom`): a play window's
+  − and + set its own zoom, kept with its layout and brought by a named
+  one; the egui fork draws that window at it
+  (`Context::set_viewport_zoom_factor`) and reads its pointer at it, its
+  size and place staying in Hydra's zoom. The hub and Settings keep
+  Hydra's zoom. Not yet seen on a screen: clicks in two play windows at
+  different zooms, a window moved to a monitor of another scale while
+  zoomed, and a named layout's zoom brought by `.loadlayout`.
 - **Gauge art** (`hydra-gui/src/bar/`): orbs in three layers with the
   level by area and the shipped glass; strip fills wrapped round rings and
   laid along bars; tracks drawn by Hydra (tube, tinted, ghost) and strip
   backgrounds that repeat or span; rail-and-cap kits over rings and bars;
   vessels whose orb fill shows through their mask, level by the mask's
   area; emblem panels, a fifth shape, the stat's emblem over a fill rising
-  from the bottom, the words above and in the corner; and the Vitals stack
-  widget. Each is picked on a bar's page from the packs installed. Not yet
+  from the bottom, the words above and in the corner; the Vitals stack
+  widget; and an indicator style for the whole layout, each indicator's
+  icon shown while lit and nothing while off. Each is picked on a bar's page from the packs installed. Not yet
   seen on a screen with published packs: every kind at several sizes, an
   upright bar's turned strip and kit, a graduated background spanning a
   ring, the cost of a vessel's inside made the first time it is drawn, and
-  a published emblem over a panel. Still to build: bar art on the web
+  a published emblem over a panel, and a published indicator style. The
+  Group leader indicator is the model's `leader` status, lit only once a
+  line says who leads (being made leader, the `group` listing's "You are
+  leading"): someone joining your group says only that they joined, so a
+  group begun that way reads unknown, and so off, until then. Still to build: bar art on the web
   page; Roundtime and Cast time, text timers, given a background, a fill
   and an overlay as bars have, so their emblems can be shown.
 - **Frames** (`hydra-ui/src/frame.rs`, `hydra-gui/src/frames.rs`): a theme

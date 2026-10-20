@@ -218,7 +218,8 @@ impl Cards {
                     self.design = hydras();
                 }
             });
-            ui.weak(
+            crate::form::hint(
+                ui,
                 "Every character's card is drawn from this one. Drag a part to move it, \
                  an edge to size it; let it go off the card to take it away.",
             );
@@ -247,7 +248,10 @@ impl Cards {
                 &mut self.design,
                 (0, &std::collections::BTreeMap::new()),
                 inside,
-                GRID,
+                crate::layout::Guides {
+                    grid: GRID,
+                    ..Default::default()
+                },
                 &mut self.editor.gesture,
             );
             // Let go off the card: taken away.
@@ -367,22 +371,19 @@ pub(crate) fn card(
         asked
     });
     if let Some(framed) = framed {
-        let bound = shown.response.rect.shrink(crate::frames::inset(&framed));
-        crate::frames::paint(ui.ctx(), ui.painter(), &framed, &[bound]);
+        framed.paint(ui.painter(), shown.response.rect);
     }
     shown.inner
 }
 
 /// What a card is drawn in: the theme's frame round it, with the room it
 /// needs, when the theme names one; egui's group frame otherwise.
-pub(crate) fn surround(
-    ui: &egui::Ui,
-) -> (egui::Frame, Option<std::sync::Arc<hydra_ui::frame::Frame>>) {
+pub(crate) fn surround(ui: &egui::Ui) -> (egui::Frame, Option<crate::frames::Worn>) {
     match crate::frames::worn(ui.ctx()) {
-        Some(framed) => {
-            let margin = crate::frames::margin(&framed);
-            (egui::Frame::new().inner_margin(margin), Some(framed))
-        }
+        Some(framed) => (
+            egui::Frame::new().inner_margin(framed.margin()),
+            Some(framed),
+        ),
         None => (egui::Frame::group(ui.style()), None),
     }
 }

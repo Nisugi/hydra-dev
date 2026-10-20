@@ -16,6 +16,8 @@ pub(crate) struct Scene {
     others: Vec<crate::widget::Character>,
     /// The presets a player saved.
     presets: crate::layout::Library,
+    /// The character's trainer, when the scene has one.
+    trainer: Option<crate::trainer::TrainerView>,
     asked: Vec<Asked>,
 }
 
@@ -29,6 +31,7 @@ impl Scene {
             story: story(),
             others: Vec::new(),
             presets: crate::layout::Library::default(),
+            trainer: None,
             asked: Vec::new(),
         }
     }
@@ -48,7 +51,7 @@ impl Scene {
             minimap: None,
             travel: None,
             notes: None,
-            trainer: None,
+            trainer: self.trainer.as_ref(),
             tags: None,
             symbol: Some('.'),
             commands: &[],
@@ -511,3 +514,202 @@ mod links;
 mod menus;
 mod pages;
 mod tabs;
+mod trainer_popup;
+
+/// A frame kit made here at 8 pixels thick, in `frames`' kits as
+/// `test_pack/plain`: runs 24 long and 12 deep, a dark rail on the outer 8
+/// and a light tooth every repeat reaching 4 further in; the top corners an
+/// L, the bottom corners a solid block, as a pack's cut badly may be.
+fn made_kit(frames: &std::path::Path) {
+    let folder = frames.join("kits").join("test_pack").join("plain");
+    std::fs::create_dir_all(&folder).expect("made");
+    let rail = image::Rgba([0x60, 0x40, 0x20, 0xff]);
+    let tooth = image::Rgba([0xe0, 0xd0, 0xa0, 0xff]);
+    let gold = image::Rgba([0xd4, 0xaf, 0x37, 0xff]);
+    // A run, along it `long` and `deep` across, its outer side as `outer`
+    // says: across, top or bottom; down, left or right.
+    let run = |name: &str, across: bool, outer_first: bool| {
+        let (long, deep) = (24u32, 12u32);
+        let (width, height) = if across { (long, deep) } else { (deep, long) };
+        let picture = image::RgbaImage::from_fn(width, height, |x, y| {
+            let (along, depth) = if across { (x, y) } else { (y, x) };
+            let inward = if outer_first { depth } else { deep - 1 - depth };
+            if inward < 8 {
+                rail
+            } else if along < 4 {
+                tooth
+            } else {
+                image::Rgba([0, 0, 0, 0])
+            }
+        });
+        picture.save(folder.join(name)).expect("saved");
+    };
+    run("top.png", true, true);
+    run("bottom.png", true, false);
+    run("left.png", false, true);
+    run("right.png", false, false);
+    let corner = |name: &str, l_at: Option<(bool, bool)>| {
+        let picture = image::RgbaImage::from_fn(16, 16, |x, y| match l_at {
+            // An L 8 thick along the sides the corner's outer edges are on.
+            Some((left, top)) => {
+                let side = if left { x < 8 } else { x >= 8 };
+                let end = if top { y < 8 } else { y >= 8 };
+                if side || end {
+                    gold
+                } else {
+                    image::Rgba([0, 0, 0, 0])
+                }
+            }
+            None => gold,
+        });
+        picture.save(folder.join(name)).expect("saved");
+    };
+    corner("tl.png", Some((true, true)));
+    corner("tr.png", Some((false, true)));
+    corner("bl.png", None);
+    corner("br.png", None);
+    std::fs::write(
+        folder.join("kit.toml"),
+        "bar = 8\noverhang = 4\ncorner = 16\nrun = 24\n",
+    )
+    .expect("written");
+}
+
+/// A theme wearing a frame kit: each window's border is the kit, round its
+/// title and what it holds, flush with its edge, egui's own edge gone; the
+/// teeth reach in only in each window's top half, and the solid bottom
+/// corners are cut to an L the frame's thickness.
+#[test]
+fn a_framed_window_wears_the_kit_as_its_border() {
+    let dir = std::env::temp_dir().join(format!("hydra-play-framed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    made_kit(&crate::frames::frames_in(&dir));
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 700.0))
+        .wgpu()
+        .build_ui_state(|ui, scene: &mut Scene| scene.draw(ui), Scene::new());
+    let plain = hydra_ui::theme::Outfit::default();
+    let outfit = hydra_ui::theme::Outfit {
+        frame: Some("test_pack/plain".to_owned()),
+        shape: hydra_ui::theme::Shape {
+            frame_thickness: 16.0,
+            ..plain.shape
+        },
+        ..plain
+    };
+    crate::frames::keep_frames(&harness.ctx, &dir);
+    crate::theme::wear(&harness.ctx, &outfit);
+    harness.run();
+    assert!(
+        crate::frames::worn(&harness.ctx).is_some(),
+        "the kit read and worn"
+    );
+    harness.run();
+    crate::fixture::picture(&mut harness, "framed_play");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Windows on layers stack by them, whatever is clicked: Vitals on 2 over
+/// Loadout and Injuries on 1, over Room on 0. A click on Room leaves it
+/// under them; a click on the lower of the two on layer 1 puts it over the
+/// other in the same frame, still under Vitals.
+#[test]
+fn windows_stack_by_their_layers() {
+    let mut harness = harness();
+    harness.run();
+    let ids: Vec<(&str, u32)> = ["Vitals", "Loadout", "Injuries", "Room"]
+        .into_iter()
+        .map(|title| {
+            let layout = harness.state().play.layout.as_ref().expect("fitted");
+            (title, layout.titled(title).expect("a window").id)
+        })
+        .collect();
+    let session = harness.state().play.session;
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        for (title, layer) in [("Vitals", 2), ("Loadout", 1), ("Injuries", 1)] {
+            let id = ids.iter().find(|(one, _)| *one == title).expect("found").1;
+            if let Some(holder) = layout.holders.iter_mut().find(|holder| holder.id == id) {
+                holder.set_layer(layer);
+            }
+        }
+    }
+    harness.run();
+    // Each window's place in egui's order, back to front: where it is
+    // drawn now, egui keeping a window's old place on a level it has left.
+    let place = |harness: &Harness<'_, Scene>, title: &str| -> usize {
+        let id = ids.iter().find(|(one, _)| *one == title).expect("found").1;
+        let window = super::holders::id(session, id);
+        harness
+            .ctx
+            .memory(|memory| {
+                memory
+                    .layer_ids()
+                    .position(|layer| layer.id == window && memory.areas().is_visible(&layer))
+            })
+            .expect("in egui's order")
+    };
+    let stacked = |harness: &Harness<'_, Scene>| {
+        let (vitals, room) = (place(harness, "Vitals"), place(harness, "Room"));
+        for title in ["Loadout", "Injuries"] {
+            let at = place(harness, title);
+            assert!(room < at && at < vitals, "{title} between Room and Vitals");
+        }
+    };
+    stacked(&harness);
+    let press = |harness: &mut Harness<'_, Scene>, title: &str| {
+        let at = harness.get_by_label(title).rect().center();
+        harness.hover_at(at);
+        harness.step();
+        harness.drag_at(at);
+        harness.step();
+        harness.drop_at(at);
+        harness.step();
+    };
+    press(&mut harness, "Room");
+    stacked(&harness);
+    let lower = if place(&harness, "Loadout") < place(&harness, "Injuries") {
+        "Loadout"
+    } else {
+        "Injuries"
+    };
+    let other = if lower == "Loadout" {
+        "Injuries"
+    } else {
+        "Loadout"
+    };
+    // Checked the frame it is pressed in: no frame shows it over Vitals.
+    let at = harness.get_by_label(lower).rect().center();
+    harness.hover_at(at);
+    harness.step();
+    harness.drag_at(at);
+    harness.step();
+    assert!(
+        place(&harness, lower) > place(&harness, other),
+        "{lower} over {other} the frame it is pressed"
+    );
+    stacked(&harness);
+    harness.drop_at(at);
+    harness.step();
+    stacked(&harness);
+}
+
+/// A character's zoom is its layout's: none until stepped, so Hydra's;
+/// a step goes from the zoom its window is drawn at, held in Hydra's
+/// bounds, and is kept with the layout.
+#[test]
+fn a_characters_zoom_is_its_layouts() {
+    let mut harness = harness();
+    harness.run();
+    let play = &mut harness.state_mut().play;
+    assert_eq!(play.zoom(), None, "Hydra's until stepped");
+    assert_eq!(play.zoom_by(1, 1.0), Some(1.1));
+    assert_eq!(play.zoom(), Some(1.1));
+    assert_eq!(
+        play.zoom_by(-30, 1.1),
+        Some(hydra_board::own::ZOOM_LEAST),
+        "no smaller than Hydra lets"
+    );
+    let written = serde_json::to_string(play.layout.as_ref().expect("fitted")).expect("written");
+    assert!(written.contains("\"zoom\":0.5"), "kept with the layout");
+}

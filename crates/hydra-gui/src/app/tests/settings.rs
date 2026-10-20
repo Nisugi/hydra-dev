@@ -445,6 +445,44 @@ fn an_editor_is_a_page_of_settings() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
+/// A page taller than Settings scrolls: eighty packs installed, the Packs
+/// page's last row starts below the window and a turn of the wheel over
+/// the page brings it up.
+#[test]
+fn a_tall_editor_page_scrolls() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-packs-scroll");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let ledger = gs_base::packs::ledger_path(&data);
+    std::fs::create_dir_all(ledger.parent().expect("a folder")).expect("made");
+    let mut listed = String::new();
+    for n in 0..80 {
+        let _ = std::fmt::Write::write_fmt(
+            &mut listed,
+            format_args!("[pack.doll_{n:03}]\nversion = \"1\"\nkind = \"dolls\"\n"),
+        );
+    }
+    std::fs::write(&ledger, listed).expect("written");
+    let mut harness = harness(app);
+    harness.state_mut().settings.open_page(Outside::Packs);
+    harness.run();
+    let before = harness.get_by_label("Doll 079").rect();
+    assert!(before.min.y > 900.0, "below the window: {before:?}");
+    let over = harness.get_by_label("Look for packs").rect().center() + egui::vec2(0.0, 120.0);
+    harness.hover_at(over);
+    harness.event(egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -4000.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    harness.run_steps(60);
+    let after = harness.get_by_label("Doll 079").rect();
+    assert!(after.max.y < 900.0, "scrolled into the window: {after:?}");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// The Hotbars page works through the character Settings shows: its own
 /// bars and everyone's, kept for it alone or for everyone; with Hydra's own
 /// shown, everyone's alone. `.hotbars` opens it at the character's.
@@ -485,6 +523,60 @@ fn the_hotbars_page_is_the_shown_characters() {
 
 /// A page clicked to from Hotbars is drawn in the frame of the click, with
 /// nothing of the hotbar editor's character held: the card editor, whose
+/// A character that is not playing has its hotbars and its macros edited
+/// all the same, from its files: a bar begun may be kept for it, and a
+/// macro saved lands in its own macros file.
+#[test]
+fn a_character_not_playing_has_its_hotbars_and_macros_edited() {
+    use crate::settings_menu::Outside;
+    let data = data("settings-offline");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    harness
+        .state_mut()
+        .settings
+        .open_at(Some("GS3:Baelor".to_owned()), Some(Outside::Hotbars.id()));
+    harness.run();
+    harness.run();
+    harness.get_by_label("+ New bar").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Baelor only").is_some(),
+        "Baelor's own, though Baelor is not playing"
+    );
+    harness
+        .state_mut()
+        .settings
+        .open_at(Some("GS3:Baelor".to_owned()), Some(Outside::Macros.id()));
+    harness.run();
+    harness.run();
+    harness.get_by_label("+ New macro").click();
+    harness.run();
+    let made = hydra_ui::macros::MacroDef {
+        name: "look".to_owned(),
+        chain: "look".to_owned(),
+        ..hydra_ui::macros::MacroDef::default()
+    };
+    let edited = harness.state().edited();
+    assert_eq!(
+        (edited.name.as_str(), edited.session, edited.own),
+        ("Baelor", None, true)
+    );
+    harness.state_mut().macro_asked(
+        Some(&edited),
+        crate::macro_editor::Asked::Save {
+            made: Box::new(made),
+            own: true,
+            was: None,
+        },
+    );
+    let (file, problems) = hydra_board::macros_for(&data, Some("Prime"), "Baelor");
+    assert!(problems.is_empty(), "{problems:?}");
+    assert!(file.named("look").is_some(), "saved to Baelor's own file");
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
 /// widgets read the same character's story, opens.
 #[test]
 fn the_cards_page_opens_from_the_hotbars_page() {

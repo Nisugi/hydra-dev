@@ -200,8 +200,7 @@ impl Editor {
             return asked;
         }
         self.bar_fields(ui, view);
-        ui.separator();
-        ui.label("As it looks now:");
+        crate::form::section(ui, "As it looks now");
         let shown = crate::widget::hotbar::Shown {
             bar: Some(self.draft.clone()),
             ..crate::widget::hotbar::Shown::default()
@@ -215,7 +214,7 @@ impl Editor {
             false,
             egui::Id::new("hotbar-editor-preview"),
         );
-        ui.separator();
+        crate::form::section(ui, "Buttons");
         if let Some((name, chain)) = self.button.show(
             ui,
             &mut self.draft,
@@ -239,7 +238,7 @@ impl Editor {
                 });
             }
             if changed {
-                ui.weak("unsaved changes");
+                crate::form::hint(ui, "unsaved changes");
             }
             if let Some((name, own)) = &self.chosen
                 && ui.button("Remove bar").clicked()
@@ -310,7 +309,7 @@ impl Editor {
                     if Some(columns) != self.draft.columns.or(Some(grid.columns)) {
                         self.draft.columns = Some(columns);
                     }
-                    ui.weak("grows rows when its buttons need more slots");
+                    crate::form::hint(ui, "grows rows when its buttons need more slots");
                 });
                 ui.end_row();
                 ui.label("Each button");
@@ -329,7 +328,7 @@ impl Editor {
                         };
                     size(ui, &mut self.draft.button_width, 72, " wide");
                     size(ui, &mut self.draft.button_height, 28, " high");
-                    ui.weak("points, whatever a button shows");
+                    crate::form::hint(ui, "points, whatever a button shows");
                 });
                 ui.end_row();
                 ui.label("Icons");
@@ -346,7 +345,7 @@ impl Editor {
                         self.draft.icon_size = Some(edge);
                     } else {
                         self.draft.icon_size = None;
-                        ui.weak("as big as a button allows, scaled to fit");
+                        crate::form::hint(ui, "as big as a button allows, scaled to fit");
                     }
                 });
                 ui.end_row();

@@ -1,5 +1,6 @@
 //! The editor's *Packs*: the studio catalogue's packs of the kinds Hydra
-//! reads, frames, dolls and compass sets, fetched and installed on a click.
+//! reads -- dolls, compass sets, the gauge art and frame kits -- fetched
+//! and installed on a click.
 //!
 //! **Grouped to stay short.** A section for each kind, closed until opened,
 //! says how many it has; a kind with more than [`GROUP`] is in groups of
@@ -14,9 +15,9 @@ use crate::frames::packs::{self, Catalogue, Fetch, Listing, Offered};
 /// How many packs a group of a kind holds.
 const GROUP: usize = 10;
 
-/// The packs the studio's catalogue offers of the kinds Hydra reads,
-/// frames, dolls and compass sets: each with its kind, version and size, installed or
-/// not, and a button to get, update or remove it.
+/// The packs the studio's catalogue offers of the kinds Hydra reads: each
+/// with its kind, version and size, installed or not, and a button to get,
+/// update or remove it.
 pub(crate) fn show(ui: &mut egui::Ui) {
     let Some(pool) = crate::frames::pool(ui.ctx()) else {
         return;
@@ -46,7 +47,7 @@ pub(crate) fn show(ui: &mut egui::Ui) {
         Listing::Idle => {
             if have.is_empty() {
                 ui.weak(
-                    "Packs of parts and recipes, fetched from the studio's catalogue on a click.",
+                    "Packs of art -- dolls, compasses, gauges and frames -- fetched from the studio's catalogue on a click.",
                 );
             }
         }
@@ -129,16 +130,7 @@ fn row(
     pool: &std::path::Path,
     repaint: &(impl Fn() + Clone + Send + 'static),
 ) {
-    // Its preview, once fetched, about three lines tall.
-    let preview = packs::preview_path(pool, &pack.id);
-    if preview.is_file()
-        && let Some(texture) = crate::pictures::picture(ui.ctx(), &preview.to_string_lossy())
-    {
-        let [width, height] = texture.size();
-        #[allow(clippy::cast_precision_loss)]
-        let wide = 60.0 * width as f32 / (height.max(1)) as f32;
-        ui.image((texture.id(), egui::vec2(wide, 60.0)));
-    }
+    preview(ui, pack, pool);
     ui.label(pack.shown()).on_hover_text(&pack.id);
     ui.weak(format!("{} · {}", pack.version, packs::sized(pack.size)));
     match (fetch, installed) {
@@ -178,6 +170,52 @@ fn row(
     }
 }
 
+/// How tall a preview is drawn in the list.
+const PREVIEW_TALL: f32 = 60.0;
+
+/// `pack`'s preview, once fetched: drawn [`PREVIEW_TALL`] in the row, no
+/// wider than half the row, so a gauge pack's contact sheet (every piece
+/// in seven colours, over a thousand pixels wide) stays a glance; clicked,
+/// it opens full size in a window of its own, and closes on another click
+/// or its close button.
+fn preview(ui: &mut egui::Ui, pack: &packs::Offered, pool: &std::path::Path) {
+    let path = packs::preview_path(pool, &pack.id);
+    if !path.is_file() {
+        return;
+    }
+    let Some(texture) = crate::pictures::picture(ui.ctx(), &path.to_string_lossy()) else {
+        return;
+    };
+    let [width, height] = texture.size();
+    #[allow(clippy::cast_precision_loss)]
+    let natural = egui::vec2(width as f32, height as f32);
+    let scale =
+        (PREVIEW_TALL / natural.y.max(1.0)).min(ui.available_width() * 0.5 / natural.x.max(1.0));
+    let small = natural * scale;
+    let open_key = egui::Id::new(("pack-preview-open", &pack.id));
+    let mut open = ui.data(|data| data.get_temp(open_key)).unwrap_or(false);
+    if ui
+        .add(egui::Button::image((texture.id(), small)).frame(false))
+        .on_hover_text("Full size")
+        .clicked()
+    {
+        open = !open;
+    }
+    if open {
+        let shown = natural.min(ui.ctx().content_rect().size() * 0.9);
+        egui::Window::new(pack.shown())
+            .id(open_key.with("window"))
+            .open(&mut open)
+            .default_size(shown)
+            .show(ui.ctx(), |ui| {
+                egui::ScrollArea::both().show(ui, |ui| {
+                    ui.image((texture.id(), natural));
+                });
+            });
+    }
+    ui.data_mut(|data| data.insert_temp(open_key, open));
+}
+
 /// The packs installed that the catalogue no longer offers, or offered
 /// before it was looked at, each with Remove.
 fn installed_only(
@@ -186,16 +224,54 @@ fn installed_only(
     offered: &[&str],
     pool: &std::path::Path,
 ) {
-    for (id, version) in have {
-        if offered.contains(&id.as_str()) {
-            continue;
+    // Under their kinds, each named without its kind and its underscores:
+    // `frame_kits_fire_and_bone` is *Fire and bone* under *Frame kits*.
+    let mut kinds: Vec<&str> = packs::KINDS.to_vec();
+    kinds.sort_by_key(|kind| std::cmp::Reverse(kind.len()));
+    let kind_of = |id: &str| {
+        kinds.iter().copied().find(|kind| {
+            id.strip_prefix(kind)
+                .is_some_and(|rest| rest.starts_with('_'))
+        })
+    };
+    let mut shown: Vec<(&str, &String, &String)> = have
+        .iter()
+        .filter(|(id, _)| !offered.contains(&id.as_str()))
+        .map(|(id, version)| (kind_of(id).unwrap_or(""), id, version))
+        .collect();
+    shown.sort_by_key(|(kind, id, _)| {
+        (
+            packs::KINDS.iter().position(|known| known == kind),
+            (*id).clone(),
+        )
+    });
+    let mut last = None;
+    for (kind, id, version) in shown {
+        if last != Some(kind) {
+            if kind.is_empty() {
+                crate::form::section(ui, "Other packs");
+            } else {
+                crate::form::section(ui, &packs::kind_title(kind));
+            }
+            last = Some(kind);
+        }
+        let name = id
+            .strip_prefix(kind)
+            .map_or(id.as_str(), |rest| rest.trim_start_matches('_'));
+        let mut name = name.replace('_', " ");
+        if let Some(first) = name.get_mut(0..1) {
+            first.make_ascii_uppercase();
         }
         ui.horizontal(|ui| {
-            ui.label(id);
-            ui.weak(format!("{version} · installed"));
-            if ui.small_button("Remove").clicked() {
+            ui.label(name).on_hover_text(id);
+            crate::form::hint(ui, format!("{version} · installed"));
+            if ui
+                .small_button("Remove")
+                .on_hover_text("Take the pack out of the data folder")
+                .clicked()
+            {
                 let said = packs::remove(pool, id).unwrap_or_else(|why| why);
-                ui.weak(said);
+                crate::form::hint(ui, said);
             }
         });
     }

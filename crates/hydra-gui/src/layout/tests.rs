@@ -817,3 +817,25 @@ fn a_tab_given_a_width_takes_it_and_the_rest_share() {
     let (tabs, _) = tabs_and_body(cell, &[None, None], 20.0, Bar::Top);
     assert!(near(tabs[0].width(), 150.0), "none given: alike");
 }
+
+/// A window a layout kept above the others before windows had layers is on
+/// layer 1, and saved so until a layer is set; a layer set is saved, and
+/// none is higher than 99.
+#[test]
+fn a_window_kept_on_top_is_on_layer_one() {
+    let layout = Layout::with_room_parts(Vec2::new(900.0, 600.0));
+    let mut written = serde_json::to_value(&layout).expect("written");
+    written["holders"][0]["on_top"] = serde_json::Value::Bool(true);
+    let mut read: Layout = serde_json::from_value(written).expect("read");
+    assert_eq!(read.holders[0].layer(), 1);
+    assert_eq!(read.holders[1].layer(), 0, "the rest on the ground");
+    let saved = serde_json::to_value(&read).expect("written");
+    assert_eq!(saved["holders"][0]["on_top"], serde_json::Value::Bool(true));
+    read.holders[0].set_layer(3);
+    let saved = serde_json::to_value(&read).expect("written");
+    assert_eq!(saved["holders"][0]["layer"], serde_json::json!(3));
+    assert!(saved["holders"][0].get("on_top").is_none(), "its layer set");
+    assert!(saved["holders"][1].get("layer").is_none(), "0 left out");
+    read.holders[0].set_layer(200);
+    assert_eq!(read.holders[0].layer(), crate::layout::LAYERS);
+}

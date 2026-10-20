@@ -14,15 +14,8 @@ use crate::settings_menu::{MenuAsked, MenuView, Outside, Tool};
 /// The settings menu's key among the windows' places.
 const SETTINGS: &str = "settings";
 
-/// The character an editor works through, and whether its own files are
-/// shown; none while no character it could work through plays.
-type Shown = Option<(u32, bool)>;
-
-/// The character's name an editor shows its own files under: none while
-/// everyone's alone are shown.
-fn own_name(shown: Shown, seat: &crate::seat::Seat) -> Option<&str> {
-    shown.filter(|(_, own)| *own).map(|_| seat.name.as_str())
-}
+/// The character an editor works through, while its page shows.
+type Shown = Option<super::hotbars::Edited>;
 
 /// The settings menu's native window.
 pub(super) fn viewport() -> egui::ViewportId {
@@ -110,9 +103,10 @@ impl App {
         }
         // What the editor showing draws from, read before the menu's view
         // holds the window's own.
-        let (trigger_file, (hotbar_session, macro_session)) = self.editor_files(showing);
-        let (bars, hotbar_seat, folder, macro_names) = self.hotbar_bars(context, hotbar_session);
-        let (macro_defs, macro_seat) = self.macro_defs(context, macro_session);
+        let (trigger_file, (hotbar_edited, macro_edited)) = self.editor_files(showing);
+        let (bars, hotbar_seat, folder, macro_names) =
+            self.hotbar_bars(context, hotbar_edited.as_ref());
+        let (macro_defs, macro_seat) = self.macro_defs(context, macro_edited.as_ref());
         let gathered = self.gather();
         let (values, world) = (gathered.tried.values(), gathered.tried.world());
         // The hotbar editor's character, copied: no story is held while the
@@ -120,20 +114,24 @@ impl App {
         // frame and may read any story (the card editor's widgets do).
         let hotbar_tried = Tried::of(hotbar_seat.as_deref());
         let hotbar_world = hotbar_tried.world();
-        let hotbar_view = hotbar_seat.as_ref().map(|seat| crate::hotbar_editor::View {
-            bars,
-            macros: macro_names,
-            character: own_name(hotbar_session, seat),
-            world: hotbar_world.as_ref(),
-            folder,
-        });
+        let hotbar_view = hotbar_edited
+            .as_ref()
+            .map(|edited| crate::hotbar_editor::View {
+                bars,
+                macros: macro_names,
+                character: edited.own_name(),
+                world: hotbar_world.as_ref(),
+                folder,
+            });
         let macro_tried = Tried::of(macro_seat.as_deref());
         let macro_world = macro_tried.world();
-        let macro_view = macro_seat.as_ref().map(|seat| crate::macro_editor::View {
-            macros: macro_defs,
-            character: own_name(macro_session, seat),
-            world: macro_world.as_ref(),
-        });
+        let macro_view = macro_edited
+            .as_ref()
+            .map(|edited| crate::macro_editor::View {
+                macros: macro_defs,
+                character: edited.own_name(),
+                world: macro_world.as_ref(),
+            });
         let none = crate::fonts::Names::default();
         let fonts = self.font_names.as_ref().unwrap_or(&none);
         let view = MenuView {
@@ -199,12 +197,7 @@ impl App {
             },
         );
         let editors_asked = editors.asked;
-        self.settings_done(
-            closed,
-            asked,
-            editors_asked,
-            (hotbar_session, macro_session),
-        );
+        self.settings_done(closed, asked, editors_asked, (hotbar_edited, macro_edited));
     }
 
     /// What the editor showing draws from: the triggers, once read, while
@@ -220,11 +213,7 @@ impl App {
     ) {
         let trigger_file =
             (showing == Some(Outside::Triggers)).then(|| self.sessions.highlights().file());
-        let shown = |page| {
-            (showing == Some(page))
-                .then(|| self.hotbar_session())
-                .flatten()
-        };
+        let shown = |page| (showing == Some(page)).then(|| self.edited());
         (
             trigger_file,
             (shown(Outside::Hotbars), shown(Outside::Macros)),
@@ -258,10 +247,10 @@ impl App {
             self.theme_asked(ask);
         }
         for ask in editors.hotbars {
-            self.hotbar_asked(hotbars.map(|(session, _)| session), ask);
+            self.hotbar_asked(hotbars.as_ref(), ask);
         }
         for ask in editors.macros {
-            self.macro_asked(macros.map(|(session, _)| session), ask);
+            self.macro_asked(macros.as_ref(), ask);
         }
     }
 
@@ -531,7 +520,7 @@ impl App {
 
     /// The game and name of the character the menu shows; `None` while it
     /// shows Hydra's own.
-    fn menu_whose(&self) -> Option<(String, String)> {
+    pub(super) fn menu_whose(&self) -> Option<(String, String)> {
         let (game, name) = self.settings.character()?.split_once(':')?;
         Some((game.to_owned(), name.to_owned()))
     }
@@ -646,8 +635,10 @@ impl Editors<'_, '_> {
                 }
             },
             Outside::Cards => self.cards.0.edit(ui, self.cards.1),
-            Outside::Packs => crate::theme_editor::packs::show(ui),
-            Outside::Web => match self.web_at {
+            // The editors above scroll themselves; these two are scrolled
+            // here, as the settings pages are.
+            Outside::Packs => scrolled(ui, page, crate::theme_editor::packs::show),
+            Outside::Web => scrolled(ui, page, |ui| match self.web_at {
                 Some(at) => crate::hub::web_page(ui, at),
                 None => {
                     ui.weak(
@@ -655,7 +646,16 @@ impl Editors<'_, '_> {
                          serves it.",
                     );
                 }
-            },
+            }),
         }
     }
+}
+
+/// `page` drawn by `draw` in a scroll area filling what Settings has left,
+/// so a page taller than the window scrolls.
+fn scrolled(ui: &mut egui::Ui, page: Outside, draw: impl FnOnce(&mut egui::Ui)) {
+    egui::ScrollArea::vertical()
+        .id_salt(("settings-outside", page.id()))
+        .auto_shrink([false, false])
+        .show(ui, draw);
 }

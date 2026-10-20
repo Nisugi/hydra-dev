@@ -252,6 +252,61 @@ fn a_fitted_bar_takes_its_room() {
 /// Art for a round bar, made here rather than read from a file: a liquid
 /// that darkens downward, with a band across it and bubbles down it, a dark
 /// glass disc, and a gold rim clear inside.
+/// A grey strip that loops: a wave along it, brighter at its top, with a
+/// dark seam every so often to count the repeats by; 96 by 8 pixels, the
+/// shape of the strips the packs ship at twelve times the size.
+fn strip_art(ctx: &egui::Context) -> egui::TextureHandle {
+    let (long, tall) = (96, 8);
+    let mut image = egui::ColorImage::filled([long, tall], Color32::TRANSPARENT);
+    for y in 0..tall {
+        for x in 0..long {
+            let (fx, fy) = (
+                f32::from(u16::try_from(x).unwrap_or(0)),
+                f32::from(u16::try_from(y).unwrap_or(0)),
+            );
+            let wave = f32::midpoint((fx / 16.0 * std::f32::consts::TAU).sin(), 1.0);
+            let shade = 0.92 - fy / 8.0 * 0.5 - wave * 0.2;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let grey = (shade.clamp(0.0, 1.0) * 255.0) as u8;
+            image[(x, y)] = if x % 48 == 0 {
+                Color32::from_gray(0x20)
+            } else {
+                Color32::from_gray(grey)
+            };
+        }
+    }
+    ctx.load_texture("strip", image, egui::TextureOptions::LINEAR_REPEAT)
+}
+
+/// A kit at 8 tall: rails 48 long, a dark line along each edge over a
+/// clear middle; caps 6 wide, solid, gold; the channel 2 in from each side
+/// and 4 in from each end.
+fn kit_art(ctx: &egui::Context) -> (hydra_gui::bar::Kit, [egui::TextureHandle; 3]) {
+    let tall = 8;
+    let mut rails = egui::ColorImage::filled([48, tall], Color32::TRANSPARENT);
+    for x in 0..48 {
+        for y in [0, 1, 6, 7] {
+            rails[(x, y)] = Color32::from_rgb(0x80, 0x60, 0x20);
+        }
+        if x % 24 == 0 {
+            rails[(x, 2)] = Color32::WHITE;
+        }
+    }
+    let cap = egui::ColorImage::filled([6, tall], Color32::from_rgb(0xd4, 0xaf, 0x37));
+    let rails = ctx.load_texture("kit-rails", rails, egui::TextureOptions::LINEAR_REPEAT);
+    let left = ctx.load_texture("kit-left", cap.clone(), egui::TextureOptions::LINEAR);
+    let right = ctx.load_texture("kit-right", cap, egui::TextureOptions::LINEAR);
+    let kit = hydra_gui::bar::Kit {
+        rails: (rails.id(), rails.size_vec2()),
+        cap_left: (left.id(), left.size_vec2()),
+        cap_right: (right.id(), right.size_vec2()),
+        rail: 2.0,
+        cap: 4.0,
+    };
+    (kit, [rails, left, right])
+}
+
+/// An orb's three layers, grey liquid, glass and rim.
 fn round_art(ctx: &egui::Context) -> [egui::TextureHandle; 3] {
     let side = 48;
     let centre = 23.5_f32;
@@ -269,12 +324,14 @@ fn round_art(ctx: &egui::Context) -> [egui::TextureHandle; 3] {
         }
         ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
     };
+    // Grey, brightest 0.92, as a pack's liquid is: the bar's colour is
+    // multiplied in as it is drawn.
     let liquid = make("liquid", &|x, y, _| {
         if (20..24).contains(&y) || x % 12 < 2 {
-            Color32::from_rgb(0xff, 0x90, 0x90)
+            Color32::from_gray(0xeb)
         } else {
             let fall = u8::try_from(y * 3).unwrap_or(u8::MAX);
-            Color32::from_rgb(0xe0_u8.saturating_sub(fall), 0x20, 0x30)
+            Color32::from_gray(0xc0_u8.saturating_sub(fall))
         }
     });
     let glass = make("glass", &|_, _, out| {
@@ -294,11 +351,22 @@ fn round_art(ctx: &egui::Context) -> [egui::TextureHandle; 3] {
     [liquid, glass, rim]
 }
 
-/// Orbs and rings, as health and mana orbs: plain, with art under, in and over the fill,
-/// a thicker ring on glass, an orb in a wide space, round in its middle, and
-/// a bar across with the same art, its liquid uncovered, not squeezed.
-fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) {
-    let [liquid, glass, rim] = art.get_or_insert_with(|| round_art(ui.ctx())).clone();
+/// Orbs and rings, as health and mana orbs: plain, with art under, in and
+/// over the fill, a thicker ring with a strip wrapped round it over the
+/// strip's ghost between a kit's rails, a plain ring on its tube, an orb in
+/// a wide space, round in its middle, and a bar across with the strip laid
+/// along it over a tinted tube in a kit's channel, its caps at the ends.
+fn round_gallery(ui: &mut egui::Ui, art: &mut Option<RoundArt>) {
+    let (kit, [liquid, glass, rim, strip, ..]) = art
+        .get_or_insert_with(|| {
+            let [liquid, glass, rim] = round_art(ui.ctx());
+            let (kit, [rails, left, right]) = kit_art(ui.ctx());
+            (
+                kit,
+                [liquid, glass, rim, strip_art(ui.ctx()), rails, left, right],
+            )
+        })
+        .clone();
     let rim = Overlay::stretched(rim.id(), rim.size_vec2());
     let thick = hydra_gui::bar::Look {
         fills: Fills::Ring,
@@ -307,6 +375,7 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         color: Some([0x55, 0xb8, 0x6c]),
         overlay: None,
         background: None,
+        track: hydra_gui::bar::Track::Ghost,
         fill_image: None,
         ring: 50,
         clock: false,
@@ -314,6 +383,8 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         text_color: None,
         outline_color: None,
         outline: hydra_gui::bar::Look::OUTLINE,
+        second_emblem: false,
+        stat: None,
     };
     let round = |label, percent, fills| {
         Bar::new(label, Some(amount(percent)))
@@ -325,7 +396,8 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         ui.add(round("MP", 75, Fills::Orb).fill(bare(MANA)).says(ALL));
         ui.add(
             round("HP", 60, Fills::Orb)
-                .fill_image(liquid.id())
+                .fill(bare(HEALTH))
+                .fill_image(liquid.id(), liquid.size_vec2())
                 .background(glass.id())
                 .overlay(rim),
         );
@@ -335,8 +407,8 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
         ui.add(
             round("SP", 70, Fills::Ring)
                 .look(&thick)
-                .background(glass.id())
-                .overlay(rim),
+                .fill_image(strip.id(), strip.size_vec2())
+                .kit(kit),
         );
         ui.add(
             Bar::new("MP", Some(amount(50)))
@@ -348,11 +420,17 @@ fn round_gallery(ui: &mut egui::Ui, art: &mut Option<[egui::TextureHandle; 3]>) 
     });
     ui.add(
         Bar::new("HP", Some(amount(50)))
-            .fill_image(liquid.id())
-            .background(glass.id())
+            .fill(bare(HEALTH))
+            .fill_image(strip.id(), strip.size_vec2())
+            .track(hydra_gui::bar::Track::Tinted)
+            .kit(kit)
             .size([280.0, 20.0]),
     );
 }
+
+/// The gallery's art, made once: the kit, and the textures it and the orbs
+/// draw with.
+type RoundArt = (hydra_gui::bar::Kit, [egui::TextureHandle; 7]);
 
 #[test]
 fn the_orbs_and_rings_as_drawn() {

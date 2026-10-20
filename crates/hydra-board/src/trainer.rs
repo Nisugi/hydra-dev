@@ -52,6 +52,9 @@ pub struct TrainerView {
     pub status: Status,
     /// The skill manager as it was read; none until it is.
     pub goals: Option<SkillGoals>,
+    /// The last apply saved the goals: what a window opened for them
+    /// closes on.
+    pub saved: bool,
 }
 
 /// One character's trainer.
@@ -275,6 +278,7 @@ impl Trainer {
     /// The goals were applied, or why not. Saved, they are the ranks the
     /// character is to have: the trainer starts from them.
     pub fn applied(&mut self, applied: Result<hydra_net::trainer::Applied, String>) {
+        self.view.saved = applied.is_ok();
         let said = match applied {
             Ok(applied) => {
                 if let Some(goals) = &mut self.view.goals {

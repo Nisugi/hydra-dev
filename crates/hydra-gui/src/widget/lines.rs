@@ -208,19 +208,17 @@ pub(super) fn story(
                     clicked = clicked.take().or(options.label(ui, *at, runs));
                 }
                 Shown::Typed { prompt, line } => {
-                    ui.weak(options.stamped(*at, &format!("{prompt}{line}")));
+                    weak_row(ui, &options.stamped(*at, &format!("{prompt}{line}")));
                 }
                 Shown::Prompt(prompt) => {
-                    ui.weak(options.stamped(*at, prompt));
+                    weak_row(ui, &options.stamped(*at, prompt));
                 }
                 Shown::Gap => {
-                    ui.colored_label(
-                        theme::color(ui.ctx(), T::Wrong),
-                        "Some lines were missed here.",
-                    );
+                    let wrong = theme::color(ui.ctx(), T::Wrong);
+                    plain_row(ui, "Some lines were missed here.", wrong, false);
                 }
                 Shown::Hydra(text) => {
-                    ui.weak(options.stamped(*at, &format!("[Hydra] {text}")));
+                    weak_row(ui, &options.stamped(*at, &format!("[Hydra] {text}")));
                 }
                 Shown::Said(notice) => {
                     clicked = clicked.take().or(notice_lines(ui, notice));
@@ -292,12 +290,12 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
     match &notice.body {
         Body::Lines(lines) => {
             for line in lines {
-                ui.colored_label(color, line);
+                plain_row(ui, line, color, false);
             }
         }
         Body::Mono(lines) => {
             for line in lines {
-                ui.label(egui::RichText::new(line).monospace().color(color));
+                plain_row(ui, line, color, true);
             }
         }
         Body::Linked { spans, .. } => {
@@ -323,7 +321,7 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
                     })
                     .collect();
                 let job = text::job(&runs, ui.style(), &theme::palette(ui.ctx()));
-                let acted = ui.scope(|ui| text::linked(ui, job, &runs)).inner;
+                let acted = ui.scope(|ui| text::linked_row(ui, job, &runs)).inner;
                 let Some(text::Acted::Clicked(RunLink::Command { command }, _)) = &acted else {
                     clicked = clicked.or(acted.map(Clicked::from));
                     continue;
@@ -340,6 +338,32 @@ pub(super) fn notice_lines(ui: &mut egui::Ui, notice: &hydra_session::Notice) ->
         }
     }
     clicked
+}
+
+/// A line of Hydra's own, or the game's prompt and what was typed at it,
+/// drawn faint, owning its row like a line of the game's.
+fn weak_row(ui: &mut egui::Ui, text: &str) {
+    let weak = ui.visuals().weak_text_color();
+    plain_row(ui, text, weak, false);
+}
+
+/// One line of plain words in `color`, owning its row like a line of the
+/// game's: a selection dragged past its end takes it and goes on.
+fn plain_row(ui: &mut egui::Ui, text: &str, color: egui::Color32, monospace: bool) {
+    let run = StyledRun {
+        text: text.to_owned(),
+        monospace,
+        color: Some(format!(
+            "#{:02x}{:02x}{:02x}",
+            color.r(),
+            color.g(),
+            color.b()
+        )),
+        ..StyledRun::default()
+    };
+    let runs = [run];
+    let job = text::job(&runs, ui.style(), &theme::palette(ui.ctx()));
+    ui.scope(|ui| text::linked_row(ui, job, &runs));
 }
 
 /// A line's runs as the text they say.

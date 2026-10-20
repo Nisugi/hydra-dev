@@ -201,6 +201,9 @@ pub struct Shape {
     pub buttons: Buttons,
     /// How a cell's tabs are drawn, unless the cell says.
     pub tabs: TabStyle,
+    /// How thick the frame round a window is drawn, in points, when the
+    /// theme wears one (`crate::frame`).
+    pub frame_thickness: f32,
 }
 
 impl Default for Shape {
@@ -218,6 +221,7 @@ impl Default for Shape {
             title_align: TitleAlign::Center,
             buttons: Buttons::Filled,
             tabs: TabStyle::Boxed,
+            frame_thickness: 16.0,
         }
     }
 }
@@ -288,6 +292,9 @@ pub struct ShapeFile {
     /// The tab style, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tabs: Option<TabStyle>,
+    /// The frame's thickness.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frame_thickness: Option<f32>,
 }
 
 impl ShapeFile {
@@ -321,6 +328,7 @@ impl ShapeFile {
             title_align: (shape.title_align != base.title_align).then_some(shape.title_align),
             buttons: (shape.buttons != base.buttons).then_some(shape.buttons),
             tabs: (shape.tabs != base.tabs).then_some(shape.tabs),
+            frame_thickness: differs(shape.frame_thickness, base.frame_thickness),
         }
     }
 
@@ -357,6 +365,10 @@ impl ShapeFile {
             title_align: self.title_align.unwrap_or(shape.title_align),
             buttons: self.buttons.unwrap_or(shape.buttons),
             tabs: self.tabs.unwrap_or(shape.tabs),
+            frame_thickness: self
+                .frame_thickness
+                .unwrap_or(shape.frame_thickness)
+                .clamp(crate::frame::LEAST_THICKNESS, crate::frame::MOST_THICKNESS),
         }
     }
 }

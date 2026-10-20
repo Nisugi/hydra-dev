@@ -24,6 +24,7 @@ mod explorer;
 #[cfg(test)]
 mod fixture;
 mod fonts;
+mod form;
 mod frames;
 #[cfg(test)]
 mod guide_pictures;

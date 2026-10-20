@@ -35,11 +35,17 @@
 
 ## Frame
 
-**Frame** draws a picture frame round every window and card: a recipe
-from the `frames` folder in Hydra's `data` folder, or from a pack. *The
-base's* keeps the frame of the theme it is laid over; *none* draws none.
-The window's own edge is drawn outside a frame: **Hide it** takes it
-away.
+**Frame** draws a picture frame round every window and card: a frame kit
+from an installed pack, named by its pack and style. Frame kits come from
+**Packs** in Settings, under *Frame kits*. *The base's* keeps the frame of
+the theme it is laid over; *none* draws none.
+
+**Thickness** is how far in from a window's edge its title and content
+keep; the whole frame is drawn at that scale. The frame is each window's
+border, in place of its own edge, flush with it. Some kits' decoration
+reaches further in, over the content -- honey drips, thorns -- but only
+in a window's top half: below its middle nothing is drawn deeper than
+the thickness.
 
 ## Type
 

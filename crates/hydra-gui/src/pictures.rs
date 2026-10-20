@@ -23,8 +23,201 @@ pub(crate) fn picture(context: &egui::Context, path: &str) -> Option<egui::Textu
 pub(crate) fn grey_picture(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
     let owned = context.clone();
     kept_at(context, "grey-picture", path, Instant::now(), move |path| {
-        read_as(&owned, path, true)
+        read_as(&owned, path, Read::GREY)
     })
+}
+
+/// [`picture`], repeating: a strip whose right end meets its left, drawn
+/// round a ring or along a bar as many times as fit, so a mesh's texture
+/// coordinates may run past one and wrap.
+pub(crate) fn strip(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    let owned = context.clone();
+    kept_at(context, "strip", path, Instant::now(), move |path| {
+        read_as(&owned, path, Read::STRIP)
+    })
+}
+
+/// Whether the strip background at `path` spans its ring or bar once over,
+/// as the `backgrounds.toml` beside it says of the picture's name (`span =
+/// true`); not said, and it repeats, as a fill strip does. Read as a
+/// picture is: again only when the file changes.
+pub(crate) fn strip_spans(context: &egui::Context, path: &str) -> bool {
+    let picture = Path::new(path);
+    let Some(folder) = picture.parent() else {
+        return false;
+    };
+    let name = picture
+        .file_stem()
+        .map(|stem| stem.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let list = folder
+        .join("backgrounds.toml")
+        .to_string_lossy()
+        .into_owned();
+    let spans: Option<std::sync::Arc<std::collections::BTreeMap<String, bool>>> =
+        kept_at(context, "backgrounds", &list, Instant::now(), |list| {
+            let text = std::fs::read_to_string(list).ok()?;
+            let table: toml::Table = toml::from_str(&text).ok()?;
+            Some(std::sync::Arc::new(
+                table
+                    .into_iter()
+                    .map(|(name, entry)| {
+                        let span = entry
+                            .get("span")
+                            .and_then(toml::Value::as_bool)
+                            .unwrap_or(false);
+                        (name, span)
+                    })
+                    .collect(),
+            ))
+        });
+    spans.is_some_and(|spans| spans.get(&name).copied().unwrap_or(false))
+}
+
+/// The overlay kit in `folder`: its rails read so they repeat, its caps,
+/// and the rail and cap depths its `kit.toml` gives; none when any is
+/// missing. Each file is read as a picture is: again only when it changes.
+pub(crate) fn kit(context: &egui::Context, folder: &str) -> Option<crate::bar::Kit> {
+    let folder = Path::new(folder);
+    let path = |name: &str| folder.join(name).to_string_lossy().into_owned();
+    let measures: Option<(f32, f32)> =
+        kept_at(context, "kit", &path("kit.toml"), Instant::now(), |list| {
+            let text = std::fs::read_to_string(list).ok()?;
+            let table: toml::Table = toml::from_str(&text).ok()?;
+            let number = |key: &str| {
+                table.get(key).and_then(|value| {
+                    value.as_float().or_else(|| {
+                        value
+                            .as_integer()
+                            .and_then(|whole| i32::try_from(whole).ok())
+                            .map(f64::from)
+                    })
+                })
+            };
+            #[allow(clippy::cast_possible_truncation)]
+            Some((number("rail")? as f32, number("cap")? as f32))
+        });
+    let (rail, cap) = measures?;
+    let rails = strip(context, &path("rails.png"))?;
+    let cap_left = picture(context, &path("cap_left.png"))?;
+    let cap_right = picture(context, &path("cap_right.png"))?;
+    Some(crate::bar::Kit {
+        rails: (rails.id(), rails.size_vec2()),
+        cap_left: (cap_left.id(), cap_left.size_vec2()),
+        cap_right: (cap_right.id(), cap_right.size_vec2()),
+        rail,
+        cap,
+    })
+}
+
+/// Whether the picture at `path` is a vessel: an hourglass, a flask or a
+/// lantern from a vessel pack, `vessels/<pack>/<style>/<vessel>.png`, its
+/// mask beside it.
+pub(crate) fn is_vessel(path: &str) -> bool {
+    let picture = Path::new(path);
+    picture
+        .parent()
+        .and_then(Path::parent)
+        .and_then(Path::parent)
+        .and_then(Path::file_name)
+        .is_some_and(|folder| folder == "vessels")
+}
+
+/// The mask beside the vessel at `path`: `<vessel>_mask.png`.
+fn mask_of(path: &str) -> Option<String> {
+    let picture = Path::new(path);
+    let stem = picture.file_stem()?.to_string_lossy();
+    Some(
+        picture
+            .with_file_name(format!("{stem}_mask.png"))
+            .to_string_lossy()
+            .into_owned(),
+    )
+}
+
+/// The vessel at `path` ready to draw, its inside the orb fill at `fill`
+/// (none, white, for a plain colour) seen through its mask; none while it
+/// is being read, or when the vessel or its mask does not read. The inside
+/// is made once for each fill and mask, and again when the mask changes.
+pub(crate) fn vessel(
+    context: &egui::Context,
+    path: &str,
+    fill: Option<&str>,
+) -> Option<crate::bar::Vessel> {
+    let picture = picture(context, path)?;
+    let mask = mask_of(path)?;
+    let key = format!("{mask}|{}", fill.unwrap_or(""));
+    let owned = context.clone();
+    let fill = fill.map(str::to_owned);
+    let (inside, rows) = kept_watching(context, "vessel-inside", &key, &mask, move |mask| {
+        vessel_inside(&owned, mask, fill.as_deref())
+    })?;
+    Some(crate::bar::Vessel {
+        picture: picture.id(),
+        inside: inside.id(),
+        rows,
+    })
+}
+
+/// A vessel's inside: the fill at `fill`, grey, its coverage the mask's at
+/// `mask` (and the fill's own), the fill sized to the mask; and the mask's
+/// running coverage by row.
+fn vessel_inside(
+    context: &egui::Context,
+    mask: &str,
+    fill: Option<&str>,
+) -> Option<(egui::TextureHandle, std::sync::Arc<[f32]>)> {
+    let mask_image = image::open(mask).ok()?.to_luma8();
+    let (width, height) = mask_image.dimensions();
+    let fill_image = fill.and_then(|fill| image::open(fill).ok()).map(|fill| {
+        let fill = fill.to_rgba8();
+        if fill.dimensions() == (width, height) {
+            fill
+        } else {
+            image::imageops::resize(&fill, width, height, image::imageops::FilterType::Triangle)
+        }
+    });
+    let mut inside = image::RgbaImage::new(width, height);
+    for (x, y, pixel) in inside.enumerate_pixels_mut() {
+        let cover = u32::from(mask_image.get_pixel(x, y).0[0]);
+        let (grey, alpha) = fill_image.as_ref().map_or((255, 255), |fill| {
+            let [red, green, blue, alpha] = fill.get_pixel(x, y).0;
+            let grey =
+                (u32::from(red) * 299 + u32::from(green) * 587 + u32::from(blue) * 114) / 1000;
+            (grey, u32::from(alpha))
+        });
+        let alpha = cover * alpha / 255;
+        let grey = u8::try_from(grey).unwrap_or(u8::MAX);
+        pixel.0 = [grey, grey, grey, u8::try_from(alpha).unwrap_or(u8::MAX)];
+    }
+    let size = [usize::try_from(width).ok()?, usize::try_from(height).ok()?];
+    let pixels = egui::ColorImage::from_rgba_unmultiplied(size, inside.as_raw());
+    let name = format!("{mask}#inside#{}", fill.unwrap_or(""));
+    let texture = context.load_texture(name, pixels, egui::TextureOptions::LINEAR);
+    let rows = crate::bar::vessel::running(mask_image.as_raw(), size[0]);
+    Some((texture, rows.into()))
+}
+
+/// How a picture is read: as it is, grey, or repeating.
+#[derive(Clone, Copy)]
+struct Read {
+    grey: bool,
+    repeats: bool,
+}
+
+impl Read {
+    const PLAIN: Self = Self {
+        grey: false,
+        repeats: false,
+    };
+    const GREY: Self = Self {
+        grey: true,
+        repeats: false,
+    };
+    const STRIP: Self = Self {
+        grey: false,
+        repeats: true,
+    };
 }
 
 /// The doll calibration of the picture at `path` (`calibration.rs`), kept
@@ -188,13 +381,44 @@ pub(crate) fn was_read(_context: &egui::Context, path: &str) -> bool {
     crate::disk::Disk::hydras().made(&format!("picture:{path}"))
 }
 
-/// A PNG, or any picture the `image` crate reads, as a texture.
-fn read(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
-    read_as(context, path, false)
+/// A picture built into Hydra, `(name, bytes)`, as a texture: decoded once
+/// per window and kept under its name. A build that passed its tests has
+/// no unreadable picture; were one, a clear pixel stands in.
+pub(crate) fn built_in(
+    context: &egui::Context,
+    (name, bytes): (&'static str, &'static [u8]),
+) -> egui::TextureHandle {
+    let key = egui::Id::new(("built-in-picture", name));
+    if let Some(kept) = context.data(|data| data.get_temp::<egui::TextureHandle>(key)) {
+        return kept;
+    }
+    let pixels = image::load_from_memory(bytes)
+        .ok()
+        .and_then(|image| {
+            let image = image.to_rgba8();
+            let size = [
+                usize::try_from(image.width()).ok()?,
+                usize::try_from(image.height()).ok()?,
+            ];
+            Some(egui::ColorImage::from_rgba_unmultiplied(
+                size,
+                image.as_raw(),
+            ))
+        })
+        .unwrap_or_else(|| egui::ColorImage::filled([1, 1], egui::Color32::TRANSPARENT));
+    let texture = context.load_texture(name, pixels, egui::TextureOptions::LINEAR);
+    context.data_mut(|data| data.insert_temp(key, texture.clone()));
+    texture
 }
 
-/// The picture at `path` as a texture, `grey` or in its colours.
-fn read_as(context: &egui::Context, path: &str, grey: bool) -> Option<egui::TextureHandle> {
+/// A PNG, or any picture the `image` crate reads, as a texture.
+fn read(context: &egui::Context, path: &str) -> Option<egui::TextureHandle> {
+    read_as(context, path, Read::PLAIN)
+}
+
+/// The picture at `path` as a texture, read as `how` says.
+fn read_as(context: &egui::Context, path: &str, how: Read) -> Option<egui::TextureHandle> {
+    let Read { grey, repeats } = how;
     let bytes = std::fs::read(Path::new(path)).ok()?;
     let mut image = image::load_from_memory(&bytes).ok()?;
     // **No larger than a texture can be**: egui asserts it and the GPU refuses it, either way on the
@@ -218,12 +442,17 @@ fn read_as(context: &egui::Context, path: &str, grey: bool) -> Option<egui::Text
         usize::try_from(image.height()).ok()?,
     ];
     let pixels = egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw());
-    let name = if grey {
-        format!("{path}#grey")
-    } else {
-        path.to_owned()
+    let name = match (grey, repeats) {
+        (true, _) => format!("{path}#grey"),
+        (false, true) => format!("{path}#strip"),
+        (false, false) => path.to_owned(),
     };
-    Some(context.load_texture(name, pixels, egui::TextureOptions::LINEAR))
+    let options = if repeats {
+        egui::TextureOptions::LINEAR_REPEAT
+    } else {
+        egui::TextureOptions::LINEAR
+    };
+    Some(context.load_texture(name, pixels, options))
 }
 
 #[cfg(test)]
@@ -300,6 +529,49 @@ mod tests {
         png(&path, 3, SystemTime::now()).unwrap();
         let read = picture_at(&context, &at, start + LOOK_AGAIN * 2);
         assert_eq!(read.map(|t| t.size()[0]), Some(3));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A vessel is a picture three folders under `vessels`, its mask beside
+    /// it by name; its inside is the fill's grey where the mask covers, the
+    /// fill sized to the mask, and its rows the mask's running coverage.
+    #[test]
+    fn a_vessels_inside_is_the_fill_through_its_mask() {
+        let dir = folder("vessel");
+        let style = dir.join("vessels").join("vessels_craft").join("rope");
+        std::fs::create_dir_all(&style).expect("made");
+        let flask = style.join("flask.png");
+        let path = flask.to_string_lossy().into_owned();
+        assert!(super::is_vessel(&path));
+        assert!(!super::is_vessel(&dir.join("rim.png").to_string_lossy()));
+        assert_eq!(
+            super::mask_of(&path).map(std::path::PathBuf::from),
+            Some(style.join("flask_mask.png"))
+        );
+        // A mask of four rows, the bottom two covered; a fill half its size.
+        let mut mask = image::GrayImage::new(4, 4);
+        for y in 2..4 {
+            for x in 0..4 {
+                mask.put_pixel(x, y, image::Luma([255]));
+            }
+        }
+        let mask_path = style.join("flask_mask.png");
+        mask.save(&mask_path).expect("saved");
+        let fill_path = dir.join("fill.png");
+        image::RgbaImage::from_pixel(2, 2, image::Rgba([100, 100, 100, 255]))
+            .save(&fill_path)
+            .expect("saved");
+        let context = egui::Context::default();
+        let (inside, rows) = super::vessel_inside(
+            &context,
+            &mask_path.to_string_lossy(),
+            Some(&fill_path.to_string_lossy()),
+        )
+        .expect("made");
+        assert_eq!(inside.size(), [4, 4], "the mask's size");
+        assert_eq!(&rows[..], &[0.0, 0.0, 0.0, 0.5, 1.0]);
+        let plain = super::vessel_inside(&context, &mask_path.to_string_lossy(), None);
+        assert!(plain.is_some(), "no fill: white through the mask");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

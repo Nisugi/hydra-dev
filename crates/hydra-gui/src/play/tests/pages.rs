@@ -107,7 +107,7 @@ fn a_bars_words_take_their_colours() {
 }
 
 /// A vital's bar's own rows, in order, before its window's.
-const BAR_ROWS: [&str; 16] = [
+const BAR_ROWS: [&str; 17] = [
     "fills",
     "ring",
     "text",
@@ -121,6 +121,7 @@ const BAR_ROWS: [&str; 16] = [
     "thresholds",
     "fill_image",
     "background",
+    "track",
     "overlay",
     "font",
     "text_size",
@@ -132,7 +133,7 @@ const WINDOW_ROWS: [&str; 5] = [
     "window_title_color",
     "window_title_size",
     "window_background",
-    "window_on_top",
+    "window_layer",
 ];
 
 /// A bar widget's own page, which its right-click opens, says how it draws;
@@ -347,7 +348,7 @@ fn the_rooms_right_click_opens_its_page() {
             ("window_title_color", &Value::Text(String::new())),
             ("window_title_size", &Value::Unset),
             ("window_background", &Value::Text("100".to_owned())),
-            ("window_on_top", &Value::On(false)),
+            ("window_layer", &Value::Text("0".to_owned())),
         ]
     );
     assert!(own.rows.iter().all(|row| !row.here), "as it comes");
@@ -585,6 +586,7 @@ fn an_indicators_page_takes_an_icon() {
         .map(|found| found.rows.into_iter().map(|row| row.key).collect())
         .unwrap_or_default();
     let own = [
+        "indicator_style",
         "indicator_icon",
         "indicator_size",
         "indicator_hide",
@@ -1150,17 +1152,18 @@ fn a_windows_title_hides_from_its_page_and_shows_while_arranging() {
         .map(|row| row.value);
     assert_eq!(row, Some(hydra_ui::settings::Value::On(false)));
 
+    // Hidden stays hidden while arranging: the window keeps its size.
     harness.state_mut().play.arranging = true;
     harness.run();
     assert!(
-        vitals_inset(&harness) > hidden + 10.0,
-        "back while arranging"
+        (vitals_inset(&harness) - hidden).abs() < 1.0,
+        "still hidden while arranging"
     );
     harness.state_mut().play.arranging = false;
     harness.run();
     assert!(
         (vitals_inset(&harness) - hidden).abs() < 1.0,
-        "hidden again"
+        "hidden still"
     );
 
     harness
@@ -1241,7 +1244,7 @@ fn a_window_clears_and_keeps_above_from_its_page() {
             ("window_title_color".to_owned(), Value::Text(String::new())),
             ("window_title_size".to_owned(), Value::Unset),
             ("window_background".to_owned(), Value::Text("0".to_owned())),
-            ("window_on_top".to_owned(), Value::On(false)),
+            ("window_layer".to_owned(), Value::Text("0".to_owned())),
         ]
     );
     assert!(
@@ -1255,12 +1258,20 @@ fn a_window_clears_and_keeps_above_from_its_page() {
 
     change(&mut harness, "window_background", None);
     assert_eq!(layer_at(&harness, middle), Some(window), "solid again");
-    change(&mut harness, "window_on_top", Some("on"));
+    assert!(
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "window_layer", Some("100"))
+            .is_err(),
+        "no higher than 99"
+    );
+    change(&mut harness, "window_layer", Some("1"));
     let top = harness
         .ctx
         .memory(|memory| memory.areas().top_layer_id(egui::Order::Foreground));
     assert_eq!(top.map(|layer| layer.id), Some(window), "above the others");
-    change(&mut harness, "window_on_top", None);
+    change(&mut harness, "window_layer", None);
     assert!((vitals_inset(&harness) - titled).abs() < 1.0, "as it was");
 }
 
@@ -1434,4 +1445,113 @@ fn the_bounty_streams_page_has_summary() {
             .is_some_and(|lines| lines.summary),
         "kept"
     );
+}
+
+/// Each stat's bar names its emblem, stamina and the pulse a second they may
+/// show instead; a panel's page offers the two, and a bar made a panel puts
+/// its words above it and in its corner.
+#[test]
+fn a_stats_panel_shows_its_emblem() {
+    assert_eq!(Widget::Health.emblem(false), Some("health"));
+    assert_eq!(Widget::Stamina.emblem(true), Some("stamina_lungs"));
+    assert_eq!(Widget::Pulse.emblem(true), Some("pulse_bell"));
+    assert_eq!(
+        Widget::FieldExperience.emblem(true),
+        Some("field_experience")
+    );
+    assert_eq!(Widget::Story.emblem(false), None);
+    assert!(Widget::Health.emblems().is_none());
+    let mut harness = harness();
+    harness.run();
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let stamina = pages
+        .iter()
+        .find(|page| page.title.starts_with("Stamina"))
+        .expect("stamina's page");
+    let emblem = stamina
+        .rows
+        .iter()
+        .find(|row| row.key == "emblem")
+        .expect("a second emblem to choose");
+    assert_eq!(
+        emblem.value,
+        hydra_ui::settings::Value::Text("first".to_owned())
+    );
+    let page = stamina.id.clone();
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&page, "emblem", Some("second"))
+        .expect("changed");
+    play.widget_change(&page, "fills", Some("panel"))
+        .expect("changed");
+    let (_, health) = health_page(&harness);
+    let play = &mut harness.state_mut().play;
+    play.widget_change(&health, "text", Some("below"))
+        .expect("changed");
+    play.widget_change(&health, "fills", Some("panel"))
+        .expect("changed");
+    let looks = &layout(&harness).looks;
+    let stamina_look = looks
+        .values()
+        .find(|look| look.second_emblem)
+        .expect("kept");
+    assert_eq!(stamina_look.fills, crate::bar::Fills::Panel);
+    assert_eq!(
+        stamina_look.place,
+        crate::bar::Place::Corner,
+        "a panel's own"
+    );
+    assert!(
+        looks
+            .values()
+            .any(|look| look.fills == crate::bar::Fills::Panel
+                && look.place == crate::bar::Place::Below),
+        "a place chosen first is kept"
+    );
+}
+
+/// An indicator's page offers the style every indicator wears; one chosen
+/// on any indicator's page is the layout's, kept with it, and put back to
+/// none.
+#[test]
+fn an_indicator_style_is_the_layouts() {
+    let mut harness = harness();
+    harness.run();
+    let placed = harness
+        .state_mut()
+        .play
+        .layout
+        .as_mut()
+        .expect("fitted")
+        .add_widget(
+            Widget::Indicator(crate::widget::status::Indicator::Leader),
+            None,
+        );
+    harness.run();
+    let page = format!("widget:{placed}");
+    let pages = harness
+        .state()
+        .play
+        .widget_pages(&crate::play::Pictures::default());
+    let own = pages
+        .iter()
+        .find(|found| found.id == page)
+        .expect("the leader's page");
+    assert!(own.title.starts_with("Group leader"), "{}", own.title);
+    assert_eq!(own.rows[0].key, "indicator_style");
+    let style = "C:/data/global/images/indicators/indicators_wood/oak";
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "indicator_style", Some(style))
+        .expect("changed");
+    assert_eq!(layout(&harness).indicator_style.as_deref(), Some(style));
+    harness
+        .state_mut()
+        .play
+        .widget_change(&page, "indicator_style", None)
+        .expect("changed");
+    assert_eq!(layout(&harness).indicator_style, None);
 }

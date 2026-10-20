@@ -114,6 +114,9 @@ pub(crate) struct Pictures {
     pub(crate) orbs: OrbArt,
     /// The strips in the pool, for rings and bars: the liquids.
     pub(crate) strips: StripArt,
+    /// The indicator styles in the pool: `global/images/indicators/
+    /// <pack>/<style>/`, each a picture for every indicator.
+    pub(crate) indicators: Vec<PathBuf>,
     /// The emblem styles in the pool, a panel's overlay:
     /// `global/images/emblems/<pack>/<style>/`, each a picture for every
     /// stat.
@@ -249,6 +252,7 @@ impl Pictures {
             orbs: OrbArt::listed(data),
             strips: StripArt::listed(data),
             emblems: styles_in(&data.join("global").join("images").join("emblems")),
+            indicators: styles_in(&data.join("global").join("images").join("indicators")),
             dolls,
             compasses: crate::compass_art::sets(data),
         }
@@ -545,7 +549,14 @@ impl Play {
             }
             (Widget::Npcs | Widget::Objects, None) => list_rows(layout.lists.get(&one.id).copied()),
             (Widget::Indicator(_), _) => {
-                crate::widget::status::indicator_rows(layout.indicators.get(&one.id))
+                let mut rows = vec![indicator_style_row(
+                    layout.indicator_style.as_deref(),
+                    &pictures.indicators,
+                )];
+                rows.extend(crate::widget::status::indicator_rows(
+                    layout.indicators.get(&one.id),
+                ));
+                rows
             }
             (Widget::CustomIndicator, _) => {
                 crate::widget::custom_indicator::rows(layout.customs.get(&one.id))
@@ -663,6 +674,15 @@ impl Play {
             .layout
             .as_mut()
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        // The character's too: the style every indicator wears.
+        if key == INDICATOR_STYLE {
+            layout.indicator_style = to
+                .map(str::trim)
+                .filter(|style| !style.is_empty())
+                .map(str::to_owned);
+            self.save();
+            return Ok("Indicator style: changed, for every indicator.".to_owned());
+        }
         // The character's too: the circles' colours every effect list wears.
         if key == crate::widget::circles::TABLE {
             layout.circles = match to {
@@ -1025,6 +1045,27 @@ fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
 
 /// The key of a widget page's row for how solid its window is.
 const BACKGROUND: &str = "window_background";
+
+/// The key of an indicator's page row for the style every indicator wears.
+const INDICATOR_STYLE: &str = "indicator_style";
+
+/// The row for the indicator style the layout wears, from `styles`, the
+/// installed ones.
+fn indicator_style_row(style: Option<&str>, styles: &[PathBuf]) -> Row {
+    Row {
+        key: INDICATOR_STYLE.to_owned(),
+        label: "Indicator style (every indicator)".to_owned(),
+        help: "One style from the indicator packs for every indicator of this character: \
+               each shows its icon while lit and nothing while off. The plain pack's flat \
+               style reads at small sizes, down to 12 points; the others from about 32. An \
+               indicator given an icon of its own keeps it."
+            .to_owned(),
+        kind: art_choice(styles),
+        value: Value::Text(style.unwrap_or_default().to_owned()),
+        here: style.is_some(),
+        from: None,
+    }
+}
 
 /// The key of a widget page's row for its window's layer.
 const LAYER: &str = "window_layer";

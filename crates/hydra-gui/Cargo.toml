@@ -36,8 +36,8 @@ ttf-parser = "0.25"
 # Infinite style) is built on the same commit, and two egui builds cannot
 # share a `Ui`. Features: wgpu to paint, X11 and Wayland on Linux, the
 # bundled fonts; not glow, not persistence.
-egui = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38" }
-eframe = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+egui = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865" }
+eframe = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
 # The injury doll's Infinite style: gs_studio's puppet, posed as the
 # character is -- `injury_doll`, gs_studio's doll crate, Hydra's only one of
 # its crates. Optional at build time, on by default. Cargo.lock holds the
@@ -113,5 +113,5 @@ hydra-board = { path = "../hydra-board", features = ["inline"] }
 # `wgpu` renders a frame in a test and `snapshot` compares it with the image
 # committed under `tests/snapshots/`: the GUI is checked through tests.
 # The fork's, as egui is.
-egui_kittest = { git = "https://github.com/Nisugi/egui.git", rev = "ed8b2649fd4b1c3351e38988b045f1bf33335f38", features = ["wgpu", "snapshot"] }
+egui_kittest = { git = "https://github.com/Nisugi/egui.git", rev = "3da022d98072fb631443a72f49973cfb6c93f865", features = ["wgpu", "snapshot"] }
 tokio = { version = "1", features = ["macros", "rt", "sync", "test-util", "time"] }

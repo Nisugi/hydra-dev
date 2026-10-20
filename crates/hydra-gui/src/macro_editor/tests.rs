@@ -143,7 +143,7 @@ fn the_commands_are_read_back_or_refused() {
         let harness = drawn(&mut editor, &world);
         assert!(
             harness
-                .query_by_label_contains("Reads as: stance defensive")
+                .query_by_label_contains("stance defensive, then hide")
                 .is_some()
         );
     }

@@ -118,12 +118,12 @@ impl Editor {
         let mut asked = Vec::new();
         ui.horizontal(|ui| {
             ui.menu_button("New", |ui| {
-                ui.weak("What should it do?");
+                crate::form::hint(ui, "What should it do?");
                 for kind in Kind::ALL {
                     let chose = ui
                         .horizontal(|ui| {
                             let chose = ui.button(kind.name()).clicked();
-                            ui.weak(kind.about());
+                            crate::form::hint(ui, kind.about());
                             chose
                         })
                         .inner;

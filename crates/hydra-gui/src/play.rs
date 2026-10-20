@@ -30,7 +30,9 @@ mod links;
 pub(crate) use links::MenuNav;
 mod menu;
 mod options;
+mod stacking;
 pub(crate) mod titlebar;
+mod trainer_popup;
 
 use std::path::PathBuf;
 
@@ -38,7 +40,7 @@ use egui::Id;
 use hydra_session::{Snapshot, State};
 use hydra_ui::{History, Story};
 
-use crate::layout::{Drawers, GRID, Layout, Zones};
+use crate::layout::{Drawers, Guides, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
 pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures, thresholds};
@@ -235,6 +237,8 @@ pub(crate) struct Play {
     targets: (Vec<i64>, Option<i64>),
     /// The Find bar, while it is open (`find.rs`).
     find: Option<find::FindBar>,
+    /// The trainer's window of its own (`trainer_popup.rs`).
+    trainer_popup: trainer_popup::TrainerPopup,
     /// Where each widget showing was drawn last frame, by placed id: where
     /// the Find bar goes.
     shown_rects: Vec<(u32, egui::Rect)>,
@@ -322,6 +326,7 @@ impl Play {
             unread_tabs: Vec::new(),
             targets: (Vec::new(), None),
             find: None,
+            trainer_popup: trainer_popup::TrainerPopup::default(),
             shown_rects: Vec::new(),
             history_saves: crate::store::Later::default(),
             layout_saves: crate::store::Later::default(),
@@ -413,7 +418,7 @@ impl Play {
     fn top_done(
         &mut self,
         top: Option<draw::Top>,
-        grid: f32,
+        guides: Guides,
         drawers: Drawers,
     ) -> (bool, Option<Asked>) {
         let asked = match top {
@@ -444,7 +449,10 @@ impl Play {
             }
             Some(draw::Top::Grid) => {
                 let layout = self.layout.as_mut();
-                return (layout.map(|layout| layout.grid = grid).is_some(), None);
+                return (
+                    layout.map(|layout| layout.set_guides(guides)).is_some(),
+                    None,
+                );
             }
             Some(draw::Top::Drawers) => {
                 let layout = self.layout.as_mut();
@@ -512,13 +520,21 @@ impl Play {
         // widgets asked (`holders.rs`).
         changed |= self.arrange(ui, view);
         self.find_bar(ui.ctx(), area);
+        self.trainer_popup(ui.ctx(), area, view.trainer);
         let received: Vec<Widget> = (view.story.streams.ids())
             .map(|id| Widget::Stream(id.to_owned()))
             .chain(view.snapshot.into_iter().flat_map(|snapshot| {
                 (snapshot.state.dialogs.iter()).map(|(id, _)| Widget::Dialog(id.to_owned()))
             }))
             .collect();
-        changed |= self.add_list(ui.ctx(), area, view.others, view.presets, &received);
+        let state = view.snapshot.map(|snapshot| &snapshot.state);
+        changed |= self.add_list(
+            ui.ctx(),
+            area,
+            (view.others, state),
+            view.presets,
+            &received,
+        );
         changed |= self.right_click(ui.ctx(), area, view.others, &received);
         self.object_menu(ui.ctx(), view);
         self.calibrator(ui.ctx());
@@ -720,11 +736,38 @@ impl Play {
         );
     }
 
+    /// How large its window draws everything: its layout's own zoom, held
+    /// in Hydra's bounds; none, Hydra's zoom.
+    pub(crate) fn zoom(&self) -> Option<f32> {
+        self.layout
+            .as_ref()
+            .and_then(|layout| layout.zoom)
+            .filter(|zoom| zoom.is_finite())
+            .map(|zoom| zoom.clamp(hydra_board::own::ZOOM_LEAST, hydra_board::own::ZOOM_MOST))
+    }
+
+    /// Its window drawn `by` steps larger, smaller below 0, from `from`, the
+    /// zoom it is drawn at now: held in Hydra's bounds, rounded to a
+    /// hundredth, and kept with its layout. What it is; none with no layout
+    /// yet.
+    pub(crate) fn zoom_by(&mut self, by: i8, from: f32) -> Option<f32> {
+        use hydra_board::own::{ZOOM_LEAST, ZOOM_MOST, ZOOM_STEP};
+        let layout = self.layout.as_mut()?;
+        let zoom = from + f32::from(by) * ZOOM_STEP;
+        let zoom = (zoom.clamp(ZOOM_LEAST, ZOOM_MOST) * 100.0).round() / 100.0;
+        layout.zoom = Some(zoom);
+        self.save();
+        Some(zoom)
+    }
+
     /// The top bar, drawn and its asks done: whether the layout changed,
     /// and what the window is to do.
     fn top_bar(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> (bool, Option<Asked>) {
         let session = self.session;
-        let mut grid = self.layout.as_ref().map_or(GRID, |layout| layout.grid);
+        let mut guides = self
+            .layout
+            .as_ref()
+            .map_or_else(Guides::default, Layout::guides);
         let unsaved = self
             .unsaved
             .clone()
@@ -750,7 +793,7 @@ impl Play {
                     ui,
                     view,
                     &title,
-                    (&mut grid, &mut drawers),
+                    (&mut guides, &mut drawers),
                     (&mut arranging, &mut locked),
                     unsaved.as_deref(),
                 )
@@ -766,7 +809,7 @@ impl Play {
             layout.locked = locked;
             self.save();
         }
-        self.top_done(top, grid, drawers)
+        self.top_done(top, guides, drawers)
     }
 
     /// The command input at the window's foot: Enter sends. Up and down

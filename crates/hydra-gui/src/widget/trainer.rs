@@ -20,11 +20,13 @@ use crate::trainer::{Ask, Change, Profiled, Status, TrainerView};
 const MANY: u32 = 10;
 
 /// The widget, over `view`, the window's own character's trainer, and its
-/// goal profiles' names: none on another's.
-pub(super) fn trainer(
+/// goal profiles' names: none on another's. In a window of its own
+/// (`popup`), Close is offered after Reset.
+pub(crate) fn trainer(
     ui: &mut egui::Ui,
     view: Option<&TrainerView>,
     profiles: Option<&[String]>,
+    popup: bool,
 ) -> Option<Clicked> {
     let (Some(view), Some(profiles)) = (view, profiles) else {
         ui.weak("Only the window's own character's trainer shows.");
@@ -38,14 +40,14 @@ pub(super) fn trainer(
             .on_hover_text("Send GOALS, and read the skill manager here")
             .clicked()
         {
-            asked = Some(Ask::Load);
+            asked = Some(Clicked::Trainer(Ask::Load));
         }
         if ui
             .button("Website")
             .on_hover_text("Send GOALS, and open the skill manager in the browser")
             .clicked()
         {
-            asked = Some(Ask::Web);
+            asked = Some(Clicked::Trainer(Ask::Web));
         }
     });
     // On a line of its own, wrapped: a long one never holds the window wide.
@@ -65,13 +67,13 @@ pub(super) fn trainer(
     if let Some(goals) = &view.goals {
         let applying = view.status == Status::Applying;
         if let Some(now) = saved(ui, goals, profiles, applying) {
-            asked = Some(now);
+            asked = Some(Clicked::Trainer(now));
         }
-        if let Some(now) = sheet(ui, goals, applying) {
+        if let Some(now) = sheet(ui, goals, applying, popup) {
             asked = Some(now);
         }
     }
-    asked.map(Clicked::Trainer)
+    asked
 }
 
 /// The profiles: one loaded or deleted from the menu, the goals saved under
@@ -129,9 +131,41 @@ fn saved(
     asked.map(Ask::Profile)
 }
 
+/// Apply and Reset, each `enabled` with a change to apply, and Close in a
+/// window of its own (`popup`).
+fn buttons(ui: &mut egui::Ui, enabled: bool, popup: bool) -> Option<Clicked> {
+    let mut asked = None;
+    ui.horizontal(|ui| {
+        if ui
+            .add_enabled(enabled, egui::Button::new("Apply"))
+            .on_hover_text("Save these goals on play.net, and tell the game")
+            .clicked()
+        {
+            asked = Some(Clicked::Trainer(Ask::Apply));
+        }
+        if ui
+            .add_enabled(enabled, egui::Button::new("Reset"))
+            .on_hover_text("Every goal back to the ranks it has")
+            .clicked()
+        {
+            asked = Some(Clicked::Trainer(Ask::Change(Change::Reset)));
+        }
+        if popup
+            && ui
+                .button("Close")
+                .on_hover_text("Close this window; goals not applied are kept as they are")
+                .clicked()
+        {
+            asked = Some(Clicked::Close);
+        }
+    });
+    asked
+}
+
 /// The character, its points, its skills under their headings, and Apply
-/// and Reset; `applying`, Apply is held.
-fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
+/// and Reset, with Close after them in a window of its own (`popup`);
+/// `applying`, Apply is held.
+fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool, popup: bool) -> Option<Clicked> {
     let mut asked = None;
     ui.label(
         RichText::new(format!(
@@ -148,23 +182,9 @@ fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
         "Mental points: {} left, {} converted to physical",
         goals.mental_left, goals.mental_converted
     ));
-    ui.horizontal(|ui| {
-        let changed = goals.changed();
-        if ui
-            .add_enabled(changed && !applying, egui::Button::new("Apply"))
-            .on_hover_text("Save these goals on play.net, and tell the game")
-            .clicked()
-        {
-            asked = Some(Ask::Apply);
-        }
-        if ui
-            .add_enabled(changed && !applying, egui::Button::new("Reset"))
-            .on_hover_text("Every goal back to the ranks it has")
-            .clicked()
-        {
-            asked = Some(Ask::Change(Change::Reset));
-        }
-    });
+    if let Some(now) = buttons(ui, goals.changed() && !applying, popup) {
+        asked = Some(now);
+    }
     // How many ranks a press of − or + moves: 1, 10 or 100, chosen on the
     // bar and kept while the window lives; Shift or Ctrl held multiplies
     // that again.
@@ -218,14 +238,14 @@ fn sheet(ui: &mut egui::Ui, goals: &SkillGoals, applying: bool) -> Option<Ask> {
                     .on_hover_text(format!("{times} rank(s) less"))
                     .clicked()
                 {
-                    asked = Some(step(false));
+                    asked = Some(Clicked::Trainer(step(false)));
                 }
                 if ui
                     .small_button("+")
                     .on_hover_text(format!("{times} rank(s) more"))
                     .clicked()
                 {
-                    asked = Some(step(true));
+                    asked = Some(Clicked::Trainer(step(true)));
                 }
                 let (physical, mental) = goals.cost_of_next(row.id);
                 ui.weak(format!("{physical}/{mental}"));
@@ -255,7 +275,7 @@ mod tests {
     fn clicked_on(view: TrainerView, label: &str, at: usize) -> Option<Clicked> {
         let mut harness = Harness::builder().with_size((500.0, 600.0)).build_ui_state(
             move |ui, clicked: &mut Option<Clicked>| {
-                if let Some(now) = trainer(ui, Some(&view), Some(&[])) {
+                if let Some(now) = trainer(ui, Some(&view), Some(&[]), false) {
                     *clicked = Some(now);
                 }
             },
@@ -293,12 +313,13 @@ mod tests {
         let view = TrainerView {
             status: Status::Idle,
             goals: Some(read()),
+            saved: false,
         };
         let shown = view.clone();
         let harness = Harness::builder()
             .with_size((500.0, 600.0))
             .build_ui(move |ui| {
-                let _ = trainer(ui, Some(&shown), Some(&[]));
+                let _ = trainer(ui, Some(&shown), Some(&[]), false);
             });
         for words in [
             "Nisugi, level 100 Half-Elf Ranger",
