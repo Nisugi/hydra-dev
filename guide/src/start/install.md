@@ -34,6 +34,14 @@ The hub opens, and Hydra's icon appears in the tray.
 A shortcut to `hydra.exe` works as well: it starts Hydra in the folder
 `hydra.exe` is in, unless you change its *Start in*.
 
+Hydra draws its windows with Vulkan where your graphics card has it, and
+with DirectX 12 otherwise. If Hydra crashes to the desktop while it plays,
+and Windows names your graphics driver, choose **DirectX 12** under
+**Graphics** on the Window page of the settings and start Hydra again. An
+overlay such as Overwolf's, or a recorder's game capture, hooks into both,
+and leaving `hydra.exe` out of them helps too. DirectX 12 can take half a
+minute to open on some computers; that is the other reason to switch.
+
 ## macOS
 
 Hydra for macOS runs on Macs with Apple silicon (M1 and later).

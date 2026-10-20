@@ -36,6 +36,10 @@
 //!   few hours, on unless switched off, and the hub says when one is out.
 //!   With *Update on its own* on, off unless switched on, it fetches one as
 //!   soon as it is out, to run from Hydra's next start.
+//! - **Graphics**: on Windows, how the windows are drawn: Vulkan where a
+//!   graphics card has it and DirectX 12 otherwise, unless one is chosen
+//!   ([`Graphics`]). Takes from Hydra's next start; `WGPU_BACKEND` set in
+//!   the environment still wins.
 //!
 //! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
 //! as any other; no behavior is behind them, so the window makes a change
@@ -108,6 +112,54 @@ struct File {
     story_pictures: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pictures_folder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graphics: Option<String>,
+}
+
+/// How the windows are drawn on Windows: the graphics API wgpu opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Graphics {
+    /// Vulkan where a graphics card has it, DirectX 12 otherwise.
+    #[default]
+    Auto,
+    /// Vulkan, whatever the probe would find.
+    Vulkan,
+    /// DirectX 12. Slower to open on some computers, with overlays in its
+    /// way, but clear of the Vulkan driver's own presenting.
+    DirectX12,
+}
+
+impl Graphics {
+    /// Each choice, as the file writes it and as a player reads it.
+    pub const CHOICES: [(Graphics, &'static str, &'static str); 3] = [
+        (
+            Graphics::Auto,
+            "auto",
+            "Vulkan where a card has it, DirectX 12 otherwise",
+        ),
+        (Graphics::Vulkan, "vulkan", "Vulkan"),
+        (Graphics::DirectX12, "dx12", "DirectX 12"),
+    ];
+
+    /// As the file writes it.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
+        match self {
+            Graphics::Auto => "auto",
+            Graphics::Vulkan => "vulkan",
+            Graphics::DirectX12 => "dx12",
+        }
+    }
+
+    /// The choice `key` names, as the file writes it; `None` for a word
+    /// that is none of them.
+    #[must_use]
+    pub fn of(key: &str) -> Option<Self> {
+        Self::CHOICES
+            .iter()
+            .find(|(_, name, _)| *name == key)
+            .map(|(choice, _, _)| *choice)
+    }
 }
 
 /// Hydra's own settings, and where they are kept.
@@ -237,6 +289,18 @@ impl Own {
         self.file.pictures_folder.as_ref().map(PathBuf::from)
     }
 
+    /// How the windows are drawn on Windows: Vulkan where a graphics card
+    /// has it and DirectX 12 otherwise, unless chosen. A word the file holds
+    /// that is no choice is as none chosen.
+    #[must_use]
+    pub fn graphics(&self) -> Graphics {
+        self.file
+            .graphics
+            .as_deref()
+            .and_then(Graphics::of)
+            .unwrap_or_default()
+    }
+
     /// How large everything is drawn: 1 unless chosen, and held between
     /// [`ZOOM_LEAST`] and [`ZOOM_MOST`] whatever the file says -- a hand
     /// edit's 0 or `nan` would otherwise be what every window is drawn at.
@@ -313,6 +377,7 @@ impl Own {
                 .as_ref()
                 .map(|why| format!("Nothing here is changed while {why}")),
             rows: vec![
+                heading("Records"),
                 toggle(
                     "player_log",
                     "Player log",
@@ -327,6 +392,7 @@ impl Own {
                     self.record_sessions(),
                     self.file.record_sessions,
                 ),
+                heading("Looks"),
                 choice(
                     "theme",
                     "Theme",
@@ -354,6 +420,7 @@ impl Own {
                     self.light_theme(),
                     self.file.light_theme.is_some(),
                 ),
+                heading("Web page"),
                 toggle(
                     "web_page",
                     "Web page",
@@ -363,31 +430,85 @@ impl Own {
                     self.file.web_page.unwrap_or(false),
                     self.file.web_page,
                 ),
-                Row {
-                    key: "web_port".to_owned(),
-                    label: "Web page port".to_owned(),
-                    help: format!(
-                        "The port the web page is served on, {WEB_PORT} unless chosen; a \
-                         change moves it at once."
-                    ),
-                    kind: RowKind::Whole {
-                        min: 1024,
-                        max: u32::from(u16::MAX),
-                    },
-                    value: Value::Text(self.web_port().to_string()),
-                    here: self.file.web_port.is_some(),
-                    from: None,
-                },
+                self.web_port_row(),
                 self.zoom_row(),
+                heading("Sound"),
                 self.volume_row(),
+                heading("Merchants"),
             ]
             .into_iter()
             .chain(self.merchant_rows())
+            .chain([heading("Pictures")])
             .chain(self.picture_rows())
-            .chain([self.fresh_row()])
+            .chain([heading("Hydra itself"), self.fresh_row()])
             .chain(self.update_rows())
+            .chain([self.graphics_row()])
             .collect(),
         }
+    }
+
+    /// The *Web page port* row of the page.
+    fn web_port_row(&self) -> Row {
+        Row {
+            key: "web_port".to_owned(),
+            label: "Web page port".to_owned(),
+            help: format!(
+                "The port the web page is served on, {WEB_PORT} unless chosen; a \
+                 change moves it at once."
+            ),
+            kind: RowKind::Whole {
+                min: 1024,
+                max: u32::from(u16::MAX),
+            },
+            value: Value::Text(self.web_port().to_string()),
+            here: self.file.web_port.is_some(),
+            from: None,
+        }
+    }
+
+    /// The *Graphics* row of the page.
+    fn graphics_row(&self) -> Row {
+        Row {
+            key: "graphics".to_owned(),
+            label: "Graphics".to_owned(),
+            help: "On Windows, how the windows are drawn. Vulkan opens at once;                    DirectX 12 can take half a minute to open on some computers, but                    is the one to choose where Vulkan crashes. Takes from Hydra's next                    start; WGPU_BACKEND set in the environment still wins."
+                .to_owned(),
+            kind: RowKind::Choice(
+                Graphics::CHOICES
+                    .iter()
+                    .map(|(_, key, said)| ((*key).to_owned(), (*said).to_owned()))
+                    .collect(),
+            ),
+            value: Value::Text(self.graphics().key().to_owned()),
+            here: self.file.graphics.as_deref().and_then(Graphics::of).is_some(),
+            from: None,
+        }
+    }
+
+    /// The graphics choice set to `named`, or back to its own. What was done.
+    fn set_graphics_named(&mut self, named: Option<&str>) -> Result<String, String> {
+        let choice =
+            match named {
+                None => None,
+                Some(typed) => Some(Graphics::of(typed).ok_or_else(|| {
+                    format!("The graphics are auto, vulkan or dx12, not {typed}.")
+                })?),
+            };
+        let mut file = self.file.clone();
+        file.graphics = choice
+            .filter(|choice| *choice != Graphics::Auto)
+            .map(|choice| choice.key().to_owned());
+        self.keep(file)?;
+        Ok(match self.graphics() {
+            Graphics::Auto => {
+                "The windows open on Vulkan where a card has it, DirectX 12 otherwise,                  from Hydra's next start."
+                    .to_owned()
+            }
+            Graphics::Vulkan => "The windows open on Vulkan, from Hydra's next start.".to_owned(),
+            Graphics::DirectX12 => {
+                "The windows open on DirectX 12, from Hydra's next start.".to_owned()
+            }
+        })
     }
 
     /// The *Check for updates* and *Update on its own* rows of the page.
@@ -595,6 +716,7 @@ impl Own {
             "zoom" => Some(self.set_zoom_named(named)),
             "fresh_after" => Some(self.set_fresh_named(named)),
             "pictures_folder" => Some(self.set_pictures_folder(named)),
+            "graphics" => Some(self.set_graphics_named(named)),
             _ => None,
         }
     }
@@ -769,6 +891,19 @@ impl Own {
 }
 
 /// A switch on the page: `on` now, and `set`, what the file holds of it.
+/// A heading over the rows after it.
+fn heading(label: &str) -> Row {
+    Row {
+        key: format!("heading:{}", label.to_lowercase().replace(' ', "_")),
+        label: label.to_owned(),
+        help: String::new(),
+        kind: RowKind::Heading,
+        value: Value::Unset,
+        here: false,
+        from: None,
+    }
+}
+
 fn toggle(key: &str, label: &str, help: &str, on: bool, set: Option<bool>) -> Row {
     Row {
         key: key.to_owned(),
@@ -811,6 +946,14 @@ pub fn web_page_port(data: &Path) -> u16 {
     Own::load(data).web_port()
 }
 
+/// How the windows are drawn on Windows, by the settings kept in `data`,
+/// the data folder: read before the windows open, as the window itself is
+/// built only once they have.
+#[must_use]
+pub fn graphics(data: &Path) -> Graphics {
+    Own::load(data).graphics()
+}
+
 /// How long Hydra, on `data`, the data folder, rests with nothing playing
 /// and no window open, after something has, before it starts fresh; `None`,
 /// never.
@@ -851,6 +994,38 @@ pub fn records_sessions(data: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Auto until chosen; chosen, the file holds the word; auto again, it
+    /// holds nothing; a word that is no choice is refused, and one a hand
+    /// edit left is read as auto.
+    #[test]
+    fn the_graphics_choice_is_kept() {
+        let mut own = Own::default();
+        assert_eq!(own.graphics(), Graphics::Auto);
+        assert_eq!(
+            own.change("graphics", Some("dx12")),
+            Ok("The windows open on DirectX 12, from Hydra's next start.".to_owned())
+        );
+        assert_eq!(own.graphics(), Graphics::DirectX12);
+        assert_eq!(own.file.graphics.as_deref(), Some("dx12"));
+        assert!(own.change("graphics", Some("opengl")).is_err());
+        assert_eq!(own.graphics(), Graphics::DirectX12);
+        own.change("graphics", Some("auto")).unwrap();
+        assert_eq!(own.file.graphics, None);
+        own.change("graphics", Some("vulkan")).unwrap();
+        own.change("graphics", None).unwrap();
+        assert_eq!(own.file.graphics, None);
+        own.file.graphics = Some("metal".to_owned());
+        assert_eq!(own.graphics(), Graphics::Auto);
+        let row = own
+            .page(&[], None)
+            .rows
+            .into_iter()
+            .find(|row| row.key == "graphics")
+            .expect("a Graphics row");
+        assert_eq!(row.value, Value::Text("auto".to_owned()));
+        assert!(!row.here);
+    }
 
     /// A zoom the file gives that no window could be drawn at is read as
     /// one it could: the nearest bound, or 1 for one that is no number.
