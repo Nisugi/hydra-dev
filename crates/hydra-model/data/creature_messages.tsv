@@ -2623,7 +2623,7 @@ hapless_charmed_corsair	arrival		A hapless charmed corsair flies into a sudden f
 hapless_charmed_corsair	description		Only tattered rags are left of the corsair's colorfully piratical attire. The remnants are faded by sun and stained with salt, their ragged holes revealing sunburnt skin beneath. Despite her tatterdemain state and the ravages of the elements to her exposed flesh, the charmed corsair's expression is dispassionate and her eyes devoid of sentience. A faint aura of magic tinged an unsavory pink enshrouds her.
 hapless_charmed_corsair	attacks	bearhug	A hapless charmed corsair charges towards you and attempts to grasp you in a ferocious bearhug!
 heavily_armored_battle_mastodon	death		As a heavily armored battle mastodon collapses, it lets out a shrill trumpet of despair.  Its trunk flails futilely before slamming to the ground, still.
-heavily_armored_battle_mastodon	death		A heavily armored battle mastodon collapses into a pile of tangled wool and huge bones.
+heavily_armored_battle_mastodon	decay		A heavily armored battle mastodon collapses into a pile of tangled wool and huge bones.
 heavily_armored_battle_mastodon	flee		A heavily armored battle mastodon just went through a rune-carved white granite arch.
 heavily_armored_battle_mastodon	flee		A heavily armored battle mastodon stomps {direction}, trunk swinging between its huge forelegs.
 heavily_armored_battle_mastodon	flee		A heavily armored battle mastodon just went into a huge hoarbeam longhouse.
@@ -5016,6 +5016,14 @@ savage_fork-tongued_wendigo	triggers	frenzy	A savage fork-tongued wendigo crooks
 savage_fork-tongued_wendigo	triggers	frenzy	Anger beyond all reason boils up within you!
 savage_fork-tongued_wendigo	triggers	enrage	A savage fork-tongued wendigo's eyes blaze a murderous crimson!
 savage_fork-tongued_wendigo	triggers	mstrike	In an awe-inspiring display of combat mastery, a savage fork-tongued wendigo engages you in a furious dance macabre, spiraling into a blur of strikes and ripostes!
+savage_fork-tongued_wendigo	stand		A savage fork-tongued wendigo jerks up from the ground in a single boneless motion.
+savage_fork-tongued_wendigo	arrival		A savage fork-tongued wendigo just came through a rune-carved white granite arch.
+savage_fork-tongued_wendigo	flee		A savage fork-tongued wendigo just went through a rune-carved white granite arch.
+savage_fork-tongued_wendigo	flee		A savage fork-tongued wendigo just wandered over to an ancient stone henge.
+savage_fork-tongued_wendigo	triggers	frenzy	A savage fork-tongued wendigo points skyward with a single gristly talon!
+savage_fork-tongued_wendigo	attacks	attack	A savage fork-tongued wendigo extends an elongated finger, pointing toward you in your hiding place!
+savage_fork-tongued_wendigo	ambient		A savage fork-tongued wendigo snatches up {weapon}!
+savage_fork-tongued_wendigo	ambient		A savage fork-tongued wendigo tightens its grip on {weapon}.   A murderous, too-wide smile spreads across its face.
 scaly_burgee	flee		A scaly burgee grunts and waddles {direction}.
 scaly_burgee	arrival		A scaly burgee waddles in and sniffs about.
 scaly_burgee	decay		A scaly burgee decays away, leaving behind little more than dust.

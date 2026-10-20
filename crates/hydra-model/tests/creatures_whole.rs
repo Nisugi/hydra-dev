@@ -5,7 +5,10 @@
 //!
 //! Every value below was read from the bestiary's source data directly, not
 //! from the generated TSVs, so a test here fails if the extractor or the
-//! loader loses something the source has.
+//! loader loses something the source has. The source is not infallible:
+//! where Hydra's table corrects it -- a line filed under the wrong kind --
+//! or carries a line the game prints and the source lacks, the count here
+//! is the table's, and says so.
 
 use hydra_model::state::creature::{AttackCategory, MessageKind, Stat, creature, creatures};
 use hydra_model::state::creature_message::classify;
@@ -15,22 +18,27 @@ fn lines_of(kind: MessageKind) -> usize {
     creatures().map(|c| c.messages_of(kind).len()).sum()
 }
 
-/// Every message kind, with its count MEASURED over the 627 templates.
+/// Every message kind, with its count MEASURED over the 627 templates, and
+/// the table's own on top: the heavily armored battle mastodon's "collapses
+/// into a pile of tangled wool and huge bones" is its decay, which the
+/// source files as a death; and the savage fork-tongued wendigo has eight
+/// lines added, some its template has and some only the game prints (a
+/// stand, an arrival, two flees, a frenzy, an attack and two ambients).
 #[test]
 fn every_message_kind_is_carried() {
     for (kind, lines) in [
-        (MessageKind::Death, 1094),
-        (MessageKind::Flee, 1067),
-        (MessageKind::Arrival, 991),
-        (MessageKind::Decay, 710),
+        (MessageKind::Death, 1093),
+        (MessageKind::Flee, 1069),
+        (MessageKind::Arrival, 992),
+        (MessageKind::Decay, 711),
         (MessageKind::Description, 559),
         (MessageKind::Search, 101),
         (MessageKind::SpellPrep, 281),
-        (MessageKind::Stand, 68),
+        (MessageKind::Stand, 69),
         (MessageKind::StunBreak, 113),
-        (MessageKind::Ambient, 7),
-        (MessageKind::Attack, 1972),
-        (MessageKind::Trigger, 162),
+        (MessageKind::Ambient, 9),
+        (MessageKind::Attack, 1973),
+        (MessageKind::Trigger, 163),
     ] {
         assert_eq!(lines_of(kind), lines, "{kind:?}");
     }
