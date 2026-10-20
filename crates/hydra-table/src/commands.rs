@@ -27,7 +27,7 @@ pub const HELP: &[&str] = &[
     "history help           read back what you saw: history tail, history last 15m, history search <text>",
     "theme help             this window's theme and accent, and importing Wrayth's colours",
     "trigger help           triggers: importing Wrayth's or Vellum's highlights, listing and switching them; highlight too",
-    "to <name> <line>       send a line on another character, as if typed there",
+    "to <name> <line>       send a line on another character, as if typed there (its Lich sees it too)",
     "all <line>             on every character; all -A,B <line> on all but A and B; all +A,B <line> on A and B",
     "targetid [on|off]      a short tag after each creature's name in the room, to tell them apart",
     "sorter [on|off]        container looks shown by item type; sorter width=<n> for columns, width=nil for a list; sorter long|short for names",

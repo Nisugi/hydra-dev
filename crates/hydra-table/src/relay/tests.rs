@@ -1,10 +1,15 @@
 //! `.to` and `.all`'s tests: the two words, picking a character by name, and
 //! the line reaching the game of the character it names.
 
+use std::time::Duration;
+
 use hydra_net::{AnsweringSource, ReplaySource};
 use hydra_session::{Event, Session};
 
 use super::*;
+
+/// How long a test's typed line waits for its answer.
+const DEADLINE: Duration = Duration::from_secs(10);
 
 /// A handle with no session running behind it, for choosing among.
 fn handle() -> SessionHandle {
@@ -209,6 +214,17 @@ async fn a_relay_sends_on_the_character_it_names() {
             .iter()
             .any(|said| said.contains("no character named Lorwyn"))
     );
+
+    // With Baelor's Lich running, a line relayed there is typed for Lich,
+    // as a line typed at Baelor's window is: its aliases and hooks see it.
+    let mut lich = b.lich_door().attach().expect("Baelor's Lich");
+    typed(".to baelor stance defensive").await;
+    assert_eq!(
+        lich.typing.next().await.as_deref(),
+        Some("stance defensive"),
+        "to Lich, not past it"
+    );
+    assert_eq!(b_game.lines(), ["look", "stand"], "not to the game");
 }
 
 /// A line relayed with a symbol is relayed in the target's symbols: Hydra's
