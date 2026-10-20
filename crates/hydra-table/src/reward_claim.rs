@@ -1,0 +1,229 @@
+//! The login reward claimed for the characters that have not had it: a
+//! login made for the reward alone, at the time the player set.
+//!
+//! The rules are `hydra_rewards::schedule`'s: no file, no claim; the set
+//! time passed; Hydra up when it came, or idle ten minutes since; an account
+//! with a character connected through Hydra left alone; a day's reward
+//! claimed once. This task looks every half minute, and logs in for one
+//! character at a time with a pause between, never two at once on an
+//! account. The login is the lightest there is: eAccess, the game's socket,
+//! read until the reward is told, closed. It is recorded in the ledger as a
+//! reward heard in play is.
+//!
+//! A day found already given is noted in the ledger too, so a restart does not
+//! log that character in again; the real reward replaces the note if it is
+//! ever read (an import). The map of settled characters kept here only guards
+//! against a ledger that cannot be written.
+//!
+//! A refused login (a wrong password) is not tried again for hours, since
+//! trying again could lock the account; any other failure, in minutes.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use hydra_board::Sessions;
+use hydra_ledger::{Row, Stamp, Who, Writer};
+use hydra_net::{ByteSource, Credentials, PIN_FILENAME, Prefer, eastern};
+use hydra_rewards::claim::{self, Outcome};
+use hydra_rewards::schedule::{self, Character, Settings};
+use hydra_session::State;
+
+use crate::roster;
+
+/// How often the board is looked at.
+const LOOK_EVERY: Duration = Duration::from_secs(30);
+
+/// The pause between one character's login and the next.
+const GAP: Duration = Duration::from_secs(8);
+
+/// How long before a failed character is tried again.
+const RETRY_AFTER: Duration = Duration::from_mins(5);
+
+/// How long before a refused login is tried again.
+const REFUSED_FOR: Duration = Duration::from_hours(6);
+
+/// Look at `sessions` for as long as the runtime runs, and claim the login
+/// reward where the rules allow. `data` is the data folder.
+pub async fn run(sessions: Sessions, data: PathBuf) {
+    let started = eastern::now();
+    let mut idle_since = Some(Instant::now());
+    // A character settled for a day, by its key and the day (Eastern).
+    let mut settled: HashMap<String, String> = HashMap::new();
+    // A character tried and not yet to be tried again.
+    let mut waiting: HashMap<String, Instant> = HashMap::new();
+    let mut told = String::new();
+    let mut looks = tokio::time::interval(LOOK_EVERY);
+    loop {
+        looks.tick().await;
+        if connected(&sessions).is_empty() {
+            idle_since.get_or_insert_with(Instant::now);
+        } else {
+            idle_since = None;
+        }
+        let settings = match Settings::read(&data) {
+            Ok(Some(settings)) => settings,
+            Ok(None) => continue,
+            Err(why) => {
+                if told != why {
+                    eprintln!("[rewards] {why}");
+                    told = why;
+                }
+                continue;
+            }
+        };
+        let idle = idle_since.map_or(Duration::ZERO, |at| at.elapsed());
+        if !schedule::may_claim(settings.today_now(), eastern::now(), started, idle) {
+            continue;
+        }
+        claim_all(&data, &settings, &sessions, &mut settled, &mut waiting).await;
+    }
+}
+
+/// The characters connected through Hydra: game code and name.
+fn connected(sessions: &Sessions) -> Vec<(String, String)> {
+    sessions
+        .glance(Instant::now())
+        .seats
+        .iter()
+        .filter(|seat| seat.lifecycle() != State::Closed)
+        .map(|seat| (seat.game.clone(), seat.name.clone()))
+        .collect()
+}
+
+/// The accounts with a character connected.
+fn busy_accounts(sessions: &Sessions, roster: &[roster::Entry]) -> Vec<String> {
+    connected(sessions)
+        .iter()
+        .filter_map(|(game, name)| {
+            roster
+                .iter()
+                .find(|e| {
+                    e.game_code.eq_ignore_ascii_case(game) && e.character.eq_ignore_ascii_case(name)
+                })
+                .map(|e| e.account.clone())
+        })
+        .collect()
+}
+
+fn key(character: &Character) -> String {
+    format!("{}:{}", character.game_code, character.name).to_ascii_lowercase()
+}
+
+/// Claim for every character the rules allow, one after another, until none
+/// is left to claim for now.
+async fn claim_all(
+    data: &Path,
+    settings: &Settings,
+    sessions: &Sessions,
+    settled: &mut HashMap<String, String>,
+    waiting: &mut HashMap<String, Instant>,
+) {
+    let Some((ledger, writer)) = crate::ledger::open() else {
+        return;
+    };
+    let Ok(entries) = roster::all(data) else {
+        return;
+    };
+    let characters: Vec<Character> = entries
+        .iter()
+        .filter(|e| crate::account::kept(&e.account).is_some())
+        .filter(|e| hydra_net::instance(&e.game_code).is_some())
+        .map(|e| Character {
+            game_code: e.game_code.clone(),
+            name: e.character.clone(),
+            account: e.account.clone(),
+        })
+        .collect();
+    loop {
+        let day = eastern::format(eastern::date(eastern::now()));
+        let busy = busy_accounts(sessions, &entries);
+        let Ok(reader) = ledger.reader() else {
+            return;
+        };
+        let chosen = schedule::next(&characters, settings, &busy, |c| {
+            let Some(instance) = hydra_net::instance(&c.game_code) else {
+                return true;
+            };
+            settled.get(&key(c)) == Some(&day)
+                || waiting
+                    .get(&key(c))
+                    .is_some_and(|until| *until > Instant::now())
+                || reader
+                    .has_reward_on(&Who::new(instance, &c.name), &day)
+                    .unwrap_or(true)
+        })
+        .cloned();
+        drop(reader);
+        let Some(character) = chosen else {
+            return;
+        };
+        let Some(password) = crate::account::kept(&character.account) else {
+            waiting.insert(key(&character), Instant::now() + REFUSED_FOR);
+            continue;
+        };
+        let name = &character.name;
+        match claim_one(&character, &password, data, &writer).await {
+            Ok(Outcome::Claimed(heard)) => {
+                eprintln!("[rewards] {name}: {}", heard.reward);
+                settled.insert(key(&character), day);
+            }
+            Ok(Outcome::AlreadyIn) => {
+                eprintln!("[rewards] {name}: today's reward was given before");
+                settled.insert(key(&character), day);
+            }
+            Ok(Outcome::Closed) => {
+                eprintln!("[rewards] {name}: the game closed the connection");
+                waiting.insert(key(&character), Instant::now() + RETRY_AFTER);
+            }
+            Err((why, refused)) => {
+                eprintln!("[rewards] {name}: {why}");
+                let wait = if refused { REFUSED_FOR } else { RETRY_AFTER };
+                waiting.insert(key(&character), Instant::now() + wait);
+            }
+        }
+        tokio::time::sleep(GAP).await;
+    }
+}
+
+/// One login for the reward. On failure, why, and whether the login was
+/// refused.
+async fn claim_one(
+    character: &Character,
+    password: &str,
+    data: &Path,
+    writer: &Writer,
+) -> Result<Outcome, (String, bool)> {
+    let credentials = Credentials {
+        account: &character.account,
+        password,
+        character: &character.name,
+        game_code: &character.game_code,
+    };
+    let (payload, _) = hydra_net::authenticate_via(
+        credentials,
+        Prefer::Eaccess,
+        &data.join(PIN_FILENAME),
+        |_| {},
+    )
+    .await
+    .map_err(|e| (format!("{}: {}", e.stage, e.detail), e.fatal))?;
+    let mut game = hydra_net::connect_game(&payload)
+        .await
+        .map_err(|e| (format!("{}: {}", e.stage, e.detail), false))?;
+    let outcome = claim::read(&mut game, claim::GRACE, claim::DEADLINE).await;
+    let _ = game.shutdown().await;
+    let outcome = outcome.map_err(|e| (e.to_string(), false))?;
+    if let Some(instance) = hydra_net::instance(&character.game_code) {
+        let who = Who::new(instance, &character.name);
+        let row = match &outcome {
+            Outcome::Claimed(heard) => Some(heard.clone().at(&who, Stamp::now(None))),
+            Outcome::AlreadyIn => Some(hydra_rewards::given_before(&who, Stamp::now(None))),
+            Outcome::Closed => None,
+        };
+        if let Some(row) = row {
+            let _ = writer.record(Row::Reward(row)).await;
+        }
+    }
+    Ok(outcome)
+}

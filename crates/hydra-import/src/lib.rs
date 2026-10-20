@@ -178,6 +178,8 @@ pub struct Summary {
     pub hunts: i64,
     /// Pulses added.
     pub pulses: i64,
+    /// Login rewards found in the recordings, new or already on file.
+    pub rewards: usize,
 }
 
 /// Import every session among `paths` into the ledger under `data`,
@@ -190,8 +192,8 @@ pub async fn import(data: &Path, paths: &[String], say: &mut Say<'_>) -> Result<
     let ledger = Ledger::open(Ledger::path_in(data)).map_err(|e| e.to_string())?;
     let summary = import_into(&ledger, paths, say).await?;
     say(format!(
-        "{} sessions read, {} refused: {} hunts and {} pulses added.",
-        summary.sessions, summary.refused, summary.hunts, summary.pulses
+        "{} sessions read, {} refused: {} hunts and {} pulses added; {} login rewards found.",
+        summary.sessions, summary.refused, summary.hunts, summary.pulses, summary.rewards
     ));
     Ok(())
 }
@@ -236,6 +238,16 @@ pub async fn import_into(
             continue;
         };
         let who = Who::new(instance, session.character.clone());
+        // Rewards first, and whatever happens to the rest: a recording that
+        // was played live is refused for its hunts and pulses, and its
+        // rewards were never on file. The ledger keeps a day's reward once.
+        for reward in hydra_rewards::replay::rewards(&bytes, &who) {
+            summary.rewards += 1;
+            writer
+                .record(Row::Reward(reward))
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         let reader = ledger.reader().map_err(|e| e.to_string())?;
         if reader
             .imported(&who, &session.stamp)

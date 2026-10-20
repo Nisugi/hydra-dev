@@ -79,6 +79,7 @@ impl Pick {
 enum Listed {
     Exp(&'static hydra_exp::Entry),
     Combat(&'static hydra_combat_log::Entry),
+    Rewards(&'static hydra_rewards::Entry),
     Flare(String),
 }
 
@@ -87,6 +88,7 @@ impl Listed {
         match self {
             Listed::Exp(entry) => entry.name,
             Listed::Combat(entry) => entry.name,
+            Listed::Rewards(entry) => entry.name,
             Listed::Flare(name) => name,
         }
     }
@@ -95,6 +97,7 @@ impl Listed {
         match self {
             Listed::Exp(entry) => entry.blurb.to_owned(),
             Listed::Combat(entry) => entry.blurb.to_owned(),
+            Listed::Rewards(entry) => entry.blurb.to_owned(),
             Listed::Flare(name) => format!(
                 "The {name} flare: its proc rate, spread, statuses and damage; a barrier's, \
                  what it stopped"
@@ -106,6 +109,7 @@ impl Listed {
         match self {
             Listed::Exp(entry) => entry.matches(query),
             Listed::Combat(entry) => entry.matches(query),
+            Listed::Rewards(entry) => entry.matches(query),
             Listed::Flare(name) => {
                 let text = format!("flare {name}").to_lowercase();
                 query
@@ -423,6 +427,7 @@ impl Reports {
                 }
                 command
             }
+            Listed::Rewards(entry) => entry.command(),
             Listed::Flare(name) => format!("cstats flare {name}"),
         }
     }
@@ -433,6 +438,10 @@ impl Reports {
             (
                 "Experience",
                 hydra_exp::CATALOG.iter().map(Listed::Exp).collect(),
+            ),
+            (
+                "Login rewards",
+                hydra_rewards::CATALOG.iter().map(Listed::Rewards).collect(),
             ),
             (
                 "Combat",
@@ -790,6 +799,8 @@ pub(crate) fn run(data: &Path, ask: Ask) -> Reply {
                 let word = command.split_whitespace().next().unwrap_or("");
                 if word.eq_ignore_ascii_case("exp") {
                     hydra_exp::run(&ledger, &who, &command, now)
+                } else if word.eq_ignore_ascii_case("rewards") {
+                    hydra_rewards::run(&ledger, &who, &command, now)
                 } else {
                     hydra_combat_log::run(&ledger, &who, &command)
                 }

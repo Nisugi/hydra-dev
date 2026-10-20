@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 pub use reader::Reader;
-pub use row::{Pulse, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
+pub use row::{Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
 pub use writer::Writer;
 
 /// Why the ledger could not be opened, written or read: `SQLite`'s word for it.
@@ -285,6 +285,22 @@ const MIGRATIONS: &[&str] = &[
         ended_at INTEGER
     );
     CREATE INDEX hunt_gear_hunt ON hunt_gear(hunt_id, gear_id);",
+    // 2: the login reward, once a character a day (the game's day, Eastern),
+    // kept with the streak the game counted and both lines it said.
+    "CREATE TABLE login_rewards (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        game_time INTEGER,
+        instance TEXT NOT NULL,
+        character TEXT NOT NULL,
+        day TEXT NOT NULL,
+        streak INTEGER,
+        bridges INTEGER,
+        reward TEXT NOT NULL,
+        thanks TEXT NOT NULL,
+        line TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX login_rewards_day ON login_rewards(instance, character, day);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

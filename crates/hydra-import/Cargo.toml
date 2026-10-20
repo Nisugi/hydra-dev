@@ -16,6 +16,8 @@ hydra-ledger = { path = "../hydra-ledger" }
 hydra-model = { path = "../hydra-model" }
 # The game code to instance mapping, as the roster names a character.
 hydra-net = { path = "../hydra-net" }
+# The login rewards a recording holds.
+hydra-rewards = { path = "../hydra-rewards" }
 # The recording's bytes into frames.
 hydra-protocol = { path = "../hydra-protocol" }
 # The exp writer's rows are handed over and flushed.

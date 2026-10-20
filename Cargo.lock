@@ -2565,6 +2565,7 @@ dependencies = [
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
+ "hydra-rewards",
  "hydra-session",
  "hydra-survey",
  "hydra-travel",
@@ -2607,6 +2608,7 @@ dependencies = [
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
+ "hydra-rewards",
  "tokio",
 ]
 
@@ -2702,6 +2704,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hydra-rewards"
+version = "0.1.0-beta.5"
+dependencies = [
+ "hydra-ledger",
+ "hydra-mem",
+ "hydra-net",
+ "hydra-protocol",
+ "hydra-session",
+ "jiff",
+ "serde",
+ "tokio",
+ "toml 1.1.6+spec-1.1.0",
+]
+
+[[package]]
 name = "hydra-session"
 version = "0.1.0-beta.5"
 dependencies = [
@@ -2748,6 +2765,7 @@ dependencies = [
  "hydra-model",
  "hydra-net",
  "hydra-protocol",
+ "hydra-rewards",
  "hydra-session",
  "hydra-survey",
  "hydra-travel",

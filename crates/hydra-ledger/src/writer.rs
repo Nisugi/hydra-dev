@@ -9,7 +9,7 @@
 use rusqlite::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::row::{Pulse, Row, Snapshot};
+use crate::row::{Pulse, Reward, Row, Snapshot};
 use crate::{Error, Ledger};
 
 /// How many rows may wait in the channel before a recorder waits too.
@@ -136,6 +136,7 @@ fn write(conn: &mut Connection, batch: &[Row]) -> Result<(), Error> {
         match row {
             Row::Pulse(pulse) => insert_pulse(&tx, pulse)?,
             Row::Snapshot(snapshot) => insert_snapshot(&tx, snapshot)?,
+            Row::Reward(reward) => insert_reward(&tx, reward)?,
         }
     }
     tx.commit()
@@ -186,6 +187,36 @@ fn insert_snapshot(conn: &Connection, s: &Snapshot) -> Result<(), Error> {
             s.value,
             s.weekly,
             s.total,
+        ],
+    )?;
+    Ok(())
+}
+
+/// A day's reward is kept once: a second for the same day is the same one
+/// heard again (a replay, an import), and is let go. The exception is a day
+/// noted only as given before (an empty reward): the real reward, when it
+/// comes, takes its place.
+fn insert_reward(conn: &Connection, r: &Reward) -> Result<(), Error> {
+    conn.execute(
+        "INSERT INTO login_rewards (at, game_time, instance, character, day, streak,
+            bridges, reward, thanks, line)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+         ON CONFLICT (instance, character, day) DO UPDATE SET
+            at = excluded.at, game_time = excluded.game_time, streak = excluded.streak,
+            bridges = excluded.bridges, reward = excluded.reward,
+            thanks = excluded.thanks, line = excluded.line
+         WHERE login_rewards.reward = '' AND excluded.reward <> ''",
+        params![
+            r.stamp.at,
+            r.stamp.game_time,
+            r.who.instance,
+            r.who.character,
+            r.day,
+            r.streak,
+            r.bridges,
+            r.reward,
+            r.thanks,
+            r.line,
         ],
     )?;
     Ok(())

@@ -179,6 +179,31 @@ pub struct Snapshot {
     pub total: Option<i64>,
 }
 
+/// A day's login reward, as the game gave it on the character's login.
+///
+/// One per character per Eastern day: the game gives the reward once a day,
+/// and a second row for the same day is the same reward seen again.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reward {
+    /// Whose.
+    pub who: Who,
+    /// When the lines were heard.
+    pub stamp: Stamp,
+    /// The game's day, Eastern, as `YYYY-MM-DD`.
+    pub day: String,
+    /// The consecutive days the game counted; none on the first.
+    pub streak: Option<i64>,
+    /// The login bridges the game said it used to keep the streak.
+    pub bridges: Option<i64>,
+    /// The reward, as the game named it: `500 fame`, `1 Random Magical Crystal`.
+    /// Empty for a day noted only as given before Hydra saw it.
+    pub reward: String,
+    /// The line that thanked the player for logging in, whole.
+    pub thanks: String,
+    /// The line that named the reward, whole.
+    pub line: String,
+}
+
 /// A row for the writer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
@@ -186,4 +211,6 @@ pub enum Row {
     Pulse(Pulse),
     /// Into `snapshots`.
     Snapshot(Snapshot),
+    /// Into `login_rewards`.
+    Reward(Reward),
 }

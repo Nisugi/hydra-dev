@@ -135,6 +135,10 @@ pub(crate) fn run(
     crate::started::stage("the web page is served");
     let windows = Arc::new(AtomicBool::new(false));
     runtime.spawn(crate::rest::watch(sessions.clone(), Arc::clone(&windows)));
+    runtime.spawn(hydra_table::reward_claim::run(
+        sessions.clone(),
+        data.clone(),
+    ));
     crate::update::start(runtime, &sessions, &data);
     // Another launch, the tray, a character started or shown again, or a
     // team started with its play windows asks for the windows: open ones

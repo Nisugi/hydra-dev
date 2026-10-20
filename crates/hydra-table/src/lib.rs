@@ -31,6 +31,8 @@ mod note_command;
 pub mod pages;
 mod quick_command;
 pub mod relay;
+pub mod reward_claim;
+mod rewards_command;
 pub mod roster;
 pub mod session;
 mod sorter_command;

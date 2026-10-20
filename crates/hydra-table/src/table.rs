@@ -874,9 +874,10 @@ pub fn give_typing(handle: &hydra_session::SessionHandle, game_code: &str, name:
             hydra_exp::start(
                 handle,
                 ledger,
-                writer,
+                writer.clone(),
                 &hydra_ledger::Who::new(instance, name),
             );
+            hydra_rewards::start(handle, writer, &hydra_ledger::Who::new(instance, name));
         }
         crate::cstats_command::start_recording(handle, hydra_ledger::Who::new(instance, name));
     }

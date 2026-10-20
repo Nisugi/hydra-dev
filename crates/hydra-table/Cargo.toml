@@ -26,6 +26,8 @@ hydra-survey = { path = "../hydra-survey" }
 # The ledger every character's records go to, and experience recorded on it.
 hydra-ledger = { path = "../hydra-ledger" }
 hydra-exp = { path = "../hydra-exp" }
+# The daily login reward recorded, and reported on.
+hydra-rewards = { path = "../hydra-rewards" }
 # Combat recorded as hunts, and reported on.
 hydra-combat-log = { path = "../hydra-combat-log" }
 hydra-map = { path = "../hydra-map" }

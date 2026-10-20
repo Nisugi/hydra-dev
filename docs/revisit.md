@@ -662,3 +662,16 @@ An item that teleports between the places is not used.
 - `hydra-travel` `Key::on_word`: a travel switch whose on-word the map asks for is not `true`
   (`yes`). Annoy Ylandra was the one such switch and was taken off the page on 2026-10-15;
   the builder stays for the next.
+
+- **Login rewards** (`hydra-rewards`): recorded, reported by `.rewards` and listed in the
+  Reports window; the import backfills them from any `.bytes` recording. The scheduled claim
+  (`hydra-table` `reward_claim`, rules in `hydra_rewards::schedule`) logs in for the reward
+  alone at the time `rewards.toml` sets, or after ten idle minutes when Hydra started later,
+  never on an account with a character connected through Hydra; a day found already given
+  is noted in the ledger and replaced by the real reward if an import reads it. None of it
+  is run live yet, and no test reaches the game, so the login in `claim_one` is the part
+  only a live run proves. Left for later: the Settings page for `rewards.toml`; the monthly
+  store claim (`store.play.net`), which needs one real "next subscription bonus" response
+  saved for its parser. The recorder joins its session just after it is made; the login
+  lines come well after the connection opens, so none should be missed, but a first live
+  login is the check.

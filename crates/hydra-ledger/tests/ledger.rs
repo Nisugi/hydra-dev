@@ -54,10 +54,10 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 1);
+    assert_eq!(ledger.version().unwrap(), 2);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 1);
+    assert_eq!(again.version().unwrap(), 2);
 }
 
 #[tokio::test]
@@ -175,4 +175,78 @@ fn names_are_kept_once_and_an_unknown_schema_is_refused() {
     drop(conn);
     let err = Ledger::open(scratch.file()).expect_err("refused");
     assert!(err.to_string().contains("schema 99"), "{err}");
+}
+
+fn reward(day: &str, at: i64, reward: &str) -> hydra_ledger::Reward {
+    hydra_ledger::Reward {
+        who: who(),
+        stamp: Stamp {
+            at,
+            game_time: None,
+        },
+        day: day.to_owned(),
+        streak: Some(2),
+        bridges: None,
+        reward: reward.to_owned(),
+        thanks: "Thank you for logging into GemStone IV for 2 consecutive days!".to_owned(),
+        line: format!("You have earned the following reward: {reward}!"),
+    }
+}
+
+#[tokio::test]
+async fn a_day_noted_as_given_before_is_replaced_by_the_real_reward_never_the_reverse() {
+    let scratch = Scratch::new("given-before");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let writer = ledger.writer().unwrap();
+    let note = |day: &str| {
+        let mut row = reward(day, 50, "");
+        row.streak = None;
+        row.thanks = String::new();
+        row.line = String::new();
+        row
+    };
+    // Noted twice, kept once: a note replaces nothing.
+    for row in [note("2026-10-12"), note("2026-10-12")] {
+        writer.record(Row::Reward(row)).await.unwrap();
+    }
+    // The real reward takes the note's place.
+    writer
+        .record(Row::Reward(reward("2026-10-12", 100, "500 fame")))
+        .await
+        .unwrap();
+    // A note after the real thing changes nothing.
+    writer
+        .record(Row::Reward(note("2026-10-12")))
+        .await
+        .unwrap();
+    writer.flush().await.unwrap();
+    let rewards = ledger.reader().unwrap().rewards(&who(), 10).unwrap();
+    assert_eq!(rewards.len(), 1);
+    assert_eq!(rewards[0].reward, "500 fame");
+    assert_eq!(rewards[0].stamp.at, 100);
+    assert_eq!(rewards[0].streak, Some(2));
+}
+
+#[tokio::test]
+async fn a_day_s_reward_is_kept_once_and_read_back_newest_first() {
+    let scratch = Scratch::new("rewards");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let writer = ledger.writer().unwrap();
+    for row in [
+        reward("2026-10-12", 100, "500 fame"),
+        reward("2026-10-13", 200, "1 Random Magical Crystal"),
+        // The same day heard again: let go.
+        reward("2026-10-13", 300, "1 Random Magical Crystal"),
+    ] {
+        writer.record(Row::Reward(row)).await.unwrap();
+    }
+    writer.flush().await.unwrap();
+    let reader = ledger.reader().unwrap();
+    let rewards = reader.rewards(&who(), 10).unwrap();
+    assert_eq!(rewards.len(), 2);
+    assert_eq!(rewards[0].day, "2026-10-13");
+    assert_eq!(rewards[0].stamp.at, 200, "the first hearing stays");
+    assert!(reader.has_reward_on(&who(), "2026-10-12").unwrap());
+    assert!(!reader.has_reward_on(&who(), "2026-10-14").unwrap());
+    assert_eq!(reader.latest_rewards().unwrap().len(), 1);
 }

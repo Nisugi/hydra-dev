@@ -5,7 +5,7 @@
 
 use rusqlite::{Connection, Row as Sql, params};
 
-use crate::row::{Pulse, Snapshot, SnapshotKind, Source, Stamp, Who};
+use crate::row::{Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, Who};
 use crate::{Error, Ledger};
 
 /// A read-only connection to the ledger.
@@ -40,6 +40,10 @@ const PULSE_COLUMNS: &str = "at, game_time, instance, character, exp, axp, exp_g
 /// The columns every snapshot query selects, in the order [`snapshot`] reads them.
 const SNAPSHOT_COLUMNS: &str =
     "at, game_time, instance, character, kind, name, value, weekly, total";
+
+/// The columns every login-reward query selects, in the order [`reward`] reads them.
+const REWARD_COLUMNS: &str =
+    "at, game_time, instance, character, day, streak, bridges, reward, thanks, line";
 
 impl Reader {
     /// The connection itself, for a report whose queries live with its
@@ -182,6 +186,51 @@ impl Reader {
         Ok(n > 0)
     }
 
+    /// A character's newest login rewards, newest first, at most `limit`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn rewards(&self, who: &Who, limit: usize) -> Result<Vec<Reward>, Error> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {REWARD_COLUMNS} FROM login_rewards
+             WHERE instance = ?1 AND character = ?2
+             ORDER BY at DESC, id DESC LIMIT ?3"
+        ))?;
+        let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let rows = stmt.query_map(params![who.instance, who.character, limit], reward)?;
+        rows.collect()
+    }
+
+    /// Every character's newest login reward, characters in order.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn latest_rewards(&self) -> Result<Vec<Reward>, Error> {
+        let mut stmt = self.conn.prepare_cached(&format!(
+            "SELECT {REWARD_COLUMNS} FROM login_rewards
+             WHERE id IN (SELECT MAX(id) FROM login_rewards GROUP BY instance, character)
+             ORDER BY instance, character"
+        ))?;
+        let rows = stmt.query_map([], reward)?;
+        rows.collect()
+    }
+
+    /// Whether `who` has a login reward on file for the Eastern `day`.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn has_reward_on(&self, who: &Who, day: &str) -> Result<bool, Error> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM login_rewards WHERE instance = ?1 AND character = ?2 AND day = ?3",
+            params![who.instance, who.character, day],
+            |r| r.get(0),
+        )?;
+        Ok(n > 0)
+    }
+
     /// Every character with a pulse on file.
     ///
     /// # Errors
@@ -236,5 +285,21 @@ fn snapshot(r: &Sql<'_>) -> Result<Snapshot, Error> {
         value: r.get(6)?,
         weekly: r.get(7)?,
         total: r.get(8)?,
+    })
+}
+
+fn reward(row: &Sql<'_>) -> Result<Reward, Error> {
+    Ok(Reward {
+        stamp: Stamp {
+            at: row.get(0)?,
+            game_time: row.get(1)?,
+        },
+        who: Who::new(row.get::<_, String>(2)?, row.get::<_, String>(3)?),
+        day: row.get(4)?,
+        streak: row.get(5)?,
+        bridges: row.get(6)?,
+        reward: row.get(7)?,
+        thanks: row.get(8)?,
+        line: row.get(9)?,
     })
 }
