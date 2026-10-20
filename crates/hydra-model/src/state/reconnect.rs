@@ -107,6 +107,8 @@ impl GameState {
         for id in super::afflictions::Affliction::ALL {
             status.forget(id.id());
         }
+        // Who leads goes with the group: unknown until a line says again.
+        status.forget("leader");
         inventory_snapshot.lapse();
         worn.drop_partial();
         // Known by item id, which a login changes, and not listed again by

@@ -378,6 +378,27 @@ pub enum Leader {
     Other(Member),
 }
 
+impl crate::GameState {
+    /// The status `leader` brought into line with the group: on while you
+    /// lead a group with members, off while someone else leads or you lead
+    /// nobody, unknown while nobody has said who leads.
+    pub(super) fn note_leader(&mut self) {
+        match self.group.leader() {
+            Leader::Unknown => self.status.forget(LEADER),
+            Leader::You => {
+                let leads = !self.group.is_empty();
+                self.status.set(LEADER, leads);
+            }
+            Leader::Other(_) => {
+                self.status.set(LEADER, false);
+            }
+        }
+    }
+}
+
+/// The status a group's leadership is kept as ([`crate::status::StatusInfo`]).
+const LEADER: &str = "leader";
+
 impl Leader {
     /// `member` as the leader: [`Leader::You`] when the link is you.
     fn of(member: &Member, me: Option<&str>) -> Self {

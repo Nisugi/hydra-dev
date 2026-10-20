@@ -363,3 +363,44 @@ mod emptied {
         assert_eq!(*group.leader(), Leader::You, "you, which is not a link");
     }
 }
+
+/// Leading is a status, as the game's indicators are: unknown until a line
+/// says who leads -- someone joining says only that they joined -- on while
+/// you lead someone, off once someone else leads or the group empties.
+mod leader_status {
+    use super::{OREH_JOINS, state_after};
+
+    const ETANAMIR_LEADS: &str = r#"You join <a exist="-10488845" noun="Etanamir">Etanamir</a>."#;
+    const MADE_LEADER: &str = concat!(
+        r#"<a exist="-10488845" noun="Etanamir">Etanamir</a> designates you "#,
+        "as the new leader of the group.",
+    );
+
+    #[test]
+    fn leading_someone_is_the_leader_status() {
+        assert!(
+            !state_after(&[]).status.is_known("leader"),
+            "nobody has said"
+        );
+        assert!(
+            !state_after(&[OREH_JOINS]).status.is_known("leader"),
+            "a join says nothing of who leads"
+        );
+        let leading = state_after(&[OREH_JOINS, MADE_LEADER]);
+        assert_eq!(leading.status.known().leader(), Some(true));
+        let led = state_after(&[ETANAMIR_LEADS]);
+        assert_eq!(led.status.known().leader(), Some(false));
+        let disbanded = state_after(&[OREH_JOINS, MADE_LEADER, "You disband your group."]);
+        assert_eq!(
+            disbanded.status.known().leader(),
+            Some(false),
+            "leading nobody is no group"
+        );
+        let emptied = state_after(&[
+            OREH_JOINS,
+            MADE_LEADER,
+            r#"<indicator id="IconJOINED" visible="n"/>"#,
+        ]);
+        assert_eq!(emptied.status.known().leader(), Some(false));
+    }
+}

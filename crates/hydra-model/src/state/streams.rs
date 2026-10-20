@@ -281,6 +281,7 @@ impl GameState {
         if let Some(event) = super::group::classify_text(&chunk_line, &rendered) {
             let me = self.character.exist_id();
             self.group.apply(&event, me.as_deref());
+            self.note_leader();
         }
         // A kill with no corpse, a portal, a boss's phase: here for
         // order, so a later `room objs` still outranks it (`prose.rs`).
