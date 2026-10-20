@@ -669,10 +669,11 @@ enum Asked {
 
 /// The nouns a port's dock NPC goes by: Solhaven's `dock handler`,
 /// Icemule's `gaunt dock master`.
-const DOCK_NOUNS: [&str; 2] = ["handler", "master"];
+const DOCK_NOUNS: [&str; 3] = ["handler", "master", "warden"];
 
 /// The dock NPC in the room, by exist id, so the ask reaches it whatever
-/// the port calls it; `None` when none is in sight.
+/// the port calls it: a dock handler, a dock master, or Sailor's Grief's
+/// warden, who has no dock in his name; `None` when none is in sight.
 fn dock_npc(state: &GameState) -> Option<String> {
     // Among the creatures, where the room puts a bold NPC, and the objects,
     // where it puts a plain one: ports differ.
@@ -681,7 +682,10 @@ fn dock_npc(state: &GameState) -> Option<String> {
         .creatures
         .iter()
         .chain(state.room.objects.iter())
-        .find(|thing| DOCK_NOUNS.contains(&thing.noun.as_str()) && thing.text.contains("dock"))
+        .find(|thing| {
+            DOCK_NOUNS.contains(&thing.noun.as_str())
+                && (thing.text.contains("dock") || thing.noun == "warden")
+        })
         .map(|thing| format!("#{}", thing.id))
 }
 
@@ -1090,6 +1094,9 @@ mod tests {
         state.room.creatures.clear();
         state.room.objects = vec![item("12", "master", "harbor master's ledger")];
         assert_eq!(dock_npc(&state), None);
+        // Sailor's Grief's warden has no dock in his name.
+        state.room.creatures = vec![item("-9152", "warden", "scruff-faced half-elven warden")];
+        assert_eq!(dock_npc(&state).as_deref(), Some("#-9152"));
     }
 
     /// The bank walked to is the nearest that holds the shortfall and can be

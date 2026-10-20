@@ -535,8 +535,9 @@ mod tests {
             .port_of_pier_titled("Talon Isle, Docks")
             .expect("a pier");
         assert_eq!(
-            (grief.name.as_str(), grief.uid),
-            ("Sailor's Grief", 7_116_648)
+            (grief.name.as_str(), grief.uid, grief.handler),
+            ("Sailor's Grief", 7_116_648, Some(7_150_106)),
+            "its warden stands at the docks' foot"
         );
     }
 
