@@ -124,8 +124,24 @@ export class Phone {
       el.addEventListener("click", () => this.actions.effects(title, lists));
       pills.append(el);
     };
-    pill("✦", GOOD_LISTS, "Spells and buffs", "good");
-    pill("⚠", BAD_LISTS, "Debuffs and cooldowns", "bad");
+    // The chips the window's layout places, each as its widget shows it;
+    // the two pills the page always had when Hydra sent none.
+    if (view.chips?.length) {
+      for (const chip of view.chips) {
+        if (!chip.shown) continue;
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = `pill custom ${chip.level}`;
+        if (chip.color) el.style.setProperty("--chip", chip.color);
+        el.textContent = chip.mark ? `${chip.mark} ${chip.words}` : chip.words;
+        el.title = chip.name;
+        el.addEventListener("click", () => this.actions.chip(chip));
+        pills.append(el);
+      }
+    } else {
+      pill("✦", GOOD_LISTS, "Spells and buffs", "good");
+      pill("⚠", BAD_LISTS, "Debuffs and cooldowns", "bad");
+    }
     const badges = $("badges");
     badges.replaceChildren();
     for (const id of view.conditions || []) {

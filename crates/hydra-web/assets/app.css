@@ -316,6 +316,7 @@ button, input {
   font-variant-numeric: tabular-nums;
 }
 .pill.good { border-color: var(--t-good, var(--t-accent)); }
+.pill.custom { border-color: var(--chip, var(--t-accent)); color: var(--chip, var(--t-text)); }
 .pill.bad { border-color: var(--t-muted); }
 .pill.warn { color: var(--t-warn, #d9b44f); border-color: currentColor; }
 .pill.critical { color: var(--t-wrong); border-color: currentColor; }

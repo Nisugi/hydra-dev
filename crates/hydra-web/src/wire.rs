@@ -565,6 +565,41 @@ pub struct View {
     pub merchants: Vec<MerchantOut>,
     /// The targets in the room, as the window's Targets widget shows them.
     pub targets: TargetsOut,
+    /// The effect chips, as the window's Chip widgets show them, each
+    /// gathered over the effects now.
+    pub chips: Vec<ChipOut>,
+}
+
+/// One effect chip: what it says and lists.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChipOut {
+    /// What the player calls it.
+    pub name: String,
+    /// The mark before the words.
+    pub mark: String,
+    /// Its colour, `#rrggbb`; none, the theme's accent.
+    pub color: Option<String>,
+    /// The words beside the mark.
+    pub words: String,
+    /// `plain`, `warn` or `critical`, by its own seconds.
+    pub level: &'static str,
+    /// Whether it is drawn: hidden with nothing up, unless shown at zero.
+    pub shown: bool,
+    /// What it gathered, the ones up first, soonest first.
+    pub rows: Vec<ChipRowOut>,
+}
+
+/// One effect a chip gathered.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ChipRowOut {
+    /// As the game shows it, or the timer's name.
+    pub name: String,
+    /// The list it came from, as the game names it; `Timers`, `Missing`.
+    pub list: String,
+    /// Seconds left; none for one with no end.
+    pub left: Option<u32>,
+    /// Up now; a named effect not up is listed down.
+    pub up: bool,
 }
 
 /// The Targets panel: the creatures to fight, and the look the window's
@@ -1065,7 +1100,12 @@ pub fn card(
 /// What the play page shows of `snapshot`'s character, connected as
 /// `lifecycle`.
 #[must_use]
-pub fn view(snapshot: &Snapshot, lifecycle: State, targets_look: &TargetsLook) -> View {
+pub fn view(
+    snapshot: &Snapshot,
+    lifecycle: State,
+    targets_look: &TargetsLook,
+    chips: &[hydra_board::chips::Chip],
+) -> View {
     let state = &snapshot.state;
     let projected = PlayView::project(state, lifecycle, state.game_time_now());
     let (said, token) = hydra_board::connection(lifecycle);
@@ -1090,7 +1130,44 @@ pub fn view(snapshot: &Snapshot, lifecycle: State, targets_look: &TargetsLook) -
         spells: spells(state),
         merchants: merchants(state),
         targets: targets(state, targets_look),
+        chips: chips_out(state, chips),
     }
+}
+
+/// Each chip gathered over `state` now. The page knows no tracked effects,
+/// so a chip's missing list is empty here.
+fn chips_out(state: &GameState, chips: &[hydra_board::chips::Chip]) -> Vec<ChipOut> {
+    let now = state.game_time_now();
+    chips
+        .iter()
+        .map(|chip| {
+            let gathered = chip.gather(state, now, &[]);
+            ChipOut {
+                name: chip.name.clone(),
+                mark: chip.mark.clone(),
+                color: chip
+                    .color
+                    .map(|[r, g, b]| format!("#{r:02x}{g:02x}{b:02x}")),
+                words: chip.words(&gathered),
+                level: match chip.level(&gathered) {
+                    hydra_board::chips::Level::Plain => "plain",
+                    hydra_board::chips::Level::Warn => "warn",
+                    hydra_board::chips::Level::Critical => "critical",
+                },
+                shown: chip.shown(&gathered),
+                rows: gathered
+                    .rows
+                    .into_iter()
+                    .map(|row| ChipRowOut {
+                        name: row.name,
+                        list: row.list,
+                        left: row.left,
+                        up: row.up,
+                    })
+                    .collect(),
+            }
+        })
+        .collect()
 }
 
 /// The targets in `state`'s room as `look` shows them: each a link to it,

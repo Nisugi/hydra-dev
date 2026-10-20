@@ -25,6 +25,9 @@ pub(crate) enum Widget {
     Stamina,
     /// Spirit, as a bar.
     Spirit,
+    /// The vitals stacked: a spirit orb with health, mana and stamina rings
+    /// round it.
+    Vitals,
     /// What the right hand holds.
     RightHand,
     /// What the left hand holds.
@@ -151,6 +154,9 @@ pub(crate) enum Widget {
     /// The Timers panel: the effect lists merged, or only the tracked
     /// effects among them (`widget/effects.rs`).
     Timers,
+    /// One effect chip: a mark and a few words over the effects it
+    /// gathers, with a popup listing them (`widget/chip.rs`).
+    Chip,
     /// Everything the model holds for the character, as it prints itself:
     /// for troubleshooting.
     GameState,
@@ -266,7 +272,7 @@ impl Widget {
         let mut every = vec![Widget::Story];
         every.extend(STREAMS.iter().map(|(id, _)| stream(id)));
         every.extend(Category::ALL.map(Widget::Effects));
-        every.extend([Widget::Missing, Widget::Timers]);
+        every.extend([Widget::Missing, Widget::Timers, Widget::Chip]);
         every.extend(PANEL_STREAMS.iter().map(|(id, _)| stream(id)));
         every.extend([
             Widget::Containers,
@@ -292,6 +298,7 @@ impl Widget {
             Widget::Mana,
             Widget::Stamina,
             Widget::Spirit,
+            Widget::Vitals,
             Widget::Stance,
             Widget::Encumbrance,
             Widget::BloodPoints,
@@ -336,7 +343,10 @@ impl Widget {
 
     /// One of the effect widgets, which show the tracked effects.
     pub(crate) fn is_effects(&self) -> bool {
-        matches!(self, Widget::Effects(_) | Widget::Missing | Widget::Timers)
+        matches!(
+            self,
+            Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip
+        )
     }
 
     /// One of the room's parts, listed with the Room.
@@ -391,6 +401,7 @@ impl Widget {
             Widget::Mana => "Mana",
             Widget::Stamina => "Stamina",
             Widget::Spirit => "Spirit",
+            Widget::Vitals => "Vitals stack",
             Widget::RightHand => "Right hand",
             Widget::LeftHand => "Left hand",
             Widget::Roundtime => "Round time",
@@ -417,6 +428,7 @@ impl Widget {
             Widget::Hotbar => "Hotbar",
             Widget::Missing => "Missing",
             Widget::Timers => "Custom timers",
+            Widget::Chip => "Chip",
             Widget::GameState => "Game state",
             Widget::Lag => "Lag",
             Widget::Stance => "Stance",
@@ -467,7 +479,7 @@ impl Widget {
             Widget::Stream(id) if PANEL_STREAMS.iter().any(|(known, _)| known == id) => {
                 Group::Panels
             }
-            Widget::Effects(_) | Widget::Missing | Widget::Timers => Group::Effects,
+            Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip => Group::Effects,
             Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
             Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
             Widget::Room => Group::Room,
@@ -494,6 +506,7 @@ impl Widget {
             | Widget::Mana
             | Widget::Stamina
             | Widget::Spirit
+            | Widget::Vitals
             | Widget::Stance
             | Widget::Encumbrance
             | Widget::BloodPoints
@@ -547,6 +560,7 @@ impl Widget {
             | Widget::Mana
             | Widget::Stamina
             | Widget::Spirit
+            | Widget::Vitals
             | Widget::RightHand
             | Widget::LeftHand
             | Widget::Roundtime
@@ -604,21 +618,37 @@ impl Widget {
                 percent: false,
                 words: false,
             },
+            // The stack says nothing inside: its page's rows for words are
+            // not drawn.
+            Widget::Vitals => Says {
+                label: false,
+                numbers: false,
+                percent: false,
+                words: false,
+            },
             _ => return None,
         };
         Some(Look {
-            fills: Fills::Right,
+            // The stack's rings take its look: fills and tracks of a ring.
+            fills: if *self == Widget::Vitals {
+                Fills::Ring
+            } else {
+                Fills::Right
+            },
             place: Place::Inside,
             says,
             color: None,
             overlay: None,
             background: None,
+            track: crate::bar::Track::default(),
             fill_image: None,
             ring: Look::RING,
             clock: false,
             text_color: None,
             outline_color: None,
             outline: Look::OUTLINE,
+            second_emblem: false,
+            stat: None,
             // Encumbrance grades itself: green to 20, yellow to 40, red
             // from 41. No other bar has thresholds unless the player sets
             // them.
@@ -643,6 +673,37 @@ impl Widget {
         })
     }
 
+    /// The name of its emblem in an emblem style, when it is a stat's bar:
+    /// `health`, `field_experience`; `second`, stamina's lungs and the
+    /// pulse's bell in place of the winged boot and the watch.
+    pub(crate) fn emblem(&self, second: bool) -> Option<&'static str> {
+        Some(match self {
+            Widget::Health => "health",
+            Widget::Mana => "mana",
+            Widget::Stamina if second => "stamina_lungs",
+            Widget::Stamina => "stamina",
+            Widget::Spirit => "spirit",
+            Widget::Stance => "stance",
+            Widget::Encumbrance => "encumbrance",
+            Widget::Mind => "mind",
+            Widget::FieldExperience => "field_experience",
+            Widget::NextLevel => "next_level",
+            Widget::Pulse if second => "pulse_bell",
+            Widget::Pulse => "pulse",
+            Widget::BloodPoints => "blood_points",
+            _ => return None,
+        })
+    }
+
+    /// What its two emblems are called, when its stat has a second.
+    pub(crate) fn emblems(&self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Widget::Stamina => Some(("Winged boot", "Lungs")),
+            Widget::Pulse => Some(("Pocket watch", "Bell")),
+            _ => None,
+        }
+    }
+
     /// The palette's token its bar fills with, when it is one bar.
     pub(crate) fn bar_token(&self) -> Option<crate::theme::T> {
         use crate::theme::T;
@@ -650,7 +711,7 @@ impl Widget {
             Widget::Health => T::Health,
             Widget::Mana => T::Mana,
             Widget::Stamina => T::Stamina,
-            Widget::Spirit => T::Spirit,
+            Widget::Spirit | Widget::Vitals => T::Spirit,
             Widget::FieldExperience | Widget::Mind => T::Mind,
             Widget::BloodPoints => T::Blood,
             Widget::Stance => T::Stance,
@@ -700,12 +761,14 @@ impl Widget {
             Widget::Objectives | Widget::Effects(_) | Widget::Missing | Widget::Timers => {
                 (300.0, 100.0)
             }
+            Widget::Chip => (160.0, LINE + 8.0),
             Widget::Indicator(_) | Widget::CustomIndicator | Widget::Card(CardPart::Connection) => {
                 (100.0, LINE)
             }
             Widget::Statuses => (220.0, 60.0),
             Widget::Compass => (160.0, 120.0),
             Widget::Injuries => (180.0, 240.0),
+            Widget::Vitals => (240.0, 240.0),
             Widget::Combat | Widget::Dialog(_) => (260.0, 140.0),
             Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Aim | Widget::Lag => {
                 (110.0, LINE)

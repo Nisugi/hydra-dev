@@ -11,6 +11,7 @@
 //!
 //!
 pub mod binding;
+pub mod chips;
 pub mod clip;
 pub mod disk;
 pub mod highlights;

@@ -109,8 +109,15 @@ fn face_set(face: &mut hydra_ui::theme::Face, key: &str, to: Option<&str>) -> Re
 /// the pool's `global/images/compass`.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Pictures {
-    /// Each PNG in `overlays`.
-    pub(crate) overlays: Vec<PathBuf>,
+    /// The orbs' art in the pool, each a folder of PNGs by pack: the
+    /// liquids, the glasses and the rims.
+    pub(crate) orbs: OrbArt,
+    /// The strips in the pool, for rings and bars: the liquids.
+    pub(crate) strips: StripArt,
+    /// The emblem styles in the pool, a panel's overlay:
+    /// `global/images/emblems/<pack>/<style>/`, each a picture for every
+    /// stat.
+    pub(crate) emblems: Vec<PathBuf>,
     /// Each doll picture, the player's own first, then the pool's; their
     /// overlay layers left out.
     pub(crate) dolls: Vec<PathBuf>,
@@ -118,16 +125,130 @@ pub(crate) struct Pictures {
     pub(crate) compasses: Vec<PathBuf>,
 }
 
+/// The orbs' art installed in the pool: every PNG under each of its three
+/// folders, a pack's folder deep, by path.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OrbArt {
+    /// `global/images/fills/orb/<pack>/<name>.png`: grey liquids.
+    pub(crate) fills: Vec<PathBuf>,
+    /// `global/images/backgrounds/orb/<pack>/<name>.png`: glasses.
+    pub(crate) backgrounds: Vec<PathBuf>,
+    /// `global/images/overlays/orb/<pack>/<style>.png`: rims.
+    pub(crate) overlays: Vec<PathBuf>,
+    /// `global/images/vessels/<pack>/<style>/<vessel>.png`: hourglasses,
+    /// flasks and lanterns, their masks left out.
+    pub(crate) vessels: Vec<PathBuf>,
+}
+
+impl OrbArt {
+    /// Where the orbs' art of `kind` (`fills`, `backgrounds`, `overlays`)
+    /// is under `data`.
+    pub(crate) fn folder(data: &std::path::Path, kind: &str) -> PathBuf {
+        data.join("global").join("images").join(kind).join("orb")
+    }
+
+    /// As the pool under `data` holds it now.
+    fn listed(data: &std::path::Path) -> Self {
+        Self {
+            fills: pngs_within(&Self::folder(data, "fills")),
+            backgrounds: pngs_within(&Self::folder(data, "backgrounds")),
+            overlays: pngs_within(&Self::folder(data, "overlays")),
+            vessels: vessels_in(&data.join("global").join("images").join("vessels")),
+        }
+    }
+}
+
+/// The styles under `folder`, each a pack's folder deep, by path.
+fn styles_in(folder: &std::path::Path) -> Vec<PathBuf> {
+    let folders = |of: &std::path::Path| -> Vec<PathBuf> {
+        std::fs::read_dir(of)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut found: Vec<PathBuf> = folders(folder)
+        .iter()
+        .flat_map(|pack| folders(pack))
+        .collect();
+    found.sort();
+    found
+}
+
+/// The vessels under `folder`, a pack's folder and a style's deep: every
+/// PNG but the masks, by path.
+fn vessels_in(folder: &std::path::Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    let folders = |of: &std::path::Path| -> Vec<PathBuf> {
+        std::fs::read_dir(of)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.is_dir())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    for pack in folders(folder) {
+        for style in folders(&pack) {
+            found.extend(pngs(&style).into_iter().filter(|path| {
+                !path
+                    .file_stem()
+                    .is_some_and(|stem| stem.to_string_lossy().ends_with("_mask"))
+            }));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The strips installed in the pool, each a looping picture drawn round a
+/// ring or along a bar: every PNG under its folder, a pack's folder deep.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct StripArt {
+    /// `global/images/fills/strip/<pack>/<name>.png`: grey liquids.
+    pub(crate) fills: Vec<PathBuf>,
+    /// `global/images/backgrounds/strip/<pack>/<name>.png`: tracks, each
+    /// pack's `backgrounds.toml` saying which span.
+    pub(crate) backgrounds: Vec<PathBuf>,
+    /// `global/images/overlays/strip/<pack>/<style>/`: kits, each a folder
+    /// with `kit.toml`, rails and caps.
+    pub(crate) overlays: Vec<PathBuf>,
+}
+
+impl StripArt {
+    /// Where the strips of `kind` (`fills`, `backgrounds`) are under `data`.
+    pub(crate) fn folder(data: &std::path::Path, kind: &str) -> PathBuf {
+        data.join("global").join("images").join(kind).join("strip")
+    }
+
+    /// As the pool under `data` holds it now.
+    fn listed(data: &std::path::Path) -> Self {
+        Self {
+            fills: pngs_within(&Self::folder(data, "fills")),
+            backgrounds: pngs_within(&Self::folder(data, "backgrounds")),
+            overlays: kits_within(&Self::folder(data, "overlays")),
+        }
+    }
+}
+
 impl Pictures {
-    /// The PNGs in `data`'s `overlays`, and the doll pictures in its
-    /// `dolls` and then its pool's, their overlay layers left out, as they
-    /// are on the disk now.
+    /// The orbs' art and the strips in `data`'s pool, and the doll
+    /// pictures in its `dolls` and then its pool's, their overlay layers
+    /// left out, as they are on the disk now.
     pub(crate) fn listed(data: &std::path::Path) -> Self {
         let mut dolls = pngs(&data.join("dolls"));
         dolls.extend(pngs(&Self::pool_dolls(data)));
         dolls.retain(|path| !crate::doll_art::is_layer(path));
         Self {
-            overlays: pngs(&data.join("overlays")),
+            orbs: OrbArt::listed(data),
+            strips: StripArt::listed(data),
+            emblems: styles_in(&data.join("global").join("images").join("emblems")),
             dolls,
             compasses: crate::compass_art::sets(data),
         }
@@ -137,6 +258,50 @@ impl Pictures {
     pub(crate) fn pool_dolls(data: &std::path::Path) -> PathBuf {
         data.join("global").join("images").join("dolls")
     }
+}
+
+/// The kit folders in `folder`'s folders, a pack's each: every folder
+/// holding a `kit.toml`, by path; none when it cannot be read. A kit loose
+/// in `folder` itself counts too.
+fn kits_within(folder: &std::path::Path) -> Vec<PathBuf> {
+    let kits_in = |pack: &std::path::Path| -> Vec<PathBuf> {
+        std::fs::read_dir(pack)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .map(|entry| entry.path())
+                    .filter(|path| path.join("kit.toml").is_file())
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let mut found = kits_in(folder);
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(kits_in(&path));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+/// The PNGs in `folder`'s folders, a pack's each, by path; none when it
+/// cannot be read. A PNG loose in `folder` itself counts too.
+fn pngs_within(folder: &std::path::Path) -> Vec<PathBuf> {
+    let mut found = pngs(folder);
+    if let Ok(entries) = std::fs::read_dir(folder) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            if path.is_dir() {
+                found.extend(pngs(&path));
+            }
+        }
+    }
+    found.sort();
+    found
 }
 
 /// The PNGs in `folder`, by name; none when it cannot be read.
@@ -231,22 +396,32 @@ fn shows(mut parts: RoomParts, key: &str) -> bool {
 }
 
 /// Which way a bar fills, as the page names each.
-const FILLS: [(Fills, &str, &str); 6] = [
+const FILLS: [(Fills, &str, &str); 7] = [
     (Fills::Right, "right", "Across, from the left"),
     (Fills::Left, "left", "Across, from the right"),
     (Fills::Up, "up", "Upright, from the bottom"),
     (Fills::Down, "down", "Upright, from the top"),
     (Fills::Orb, "orb", "Orb, filling from the bottom"),
     (Fills::Ring, "ring", "Ring, clockwise from the top"),
+    (
+        Fills::Panel,
+        "panel",
+        "Panel with its emblem, from the bottom",
+    ),
 ];
 
 /// Where a bar's text goes, as the page names each.
-const PLACES: [(Place, &str, &str); 6] = [
+const PLACES: [(Place, &str, &str); 7] = [
     (Place::Inside, "inside", "Inside"),
     (Place::Above, "above", "Above"),
     (Place::Below, "below", "Below"),
     (Place::Left, "left", "Left"),
     (Place::Right, "right", "Right"),
+    (
+        Place::Corner,
+        "corner",
+        "Label above, numbers in the corner",
+    ),
     (Place::Hidden, "hidden", "None"),
 ];
 
@@ -288,7 +463,7 @@ impl Play {
                 rows.push(title_row(holder.untitled));
                 rows.extend(title_look_rows(holder));
                 rows.push(background_row(holder.background));
-                rows.push(on_top_row(holder.on_top));
+                rows.push(layer_row(holder.layer()));
                 // A custom indicator's page is called by its own name.
                 let name = layout.customs.get(&one.id).map_or_else(
                     || one.widget.name(),
@@ -332,8 +507,8 @@ impl Play {
                         .map(|(look, token)| look.themed(token))
                         .as_ref(),
                     &default,
-                    &pictures.overlays,
-                    pulse,
+                    pictures,
+                    (pulse, one.widget.emblems()),
                 )
             }
             (Widget::Injuries, None) => doll_rows(layout.dolls.get(&one.id), &pictures.dolls, now),
@@ -348,6 +523,7 @@ impl Play {
                 rows.push(crate::widget::circles::row(layout.circles.as_ref()));
                 rows
             }
+            (Widget::Chip, None) => crate::widget::chip::rows(layout.chips.get(&one.id)),
             (Widget::Effects(_) | Widget::Missing, None) => {
                 vec![
                     crate::tracked::table(&self.tracked),
@@ -451,7 +627,7 @@ impl Play {
         Ok(if shown {
             "Its window shows its title.".to_owned()
         } else {
-            "Its window's title is hidden, except while arranging.".to_owned()
+            "Its window's title is hidden.".to_owned()
         })
     }
 
@@ -502,7 +678,7 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
-        if [BACKGROUND, ON_TOP, TITLE_COLOR, TITLE_SIZE].contains(&key) {
+        if [BACKGROUND, LAYER, TITLE_COLOR, TITLE_SIZE].contains(&key) {
             let said = window_change(layout, placed, key, to)?;
             self.save();
             return Ok(said);
@@ -641,6 +817,12 @@ fn layout_change(
             &crate::widget::effects::TimersLook::default(),
             |look| crate::widget::effects::timers_set(look, key, to),
         )?,
+        Widget::Chip => keep(
+            &mut layout.chips,
+            placed,
+            &hydra_board::chips::Chip::default(),
+            |chip| crate::widget::chip::set(chip, key, to),
+        )?,
         Widget::Quick => keep(
             &mut layout.quicks,
             placed,
@@ -723,15 +905,22 @@ fn window_change(
     if key == TITLE_COLOR || key == TITLE_SIZE {
         return title_look_change(holder, key, to);
     }
-    if key == ON_TOP {
-        holder.on_top = match to {
-            None => false,
-            Some(to) => on_off(to)?,
+    if key == LAYER {
+        let layer = match to.map(str::trim) {
+            None | Some("") => 0,
+            Some(to) => to
+                .parse::<u8>()
+                .ok()
+                .filter(|layer| *layer <= crate::layout::LAYERS)
+                .ok_or_else(|| {
+                    format!("`{to}` is not a layer from 0 to {}.", crate::layout::LAYERS)
+                })?,
         };
-        return Ok(if holder.on_top {
-            "Its window is kept above the others.".to_owned()
-        } else {
+        holder.set_layer(layer);
+        return Ok(if layer == 0 {
             "Its window takes its turn with the others.".to_owned()
+        } else {
+            format!("Its window is on layer {layer}, above every lower one.")
         });
     }
     let percent = match to.map(str::trim) {
@@ -837,8 +1026,8 @@ fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
 /// The key of a widget page's row for how solid its window is.
 const BACKGROUND: &str = "window_background";
 
-/// The key of a widget page's row for its window kept above the others.
-const ON_TOP: &str = "window_on_top";
+/// The key of a widget page's row for its window's layer.
+const LAYER: &str = "window_layer";
 
 /// The row for how solid the window a widget is in is drawn, a percent.
 fn background_row(background: Option<f32>) -> Row {
@@ -862,15 +1051,23 @@ fn background_row(background: Option<f32>) -> Row {
     }
 }
 
-/// The row for the window a widget is in kept above the others.
-fn on_top_row(on_top: bool) -> Row {
+/// The row for the layer of the window a widget is in.
+fn layer_row(layer: u8) -> Row {
     Row {
-        key: ON_TOP.to_owned(),
-        label: "Keep its window above the others".to_owned(),
-        help: "Above every other window of the play window, the drawers' among them.".to_owned(),
-        kind: RowKind::Toggle,
-        value: Value::On(on_top),
-        here: on_top,
+        key: LAYER.to_owned(),
+        label: "Its window's layer".to_owned(),
+        help: format!(
+            "0 to {}: a window on a higher layer is always above one on a lower, \
+             whatever is clicked; on the same layer the last clicked is on top. Above 0 \
+             it is above the drawers' windows too. 0 is every window's own.",
+            crate::layout::LAYERS
+        ),
+        kind: RowKind::Whole {
+            min: 0,
+            max: u32::from(crate::layout::LAYERS),
+        },
+        value: Value::Text(layer.to_string()),
+        here: layer > 0,
         from: None,
     }
 }
@@ -880,8 +1077,8 @@ fn title_row(untitled: bool) -> Row {
     Row {
         key: TITLED.to_owned(),
         label: "Show its window's title".to_owned(),
-        help: "Off, the window has no title strip and its widget takes the room; every \
-               title shows again while Arrange is on, so a window can be found and moved."
+        help: "Off, the window has no title strip and its widget takes the room, while \
+               arranging too: a window is dragged from anywhere, and named on its menu."
             .to_owned(),
         kind: RowKind::Toggle,
         value: Value::On(!untitled),
@@ -1104,6 +1301,54 @@ fn overlay_choice(overlays: &[PathBuf]) -> RowKind {
         }) {
             called.push_str(" (pack)");
         }
+        (path.display().to_string(), called)
+    }));
+    RowKind::Choice(images)
+}
+
+/// A choice of None, each orb rim in `rims`, called as [`art_choice`]
+/// calls them, and each vessel in `vessels`, called by its pack, its style
+/// and itself, `pack/style/flask`.
+pub(super) fn rim_or_vessel_choice(rims: &[PathBuf], vessels: &[PathBuf]) -> RowKind {
+    let RowKind::Choice(mut images) = art_choice(rims) else {
+        return art_choice(rims);
+    };
+    images.extend(vessels.iter().map(|path| {
+        let name = |path: Option<&std::path::Path>| {
+            path.and_then(std::path::Path::file_name)
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+        };
+        let style = path.parent();
+        let pack = style.and_then(std::path::Path::parent);
+        let vessel = path
+            .file_stem()
+            .map_or_else(String::new, |stem| stem.to_string_lossy().into_owned());
+        (
+            path.display().to_string(),
+            format!("{}/{}/{vessel}", name(pack), name(style)),
+        )
+    }));
+    RowKind::Choice(images)
+}
+
+/// A choice of None and each of `pictures`, called by its pack's folder
+/// and its name, `pack/name`, the `.png` left off; a picture loose above
+/// the packs by its name alone.
+pub(super) fn art_choice(pictures: &[PathBuf]) -> RowKind {
+    let mut images: Vec<(String, String)> = vec![(String::new(), "None".to_owned())];
+    images.extend(pictures.iter().map(|path| {
+        let name = path
+            .file_stem()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        let pack = path
+            .parent()
+            .and_then(std::path::Path::file_name)
+            .map(|folder| folder.to_string_lossy().into_owned())
+            .filter(|folder| folder != "orb" && folder != "strip");
+        let called = match pack {
+            Some(pack) => format!("{pack}/{name}"),
+            None => name,
+        };
         (path.display().to_string(), called)
     }));
     RowKind::Choice(images)

@@ -47,8 +47,52 @@ pub(crate) use preset::{Library, Preset};
 /// The smallest a window can be made.
 pub(crate) const SMALLEST: Vec2 = Vec2::new(120.0, 60.0);
 
+/// The highest layer a window may be on.
+pub(crate) const LAYERS: u8 = 99;
+
+/// Whether a window's layer is the ground, 0, left out of its file.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn on_the_ground(layer: &u8) -> bool {
+    *layer == 0
+}
+
 /// The grid a new layout starts with, in points.
 pub(crate) const GRID: f32 = 10.0;
+
+/// How a layout's arranging is drawn: the grid's pitch, how strongly its
+/// lines show while a window or cell is dragged, and how much the wash over
+/// a custom window's cells hides while it is arranged. The strengths are
+/// percentages, 0 to 100.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Guides {
+    /// The grid's pitch in points; 0 for none.
+    pub(crate) grid: f32,
+    /// The grid lines' opacity, in percent.
+    pub(crate) lines: f32,
+    /// The arranging wash's opacity, in percent.
+    pub(crate) veil: f32,
+}
+
+impl Default for Guides {
+    fn default() -> Self {
+        Self {
+            grid: GRID,
+            lines: LINES,
+            veil: VEIL,
+        }
+    }
+}
+
+/// How strongly the grid lines show, in percent, until the player chooses.
+const LINES: f32 = 7.0;
+/// How much the arranging wash hides, in percent, until the player chooses.
+const VEIL: f32 = 67.0;
+fn grid_lines() -> f32 {
+    LINES
+}
+fn veil() -> f32 {
+    VEIL
+}
 
 /// What a window's frame and title bar take from its rect, as measured in a
 /// rendered play window: near enough for a first layout, since a custom
@@ -67,6 +111,13 @@ pub(crate) struct Layout {
     version: u32,
     /// The grid's pitch in points; 0 for none.
     pub(crate) grid: f32,
+    /// The grid lines' opacity while something is dragged, in percent.
+    #[serde(default = "grid_lines")]
+    pub(crate) grid_lines: f32,
+    /// The wash over a custom window's cells while it is arranged, in
+    /// percent: lower to see what the cells hold while aligning them.
+    #[serde(default = "veil")]
+    pub(crate) veil: f32,
     /// The id the next window or widget placed is given.
     next: u32,
     /// Its windows, in the order they are drawn.
@@ -132,6 +183,9 @@ pub(crate) struct Layout {
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each Chip widget's chip, by id: what it gathers and how it looks.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) chips: BTreeMap<u32, hydra_board::chips::Chip>,
     /// Each minimap's zooms and maps next door, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) minimaps: BTreeMap<u32, crate::widget::minimap::MinimapLook>,
@@ -184,10 +238,17 @@ pub(crate) struct Holder {
     /// window is drawn whole, so a clear one can be found and moved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) background: Option<f32>,
-    /// Kept above every other window of the play window, the drawers'
-    /// among them.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(crate) on_top: bool,
+    /// Its layer, 0 to [`LAYERS`] (`crate::play::stacking`): a higher
+    /// layer always above a lower, and above 0 above the drawers' windows
+    /// too; within a layer the last clicked on top. Read by
+    /// [`Holder::layer`].
+    #[serde(default, skip_serializing_if = "on_the_ground")]
+    layer: u8,
+    /// Kept above the others, as a layout said before windows had layers:
+    /// read as layer 1, and written back as it was read until a layer is
+    /// set, so a layout saved meanwhile keeps it.
+    #[serde(default, rename = "on_top", skip_serializing_if = "std::ops::Not::not")]
+    was_on_top: bool,
     /// Its title's colour, red, green and blue; none, the theme's.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) title_color: Option<[u8; 3]>,
@@ -200,9 +261,12 @@ impl Holder {
     /// How solid it is drawn: `background`, held to 0 to 1; whole while
     /// the play window is `arranging`.
     /// Whether it is drawn with its title: unless the player hid it or it
-    /// is clear, and always while the play window is `arranging`.
+    /// is clear. A title hidden stays hidden while the play window is
+    /// `arranging`, so the window keeps its size between the two: it is
+    /// dragged from anywhere, and its name is on its menu. A clear window
+    /// is drawn whole while arranging, title and all, so it can be found.
     pub(crate) fn shows_title(&self, arranging: bool) -> bool {
-        arranging || (!self.untitled && self.solidity(arranging) > 0.0)
+        !self.untitled && self.solidity(arranging) > 0.0
     }
 
     pub(crate) fn solidity(&self, arranging: bool) -> f32 {
@@ -259,6 +323,22 @@ impl Holder {
 }
 
 impl Layout {
+    /// How its arranging is drawn.
+    pub(crate) fn guides(&self) -> Guides {
+        Guides {
+            grid: self.grid,
+            lines: self.grid_lines,
+            veil: self.veil,
+        }
+    }
+
+    /// How its arranging is to be drawn from now on.
+    pub(crate) fn set_guides(&mut self, guides: Guides) {
+        self.grid = guides.grid;
+        self.grid_lines = guides.lines;
+        self.veil = guides.veil;
+    }
+
     /// The first layout, for a play area `area` across: the story on the
     /// left, and down the right the vitals, what the hands hold and the
     /// clocks, the injuries, the room and Hydra's messages, their edges on the
@@ -294,6 +374,8 @@ impl Layout {
         let mut layout = Self {
             version: VERSION,
             grid: GRID,
+            grid_lines: LINES,
+            veil: VEIL,
             next: 1,
             holders: Vec::new(),
             follows: BTreeMap::new(),
@@ -312,6 +394,7 @@ impl Layout {
             quicks: BTreeMap::new(),
             hotbars: BTreeMap::new(),
             timers: BTreeMap::new(),
+            chips: BTreeMap::new(),
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
             indicators: BTreeMap::new(),
@@ -396,7 +479,8 @@ impl Layout {
             holds,
             untitled: false,
             background: None,
-            on_top: false,
+            layer: 0,
+            was_on_top: false,
             title_color: None,
             title_size: None,
         });
@@ -420,6 +504,24 @@ impl Layout {
     /// The window `id`, if it is here.
     pub(crate) fn holder(&self, id: u32) -> Option<&Holder> {
         self.holders.iter().find(|holder| holder.id == id)
+    }
+}
+
+impl Holder {
+    /// Its layer, 0 to [`LAYERS`]: as set, or 1 for a window a layout once
+    /// kept above the others.
+    pub(crate) fn layer(&self) -> u8 {
+        if self.layer == 0 && self.was_on_top {
+            1
+        } else {
+            self.layer
+        }
+    }
+
+    /// Put it on `layer`, no higher than [`LAYERS`].
+    pub(crate) fn set_layer(&mut self, layer: u8) {
+        self.layer = layer.min(LAYERS);
+        self.was_on_top = false;
     }
 }
 

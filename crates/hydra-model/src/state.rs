@@ -228,6 +228,12 @@ pub struct GameState {
 }
 
 impl GameState {
+    /// Barkskin is up, read off its lines: it shows no bar while up.
+    #[must_use]
+    pub const fn bark_up(&self) -> bool {
+        self.bark_up
+    }
+
     /// The combat-line parser, to read its facts.
     #[must_use]
     pub const fn combat(&self) -> &combat::CombatTracker {

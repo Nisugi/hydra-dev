@@ -14,6 +14,7 @@
 pub(crate) mod aim;
 mod bestiary;
 mod character;
+pub(crate) mod chip;
 pub(crate) mod circles;
 pub(crate) mod custom_indicator;
 mod described;
@@ -41,7 +42,7 @@ mod room;
 pub(crate) mod roster;
 mod split;
 pub(crate) mod tab;
-mod trainer;
+pub(crate) mod trainer;
 pub(crate) use split::{Scroll, ask as ask_scroll};
 mod state;
 pub(crate) mod status;
@@ -204,6 +205,9 @@ pub(crate) enum Clicked {
     /// A change to the character's tracked effects, from an effect row's
     /// menu (`crate::tracked`).
     Track(crate::tracked::Change),
+    /// The window of its own the widget is drawn in closes: nothing, for a
+    /// widget in a layout.
+    Close,
     /// A room of the map said in the story, from the minimap: its number
     /// and title alone when `brief`.
     Room {
@@ -268,6 +272,8 @@ pub(crate) struct Chosen {
     pub(crate) circles: Option<circles::Circles>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
+    /// A Chip widget's chip.
+    pub(crate) chip: Option<hydra_board::chips::Chip>,
     /// The minimap's zooms and how many maps out it draws.
     pub(crate) minimap: Option<minimap::MinimapLook>,
     /// An indicator's look: a pill or an icon, hidden while off or not.

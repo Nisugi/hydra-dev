@@ -621,6 +621,24 @@ const phone = new Phone([], {
     renderEffects(el, play?.view, lists, "None");
     openForm(title, el);
   },
+  // A chip's own rows: what it gathered, the ones up first, a named
+  // effect not up listed down.
+  chip: (chip) => {
+    const el = document.createElement("div");
+    el.className = "effect-list";
+    for (const row of chip.rows) {
+      const entry = document.createElement("div");
+      entry.className = "effect-entry";
+      if (!row.up) entry.classList.add("muted");
+      const name = document.createElement("span");
+      name.textContent = row.name;
+      const left = document.createElement("time");
+      left.textContent = row.up ? (row.left == null ? "" : clockOf(row.left)) : "down";
+      entry.append(name, left);
+      el.append(entry);
+    }
+    openForm(chip.name, el);
+  },
 });
 // The wheel shown: this Hydra's, when it has one and the layout says it
 // comes first; else the phone's own. A slice of the phone's sends what the

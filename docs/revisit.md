@@ -429,6 +429,19 @@ heading held in it, not over rooms alone. Open with it:
   five rows): only the "ethereal necrotic film ... shrivels away" line
   that follows names the attacker; an anomaly, left as it is.
 
+## Effect chips: left for later
+
+- **Named effects are typed, not searched** (`hydra-gui/src/widget/chip.rs`
+  `rows`): the chip's page takes names a comma apart; the search box over
+  every effect Hydra knows, planned for the chip editor, is not built.
+- **A chip's widget is titled "Chip"** (`widget/kind.rs` `name`): the
+  chip's own name is on its page and in its popup, not on the widget.
+- **The page's chips know no missing effects** (`hydra-web/src/wire.rs`
+  `chips_out`): the tracked effects live with the window, so a chip that
+  gathers Missing lists none on the phone.
+- **Marks are symbols** (`hydra_board::chips::Chip::mark`): an icon from
+  the asset packs, as a hotbar button takes one, comes later.
+
 ## Smaller findings not yet taken up
 
 - **`<crtrStatus>` flags the model keeps but does not read**

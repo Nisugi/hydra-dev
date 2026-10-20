@@ -110,12 +110,15 @@ struct Shown {
 /// The most ranks a step on the page's trainer moves.
 const STEP_MOST: u32 = 1000;
 
-/// The look of a character's Targets widget, from its layout file, read
-/// again when the file changes, looked at every [`HOTBARS_EVERY`]: the
-/// page's Targets panel follows the window's widget.
+/// The look of a character's Targets widget and its effect chips, from
+/// its layout file, read again when the file changes, looked at every
+/// [`HOTBARS_EVERY`]: the page's Targets panel and its chips follow the
+/// window's widgets.
 #[derive(Default)]
 struct TargetsLookFile {
     look: hydra_board::targets::TargetsLook,
+    /// The chips the layout places; the two the page always had when none.
+    chips: Vec<hydra_board::chips::Chip>,
     /// When the layout last changed, as last looked.
     changed: Option<std::time::SystemTime>,
     /// When it was last looked at.
@@ -145,6 +148,16 @@ impl TargetsLookFile {
         self.changed = changed;
         self.look =
             hydra_board::targets::TargetsLook::load(&layouts, seat.instance.as_deref(), &seat.name);
+        self.chips = hydra_board::chips::Chip::load(&layouts, seat.instance.as_deref(), &seat.name);
+    }
+
+    /// The page's view of `snapshot`, the targets and chips as this says.
+    fn view(
+        &self,
+        snapshot: &hydra_session::Snapshot,
+        lifecycle: hydra_session::State,
+    ) -> wire::View {
+        wire::view(snapshot, lifecycle, &self.look, &self.chips)
     }
 }
 
@@ -631,7 +644,7 @@ impl Page {
         }
         self.out.extend(streams);
         if let Some(snapshot) = &snapshot {
-            let view = wire::view(snapshot, shown.seat.lifecycle(), &shown.targets.look);
+            let view = shown.targets.view(snapshot, shown.seat.lifecycle());
             let said = serde_json::to_string(&view).unwrap_or_default();
             if shown.view.as_ref() != Some(&said) {
                 shown.view = Some(said);

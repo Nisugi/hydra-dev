@@ -25,7 +25,15 @@ pub(super) fn draw(
     chosen: &super::Chosen,
 ) -> Option<super::Clicked> {
     let state = seen.snapshot.map(|snapshot| &snapshot.state);
-    let look = chosen.look.clone().or_else(|| widget.bar_look());
+    // A panel shows its stat's emblem: the widget says which.
+    let look = chosen
+        .look
+        .clone()
+        .or_else(|| widget.bar_look())
+        .map(|mut look| {
+            look.stat = widget.emblem(look.second_emblem);
+            look
+        });
     let lines = chosen.lines.unwrap_or_default();
     let look = look.as_ref();
     let named = |label: &str| {
@@ -135,7 +143,8 @@ pub(super) fn draw(
         Widget::Trainer => {
             let mut clicked = None;
             scrolled(ui, &mut |ui| {
-                clicked = super::trainer::trainer(ui, seen.trainer, chosen.profiles.as_deref());
+                clicked =
+                    super::trainer::trainer(ui, seen.trainer, chosen.profiles.as_deref(), false);
             });
             return clicked;
         }
@@ -233,6 +242,7 @@ pub(super) fn draw(
             T::Spirit,
             look,
         ),
+        Widget::Vitals => vitals_stack(ui, state, look),
         Widget::FieldExperience => vital(
             ui,
             &named("Field"),
@@ -426,6 +436,10 @@ pub(super) fn draw(
             });
             return clicked;
         }
+        Widget::Chip => {
+            super::chip::draw(ui, id, chosen.chip.as_ref(), state, chosen.tracked.as_ref());
+            return None;
+        }
         Widget::Timers => {
             let mut clicked = None;
             let look = chosen.timers.clone().unwrap_or_default();
@@ -503,6 +517,62 @@ fn vital(ui: &mut egui::Ui, label: &str, vital: Option<Vital>, token: T, look: O
     ui.add(drawn.fitted(ui));
 }
 
+/// The vitals stacked (`bar::stack`): the spirit orb in the centre, the
+/// health, mana and stamina rings round it, in the largest square the
+/// widget has, centred. The rings draw with `look`'s fill strip, strip
+/// background and track; the orb with the glass Hydra ships.
+fn vitals_stack(ui: &mut egui::Ui, state: Option<&GameState>, look: Option<&bar::Look>) {
+    use bar::stack::{Art, Part, Stack};
+    let part = |vital: Option<Vital>, token: T| Part {
+        amount: vital.map(|vital| Amount {
+            percent: vital.percent,
+            current: vital.current,
+            max: vital.max,
+        }),
+        color: theme::color(ui.ctx(), token),
+    };
+    let fill = look
+        .and_then(|look| look.fill_image.as_deref())
+        .and_then(|path| crate::pictures::strip(ui.ctx(), path))
+        .map(|image| (image.id(), image.size_vec2()));
+    let background = look
+        .and_then(|look| look.background.as_deref())
+        .and_then(|path| {
+            let image = crate::pictures::strip(ui.ctx(), path)?;
+            Some(bar::Background::Strip {
+                image: image.id(),
+                size: image.size_vec2(),
+                span: crate::pictures::strip_spans(ui.ctx(), path),
+            })
+        });
+    let stack = Stack {
+        spirit: part(state.and_then(GameState::spirit), T::Spirit),
+        rings: [
+            part(state.and_then(GameState::health), T::Health),
+            part(state.and_then(GameState::mana), T::Mana),
+            part(state.and_then(GameState::stamina), T::Stamina),
+        ],
+        art: Art {
+            fill,
+            background,
+            track: look.map_or_else(bar::Track::default, |look| look.track),
+            glass: bar::orb_glass(ui.ctx()),
+        },
+    };
+    let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::hover());
+    let words = stack.words();
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::ProgressIndicator,
+            ui.is_enabled(),
+            words.clone(),
+        )
+    });
+    if ui.is_rect_visible(rect) {
+        stack.paint(ui.painter(), rect);
+    }
+}
+
 /// `current` of `max` as a vital is: its percent, and the pair.
 fn out_of(current: u64, max: u64) -> Option<Vital> {
     let percent = current.saturating_mul(100).checked_div(max)?;
@@ -544,14 +614,54 @@ pub(super) fn as_looks<'a>(ui: &egui::Ui, bar: Bar<'a>, look: Option<&bar::Look>
         return bar;
     };
     let mut drawn = bar.look(look);
-    if let Some(overlay) = look.overlay.as_deref().and_then(|path| overlay(ui, path)) {
-        drawn = drawn.overlay(overlay);
+    // An orb's overlay is its rim, whole, or a vessel, whose inside is the
+    // orb's fill seen through its mask; a panel's an emblem style, its
+    // stat's picture in it; a ring's or a bar's a kit folder.
+    if let Some(path) = look.overlay.as_deref() {
+        if look.fills == bar::Fills::Panel {
+            let picture = look.stat.and_then(|stat| {
+                let file = std::path::Path::new(path).join(format!("{stat}.png"));
+                image(ui, &file.to_string_lossy())
+            });
+            if let Some(picture) = picture {
+                drawn = drawn.emblem(picture.id());
+            }
+        } else if look.fills != bar::Fills::Orb {
+            if let Some(kit) = crate::pictures::kit(ui.ctx(), path) {
+                drawn = drawn.kit(kit);
+            }
+        } else if crate::pictures::is_vessel(path) {
+            let fill = look.fill_image.as_deref();
+            if let Some(vessel) = crate::pictures::vessel(ui.ctx(), path, fill) {
+                drawn = drawn.vessel(vessel);
+            }
+        } else if let Some(overlay) = overlay(ui, path) {
+            drawn = drawn.overlay(overlay);
+        }
     }
-    if let Some(image) = look.background.as_deref().and_then(|path| image(ui, path)) {
-        drawn = drawn.background(image.id());
+    // An orb's background is its glass, whole; a ring's or a bar's a strip
+    // from a pack, which says whether it spans.
+    if let Some(path) = look.background.as_deref() {
+        if look.fills == bar::Fills::Orb {
+            if let Some(image) = image(ui, path) {
+                drawn = drawn.background(image.id());
+            }
+        } else if let Some(image) = crate::pictures::strip(ui.ctx(), path) {
+            let span = crate::pictures::strip_spans(ui.ctx(), path);
+            drawn = drawn.track_strip(image.id(), image.size_vec2(), span);
+        }
     }
-    if let Some(image) = look.fill_image.as_deref().and_then(|path| image(ui, path)) {
-        drawn = drawn.fill_image(image.id());
+    // A ring's or a bar's fill is a strip, wrapped round or laid along it:
+    // read so it repeats. An orb's is laid over its square.
+    let fill = look.fill_image.as_deref().and_then(|path| {
+        if look.fills == bar::Fills::Orb {
+            image(ui, path)
+        } else {
+            crate::pictures::strip(ui.ctx(), path)
+        }
+    });
+    if let Some(image) = fill {
+        drawn = drawn.fill_image(image.id(), image.size_vec2());
     }
     drawn
 }
