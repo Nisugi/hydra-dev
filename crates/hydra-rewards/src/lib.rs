@@ -12,6 +12,7 @@
 //! - [`catalog`]: the reports named, for a window that lists them.
 //! - [`claim`]: a login made for the reward alone, read off the game's bytes.
 //! - [`schedule`]: when a claim may be made, and whose, from `rewards.toml`.
+//! - [`store`]: when an account's store is due a visit for the month's Simucoins.
 //! - [`recorder`]: the task on a session that hears and writes.
 //! - [`replay`]: a recording's rewards, for the import.
 //! - [`report`]: lines from rows, and `.rewards`.
@@ -23,6 +24,7 @@ pub mod recorder;
 pub mod replay;
 pub mod report;
 pub mod schedule;
+pub mod store;
 pub mod watcher;
 
 pub use catalog::{CATALOG, Entry};

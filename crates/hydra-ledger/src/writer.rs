@@ -9,7 +9,7 @@
 use rusqlite::{Connection, params};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::row::{Pulse, Reward, Row, Snapshot};
+use crate::row::{Pulse, Reward, Row, Snapshot, StoreVisit};
 use crate::{Error, Ledger};
 
 /// How many rows may wait in the channel before a recorder waits too.
@@ -137,6 +137,7 @@ fn write(conn: &mut Connection, batch: &[Row]) -> Result<(), Error> {
             Row::Pulse(pulse) => insert_pulse(&tx, pulse)?,
             Row::Snapshot(snapshot) => insert_snapshot(&tx, snapshot)?,
             Row::Reward(reward) => insert_reward(&tx, reward)?,
+            Row::Store(visit) => insert_store(&tx, visit)?,
         }
     }
     tx.commit()
@@ -217,6 +218,17 @@ fn insert_reward(conn: &Connection, r: &Reward) -> Result<(), Error> {
             r.reward,
             r.thanks,
             r.line,
+        ],
+    )?;
+    Ok(())
+}
+
+fn insert_store(conn: &Connection, v: &StoreVisit) -> Result<(), Error> {
+    conn.execute(
+        "INSERT INTO store_visits (at, account, game, claimed, message, balance, next_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            v.at, v.account, v.game, v.claimed, v.message, v.balance, v.next_at
         ],
     )?;
     Ok(())

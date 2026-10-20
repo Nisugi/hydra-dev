@@ -24,6 +24,11 @@ pub const CATALOG: &[Entry] = &[
         words: "all",
         blurb: "Every character's latest login reward, and whether today's is in",
     },
+    Entry {
+        name: "Store SimuCoins",
+        words: "store",
+        blurb: "Each account's monthly store SimuCoins: the last claimed, the balance, and when the next is",
+    },
 ];
 
 impl Entry {
@@ -59,5 +64,6 @@ mod tests {
         }
         assert_eq!(CATALOG[0].command(), "rewards");
         assert_eq!(CATALOG[1].command(), "rewards all");
+        assert_eq!(CATALOG[2].command(), "rewards store");
     }
 }

@@ -204,6 +204,26 @@ pub struct Reward {
     pub line: String,
 }
 
+/// A visit to the store for the month's Simucoins: an account's, not a
+/// character's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreVisit {
+    /// The account.
+    pub account: String,
+    /// The store's family: `GS` or `DR`.
+    pub game: String,
+    /// When, seconds since the epoch, UTC.
+    pub at: i64,
+    /// Whether this visit claimed the bonus; otherwise it found it taken.
+    pub claimed: bool,
+    /// What the store said.
+    pub message: String,
+    /// The balance it showed.
+    pub balance: String,
+    /// When the next bonus is, when the store said.
+    pub next_at: Option<i64>,
+}
+
 /// A row for the writer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
@@ -213,4 +233,6 @@ pub enum Row {
     Snapshot(Snapshot),
     /// Into `login_rewards`.
     Reward(Reward),
+    /// Into `store_visits`.
+    Store(StoreVisit),
 }

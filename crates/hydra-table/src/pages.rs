@@ -142,7 +142,159 @@ pub fn pages(dir: &Path, character: &str) -> Result<Vec<Page>, String> {
             }
         }
     }
-    Ok(vec![general, log, theme, travel, macros])
+    Ok(vec![general, log, theme, travel, macros, rewards_page(dir)])
+}
+
+/// The *Login rewards* page's id.
+pub const REWARDS: &str = "rewards";
+
+/// The *Login rewards* page: `rewards.toml` in the data folder, the same for
+/// every character. With no file nothing is claimed; the first row makes one.
+fn rewards_page(dir: &Path) -> Page {
+    use hydra_rewards::schedule::{FILE, Settings};
+    let mut page = Page {
+        id: REWARDS.to_owned(),
+        title: "Login rewards".to_owned(),
+        file: FILE.to_owned(),
+        takes: "within half a minute".to_owned(),
+        problem: None,
+        rows: Vec::new(),
+    };
+    let settings = match Settings::read(dir) {
+        Ok(settings) => settings,
+        Err(why) => {
+            page.problem = Some(format!("Nothing here is changed while {why}"));
+            return page;
+        }
+    };
+    let on = settings.is_some();
+    let shown = settings.unwrap_or_else(default_rewards);
+    let row = |key: &str, label: &str, help: &str, kind: RowKind, value: Value| Row {
+        key: key.to_owned(),
+        label: label.to_owned(),
+        help: help.to_owned(),
+        kind,
+        value,
+        here: on,
+        from: None,
+    };
+    page.rows = vec![
+        row(
+            "claim",
+            "Claim the login reward",
+            "Log in for the game's daily login reward for a character that has not had it, at the \
+             time below. Hydra logs in only when it is running: at that time, or, if it was started \
+             after it, once nothing has been connected through it for ten minutes. An account with \
+             a character connected through Hydra is left alone, and tried again until the game's \
+             day (midnight Eastern) turns. Every character on the roster whose account has a kept \
+             password is claimed for.",
+            RowKind::Toggle,
+            Value::On(on),
+        ),
+        row(
+            "time",
+            "Claim at",
+            "Your local time of day. Pick a minute that is not on the hour or the half hour, so \
+             Simutronics' servers are not met by everyone at once.",
+            RowKind::TimeOfDay,
+            Value::Text((f64::from(shown.minute) / 60.0).to_string()),
+        ),
+        row(
+            "store",
+            "Claim the store's Simucoins too",
+            "The month's free Simucoins, claimed at the store's website. The store says when the \
+             next is, and Hydra goes back then. Signing in to the store does not disturb a \
+             character playing.",
+            RowKind::Toggle,
+            Value::On(shown.store),
+        ),
+        row(
+            "skip",
+            "Never log in for",
+            "Characters not to claim the login reward for, by name or as GAME:Name, with a comma \
+             between.",
+            RowKind::Words,
+            Value::List(shown.skip),
+        ),
+    ];
+    page
+}
+
+/// What turning the login rewards on starts with.
+fn default_rewards() -> hydra_rewards::schedule::Settings {
+    hydra_rewards::schedule::Settings {
+        minute: 19 * 60 + 7,
+        skip: Vec::new(),
+        store: true,
+    }
+}
+
+/// A change to the *Login rewards* page: `key` to `to`, written to
+/// `rewards.toml`. What was done.
+fn rewards_change(dir: &Path, key: &str, to: Option<&str>) -> Result<String, String> {
+    use hydra_rewards::schedule::Settings;
+    let now = Settings::read(dir).map_err(|why| format!("Nothing was changed: {why}"))?;
+    if key == "claim" {
+        return if switch(key, to)? == Some(true) {
+            let settings = now.unwrap_or_else(default_rewards);
+            Settings::write(dir, Some(&settings))?;
+            Ok(format!(
+                "Login rewards are claimed at {:02}:{:02}.",
+                settings.minute / 60,
+                settings.minute % 60
+            ))
+        } else {
+            Settings::write(dir, None)?;
+            Ok("Login rewards are not claimed.".to_owned())
+        };
+    }
+    let mut settings = now.ok_or_else(|| "Turn on Claim the login reward first.".to_owned())?;
+    let said = match key {
+        "time" => {
+            let hours: f64 = to
+                .and_then(|text| text.trim().parse().ok())
+                .ok_or_else(|| "The time is hours from midnight, such as 19.25.".to_owned())?;
+            if !(0.0..24.0).contains(&hours) {
+                return Err("The time is within the day.".to_owned());
+            }
+            // A quarter hour a step on the slider; whole minutes after that.
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "within the day, checked above"
+            )]
+            let minute = (hours * 60.0).round() as u32;
+            settings.minute = minute.min(24 * 60 - 1);
+            format!(
+                "Login rewards are claimed at {:02}:{:02}.",
+                settings.minute / 60,
+                settings.minute % 60
+            )
+        }
+        "store" => {
+            settings.store = switch(key, to)?.unwrap_or(true);
+            if settings.store {
+                "The store's Simucoins are claimed too.".to_owned()
+            } else {
+                "The store's Simucoins are not claimed.".to_owned()
+            }
+        }
+        "skip" => {
+            settings.skip = to
+                .unwrap_or("")
+                .split(',')
+                .map(|word| word.trim().to_owned())
+                .filter(|word| !word.is_empty())
+                .collect();
+            format!(
+                "{} characters are never logged in for.",
+                settings.skip.len()
+            )
+        }
+        other => return Err(format!("The Login rewards page has no setting {other}.")),
+    };
+    Settings::write(dir, Some(&settings))?;
+    Ok(said)
 }
 
 /// The *Macros* page: the character's own macros file, its macros in one
@@ -1073,6 +1225,7 @@ fn changed(dir: &Path, (instance, name): (&str, &str), wanted: &Change) -> Resul
             said
         }
         (MACROS, key) => macros_change(dir, (instance, name), key, to)?,
+        (REWARDS, key) => rewards_change(dir, key, to)?,
         (TRAVEL, key) if travel::memory(key).is_some() => {
             let memory = travel::memory(key).ok_or_else(|| format!("No memory {key}."))?;
             memory_change(dir, (instance, name), memory, to)?
@@ -1288,6 +1441,42 @@ mod tests {
         let kept = travel_settings(&dir, "GS3:Ashryn");
         assert_eq!(kept.0.get("fwi_trinket"), None, "not carried twice");
         assert!(kept.on("get_silvers"));
+    }
+
+    /// The Login rewards page makes `rewards.toml`, changes it, and takes it
+    /// away; nothing but the first row works while there is none.
+    #[test]
+    fn the_login_rewards_page_keeps_rewards_toml() {
+        let dir = scratch("rewards");
+        std::fs::create_dir_all(&dir).expect("a test folder");
+        let shown = |dir: &Path| {
+            let pages = pages(dir, "GS3:Ashryn").expect("pages");
+            let on = row(&pages, REWARDS, "claim").map(|r| r.value.clone());
+            let time = row(&pages, REWARDS, "time").map(|r| r.value.clone());
+            (on, time)
+        };
+        // Nothing is claimed until it is turned on.
+        assert_eq!(shown(&dir).0, Some(Value::On(false)));
+        let refused = apply(&dir, &change(REWARDS, "time", Some("20")));
+        assert_eq!(refused.said, "Turn on Claim the login reward first.");
+        let done = apply(&dir, &change(REWARDS, "claim", Some("on")));
+        assert_eq!(done.said, "Login rewards are claimed at 19:07.");
+        let done = apply(&dir, &change(REWARDS, "time", Some("20.25")));
+        assert_eq!(done.said, "Login rewards are claimed at 20:15.");
+        apply(&dir, &change(REWARDS, "skip", Some("GS3:Dicate, Nerten")));
+        apply(&dir, &change(REWARDS, "store", Some("off")));
+        let settings = hydra_rewards::schedule::Settings::read(&dir)
+            .expect("reads")
+            .expect("on");
+        assert_eq!(settings.minute, 20 * 60 + 15);
+        assert_eq!(settings.skip, ["GS3:Dicate", "Nerten"]);
+        assert!(!settings.store);
+        assert_eq!(shown(&dir).0, Some(Value::On(true)));
+        let late = apply(&dir, &change(REWARDS, "time", Some("25")));
+        assert_eq!(late.said, "The time is within the day.");
+        let done = apply(&dir, &change(REWARDS, "claim", Some("off")));
+        assert_eq!(done.said, "Login rewards are not claimed.");
+        assert_eq!(shown(&dir).0, Some(Value::On(false)));
     }
 
     /// The Macros page writes the character's own macros file: the table of
@@ -1628,7 +1817,20 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("dir");
         std::fs::write(&path, "{").expect("written");
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
-        assert!(pages.iter().all(|page| page.problem.is_some()));
+        // The pages of the character's file; the Login rewards page is
+        // `rewards.toml`'s, and does not depend on it.
+        assert!(
+            pages
+                .iter()
+                .filter(|page| page.id != REWARDS)
+                .all(|page| page.problem.is_some())
+        );
+        assert!(
+            pages
+                .iter()
+                .find(|page| page.id == REWARDS)
+                .is_some_and(|page| page.problem.is_none())
+        );
         assert!(
             apply(&dir, &change(GENERAL, "symbol", Some("/")))
                 .symbols

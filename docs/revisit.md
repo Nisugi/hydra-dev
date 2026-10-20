@@ -663,15 +663,14 @@ An item that teleports between the places is not used.
   (`yes`). Annoy Ylandra was the one such switch and was taken off the page on 2026-10-15;
   the builder stays for the next.
 
-- **Login rewards** (`hydra-rewards`): recorded, reported by `.rewards` and listed in the
-  Reports window; the import backfills them from any `.bytes` recording. The scheduled claim
-  (`hydra-table` `reward_claim`, rules in `hydra_rewards::schedule`) logs in for the reward
-  alone at the time `rewards.toml` sets, or after ten idle minutes when Hydra started later,
-  never on an account with a character connected through Hydra; a day found already given
-  is noted in the ledger and replaced by the real reward if an import reads it. None of it
-  is run live yet, and no test reaches the game, so the login in `claim_one` is the part
-  only a live run proves. Left for later: the Settings page for `rewards.toml`; the monthly
-  store claim (`store.play.net`), which needs one real "next subscription bonus" response
-  saved for its parser. The recorder joins its session just after it is made; the login
-  lines come well after the connection opens, so none should be missed, but a first live
-  login is the check.
+- **Login rewards and the store** (`hydra-rewards`, `hydra_net::store`): recorded, reported by
+  `.rewards`, listed in the Reports window, set on the Login rewards page of Settings, and
+  claimed on a schedule (`hydra-table` `reward_claim`, `store_claim`). None of it is run
+  live, and no test reaches the game or the store, so the login in `reward_claim::claim_one`
+  and the visit in `hydra_net::store::visit` are the parts only a live run proves. The
+  store's pages are read by the marks they carry (`#login`, `.RewardMessage`,
+  `.balance`); the wording and date format of its "Next subscription bonus" message are
+  not seen. `page::next_available` reads the usual forms, and when it finds none the
+  account is visited again after a day. Save one real response and add it to the page
+  tests. The recorder joins its session just after it is made; the login lines come well
+  after the connection opens, so none should be missed, but a first live login is the check.

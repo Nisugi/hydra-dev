@@ -4,6 +4,7 @@
 //! ```toml
 //! time = "19:05"                       # the local time of day to claim at
 //! skip = ["GS3:Dicate", "Nerten"]      # characters never logged in for it
+//! store = true                         # the month's store Simucoins too (the default)
 //! ```
 //!
 //! With no file, nothing is claimed. With one, every character on the
@@ -24,7 +25,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The file, in the data folder.
 pub const FILE: &str = "rewards.toml";
@@ -40,14 +41,22 @@ pub struct Settings {
     pub minute: u32,
     /// Characters never claimed for: `Name` or `GAME:Name`.
     pub skip: Vec<String>,
+    /// Whether the month's store Simucoins are claimed too.
+    pub store: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
     time: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     skip: Vec<String>,
+    #[serde(default = "yes")]
+    store: bool,
+}
+
+const fn yes() -> bool {
+    true
 }
 
 impl Settings {
@@ -63,7 +72,38 @@ impl Settings {
         Ok(Self {
             minute,
             skip: raw.skip,
+            store: raw.store,
         })
+    }
+
+    /// The file's text, written.
+    #[must_use]
+    pub fn to_toml(&self) -> String {
+        let raw = Raw {
+            time: format!("{:02}:{:02}", self.minute / 60, self.minute % 60),
+            skip: self.skip.clone(),
+            store: self.store,
+        };
+        toml::to_string(&raw).unwrap_or_default()
+    }
+
+    /// The file in `dir`, written; with `None`, taken away, so nothing is
+    /// claimed.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be written or removed.
+    pub fn write(dir: &Path, settings: Option<&Self>) -> Result<(), String> {
+        let path = dir.join(FILE);
+        let done = match settings {
+            Some(settings) => std::fs::create_dir_all(dir)
+                .and_then(|()| std::fs::write(&path, settings.to_toml())),
+            None => match std::fs::remove_file(&path) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+                _ => Ok(()),
+            },
+        };
+        done.map_err(|e| format!("{}: {e}", path.display()))
     }
 
     /// The file in `dir`: `None` when there is none, so nothing is claimed.
@@ -214,6 +254,7 @@ mod tests {
         let settings = Settings {
             minute: 0,
             skip: vec![],
+            store: true,
         };
         let busy = ["ONE".to_owned()];
         let next = next(&roster, &settings, &busy, |_| false).unwrap();
@@ -231,6 +272,7 @@ mod tests {
         let settings = Settings {
             minute: 0,
             skip: vec!["gs3:nerten".to_owned()],
+            store: true,
         };
         assert_eq!(
             next(&roster, &settings, &[], |_| false).unwrap().name,
@@ -239,6 +281,7 @@ mod tests {
         let settings = Settings {
             minute: 0,
             skip: vec!["Dicate".to_owned(), "Nerten".to_owned()],
+            store: true,
         };
         assert!(next(&roster, &settings, &[], |_| false).is_none());
     }
@@ -253,5 +296,31 @@ mod tests {
             .parse()
             .unwrap();
         assert_eq!(s.today(&now), at.timestamp().as_second());
+    }
+}
+
+#[cfg(test)]
+mod file_tests {
+    use super::*;
+
+    #[test]
+    fn the_file_is_written_and_read_back_and_taken_away() {
+        let dir = std::env::temp_dir().join(format!("hydra-rewards-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(Settings::read(&dir).unwrap(), None);
+        let settings = Settings {
+            minute: 7 * 60 + 5,
+            skip: vec!["GS3:Dicate".to_owned()],
+            store: false,
+        };
+        Settings::write(&dir, Some(&settings)).unwrap();
+        assert_eq!(Settings::read(&dir).unwrap(), Some(settings));
+        Settings::write(&dir, None).unwrap();
+        assert_eq!(Settings::read(&dir).unwrap(), None);
+        // Taking away what is not there is no error.
+        Settings::write(&dir, None).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        // The store is claimed unless the file says not.
+        assert!(Settings::parse("time = \"07:05\"").unwrap().store);
     }
 }

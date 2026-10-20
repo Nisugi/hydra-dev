@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 pub use reader::Reader;
-pub use row::{Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, Who};
+pub use row::{Pulse, Reward, Row, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Who};
 pub use writer::Writer;
 
 /// Why the ledger could not be opened, written or read: `SQLite`'s word for it.
@@ -301,6 +301,19 @@ const MIGRATIONS: &[&str] = &[
         line TEXT NOT NULL
     );
     CREATE UNIQUE INDEX login_rewards_day ON login_rewards(instance, character, day);",
+    // 3: the store's monthly SimuCoins, an account's, one row a visit that
+    // claimed or that learned something new of when the next is.
+    "CREATE TABLE store_visits (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        at INTEGER NOT NULL,
+        account TEXT NOT NULL,
+        game TEXT NOT NULL,
+        claimed INTEGER NOT NULL,
+        message TEXT NOT NULL,
+        balance TEXT NOT NULL,
+        next_at INTEGER
+    );
+    CREATE INDEX store_visits_account ON store_visits(account, game, at);",
 ];
 
 /// A name's id in `names`, made on first sight: `kind` and `name` are the

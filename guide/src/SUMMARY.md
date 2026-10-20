@@ -28,6 +28,7 @@
   - [Macros](macros/macros.md)
   - [Keybinds and hotbars](macros/hotbars.md)
 - [Reports](reports.md)
+- [Login rewards and store Simucoins](rewards.md)
 
 # Reference
 

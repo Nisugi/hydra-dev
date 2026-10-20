@@ -5,7 +5,7 @@
 
 use rusqlite::{Connection, Row as Sql, params};
 
-use crate::row::{Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, Who};
+use crate::row::{Pulse, Reward, Snapshot, SnapshotKind, Source, Stamp, StoreVisit, Who};
 use crate::{Error, Ledger};
 
 /// A read-only connection to the ledger.
@@ -217,6 +217,37 @@ impl Reader {
         rows.collect()
     }
 
+    /// The newest store visit of each account and family, in order.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn latest_store_visits(&self) -> Result<Vec<StoreVisit>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT at, account, game, claimed, message, balance, next_at FROM store_visits
+             WHERE id IN (SELECT MAX(id) FROM store_visits GROUP BY account, game)
+             ORDER BY account, game",
+        )?;
+        let rows = stmt.query_map([], store_visit)?;
+        rows.collect()
+    }
+
+    /// The newest store visit that claimed, of each account and family.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be read.
+    pub fn latest_store_claims(&self) -> Result<Vec<StoreVisit>, Error> {
+        let mut stmt = self.conn.prepare_cached(
+            "SELECT at, account, game, claimed, message, balance, next_at FROM store_visits
+             WHERE id IN (SELECT MAX(id) FROM store_visits WHERE claimed = 1
+                          GROUP BY account, game)
+             ORDER BY account, game",
+        )?;
+        let rows = stmt.query_map([], store_visit)?;
+        rows.collect()
+    }
+
     /// Whether `who` has a login reward on file for the Eastern `day`.
     ///
     /// # Errors
@@ -301,5 +332,17 @@ fn reward(row: &Sql<'_>) -> Result<Reward, Error> {
         reward: row.get(7)?,
         thanks: row.get(8)?,
         line: row.get(9)?,
+    })
+}
+
+fn store_visit(row: &Sql<'_>) -> Result<StoreVisit, Error> {
+    Ok(StoreVisit {
+        at: row.get(0)?,
+        account: row.get(1)?,
+        game: row.get(2)?,
+        claimed: row.get(3)?,
+        message: row.get(4)?,
+        balance: row.get(5)?,
+        next_at: row.get(6)?,
     })
 }

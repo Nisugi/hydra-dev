@@ -54,10 +54,10 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 2);
+    assert_eq!(ledger.version().unwrap(), 3);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 2);
+    assert_eq!(again.version().unwrap(), 3);
 }
 
 #[tokio::test]
@@ -249,4 +249,44 @@ async fn a_day_s_reward_is_kept_once_and_read_back_newest_first() {
     assert!(reader.has_reward_on(&who(), "2026-10-12").unwrap());
     assert!(!reader.has_reward_on(&who(), "2026-10-14").unwrap());
     assert_eq!(reader.latest_rewards().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn store_visits_are_read_back_newest_per_account() {
+    use hydra_ledger::StoreVisit;
+    let scratch = Scratch::new("store");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let writer = ledger.writer().unwrap();
+    let visit = |at: i64, claimed: bool, next_at: Option<i64>| StoreVisit {
+        account: "nisugi".to_owned(),
+        game: "GS".to_owned(),
+        at,
+        claimed,
+        message: "m".to_owned(),
+        balance: "1,250".to_owned(),
+        next_at,
+    };
+    for row in [
+        visit(100, true, Some(900)),
+        visit(200, false, Some(900)),
+        StoreVisit {
+            game: "DR".to_owned(),
+            ..visit(150, false, None)
+        },
+    ] {
+        writer.record(Row::Store(row)).await.unwrap();
+    }
+    writer.flush().await.unwrap();
+    let reader = ledger.reader().unwrap();
+    let latest = reader.latest_store_visits().unwrap();
+    assert_eq!(
+        latest
+            .iter()
+            .map(|v| (v.game.as_str(), v.at))
+            .collect::<Vec<_>>(),
+        [("DR", 150), ("GS", 200)]
+    );
+    let claims = reader.latest_store_claims().unwrap();
+    assert_eq!(claims.len(), 1);
+    assert_eq!(claims[0].at, 100);
 }
