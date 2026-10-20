@@ -79,6 +79,7 @@ const BOSS: &str = "boss";
 /// See [`CURRENT`].
 const DIM_DEAD: &str = "dim_dead";
 const SHOWN: &str = "shown";
+const WRAP: &str = "wrap";
 const STATUSES: &str = "statuses";
 
 impl RosterLook {
@@ -317,6 +318,14 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
         here: look.shown != default.shown,
         from: None,
     });
+    rows.push(toggle(
+        WRAP,
+        "Wrap",
+        "A line longer than the widget wraps onto the next; off, it is cut at the edge \
+         with the statuses that matter first, and a wider widget shows more.",
+        look.wrap,
+        default.wrap,
+    ));
     rows.push(Row {
         key: STATUSES.to_owned(),
         label: "Statuses".to_owned(),
@@ -476,6 +485,7 @@ pub(crate) fn set(look: &mut RosterLook, key: &str, to: Option<&str>) -> Result<
         BOSS => targets.boss = color(to)?,
         CURRENT => targets.current = color(to)?,
         SHOWN => targets.shown = whole(to, default.shown, 0, 40)?,
+        WRAP => targets.wrap = switch(to, default.wrap)?,
         THRESHOLDS => {
             targets.thresholds = match to {
                 None => Vec::new(),
@@ -565,11 +575,7 @@ fn fits(ui: &egui::Ui, words: &str) -> bool {
 
 /// The whole line as words, to see whether the full name has room on it.
 fn line_words(target: &Target, look: &TargetsLook) -> String {
-    let mut words = Vec::new();
-    if target.current {
-        words.push("\u{25b8}".to_owned());
-    }
-    words.push(target.name.clone());
+    let mut words = vec![target.name.clone()];
     if let Some(tag) = &target.tag {
         words.push(format!("({tag})"));
     }
@@ -610,52 +616,65 @@ fn draw_target(
         theme::color(ui.ctx(), T::Creature)
     };
     let name = target.named(chosen.name, || fits(ui, &line_words(target, chosen)));
-    let clicked = ui
-        .horizontal_wrapped(|ui| {
-            let mut clicked = None;
-            for part in chosen.order {
-                match part {
-                    Part::Name => {
-                        if target.current {
-                            ui.colored_label(color, "\u{25b8}");
-                        }
-                        let id = target.id.to_string();
-                        let run = object_run(
-                            name,
-                            (&id, target.noun.as_deref().unwrap_or_default()),
-                            color,
-                        );
-                        clicked = clicked.or(say(ui, &[run], own));
-                        if let Some(tag) = &target.tag {
-                            ui.weak(format!("({tag})"));
-                        }
-                        // The book: a hint of its level and hit points, and
-                        // its entry.
-                        if let (true, true, Some((template, _, _)), Some(hint)) =
-                            (chosen.book, own, &target.codex, target.hint())
-                            && ui
-                                .small_button("\u{1f4d6}")
-                                .on_hover_text(format!("{hint}; its bestiary entry"))
-                                .clicked()
-                        {
-                            clicked = Some(Clicked::Command(format!("bestiary {template}")));
-                        }
+    let line = |ui: &mut egui::Ui| {
+        let mut clicked = None;
+        for part in chosen.order {
+            match part {
+                // The targeted one is known by its colour alone: a mark
+                // before it would push its name over.
+                Part::Name => {
+                    let id = target.id.to_string();
+                    let run = object_run(
+                        name,
+                        (&id, target.noun.as_deref().unwrap_or_default()),
+                        color,
+                    );
+                    clicked = clicked.or(say(ui, &[run], own));
+                    if let Some(tag) = &target.tag {
+                        ui.weak(format!("({tag})"));
                     }
-                    Part::Statuses => {
-                        if !target.statuses.is_empty() {
-                            ui.label(statuses_job(ui, &target.statuses));
-                        }
+                    // The book: a hint of its level and hit points, and
+                    // its entry.
+                    if let (true, true, Some((template, _, _)), Some(hint)) =
+                        (chosen.book, own, &target.codex, target.hint())
+                        && ui
+                            .small_button("\u{1f4d6}")
+                            .on_hover_text(format!("{hint}; its bestiary entry"))
+                            .clicked()
+                    {
+                        clicked = Some(Clicked::Command(format!("bestiary {template}")));
                     }
-                    Part::Health => {
-                        if let (Some(percent), true) = (target.health, chosen.percent) {
-                            ui.weak(format!("{percent}%"));
-                        }
+                }
+                Part::Statuses => {
+                    if !target.statuses.is_empty() {
+                        ui.label(statuses_job(ui, &target.statuses));
+                    }
+                }
+                Part::Health => {
+                    if let (Some(percent), true) = (target.health, chosen.percent) {
+                        ui.weak(format!("{percent}%"));
                     }
                 }
             }
-            clicked
-        })
-        .inner;
+        }
+        clicked
+    };
+    let clicked = if chosen.wrap {
+        ui.horizontal_wrapped(line).inner
+    } else {
+        // One row, cut at the widget's edge: the statuses are in the order
+        // that matters, so what is cut is what matters least.
+        let height = ui.spacing().interact_size.y;
+        ui.allocate_ui_with_layout(
+            egui::vec2(ui.available_width(), height),
+            egui::Layout::left_to_right(egui::Align::Center),
+            |ui| {
+                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
+                line(ui)
+            },
+        )
+        .inner
+    };
     if let (Some(percent), true) = (target.health, chosen.bar) {
         #[expect(clippy::cast_precision_loss, reason = "a height in points, at most 40")]
         let height = chosen.height as f32;
@@ -826,6 +845,11 @@ mod tests {
         assert!(set(&mut look, "shown", Some("41")).is_err());
         set(&mut look, "shown", None).expect("back");
         assert_eq!(look.targets.shown, 0);
+        assert!(!look.targets.wrap, "cut at the edge unless asked");
+        set(&mut look, "wrap", Some("on")).expect("set");
+        assert!(look.targets.wrap);
+        set(&mut look, "wrap", None).expect("back");
+        assert!(!look.targets.wrap);
         let older: RosterLook =
             serde_json::from_str(r#"{"statuses":{"stunned":"STN"}}"#).expect("an older file");
         assert_eq!(older.status_shown(StatusName::Stunned), "STN");

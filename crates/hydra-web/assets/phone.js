@@ -542,15 +542,13 @@ function renderTargets(el, targets, tapped) {
   for (const target of targets.targets) {
     const row = document.createElement("div");
     row.className = "who-row target-row";
-    if (look.name === "fit") row.classList.add("nowrap");
+    // Cut at the edge unless the look says wrap, the statuses that matter
+    // first; the fitted name needs the one row too.
+    if (look.name === "fit" || !look.wrap) row.classList.add("nowrap");
     for (const part of order) {
       if (part === "name") {
-        if (target.current) {
-          const mark = document.createElement("span");
-          mark.textContent = "\u25b8";
-          mark.style.color = target.name.color ?? `var(--t-${target.name.token})`;
-          row.append(mark);
-        }
+        // The targeted one is known by its colour alone: a mark before it
+        // would push its name over.
         const name = runEl({ ...target.name, text: targetName(target, look.name) }, tapped);
         name.className += " target-name";
         if (target.hint) name.title = target.hint;

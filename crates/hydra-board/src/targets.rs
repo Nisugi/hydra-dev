@@ -204,6 +204,10 @@ pub struct TargetsLook {
     /// important first; 0, all of them.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub shown: u32,
+    /// A line longer than the widget wraps onto the next; off, it is cut
+    /// at the edge, the statuses that matter first.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub wrap: bool,
     /// The statuses the player chose something for, in their order of
     /// importance; every status not here comes after them, in the game's
     /// order, as its word and faint.
@@ -269,6 +273,7 @@ impl Default for TargetsLook {
             current: None,
             boss: None,
             shown: 0,
+            wrap: false,
             statuses: Vec::new(),
         }
     }
