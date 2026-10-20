@@ -82,7 +82,49 @@ pub(crate) enum Acted {
 /// The line is selectable, so a link in it neither stops the line being
 /// selected nor breaks a selection across it. A drag selects; a click,
 /// which is no drag, is still the link's.
-pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+pub(crate) fn linked(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    linked_in(ui, job, runs, false)
+}
+
+/// [`linked`] for a line that owns its row: its hit area runs to the
+/// right edge of what `ui` has, so a selection dragged past the end of
+/// the words still takes the line, and the next line below it. The words
+/// are laid out as they are: nothing is added to be selected.
+pub(crate) fn linked_row(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) -> Option<Acted> {
+    linked_in(ui, job, runs, true)
+}
+
+/// `job` laid out at the left of a row the width of what `ui` has, the
+/// row allocated whole with `sense`: where the words sit, the words, and
+/// the row's response. A line with no words is still a line tall.
+fn row_of(
+    ui: &mut egui::Ui,
+    mut job: LayoutJob,
+    sense: egui::Sense,
+) -> (Pos2, std::sync::Arc<egui::Galley>, egui::Response) {
+    let width = ui.available_width();
+    job.wrap.max_width = width;
+    let font = job
+        .sections
+        .first()
+        .map(|section| section.format.font_id.clone());
+    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
+    let height = if galley.size().y > 0.0 {
+        galley.size().y
+    } else {
+        font.map_or(0.0, |font| ui.fonts_mut(|fonts| fonts.row_height(&font)))
+    };
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width.max(galley.size().x), height), sense);
+    (rect.min, galley, response)
+}
+
+fn linked_in(
+    ui: &mut egui::Ui,
+    mut job: LayoutJob,
+    runs: &[StyledRun],
+    to_edge: bool,
+) -> Option<Acted> {
     // The link under the pointer last frame is drawn in the `selectedLink`
     // colour: the job's sections are its runs, one each.
     let hovered_id = ui.next_auto_id().with("hovered-link");
@@ -97,10 +139,14 @@ pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) 
     } else {
         egui::Sense::click()
     };
-    let (at, galley, response) = egui::Label::new(job)
-        .sense(sense)
-        .selectable(!carrying)
-        .layout_in_ui(ui);
+    let (at, galley, response) = if to_edge {
+        row_of(ui, job, sense)
+    } else {
+        egui::Label::new(job)
+            .sense(sense)
+            .selectable(!carrying)
+            .layout_in_ui(ui)
+    };
     let enabled = ui.is_enabled();
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, enabled, galley.text()));
@@ -121,6 +167,10 @@ pub(crate) fn linked(ui: &mut egui::Ui, mut job: LayoutJob, runs: &[StyledRun]) 
         }
     }
     let run_at = |pointer: Pos2| {
+        // Only the words themselves: the row's margin past them is nobody's.
+        if !galley.rect.contains((pointer - at).to_pos2()) {
+            return None;
+        }
         // The nearest boundary between characters, and the character under
         // the pointer the one before it when the pointer is left of it: on
         // the right half of a link's last letter, the boundary is past it.

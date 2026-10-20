@@ -124,14 +124,10 @@ impl Lines {
                 },
             );
         }
-        let drawn = ui.scope(|ui| {
-            if all.iter().any(|run| run.link.is_some()) {
-                return text::linked(ui, job, &all).map(Clicked::from);
-            }
-            ui.label(job);
-            None
-        });
-        drawn.inner
+        // Every line owns its row, words or none: a selection dragged past
+        // a line's end takes it whole and goes on to the next.
+        ui.scope(|ui| text::linked_row(ui, job, &all).map(Clicked::from))
+            .inner
     }
 }
 
