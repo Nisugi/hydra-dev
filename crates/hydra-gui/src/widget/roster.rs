@@ -664,7 +664,7 @@ fn draw_target(
     } else {
         // One row, cut at the widget's edge: the statuses are in the order
         // that matters, so what is cut is what matters least.
-        let height = ui.spacing().interact_size.y;
+        let height = ui.text_style_height(&egui::TextStyle::Body);
         ui.allocate_ui_with_layout(
             egui::vec2(ui.available_width(), height),
             egui::Layout::left_to_right(egui::Align::Center),

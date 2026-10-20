@@ -94,29 +94,45 @@ pub(crate) fn linked_row(ui: &mut egui::Ui, job: LayoutJob, runs: &[StyledRun]) 
     linked_in(ui, job, runs, true)
 }
 
-/// `job` laid out at the left of a row the width of what `ui` has, the
-/// row allocated whole with `sense`: where the words sit, the words, and
-/// the row's response. A line with no words is still a line tall.
+/// `job` laid out as a label and, `to_edge`, the rest of its row claimed beside it:
+/// the words' own response, for clicks and drags, and a second over the
+/// whole row, for the selection, so a drag past the words' end still
+/// extends it. The words wrap or not as `ui` says; nothing is added to
+/// them.
 fn row_of(
     ui: &mut egui::Ui,
-    mut job: LayoutJob,
+    job: LayoutJob,
     sense: egui::Sense,
-) -> (Pos2, std::sync::Arc<egui::Galley>, egui::Response) {
-    let width = ui.available_width();
-    job.wrap.max_width = width;
-    let font = job
-        .sections
-        .first()
-        .map(|section| section.format.font_id.clone());
-    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let height = if galley.size().y > 0.0 {
-        galley.size().y
-    } else {
-        font.map_or(0.0, |font| ui.fonts_mut(|fonts| fonts.row_height(&font)))
-    };
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width.max(galley.size().x), height), sense);
-    (rect.min, galley, response)
+    selectable: bool,
+    to_edge: bool,
+) -> (
+    Pos2,
+    std::sync::Arc<egui::Galley>,
+    egui::Response,
+    egui::Response,
+) {
+    let (at, galley, words) = egui::Label::new(job)
+        .sense(sense)
+        .selectable(selectable)
+        .layout_in_ui(ui);
+    if !to_edge {
+        let row = words.clone();
+        return (at, galley, words, row);
+    }
+    let rest = egui::Rect::from_min_max(
+        egui::pos2(words.rect.right(), words.rect.top()),
+        egui::pos2(
+            ui.max_rect().right().max(words.rect.right()),
+            words.rect.bottom(),
+        ),
+    );
+    let margin = ui.interact(
+        rest,
+        words.id.with("row-margin"),
+        egui::Sense::click_and_drag(),
+    );
+    let row = words.clone().union(margin);
+    (at, galley, words, row)
 }
 
 fn linked_in(
@@ -139,14 +155,7 @@ fn linked_in(
     } else {
         egui::Sense::click()
     };
-    let (at, galley, response) = if to_edge {
-        row_of(ui, job, sense)
-    } else {
-        egui::Label::new(job)
-            .sense(sense)
-            .selectable(!carrying)
-            .layout_in_ui(ui)
-    };
+    let (at, galley, response, row) = row_of(ui, job, sense, !carrying, to_edge);
     let enabled = ui.is_enabled();
     response
         .widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, enabled, galley.text()));
@@ -158,7 +167,7 @@ fn linked_in(
         } else {
             egui::text_selection::LabelSelectionState::label_text_selection(
                 ui,
-                &response,
+                &row,
                 at,
                 std::sync::Arc::clone(&galley),
                 color,
