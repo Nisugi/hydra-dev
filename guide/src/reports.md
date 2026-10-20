@@ -59,12 +59,11 @@ Wall of Thorns blocks an attack before any roll, so a block says nothing
 of whether it would have hit; Barkskin absorbs the next hit, so every
 absorb would have. The reports keep the two apart: Intercepts counts the
 attacks blocked before any roll, then of those past the barriers, the
-ones that would have hit, absorbed or landed. Each inbound attack is
-recorded with the barrier spells up as it came, so the thorns' report
-gives blocks over the attacks that came while the wall was up, beside the
-one in five the spell says, and the lash that poisons over the blocks,
-beside its one in four; the bark's, absorbs over what would have hit while
-it was up.
+ones that would have hit, absorbed or landed. The hunt keeps when each
+barrier was up (see Effects), so the thorns' report gives blocks over the
+attacks that came while the wall was up, beside the one in five the spell
+says, and the lash that poisons over the blocks, beside its one in four;
+the bark's, absorbs over what would have hit while it was up.
 
 ## Gear
 
@@ -72,11 +71,29 @@ Every swing of yours is recorded with what the hands held as it was made,
 by the item's own id, so two bows of one noun are two bows to the reports.
 A volley's arrows carry their round. A flare the gauntlets lent, told by
 "You feel drained." before it, is the gauntlets' and not the bow's. The
-items worn are kept per hunt, with any change during it. A flare's report
-then shows its rate by the weapon in hand, by round, and by source; a
-flare that fires on a first flight only leaves a volley's later rounds out
-of its base. **Gear** lists each item held with the flares seen on it, the
-gauntlets' flares, and the items worn over the hunts.
+items worn are kept per hunt as spans: from the second an item was first
+seen worn to the second it was seen gone, so a swap during a hunt is a
+closed span and an open one. An item is one name across logins, where the
+game's own id for it changes with each. A flare's report then shows its
+rate by the weapon in hand, by round, and by source; a flare that fires
+on a first flight only leaves a volley's later rounds out of its base.
+**Gear** lists each item held with the flares seen on it, the gauntlets'
+flares, and the items worn over the hunts.
+
+## Effects
+
+Every spell, buff, debuff and cooldown the game lists is kept over a hunt
+the same way, as a span from the second it was seen up to the second it
+was seen down; Barkskin, which shows no bar while up, is read off its
+lines. Nothing is copied per attack: an attack's active set is whatever
+spans cover its time. **Effects** lists what was up over a scope, in how
+many hunts and for how long against the hunting time. A hunt's report
+says what was up as it opened. A flare's report ends with the effects that
+were up for some of its swings and not the rest, with the rate each side,
+which is where a buff or a gemstone property shows whether it changes
+anything. Names are kept once, in one table, so the file does not repeat
+them: a flare, a spell, a property, a piece of gear is a number in the
+rows and a name in the table.
 
 ## Syncing
 

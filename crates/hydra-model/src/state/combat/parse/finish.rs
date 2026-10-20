@@ -207,6 +207,7 @@ impl Cursor<'_> {
             room_targets: 0,
             gemstones: None,
             worn: None,
+            effects: None,
         }
     }
 }

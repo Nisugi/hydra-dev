@@ -72,6 +72,8 @@ impl GameState {
             chunk,
             gemstones_published,
             worn_published,
+            effects_published,
+            bark_up,
             character,
             inventory,
             inventory_snapshot,
@@ -128,6 +130,8 @@ impl GameState {
         let _ = (
             gemstones_published,
             worn_published,
+            effects_published,
+            bark_up,
             arrivals,
             messages,
             bank,

@@ -539,7 +539,7 @@ fn a_swing_is_recorded_with_what_made_it() {
         1
     );
     assert_eq!(
-        q("SELECT COUNT(*) FROM hunt_worn WHERE hunt_id = {hunt}"),
+        q("SELECT COUNT(*) FROM hunt_gear WHERE hunt_id = {hunt} AND slot = 'worn'"),
         1
     );
     let conn = ledger.reader().expect("a reader");
@@ -619,7 +619,9 @@ fn a_block_before_the_roll_is_not_a_hit_that_would_have_been() {
     let hunt = recorder.hunt().expect("a hunt open");
     let q = |sql: &str| count(&ledger, &sql.replace("{hunt}", &hunt.to_string()));
     assert_eq!(
-        q("SELECT COUNT(*) FROM attacks WHERE hunt_id = {hunt} AND inbound = 1 AND thorns_up = 1"),
+        q(
+            "SELECT COUNT(*) FROM attacks a WHERE a.hunt_id = {hunt} AND a.inbound = 1 AND EXISTS (SELECT 1 FROM hunt_effects e JOIN names n ON n.id = e.name_id WHERE e.hunt_id = a.hunt_id AND n.name = 'Wall of Thorns' AND e.began_at <= a.occurred_at AND (e.ended_at IS NULL OR a.occurred_at < e.ended_at))"
+        ),
         3
     );
     assert_eq!(
@@ -659,4 +661,87 @@ fn a_block_before_the_roll_is_not_a_hit_that_would_have_been() {
     );
     assert!(text.contains("Past the barriers: 2"), "{text}");
     assert!(text.contains("blocks before the roll"), "{text}");
+}
+
+/// What was up over a hunt is kept as intervals: a spell listed as the
+/// hunt opens begins with it, one that drops from the dialog ends at that
+/// chunk, the bark read off its lines is one of them, and the hunt's close
+/// ends what is still open. Each name is kept once.
+#[test]
+fn effects_are_kept_as_intervals_over_the_hunt() {
+    let dir = std::env::temp_dir().join(format!("hydra-combat-log-effects-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let _scratch = Scratch(dir.clone());
+    let ledger = Ledger::open(Ledger::path_in(&dir)).expect("a ledger");
+    let mut recorder = Recorder::open(&ledger, who()).expect("a recorder");
+    let tables = Arc::new(CritTables::load().expect("crit tables"));
+    let mut state = GameState::default();
+    state.combat_mut().set_crit_tables(tables);
+    let warg = "<pushBold/><a exist=\"698661495\" noun=\"warg\">a niveous giant warg</a><popBold/>";
+    let bars = |spells: &str| {
+        format!(
+            "<dialogData id='Active Spells' clear='t'></dialogData><dialogData id='Active Spells'>{spells}</dialogData>\n"
+        )
+    };
+    let thorns = "<progressBar id='640' value='99' text=\"Wall of Thorns\" left='22%' top='0' width='76%' height='15' time='01:00:00'/>";
+    let celerity = "<progressBar id='506' value='50' text=\"Celerity\" left='22%' top='16' width='76%' height='15' time='00:01:00'/>";
+    let swing = format!(
+        "With a quick lunge, {warg} tries to hamstring you with its jaws!\n\
+         [SMR result: 28 (Open d100: 114, Penalty: 3)]\n\
+         {warg}'s swing goes wide!\n"
+    );
+    let wire = format!(
+        "{}A knobby layer of bark swiftly forms on you.\n{swing}<prompt time=\"1791346081\">&gt;</prompt>\n\
+         {}{swing}<prompt time=\"1791346090\">&gt;</prompt>\n",
+        bars(&format!("{thorns}{celerity}")),
+        bars(thorns)
+    );
+    feed(&mut state, &mut recorder, wire.as_bytes());
+    let hunt = recorder.hunt().expect("a hunt open");
+    let q = |sql: &str| count(&ledger, &sql.replace("{hunt}", &hunt.to_string()));
+    assert_eq!(
+        q("SELECT COUNT(*) FROM hunt_effects WHERE hunt_id = {hunt}"),
+        3,
+        "the thorns, the celerity and the bark"
+    );
+    assert_eq!(
+        q(
+            "SELECT e.ended_at FROM hunt_effects e JOIN names n ON n.id = e.name_id WHERE e.hunt_id = {hunt} AND n.name = 'Celerity'"
+        ),
+        1_791_346_090,
+        "the celerity ended with the chunk that no longer listed it"
+    );
+    assert_eq!(
+        q(
+            "SELECT COUNT(*) FROM hunt_effects e JOIN names n ON n.id = e.name_id WHERE e.hunt_id = {hunt} AND n.name = 'Barkskin' AND n.number = 605 AND e.ended_at IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        q("SELECT n.number FROM names n WHERE n.kind = 'spell' AND n.name = 'Wall of Thorns'"),
+        640
+    );
+    recorder.close().expect("closed");
+    assert_eq!(
+        q("SELECT COUNT(*) FROM hunt_effects WHERE hunt_id = {hunt} AND ended_at IS NULL"),
+        0,
+        "the close ended what was still open"
+    );
+    let conn = ledger.reader().expect("a reader");
+    let said = hydra_combat_log::analytics::effects(
+        conn.connection(),
+        &who(),
+        &hydra_combat_log::report::Scope::All,
+    )
+    .expect("the report");
+    let text = said.join("\n");
+    assert!(text.contains("Wall of Thorns (640)"), "{text}");
+    assert!(text.contains("Barkskin (605)"), "{text}");
+    let said = hydra_combat_log::report::session(conn.connection(), &who(), Some(hunt), false)
+        .expect("the hunt");
+    let text = said.join("\n");
+    assert!(
+        text.contains("Up: Barkskin, Celerity, Wall of Thorns"),
+        "{text}"
+    );
 }

@@ -21,6 +21,7 @@ use hydra_ledger::{Ledger, Who};
 use hydra_model::crit::DamageType;
 use hydra_model::state::character::gemstones::{Binding, Gemstones};
 use hydra_model::state::combat::attack::AmbushKind;
+use hydra_model::state::combat::event::HeldItem;
 use hydra_model::state::combat::event::{
     AttackEvent, ChunkFacts, Crit, EventTarget, Fact, FlareEvent, Subject, UcsKind,
 };
@@ -28,6 +29,7 @@ use hydra_model::state::combat::resolution::Resolution;
 use hydra_model::state::combat::target::Actor;
 use hydra_model::state::containers::ItemRef;
 use hydra_model::state::creatures::body::BodyPart;
+use hydra_model::state::effects::ActiveEffect;
 use rusqlite::{Connection, Transaction, params};
 
 /// Seconds without a combat event after which a hunt is over.
@@ -68,8 +70,14 @@ pub struct Recorder {
     hunt_gemstones: Option<Arc<Gemstones>>,
     /// The items worn as last carried on a chunk's facts.
     worn: Option<Arc<Vec<ItemRef>>>,
-    /// The worn list the hunt under way last had written.
-    hunt_worn: Option<Arc<Vec<ItemRef>>>,
+    /// The hunt's open worn intervals: each item worn, by its id and
+    /// name, to its row.
+    open_gear: HashMap<(String, String), i64>,
+    /// The effects up as last carried on a chunk's facts.
+    effects: Option<Arc<Vec<ActiveEffect>>>,
+    /// The hunt's open intervals: each effect up, by category and id, to
+    /// its row.
+    open_effects: HashMap<(String, String), i64>,
 }
 
 impl std::fmt::Debug for Recorder {
@@ -100,7 +108,9 @@ impl Recorder {
             gemstones: None,
             hunt_gemstones: None,
             worn: None,
-            hunt_worn: None,
+            open_gear: HashMap::new(),
+            effects: None,
+            open_effects: HashMap::new(),
         })
     }
 
@@ -136,35 +146,127 @@ impl Recorder {
             "UPDATE hunts SET ended_at = ?1 WHERE id = ?2",
             params![hunt.last_at, hunt.id],
         )?;
+        self.conn.execute(
+            "UPDATE hunt_effects SET ended_at = ?1 WHERE hunt_id = ?2 AND ended_at IS NULL",
+            params![hunt.last_at, hunt.id],
+        )?;
+        self.open_effects.clear();
+        self.conn.execute(
+            "UPDATE hunt_gear SET ended_at = ?1 WHERE hunt_id = ?2 AND ended_at IS NULL",
+            params![hunt.last_at, hunt.id],
+        )?;
+        self.open_gear.clear();
         self.creatures.clear();
         self.last_hit.clear();
         self.killed.clear();
         self.seq = 0;
         self.hunt_gemstones = None;
-        self.hunt_worn = None;
         Ok(Some(hunt.id))
     }
 
-    /// The worn list a chunk carried: kept for the next hunt, and written
-    /// to the hunt under way at `at` when it differs from its last.
+    /// The worn list a chunk carried: kept for the next hunt, and the hunt
+    /// under way brought up to date at `at`: an interval opened for each
+    /// item newly worn, closed for each taken off.
     fn take_worn(&mut self, items: &Arc<Vec<ItemRef>>, at: i64) -> Result<(), Error> {
-        if let Some(hunt) = self.hunt
-            && self.hunt_worn.as_ref() != Some(items)
-        {
-            Self::write_worn(&self.conn, hunt.id, at, items)?;
-            self.hunt_worn = Some(Arc::clone(items));
-        }
         self.worn = Some(Arc::clone(items));
+        if let Some(hunt) = self.hunt {
+            self.sync_gear(hunt.id, at)?;
+        }
         Ok(())
     }
 
-    /// The hunt's worn rows at `at`: one per item.
-    fn write_worn(conn: &Connection, hunt: i64, at: i64, items: &[ItemRef]) -> Result<(), Error> {
-        let mut stmt = conn.prepare_cached(
-            "INSERT INTO hunt_worn (hunt_id, listed_at, exist_id, name) VALUES (?1, ?2, ?3, ?4)",
-        )?;
-        for item in items {
-            stmt.execute(params![hunt, at, item.id.parse::<i64>().ok(), item.text])?;
+    /// Open an interval for every item worn that has none, close every
+    /// one no longer worn, as of `at`.
+    fn sync_gear(&mut self, hunt: i64, at: i64) -> Result<(), Error> {
+        let worn: Vec<ItemRef> = self.worn.as_ref().map(|w| w.to_vec()).unwrap_or_default();
+        let keys: HashSet<(String, String)> = worn
+            .iter()
+            .map(|i| (i.id.clone(), i.text.clone()))
+            .collect();
+        let gone: Vec<(String, String)> = self
+            .open_gear
+            .keys()
+            .filter(|k| !keys.contains(*k))
+            .cloned()
+            .collect();
+        for key in gone {
+            if let Some(row) = self.open_gear.remove(&key) {
+                self.conn.execute(
+                    "UPDATE hunt_gear SET ended_at = ?1 WHERE id = ?2",
+                    params![at, row],
+                )?;
+            }
+        }
+        for item in worn {
+            let key = (item.id.clone(), item.text.clone());
+            if self.open_gear.contains_key(&key) {
+                continue;
+            }
+            let gear_id = hydra_ledger::name_id(&self.conn, "gear", &item.text, None, None)?;
+            self.conn.execute(
+                "INSERT INTO hunt_gear (hunt_id, gear_id, exist_id, slot, began_at)
+                 VALUES (?1, ?2, ?3, 'worn', ?4)",
+                params![hunt, gear_id, item.id.parse::<i64>().ok(), at],
+            )?;
+            self.open_gear.insert(key, self.conn.last_insert_rowid());
+        }
+        Ok(())
+    }
+
+    /// The effects a chunk carried: kept for the next hunt, and the hunt
+    /// under way brought up to date at `at`: an interval opened for each
+    /// newly up, closed for each gone.
+    fn take_effects(&mut self, effects: &Arc<Vec<ActiveEffect>>, at: i64) -> Result<(), Error> {
+        self.effects = Some(Arc::clone(effects));
+        if let Some(hunt) = self.hunt {
+            self.sync_effects(hunt.id, at)?;
+        }
+        Ok(())
+    }
+
+    /// Open an interval for every effect up that has none, close every one
+    /// whose effect is gone, as of `at`.
+    fn sync_effects(&mut self, hunt: i64, at: i64) -> Result<(), Error> {
+        let up: Vec<ActiveEffect> = self
+            .effects
+            .as_ref()
+            .map(|e| e.to_vec())
+            .unwrap_or_default();
+        let keys: HashSet<(String, String)> = up
+            .iter()
+            .map(|e| (e.category.clone(), e.id.clone()))
+            .collect();
+        let gone: Vec<(String, String)> = self
+            .open_effects
+            .keys()
+            .filter(|k| !keys.contains(*k))
+            .cloned()
+            .collect();
+        for key in gone {
+            if let Some(row) = self.open_effects.remove(&key) {
+                self.conn.execute(
+                    "UPDATE hunt_effects SET ended_at = ?1 WHERE id = ?2",
+                    params![at, row],
+                )?;
+            }
+        }
+        for effect in up {
+            let key = (effect.category.clone(), effect.id.clone());
+            if self.open_effects.contains_key(&key) {
+                continue;
+            }
+            let name_id = hydra_ledger::name_id(
+                &self.conn,
+                effect_kind(&effect.category),
+                &effect.text,
+                effect.id.parse::<i64>().ok(),
+                None,
+            )?;
+            self.conn.execute(
+                "INSERT INTO hunt_effects (hunt_id, name_id, began_at) VALUES (?1, ?2, ?3)",
+                params![hunt, name_id, at],
+            )?;
+            self.open_effects.insert(key, self.conn.last_insert_rowid());
         }
         Ok(())
     }
@@ -191,8 +293,8 @@ impl Recorder {
     /// The hunt's rows: each equipped gemstone's properties.
     fn write_gemstones(conn: &Connection, hunt: i64, set: &Gemstones) -> Result<(), Error> {
         let mut stmt = conn.prepare_cached(
-            "INSERT INTO hunt_gemstones (hunt_id, number, description, binding, mnemonic, name, rank, ranks)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO gemstone_rows (hunt_id, number, description, binding, property_id, rank, ranks)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         )?;
         for (gemstone, property) in set.equipped_properties() {
             let binding = match gemstone.binding {
@@ -200,13 +302,19 @@ impl Recorder {
                 Binding::Lesser => Some("lesser"),
                 Binding::Unknown => None,
             };
+            let property_id = hydra_ledger::name_id(
+                conn,
+                "property",
+                &property.name,
+                None,
+                Some(&property.mnemonic),
+            )?;
             stmt.execute(params![
                 hunt,
                 gemstone.number,
                 gemstone.description,
                 binding,
-                property.mnemonic,
-                property.name,
+                property_id,
                 property.rank.map(|(held, _)| held),
                 property.rank.map(|(_, of)| of),
             ])?;
@@ -229,6 +337,9 @@ impl Recorder {
         let at = facts.at.map_or(now, i64::from);
         if let Some(items) = &facts.worn {
             self.take_worn(items, at)?;
+        }
+        if let Some(effects) = &facts.effects {
+            self.take_effects(effects, at)?;
         }
         // A chunk with the set or the list alone opens no hunt.
         if facts.events.is_empty() && facts.facts.is_empty() {
@@ -281,16 +392,25 @@ impl Recorder {
             Self::write_gemstones(&self.conn, hunt.id, set)?;
             self.hunt_gemstones = Some(Arc::clone(set));
         }
-        if let Some(items) = &self.worn {
-            Self::write_worn(&self.conn, hunt.id, at, items)?;
-            self.hunt_worn = Some(Arc::clone(items));
-        }
+        self.sync_effects(hunt.id, at)?;
+        self.sync_gear(hunt.id, at)?;
         Ok(hunt)
     }
 }
 
 /// Where a flare came from when not the weapon's own: the gauntlets lent
 /// it (`gloves`), or a gemstone's property fired (`gemstone`).
+/// The dictionary kind an effect dialog's rows are kept under.
+fn effect_kind(category: &str) -> &'static str {
+    match category {
+        "Active Spells" => "spell",
+        "Buffs" => "buff",
+        "Debuffs" => "debuff",
+        "Cooldowns" => "cooldown",
+        _ => "effect",
+    }
+}
+
 fn flare_source(flare: &hydra_model::state::combat::event::FlareEvent) -> Option<&'static str> {
     if flare.gloves {
         Some("gloves")
@@ -401,14 +521,20 @@ impl ChunkWriter<'_> {
         };
         let outcomes: Vec<&str> = event.outcomes.iter().map(|o| o.as_str()).collect();
         let outcomes_all = (outcomes.len() > 1).then(|| outcomes.join(","));
+        let gear = |item: Option<&HeldItem>| -> Result<Option<i64>, Error> {
+            item.map(|i| hydra_ledger::name_id(self.tx, "gear", &i.name, None, None))
+                .transpose()
+        };
+        let right_gear = gear(event.hands.as_ref().and_then(|h| h.right.as_ref()))?;
+        let left_gear = gear(event.hands.as_ref().and_then(|h| h.left.as_ref()))?;
         self.tx.execute(
             "INSERT INTO attacks (hunt_id, seq, occurred_at, name, parent, parent_weapon,
                 parent_confidence, via, creature_id, target_kind, attacker, attacker_exist_id,
                 weapon, outcome, outcomes_all, aimed, ambush, attack_kind, inbound, orphan,
                 foreign_caster, unowned, ours, chunk_seq, redirected_from,
-                round, right_item, right_name, left_item, left_name, thorns_up, bark_up)
+                round, right_item, right_gear, left_item, left_gear)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
-                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)",
+                ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30)",
             params![
                 self.hunt,
                 *self.seq,
@@ -447,23 +573,13 @@ impl ChunkWriter<'_> {
                     .as_ref()
                     .and_then(|h| h.right.as_ref())
                     .and_then(|i| i.id),
-                event
-                    .hands
-                    .as_ref()
-                    .and_then(|h| h.right.as_ref())
-                    .map(|i| i.name.clone()),
+                right_gear,
                 event
                     .hands
                     .as_ref()
                     .and_then(|h| h.left.as_ref())
                     .and_then(|i| i.id),
-                event
-                    .hands
-                    .as_ref()
-                    .and_then(|h| h.left.as_ref())
-                    .map(|i| i.name.clone()),
-                event.barriers.map(|b| b.thorns),
-                event.barriers.map(|b| b.bark),
+                left_gear,
             ],
         )?;
         Ok(self.tx.last_insert_rowid())
@@ -560,14 +676,15 @@ impl ChunkWriter<'_> {
         let eligible = flare
             .aoe
             .then(|| i64::try_from(self.room_targets.saturating_sub(1)).unwrap_or(0));
+        let name_id = hydra_ledger::name_id(self.tx, "flare", &flare.name, None, None)?;
         self.tx.execute(
-            "INSERT INTO flares (attack_id, seq, name, damaging, creature_id, weapon, outcome,
+            "INSERT INTO flare_rows (attack_id, seq, name_id, damaging, creature_id, weapon, outcome,
                 ours, eligible, source)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 attack,
                 i64::try_from(seq).unwrap_or(0),
-                flare.name,
+                name_id,
                 flare.damaging,
                 creature,
                 flare.weapon.as_ref().map(|w| w.name.clone()),

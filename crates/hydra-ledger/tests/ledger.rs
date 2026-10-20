@@ -54,10 +54,10 @@ fn pulse(at: i64, exp: u64, gained: i64, source: Source) -> Pulse {
 fn opening_creates_the_folder_and_the_schema_once() {
     let scratch = Scratch::new("open");
     let ledger = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(ledger.version().unwrap(), 7);
+    assert_eq!(ledger.version().unwrap(), 1);
     // Opening again finds the version and applies nothing.
     let again = Ledger::open(scratch.file()).unwrap();
-    assert_eq!(again.version().unwrap(), 7);
+    assert_eq!(again.version().unwrap(), 1);
 }
 
 #[tokio::test]
@@ -150,4 +150,29 @@ async fn a_reader_sees_the_writer_s_rows_while_it_keeps_writing() {
         .unwrap();
     writer.flush().await.unwrap();
     assert_eq!(reader.pulses(&who(), 0, i64::MAX).unwrap().len(), 2);
+}
+
+/// A name is made once, on first sight, and its id is stable; a file at a
+/// schema this Hydra does not know is refused rather than read wrong.
+#[test]
+fn names_are_kept_once_and_an_unknown_schema_is_refused() {
+    let scratch = Scratch::new("names");
+    let ledger = Ledger::open(scratch.file()).unwrap();
+    let conn = ledger.writing().unwrap();
+    let first = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    let again = hydra_ledger::name_id(&conn, "flare", "barkskin", None, None).unwrap();
+    let other = hydra_ledger::name_id(&conn, "property", "Mirror Image", None, Some("mirrorimage"))
+        .unwrap();
+    assert_eq!(first, again);
+    assert_ne!(first, other);
+    let mnemonic: String = conn
+        .query_row("SELECT mnemonic FROM names WHERE id = ?1", [other], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(mnemonic, "mirrorimage");
+    conn.pragma_update(None, "user_version", 99).unwrap();
+    drop(conn);
+    let err = Ledger::open(scratch.file()).expect_err("refused");
+    assert!(err.to_string().contains("schema 99"), "{err}");
 }

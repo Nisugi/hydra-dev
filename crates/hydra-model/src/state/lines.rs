@@ -220,6 +220,21 @@ impl super::GameState {
             self.worn_published = self.worn.generation;
             facts.worn = Some(std::sync::Arc::new(items.to_vec()));
         }
+        // The effects up go with the first chunk after the set changes. The
+        // bark shows no bar while up, so it is listed from its lines.
+        let mut effects = self.effects.snapshot();
+        if self.bark_up {
+            effects.push(super::effects::ActiveEffect {
+                category: "Active Spells".to_owned(),
+                id: "605".to_owned(),
+                text: "Barkskin".to_owned(),
+            });
+        }
+        if self.effects_published.as_deref() != Some(&effects) {
+            let effects = std::sync::Arc::new(effects);
+            self.effects_published = Some(std::sync::Arc::clone(&effects));
+            facts.effects = Some(effects);
+        }
         // Every creature is named as its record names it, by id: a line
         // that shortens the name (the thorns' block says "the giant warg"
         // of a niveous giant warg) must not make a second creature of it.
@@ -307,6 +322,24 @@ impl super::GameState {
             && let Some(landing) = crate::spells::cooldown_landing(text)
         {
             self.record_cooldown(&landing, now);
+        }
+        // A timer effect the game never lists, up or down by its message
+        // alone: kept among the buffs by its number, as a dialog would.
+        match crate::spells::timer_change(text) {
+            Some(crate::spells::TimerChange::Up { spell, name, secs }) => {
+                let effect = super::effects::Effect {
+                    category: "Buffs".to_owned(),
+                    text: name,
+                    ends_at: None,
+                    percent: 100,
+                };
+                self.effects
+                    .insert_by_message(spell.to_string(), effect, secs, at);
+            }
+            Some(crate::spells::TimerChange::Down { spell }) => {
+                self.effects.remove(&spell.to_string());
+            }
+            None => {}
         }
         // The stow and ready lists.
         if let Some(event) = super::containers::classify_text(line, text) {

@@ -567,6 +567,11 @@ pub struct ChunkFacts {
     /// carried it: the game sends the list with most attacks, so a recorder
     /// keeps the last it was handed as what the swings after wore.
     pub worn: Option<std::sync::Arc<Vec<crate::state::containers::ItemRef>>>,
+    /// The effects up, when the set changed since the last chunk that
+    /// carried it: a spell cast or ended, a buff, debuff or cooldown come or
+    /// gone, the bark formed or crumbled. A recorder keeps the last it was
+    /// handed as what was up until the next.
+    pub effects: Option<std::sync::Arc<Vec<crate::state::effects::ActiveEffect>>>,
 }
 
 impl ChunkFacts {
@@ -578,5 +583,6 @@ impl ChunkFacts {
             && self.facts.is_empty()
             && self.gemstones.is_none()
             && self.worn.is_none()
+            && self.effects.is_none()
     }
 }

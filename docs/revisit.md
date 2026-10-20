@@ -417,6 +417,14 @@ heading held in it, not over rooms alone. Open with it:
   one lost to a knockdown, one cast at nobody while we hid. A thorns block
   with no swing line before it is a swing of its own, named by the block
   line: a two-weapon creature's second swing prints no line of its own.
+- **Gear is one name across logins** (`hunt_gear`, `names` of kind
+  `gear`): an item's `exist` id changes with each login, so the ledger
+  keys a piece of gear by its full name and keeps the session's id beside
+  the span. Two items of one name are one to the reports until something
+  better than the name tells them apart.
+- **The hands are kept per swing, the worn list as spans** (`attacks`'
+  `right_gear`/`left_gear`, `hunt_gear`): a swap between two swings of one
+  chunk is seen on the swings; the worn spans are at chunk time.
 - **An evanescent shield's absorb with no attack line before it** (Dicate,
   five rows): only the "ethereal necrotic film ... shrivels away" line
   that follows names the attacker; an anomaly, left as it is.
@@ -542,20 +550,37 @@ what the review said, to be confirmed first:
   compass's direction), not a link's menu. A custom indicator is left off
   the cards' list: its rule is set on a play window's page, which a card
   has none of.
+- **Gauge art** (`hydra-gui/src/bar/`): orbs in three layers with the
+  level by area and the shipped glass; strip fills wrapped round rings and
+  laid along bars; tracks drawn by Hydra (tube, tinted, ghost) and strip
+  backgrounds that repeat or span; rail-and-cap kits over rings and bars;
+  vessels whose orb fill shows through their mask, level by the mask's
+  area; emblem panels, a fifth shape, the stat's emblem over a fill rising
+  from the bottom, the words above and in the corner; and the Vitals stack
+  widget. Each is picked on a bar's page from the packs installed. Not yet
+  seen on a screen with published packs: every kind at several sizes, an
+  upright bar's turned strip and kit, a graduated background spanning a
+  ring, the cost of a vessel's inside made the first time it is drawn, and
+  a published emblem over a panel. Still to build: bar art on the web
+  page; Roundtime and Cast time, text timers, given a background, a fill
+  and an overlay as bars have, so their emblems can be shown.
 - **Frames** (`hydra-ui/src/frame.rs`, `hydra-gui/src/frames.rs`): a theme
-  names a recipe (`frame = "name"`), composed from the parts in
-  `data/global/images/frames/` (the player's `parts/`, and each installed
-  pack's); drawn round the play window, the hub's cards and a holder's
-  cells, with per-slot tint, glow and emission; the editor's *Frame* header
-  picks one and lists the studio catalogue's packs (`frames/packs.rs`,
-  installed by `gs_base::packs`). Not yet seen on a screen: the tiling's
-  seams, the turned stickers, the additive bloom, the cost of a pulse on
-  the Mac, the cells set apart by the thickness, the plain frame seeded on
-  start, and a pack fetched. egui's own window stroke still draws outside a
-  framed holder; the header's *Hide it* sets `stroke = 0`. Still to build:
-  per-window frames; a drop shadow and a plain alpha per slot; a sheen
-  sweep; frames on the web page, where an edge and a corner fit CSS
-  border-image but a tee or a cross does not.
+  names a frame kit (`frame = "pack/style"`) installed under
+  `data/global/images/frames/kits/`, drawn at `[shape] frame_thickness`
+  round the play window, the hub's cards and each holder window, flush
+  with its edge, the runs repeated from each side's start and the corners
+  over the ends. A holder window wears it as its border, round its title,
+  egui's edge and rounding dropped. Decoration reaches inward only in a
+  window's top half; below the middle everything is cut to the thickness,
+  the bottom corners to an L. Not yet seen on a screen: a published kit at
+  several thicknesses, the seams between a run's repeats, a kit with
+  overhang over a story, a window narrower than two corners, and a theme
+  title height with a frame. A layout fitted before a frame was worn keeps
+  its windows' sizes, so each holds the frame's thickness less on every
+  side. A custom window's cells are not framed where they meet: a kit has
+  no pieces for that. Still to build: per-window frames; frames
+  on the web page, where four corners and four runs fit CSS
+  `border-image`.
 - **Vellum's keybinds import** (`hydra-gui/src/keys/vellum.rs`, `.keys
   import`): tested against the keybinds file Vellum ships and made-up
   players' files, not yet against a player's own `.vellum-fe`. The keys

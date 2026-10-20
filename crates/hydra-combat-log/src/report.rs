@@ -359,6 +359,17 @@ pub const LANDED: &str = concat!(
     "AND (a.outcome IN ('hit', 'ward_failed') OR EXISTS (SELECT 1 FROM hits h WHERE h.attack_id = a.id AND h.creature_id IS NULL))"
 );
 
+/// SQL: the effect named `name` (as its dialog shows it) was up as attack
+/// `a` came, by the hunt's intervals.
+#[must_use]
+pub fn effect_up(name: &str) -> String {
+    format!(
+        "EXISTS (SELECT 1 FROM hunt_effects e JOIN names n ON n.id = e.name_id \
+         WHERE e.hunt_id = a.hunt_id AND n.name = '{name}' \
+         AND e.began_at <= a.occurred_at AND (e.ended_at IS NULL OR a.occurred_at < e.ended_at))"
+    )
+}
+
 /// Inbound attacks over `hunts`: all, landed, missed and intercepted.
 ///
 /// # Errors
@@ -704,24 +715,42 @@ pub fn gemstones_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error
 /// The file cannot be read.
 pub fn worn_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT listed_at, name FROM hunt_worn WHERE hunt_id = ?1 ORDER BY listed_at, id",
+        "SELECT w.began_at, w.ended_at, n.name FROM hunt_gear w JOIN names n ON n.id = w.gear_id
+         WHERE w.hunt_id = ?1 AND w.slot = 'worn' ORDER BY w.began_at, w.id",
     )?;
-    let rows: Vec<(i64, String)> = stmt
-        .query_map(params![hunt], |r| Ok((r.get(0)?, r.get(1)?)))?
+    let rows: Vec<(i64, Option<i64>, String)> = stmt
+        .query_map(params![hunt], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<_, _>>()?;
-    let Some((first, _)) = rows.first() else {
+    let Some((first, _, _)) = rows.first() else {
         return Ok(Vec::new());
     };
     let first = *first;
     let opened: Vec<&str> = rows
         .iter()
-        .filter(|(at, _)| *at == first)
-        .map(|(_, name)| name.as_str())
+        .filter(|(at, _, _)| *at == first)
+        .map(|(_, _, name)| name.as_str())
         .collect();
+    // A change is an item put on after the opening or taken off before
+    // the hunt's end; the close stamps every open row alike, so an end
+    // shared by all is the hunt's, not a change.
+    let ends: Vec<i64> = rows.iter().filter_map(|(_, end, _)| *end).collect();
+    let common_end = (ends.len() == rows.len())
+        .then(|| ends.iter().max().copied())
+        .flatten();
     let changes = rows
         .iter()
-        .filter(|(at, _)| *at != first)
-        .map(|(at, _)| *at)
+        .flat_map(|(at, end, _)| {
+            let mut when = Vec::new();
+            if *at != first {
+                when.push(*at);
+            }
+            if let Some(end) = end
+                && Some(*end) != common_end
+            {
+                when.push(*end);
+            }
+            when
+        })
         .collect::<std::collections::BTreeSet<_>>();
     let mut lines = vec![format!("  Worn: {}", opened.join(", "))];
     if !changes.is_empty() {
@@ -734,6 +763,56 @@ pub fn worn_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
                 .join(", ")
         ));
     }
+    Ok(lines)
+}
+
+/// The effects up as the hunt opened, as one line, and how many came or
+/// went during it. Nothing when none was known.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn effects_line(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
+    let started: i64 = conn.query_row(
+        "SELECT started_at FROM hunts WHERE id = ?1",
+        params![hunt],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare_cached(
+        "SELECT n.name, e.began_at FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id = ?1 ORDER BY e.began_at, n.kind, n.name",
+    )?;
+    let rows: Vec<(String, i64)> = stmt
+        .query_map(params![hunt], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let opened: Vec<&str> = rows
+        .iter()
+        .filter(|(_, at)| *at == started)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    let later = rows.len() - opened.len();
+    let mut lines = vec![format!("  Up: {}", opened.join(", "))];
+    if later > 0 {
+        lines.push(format!(
+            "  {later} more came up during the hunt {}",
+            link("[effects]", format!("cstats effects {hunt}"))
+        ));
+    }
+    Ok(lines)
+}
+
+/// What the hunt ran with: its gemstones, what was worn, what was up.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn kit_lines(conn: &Connection, hunt: i64) -> Result<Vec<String>, Error> {
+    let mut lines = gemstones_line(conn, hunt)?;
+    lines.extend(worn_line(conn, hunt)?);
+    lines.extend(effects_line(conn, hunt)?);
     Ok(lines)
 }
 
@@ -790,8 +869,7 @@ pub fn session(
             t.kills, t.assists, t.dealt, t.taken
         ),
     ];
-    lines.extend(gemstones_line(conn, id)?);
-    lines.extend(worn_line(conn, id)?);
+    lines.extend(kit_lines(conn, id)?);
     lines.push(String::new());
     if full {
         lines.push(format!("CREATURES ENCOUNTERED ({}):", creatures.len()));

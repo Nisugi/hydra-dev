@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::report::{
     ABSORBED, BLOCKED, Error, Hunts, INBOUND, INTERCEPTED, LANDED, REACTIVE_FLARES, Scope,
-    duration, fraction, grid, link, resolve, section,
+    duration, effect_up, fraction, grid, link, resolve, section,
 };
 
 fn pct(num: i64, den: i64) -> String {
@@ -339,6 +339,7 @@ pub fn flare(conn: &Connection, who: &Who, name: Option<&str>) -> Result<Vec<Str
             .map(|(a, sw, fp)| vec![a.clone(), sw.to_string(), fp.to_string(), pct(*fp, *sw)])
             .collect();
         lines.extend(grid(&["Attack", "Swings", "Procs", "Rate"], &rows));
+        lines.extend(while_up_lines(conn, &all, &real, &rode, first_flight)?);
     }
     if hits.is_empty() {
         lines.push(String::new());
@@ -1643,10 +1644,11 @@ fn reactive_flare(
         ));
         // Of the attacks that would have hit while the bark was up, the
         // bark took these.
+        let bark_up = effect_up("Barkskin");
         let (would_hit, absorbed): (i64, i64) = conn.query_row(
             &format!(
-                "SELECT COALESCE(SUM(({LANDED} OR {ABSORBED}) AND a.bark_up = 1), 0),
-                    COALESCE(SUM({ABSORBED} AND a.bark_up = 1), 0)
+                "SELECT COALESCE(SUM(({LANDED} OR {ABSORBED}) AND {bark_up}), 0),
+                    COALESCE(SUM({ABSORBED} AND {bark_up}), 0)
                  FROM attacks a WHERE a.hunt_id {set} AND {INBOUND}"
             ),
             [],
@@ -1970,8 +1972,11 @@ fn gear_lines(
     }
     // By the item in hand: the hand whose item the flare named, else the
     // left, where a bow is held.
-    let hand = "CASE WHEN a.right_name = f.weapon THEN a.right_item ELSE a.left_item END";
-    let hand_name = "CASE WHEN a.right_name = f.weapon THEN a.right_name ELSE a.left_name END";
+    let right_name = "(SELECT n.name FROM names n WHERE n.id = a.right_gear)";
+    let left_name = "(SELECT n.name FROM names n WHERE n.id = a.left_gear)";
+    let hand = format!("CASE WHEN {right_name} = f.weapon THEN a.right_item ELSE a.left_item END");
+    let hand_name =
+        format!("CASE WHEN {right_name} = f.weapon THEN {right_name} ELSE {left_name} END");
     let mut stmt = conn.prepare(&format!(
         "SELECT {hand}, {hand_name}, COUNT(DISTINCT f.attack_id) FROM flares f
          JOIN attacks a ON a.id = f.attack_id
@@ -2064,11 +2069,11 @@ pub fn gear(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, 
     // Held: each item by id, in either hand, over our swings.
     let mut stmt = conn.prepare(&format!(
         "SELECT item, name, COUNT(*) FROM (
-            SELECT a.left_item AS item, a.left_name AS name FROM attacks a
-             WHERE a.hunt_id {set} AND a.ours = 1 AND a.left_item IS NOT NULL
+            SELECT a.left_item AS item, (SELECT n.name FROM names n WHERE n.id = a.left_gear) AS name
+             FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.left_item IS NOT NULL
             UNION ALL
-            SELECT a.right_item, a.right_name FROM attacks a
-             WHERE a.hunt_id {set} AND a.ours = 1 AND a.right_item IS NOT NULL)
+            SELECT a.right_item, (SELECT n.name FROM names n WHERE n.id = a.right_gear)
+             FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.right_item IS NOT NULL)
          GROUP BY item, name ORDER BY 3 DESC LIMIT 40"
     ))?;
     let held: Vec<(i64, String, i64)> = stmt
@@ -2131,8 +2136,9 @@ pub fn gear(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, 
     }
     // Worn over the hunts.
     let mut stmt = conn.prepare(&format!(
-        "SELECT w.name, w.exist_id, COUNT(DISTINCT w.hunt_id) FROM hunt_worn w
-         WHERE w.hunt_id {set} GROUP BY w.name, w.exist_id ORDER BY 3 DESC, w.name"
+        "SELECT n.name, w.exist_id, COUNT(DISTINCT w.hunt_id) FROM hunt_gear w
+         JOIN names n ON n.id = w.gear_id
+         WHERE w.hunt_id {set} AND w.slot = 'worn' GROUP BY n.name, w.exist_id ORDER BY 3 DESC, n.name"
     ))?;
     let worn: Vec<Vec<String>> = stmt
         .query_map([], |r| {
@@ -2159,11 +2165,12 @@ pub fn gear(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, 
 /// wall was up, beside the one in five the spell says; the lash that
 /// poisons over the blocks, beside its one in four; and whom it poisoned.
 fn thorns_lines(conn: &Connection, set: &str) -> Result<Vec<String>, Error> {
+    let thorns_up = effect_up("Wall of Thorns");
     let (came, blocked): (i64, i64) = conn.query_row(
         &format!(
             "SELECT COUNT(*), COALESCE(SUM(EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id
                 AND f.ours = 1 AND f.name = 'wthorns640_block')), 0)
-             FROM attacks a WHERE a.hunt_id {set} AND {INBOUND} AND a.thorns_up = 1"
+             FROM attacks a WHERE a.hunt_id {set} AND {INBOUND} AND {thorns_up}"
         ),
         [],
         |r| Ok((r.get(0)?, r.get(1)?)),
@@ -2212,5 +2219,148 @@ fn thorns_lines(conn: &Connection, set: &str) -> Result<Vec<String>, Error> {
     if !poisoned.is_empty() {
         lines.push(format!("Poisoned, by creature: {}", poisoned.join(", ")));
     }
+    Ok(lines)
+}
+
+/// What was up over a scope: each effect, in how many of the hunts, for
+/// how long against the hunts' length, from the intervals the hunts kept.
+///
+/// # Errors
+///
+/// The file cannot be read.
+pub fn effects(conn: &Connection, who: &Who, scope: &Scope) -> Result<Vec<String>, Error> {
+    let Some(hunts) = resolve(conn, who, scope)? else {
+        return Ok(vec!["No hunts recorded yet.".to_owned()]);
+    };
+    let set = hunts.sql_in();
+    let mut lines = vec![format!("=== EFFECTS - {} ===", hunts.label)];
+    let total: i64 = conn.query_row(
+        &format!(
+            "SELECT COALESCE(SUM(COALESCE(h.ended_at, (SELECT MAX(a.occurred_at) FROM attacks a WHERE a.hunt_id = h.id), h.started_at) - h.started_at), 0)
+             FROM hunts h WHERE h.id {set}"
+        ),
+        [],
+        |r| r.get(0),
+    )?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT n.kind, n.name, n.number, COUNT(DISTINCT e.hunt_id),
+            SUM(COALESCE(e.ended_at, (SELECT COALESCE(h.ended_at, (SELECT MAX(a.occurred_at) FROM attacks a WHERE a.hunt_id = h.id), h.started_at) FROM hunts h WHERE h.id = e.hunt_id)) - e.began_at)
+         FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id {set}
+         GROUP BY n.id ORDER BY n.kind, 5 DESC, n.name"
+    ))?;
+    let rows: Vec<Vec<String>> = stmt
+        .query_map([], |r| {
+            let kind: String = r.get(0)?;
+            let name: String = r.get(1)?;
+            let number: Option<i64> = r.get(2)?;
+            let in_hunts: i64 = r.get(3)?;
+            let up: i64 = r.get(4)?;
+            Ok(vec![
+                kind,
+                match number {
+                    Some(n) => format!("{name} ({n})"),
+                    None => name,
+                },
+                in_hunts.to_string(),
+                duration(Some(up)),
+                if total > 0 {
+                    pct(up, total)
+                } else {
+                    String::new()
+                },
+            ])
+        })?
+        .collect::<Result<_, _>>()?;
+    if rows.is_empty() {
+        lines.push("Nothing was seen up over these hunts.".to_owned());
+        return Ok(lines);
+    }
+    lines.push(format!(
+        "Over {} of hunting, {} hunts:",
+        duration(Some(total)),
+        hunts.ids.len()
+    ));
+    lines.extend(grid(&["Kind", "Effect", "Hunts", "Up for", "Share"], &rows));
+    Ok(lines)
+}
+
+/// A flare's rate with and without each effect that was up for some of
+/// the swings that could carry it and not for the rest: what changes the
+/// rate, by the hunts' own intervals.
+fn while_up_lines(
+    conn: &Connection,
+    hunts: &Hunts,
+    real: &str,
+    rode: &[String],
+    first_flight: bool,
+) -> Result<Vec<String>, Error> {
+    let set = hunts.sql_in();
+    let names = rode
+        .iter()
+        .map(|n| format!("'{}'", n.replace('\'', "''")))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let flight = if first_flight {
+        " AND (a.round IS NULL OR a.round <= 1)"
+    } else {
+        ""
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT DISTINCT n.id, n.name FROM hunt_effects e JOIN names n ON n.id = e.name_id
+         WHERE e.hunt_id {set} ORDER BY n.name"
+    ))?;
+    let effects: Vec<(i64, String)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?;
+    let mut rows = Vec::new();
+    for (id, name) in effects {
+        let up = format!(
+            "EXISTS (SELECT 1 FROM hunt_effects e WHERE e.hunt_id = a.hunt_id AND e.name_id = {id}
+                AND e.began_at <= a.occurred_at AND (e.ended_at IS NULL OR a.occurred_at < e.ended_at))"
+        );
+        let fired = "EXISTS (SELECT 1 FROM flares f WHERE f.attack_id = a.id AND f.ours = 1 AND f.name = ?1)";
+        let (swings_up, fired_up, swings, fired_all): (i64, i64, i64, i64) = conn.query_row(
+            &format!(
+                "SELECT COALESCE(SUM({up}), 0), COALESCE(SUM({up} AND {fired}), 0),
+                    COUNT(*), COALESCE(SUM({fired}), 0)
+                 FROM attacks a WHERE a.hunt_id {set} AND a.ours = 1 AND a.name IN ({names}){flight}"
+            ),
+            params![real],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )?;
+        if swings_up == 0 || swings_up == swings {
+            continue;
+        }
+        let swings_down = swings - swings_up;
+        let fired_down = fired_all - fired_up;
+        rows.push(vec![
+            name,
+            format!("{fired_up}/{swings_up}"),
+            pct(fired_up, swings_up),
+            format!("{fired_down}/{swings_down}"),
+            pct(fired_down, swings_down),
+        ]);
+    }
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut lines = vec![
+        String::new(),
+        "With and without what was up for part of the swings:".to_owned(),
+    ];
+    lines.extend(grid(
+        &[
+            "Effect",
+            "Up: procs/swings",
+            "Rate",
+            "Down: procs/swings",
+            "Rate",
+        ],
+        &rows,
+    ));
     Ok(lines)
 }

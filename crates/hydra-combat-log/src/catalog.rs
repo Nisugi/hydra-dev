@@ -120,6 +120,12 @@ pub const CATALOG: &[Entry] = &[
         takes: Takes::Scope,
     },
     Entry {
+        name: "Effects",
+        words: "effects",
+        blurb: "What was up over the hunts: each spell, buff, debuff and cooldown, for how long",
+        takes: Takes::Scope,
+    },
+    Entry {
         name: "Gear",
         words: "gear",
         blurb: "What the swings were made with: each item held and the flares seen on it, the gauntlets' flares, the items worn",

@@ -219,6 +219,8 @@ pub struct GameState {
     gemstones_published: u64,
     /// The worn list's generation last carried on a chunk's facts.
     worn_published: u64,
+    /// The effects as last carried on a chunk's facts, the bark among them.
+    effects_published: Option<std::sync::Arc<Vec<effects::ActiveEffect>>>,
     /// Barkskin is up: it shows no bar while up, only its cooldown after,
     /// so it is read off its lines, from the one that forms it to the one
     /// that disintegrates it or crumbles it.
