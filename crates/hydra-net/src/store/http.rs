@@ -123,7 +123,8 @@ pub async fn visit(account: &str, password: &str, family: Family) -> Result<Visi
         .send()
         .await
         .map_err(|e| failed(format!("sign-in: {}", e.without_url())))?;
-    let signed = page::read(&text(response).await?);
+    let html = text(response).await?;
+    let signed = page::read(&html);
     if !page::signed_in(&signed, account) {
         return Err(Failure {
             why: if page::asks_to_sign_in(&signed) {
@@ -134,7 +135,9 @@ pub async fn visit(account: &str, password: &str, family: Family) -> Result<Visi
             refused: page::asks_to_sign_in(&signed),
         });
     }
-    if page::is_waiting(&signed.message) {
+    // Taken for the month, or never offered (an account with no
+    // subscription has no bonus): nothing to claim, and nothing is posted.
+    if page::is_waiting(&signed.message) || !page::offers_claim(&html) {
         return Ok(Visit {
             claimed: false,
             message: signed.message,

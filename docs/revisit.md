@@ -668,9 +668,11 @@ An item that teleports between the places is not used.
   claimed on a schedule (`hydra-table` `reward_claim`, `store_claim`). None of it is run
   live, and no test reaches the game or the store, so the login in `reward_claim::claim_one`
   and the visit in `hydra_net::store::visit` are the parts only a live run proves. The
-  store's pages are read by the marks they carry (`#login`, `.RewardMessage`,
-  `.balance`); the wording and date format of its "Next subscription bonus" message are
-  not seen. `page::next_available` reads the usual forms, and when it finds none the
-  account is visited again after a day. Save one real response and add it to the page
+  store's pages are read by the marks they carry (`#login`, `.RewardMessage`, `.balance`),
+  checked against a signed-in page saved on 2026-10-20; the countdown it shows (`Next
+  Subscription Bonus in 3d, 20h`) is read by `page::next_in`. Not yet seen: the page
+  when the bonus is claimable (the claim form is taken to carry `/Store/ClaimReward`),
+  the answer to the claim post, and a page for an account with no subscription. Save
+  each and add it to the page
   tests. The recorder joins its session just after it is made; the login lines come well
   after the connection opens, so none should be missed, but a first live login is the check.

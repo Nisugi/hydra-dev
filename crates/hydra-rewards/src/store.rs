@@ -42,9 +42,14 @@ pub fn kept(account: &str, family: Family, visit: &Visit, now: i64) -> StoreVisi
     } else {
         Some(visit.message.as_str())
     };
-    let next_at = telling
-        .and_then(|message| page::next_available(message, eastern::date(now)))
-        .map(eastern::midnight);
+    // The store counts down (`in 3d, 20h`) and leaves off what is left over
+    // in its smallest unit, which the margin covers; a date, should it write
+    // one, is the Eastern day's start.
+    let next_at = telling.and_then(|message| {
+        page::next_in(message)
+            .map(|(seconds, margin)| now + seconds + margin)
+            .or_else(|| page::next_available(message, eastern::date(now)).map(eastern::midnight))
+    });
     StoreVisit {
         account: account.to_owned(),
         game: family.code().to_owned(),
@@ -94,6 +99,20 @@ mod tests {
         let seen = visit(1_000, None);
         assert!(!due(Some(&seen), 1_000 + UNTOLD - 1));
         assert!(due(Some(&seen), 1_000 + UNTOLD));
+    }
+
+    #[test]
+    fn the_stores_countdown_is_kept_as_a_time() {
+        let now = 1_800_000_000;
+        let waiting = Visit {
+            claimed: false,
+            message: "Next Subscription Bonus in 3d, 20h".to_owned(),
+            balance: "778".to_owned(),
+            next_message: None,
+        };
+        let kept = kept("nisugi", Family::Gs, &waiting, now);
+        // Three days and twenty hours, and the hour the store left off.
+        assert_eq!(kept.next_at, Some(now + 3 * 86_400 + 20 * 3_600 + 3_600));
     }
 
     #[test]

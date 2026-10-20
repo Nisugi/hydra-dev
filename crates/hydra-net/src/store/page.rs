@@ -3,10 +3,10 @@
 //!
 //! The pages are read by what the store marks them with (`id="login"`,
 //! `class="RewardMessage"`, `class="balance"`), as the trainer's page is.
-//! What the message says when the month's bonus is already taken -- `Next
-//! subscription bonus ...` and a date -- is read for the date, in the forms
-//! a date is written in; no date found is not an error, the caller looks
-//! again later.
+//! What the message says when the month's bonus is already taken is `Next
+//! Subscription Bonus in 3d, 20h`: a countdown, read by [`next_in`]. A date
+//! in the message is read too ([`next_available`]), should the store ever
+//! write one; no time found is not an error, the caller looks again later.
 
 use crate::eastern::{self, Date};
 
@@ -67,6 +67,60 @@ pub fn is_waiting(message: &str) -> bool {
 #[must_use]
 pub fn is_claimed(message: &str) -> bool {
     message.trim().to_ascii_lowercase().starts_with("claimed")
+}
+
+/// How long the message says it is until the next bonus, as `(seconds,
+/// margin)`: `Next Subscription Bonus in 3d, 20h` is 3 days and 20 hours.
+///
+/// The store counts down in days, hours and minutes and drops what is left
+/// over, so the bonus may be up to one unit of the smallest shown later than
+/// the count says. `margin` is that unit, at most an hour: wait the seconds
+/// and the margin, and the bonus is there.
+#[must_use]
+pub fn next_in(message: &str) -> Option<(i64, i64)> {
+    let lowered = message.to_ascii_lowercase();
+    let counted = lowered.split_once(" in ")?.1;
+    let bytes = counted.as_bytes();
+    let (mut seconds, mut margin, mut at) = (0_i64, 0_i64, 0);
+    let mut found = false;
+    while at < bytes.len() {
+        if !bytes[at].is_ascii_digit() {
+            at += 1;
+            continue;
+        }
+        let start = at;
+        while at < bytes.len() && bytes[at].is_ascii_digit() {
+            at += 1;
+        }
+        let amount: i64 = counted[start..at].parse().ok()?;
+        let mut unit_at = at;
+        if bytes.get(unit_at) == Some(&b' ') {
+            unit_at += 1;
+        }
+        let unit = bytes.get(unit_at).copied();
+        let after = bytes.get(unit_at + 1).copied();
+        if after.is_some_and(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        let (each, step) = match unit {
+            Some(b'd') => (86_400, 3_600),
+            Some(b'h') => (3_600, 3_600),
+            Some(b'm') => (60, 60),
+            Some(b's') => (1, 1),
+            _ => continue,
+        };
+        seconds += amount * each;
+        margin = step;
+        found = true;
+        at = unit_at + 1;
+    }
+    found.then_some((seconds, margin))
+}
+
+/// Whether the page offers the bonus to claim: the claim form is on it.
+#[must_use]
+pub fn offers_claim(html: &str) -> bool {
+    html.contains("/Store/ClaimReward")
 }
 
 /// The date a message names, `today` being the Eastern date it is read on.
@@ -287,6 +341,64 @@ mod tests {
         assert!(is_waiting(&page.message));
         assert!(!asks_to_sign_in(&page));
         assert!(asks_to_sign_in(&read(r#"<a id="login">Sign In</a>"#)));
+    }
+
+    /// The signed-in page as the store sent it, cut down to what is read.
+    const REAL: &str = r#"<div id="login">
+            <div class="login_wrapper">
+                    <div class="login sans_serif">
+WHYARETHERENOUSERNAMES3                             |
+<a href="/Account/SignOut">SIGN OUT</a>                    </div>
+                    <div class="logo"><a href="https://www.play.net"><img src="x.png"></a></div>
+            </div>
+        </div>
+                                <div class="balance centered"><h1><span class="blue" id="side_balance">778</span><img src="https://www.play.net/images/layout/store/icons/sc_icon_28_w.png"></h1></div>
+    <h1 class="RewardMessage centered sans_serif">Next Subscription Bonus in 3d, 20h</h1>
+
+    <h1 class="balance centered sans_serif">You Have <span class="blue">778</span><img src="https://www.play.net/images/layout/store/icons/sc_icon_28_w.png">!</h1>"#;
+
+    #[test]
+    fn the_real_page_is_read() {
+        let page = read(REAL);
+        assert_eq!(page.message, "Next Subscription Bonus in 3d, 20h");
+        assert_eq!(page.balance, "778");
+        assert!(signed_in(&page, "whyaretherenousernames3"));
+        assert!(!asks_to_sign_in(&page));
+        assert!(is_waiting(&page.message));
+        assert!(!offers_claim(REAL));
+    }
+
+    #[test]
+    fn a_countdown_is_read_in_its_units() {
+        let day = 86_400;
+        for (message, seconds, margin) in [
+            (
+                "Next Subscription Bonus in 3d, 20h",
+                3 * day + 20 * 3600,
+                3600,
+            ),
+            ("Next Subscription Bonus in 20h", 20 * 3600, 3600),
+            ("Next Subscription Bonus in 1d", day, 3600),
+            ("Next Subscription Bonus in 1h, 5m", 3600 + 300, 60),
+            ("Next Subscription Bonus in 45m", 2700, 60),
+            ("Next Subscription Bonus in 0h", 0, 3600),
+        ] {
+            assert_eq!(next_in(message), Some((seconds, margin)), "{message}");
+        }
+        for message in [
+            "Next Subscription Bonus soon",
+            "Next Subscription Bonus on 10 March",
+            "",
+        ] {
+            assert_eq!(next_in(message), None, "{message}");
+        }
+    }
+
+    #[test]
+    fn the_claim_form_is_what_offers_the_bonus() {
+        assert!(offers_claim(
+            r#"<form action="/Store/ClaimReward" method="post"><input name="game"></form>"#
+        ));
     }
 
     #[test]

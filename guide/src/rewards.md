@@ -71,8 +71,11 @@ signs in to the store at `store.play.net` and claims the month's Simucoins
 for each account. Signing in to the store does not disturb a character
 playing, so it does not wait for anyone to be idle.
 
-The store says when the next one comes. Hydra keeps that date in the ledger
-and goes back when it arrives; it does not look every day. If the store does
-not name a date Hydra can read, it looks again after a day. The log line
+The store says when the next one comes, as a countdown on its page: *Next
+Subscription Bonus in 3d, 20h*. Hydra adds that to the time of its visit,
+and an hour for what the store leaves off, keeps the result in the ledger and
+goes back when it arrives; it does not look every day. If the store says
+nothing Hydra can read, or offers no bonus (an account with no subscription),
+it looks again after a day. The log line
 `[store] ...` says what was claimed, and `.rewards store` shows the last
 claim, the balance and the next date for each account.
