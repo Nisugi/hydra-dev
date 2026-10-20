@@ -552,10 +552,56 @@ fn general_rows(
         sorting.long_names,
         true,
     );
-    let mut rows = vec![symbol, lich, tags, sorter, width, long];
+    let mut rows = vec![
+        heading("Commands"),
+        symbol,
+        lich,
+        heading("The room"),
+        tags,
+        sorter,
+        width,
+        long,
+        heading("History and scrollback"),
+    ];
     rows.extend(history_rows(kept));
     rows.extend(scrollback_rows(scrollback));
     rows
+}
+
+/// A heading over the rows after it.
+fn heading(label: &str) -> Row {
+    Row {
+        key: format!("heading:{}", label.to_lowercase().replace(' ', "_")),
+        label: label.to_owned(),
+        help: String::new(),
+        kind: RowKind::Heading,
+        value: Value::Unset,
+        here: false,
+        from: None,
+    }
+}
+
+/// A logged feed as a player calls it: the window it fills, where one does.
+fn feed_name(feed: &str) -> String {
+    match feed {
+        MAIN => "The story".to_owned(),
+        COMMANDS => "Commands typed".to_owned(),
+        NOTICES => "Hydra's own lines".to_owned(),
+        "thoughts" => "Thoughts".to_owned(),
+        "room" => "The room".to_owned(),
+        "inv" => "Inventory".to_owned(),
+        "bounty" => "Bounty".to_owned(),
+        "society" => "Society".to_owned(),
+        "charprofile" => "Character profile".to_owned(),
+        "Spells" => "Spells".to_owned(),
+        other => {
+            let mut word = other.to_owned();
+            if let Some(first) = word.get_mut(0..1) {
+                first.make_ascii_uppercase();
+            }
+            word
+        }
+    }
 }
 
 /// The General page's rows for the scrollback: how many lines the story
@@ -759,25 +805,30 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
             TEXT_FEEDS.iter().all(|(known, _)| known != feed) && !READOUTS.contains(&feed.as_str())
         })
         .map(|feed| (feed.as_str(), "a stream the file names"));
-    [archive, keep]
-        .into_iter()
-        .chain(
-            TEXT_FEEDS
-                .iter()
-                .copied()
-                .chain(readouts)
-                .chain(named)
-                .map(|(feed, what)| {
-                    toggle(
-                        feed,
-                        &format!("Log {feed}"),
-                        &format!("Write {what} to the player log."),
-                        log.feeds.get(feed).copied(),
-                        default.wants(feed),
-                    )
-                }),
-        )
-        .collect()
+    [
+        heading("Keeping logs"),
+        archive,
+        keep,
+        heading("What is logged"),
+    ]
+    .into_iter()
+    .chain(
+        TEXT_FEEDS
+            .iter()
+            .copied()
+            .chain(readouts)
+            .chain(named)
+            .map(|(feed, what)| {
+                toggle(
+                    feed,
+                    &feed_name(feed),
+                    &format!("Write {what} to the player log, under the tag {feed}."),
+                    log.feeds.get(feed).copied(),
+                    default.wants(feed),
+                )
+            }),
+    )
+    .collect()
 }
 
 /// The *Theme* page's rows: the theme, Hydra's own unless chosen, and the
