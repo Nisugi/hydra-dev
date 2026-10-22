@@ -43,13 +43,17 @@ fn arranging<'a>() -> Harness<'a, Scene> {
     harness
 }
 
-/// Arrange is a switch on the top bar, lit while it is on: on, each cell of
-/// a custom window shows its widget's name; off again, none does. A new
-/// custom window turns it on, and the same switch turns it off.
+/// Arrange put on the top bar is a switch there, lit while it is on: on,
+/// each cell of a custom window shows its widget's name; off again, none
+/// does. A new custom window turns it on, and the same switch turns it off.
 #[test]
 fn arrange_from_the_top_bar_shows_each_cell_by_name() {
     let mut harness = harness();
     harness.run();
+    bar_with(
+        &mut harness,
+        &[titlebar::Item::Arrange, titlebar::Item::Layout],
+    );
     assert!(
         harness.query_by_label("Right hand").is_none(),
         "off at first"
@@ -67,7 +71,7 @@ fn arrange_from_the_top_bar_shows_each_cell_by_name() {
 
     harness.get_by_label("Layout").click();
     harness.run();
-    harness.get_by_label("New custom window").click();
+    harness.get_by_label("Custom window").click();
     harness.run();
     assert!(harness.state().play.arranging, "a new window turns it on");
     harness.get_by_label("Arrange").click();
@@ -217,9 +221,8 @@ fn a_window_dropped_on_a_custom_window_joins_it_only_when_arranging() {
 fn a_new_custom_window_comes_empty_and_arranging() {
     let mut harness = harness();
     harness.run();
-    harness.get_by_label("Layout").click();
-    harness.run();
-    harness.get_by_label("New custom window").click();
+    open_layout(&mut harness);
+    harness.get_by_label("Custom window").click();
     harness.run();
     harness.run();
     assert!(harness.state().play.arranging);
@@ -418,11 +421,16 @@ fn a_click_on_a_window_drawn_off_its_place_shows_no_grid() {
 }
 
 /// Locked, no window moves: a drag leaves each where it was, Arrange cannot
-/// be turned on, and the lock is kept with the layout.
+/// be turned on, and the lock is kept with the layout. (Lock and Arrange
+/// put on the bar.)
 #[test]
 fn a_locked_window_stays_where_it_is() {
     let mut harness = harness();
     harness.run();
+    bar_with(
+        &mut harness,
+        &[titlebar::Item::Lock, titlebar::Item::Arrange],
+    );
     harness.get_by_label("Lock").click();
     harness.run();
     assert!(layout(&harness).locked);

@@ -298,11 +298,11 @@ impl Editor {
                 });
                 ui.end_row();
                 ui.label("Key")
-                    .on_hover_text("A key that runs it, written as the Keys page writes one: F5, Ctrl+Numpad8. A keybind on the same key wins over it.");
+                    .on_hover_text("A key that runs it, written as the Keybinds page writes one: F5, Ctrl+Numpad8. A keybind on the same key wins over it.");
                 self.key(ui);
                 ui.end_row();
                 ui.label("Set")
-                    .on_hover_text("The macro set the key is in, 0 to 9, as the Keys page switches them; every set, the key runs it whichever is in use");
+                    .on_hover_text("The macro set the key is in, 0 to 9, as the Keybinds page switches them; every set, the key runs it whichever is in use");
                 let set = self.draft.set;
                 egui::ComboBox::from_id_salt("macro-set")
                     .selected_text(set.map_or_else(|| "every set".to_owned(), |set| set.to_string()))

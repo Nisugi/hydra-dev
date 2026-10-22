@@ -75,8 +75,6 @@ pub(crate) struct HubView<'a> {
     pub(crate) listing: Option<&'a Listing>,
     /// What the binary answered the last request, while it is shown.
     pub(crate) said: Option<&'a str>,
-    /// Where the web page's server is, while it is wanted.
-    pub(crate) web_at: Option<&'a crate::WebAt>,
     /// A newer release, once one is out, and how far it has come.
     pub(crate) update: Option<&'a Update>,
     /// The design every character's card is drawn from (`crate::card`).
@@ -104,8 +102,6 @@ pub(crate) struct Hub {
     told: Option<String>,
     /// Each live card shows how quick its window is.
     pub(crate) perf: bool,
-    /// The web page's address and its code are shown.
-    web: bool,
     /// Asking whether to restart Hydra now, characters playing: whether
     /// to start them again afterwards, as the box says.
     restarting: Option<bool>,
@@ -128,6 +124,19 @@ impl Hub {
 pub(crate) const SHUT_DOWN_QUESTION: &str = "Shut Hydra down? Every character will quit.";
 
 impl Hub {
+    /// The hub's Menu: Performance switched here; anything else chosen,
+    /// asked.
+    fn menu(&mut self, ui: &mut egui::Ui) -> Option<HubAction> {
+        let place = crate::main_menu::Place::Hub { perf: self.perf };
+        match crate::main_menu::show(ui, place)? {
+            crate::main_menu::Choice::Performance(on) => {
+                self.perf = on;
+                None
+            }
+            choice => Some(HubAction::Menu(choice)),
+        }
+    }
+
     /// Draw the hub over `view`, and return what the player asked for, if
     /// anything.
     pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &HubView<'_>) -> Option<HubAction> {
@@ -159,26 +168,13 @@ impl Hub {
                         asked = Some(HubAction::Ask(HubRequest::Shutdown));
                     }
                 }
-                let web = crate::main_menu::Web::Shown {
-                    on: &mut self.web,
-                    served: view.web_at.is_some(),
-                };
-                match crate::main_menu::show(ui, self.perf, web) {
-                    Some(crate::main_menu::Choice::Performance(on)) => self.perf = on,
-                    Some(choice) => asked = Some(HubAction::Menu(choice)),
-                    None => {}
-                }
+                asked = asked.take().or(self.menu(ui));
             });
         });
         if let Some(update) = view.update
             && let Some(action) = update_line(ui, update, &live, &mut self.restarting)
         {
             asked = Some(action);
-        }
-        if self.web
-            && let Some(at) = view.web_at
-        {
-            web_page(ui, at);
         }
         if self.confirming {
             ui.horizontal(|ui| {
@@ -577,7 +573,6 @@ pub(crate) mod tests {
                     teams: &[],
                     listing: scene.listing.as_ref(),
                     said: None,
-                    web_at: None,
                     update: scene.update.as_ref(),
                     card: &design,
                 };
@@ -613,7 +608,6 @@ pub(crate) mod tests {
                     teams: &[],
                     listing: None,
                     said: None,
-                    web_at: None,
                     update: None,
                     card: &design,
                 };
@@ -679,7 +673,6 @@ pub(crate) mod tests {
                     teams: &[],
                     listing: None,
                     said: None,
-                    web_at: None,
                     update: None,
                     card: &design,
                 };
@@ -799,7 +792,6 @@ pub(crate) mod tests {
                     teams: &[],
                     listing: None,
                     said: None,
-                    web_at: None,
                     update: Some(&update),
                     card: &design,
                 };
@@ -836,22 +828,32 @@ pub(crate) mod tests {
         );
     }
 
-    /// The Menu holds Hydra's editors, its settings and its tools: one
-    /// chosen is asked for, and the menu closes.
+    /// The hub's Menu holds the editors under *Editors*, the Explorer, the
+    /// Reports, Settings, Pair and Performance, and no play window's
+    /// Layout or Logs: one chosen is asked for, and the menu closes.
     #[test]
     fn the_menu_opens_an_editor() {
         use crate::main_menu::Choice;
-        use crate::settings_menu::{Outside, Tool};
+        use crate::settings_menu::Tool;
         let mut harness = harness(Tab::Live);
-        assert!(harness.query_by_label("Map").is_none(), "in the menu");
+        assert!(harness.query_by_label("Explorer").is_none(), "in the menu");
         harness.get_by_label("Menu").click();
         harness.run();
-        for name in crate::main_menu::tests::ENTRIES {
-            assert!(harness.query_by_label(name).is_some(), "{name}");
+        // (a list's entry, Editors, is named with its arrow after it)
+        for name in crate::main_menu::tests::hub_entries() {
+            assert!(harness.query_by_label_contains(name).is_some(), "{name}");
         }
-        harness.get_by_label("Map").click();
+        for name in ["Layout", "Logs", "Survey"] {
+            if name == "Survey" && crate::main_menu::SURVEY {
+                continue;
+            }
+            assert!(harness.query_by_label(name).is_none(), "{name}");
+        }
+        harness.get_by_label("Explorer").click();
         harness.run();
         harness.get_by_label("Menu").click();
+        harness.run();
+        harness.get_by_label_contains("Editors").click();
         harness.run();
         harness.get_by_label("Triggers").click();
         harness.run();
@@ -859,7 +861,7 @@ pub(crate) mod tests {
             harness.state().asked,
             [
                 HubAction::Menu(Choice::Open(Tool::Map)),
-                HubAction::Menu(Choice::Settings(Some(Outside::Triggers)))
+                HubAction::Menu(Choice::Editor(crate::editors_menu::Editor::Triggers))
             ]
         );
         assert!(harness.query_by_label("Triggers").is_none(), "closed");

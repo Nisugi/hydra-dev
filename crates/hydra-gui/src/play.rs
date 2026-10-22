@@ -40,10 +40,10 @@ use egui::Id;
 use hydra_session::{Snapshot, State};
 use hydra_ui::{History, Story};
 
-use crate::layout::{Drawers, Guides, Layout, Zones};
+use crate::layout::{Drawers, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
-pub(crate) use options::{PREFIX as WIDGET_PAGE, Pictures, thresholds};
+pub(crate) use options::{DRAWERS_PAGE, PREFIX as WIDGET_PAGE, Pictures, thresholds};
 
 pub(crate) use hydra_ui::game_line;
 
@@ -141,8 +141,6 @@ pub(crate) struct PlayView<'a> {
     pub(crate) symbol: Option<char>,
     /// Its commands' first words, which Tab completes after the symbol.
     pub(crate) commands: &'a [String],
-    /// The Menu's *Performance* switch is on.
-    pub(crate) perf: bool,
 }
 
 /// A play window's own state, which outlives a frame.
@@ -415,15 +413,13 @@ impl Play {
 
     /// What the top bar asked, done: whether the layout changed, and what
     /// the window is to do.
-    fn top_done(
-        &mut self,
-        top: Option<draw::Top>,
-        guides: Guides,
-        drawers: Drawers,
-    ) -> (bool, Option<Asked>) {
+    fn top_done(&mut self, top: Option<draw::Top>, drawers: Drawers) -> (bool, Option<Asked>) {
         let asked = match top {
-            Some(draw::Top::Keys) => Asked::Settings(Some(crate::settings_menu::KEYS.to_owned())),
+            Some(draw::Top::Keys) => Asked::Menu(crate::main_menu::Choice::Editor(
+                crate::editors_menu::Editor::Keybinds,
+            )),
             Some(draw::Top::Settings) => Asked::Settings(None),
+            Some(draw::Top::LayoutSettings) => Asked::Settings(Some(titlebar::PAGE.to_owned())),
             Some(draw::Top::ReloadKeys) => Asked::ReloadKeys,
             Some(draw::Top::Log) => Asked::Log,
             Some(draw::Top::Menu(choice)) => Asked::Menu(choice),
@@ -435,24 +431,6 @@ impl Play {
             Some(draw::Top::Fit) => {
                 self.layout = None;
                 return (true, None);
-            }
-            Some(draw::Top::FitHere) => {
-                // Through the zones the windows were last drawn by: the
-                // frame before, in the same area.
-                let area = self.zones.area();
-                let done = area.is_finite()
-                    && self.layout.as_mut().is_some_and(|layout| {
-                        layout.fit_to(area, &self.zones);
-                        true
-                    });
-                return (done, None);
-            }
-            Some(draw::Top::Grid) => {
-                let layout = self.layout.as_mut();
-                return (
-                    layout.map(|layout| layout.set_guides(guides)).is_some(),
-                    None,
-                );
             }
             Some(draw::Top::Drawers) => {
                 let layout = self.layout.as_mut();
@@ -764,10 +742,6 @@ impl Play {
     /// and what the window is to do.
     fn top_bar(&mut self, ui: &mut egui::Ui, view: &PlayView<'_>) -> (bool, Option<Asked>) {
         let session = self.session;
-        let mut guides = self
-            .layout
-            .as_ref()
-            .map_or_else(Guides::default, Layout::guides);
         let unsaved = self
             .unsaved
             .clone()
@@ -793,7 +767,7 @@ impl Play {
                     ui,
                     view,
                     &title,
-                    (&mut guides, &mut drawers),
+                    &mut drawers,
                     (&mut arranging, &mut locked),
                     unsaved.as_deref(),
                 )
@@ -809,7 +783,7 @@ impl Play {
             layout.locked = locked;
             self.save();
         }
-        self.top_done(top, guides, drawers)
+        self.top_done(top, drawers)
     }
 
     /// The command input at the window's foot: Enter sends. Up and down

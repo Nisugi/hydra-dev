@@ -1,174 +1,211 @@
-//! The *Menu*: Hydra's editors, its settings, its tools and the
-//! *Performance* switch, the same at the hub's header and on a play
-//! window's title bar, so each reaches everything with the other closed.
+//! The *Menu*: everything Hydra opens, the same at the hub's header and on
+//! a play window's title bar, so each reaches everything with the other
+//! closed. *Editors*, a list of every editor; on a play window *Layout*,
+//! its layout's own entries, and *Logs*, its character's; *Explorer*, the
+//! map and the bestiary; *Reports*; *Settings*; and *Pair*, the web page's
+//! address and the code a phone scans. The hub has *Performance* too. The
+//! room survey's entry is in a build with the `survey` feature alone, a
+//! tool for working on Hydra.
 //!
-//! An editor opens as a page of Settings: from a play window, at its
-//! character; from the hub, at whoever's settings were shown. The Map and
-//! the Survey open as windows of their own. *Web page* is a switch on the
-//! hub, which shows the address and its code in place; elsewhere it opens
-//! Settings at the web page's own page.
+//! An editor opens in the Editors window: from a play window, working for
+//! its character; from the hub, for whomever it worked for.
 
-use crate::settings_menu::{Outside, Tool};
+use crate::editors_menu::Editor;
+use crate::settings_menu::Tool;
+
+/// Whether the room survey is offered: its entry, and so its window.
+pub(crate) const SURVEY: bool = cfg!(feature = "survey");
 
 /// What the Menu was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Choice {
-    /// Settings, at this page when one is named.
-    Settings(Option<Outside>),
+    /// Settings.
+    Settings,
+    /// The Pair window: the web page's address and its code.
+    Pair,
+    /// The Editors window, at this editor.
+    Editor(Editor),
     /// A window of its own.
     Open(Tool),
     /// Each live card on the hub shows how quick its window is, or no
     /// longer does.
     Performance(bool),
+    /// One of a play window's *Layout* entries: asked of the window itself.
+    Layout(LayoutAsk),
 }
 
-/// The *Web page* entry: a switch where the address can be shown in place,
-/// or an entry opening its page.
-pub(crate) enum Web<'a> {
-    /// The address and its code are shown in place while on; offered only
-    /// while the page is `served`.
-    Shown {
-        /// Shown now.
-        on: &'a mut bool,
-        /// The web page is served.
-        served: bool,
+/// What a play window's *Layout* entries ask of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LayoutAsk {
+    /// The list of widgets to add.
+    AddWidget,
+    /// A new custom window.
+    NewCustom,
+    /// The layout laid out afresh.
+    Afresh,
+    /// Settings at the window's own page: its title bar and its arranging.
+    Settings,
+}
+
+/// Where the Menu stands, and what it offers there.
+pub(crate) enum Place<'a> {
+    /// The hub's header: *Performance*, `perf` whether it is on.
+    Hub { perf: bool },
+    /// A play window's title bar: its *Layout* entries, Arrange and Lock
+    /// switching `arranging` and `locked` at once.
+    Play {
+        arranging: &'a mut bool,
+        locked: &'a mut bool,
     },
-    /// Settings at the web page's page.
-    Page,
 }
 
-/// The Menu's button, its entries in the order read when opened, and what
-/// one chosen asked: `perf`, whether *Performance* is on now.
-pub(crate) fn show(ui: &mut egui::Ui, perf: bool, web: Web<'_>) -> Option<Choice> {
-    // Shared by the entries and the switch, each of which may set it.
-    let asked = std::cell::Cell::new(None);
+/// What *Pair* is for, as its hover says.
+const PAIR: &str = "The web page's address, and a code a phone scans to open it";
+
+/// The Menu's button at `place`, its entries in the order read when opened,
+/// and what one chosen asked.
+pub(crate) fn show(ui: &mut egui::Ui, place: Place<'_>) -> Option<Choice> {
+    let mut asked = None;
     ui.menu_button("Menu", |ui| {
-        let open = |ui: &mut egui::Ui, name: &str, hover: &str, choice: Choice| {
-            if ui.button(name).on_hover_text(hover).clicked() {
-                asked.set(Some(choice));
-                ui.close();
+        ui.menu_button("Editors", |ui| {
+            for editor in Editor::ALL {
+                let choice = Choice::Editor(editor);
+                entry(ui, (editor.title(), editor.hover()), choice, &mut asked);
             }
-        };
-        let (before, after) = entries();
-        for (name, hover, choice) in before {
-            open(ui, name, hover, choice);
-        }
-        let mut on = perf;
-        if ui
-            .checkbox(&mut on, "Performance")
-            .on_hover_text(
-                "How quick each character's window is, stage by stage, on its hub card; \
-                 logged every 10 seconds while on, in the data folder's perf folder",
-            )
-            .changed()
-        {
-            asked.set(Some(Choice::Performance(on)));
-            ui.close();
-        }
-        for (name, hover, choice) in after {
-            open(ui, name, hover, choice);
-        }
-        let hover = "The web page's address, and a code a phone scans to open it";
-        match web {
-            Web::Shown { on, served } => {
+        });
+        match place {
+            Place::Play { arranging, locked } => {
+                ui.menu_button("Layout", |ui| {
+                    if let Some(ask) = layout_entries(ui, arranging, locked) {
+                        asked = Some(Choice::Layout(ask));
+                    }
+                });
+                let logs = ("Logs", "What this character has read, kept a file a day");
+                entry(ui, logs, Choice::Open(Tool::Log), &mut asked);
+                shared(ui, &mut asked);
+            }
+            Place::Hub { perf } => {
+                shared(ui, &mut asked);
+                let mut on = perf;
                 if ui
-                    .add_enabled(served, egui::Checkbox::new(on, "Web page"))
-                    .on_hover_text(hover)
-                    .on_disabled_hover_text(
-                        "The web page is not served: Settings, on the Window page, switches \
-                         it on",
+                    .checkbox(&mut on, "Performance")
+                    .on_hover_text(
+                        "How quick each character's window is, stage by stage, on its hub card; \
+                         logged every 10 seconds while on, in the data folder's perf folder",
                     )
                     .changed()
                 {
+                    asked = Some(Choice::Performance(on));
                     ui.close();
                 }
             }
-            Web::Page => open(ui, "Web page", hover, Choice::Settings(Some(Outside::Web))),
+        }
+        if SURVEY {
+            let survey = (
+                "Survey",
+                "The map a survey is making, drawn as its rooms are walked",
+            );
+            entry(ui, survey, Choice::Open(Tool::Survey), &mut asked);
         }
     });
-    asked.into_inner()
+    asked
 }
 
-/// One entry: its name, its hover, and what it asks.
-type Entry = (&'static str, &'static str, Choice);
+/// The entries the hub and a play window share after their own: Explorer,
+/// Reports, Settings and Pair.
+fn shared(ui: &mut egui::Ui, asked: &mut Option<Choice>) {
+    let explorer = (
+        "Explorer",
+        "The whole map, any area, a room found and where everyone stands; and the \
+         bestiary",
+    );
+    entry(ui, explorer, Choice::Open(Tool::Map), asked);
+    let reports = (
+        "Reports",
+        "Every report the ledger answers, for any character",
+    );
+    entry(ui, reports, Choice::Open(Tool::Reports), asked);
+    let settings = ("Settings", "Hydra's own settings, and each character's");
+    entry(ui, settings, Choice::Settings, asked);
+    entry(ui, ("Pair", PAIR), Choice::Pair, asked);
+}
 
-/// The entries before the *Performance* switch, and those after it, in
-/// the order read.
-fn entries() -> ([Entry; 5], [Entry; 5]) {
-    let page = |page| Choice::Settings(Some(page));
-    let before = [
-        (
-            "Cards",
-            "What every character's card on the hub shows, and how it is laid out",
-            page(Outside::Cards),
-        ),
-        (
-            "Hotbars",
-            "Your own bars of buttons, restyled by the character's state",
-            page(Outside::Hotbars),
-        ),
-        (
-            "Macros",
-            "Chains of commands with the logic, each a key, a word and a button",
-            page(Outside::Macros),
-        ),
-        (
-            "Map",
-            "The whole map: any area, a room found, and where everyone stands",
-            Choice::Open(Tool::Map),
-        ),
-        (
-            "Packs",
-            "Pictures to fetch: frames, the Injuries doll, compasses",
-            page(Outside::Packs),
-        ),
-    ];
-    let after = [
-        (
-            "Reports",
-            "Every report the ledger answers, for any character",
-            Choice::Open(Tool::Reports),
-        ),
-        (
-            "Settings",
-            "Hydra's own settings, the keys, and each character's",
-            Choice::Settings(None),
-        ),
-        (
-            "Survey",
-            "The map a survey is making, drawn as its rooms are walked",
-            Choice::Open(Tool::Survey),
-        ),
-        (
-            "Themes",
-            "Make a theme: its colours and its shape",
-            page(Outside::Themes),
-        ),
-        (
-            "Triggers",
-            "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
-             a command sent",
-            page(Outside::Triggers),
-        ),
-    ];
-    (before, after)
+/// One entry, `(name, hover)`: chosen, `choice` is asked and the menu
+/// closes.
+fn entry(
+    ui: &mut egui::Ui,
+    (name, hover): (&str, &str),
+    choice: Choice,
+    asked: &mut Option<Choice>,
+) {
+    if ui.button(name).on_hover_text(hover).clicked() {
+        *asked = Some(choice);
+        ui.close();
+    }
+}
+
+/// A play window's *Layout* entries, in a menu: a widget or a custom window
+/// added, the layout laid out afresh, Arrange and Lock switched at once,
+/// and the window's own page in Settings. What one asked of the window.
+pub(crate) fn layout_entries(
+    ui: &mut egui::Ui,
+    arranging: &mut bool,
+    locked: &mut bool,
+) -> Option<LayoutAsk> {
+    let mut asked = None;
+    let mut ask = |ui: &mut egui::Ui, (name, hover): (&str, &str), what: LayoutAsk| {
+        if ui.button(name).on_hover_text(hover).clicked() {
+            asked = Some(what);
+            ui.close();
+        }
+    };
+    let add = (
+        "Add a widget...",
+        "Every widget there is, to add as a window",
+    );
+    ask(ui, add, LayoutAsk::AddWidget);
+    let custom = (
+        "Custom window",
+        "A new window to lay widgets out in side by side, with Arrange on",
+    );
+    ask(ui, custom, LayoutAsk::NewCustom);
+    let afresh = (
+        "Lay out afresh",
+        "The windows laid out as a new layout lays them",
+    );
+    ask(ui, afresh, LayoutAsk::Afresh);
+    ui.separator();
+    ui.add_enabled_ui(!*locked, |ui| {
+        ui.checkbox(arranging, "Arrange")
+            .on_hover_text("Move, resize and drag widgets in and out of custom windows");
+    });
+    ui.checkbox(locked, "Lock")
+        .on_hover_text("Keep every window where it is: none is dragged or resized");
+    ui.separator();
+    let settings = (
+        "Layout settings...",
+        "Settings at this window's own page: its title bar, the grid, its lines and the veil",
+    );
+    ask(ui, settings, LayoutAsk::Settings);
+    asked
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
-    /// Every entry, in the order the Menu reads.
-    pub(crate) const ENTRIES: [&str; 12] = [
-        "Cards",
-        "Hotbars",
-        "Macros",
-        "Map",
-        "Packs",
-        "Performance",
-        "Reports",
-        "Settings",
-        "Survey",
-        "Themes",
-        "Triggers",
-        "Web page",
-    ];
+    /// The hub's Menu's entries, in the order read, the room survey's
+    /// where the build offers it.
+    pub(crate) fn hub_entries() -> Vec<&'static str> {
+        let mut entries = vec![
+            "Editors",
+            "Explorer",
+            "Reports",
+            "Settings",
+            "Pair",
+            "Performance",
+        ];
+        if super::SURVEY {
+            entries.push("Survey");
+        }
+        entries
+    }
 }

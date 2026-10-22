@@ -22,6 +22,7 @@
 //! Every window opens where it was last left: the data folder's
 //! `windows.json` ([`crate::placement`]).
 
+mod editors;
 mod highlights;
 mod hotbars;
 mod import;
@@ -31,6 +32,7 @@ mod looks;
 mod macro_editor;
 mod map;
 mod notes;
+mod pair;
 mod reports;
 mod settings;
 mod theme;
@@ -134,9 +136,13 @@ pub(crate) struct App {
     own: crate::own::Own,
     /// Each character's log window, by session, once opened.
     logs: BTreeMap<u32, crate::logs::Logs>,
-    /// The settings menu: Hydra's own pages, the keys, and each
-    /// character's.
+    /// The settings menu: Hydra's own pages, and each character's.
     settings: crate::settings_menu::SettingsMenu,
+    /// The Editors window: every editor, the keys and the controller among
+    /// them.
+    editors: crate::editors_menu::EditorsMenu,
+    /// The Pair window: the web page's address and its code.
+    pairing: pair::Pairing,
     /// The Keys page waited for a key last frame.
     page_waits: bool,
     /// Where each window was left, kept.
@@ -253,6 +259,8 @@ impl App {
             own: crate::own::Own::load(data),
             logs: BTreeMap::new(),
             settings: crate::settings_menu::SettingsMenu::default(),
+            editors: crate::editors_menu::EditorsMenu::default(),
+            pairing: pair::Pairing::default(),
             page_waits: false,
             placements: Placements::load(data),
             themes: hydra_ui::theme::Themes::load(&data.join("themes")),
@@ -488,8 +496,8 @@ impl App {
             Asked::ForgetPreset(name) => self.presets.forget(&name),
             Asked::UseSet(chosen) => {
                 let done = self.key_change(seat, &KeyChange::Choose(chosen));
-                if self.settings.open {
-                    self.settings.tell(done.unwrap_or_else(|why| why));
+                if self.editors.open {
+                    self.editors.tell(done.unwrap_or_else(|why| why));
                 }
             }
             Asked::Character(n) => self.bring(context, seats, n),
@@ -679,7 +687,7 @@ impl App {
         // keyboard, by that character's binds.
         let (pad_said, pad_connected) = self.pad.poll();
         // The Controller page waiting for a button has the first pressed.
-        if self.settings.waiting_for_button()
+        if self.editors.waiting_for_button()
             && let Some(button) = self.pad.take_press()
         {
             self.pad_for_page = Some(button);
@@ -799,7 +807,7 @@ impl App {
         asks.extend(self.hotbar_pressed());
         let (keybinds, mine) = (&self.keys, &self.mine);
         let (caught, numlock, presets) = (&mut self.caught, self.numlock, &self.presets);
-        let (pad, perf) = (&mut self.pad, self.hub.perf);
+        let pad = &mut self.pad;
         for character in self.characters.values_mut().filter(|c| c.open) {
             let seat = Arc::clone(&character.seat);
             let file = files.get(&seat.id);
@@ -902,7 +910,6 @@ impl App {
                     tags: tags.get(&seat.id).copied(),
                     symbol: seat.symbol(),
                     commands: &commands,
-                    perf,
                 };
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.
@@ -1099,7 +1106,6 @@ impl App {
                 teams: &glance.teams,
                 listing: glance.listing.as_ref(),
                 said: glance.said.as_deref(),
-                web_at: glance.web_at.as_ref(),
                 update: glance.update.as_ref(),
                 card: &self.cards.design,
                 merged: &merged,
@@ -1118,6 +1124,8 @@ impl App {
         self.play_windows(&context, &glance.seats, began);
         self.log_windows(&context, &glance.seats);
         self.settings_window(&context, &glance);
+        self.editors_window(&context, &glance);
+        self.pair_window(&context, &glance);
         self.explorer_window(&context, &glance.seats);
         self.survey_window(&context);
         self.reports_window(&context, &glance.seats);
@@ -1158,7 +1166,7 @@ impl App {
 pub(crate) mod tests;
 
 /// How the windows are drawn: on Windows by one graphics API alone, the
-/// one `chosen` on the Window page, or, with none chosen, Vulkan where the
+/// one `chosen` on Hydra's General page, or, with none chosen, Vulkan where the
 /// computer's graphics card has it and DirectX 12 otherwise. wgpu otherwise
 /// opens every API it knows to choose among them, and each loads its driver
 /// for the life of the process, Vulkan's beside DirectX's, a hundred

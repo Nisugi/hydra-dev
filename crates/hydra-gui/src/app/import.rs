@@ -177,12 +177,12 @@ impl App {
         let whose =
             (!rest.eq_ignore_ascii_case("global")).then(|| format!("{}:{}", seat.game, seat.name));
         let said = if whose.is_some() {
-            "The Controller page is open, on this character's own."
+            "The Editors window is open at the Controller, on this character's own."
         } else {
-            "The Controller page is open, on every character's."
+            "The Editors window is open at the Controller, on every character's."
         };
-        self.settings
-            .open_at(whose, Some(crate::settings_menu::CONTROLLER));
+        self.editors
+            .open_at(whose, crate::editors_menu::Editor::Controller);
         vec![said.to_owned()]
     }
 
@@ -521,7 +521,7 @@ impl App {
         )];
         if !moved.is_empty() {
             lines.push(format!(
-                "These now do what {from} had them do, not Hydra's: {}. Restore one on the Keys page for Hydra's.",
+                "These now do what {from} had them do, not Hydra's: {}. Restore one on the Keybinds page for Hydra's.",
                 moved.join(", ")
             ));
         }

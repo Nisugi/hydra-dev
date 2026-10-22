@@ -48,16 +48,16 @@ impl Edited {
 }
 
 impl App {
-    /// The character the editors work through: the character Settings
-    /// shows, playing or not; with Hydra's own shown, the first that
-    /// plays, its files everyone's alone; with nobody playing, everyone's
-    /// files alone.
+    /// The character the editors work through: the one the Editors
+    /// window works for, playing or not; with every character's, the first
+    /// that plays, its files everyone's alone; with nobody playing,
+    /// everyone's files alone.
     pub(super) fn edited(&self) -> Edited {
-        if let Some((game, name)) = self.menu_whose() {
+        if let Some((game, name)) = self.editors_whose() {
             return Edited {
                 game,
                 name,
-                session: self.shown_play(),
+                session: self.editors_play(),
                 own: true,
             };
         }
@@ -221,10 +221,10 @@ impl App {
             }
             return vec!["The hotbars files are read again.".to_owned()];
         }
-        self.settings.open_at(
+        self.editors.open_at(
             Some(format!("{}:{}", seat.game, seat.name)),
-            Some(crate::settings_menu::Outside::Hotbars.id()),
+            crate::editors_menu::Editor::Hotbars,
         );
-        vec!["Settings is open at this character's hotbars.".to_owned()]
+        vec!["The Editors window is open at this character's hotbars.".to_owned()]
     }
 }

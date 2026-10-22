@@ -49,7 +49,7 @@ struct Shared {
     /// done: the text a phone catches up on as it wakes.
     hushed_until: Mutex<Option<Instant>>,
     /// Whether an Ebon Gate merchant opening shows a banner in each
-    /// character's window: the Window page's.
+    /// character's window: Hydra's General page's.
     merchant_banners: AtomicBool,
     /// Whether it is told by a notification from the computer, once.
     merchant_notices: AtomicBool,
@@ -159,8 +159,8 @@ impl Highlights {
         }
     }
 
-    /// Every sound from now at `volume` percent of its own loudness: the
-    /// Window page's.
+    /// Every sound from now at `volume` percent of its own loudness:
+    /// Hydra's General page's.
     pub fn set_volume(&self, volume: u8) {
         self.0.volume.store(volume.min(100), Ordering::Relaxed);
     }
@@ -401,7 +401,8 @@ mod tests {
         );
     }
 
-    /// Merchants' banners and notices are on until the Window page says.
+    /// Merchants' banners and notices are on until Hydra's General page
+    /// says.
     #[test]
     fn merchants_are_told_until_switched_off() {
         let highlights = Highlights::default();

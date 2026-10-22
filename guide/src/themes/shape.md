@@ -37,7 +37,7 @@
 
 **Frame** draws a picture frame round every window and card: a frame kit
 from an installed pack, named by its pack and style. Frame kits come from
-**Packs** in Settings, under *Frame kits*. *The base's* keeps the frame of
+**Packs** in the Editors window, under *Frame kits*. *The base's* keeps the frame of
 the theme it is laid over; *none* draws none.
 
 **Thickness** is how far in from a window's edge its title and content

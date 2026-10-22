@@ -14,8 +14,8 @@
 //! window of another size, its windows are drawn at the share of their kept
 //! size that the area is of the arranged one, so windows that tiled it
 //! still tile it and none overlaps; what is kept is not changed, and the
-//! window sized back shows the layout as it was. *Fit to this window* in
-//! the Layout menu makes the size now the arranged one.
+//! window sized back shows the layout as it was. A press on a window drawn
+//! so makes the size now the arranged one.
 //!
 //! Every window and every placed widget has an id of its own, given when it
 //! is placed and never derived from what it shows, so two of
@@ -36,7 +36,7 @@ use crate::widget::Widget;
 pub(crate) use custom::{
     Bar, Cell, Custom, SMALLEST as SMALLEST_CELL, Shift, stacks_at, tab_at, tabs_and_body,
 };
-pub(crate) use drawers::{CLEAR, Drawers, Mode, THINNEST, Zone, Zones};
+pub(crate) use drawers::{CLEAR, Drawer, Drawers, Mode, THINNEST, Zone, Zones};
 #[cfg(test)]
 use kept::file;
 pub(crate) use kept::file as character_file;
@@ -152,10 +152,17 @@ pub(crate) struct Layout {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) circles: Option<crate::widget::circles::Circles>,
     /// The indicator style every game indicator wears, its folder: each
-    /// indicator's picture in it by name, shown while lit and hidden while
-    /// off. An indicator with an icon of its own keeps it.
+    /// indicator's picture in it by name, drawn as its page says while off.
+    /// An indicator with an icon of its own keeps it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) indicator_style: Option<String>,
+    /// What every indicator follows where its own page leaves it unset: an
+    /// icon's size, and hidden, faded and grey while off.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::widget::EveryIndicator::is_plain"
+    )]
+    pub(crate) every_indicator: crate::widget::EveryIndicator,
     /// How large its play window draws everything, this character's own;
     /// none, Hydra's zoom. Read by `Play::zoom`, held in Hydra's bounds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,6 +199,10 @@ pub(crate) struct Layout {
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each effect list's rows -- spells by number or name, the bars'
+    /// height and gap -- by id.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) effects: BTreeMap<u32, crate::widget::effects::EffectRows>,
     /// Each Chip widget's chip, by id: what it gathers and how it looks.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) chips: BTreeMap<u32, hydra_board::chips::Chip>,
@@ -367,20 +378,9 @@ impl Layout {
         Self::fitted_as(area, true)
     }
 
-    /// [`Self::fitted`], its Room window the one Room widget, or with
-    /// `parts` the room's parts in a custom window.
-    fn fitted_as(area: Vec2, parts: bool) -> Self {
-        let on_grid = |value: f32| (value / GRID).round() * GRID;
-        let split = on_grid(area.x * 0.66).max(SMALLEST.x);
-        let side = (area.x - split).max(SMALLEST.x);
-        let fixed = [130.0, 110.0, 110.0];
-        let left = area.y - 2.0 * SMALLEST.y;
-        let scale = (left / fixed.iter().sum::<f32>()).clamp(0.0, 1.0);
-        let [vitals, loadout, injuries] = fixed.map(|height| (height * scale).floor());
-        let rest = area.y - vitals - loadout - injuries;
-        let room = on_grid(rest * 0.6).clamp(SMALLEST.y, (rest - SMALLEST.y).max(SMALLEST.y));
-        let hydra = (rest - room).max(SMALLEST.y);
-        let mut layout = Self {
+    /// A layout with no windows yet, arranged for `area`.
+    fn empty(area: Vec2) -> Self {
+        Self {
             version: VERSION,
             grid: GRID,
             grid_lines: LINES,
@@ -397,6 +397,7 @@ impl Layout {
             dolls: BTreeMap::new(),
             circles: None,
             indicator_style: None,
+            every_indicator: crate::widget::EveryIndicator::default(),
             zoom: None,
             aims: BTreeMap::new(),
             labels: BTreeMap::new(),
@@ -405,6 +406,7 @@ impl Layout {
             quicks: BTreeMap::new(),
             hotbars: BTreeMap::new(),
             timers: BTreeMap::new(),
+            effects: BTreeMap::new(),
             chips: BTreeMap::new(),
             minimaps: BTreeMap::new(),
             faces: BTreeMap::new(),
@@ -413,7 +415,23 @@ impl Layout {
             compasses: BTreeMap::new(),
             drawers: Drawers::default(),
             arranged: Some([area.x, area.y]),
-        };
+        }
+    }
+
+    /// [`Self::fitted`], its Room window the one Room widget, or with
+    /// `parts` the room's parts in a custom window.
+    fn fitted_as(area: Vec2, parts: bool) -> Self {
+        let on_grid = |value: f32| (value / GRID).round() * GRID;
+        let split = on_grid(area.x * 0.66).max(SMALLEST.x);
+        let side = (area.x - split).max(SMALLEST.x);
+        let fixed = [130.0, 110.0, 110.0];
+        let left = area.y - 2.0 * SMALLEST.y;
+        let scale = (left / fixed.iter().sum::<f32>()).clamp(0.0, 1.0);
+        let [vitals, loadout, injuries] = fixed.map(|height| (height * scale).floor());
+        let rest = area.y - vitals - loadout - injuries;
+        let room = on_grid(rest * 0.6).clamp(SMALLEST.y, (rest - SMALLEST.y).max(SMALLEST.y));
+        let hydra = (rest - room).max(SMALLEST.y);
+        let mut layout = Self::empty(area);
         let story = layout.place(Widget::Story);
         layout.add(
             Rect::from_min_size(pos2(0.0, 0.0), Vec2::new(split, area.y.max(SMALLEST.y))),

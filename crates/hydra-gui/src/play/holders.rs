@@ -234,6 +234,7 @@ impl Play {
             dolls: &layout.dolls,
             circles: layout.circles.as_ref(),
             indicator_style: layout.indicator_style.as_ref(),
+            every_indicator: &layout.every_indicator,
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
             labels: &layout.labels,
@@ -244,6 +245,7 @@ impl Play {
             hotbar_looks: &layout.hotbars,
             hotbars: &self.hotbars,
             timers: &layout.timers,
+            effects: &layout.effects,
             chips: &layout.chips,
             minimaps: &layout.minimaps,
             faces: &layout.faces,
@@ -671,9 +673,10 @@ fn border(context: &egui::Context, holder: Option<&Holder>, arranging: bool) -> 
 }
 
 /// The smallest a window can be made: with its title, [`SMALLEST`];
-/// without, one line, inside its frame and the theme's room round a widget.
-/// A window bordered by a frame `border` thick is that much bigger each
-/// side, so what it holds keeps its room.
+/// without, one line each way inside its frame, so an orb's window can be
+/// square; the theme's room round a widget gives way ([`draw::padded`]). A
+/// window bordered by a frame `border` thick is that much bigger each side,
+/// so what it holds keeps its room.
 fn smallest(context: &egui::Context, titled: bool, border: f32) -> Vec2 {
     let framed = Vec2::splat(2.0 * border);
     if titled {
@@ -687,8 +690,7 @@ fn smallest(context: &egui::Context, titled: bool, border: f32) -> Vec2 {
             .sum()
             .y
     };
-    let padding = 2.0 * theme::shape(context).pane_padding;
-    Vec2::new(SMALLEST.x, crate::widget::LINE + frame + padding) + framed
+    Vec2::splat(crate::widget::LINE + frame) + framed
 }
 
 /// `holder`'s title strip, `band` tall, given back above what it holds, or

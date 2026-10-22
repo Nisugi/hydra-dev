@@ -14,20 +14,26 @@ This chapter goes through the editor, then
 
 ## Wearing a theme
 
-- **Settings › Window › Theme**: the theme every window wears. Tick
+- **Settings › Hydra › Hub › Theme**: the theme Hydra wears: the hub,
+  Settings, the Editors, and every play window whose character has no
+  theme of its own. Tick
   **Follow the computer's dark or light mode** and Hydra wears the
   **Light theme** chosen below it while the computer is in light mode.
 - **Settings**, a character, its **Theme** page: that character's window
   can wear a theme of its own, and an **Accent** of its own over it: the
   colour of what is chosen, a guide while arranging, a find's hit.
+  **Edit this theme...** under them opens the editor on the theme the
+  character wears.
 - From a play window: `.theme list` lists them, `.theme mine <name>` (or
   `off`) chooses the character's own, and `.theme accent <#rrggbb>` (or
   `off`) its accent.
 
 ## The editor
 
-Open **Settings** and choose **Themes**, under *Editors*. The **Menu**,
-on the hub and on every play window's title bar, has **Themes** too.
+Open **Menu › Editors › Themes**, on the hub or on any play window's
+title bar: the **Editors** window opens at it, its draft the theme Hydra
+wears. **Edit this theme...** on a character's **Theme** page in
+Settings opens it on that character's theme instead.
 
 ![The theme editor: the sections down the left, Generate open; the draft
 drawn on the right](../images/theme_editor.png)

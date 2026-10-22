@@ -33,32 +33,47 @@ password box](../images/hub_offline.png)
 
 ## The Menu
 
-![The hub's Menu open: Cards, Hotbars, Map, Packs, Performance, Reports,
-Settings, Survey, Themes, Triggers and Web page](../images/hub_menu.png)
+![The hub's Menu open: Editors, Explorer, Reports, Settings, Pair and
+Performance](../images/hub_menu.png)
 
-Every play window has the same Menu on its title bar, so either one
-reaches everything with the other closed.
+Every play window has a Menu on its title bar too, so either one reaches
+everything with the other closed.
 
-- **Cards**, **Hotbars**, **Packs**, **Themes** and **Triggers**: the
-  editors, each a page of Settings. **Cards** is the design every
-  character's card is drawn from, which parts it shows and where. A
-  trigger answers what the game says: it colours or hides a line, plays a
-  sound, shows a banner, starts a timer or sends a command. **Packs** are
-  pictures to fetch: frames, the Injuries doll, compasses.
-- **Map**: the Map Explorer, the whole map and where every character
-  stands.
-- **Performance**: each live card's timings, for when something feels slow.
+- **Editors**: a list of every editor, each a page of the **Editors**
+  window: Keybinds, Macros, Hotbars, Themes, Triggers, the Controller,
+  Packs, Icons and Cards. **Cards** is the design every character's card
+  is drawn from, which parts it shows and where. A trigger answers what
+  the game says: it colours or hides a line, plays a sound, shows a
+  banner, starts a timer or sends a command. **Packs** are pictures to
+  fetch: frames, the Injuries doll, compasses. From a play window, an
+  editor works for its character.
+- **Layout**, on a play window: add a widget or a custom window, lay the
+  windows out afresh, switch **Arrange** and **Lock**, and **Layout
+  settings**, Settings at the window's own page.
+- **Logs**, on a play window: what its character has read.
+- **Explorer**: the Map Explorer, the whole map and where every character
+  stands, and the bestiary.
+- **Reports**: every report the ledger answers.
 - **Settings**: Hydra's own settings, and every character's. From a play
-  window, Settings opens on that character, and so does an editor.
-- **Survey**: the room survey's map, while one runs.
-- **Web page**: the web page's address and a code to scan, once the web
-  page is switched on in the settings. From a play window, it is a page of
-  Settings.
+  window, Settings opens on that character.
+- **Pair**: a window with the web page's address and a code for a phone's
+  camera to scan, and **Copy** for the address. While the web page is not
+  served, it says so and **Serve it** switches it on, as the **Web page**
+  switch on Hydra's **General** page in Settings does.
+- **Performance**, on the hub: each live card's timings, for when
+  something feels slow.
 
-Settings lists them all as well: Triggers, Themes, Cards and Packs under
-*Editors*, Hotbars among the pages of whoever's settings are shown, and
-under *Tools* the web page's address, the Map, the Survey, the character's
-Log and the Performance switch.
+A new play window's title bar shows its character, how it is connected,
+the **Menu** and the zoom's − and +. Anything the Menu holds can be put
+back on the bar as a button of its own -- **Lock**, **Arrange**, the
+**Layout**, **Keys** and **Drawers** menus, **Log**, **Settings** -- and so
+can an icon for each drawer, lit while it is open: on the character's
+**Window** page in Settings.
+
+Settings chooses how things behave; the Editors window is where things
+are made. Each has its own list down its side. The Editors window's
+**For** picks whose keys, macros, hotbars and controller its pages work
+on: every character's, or one character's own.
 
 ## Shutting down
 

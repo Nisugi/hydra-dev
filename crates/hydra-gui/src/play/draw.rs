@@ -8,7 +8,7 @@ use egui::{Id, UiBuilder};
 use hydra_ui::theme::TabStyle;
 
 use super::PlayView;
-use crate::layout::{Guides, Holds, Placed, tabs_and_body};
+use crate::layout::{Holds, Placed, tabs_and_body};
 use crate::theme::{self, T};
 use crate::widget::{Character, Seen};
 
@@ -34,6 +34,8 @@ pub(super) struct Drawing<'a> {
     /// The indicator style the layout wears, its folder
     /// (`Layout::indicator_style`).
     pub(super) indicator_style: Option<&'a String>,
+    /// What every indicator follows (`Layout::every_indicator`).
+    pub(super) every_indicator: &'a crate::widget::EveryIndicator,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Aim widget's look, by id (`Layout::aims`).
@@ -57,6 +59,8 @@ pub(super) struct Drawing<'a> {
     pub(super) hotbars: &'a crate::hotbars::Hotbars,
     /// Each Timers panel's lists, by id (`Layout::timers`).
     pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
+    /// Each effect list's rows, by id (`Layout::effects`).
+    pub(super) effects: &'a BTreeMap<u32, crate::widget::effects::EffectRows>,
     pub(super) chips: &'a BTreeMap<u32, hydra_board::chips::Chip>,
     /// Each minimap's zooms and maps next door, by id (`Layout::minimaps`).
     pub(super) minimaps: &'a BTreeMap<u32, crate::widget::minimap::MinimapLook>,
@@ -141,15 +145,14 @@ impl Drawing<'_> {
                     .unwrap_or_else(crate::widget::circles::palette)
             }),
             timers: self.timers.get(&placed).cloned(),
+            effects: self.effects.get(&placed).cloned(),
             chip: self.chips.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
             indicator: match widget {
-                // With a style worn, every game indicator draws from it.
+                // Every game indicator follows what every indicator does,
+                // its look or none.
                 crate::widget::Widget::Indicator(_) => {
-                    self.indicators.get(&placed).cloned().or_else(|| {
-                        self.indicator_style
-                            .map(|_| crate::widget::IndicatorLook::default())
-                    })
+                    Some(self.indicators.get(&placed).cloned().unwrap_or_default())
                 }
                 crate::widget::Widget::CustomIndicator => {
                     self.customs.get(&placed).map(|custom| custom.look.clone())
@@ -158,6 +161,7 @@ impl Drawing<'_> {
             }
             .map(|look| crate::widget::IndicatorShown {
                 look,
+                every: self.every_indicator.clone(),
                 icons: crate::widget::hotbar::Icons {
                     dir: self.hotbars.icons_dir(),
                     sheets: self.hotbars.sheets.clone(),
@@ -190,11 +194,8 @@ impl Drawing<'_> {
 pub(super) enum Top {
     /// The layout was to be fitted afresh.
     Fit,
-    /// The window's size now was to be the one the layout is arranged for.
-    FitHere,
-    /// The grid's pitch, its lines' strength or the arranging wash was
-    /// changed.
-    Grid,
+    /// Settings at the window's own page was asked for.
+    LayoutSettings,
     /// A drawer was opened, shut, or changed.
     Drawers,
     /// A new custom window was asked for.
@@ -249,7 +250,7 @@ pub(super) fn top(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,
     title: &TitleBar,
-    (guides, drawers): (&mut Guides, &mut crate::layout::Drawers),
+    drawers: &mut crate::layout::Drawers,
     (arranging, locked): (&mut bool, &mut bool),
     unsaved: Option<&str>,
 ) -> Option<Top> {
@@ -261,21 +262,21 @@ pub(super) fn top(
         title_ground(ui);
     }
     // Three sides across the bar: the left reads from its edge, the right
-    // from its edge back, the window's own buttons outermost; the centre
-    // takes what is left between, centred.
-    let right_width = ui.available_width() / 3.0;
+    // from its edge back, the window's own buttons outermost; the centre on
+    // the bar's middle, slid aside only as far as it must to clear them.
+    let middle = ui.max_rect().center().x;
     ui.horizontal(|ui| {
         for item in title.on(Side::Left) {
-            let pressed = bar_item(ui, view, item, (guides, drawers), (arranging, locked));
+            let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
             asked = asked.or(pressed);
         }
+        let left_end = ui.cursor().min.x;
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.set_min_width(right_width);
             if title.own {
                 window_buttons(ui);
             }
             for item in title.on(Side::Right).iter().rev() {
-                let pressed = bar_item(ui, view, item, (guides, drawers), (arranging, locked));
+                let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
                 asked = asked.or(pressed);
             }
             if let Some(why) = unsaved {
@@ -291,27 +292,56 @@ pub(super) fn top(
             }
             let center = title.on(Side::Center);
             if !center.is_empty() {
-                ui.with_layout(
-                    egui::Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        ui.horizontal(|ui| {
-                            for item in center {
-                                let pressed = bar_item(
-                                    ui,
-                                    view,
-                                    item,
-                                    (guides, drawers),
-                                    (arranging, locked),
-                                );
-                                asked = asked.or(pressed);
-                            }
-                        });
-                    },
-                );
+                let right_start = ui.cursor().max.x;
+                let row = ui.max_rect().y_range();
+                let placed = centre_at(ui, middle, (left_end, right_start), row, |ui| {
+                    for item in center {
+                        let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
+                        asked = asked.or(pressed);
+                    }
+                });
+                ui.advance_cursor_after_rect(placed);
             }
         });
     });
     asked
+}
+
+/// Draw the title bar's centre with `draw`, its middle at `middle`, slid
+/// right or left just far enough to stay between `left_end` and
+/// `right_start`, the sides' items; with no room for it there, right after
+/// the left side. Its width is the last frame's, kept in egui's memory,
+/// since a group's width is known only once drawn; a changed width asks for
+/// another frame. Where it drew.
+fn centre_at(
+    ui: &mut egui::Ui,
+    middle: f32,
+    (left_end, right_start): (f32, f32),
+    row: egui::Rangef,
+    draw: impl FnOnce(&mut egui::Ui),
+) -> egui::Rect {
+    let key = ui.id().with("title-centre-width");
+    let wide = ui.data(|data| data.get_temp::<f32>(key)).unwrap_or(0.0);
+    let gap = ui.spacing().item_spacing.x;
+    let (least, most) = (left_end, right_start - gap - wide);
+    let from = if least <= most {
+        (middle - wide / 2.0).clamp(least, most)
+    } else {
+        least
+    };
+    let room = egui::Rect::from_x_y_ranges(from..=right_start.max(from), row);
+    let mut child = ui.new_child(
+        UiBuilder::new()
+            .max_rect(room)
+            .layout(egui::Layout::left_to_right(egui::Align::Center)),
+    );
+    draw(&mut child);
+    let drawn = child.min_rect();
+    if (drawn.width() - wide).abs() > 0.5 {
+        ui.data_mut(|data| data.insert_temp(key, drawn.width()));
+        ui.ctx().request_repaint();
+    }
+    drawn
 }
 
 /// As Hydra's own title bar, the bar's ground moves the window when
@@ -394,66 +424,15 @@ fn zoom_buttons(ui: &mut egui::Ui) -> Option<Top> {
     plain(ui, first.0, first.1, first.2).or_else(|| plain(ui, second.0, second.1, second.2))
 }
 
-/// The *Layout* menu: the grid's pitch, its lines' strength, the arranging
-/// wash, a widget or a custom window added, the layout fitted; what was
-/// asked.
-fn layout_menu(ui: &mut egui::Ui, guides: &mut Guides) -> Option<Top> {
-    let mut asked = None;
-    ui.menu_button("Layout", |ui| {
-        let mut changed = false;
-        ui.horizontal(|ui| {
-            ui.label("Grid");
-            changed |= ui
-                .add(egui::DragValue::new(&mut guides.grid).range(0.0..=64.0).suffix(" pt"))
-                .on_hover_text(
-                    "What the windows' edges snap to; 0 for none. Shift while dragging                      snaps to nothing.",
-                )
-                .changed();
-        });
-        ui.horizontal(|ui| {
-            ui.label("Lines");
-            changed |= ui
-                .add(egui::DragValue::new(&mut guides.lines).range(0.0..=100.0).suffix(" %"))
-                .on_hover_text("How strongly the grid shows while something is dragged")
-                .changed();
-        });
-        ui.horizontal(|ui| {
-            ui.label("Veil");
-            changed |= ui
-                .add(egui::DragValue::new(&mut guides.veil).range(0.0..=100.0).suffix(" %"))
-                .on_hover_text(
-                    "How much the wash over a custom window's cells hides while arranging;                      0 to see what they hold",
-                )
-                .changed();
-        });
-        if changed {
-            asked = Some(Top::Grid);
-        }
-        if ui.button("Add a widget...").clicked() {
-            asked = Some(Top::AddWidget);
-            ui.close();
-        }
-        if ui.button("New custom window").clicked() {
-            asked = Some(Top::NewCustom);
-            ui.close();
-        }
-        if ui
-            .button("Fit to this window")
-            .on_hover_text(
-                "Keep the windows where they are drawn now, at this size: sized away from \
-                 it, the layout scales",
-            )
-            .clicked()
-        {
-            asked = Some(Top::FitHere);
-            ui.close();
-        }
-        if ui.button("Lay out afresh").clicked() {
-            asked = Some(Top::Fit);
-            ui.close();
-        }
-    });
-    asked
+/// What a *Layout* entry asks of the window.
+fn layout_top(ask: crate::main_menu::LayoutAsk) -> Top {
+    use crate::main_menu::LayoutAsk;
+    match ask {
+        LayoutAsk::AddWidget => Top::AddWidget,
+        LayoutAsk::NewCustom => Top::NewCustom,
+        LayoutAsk::Afresh => Top::Fit,
+        LayoutAsk::Settings => Top::LayoutSettings,
+    }
 }
 
 /// One item of the bar: a word, or a button, and what the button asked
@@ -462,7 +441,7 @@ fn bar_item(
     ui: &mut egui::Ui,
     view: &PlayView<'_>,
     item: &Item,
-    (guides, drawers): (&mut Guides, &mut crate::layout::Drawers),
+    drawers: &mut crate::layout::Drawers,
     (arranging, locked): (&mut bool, &mut bool),
 ) -> Option<Top> {
     if word(ui, view, item) {
@@ -481,8 +460,14 @@ fn bar_item(
         }
         Item::Zoom => asked = zoom_buttons(ui),
         Item::Menu => {
-            let web = crate::main_menu::Web::Page;
-            asked = crate::main_menu::show(ui, view.perf, web).map(Top::Menu);
+            let place = crate::main_menu::Place::Play {
+                arranging: &mut *arranging,
+                locked: &mut *locked,
+            };
+            asked = crate::main_menu::show(ui, place).map(|choice| match choice {
+                crate::main_menu::Choice::Layout(ask) => layout_top(ask),
+                other => Top::Menu(other),
+            });
         }
         Item::Log => {
             if ui
@@ -508,7 +493,15 @@ fn bar_item(
                 }
             });
         }
-        Item::Layout => asked = layout_menu(ui, guides),
+        Item::Layout => {
+            asked = ui
+                .menu_button("Layout", |ui| {
+                    crate::main_menu::layout_entries(ui, arranging, locked)
+                })
+                .inner
+                .flatten()
+                .map(layout_top);
+        }
         Item::Drawers => {
             ui.menu_button("Drawers", |ui| {
                 if super::drawers::menu(ui, drawers) {
@@ -530,6 +523,15 @@ fn bar_item(
             ui.toggle_value(locked, "Lock")
                 .on_hover_text("Keep every window where it is: none is dragged or resized");
         }
+        Item::TopDrawer | Item::BottomDrawer | Item::LeftDrawer | Item::RightDrawer => {
+            if let Some(zone) = item.drawer()
+                && let Some(drawer) = drawers.get_mut(zone)
+                && drawer_icon(ui, zone, drawer.open)
+            {
+                drawer.open = !drawer.open;
+                asked = Some(Top::Drawers);
+            }
+        }
         Item::Character
         | Item::Profession
         | Item::Connection
@@ -538,6 +540,51 @@ fn bar_item(
         | Item::Value(_) => {}
     }
     asked
+}
+
+/// Drawer `zone`'s icon on the bar: a small box with the drawer's edge
+/// filled, in the accent while it is `open`, faint while it is shut.
+/// Whether it was clicked.
+fn drawer_icon(ui: &mut egui::Ui, zone: crate::layout::Zone, open: bool) -> bool {
+    use crate::layout::Zone;
+    let size = egui::Vec2::splat(ui.spacing().interact_size.y);
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let name = zone.name();
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, open, name));
+    let hover = if open {
+        format!("Shut the {}", name.to_lowercase())
+    } else {
+        format!("Open the {}", name.to_lowercase())
+    };
+    let response = response.on_hover_text(hover);
+    let visuals = ui.style().interact(&response);
+    let edge = visuals.fg_stroke.color;
+    let fill = if open {
+        theme::color(ui.ctx(), T::Accent)
+    } else {
+        ui.visuals().weak_text_color()
+    };
+    let painter = ui.painter();
+    let box_ = rect.shrink(3.0);
+    painter.rect_stroke(
+        box_,
+        1.0,
+        egui::Stroke::new(1.0, edge),
+        egui::StrokeKind::Inside,
+    );
+    let thick = (box_.width() / 3.0).round();
+    let strip = match zone {
+        Zone::Top => egui::Rect::from_min_size(box_.min, egui::vec2(box_.width(), thick)),
+        Zone::Bottom => {
+            egui::Rect::from_min_max(egui::pos2(box_.min.x, box_.max.y - thick), box_.max)
+        }
+        Zone::Left => egui::Rect::from_min_size(box_.min, egui::vec2(thick, box_.height())),
+        Zone::Right | Zone::Main => {
+            egui::Rect::from_min_max(egui::pos2(box_.max.x - thick, box_.min.y), box_.max)
+        }
+    };
+    painter.rect_filled(strip, 1.0, fill);
+    response.clicked()
 }
 
 /// The window's own buttons at the bar's right end, right to left: close,
@@ -654,7 +701,8 @@ pub(super) fn holder(
                     continue;
                 }
                 let widths = crate::widget::tab::widths(&cell.tabs, drawing.tabs);
-                let (tabs, body) = tabs_and_body(at, &widths, strip, cell.bar);
+                let height = cell.tab_height.map_or(strip, f32::from);
+                let (tabs, body) = tabs_and_body(at, &widths, height, cell.bar);
                 let reorder = tab_strip(ui, cell, &tabs, drawing);
                 if let Some((at, to)) = reorder
                     && cell.move_tab(at, to)
@@ -705,7 +753,20 @@ fn tab_strip(
             Some([r, g, b]) => egui::RichText::new(name).color(egui::Color32::from_rgb(r, g, b)),
             None => egui::RichText::new(name),
         };
+        // Text taller than its tab is drawn smaller, to fit.
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        let row = ui.fonts_mut(|fonts| fonts.row_height(&font));
+        let room = rect.height() - 2.0 * ui.spacing().button_padding.y;
+        let name = if row > room && room > 0.0 {
+            name.size(font.size * room / row)
+        } else {
+            name
+        };
         let mut child = ui.new_child(UiBuilder::new().max_rect(rect).id_salt(("tab", tab.id)));
+        // A button is never shorter than egui's interact size: a tab is its
+        // strip's height, however short.
+        let least = &mut child.spacing_mut().interact_size.y;
+        *least = least.min(rect.height());
         let button = match style {
             TabStyle::Plain | TabStyle::Separated => egui::Button::selectable(showing, name),
             TabStyle::Boxed | TabStyle::Filled => {
@@ -823,14 +884,22 @@ fn shown(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
         );
     }
     // The theme's room round the widget, inside its pane.
-    let padding = theme::shape(ui.ctx()).pane_padding;
-    if padding > 0.0 && rect.shrink(padding).is_positive() {
-        let mut inner = ui.new_child(UiBuilder::new().max_rect(rect.shrink(padding)));
+    let inside = padded(rect, theme::shape(ui.ctx()).pane_padding);
+    if inside == rect {
+        drawn(ui, placed, drawing);
+    } else {
+        let mut inner = ui.new_child(UiBuilder::new().max_rect(inside));
         drawn(&mut inner, placed, drawing);
         ui.advance_cursor_after_rect(rect);
-    } else {
-        drawn(ui, placed, drawing);
     }
+}
+
+/// `rect` with `padding` taken off each side, but never so much that less
+/// than a line is left either way: the theme's room round a widget gives
+/// way in a pane too small for both, so a one-line widget keeps its line.
+pub(super) fn padded(rect: egui::Rect, padding: f32) -> egui::Rect {
+    let room = |size: f32| padding.min((size - crate::widget::LINE) / 2.0).max(0.0);
+    rect.shrink2(egui::vec2(room(rect.width()), room(rect.height())))
 }
 
 /// `placed` drawn, as [`shown`] says: in its face, when its kind or it has

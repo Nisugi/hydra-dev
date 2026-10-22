@@ -179,6 +179,9 @@ pub struct Shape {
     pub corners: Corners,
     /// An edge's width, in points.
     pub stroke: f32,
+    /// The room inside a window's edge, round its title and what it holds,
+    /// in points; egui's is 6. A window wearing a frame keeps the frame's.
+    pub window_margin: u8,
     /// How roomy the controls are.
     pub density: Density,
     /// The scrollbar's width, in points.
@@ -211,6 +214,7 @@ impl Default for Shape {
         Self {
             corners: Corners::default(),
             stroke: 1.0,
+            window_margin: 6,
             density: Density::Normal,
             scrollbar: 6.0,
             shadows: true,
@@ -262,6 +266,9 @@ pub struct ShapeFile {
     /// The edge width.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stroke: Option<f32>,
+    /// The room inside a window's edge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub window_margin: Option<u8>,
     /// The density, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub density: Option<Density>,
@@ -318,6 +325,8 @@ impl ShapeFile {
                 panes: corner(mine.panes, theirs.panes),
             },
             stroke: differs(shape.stroke, base.stroke),
+            window_margin: (shape.window_margin != base.window_margin)
+                .then_some(shape.window_margin),
             density: (shape.density != base.density).then_some(shape.density),
             scrollbar: differs(shape.scrollbar, base.scrollbar),
             shadows: (shape.shadows != base.shadows).then_some(shape.shadows),
@@ -346,6 +355,7 @@ impl ShapeFile {
                 panes: corner(corners.panes, shape.corners.panes),
             },
             stroke: self.stroke.unwrap_or(shape.stroke).clamp(0.0, 8.0),
+            window_margin: self.window_margin.unwrap_or(shape.window_margin).min(32),
             density: self.density.unwrap_or(shape.density),
             scrollbar: self.scrollbar.unwrap_or(shape.scrollbar).clamp(2.0, 32.0),
             shadows: self.shadows.unwrap_or(shape.shadows),
@@ -380,10 +390,12 @@ mod tests {
     #[test]
     fn a_file_sets_what_it_says_and_keeps_the_rest_within_bounds() {
         let file: ShapeFile = toml::from_str(
-            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\ntitle_align = \"left\"\npane_gap = 99\n[corners]\nbars = 0\nwindows = 40\n",
+            "density = \"roomy\"\nscrollbar = 1\nbuttons = \"outlined\"\ntitle_align = \"left\"\npane_gap = 99\nwindow_margin = 40\n[corners]\nbars = 0\nwindows = 40\n",
         )
         .expect("reads");
         let shape = file.over(Shape::default());
+        assert_eq!(shape.window_margin, 32, "at most");
+        assert_eq!(Shape::default().window_margin, 6, "egui's");
         assert_eq!(shape.corners.bars, 0);
         assert_eq!(shape.corners.windows, 32, "at most");
         assert_eq!(shape.corners.controls, 2, "the base's");
@@ -424,8 +436,10 @@ mod tests {
         let mut shape = base;
         shape.corners.panes = 0;
         shape.bar_thickness = 14.0;
+        shape.window_margin = 0;
         let file = ShapeFile::differing(&shape, &base);
         assert_eq!(file.corners.panes, Some(0));
+        assert_eq!(file.window_margin, Some(0));
         assert_eq!(file.corners.controls, None);
         assert_eq!(file.bar_thickness, Some(14.0));
         assert_eq!(file.stroke, None);

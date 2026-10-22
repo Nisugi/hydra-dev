@@ -253,8 +253,26 @@ impl Editor {
             ui.label(notice);
         }
         ui.separator();
-        if let Some(adding) = icon::folder_ui(ui, &view.folder, &mut self.adding) {
+        // The icons folder is shared with the indicators: kept on a page of
+        // its own.
+        ui.horizontal(|ui| {
+            ui.weak("Icon sheets and pictures are kept on the Icons page.");
+            if ui.button("Icons page").clicked() {
+                crate::editors_menu::ask_editor(ui.ctx(), crate::editors_menu::Editor::Icons);
+            }
+        });
+        asked
+    }
+
+    /// The Icons page: the icons folder `folder`, its sheets, a sheet or an
+    /// image copied in, and what the last copy did. What it asked.
+    pub(crate) fn icons(&mut self, ui: &mut egui::Ui, folder: &Folder) -> Vec<Asked> {
+        let mut asked = Vec::new();
+        if let Some(adding) = icon::folder_ui(ui, folder, &mut self.adding) {
             asked.push(Asked::CopyIn(adding));
+        }
+        if let Some(notice) = &self.notice {
+            ui.label(notice);
         }
         asked
     }

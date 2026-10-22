@@ -50,6 +50,14 @@ pub(crate) enum Item {
     Settings,
     /// The − and + buttons that step the zoom.
     Zoom,
+    /// An icon opening or shutting the top drawer, lit while it is open.
+    TopDrawer,
+    /// The bottom drawer's icon.
+    BottomDrawer,
+    /// The left drawer's icon.
+    LeftDrawer,
+    /// The right drawer's icon.
+    RightDrawer,
     /// A value the model works out by name, shown as the name and its
     /// number: `Stats.level 100`.
     Value(String),
@@ -57,7 +65,7 @@ pub(crate) enum Item {
 
 impl Item {
     /// Every fixed item, in the order a picker lists them.
-    pub(crate) const FIXED: [Item; 14] = [
+    pub(crate) const FIXED: [Item; 18] = [
         Item::Character,
         Item::Profession,
         Item::Connection,
@@ -72,6 +80,10 @@ impl Item {
         Item::Menu,
         Item::Settings,
         Item::Zoom,
+        Item::TopDrawer,
+        Item::BottomDrawer,
+        Item::LeftDrawer,
+        Item::RightDrawer,
     ];
 
     /// Its key on the page and in a change: a word, or `value:<name>`.
@@ -91,6 +103,10 @@ impl Item {
             Item::Menu => "menu".to_owned(),
             Item::Settings => "settings".to_owned(),
             Item::Zoom => "zoom".to_owned(),
+            Item::TopDrawer => "top_drawer".to_owned(),
+            Item::BottomDrawer => "bottom_drawer".to_owned(),
+            Item::LeftDrawer => "left_drawer".to_owned(),
+            Item::RightDrawer => "right_drawer".to_owned(),
             Item::Value(name) => format!("{VALUE}{name}"),
         }
     }
@@ -122,8 +138,24 @@ impl Item {
             Item::Menu => "Menu".to_owned(),
             Item::Settings => "Settings".to_owned(),
             Item::Zoom => "Zoom − and +".to_owned(),
+            Item::TopDrawer => "Top drawer icon".to_owned(),
+            Item::BottomDrawer => "Bottom drawer icon".to_owned(),
+            Item::LeftDrawer => "Left drawer icon".to_owned(),
+            Item::RightDrawer => "Right drawer icon".to_owned(),
             Item::Value(name) => name.clone(),
         }
+    }
+
+    /// The drawer it opens and shuts, when it is a drawer's icon.
+    pub(crate) fn drawer(&self) -> Option<crate::layout::Zone> {
+        use crate::layout::Zone;
+        Some(match self {
+            Item::TopDrawer => Zone::Top,
+            Item::BottomDrawer => Zone::Bottom,
+            Item::LeftDrawer => Zone::Left,
+            Item::RightDrawer => Zone::Right,
+            _ => return None,
+        })
     }
 }
 
@@ -229,19 +261,11 @@ fn left_at_first() -> Vec<Item> {
     vec![Item::Character, Item::Connection]
 }
 
-/// The right side as it starts: every menu and switch.
+/// The right side as it starts: the Menu, which holds every menu and
+/// switch the bar could, and the zoom, which the Menu does not. Any of the
+/// rest is added back on the *Window* page.
 fn right_at_first() -> Vec<Item> {
-    vec![
-        Item::Lock,
-        Item::Arrange,
-        Item::Drawers,
-        Item::Layout,
-        Item::Keys,
-        Item::Log,
-        Item::Menu,
-        Item::Settings,
-        Item::Zoom,
-    ]
+    vec![Item::Menu, Item::Zoom]
 }
 
 impl Default for TitleBar {
@@ -258,6 +282,13 @@ impl Default for TitleBar {
 
 /// The page's key for the switch.
 pub(crate) const OWN: &str = "own";
+
+/// Whether `key` is one of the title bar's own rows -- the switch, or a
+/// side -- which its page draws as pickers, apart from the *Window* page's
+/// other rows.
+pub(crate) fn is_bar_key(key: &str) -> bool {
+    key == OWN || Side::of_key(key).is_some()
+}
 
 /// Items as a page's value or a change writes them: one key a line.
 pub(crate) fn written(items: &[Item]) -> String {
@@ -295,7 +326,8 @@ impl TitleBar {
         }
     }
 
-    /// Its page: the switch, then each side's items.
+    /// Its page, the play window's *Window* page: the switch, then each
+    /// side's items; the window's arranging rows go under them.
     pub(crate) fn page(&self, file: String) -> Page {
         let default = TitleBar::default();
         let mut rows = vec![Row {
@@ -327,7 +359,7 @@ impl TitleBar {
         }
         Page {
             id: PAGE.to_owned(),
-            title: "Title bar".to_owned(),
+            title: "Window".to_owned(),
             file,
             takes: "at once".to_owned(),
             problem: None,
@@ -382,7 +414,11 @@ mod tests {
     fn a_side_is_its_keys_in_order() {
         let mut bar = TitleBar::default();
         assert_eq!(bar.on(Side::Left), [Item::Character, Item::Connection]);
-        assert_eq!(bar.on(Side::Right).len(), 9);
+        assert_eq!(
+            bar.on(Side::Right),
+            [Item::Menu, Item::Zoom],
+            "the Menu and the zoom alone"
+        );
         bar.set("center", Some("room\nvalue:Stats.level\nnumber"))
             .expect("set");
         assert_eq!(

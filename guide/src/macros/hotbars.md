@@ -4,8 +4,11 @@ The faces of a macro: a key for the hands, a button for the eyes.
 
 ## Keybinds
 
-Open **Settings** and choose **Keys**. Every key in effect is listed, with
-what it does and where that came from. A key is bound to one of:
+Open the **Editors** window and choose **Keybinds**; a play window's
+**Keys** menu opens it too, working for that character. **For** at the
+top picks every character's keys or one character's own. Every key in
+effect is listed, with what it does and where that came from. A key is
+bound to one of:
 
 | Binding | What it does |
 |---|---|
@@ -31,10 +34,11 @@ icon and the colours its states show in. A press runs the macro when its
 condition holds. While it does not, the button is drawn dim, and a press
 sends nothing.
 
-Open **Settings** and choose **Hotbars**, under *Editors*. Every bar is
-listed on the left, the character's own and everyone's; the bar chosen is
-drawn on the right as its widget draws it, with its buttons in a form
-below.
+Open the **Editors** window and choose **Hotbars**: **Menu › Editors › Hotbars**.
+Every bar is listed on the left, the character's own and everyone's; the
+bar chosen is drawn on the right as its widget draws it, with its buttons
+in a form below. Pictures for buttons are kept on the **Icons** page of
+the same window.
 
 ![The hotbar editor: a button that runs a macro](../images/hotbar_macro.png)
 
@@ -52,7 +56,7 @@ you choose to see.
 ## The controller
 
 A controller's binds are keybinds too, and may press a button or run a
-macro. The Controller page under Settings holds them.
+macro. The **Controller** page of the Editors window holds them.
 
 ## From the command line
 

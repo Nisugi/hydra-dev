@@ -20,6 +20,7 @@ mod chat;
 mod compass_art;
 mod doll_art;
 mod doll_import;
+mod editors_menu;
 mod explorer;
 #[cfg(test)]
 mod fixture;

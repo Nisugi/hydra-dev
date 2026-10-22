@@ -6,7 +6,7 @@ under.
 
 ## The editor
 
-Open **Settings** and choose **Macros**, or **Menu**, **Macros**. Every
+Open the **Editors** window at **Macros**: **Menu › Editors › Macros**. Every
 macro is listed on the left, everyone's and this character's own; the
 one chosen is in the form on the right. Every field says what it is for
 when you rest the pointer on it.
@@ -18,7 +18,7 @@ condition](../images/macros_page.png)
 |---|---|
 | Name | One word. A key, a button, `.macro` and the alias run it by this. |
 | Kept for | Every character, in `macros.toml` in the data folder; or this character alone, beside its layout. A character's own macro replaces everyone's of the same name. |
-| Key | A key that runs it, written as the Keys page writes one: `F5`, `Ctrl+Numpad8`. *Capture* takes the next key you press. A keybind on the same key wins over it. |
+| Key | A key that runs it, written as the Keybinds page writes one: `F5`, `Ctrl+Numpad8`. *Capture* takes the next key you press. A keybind on the same key wins over it. |
 | Set | The macro set the key is in, 0 to 9, or every set. |
 | Alias | A word that runs it from the command line, and from a Lich script. It is kept as one of the character's aliases; a word already an alias for something else is said when you save, and left as it was. |
 | Commands | What it does, a piece per line or with commas between, in [the chain language](index.md#the-chain-language). The syntax is under the box; rest the pointer on it for the whole of it. Under that the commands are read back as a sentence, or refused with why, as you type. |

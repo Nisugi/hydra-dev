@@ -50,7 +50,7 @@ Once the last character has stopped and no window is open, Hydra waits a
 minute and then starts itself again in the background. That gives back the
 memory that playing and the windows took, which a program can only hand
 back by ending. You do not see it happen. The wait is **Start fresh after**,
-on the Window page of the settings; 0 turns it off. An update Hydra has
+on Hydra's **General** page of Settings; 0 turns it off. An update Hydra has
 downloaded takes over at this point too.
 
 ## Hydra's commands and the game's
@@ -71,7 +71,8 @@ password.
 
 Hydra can serve a web page to your home network. A phone, a tablet or
 another computer opens it in a browser and plays the same characters, from
-the same sessions, as the play windows show them.
+the same sessions, as the play windows show them. **Menu › Pair** shows its
+address and a code to scan, and serves it if it is not served yet.
 
 HydraFE, the app for iPhone and iPad, does that too: it finds Hydra on your
 home network by itself. It can also run Hydra on the phone alone, with no

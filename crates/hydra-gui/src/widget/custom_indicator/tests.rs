@@ -7,10 +7,15 @@ use hydra_ui::settings::Value;
 use super::{
     BY, By, CustomIndicator, NAME, TEST, THAN, Test, VALUE, WHEN, draw, passes, rows, set,
 };
+use crate::widget::EveryIndicator;
 
-/// The keys of `rows`, in order.
+/// The keys of `rows`, in order, the headings' left out.
 fn keys(custom: &CustomIndicator) -> Vec<String> {
-    rows(Some(custom)).into_iter().map(|row| row.key).collect()
+    rows(Some(custom), &EveryIndicator::default())
+        .into_iter()
+        .map(|row| row.key)
+        .filter(|key| !key.is_empty())
+        .collect()
 }
 
 /// A custom indicator's page offers its name and which rule lights it,
@@ -18,7 +23,13 @@ fn keys(custom: &CustomIndicator) -> Vec<String> {
 /// and put back, and what does not read is refused.
 #[test]
 fn a_custom_indicators_rule_is_set_from_its_rows() {
-    let look = ["indicator_icon", "indicator_size", "indicator_hide"];
+    let look = [
+        "indicator_drawn",
+        "indicator_size",
+        "indicator_hide",
+        "indicator_faded",
+        "indicator_grey",
+    ];
     let mut custom = CustomIndicator::default();
     assert_eq!(
         keys(&custom),
@@ -35,7 +46,7 @@ fn a_custom_indicators_rule_is_set_from_its_rows() {
     set(&mut custom, WHEN, Some(&json)).unwrap();
     assert_eq!(custom.name, "Stunned too", "trimmed");
     assert_eq!(custom.when, Some(when));
-    let said = rows(Some(&custom));
+    let said = rows(Some(&custom), &EveryIndicator::default());
     assert_eq!(said[2].value, Value::Text(json));
     assert!(said[2].here);
 
@@ -65,7 +76,7 @@ fn a_custom_indicators_rule_is_set_from_its_rows() {
     );
     assert_eq!(custom.value, ["character", "level"]);
     assert_eq!((custom.test, custom.than.as_str()), (Test::More, "40"));
-    assert!(custom.look.hide_off);
+    assert_eq!(custom.look.hide_off, Some(true));
     assert!(
         custom.when.is_some(),
         "the condition kept, should it be wanted back"

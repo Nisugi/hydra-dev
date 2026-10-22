@@ -223,7 +223,7 @@ impl KeysPage {
         view: &KeysView<'_>,
         note: &mut Option<String>,
     ) -> Option<KeyChange> {
-        crate::form::head(ui, "Keys", None);
+        crate::form::head(ui, "Keybinds", None);
         for (at, said) in view.said.iter().enumerate() {
             if at == 0 {
                 crate::form::hint(ui, said);

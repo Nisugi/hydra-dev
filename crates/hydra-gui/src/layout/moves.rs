@@ -134,6 +134,7 @@ impl Layout {
         self.hotbars.remove(&id);
         self.minimaps.remove(&id);
         self.timers.remove(&id);
+        self.effects.remove(&id);
         self.faces.remove(&id);
         self.lines.remove(&id);
         self.dolls.remove(&id);

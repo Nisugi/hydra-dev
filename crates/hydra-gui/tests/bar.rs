@@ -209,6 +209,50 @@ fn the_bars_as_drawn() {
     picture(&mut harness, "bars");
 }
 
+/// Words at a bar's end: its time at the right in one column down a list,
+/// its name at the left cut short before it, and with no end its name at
+/// the left all the same. A screen reader hears both.
+#[test]
+fn a_bars_end_is_at_its_right_and_its_name_cut_short_before_it() {
+    let rows: [(&str, &str, u32); 3] = [
+        (
+            "A very long effect name that will never fit here",
+            "1:24:55",
+            70,
+        ),
+        ("Celerity", "1:44", 20),
+        ("Heroism", "", 50),
+    ];
+    let mut harness = Harness::builder()
+        .with_size((220.0, 80.0))
+        .wgpu()
+        .build_ui(move |ui| {
+            for (name, end, percent) in rows {
+                ui.add(
+                    Bar::new(name, Some(amount(percent)))
+                        .fill(bare(SPIRIT))
+                        .size([200.0, 18.0])
+                        .says(Says {
+                            label: true,
+                            numbers: false,
+                            percent: false,
+                            words: false,
+                        })
+                        .end(end),
+                );
+            }
+        });
+    harness.run();
+    for words in [
+        "A very long effect name that will never fit here 1:24:55",
+        "Celerity 1:44",
+        "Heroism",
+    ] {
+        assert!(harness.query_by_label(words).is_some(), "{words}");
+    }
+    picture(&mut harness, "bar_ends");
+}
+
 /// Fitted, a bar takes the room it is given, across or upright: the whole
 /// room, so the space is its shape: a bar filling across and made taller
 /// grows taller. With its text outside, the text's room is left for it.

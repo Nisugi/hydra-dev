@@ -11,7 +11,8 @@
 //!   folder, named for the file unless said; a theme already there is never
 //!   written over.
 //!
-//! Hydra's own theme is chosen on the *Window* page; this does not reach it.
+//! Hydra's own theme is chosen on Hydra's *Hub* page; this does not reach
+//! it.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -28,7 +29,7 @@ const HELP: &[&str] = &[
     "theme mine <name> | off          this character's own theme, for its window",
     "theme accent <#rrggbb> | off     its own accent colour",
     "theme import <file> [as <name>]  a Wrayth settings file's or skin's colours as a theme",
-    "Hydra's own theme is chosen in Settings, on the Window page.",
+    "Hydra's own theme is chosen in Settings, on Hydra's Hub page.",
 ];
 
 /// What a line of `.theme` asks.

@@ -153,8 +153,9 @@ fn written<K: PartialEq>(all: &[(K, &'static str, &str)], kind: &K) -> &'static 
 }
 
 /// A custom indicator's page rows: its name, which rule lights it and that
-/// rule's own rows, then its look's.
-pub(crate) fn rows(custom: Option<&CustomIndicator>) -> Vec<Row> {
+/// rule's own rows, then how it is drawn, `every` what every indicator
+/// follows.
+pub(crate) fn rows(custom: Option<&CustomIndicator>, every: &status::EveryIndicator) -> Vec<Row> {
     let custom = custom.cloned().unwrap_or_default();
     let row =
         |key: &str, label: &str, help: &str, kind: RowKind, (value, here): (Value, bool)| Row {
@@ -241,7 +242,13 @@ pub(crate) fn rows(custom: Option<&CustomIndicator>) -> Vec<Row> {
             }
         }
     }
-    rows.extend(status::indicator_rows(Some(&custom.look)));
+    // How it is drawn: never a style's, which has no picture for it.
+    rows.push(Row::heading("How it is drawn"));
+    rows.extend(status::indicator_rows(
+        Some(&custom.look),
+        every,
+        (false, None),
+    ));
     rows
 }
 

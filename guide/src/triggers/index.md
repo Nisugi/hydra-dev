@@ -16,8 +16,8 @@ try it on.
 
 ## Where they are
 
-Open **Settings** and choose **Triggers**, under *Editors*. The **Menu**,
-on the hub and on every play window's title bar, has **Triggers** too.
+Open **Menu › Editors › Triggers**, on the hub or on any play window's
+title bar: the **Editors** window opens at it.
 
 ![The trigger editor: the list by category on the left, a trigger open in
 the form on the right](../images/triggers_editor.png)

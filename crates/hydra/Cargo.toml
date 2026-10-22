@@ -70,6 +70,10 @@ embed-resource = "3"
 # what each part holds on the memory line: `cargo run --release -p hydra
 # --features measure -- serve`. Off in every other build.
 measure = ["hydra-mem/measure"]
+# The room survey offered: its Menu entry, its window and `.survey`, for
+# working on Hydra: `cargo build --release -p hydra --features survey`. Off
+# in a release.
+survey = ["hydra-gui/survey", "hydra-table/survey"]
 
 [lints]
 workspace = true

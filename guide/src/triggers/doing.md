@@ -17,8 +17,8 @@ What happens to the line itself.
   The rest of the line stays. `$1`, `$2` put in what a pattern's groups
   caught: `$2 to $1: "$3"` turns a long line of speech into a short one.
 - **Move to**: the line goes to a stream of that name instead of the
-  story. Once a line has gone there, the play window's **Layout** menu,
-  **Add a widget**, offers a window for that stream, under *Other game
+  story. Once a line has gone there, the play window's **Menu › Layout ›
+  Add a widget** offers a window for that stream, under *Other game
   windows*. Tick **and keep it here** to copy the line rather than move
   it.
 
@@ -40,7 +40,7 @@ How the trigger gets your attention.
   a pattern of your own from the controller's file.
 - **Picture**: a picture placed in the story after the line: an
   `https://` address, or a file in the pictures folder set on the
-  **Window** page of Settings.
+  Hydra's **General** page of Settings.
 
 Several characters hearing the same line within a second, a shout in a
 room they share, make one sound, one notification and one voice, not one

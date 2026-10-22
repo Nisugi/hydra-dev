@@ -2,28 +2,25 @@
 //! and a widget's or window's right-click menu, which opens the same menu
 //! at that setting's page.
 //!
-//! The menu around the pages: the picker of whose settings, the pages down
-//! the side, Hydra's own *Window* and *Keys* pages, a character's pages from
-//! the binary, and the widgets' own pages of the character's play window.
-//! The page drawing is [`crate::menu::Menu`]'s.
+//! The menu around the pages: the pages down the side -- Hydra's own,
+//! *General* and *Hub*, always; under them the character the picker names,
+//! its pages from the binary and its play window's own, *Drawers* and
+//! *Window*; then the widgets' own pages, under *Widgets* and each custom
+//! window's name. The page drawing is [`crate::menu::Menu`]'s.
 //!
-//! **Every editor is a page here**, whoever's settings are shown: Triggers,
-//! Themes, Cards and Packs under *Editors*, and Hotbars among Hydra's or the
-//! character's own, its bars and everyone's. The window draws those pages
-//! itself ([`Outside`]), as it holds the editors. Under *Tools*, the web
-//! page's address is a page too, and the Map, the Survey and the
-//! character's Log are windows of their own, opened from here; the
-//! *Performance* switch is here as well.
+//! Settings chooses how things behave; the editors, which make things, are
+//! a window of their own (`crate::editors_menu`), and the windows of their
+//! own -- the Map, the Log, the Reports, Pair -- are the Menu's.
 //!
 //! A character is picked from the roster, running or not. Its pages come
 //! from the binary, which applies a change through the writer that
 //! character's settings file has; the window makes the changes to its own
-//! pages, to the keys and to a widget's page itself.
+//! pages and to a widget's page itself.
 
-use hydra_ui::settings::{Change, Page, RowKind};
+use hydra_ui::settings::{Change, Page, RowKind, Value};
 use hydra_ui::{HubRequest, RosterCard};
 
-use crate::keys::page::{KeyChange, KeysPage, KeysView};
+use crate::keys::page::KeyChange;
 
 /// The settings menu's native window: a window of its own, whose drags the
 /// play windows also wait out before they write their layouts.
@@ -31,84 +28,7 @@ pub(crate) fn viewport() -> egui::ViewportId {
     egui::ViewportId::from_hash_of("settings")
 }
 
-/// The *Keys* page's id.
-pub(crate) const KEYS: &str = "keys";
-
-/// The *Controller* page's id.
-pub(crate) const CONTROLLER: &str = crate::pad::PAGE;
-
-/// A page the window draws itself, not the menu: an editor it holds, or the
-/// web page's address.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Outside {
-    /// The triggers' editor.
-    Triggers,
-    /// The theme editor: making themes.
-    Themes,
-    /// The hotbar editor, over the character's bars and everyone's.
-    Hotbars,
-    /// The macro editor, over the character's macros and everyone's.
-    Macros,
-    /// The cards' editor.
-    Cards,
-    /// The packs the studio's catalogue offers.
-    Packs,
-    /// The web page's address and its code.
-    Web,
-}
-
-impl Outside {
-    /// The editors, in the side list's order.
-    const EDITORS: [Outside; 4] = [
-        Outside::Triggers,
-        Outside::Themes,
-        Outside::Cards,
-        Outside::Packs,
-    ];
-
-    /// Its page's id.
-    pub(crate) const fn id(self) -> &'static str {
-        match self {
-            Outside::Triggers => "triggers",
-            Outside::Themes => "themes",
-            Outside::Hotbars => "hotbars",
-            Outside::Macros => "macros",
-            Outside::Cards => "cards",
-            Outside::Packs => "packs",
-            Outside::Web => "web",
-        }
-    }
-
-    /// Its page's title.
-    pub(crate) const fn title(self) -> &'static str {
-        match self {
-            Outside::Triggers => "Triggers",
-            Outside::Themes => "Themes",
-            Outside::Hotbars => "Hotbars",
-            Outside::Macros => "Macros",
-            Outside::Cards => "Cards",
-            Outside::Packs => "Packs",
-            Outside::Web => "Web page",
-        }
-    }
-
-    /// The page whose id is `id`, when it is one of these.
-    pub(crate) fn of(id: &str) -> Option<Self> {
-        [
-            Outside::Triggers,
-            Outside::Themes,
-            Outside::Hotbars,
-            Outside::Macros,
-            Outside::Cards,
-            Outside::Packs,
-            Outside::Web,
-        ]
-        .into_iter()
-        .find(|page| page.id() == id)
-    }
-}
-
-/// A window of its own a *Tools* entry opens.
+/// A window of its own the Menu opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tool {
     /// The Map Explorer.
@@ -126,7 +46,7 @@ pub(crate) enum Tool {
 pub(crate) enum MenuAsked {
     /// Of the binary: a character's pages, or a change to one of them.
     Binary(HubRequest),
-    /// A change to Hydra's own *Window* page.
+    /// A change to one of Hydra's own pages, *General* or *Hub*.
     Own {
         /// The row's key.
         key: String,
@@ -156,11 +76,13 @@ pub(crate) enum MenuAsked {
         /// Its value; `None` for the kind's own.
         to: Option<String>,
     },
-    /// A window of its own opened: the Log, the shown character's.
-    Open(Tool),
-    /// The *Performance* switch flipped: each live card shows how quick its
-    /// window is, and it is logged.
-    Performance(bool),
+    /// The keybinds files read again, from the Keybinds page: changed
+    /// outside Hydra.
+    ReloadKeys,
+    /// The theme editor opened on the theme a character's *Theme* page
+    /// names; empty for Hydra's, which the character wears when it names
+    /// none.
+    EditTheme(String),
 }
 
 /// What the menu draws from this frame.
@@ -172,12 +94,8 @@ pub(crate) struct MenuView<'a> {
     pub(crate) pages: Option<(&'a str, &'a [Page])>,
     /// What the binary answered the last request.
     pub(crate) said: Option<&'a str>,
-    /// Hydra's own pages but the keys: the *Window* page.
+    /// Hydra's own pages: *General* and *Hub*.
     pub(crate) own: &'a [Page],
-    /// The keybinds, for the *Keys* page.
-    pub(crate) keys: KeysView<'a>,
-    /// The controller file, for the *Controller* page.
-    pub(crate) controller: crate::pad::ControllerView<'a>,
     /// The widgets' own pages, when the character shown has a play window.
     pub(crate) widgets: &'a [Page],
     /// The fonts a font's row offers.
@@ -190,11 +108,6 @@ pub(crate) struct MenuView<'a> {
     /// The names the model works a value out by, for the title bar's game
     /// values (`GameState::value_names`).
     pub(crate) values: &'a [String],
-    /// The *Performance* switch: each live card shows how quick its window
-    /// is.
-    pub(crate) perf: bool,
-    /// The character shown is playing: its Log is there to open.
-    pub(crate) playing: bool,
 }
 
 impl MenuView<'_> {
@@ -233,10 +146,6 @@ pub(crate) struct SettingsMenu {
     rows: crate::menu::Menu,
     /// The *Title bar* page's own drawing (`crate::titlebar_page`).
     titlebar: crate::titlebar_page::TitleBarPage,
-    /// The *Keys* page.
-    keys: KeysPage,
-    /// The *Controller* page.
-    controller: crate::pad::ControllerPage,
 }
 
 impl SettingsMenu {
@@ -256,25 +165,10 @@ impl SettingsMenu {
         }
     }
 
-    /// Open at `page`, whoever's settings were shown.
-    pub(crate) fn open_page(&mut self, page: Outside) {
-        self.open = true;
-        self.raise = true;
-        self.page = Some(page.id().to_owned());
-    }
-
     /// Whether its window is to be brought to the front: once, as it was
     /// opened.
     pub(crate) fn take_raise(&mut self) -> bool {
         std::mem::take(&mut self.raise)
-    }
-
-    /// The page the window draws itself that is showing, if one is.
-    pub(crate) fn outside(&self) -> Option<Outside> {
-        self.page
-            .as_deref()
-            .filter(|_| self.open)
-            .and_then(Outside::of)
     }
 
     /// Whose settings are shown, as the roster names them; `None` for
@@ -283,136 +177,105 @@ impl SettingsMenu {
         self.character.as_deref()
     }
 
-    /// The page showing, by its id.
-    #[cfg(test)]
-    pub(crate) fn page(&self) -> Option<&str> {
-        self.page.as_deref()
-    }
-
-    /// Whether the *Keys* page waits for a key: the window then hands it
-    /// every key the fork catches.
-    pub(crate) fn waiting_for_key(&self) -> bool {
-        self.open && self.page.as_deref() == Some(KEYS) && self.keys.waiting()
-    }
-
-    /// Whether the *Controller* page waits for a button pressed on the pad.
-    pub(crate) fn waiting_for_button(&self) -> bool {
-        self.open && self.page.as_deref() == Some(CONTROLLER) && self.controller.waiting()
-    }
-
-    /// The macro set the *Keys* page shows.
-    pub(crate) fn keys_set(&self) -> u8 {
-        self.keys.set()
-    }
-
     /// Say `said` at the top of the menu.
     pub(crate) fn tell(&mut self, said: String) {
         self.note = Some(said);
     }
 
-    /// Draw the menu over `view`, `outside` drawing a page the window draws
-    /// itself ([`Outside`]): what it asks, when anything.
-    pub(crate) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        view: &MenuView<'_>,
-        outside: &mut dyn FnMut(&mut egui::Ui, Outside),
-    ) -> Option<MenuAsked> {
+    /// Draw the menu over `view`: what it asks, when anything.
+    pub(crate) fn show(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) -> Option<MenuAsked> {
         self.picker(ui, view);
         if let Some(said) = self.note.as_deref().or(view.said) {
             ui.weak(said);
         }
         ui.separator();
-        let Some(character) = self.character.clone() else {
-            return self.hydra(ui, view, outside);
-        };
+        let character = self.character.clone();
         let mut asked = None;
-        if self.asked.as_deref() != Some(character.as_str()) {
+        if let Some(character) = &character
+            && self.asked.as_deref() != Some(character.as_str())
+        {
             self.asked = Some(character.clone());
             asked = Some(MenuAsked::Binary(HubRequest::Settings(character.clone())));
         }
-        let theirs = match view.pages {
-            Some((whose, pages)) if whose == character => pages,
+        let theirs: &[Page] = match (&character, view.pages) {
+            (Some(character), Some((whose, pages))) if whose == character => pages,
             _ => &[],
         };
-        let mut titles: Vec<(&str, &str)> = theirs
-            .iter()
-            .map(|page| (page.id.as_str(), page.title.as_str()))
-            .collect();
-        titles.push((KEYS, "Keys"));
-        titles.push((CONTROLLER, "Controller"));
-        titles.push((Outside::Hotbars.id(), Outside::Hotbars.title()));
-        // The binary lists the Macros page among the character's; while its
-        // pages are not read yet, the window lists it, so it can be opened.
-        if !titles.iter().any(|(id, _)| *id == Outside::Macros.id()) {
-            titles.push((Outside::Macros.id(), Outside::Macros.title()));
-        }
-        titles.extend(
-            view.widgets
-                .iter()
-                .map(|page| (page.id.as_str(), page.title.as_str())),
-        );
-        titles.extend(everyones());
-        // Its own pages come first, so the menu waits for them, unless it
-        // was opened at its keys, a widget's page or the window's own.
-        let elsewhere = self.page.as_deref().is_some_and(|page| {
-            page == KEYS
-                || page == CONTROLLER
-                || page.starts_with(crate::play::WIDGET_PAGE)
-                || Outside::of(page).is_some()
-        });
-        if theirs.is_empty() && !elsewhere {
-            ui.weak("Reading the settings...");
-            return asked;
-        }
+        let groups = groups(view, character.as_deref(), theirs);
+        self.choose_page(&groups, character.is_some(), theirs);
         ui.horizontal_top(|ui| {
-            asked = asked.take().or(self.contents(ui, &titles, view));
+            self.contents(ui, &groups);
             ui.separator();
             ui.vertical(|ui| {
-                if let Some(page) = self.page.as_deref().and_then(Outside::of) {
-                    outside(ui, page);
-                    return;
-                }
-                if self.page.as_deref() == Some(KEYS) {
-                    if let Some(change) = self.keys.show(ui, &view.keys, &mut self.note) {
-                        asked = Some(MenuAsked::Key {
-                            character: Some(character.clone()),
-                            change,
+                if let Some(page) = view
+                    .own
+                    .iter()
+                    .find(|page| self.page.as_deref() == Some(page.id.as_str()))
+                {
+                    if let Some(change) = self.rows.page(ui, page, view.pickers()) {
+                        self.note = None;
+                        asked = Some(MenuAsked::Own {
+                            key: change.key,
+                            to: change.to,
                         });
                     }
                     return;
                 }
-                if self.page.as_deref() == Some(CONTROLLER) {
-                    if let Some(now) = self.controller.show(ui, &view.controller) {
-                        asked = Some(MenuAsked::Controller {
-                            character: Some(character.clone()),
-                            asked: now,
-                        });
-                    }
+                let Some(character) = &character else {
                     return;
-                }
+                };
                 let page = theirs
                     .iter()
                     .chain(view.widgets)
                     .find(|page| self.page.as_deref() == Some(page.id.as_str()));
-                let change = page.and_then(|page| {
-                    egui::ScrollArea::vertical()
-                        .id_salt("settings-page")
-                        .auto_shrink([false, false])
-                        .show(ui, |ui| {
-                            // The title bar's page is drawn its own way:
-                            // its sides as rows of pickers.
-                            if page.id == crate::play::titlebar::PAGE {
-                                self.titlebar.show(ui, page, view.values)
-                            } else {
-                                self.rows.page(ui, page, view.pickers())
-                            }
-                        })
-                        .inner
-                });
-                if let (Some(page), Some(mut change)) = (page, change) {
+                let Some(page) = page else {
+                    ui.weak("Reading the settings...");
+                    return;
+                };
+                let mut edit = false;
+                let change = egui::ScrollArea::vertical()
+                    .id_salt("settings-page")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        // The Window page's title bar is drawn its own way,
+                        // its sides as rows of pickers; its other rows under
+                        // it as any page's are.
+                        if page.id == crate::play::titlebar::PAGE {
+                            let bar = self.titlebar.show(ui, page, view.values);
+                            let rest = Page {
+                                rows: page
+                                    .rows
+                                    .iter()
+                                    .filter(|row| !crate::play::titlebar::is_bar_key(&row.key))
+                                    .cloned()
+                                    .collect(),
+                                ..page.clone()
+                            };
+                            bar.or(self.rows.rows(ui, &rest, view.pickers()))
+                        } else if page.id == THEME {
+                            // The editor offered under the rows, in the
+                            // page's scroll.
+                            let change = self.rows.headed(ui, page, view.pickers());
+                            ui.add_space(8.0);
+                            edit = ui
+                                .button("Edit this theme...")
+                                .on_hover_text(
+                                    "Open the theme editor on this theme, in the Editors \
+                                     window",
+                                )
+                                .clicked();
+                            change
+                        } else {
+                            self.rows.page(ui, page, view.pickers())
+                        }
+                    })
+                    .inner;
+                if edit {
+                    asked = Some(MenuAsked::EditTheme(theme_named(page)));
+                }
+                if let Some(mut change) = change {
                     self.note = None;
-                    change.character.clone_from(&character);
+                    change.character.clone_from(character);
                     asked = Some(if page.id.starts_with(crate::play::WIDGET_PAGE) {
                         widget_asked(page, change)
                     } else {
@@ -424,36 +287,56 @@ impl SettingsMenu {
         asked
     }
 
-    /// Whose settings: Hydra's own, or a roster character's.
-    fn picker(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) {
-        let called = |name: Option<&str>| {
-            let Some(name) = name else {
-                return "Hydra (every character)".to_owned();
-            };
-            view.roster
+    /// The page to show, when the one asked for is not among `groups`: one
+    /// named by the start of its id, the first of its kind; else, with a
+    /// `character` shown, its *General* page, or nothing while `theirs`, its
+    /// pages, are still being read; else Hydra's first.
+    fn choose_page(&mut self, groups: &[Group], character: bool, theirs: &[Page]) {
+        let listed = |id: &str| {
+            groups
                 .iter()
-                .find(|card| roster_name(card) == name)
-                .map_or_else(
-                    || name.to_owned(),
-                    |card| {
-                        format!(
-                            "{} ({})",
-                            card.character,
-                            crate::launch::game_name(&card.game)
-                        )
-                    },
-                )
+                .any(|group| group.pages.iter().any(|(page, _)| page == id))
         };
+        if self.page.as_deref().is_some_and(listed) {
+            return;
+        }
+        let pages = || groups.iter().flat_map(|group| group.pages.iter());
+        let started = self.page.as_deref().and_then(|start| {
+            pages()
+                .find(|(page, _)| page.starts_with(start))
+                .map(|(page, _)| page.clone())
+        });
+        let default = if character {
+            (!theirs.is_empty()).then(|| {
+                theirs
+                    .iter()
+                    .find(|page| page.id == GENERAL)
+                    .or_else(|| theirs.first())
+                    .map(|page| page.id.clone())
+            })
+        } else {
+            Some(pages().next().map(|(page, _)| page.clone()))
+        };
+        // While its pages are read, the page asked for waits for them.
+        if started.is_none() && default.is_none() {
+            return;
+        }
+        self.page = started.or(default.flatten());
+    }
+
+    /// Whose settings, under Hydra's own: none, or a roster character's.
+    fn picker(&mut self, ui: &mut egui::Ui, view: &MenuView<'_>) {
+        let roster = view.roster;
         ui.horizontal(|ui| {
             let label = ui.label("Settings for");
             let before = self.character.clone();
             egui::ComboBox::from_id_salt("settings-character")
-                .selected_text(called(self.character.as_deref()))
+                .selected_text(called(roster, self.character.as_deref()))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.character, None, called(None));
-                    for card in view.roster {
+                    ui.selectable_value(&mut self.character, None, called(roster, None));
+                    for card in roster {
                         let name = roster_name(card);
-                        let shown = called(Some(&name));
+                        let shown = called(roster, Some(&name));
                         ui.selectable_value(&mut self.character, Some(name), shown);
                     }
                 })
@@ -465,38 +348,11 @@ impl SettingsMenu {
         });
     }
 
-    /// The pages' titles down the side, one showing: the one asked for, by
-    /// its id or the start of it, or the first; under them the *Tools*.
-    /// What a tool asked, when one did.
-    fn contents(
-        &mut self,
-        ui: &mut egui::Ui,
-        titles: &[(&str, &str)],
-        view: &MenuView<'_>,
-    ) -> Option<MenuAsked> {
-        // The web page's address is a page, though it stands among the
-        // tools.
-        if self
-            .page
-            .as_deref()
-            .is_none_or(|id| id != Outside::Web.id() && titles.iter().all(|(page, _)| *page != id))
-        {
-            let started = self.page.as_deref().and_then(|start| {
-                titles
-                    .iter()
-                    .find(|(page, _)| page.starts_with(start))
-                    .map(|(page, _)| *page)
-            });
-            self.page = started
-                .or_else(|| titles.first().map(|(id, _)| *id))
-                .map(str::to_owned);
-        }
-        // Grouped: the character's own pages, then its window's, then
-        // each custom window's widgets under the window's name, folded;
-        // and scrolled, so a long layout never asks for a taller menu.
-        let groups = grouped(titles);
+    /// The pages' titles down the side, `groups` each under its heading,
+    /// one showing.
+    fn contents(&mut self, ui: &mut egui::Ui, groups: &[Group]) {
         let showing = self.page.clone();
-        let mut asked = None;
+        // Scrolled, so a long layout never asks for a taller menu.
         egui::ScrollArea::vertical()
             .id_salt("settings-contents")
             // As wide as its list, as tall as the menu.
@@ -506,97 +362,23 @@ impl SettingsMenu {
                 // Down the side, whatever the row around it lays out.
                 ui.vertical(|ui| {
                     ui.set_width(170.0);
-                    for group in &groups {
-                        let Some(name) = &group.name else {
-                            for (id, title) in &group.pages {
-                                self.entry(ui, id, title, showing.as_deref());
-                            }
-                            continue;
-                        };
-                        let open = group
-                            .pages
-                            .iter()
-                            .any(|(id, _)| showing.as_deref() == Some(id.as_str()));
-                        egui::CollapsingHeader::new(name)
-                            .id_salt(("settings-group", name))
-                            .default_open(open || name == EDITORS)
+                    for group in groups {
+                        let open = group.open
+                            || group
+                                .pages
+                                .iter()
+                                .any(|(id, _)| showing.as_deref() == Some(id.as_str()));
+                        egui::CollapsingHeader::new(&group.name)
+                            .id_salt(("settings-group", &group.name))
+                            .default_open(open)
                             .show(ui, |ui| {
                                 for (id, title) in &group.pages {
                                     self.entry(ui, id, title, showing.as_deref());
                                 }
                             });
                     }
-                    asked = self.tools(ui, view, showing.as_deref());
                 });
             });
-        asked
-    }
-
-    /// The *Tools*: the web page's address, a page; the Map, the Survey and
-    /// the shown character's Log, windows of their own; the *Performance*
-    /// switch. What one asked, when one did.
-    fn tools(
-        &mut self,
-        ui: &mut egui::Ui,
-        view: &MenuView<'_>,
-        showing: Option<&str>,
-    ) -> Option<MenuAsked> {
-        let mut asked = None;
-        egui::CollapsingHeader::new("Tools")
-            .id_salt("settings-tools")
-            .default_open(true)
-            .show(ui, |ui| {
-                let web = Outside::Web;
-                self.entry(ui, web.id(), web.title(), showing);
-                let windows = [
-                    (
-                        Tool::Map,
-                        "Map",
-                        "The whole map, and where every character stands",
-                        true,
-                    ),
-                    (
-                        Tool::Survey,
-                        "Survey",
-                        "The map a survey is making, drawn as its rooms are walked",
-                        true,
-                    ),
-                    (
-                        Tool::Log,
-                        "Log",
-                        "What this character read, kept a file a day",
-                        view.playing,
-                    ),
-                    (
-                        Tool::Reports,
-                        "Reports",
-                        "Every report the ledger answers, for any character",
-                        true,
-                    ),
-                ];
-                for (tool, name, hover, can) in windows {
-                    let opened = ui
-                        .add_enabled(can, egui::Button::selectable(false, format!("{name} ↗")))
-                        .on_hover_text(hover)
-                        .on_disabled_hover_text("Pick a character that is playing to see its Log.");
-                    if opened.clicked() {
-                        asked = Some(MenuAsked::Open(tool));
-                    }
-                }
-                let mut perf = view.perf;
-                if ui
-                    .checkbox(&mut perf, "Performance")
-                    .on_hover_text(
-                        "How quick each character's window is, stage by stage, on its hub \
-                         card; logged every 10 seconds while on, in the data folder's perf \
-                         folder",
-                    )
-                    .changed()
-                {
-                    asked = Some(MenuAsked::Performance(perf));
-                }
-            });
-        asked
     }
 
     /// One page's line in the contents.
@@ -604,71 +386,6 @@ impl SettingsMenu {
         if ui.selectable_label(showing == Some(id), title).clicked() {
             self.page = Some(id.to_owned());
         }
-    }
-
-    /// Hydra's own pages: *Window*, drawn as any other page, *Keys* and
-    /// *Controller*, every character's, and everyone's hotbars; then the
-    /// editors, which `outside` draws.
-    fn hydra(
-        &mut self,
-        ui: &mut egui::Ui,
-        view: &MenuView<'_>,
-        outside: &mut dyn FnMut(&mut egui::Ui, Outside),
-    ) -> Option<MenuAsked> {
-        let mut titles: Vec<(&str, &str)> = view
-            .own
-            .iter()
-            .map(|page| (page.id.as_str(), page.title.as_str()))
-            .collect();
-        titles.push((KEYS, "Keys"));
-        titles.push((CONTROLLER, "Controller"));
-        titles.push((Outside::Hotbars.id(), Outside::Hotbars.title()));
-        titles.push((Outside::Macros.id(), Outside::Macros.title()));
-        titles.extend(everyones());
-        let mut asked = None;
-        ui.horizontal_top(|ui| {
-            asked = self.contents(ui, &titles, view);
-            ui.separator();
-            ui.vertical(|ui| {
-                if let Some(page) = self.page.as_deref().and_then(Outside::of) {
-                    outside(ui, page);
-                    return;
-                }
-                if self.page.as_deref() == Some(KEYS) {
-                    asked = self
-                        .keys
-                        .show(ui, &view.keys, &mut self.note)
-                        .map(|change| MenuAsked::Key {
-                            character: None,
-                            change,
-                        });
-                    return;
-                }
-                if self.page.as_deref() == Some(CONTROLLER) {
-                    asked = self.controller.show(ui, &view.controller).map(|now| {
-                        MenuAsked::Controller {
-                            character: None,
-                            asked: now,
-                        }
-                    });
-                    return;
-                }
-                let page = view
-                    .own
-                    .iter()
-                    .find(|page| self.page.as_deref() == Some(page.id.as_str()));
-                if let Some(page) = page
-                    && let Some(change) = self.rows.page(ui, page, view.pickers())
-                {
-                    self.note = None;
-                    asked = Some(MenuAsked::Own {
-                        key: change.key,
-                        to: change.to,
-                    });
-                }
-            });
-        });
-        asked
     }
 }
 
@@ -693,84 +410,119 @@ fn widget_asked(page: &Page, change: Change) -> MenuAsked {
     }
 }
 
-/// A heading of the contents and the pages under it; no heading for the
-/// character's own pages, which stand at the top.
+/// A heading of the contents, the pages under it, and whether it stands
+/// open unless one of its pages shows.
 struct Group {
-    name: Option<String>,
+    name: String,
     pages: Vec<(String, String)>,
+    open: bool,
 }
 
-/// The heading the editors stand under.
-const EDITORS: &str = "Editors";
+/// The id the binary gives a character's macros page, which the macro
+/// editor stands for in the Editors window.
+const MACROS: &str = "macros";
 
-/// The editors' pages, which every scope lists.
-fn everyones<'a>() -> impl Iterator<Item = (&'a str, &'a str)> {
-    Outside::EDITORS
-        .into_iter()
-        .map(|page| -> (&'a str, &'a str) { (page.id(), page.title()) })
+/// The id the binary gives a character's *General* page, which Settings
+/// opens on for a character.
+const GENERAL: &str = "general";
+
+/// The id the binary gives a character's *Theme* page, under which
+/// Settings offers the theme editor.
+const THEME: &str = "theme";
+
+/// The theme a character's *Theme* `page` names: its *Theme* row's, empty
+/// for Hydra's.
+fn theme_named(page: &Page) -> String {
+    page.rows
+        .iter()
+        .find(|row| row.key == "theme")
+        .and_then(|row| match &row.value {
+            Value::Text(name) => Some(name.clone()),
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
-/// `titles` grouped for the contents: the character's own pages first,
-/// unheaded; then each window's widgets under the window's name, read off
-/// a widget page's title, `Health (Vitals)`; widgets standing alone under
-/// *Widgets*; the window's own pages, the title bar, under *Window*; and
-/// the editors under *Editors*, last.
-fn grouped(titles: &[(&str, &str)]) -> Vec<Group> {
-    let mut own = Vec::new();
-    let mut window = Vec::new();
+/// What the picker calls the character the roster names `name`; none,
+/// none.
+fn called(roster: &[RosterCard], name: Option<&str>) -> String {
+    let Some(name) = name else {
+        return "No character".to_owned();
+    };
+    roster
+        .iter()
+        .find(|card| roster_name(card) == name)
+        .map_or_else(
+            || name.to_owned(),
+            |card| {
+                format!(
+                    "{} ({})",
+                    card.character,
+                    crate::launch::game_name(&card.game)
+                )
+            },
+        )
+}
+
+/// The contents' groups: Hydra's own pages, open; then, with a `character`
+/// shown, its own, open -- `theirs`, the binary's, but the macros, and its
+/// play window's own, *Drawers* and *Window*, by title -- then each custom
+/// window's widgets under the window's name, read off a widget page's
+/// title, `Health (Vitals)`, and widgets standing alone under *Widgets*.
+fn groups(view: &MenuView<'_>, character: Option<&str>, theirs: &[Page]) -> Vec<Group> {
+    let titled = |page: &Page| (page.id.clone(), page.title.clone());
+    let mut groups = vec![Group {
+        name: "Hydra".to_owned(),
+        pages: view.own.iter().map(titled).collect(),
+        open: true,
+    }];
+    let Some(character) = character else {
+        return groups;
+    };
+    let window = |page: &&Page| {
+        page.id == crate::play::titlebar::PAGE || page.id == crate::play::DRAWERS_PAGE
+    };
+    let mut own: Vec<(String, String)> = theirs
+        .iter()
+        .filter(|page| page.id != MACROS)
+        .chain(view.widgets.iter().filter(window))
+        .map(titled)
+        .collect();
+    own.sort_by_key(|(_, title)| title.to_lowercase());
+    groups.push(Group {
+        name: called(view.roster, Some(character)),
+        pages: own,
+        open: true,
+    });
     let mut alone = Vec::new();
-    let mut editors = Vec::new();
     let mut windows: Vec<Group> = Vec::new();
-    for (id, title) in titles {
-        let (id, title) = ((*id).to_owned(), (*title).to_owned());
-        if Outside::of(&id).is_some_and(|page| Outside::EDITORS.contains(&page)) {
-            editors.push((id, title));
-        } else if !id.starts_with(crate::play::WIDGET_PAGE) {
-            own.push((id, title));
-        } else if id == crate::play::titlebar::PAGE {
-            window.push((id, title));
-        } else if let Some((name, holder)) = title
+    for page in view.widgets.iter().filter(|page| !window(page)) {
+        let (id, title) = titled(page);
+        if let Some((name, holder)) = title
             .rsplit_once(" (")
             .and_then(|(name, rest)| rest.strip_suffix(')').map(|holder| (name, holder)))
         {
             let holder = holder.to_owned();
-            match windows
-                .iter_mut()
-                .find(|group| group.name.as_deref() == Some(&holder))
-            {
+            match windows.iter_mut().find(|group| group.name == holder) {
                 Some(group) => group.pages.push((id, name.to_owned())),
                 None => windows.push(Group {
-                    name: Some(holder),
+                    name: holder,
                     pages: vec![(id, name.to_owned())],
+                    open: false,
                 }),
             }
         } else {
             alone.push((id, title));
         }
     }
-    let mut groups = vec![Group {
-        name: None,
-        pages: own,
-    }];
-    if !window.is_empty() {
-        groups.push(Group {
-            name: Some("Window".to_owned()),
-            pages: window,
-        });
-    }
     if !alone.is_empty() {
         groups.push(Group {
-            name: Some("Widgets".to_owned()),
+            name: "Widgets".to_owned(),
             pages: alone,
+            open: false,
         });
     }
     groups.extend(windows);
-    if !editors.is_empty() {
-        groups.push(Group {
-            name: Some(EDITORS.to_owned()),
-            pages: editors,
-        });
-    }
     groups
 }
 

@@ -748,7 +748,8 @@ pub struct PictureOut {
 pub const PAGE_FILE_MOST: u64 = 2 * 1024 * 1024;
 
 /// Whether the story's pictures are shown, and the folder a script's files
-/// may be read from: the Window page's settings, as the page draws by them.
+/// may be read from: Hydra's General page's settings, as the page draws by
+/// them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Pictures {
     /// Pictures are shown; none is, by default.

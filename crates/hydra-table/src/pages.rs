@@ -329,7 +329,7 @@ fn macros_rows(file: &hydra_ui::macros::MacroFile) -> Vec<Row> {
         label: "Macros".to_owned(),
         help: "Each macro: its name, one word; its commands, with a comma or a line between \
                them, s1.5 a wait, rt and ct the clock's, and the behaviour words such as \
-               stance; a key that runs it, as the Keys page writes one; the macro set that \
+               stance; a key that runs it, as the Keybinds page writes one; the macro set that \
                key is in, or none for every set; and a word that runs it from the command \
                line. Its condition is built in the window's macro editor. Every character's \
                macros are in macros.toml in the data folder."
@@ -992,7 +992,7 @@ fn theme_rows(chosen: &Chosen, themes: &[String]) -> Vec<Row> {
         Row {
             key: "theme".to_owned(),
             label: "Theme".to_owned(),
-            help: "The theme this character's window wears; Hydra's, chosen on the Window page, \
+            help: "The theme this character's window wears; Hydra's, chosen on Hydra's Hub page, \
                    unless one is chosen here."
                 .to_owned(),
             kind: RowKind::Choice(choice),

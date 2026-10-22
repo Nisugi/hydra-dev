@@ -41,9 +41,9 @@
 //!   ([`Graphics`]). Takes from Hydra's next start; `WGPU_BACKEND` set in
 //!   the environment still wins.
 //!
-//! The settings menu shows them as its *Window* page ([`Own::page`]), drawn
-//! as any other; no behavior is behind them, so the window makes a change
-//! itself ([`Own::change`]).
+//! The settings menu shows them as Hydra's own pages, *General* and *Hub*
+//! ([`Own::pages`]), drawn as any other; no behavior is behind them, so the
+//! window makes a change itself ([`Own::change`]).
 
 use std::path::{Path, PathBuf};
 
@@ -53,8 +53,11 @@ use hydra_ui::theme::Theme;
 /// The window's own file, in the data folder.
 pub const FILE: &str = "window.toml";
 
-/// The *Window* page's id.
-pub const PAGE: &str = "window";
+/// Hydra's *General* page's id: its own settings, every character's.
+pub const PAGE: &str = "hydra_general";
+
+/// Hydra's *Hub* page's id: the theme it wears.
+pub const HUB_PAGE: &str = "hydra_hub";
 
 /// The variable that overrides the file's recording switch: `1` or `0`.
 pub const RECORD_ENV: &str = "HYDRA_RECORD";
@@ -355,27 +358,23 @@ impl Own {
         self.keep(file)
     }
 
-    /// The *Window* page, as the menu draws it: `themes` are the names to
-    /// choose from, and `theme_problem` why the theme chosen is not worn.
-    pub fn page(&self, themes: &[String], theme_problem: Option<&str>) -> Page {
-        let choice = |key: &str, label: &str, help: String, value: &str, set: bool| Row {
-            key: key.to_owned(),
-            label: label.to_owned(),
-            help,
-            kind: RowKind::Choice(themes.iter().map(|t| (t.clone(), t.clone())).collect()),
-            value: Value::Text(value.to_owned()),
-            here: set,
-            from: None,
-        };
+    /// Hydra's own pages: *General* -- what it records, the web page, the
+    /// windows' zoom, sound, merchants, pictures, and Hydra itself -- and
+    /// *Hub*, the theme it wears, `themes` the ones to choose from and
+    /// `theme_problem` why the one chosen cannot be worn.
+    #[must_use]
+    pub fn pages(&self, themes: &[String], theme_problem: Option<&str>) -> Vec<Page> {
+        vec![self.general_page(), self.hub_page(themes, theme_problem)]
+    }
+
+    /// The *General* page.
+    fn general_page(&self) -> Page {
         Page {
             id: PAGE.to_owned(),
-            title: "Window".to_owned(),
+            title: "General".to_owned(),
             file: FILE.to_owned(),
             takes: "the next time a character logs in".to_owned(),
-            problem: self
-                .problem
-                .as_ref()
-                .map(|why| format!("Nothing here is changed while {why}")),
+            problem: self.page_problem(),
             rows: vec![
                 heading("Records"),
                 toggle(
@@ -392,34 +391,6 @@ impl Own {
                     self.record_sessions(),
                     self.file.record_sessions,
                 ),
-                heading("Looks"),
-                choice(
-                    "theme",
-                    "Theme",
-                    theme_problem.map_or_else(
-                        || {
-                            "The colours Hydra wears. A file in the themes folder adds one."
-                                .to_owned()
-                        },
-                        str::to_owned,
-                    ),
-                    self.theme(),
-                    self.file.theme.is_some(),
-                ),
-                toggle(
-                    "follow_computer",
-                    "Follow the computer's dark or light mode",
-                    "On, the light theme is worn while the computer is in light mode.",
-                    self.follow_computer(),
-                    self.file.follow_computer,
-                ),
-                choice(
-                    "light_theme",
-                    "Light theme",
-                    "Worn while the computer is in light mode, when following it.".to_owned(),
-                    self.light_theme(),
-                    self.file.light_theme.is_some(),
-                ),
                 heading("Web page"),
                 toggle(
                     "web_page",
@@ -431,6 +402,7 @@ impl Own {
                     self.file.web_page,
                 ),
                 self.web_port_row(),
+                heading("Windows"),
                 self.zoom_row(),
                 heading("Sound"),
                 self.volume_row(),
@@ -445,6 +417,66 @@ impl Own {
             .chain([self.graphics_row()])
             .collect(),
         }
+    }
+
+    /// The *Hub* page: the theme Hydra wears, `themes` the ones to choose
+    /// from, and the light theme it wears while following the computer.
+    fn hub_page(&self, themes: &[String], theme_problem: Option<&str>) -> Page {
+        let choice = |key: &str, label: &str, help: String, value: &str, set: bool| Row {
+            key: key.to_owned(),
+            label: label.to_owned(),
+            help,
+            kind: RowKind::Choice(themes.iter().map(|t| (t.clone(), t.clone())).collect()),
+            value: Value::Text(value.to_owned()),
+            here: set,
+            from: None,
+        };
+        Page {
+            id: HUB_PAGE.to_owned(),
+            title: "Hub".to_owned(),
+            file: FILE.to_owned(),
+            takes: "at once".to_owned(),
+            problem: self.page_problem(),
+            rows: vec![
+                choice(
+                    "theme",
+                    "Theme",
+                    theme_problem.map_or_else(
+                        || {
+                            "The colours Hydra wears: the hub, Settings, the Editors, and \
+                             every play window whose character has no theme of its own. A \
+                             file in the themes folder adds one."
+                                .to_owned()
+                        },
+                        str::to_owned,
+                    ),
+                    self.theme(),
+                    self.file.theme.is_some(),
+                ),
+                toggle(
+                    "follow_computer",
+                    "Follow the computer's dark or light mode",
+                    "On, the light theme below is worn while the computer is in light mode, \
+                     and the theme above while it is dark.",
+                    self.follow_computer(),
+                    self.file.follow_computer,
+                ),
+                choice(
+                    "light_theme",
+                    "Light theme",
+                    "Worn while the computer is in light mode, when following it.".to_owned(),
+                    self.light_theme(),
+                    self.file.light_theme.is_some(),
+                ),
+            ],
+        }
+    }
+
+    /// Why nothing on Hydra's pages is changed, when nothing is.
+    fn page_problem(&self) -> Option<String> {
+        self.problem
+            .as_ref()
+            .map(|why| format!("Nothing here is changed while {why}"))
     }
 
     /// The *Web page port* row of the page.
@@ -778,7 +810,7 @@ impl Own {
         Ok(format!("Everything is drawn at {zoom} times its size."))
     }
 
-    /// Set `key` on the *Window* page to `to`, as the menu writes it, or
+    /// Set `key` on Hydra's own pages to `to`, as the menu writes it, or
     /// back to its default (`None`), and keep it. What was done.
     ///
     /// # Errors
@@ -872,7 +904,7 @@ impl Own {
                     if self.record_sessions() { "" } else { "not " }
                 ))
             }
-            other => Err(format!("The Window page has no setting {other}.")),
+            other => Err(format!("Hydra's settings have no setting {other}.")),
         }
     }
 
@@ -1018,13 +1050,43 @@ mod tests {
         own.file.graphics = Some("metal".to_owned());
         assert_eq!(own.graphics(), Graphics::Auto);
         let row = own
-            .page(&[], None)
-            .rows
+            .pages(&[], None)
             .into_iter()
+            .flat_map(|page| page.rows)
             .find(|row| row.key == "graphics")
             .expect("a Graphics row");
         assert_eq!(row.value, Value::Text("auto".to_owned()));
         assert!(!row.here);
+    }
+
+    /// Hydra's own settings are two pages: *General* -- what it records,
+    /// serves, plays and is -- and *Hub*, the theme it wears, there alone.
+    #[test]
+    fn hydras_own_settings_are_general_and_hub() {
+        let own = Own::default();
+        let pages = own.pages(&["Despana".to_owned()], None);
+        let ids: Vec<&str> = pages.iter().map(|page| page.id.as_str()).collect();
+        assert_eq!(ids, [PAGE, HUB_PAGE]);
+        let keys = |at: usize| -> Vec<&str> {
+            pages[at]
+                .rows
+                .iter()
+                .filter(|row| row.kind != RowKind::Heading)
+                .map(|row| row.key.as_str())
+                .collect()
+        };
+        for key in [
+            "player_log",
+            "record_sessions",
+            "web_page",
+            "zoom",
+            "volume",
+            "graphics",
+        ] {
+            assert!(keys(0).contains(&key), "{key} on General");
+        }
+        assert!(!keys(0).contains(&"theme"), "the theme is the Hub's");
+        assert_eq!(keys(1), ["theme", "follow_computer", "light_theme"]);
     }
 
     /// A zoom the file gives that no window could be drawn at is read as
@@ -1155,9 +1217,9 @@ mod tests {
             "on by default"
         );
         let keys: Vec<String> = own
-            .page(&[], None)
-            .rows
+            .pages(&[], None)
             .into_iter()
+            .flat_map(|page| page.rows)
             .map(|row| row.key)
             .collect();
         assert!(keys.contains(&"merchant_banners".to_owned()), "{keys:?}");

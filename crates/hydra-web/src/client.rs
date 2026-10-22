@@ -62,7 +62,7 @@ const PANEL_EVERY: Duration = Duration::from_millis(300);
 /// How often a page's hotbars files are looked at for a change.
 const HOTBARS_EVERY: Duration = Duration::from_secs(1);
 
-/// How often the Window page's picture settings are read again, while a
+/// How often Hydra's General page's picture settings are read again, while a
 /// character is shown.
 const PICTURES_EVERY: Duration = Duration::from_secs(2);
 /// The first number a page's object menus are asked by: well clear of a
@@ -557,7 +557,7 @@ impl Page {
         }
     }
 
-    /// The story's picture settings, read again from the Window page's file
+    /// The story's picture settings, read again from Hydra's General page's file
     /// at most every [`PICTURES_EVERY`].
     fn pictures_now(&mut self) -> wire::Pictures {
         let (read, pictures) = &mut self.pictures;

@@ -26,6 +26,9 @@ use hydra_ui::story::Hours;
 
 mod bar;
 mod doll;
+mod window;
+
+pub(crate) use window::DRAWERS_PAGE;
 
 /// What a widget page's id begins with; the widget's id follows.
 pub(crate) const PREFIX: &str = "widget:";
@@ -452,10 +455,16 @@ impl Play {
             let window = holder.holds.title();
             for one in holder.holds.placed() {
                 let mut rows = self.own_rows(layout, one, pictures, now);
+                let indicator =
+                    matches!(one.widget, Widget::Indicator(_) | Widget::CustomIndicator);
                 // (the Injuries page's text and window under a heading of
                 // their own, over its statuses' buttons)
                 if one.widget == Widget::Injuries {
                     rows.push(heading("Text and window"));
+                }
+                // An indicator's text is its pill's alone.
+                if indicator {
+                    rows.push(heading("Pill text"));
                 }
                 rows.extend(face_rows(layout.faces.get(&one.id)));
                 // Its tab's own, for what can be a tab of a stack.
@@ -463,11 +472,21 @@ impl Play {
                     rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                     rows.push(crate::widget::tab::look_row(layout.tab_look(one.id)));
+                    rows.push(crate::widget::tab::height_row(layout.tab_height(one.id)));
+                }
+                // An indicator's window, set once and seldom again, folded
+                // away under its own rows.
+                if indicator {
+                    rows.push(Row::fold("Window"));
                 }
                 rows.push(title_row(holder.untitled));
                 rows.extend(title_look_rows(holder));
                 rows.push(background_row(holder.background));
                 rows.push(layer_row(holder.layer()));
+                // Last, what is the character's, not this indicator's.
+                if indicator {
+                    rows.extend(every_indicator_rows(layout, &one.widget, pictures));
+                }
                 // A custom indicator's page is called by its own name.
                 let name = layout.customs.get(&one.id).map_or_else(
                     || one.widget.name(),
@@ -484,8 +503,12 @@ impl Play {
                 });
             }
         }
-        // The window's own page, after its widgets'.
-        pages.push(layout.title.page(file));
+        // The window's own pages, after its widgets': its title bar and its
+        // arranging, and its drawers.
+        let mut window = layout.title.page(file.clone());
+        window.rows.extend(window::arranging_rows(layout.guides()));
+        pages.push(window);
+        pages.push(window::drawers_page(&layout.drawers, file));
         pages
     }
 
@@ -528,7 +551,13 @@ impl Play {
                 rows
             }
             (Widget::Chip, None) => crate::widget::chip::rows(layout.chips.get(&one.id)),
-            (Widget::Effects(_) | Widget::Missing, None) => {
+            (Widget::Effects(_), None) => {
+                let mut rows = crate::widget::effects::rows_rows(layout.effects.get(&one.id));
+                rows.push(crate::tracked::table(&self.tracked));
+                rows.push(crate::widget::circles::row(layout.circles.as_ref()));
+                rows
+            }
+            (Widget::Missing, None) => {
                 vec![
                     crate::tracked::table(&self.tracked),
                     crate::widget::circles::row(layout.circles.as_ref()),
@@ -549,18 +578,20 @@ impl Play {
             }
             (Widget::Npcs | Widget::Objects, None) => list_rows(layout.lists.get(&one.id).copied()),
             (Widget::Indicator(_), _) => {
-                let mut rows = vec![indicator_style_row(
-                    layout.indicator_style.as_deref(),
-                    &pictures.indicators,
-                )];
-                rows.extend(crate::widget::status::indicator_rows(
+                let style = layout
+                    .indicator_style
+                    .as_deref()
+                    .map(|style| art_name(std::path::Path::new(style)));
+                crate::widget::status::indicator_rows(
                     layout.indicators.get(&one.id),
-                ));
-                rows
+                    &layout.every_indicator,
+                    (true, style.as_deref()),
+                )
             }
-            (Widget::CustomIndicator, _) => {
-                crate::widget::custom_indicator::rows(layout.customs.get(&one.id))
-            }
+            (Widget::CustomIndicator, _) => crate::widget::custom_indicator::rows(
+                layout.customs.get(&one.id),
+                &layout.every_indicator,
+            ),
             (Widget::Compass, None) => {
                 crate::compass_art::rows(layout.compasses.get(&one.id), &pictures.compasses)
             }
@@ -642,20 +673,36 @@ impl Play {
         })
     }
 
+    /// `key` set to `to` on one of the play window's own pages -- *Window*,
+    /// its title bar and its arranging, or *Drawers* -- or back to its
+    /// own, and the layout kept. What was done.
+    fn window_change(&mut self, page: &str, key: &str, to: Option<&str>) -> Result<String, String> {
+        let layout = self
+            .layout
+            .as_mut()
+            .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        let said = if page == DRAWERS_PAGE {
+            window::drawers_set(&mut layout.drawers, key, to)?
+        } else if window::is_arranging(key) {
+            let mut guides = layout.guides();
+            let said = window::arranging_set(&mut guides, key, to)?;
+            layout.set_guides(guides);
+            said
+        } else {
+            layout.title.set(key, to)?
+        };
+        self.save();
+        Ok(said)
+    }
+
     pub(crate) fn widget_change(
         &mut self,
         page: &str,
         key: &str,
         to: Option<&str>,
     ) -> Result<String, String> {
-        if page == super::titlebar::PAGE {
-            let layout = self
-                .layout
-                .as_mut()
-                .ok_or_else(|| "The window has no layout yet.".to_owned())?;
-            let said = layout.title.set(key, to)?;
-            self.save();
-            return Ok(said);
+        if page == super::titlebar::PAGE || page == DRAWERS_PAGE {
+            return self.window_change(page, key, to);
         }
         let placed = page
             .strip_prefix(PREFIX)
@@ -674,6 +721,12 @@ impl Play {
             .layout
             .as_mut()
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        // The character's too: what every indicator follows.
+        if crate::widget::status::is_every(key) {
+            crate::widget::status::every_set(&mut layout.every_indicator, key, to)?;
+            self.save();
+            return Ok("Every indicator: changed.".to_owned());
+        }
         // The character's too: the style every indicator wears.
         if key == INDICATOR_STYLE {
             layout.indicator_style = to
@@ -707,7 +760,13 @@ impl Play {
             return self.title_change(placed, to);
         }
         // The cell's, not the tab's: every tab of the cell shares its strip.
-        if key == crate::widget::tab::BAR || key == crate::widget::tab::LOOK {
+        if [
+            crate::widget::tab::BAR,
+            crate::widget::tab::LOOK,
+            crate::widget::tab::HEIGHT,
+        ]
+        .contains(&key)
+        {
             let said = strip_change(layout, placed, (key, to))?;
             self.save();
             return Ok(said);
@@ -739,12 +798,33 @@ impl Play {
 }
 
 /// The strip of the cell holding widget `placed` -- the side it runs along,
-/// or how its tabs are drawn -- set as `key` and `to` say. What was done.
+/// how its tabs are drawn, or how tall -- set as `key` and `to` say. What
+/// was done.
 fn strip_change(
     layout: &mut crate::layout::Layout,
     placed: u32,
     (key, to): (&str, Option<&str>),
 ) -> Result<String, String> {
+    if key == crate::widget::tab::HEIGHT {
+        let (least, most) = crate::widget::tab::HEIGHTS;
+        let height = match to.map(str::trim) {
+            None => None,
+            Some(written) => Some(
+                written
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|height| (least..=most).contains(height))
+                    .ok_or_else(|| format!("`{written}` is not a height, {least} to {most}."))?,
+            ),
+        };
+        if !layout.set_tab_height(placed, height) {
+            return Err("That widget is in no cell.".to_owned());
+        }
+        return Ok(match height {
+            Some(height) => format!("Its tabs are {height} points tall."),
+            None => "Its tabs are as tall as the theme's title bars.".to_owned(),
+        });
+    }
     if key == crate::widget::tab::LOOK {
         let look = match to.map(str::trim) {
             None | Some(crate::widget::tab::THEMES) => None,
@@ -836,6 +916,12 @@ fn layout_change(
             placed,
             &crate::widget::effects::TimersLook::default(),
             |look| crate::widget::effects::timers_set(look, key, to),
+        )?,
+        Widget::Effects(_) => keep(
+            &mut layout.effects,
+            placed,
+            &crate::widget::effects::EffectRows::default(),
+            |look| crate::widget::effects::rows_set(look, key, to),
         )?,
         Widget::Chip => keep(
             &mut layout.chips,
@@ -1046,6 +1132,25 @@ fn title_look_rows(holder: &crate::layout::Holder) -> [Row; 2] {
 /// The key of a widget page's row for how solid its window is.
 const BACKGROUND: &str = "window_background";
 
+/// The *Every indicator* rows on indicator `widget`'s page, the
+/// character's: the style every game indicator wears, on a game
+/// indicator's page, and what every indicator follows.
+fn every_indicator_rows(
+    layout: &crate::layout::Layout,
+    widget: &Widget,
+    pictures: &Pictures,
+) -> Vec<Row> {
+    let mut rows = vec![heading("Every indicator")];
+    if matches!(widget, Widget::Indicator(_)) {
+        rows.push(indicator_style_row(
+            layout.indicator_style.as_deref(),
+            &pictures.indicators,
+        ));
+    }
+    rows.extend(crate::widget::status::every_rows(&layout.every_indicator));
+    rows
+}
+
 /// The key of an indicator's page row for the style every indicator wears.
 const INDICATOR_STYLE: &str = "indicator_style";
 
@@ -1054,9 +1159,10 @@ const INDICATOR_STYLE: &str = "indicator_style";
 fn indicator_style_row(style: Option<&str>, styles: &[PathBuf]) -> Row {
     Row {
         key: INDICATOR_STYLE.to_owned(),
-        label: "Indicator style (every indicator)".to_owned(),
+        label: "Style".to_owned(),
         help: "One style from the indicator packs for every indicator of this character: \
-               each shows its icon while lit and nothing while off. The plain pack's flat \
+               each shows its icon while lit and grey and faded while off, or nothing where \
+               its Hide when not lit is on. The plain pack's flat \
                style reads at small sizes, down to 12 points; the others from about 32. An \
                indicator given an icon of its own keeps it."
             .to_owned(),
@@ -1377,22 +1483,29 @@ pub(super) fn rim_or_vessel_choice(rims: &[PathBuf], vessels: &[PathBuf]) -> Row
 /// the packs by its name alone.
 pub(super) fn art_choice(pictures: &[PathBuf]) -> RowKind {
     let mut images: Vec<(String, String)> = vec![(String::new(), "None".to_owned())];
-    images.extend(pictures.iter().map(|path| {
-        let name = path
-            .file_stem()
-            .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        let pack = path
-            .parent()
-            .and_then(std::path::Path::file_name)
-            .map(|folder| folder.to_string_lossy().into_owned())
-            .filter(|folder| folder != "orb" && folder != "strip");
-        let called = match pack {
-            Some(pack) => format!("{pack}/{name}"),
-            None => name,
-        };
-        (path.display().to_string(), called)
-    }));
+    images.extend(
+        pictures
+            .iter()
+            .map(|path| (path.display().to_string(), art_name(path))),
+    );
     RowKind::Choice(images)
+}
+
+/// What a picture or a style's folder at `path` is called on a page: its
+/// name, after its pack's folder where it has one, `indicators_plain/flat`.
+fn art_name(path: &std::path::Path) -> String {
+    let name = path
+        .file_stem()
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+    let pack = path
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .map(|folder| folder.to_string_lossy().into_owned())
+        .filter(|folder| folder != "orb" && folder != "strip");
+    match pack {
+        Some(pack) => format!("{pack}/{name}"),
+        None => name,
+    }
 }
 
 /// A room list's one row: across with commas, or down.

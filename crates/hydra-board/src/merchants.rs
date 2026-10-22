@@ -1,5 +1,5 @@
 //! An Ebon Gate merchant opening for business, called to the player's
-//! attention as the Window page says: a banner in the window of each
+//! attention as Hydra's General page says: a banner in the window of each
 //! character the game tells, and a notification from the computer once,
 //! however many characters it tells.
 //!
@@ -38,7 +38,7 @@ pub fn told(said: &EbonGateMerchant) -> String {
 }
 
 /// `said`, heard by `seat`: when it opens a merchant, the banner in its
-/// window and the notification, each as the Window page says. While the
+/// window and the notification, each as Hydra's General page says. While the
 /// highlights are hushed (`Highlights::hush_for`), the notification is let
 /// go of, as a highlight's is.
 pub(crate) fn heard(seat: &Seat, said: &EbonGateMerchant, highlights: &Highlights) {

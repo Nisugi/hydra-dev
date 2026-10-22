@@ -309,6 +309,53 @@ fn a_cells_tab_bar_runs_along_the_side_its_page_says() {
     );
 }
 
+/// A cell's tabs are as tall as its page says, for every tab in the cell,
+/// their text drawn smaller where it would not fit; unset, the theme's.
+#[test]
+fn a_cells_tabs_are_as_tall_as_its_page_says() {
+    let mut harness = stacked();
+    let tab = |harness: &Harness<'_, Scene>, name: &str| {
+        harness.get_by_role_and_label(Role::Button, name).rect()
+    };
+    let before = tab(&harness, "Thoughts").height();
+    let hydra_id = layout(&harness)
+        .placed()
+        .into_iter()
+        .find(|one| one.widget == Widget::Hydra)
+        .map(|one| one.id)
+        .expect("hydra");
+    let page = crate::play::options::page_id(hydra_id);
+    let set = |harness: &mut Harness<'_, Scene>, to: Option<&str>| {
+        harness
+            .state_mut()
+            .play
+            .widget_change(&page, "tab_height", to)
+            .expect("set");
+        harness.run();
+    };
+    set(&mut harness, Some("12"));
+    assert_eq!(layout(&harness).tab_height(hydra_id), Some(12));
+    for name in ["Hydra", "Thoughts"] {
+        let rect = tab(&harness, name);
+        assert!((rect.height() - 12.0).abs() < 0.5, "{name}: {rect:?}");
+    }
+    assert!(
+        harness.query_by_label(crate::fixture::TOLD).is_some(),
+        "Hydra still shows under its strip"
+    );
+    let wrong = harness
+        .state_mut()
+        .play
+        .widget_change(&page, "tab_height", Some("200"));
+    assert!(wrong.is_err(), "too tall");
+    set(&mut harness, None);
+    assert_eq!(layout(&harness).tab_height(hydra_id), None);
+    assert!(
+        (tab(&harness, "Thoughts").height() - before).abs() < 0.5,
+        "the theme's"
+    );
+}
+
 /// A tab is called what its page says, and a quiet one marks nothing.
 #[test]
 fn a_tab_is_named_and_quieted_from_its_page() {

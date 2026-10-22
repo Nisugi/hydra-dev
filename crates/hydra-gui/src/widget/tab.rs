@@ -92,6 +92,10 @@ const SHOWING: &str = "tab_showing";
 pub(crate) const BAR: &str = "tab_bar";
 /// The key of how the strip's tabs are drawn, the cell's too.
 pub(crate) const LOOK: &str = "tab_look";
+/// The key of how tall the strip's tabs are, the cell's too.
+pub(crate) const HEIGHT: &str = "tab_height";
+/// The least and most a tab may be tall, in points.
+pub(crate) const HEIGHTS: (u8, u8) = (12, 64);
 /// The tab look that is the theme's.
 pub(crate) const THEMES: &str = "theme";
 
@@ -141,6 +145,26 @@ pub(crate) fn look_row(look: Option<hydra_ui::theme::TabStyle>) -> Row {
         kind: RowKind::Choice(choices),
         value: Value::Text(look.map_or(THEMES, TabStyle::name).to_owned()),
         here: look.is_some(),
+        from: None,
+    }
+}
+
+/// The row for how tall the cell's tabs are: the theme's title bars'
+/// height (`height` none), or the cell's own.
+pub(crate) fn height_row(height: Option<u8>) -> Row {
+    Row {
+        key: HEIGHT.to_owned(),
+        label: "Tab height".to_owned(),
+        help: format!(
+            "How tall each tab is, for every tab in the cell, in points, {} to {}; unset, the              theme's title bars' height. Text taller than its tab is drawn smaller to fit.",
+            HEIGHTS.0, HEIGHTS.1
+        ),
+        kind: RowKind::Whole {
+            min: u32::from(HEIGHTS.0),
+            max: u32::from(HEIGHTS.1),
+        },
+        value: height.map_or(Value::Unset, |height| Value::Text(height.to_string())),
+        here: height.is_some(),
         from: None,
     }
 }

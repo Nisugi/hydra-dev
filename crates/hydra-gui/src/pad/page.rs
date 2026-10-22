@@ -21,9 +21,6 @@ use super::wheel::FireMode;
 use super::write::{BindTo, ControllerChange, Tuned};
 use crate::keys::{Action, Macro};
 
-/// The *Controller* page's id.
-pub(crate) const PAGE: &str = "controller";
-
 /// What the page draws from.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ControllerView<'a> {

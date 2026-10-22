@@ -63,7 +63,7 @@ mod write;
 pub(crate) use drive::{Window, focus_of};
 pub(crate) use file::Menu;
 pub(crate) use legend::legend;
-pub(crate) use page::{ControllerPage, ControllerView, PAGE, PageAsked};
+pub(crate) use page::{ControllerPage, ControllerView, PageAsked};
 pub(crate) use wheel::Slice;
 pub(crate) use write::ControllerChange;
 

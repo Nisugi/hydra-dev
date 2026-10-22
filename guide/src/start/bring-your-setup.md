@@ -36,8 +36,8 @@ action for is named in the answer, and so is a key that would type a
 letter: a key bound in Hydra holds Ctrl, Alt or Cmd, or is one that types
 nothing, like F5.
 
-Keys you bring in show on the Keys page of Settings, where you change them
-like any other.
+Keys you bring in show on the **Keybinds** page of the Editors window,
+where you change them like any other.
 
 ## Triggers
 
@@ -48,7 +48,7 @@ like any other.
   character's at once.
 
 Importing the same again replaces what it brought rather than adding a
-second copy. Triggers you bring in show on the Triggers page of Settings:
+second copy. Triggers you bring in show on the **Triggers** page of the Editors window:
 Wrayth's in the categories *Wrayth strings*, *Wrayth names* and *Wrayth
 ignores*; Vellum's in their own category, or *Vellum* when they had none.
 

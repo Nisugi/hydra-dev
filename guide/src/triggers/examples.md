@@ -74,7 +74,7 @@ rewritten](../images/trigger_shorten.png)
 
 **New** → *Anything*. Look for `[LNet]`, and under *Show it*, **Move to**
 a stream named `lnet`. Once a line has gone there, the play window's
-**Layout** menu, **Add a widget**, offers an *Lnet* window, under *Other
+**Menu › Layout › Add a widget** offers an *Lnet* window, under *Other
 game windows*. Place it where you like.
 
 ![LNet window: Try it says the line goes to the lnet

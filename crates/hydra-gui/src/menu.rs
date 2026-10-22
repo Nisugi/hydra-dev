@@ -61,6 +61,25 @@ pub(crate) struct Pickers<'a> {
     pub(crate) live: crate::highlight_editor::when::Live<'a, 'a>,
 }
 
+/// `page`'s head: its title, where it is kept and when a change takes
+/// effect, and why it cannot be read when it cannot. Whether its rows are
+/// to be drawn under it.
+fn head(ui: &mut egui::Ui, page: &Page) -> bool {
+    crate::form::head(
+        ui,
+        &page.title,
+        Some(&format!(
+            "Saved in {}; a change takes effect {}.",
+            page.file, page.takes
+        )),
+    );
+    if let Some(problem) = &page.problem {
+        ui.colored_label(ui.visuals().error_fg_color, problem);
+        return false;
+    }
+    true
+}
+
 impl Menu {
     /// Draw `page`, and what it last said; the change asked, if one was.
     pub(crate) fn page(
@@ -76,6 +95,36 @@ impl Menu {
         change
     }
 
+    /// `page` as [`Self::page`] draws it, but with no scroll of its own:
+    /// for a caller that scrolls it and draws more under it. The change
+    /// asked, if one was.
+    pub(crate) fn headed(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: &Page,
+        pickers: Pickers<'_>,
+    ) -> Option<Change> {
+        if !head(ui, page) {
+            return None;
+        }
+        let change = self.grid(ui, "", page, pickers);
+        if let Some(note) = &self.note {
+            ui.colored_label(ui.visuals().error_fg_color, note);
+        }
+        change
+    }
+
+    /// `page`'s rows alone, under what its caller drew: no head, and no
+    /// scroll of their own. The change asked, if one was.
+    pub(crate) fn rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        page: &Page,
+        pickers: Pickers<'_>,
+    ) -> Option<Change> {
+        self.grid(ui, "", page, pickers)
+    }
+
     /// One page: where it is kept, when a change takes effect, and its rows.
     fn page_drawn(
         &mut self,
@@ -84,123 +133,152 @@ impl Menu {
         page: &Page,
         pickers: Pickers<'_>,
     ) -> Option<Change> {
-        crate::form::head(
-            ui,
-            &page.title,
-            Some(&format!(
-                "Saved in {}; a change takes effect {}.",
-                page.file, page.takes
-            )),
-        );
-        if let Some(problem) = &page.problem {
-            ui.colored_label(ui.visuals().error_fg_color, problem);
+        if !head(ui, page) {
             return None;
         }
+        egui::ScrollArea::vertical()
+            .id_salt(("settings-page", &page.id))
+            .auto_shrink(false)
+            .show(ui, |ui| self.grid(ui, character, page, pickers))
+            .inner
+    }
+
+    /// `page`'s rows in their grid, headed in sections, and its rows of
+    /// buttons under them across the page. The change asked, if one was.
+    fn grid(
+        &mut self,
+        ui: &mut egui::Ui,
+        character: &str,
+        page: &Page,
+        pickers: Pickers<'_>,
+    ) -> Option<Change> {
         let mut wanted = None;
+        let lines = self.lines(page);
+        // A band behind every other setting, from the first under each
+        // heading; none behind a heading, which reads as a heading so.
+        let mut since = 0;
+        let banded: Vec<bool> = lines
+            .iter()
+            .map(|line| {
+                if let Line::Setting(..) = line {
+                    since += 1;
+                    since % 2 == 0
+                } else {
+                    since = 0;
+                    false
+                }
+            })
+            .collect();
+        let width = ui.available_width();
+        let change = |asked: Wanted, row: &Row| Change {
+            character: character.to_owned(),
+            page: page.id.clone(),
+            key: row.key.clone(),
+            to: match asked {
+                Wanted::Set(value) => Some(value),
+                Wanted::Default => None,
+            },
+        };
+        egui::Grid::new(("settings-rows", &page.id))
+            .num_columns(3)
+            .with_row_color(move |row, style| {
+                banded
+                    .get(row)
+                    .copied()
+                    .unwrap_or(false)
+                    .then_some(style.visuals.faint_bg_color)
+            })
+            .show(ui, |ui| {
+                for line in &lines {
+                    match line {
+                        Line::Air => {
+                            ui.label("");
+                        }
+                        Line::Heading(label) => {
+                            heading(ui, label, width, None);
+                        }
+                        Line::Fold(row, open) => {
+                            if heading(ui, &row.label, width, Some(*open)).clicked() {
+                                let key = fold_key(page, row);
+                                if *open {
+                                    self.unfolded.remove(&key);
+                                } else {
+                                    self.unfolded.insert(key);
+                                }
+                            }
+                        }
+                        Line::Setting(row, under) => {
+                            if let Some(asked) = self.row(ui, page, row, pickers, *under) {
+                                wanted = Some(change(asked, row));
+                            }
+                        }
+                    }
+                    ui.end_row();
+                }
+            });
+        // Its rows of buttons, under the rest and across the page.
+        let mut first = true;
+        for row in &page.rows {
+            let RowKind::Buttons(words) = &row.kind else {
+                continue;
+            };
+            if first {
+                ui.separator();
+                first = false;
+            }
+            if let Some(asked) = buttons_row(ui, page, row, words) {
+                wanted = Some(change(asked, row));
+            }
+        }
+        wanted
+    }
+
+    /// `page`'s grid, line by line: air above each heading, a heading for
+    /// each, a page's own or a table's where its settings are in several
+    /// (a hunt profile's), and each setting, under a heading or not; a
+    /// fold's settings only while it is open.
+    fn lines<'a>(&self, page: &'a Page) -> Vec<Line<'a>> {
         let tables = page
             .rows
             .iter()
             .filter_map(|row| row.key.split_once('.').map(|(table, _)| table))
             .collect::<std::collections::BTreeSet<_>>()
             .len();
-        egui::ScrollArea::vertical()
-            .id_salt(("settings-page", &page.id))
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                egui::Grid::new(("settings-rows", &page.id))
-                    .num_columns(3)
-                    .striped(true)
-                    .show(ui, |ui| {
-                        let mut table = None;
-                        let mut folded = false;
-                        for row in &page.rows {
-                            // (a row of buttons is drawn under the rest,
-                            // across the page)
-                            if matches!(row.kind, RowKind::Buttons(_)) {
-                                continue;
-                            }
-                            if row.kind == RowKind::Heading {
-                                folded = false;
-                                // An empty row above: a grid takes no space
-                                // added, and a heading wants air over it.
-                                ui.label("");
-                                ui.end_row();
-                                ui.strong(&row.label);
-                                ui.end_row();
-                                continue;
-                            }
-                            if row.kind == RowKind::Fold {
-                                folded = !self.fold_row(ui, page, row);
-                                continue;
-                            }
-                            if folded {
-                                continue;
-                            }
-                            // A heading where a page's settings are in
-                            // several tables: a hunt profile's.
-                            let this = row.key.split_once('.').map(|(table, _)| table);
-                            if tables > 1 && this.is_some() && this != table {
-                                ui.strong(this.unwrap_or_default());
-                                ui.end_row();
-                            }
-                            table = this;
-                            if let Some(asked) = self.row(ui, page, row, pickers) {
-                                wanted = Some(Change {
-                                    character: character.to_owned(),
-                                    page: page.id.clone(),
-                                    key: row.key.clone(),
-                                    to: match asked {
-                                        Wanted::Set(value) => Some(value),
-                                        Wanted::Default => None,
-                                    },
-                                });
-                            }
-                            ui.end_row();
-                        }
-                    });
-                // Its rows of buttons, under the rest and across the page.
-                let mut first = true;
-                for row in &page.rows {
-                    let RowKind::Buttons(words) = &row.kind else {
-                        continue;
-                    };
-                    if first {
-                        ui.separator();
-                        first = false;
-                    }
-                    if let Some(asked) = buttons_row(ui, page, row, words) {
-                        wanted = Some(Change {
-                            character: character.to_owned(),
-                            page: page.id.clone(),
-                            key: row.key.clone(),
-                            to: match asked {
-                                Wanted::Set(value) => Some(value),
-                                Wanted::Default => None,
-                            },
-                        });
-                    }
+        let mut lines = Vec::new();
+        let (mut table, mut folded, mut under) = (None, false, false);
+        for row in &page.rows {
+            // (a row of buttons is drawn under the rest, across the page)
+            match row.kind {
+                RowKind::Buttons(_) => continue,
+                RowKind::Heading => {
+                    folded = false;
+                    under = true;
+                    lines.extend([Line::Air, Line::Heading(row.label.as_str())]);
+                    continue;
                 }
-            });
-        wanted
-    }
-
-    /// A fold's row: its heading, clicked open or shut. Whether it is open.
-    fn fold_row(&mut self, ui: &mut egui::Ui, page: &Page, row: &Row) -> bool {
-        let key = (page.id.clone(), row.key.clone());
-        let open = self.unfolded.contains(&key);
-        let mark = if open { "\u{25be}" } else { "\u{25b8}" };
-        let heading = egui::RichText::new(format!("{mark} {}", row.label)).strong();
-        ui.label("");
-        ui.end_row();
-        if ui.add(egui::Button::new(heading).frame(false)).clicked() {
-            if open {
-                self.unfolded.remove(&key);
-            } else {
-                self.unfolded.insert(key);
+                RowKind::Fold => {
+                    let open = self.unfolded.contains(&fold_key(page, row));
+                    folded = !open;
+                    under = true;
+                    lines.extend([Line::Air, Line::Fold(row, open)]);
+                    continue;
+                }
+                _ => {}
             }
+            if folded {
+                continue;
+            }
+            let this = row.key.split_once('.').map(|(table, _)| table);
+            if tables > 1
+                && let Some(named) = this.filter(|named| Some(*named) != table)
+            {
+                under = true;
+                lines.extend([Line::Air, Line::Heading(named)]);
+            }
+            table = this;
+            lines.push(Line::Setting(row, under));
         }
-        ui.end_row();
-        open
+        lines
     }
 
     /// One row: its name, its value to change, and *Use default* when the
@@ -215,8 +293,18 @@ impl Menu {
         page: &Page,
         row: &Row,
         pickers: Pickers<'_>,
+        under: bool,
     ) -> Option<Wanted> {
-        let label = ui.label(&row.label).on_hover_text(&row.help);
+        // Under a heading, set in from it, so the section reads as one.
+        let label = ui
+            .horizontal(|ui| {
+                if under {
+                    ui.add_space(INDENT);
+                }
+                ui.label(&row.label)
+            })
+            .inner
+            .on_hover_text(&row.help);
         let mut wanted = None;
         // The help on the control too, not the name alone: a checkbox, a
         // list or a field is what a player points at.
@@ -274,6 +362,7 @@ impl Menu {
             (RowKind::Buttons(_) | RowKind::Heading | RowKind::Fold, _) => {}
             (RowKind::Font, value) => wanted = font_row(ui, page, row, value, pickers.fonts),
             (RowKind::Icon, value) => wanted = icon_row(ui, page, row, value, pickers.icons),
+            (RowKind::IconLook, value) => wanted = icon_look_row(ui, page, row, value),
             (RowKind::Condition, value) => {
                 wanted = condition_row(ui, page, row, value, pickers.live);
             }
@@ -536,6 +625,7 @@ pub(crate) fn typed(kind: &RowKind, text: &str) -> Result<String, String> {
         | RowKind::Heading
         | RowKind::Fold
         | RowKind::Icon
+        | RowKind::IconLook
         | RowKind::Condition
         | RowKind::GameValue => Err("changed another way".to_owned()),
     }
@@ -667,9 +757,77 @@ fn font_row(
         .then(|| chosen.map_or(Wanted::Default, Wanted::Set))
 }
 
-/// An icon's row: picked as a hotbar button's icon is, from the icons
-/// folder's sheets and pictures (`hotbar_editor::icon::icon_ui`); none,
-/// the default. What it asks: the icon in JSON, as the row holds it.
+/// How far a setting under a heading is set in from it, in points.
+const INDENT: f32 = 12.0;
+
+/// One line of a page's grid ([`Menu::lines`]).
+enum Line<'a> {
+    /// Air above a heading.
+    Air,
+    /// A heading over the settings after it.
+    Heading(&'a str),
+    /// A fold's heading, and whether it is open.
+    Fold(&'a Row, bool),
+    /// A setting, and whether a heading stands over it.
+    Setting(&'a Row, bool),
+}
+
+/// What a fold is kept open by: its key, or its name for one that has none.
+fn fold_key(page: &Page, row: &Row) -> (String, String) {
+    let key = if row.key.is_empty() {
+        &row.label
+    } else {
+        &row.key
+    };
+    (page.id.clone(), key.clone())
+}
+
+/// A heading `label` in its grid row: larger than a setting's name, in the
+/// theme's accent, over a line `width` across, so it reads as a heading
+/// and not a setting; a fold's with its mark, `open` or shut. It takes no
+/// width of the names' column. Its response, for a fold to be clicked.
+fn heading(ui: &mut egui::Ui, label: &str, width: f32, open: Option<bool>) -> egui::Response {
+    let accent = crate::theme::color(ui.ctx(), crate::theme::T::Accent);
+    let mut font = egui::TextStyle::Body.resolve(ui.style());
+    font.size *= 1.15;
+    let text = match open {
+        Some(true) => format!("\u{25be} {label}"),
+        Some(false) => format!("\u{25b8} {label}"),
+        None => label.to_owned(),
+    };
+    let galley = ui.painter().layout_no_wrap(text, font, accent);
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(0.0, galley.size().y + 4.0), egui::Sense::hover());
+    let at = egui::Rect::from_min_size(rect.min, galley.size());
+    let sense = if open.is_some() {
+        egui::Sense::click()
+    } else {
+        egui::Sense::hover()
+    };
+    let response = ui.interact(at, ui.id().with(("settings-heading", label)), sense);
+    let kind = if open.is_some() {
+        egui::WidgetType::Button
+    } else {
+        egui::WidgetType::Label
+    };
+    response.widget_info(|| egui::WidgetInfo::labeled(kind, true, label));
+    ui.painter().galley(at.min, galley, accent);
+    ui.painter().hline(
+        rect.left()..=rect.left() + width,
+        rect.bottom(),
+        egui::Stroke::new(1.0, accent.gamma_multiply(0.5)),
+    );
+    if open.is_some() {
+        response.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        response
+    }
+}
+
+/// An icon's row: what it shows, picked as a hotbar button's icon is, from
+/// the icons folder's sheets and pictures (`hotbar_editor::icon::source_ui`);
+/// none, the default. How it is drawn is its look's row. What it asks: the
+/// icon in JSON, as the row holds it.
 fn icon_row(
     ui: &mut egui::Ui,
     page: &Page,
@@ -684,7 +842,7 @@ fn icon_row(
     let mut icon = before.clone();
     ui.vertical(|ui| {
         let salt = format!("{}/{}", page.id, row.key);
-        crate::hotbar_editor::icon::icon_ui(ui, &mut icon, icons, &salt);
+        crate::hotbar_editor::icon::source_ui(ui, &mut icon, icons, &salt);
     });
     if icon == before {
         return None;
@@ -693,6 +851,22 @@ fn icon_row(
         Some(icon) => serde_json::to_string(&icon).ok().map(Wanted::Set),
         None => Some(Wanted::Default),
     }
+}
+
+/// An icon's look's row: grey, and its border, over the icon the row's
+/// value holds. What it asks: the whole icon, in JSON, changed; nothing
+/// with no icon to draw.
+fn icon_look_row(ui: &mut egui::Ui, page: &Page, row: &Row, value: &Value) -> Option<Wanted> {
+    let Value::Text(written) = value else {
+        return None;
+    };
+    let before: hydra_ui::hotbar::Icon = serde_json::from_str(written).ok()?;
+    let mut icon = before.clone();
+    let salt = format!("{}/{}", page.id, row.key);
+    crate::hotbar_editor::icon::look_ui(ui, &mut icon, &salt);
+    (icon != before)
+        .then(|| serde_json::to_string(&icon).ok().map(Wanted::Set))
+        .flatten()
 }
 
 /// A condition's row: the highlight editor's *When* builder over the
@@ -1074,5 +1248,132 @@ mod table_tests {
             .click();
         harness.run();
         assert_eq!(harness.state().asked.as_deref(), Some("[]"));
+    }
+}
+
+#[cfg(test)]
+mod heading_tests {
+    use egui::accesskit::Role;
+    use egui_kittest::Harness;
+    use egui_kittest::kittest::Queryable;
+    use hydra_ui::settings::{Page, Row, RowKind, Value};
+
+    use super::{INDENT, Line, Menu, Pickers, fold_key};
+
+    fn setting(label: &str) -> Row {
+        Row {
+            key: label.to_lowercase(),
+            label: label.to_owned(),
+            help: String::new(),
+            kind: RowKind::Toggle,
+            value: Value::On(false),
+            here: false,
+            from: None,
+        }
+    }
+
+    fn page(rows: Vec<Row>) -> Page {
+        Page {
+            id: "widget:1".to_owned(),
+            title: "Stunned".to_owned(),
+            file: "layout".to_owned(),
+            takes: "at once".to_owned(),
+            problem: None,
+            rows,
+        }
+    }
+
+    /// A page's grid, line by line: air over each heading; a setting
+    /// under a heading set in, one above every heading not; a fold's
+    /// settings only while it is open, two folds with no key of their own
+    /// kept apart by their names.
+    #[test]
+    fn a_pages_lines_are_its_headings_and_their_settings() {
+        let page = page(vec![
+            setting("Alone"),
+            Row::heading("First"),
+            setting("Under"),
+            Row::fold("Shut"),
+            setting("Folded"),
+            Row::fold("Other"),
+            setting("Also folded"),
+        ]);
+        let said = |menu: &Menu| -> Vec<String> {
+            menu.lines(&page)
+                .iter()
+                .map(|line| match line {
+                    Line::Air => "air".to_owned(),
+                    Line::Heading(label) => format!("# {label}"),
+                    Line::Fold(row, open) => {
+                        format!("{} {}", if *open { "v" } else { ">" }, row.label)
+                    }
+                    Line::Setting(row, under) => {
+                        format!("{}{}", if *under { "  " } else { "" }, row.label)
+                    }
+                })
+                .collect()
+        };
+        let mut menu = Menu::default();
+        assert_eq!(
+            said(&menu),
+            [
+                "Alone", "air", "# First", "  Under", "air", "> Shut", "air", "> Other"
+            ]
+        );
+        menu.unfolded.insert(fold_key(&page, &page.rows[3]));
+        assert_eq!(
+            said(&menu),
+            [
+                "Alone", "air", "# First", "  Under", "air", "v Shut", "  Folded", "air", "> Other"
+            ],
+            "the one opened alone"
+        );
+    }
+
+    /// Drawn, a heading is taller than a setting's name, and the setting
+    /// under it is set in from one above every heading; a click on a fold
+    /// opens it.
+    #[test]
+    fn a_heading_stands_out_and_its_settings_are_set_in() {
+        let page = page(vec![
+            setting("Alone"),
+            Row::heading("First"),
+            setting("Under"),
+            Row::fold("Shut"),
+            setting("Folded"),
+        ]);
+        let fonts = crate::fonts::Names::default();
+        let icons = crate::hotbar_editor::icon::Folder::default();
+        let mut harness = Harness::builder().with_size((500.0, 300.0)).build_ui_state(
+            move |ui, menu: &mut Menu| {
+                let pickers = Pickers {
+                    fonts: &fonts,
+                    icons: &icons,
+                    live: crate::highlight_editor::when::Live {
+                        world: None,
+                        names: &[],
+                    },
+                };
+                let _ = menu.page(ui, &page, pickers);
+            },
+            Menu::default(),
+        );
+        harness.run();
+        let label = |name: &str| harness.get_by_role_and_label(Role::Label, name).rect();
+        let (alone, under, first) = (label("Alone"), label("Under"), label("First"));
+        assert!(first.height() > alone.height(), "{first:?} {alone:?}");
+        assert!(
+            (under.min.x - alone.min.x - INDENT).abs() < 0.5,
+            "set in: {under:?} {alone:?}"
+        );
+        let folded = |harness: &Harness<'_, Menu>| {
+            harness
+                .query_by_role_and_label(Role::Label, "Folded")
+                .is_some()
+        };
+        assert!(!folded(&harness), "folded");
+        harness.get_by_role_and_label(Role::Button, "Shut").click();
+        harness.run();
+        assert!(folded(&harness), "opened");
     }
 }

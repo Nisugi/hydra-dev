@@ -37,7 +37,7 @@ A shortcut to `hydra.exe` works as well: it starts Hydra in the folder
 Hydra draws its windows with Vulkan where your graphics card has it, and
 with DirectX 12 otherwise. If Hydra crashes to the desktop while it plays,
 and Windows names your graphics driver, choose **DirectX 12** under
-**Graphics** on the Window page of the settings and start Hydra again. An
+**Graphics** on Hydra's **General** page of Settings and start Hydra again. An
 overlay such as Overwolf's, or a recorder's game capture, hooks into both,
 and leaving `hydra.exe` out of them helps too. DirectX 12 can take half a
 minute to open on some computers; that is the other reason to switch.
@@ -114,7 +114,7 @@ start, and offers **Restart now**.
   when you start it yourself, or when it starts fresh after a minute with
   nothing playing (see [How Hydra works](../how-it-works.md)).
 
-Two switches on the **Window** page of the settings control this. **Check
+Two switches on Hydra's **General** page of Settings control this. **Check
 for updates** is on unless you turn it off. **Update on its own** is off
 unless you turn it on; with it on, Hydra downloads a new release as soon as
 it is out, without asking, and it runs from the next start.

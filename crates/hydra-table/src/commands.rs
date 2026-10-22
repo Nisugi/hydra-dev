@@ -17,6 +17,18 @@ use std::sync::Arc;
 use hydra_session::claimant::{Claimed, Desk, Runner};
 use hydra_session::{Notice, NoticeKind, Origin, SessionHandle};
 
+/// Whether the room survey is offered: `.survey`, in a build with the
+/// `survey` feature. Its code is built either way.
+pub const SURVEY: bool = cfg!(feature = "survey");
+
+/// `.help`'s lines as this build offers them: [`HELP`]'s, the survey's only
+/// where it is offered.
+pub fn help_lines() -> impl Iterator<Item = &'static str> {
+    HELP.iter()
+        .copied()
+        .filter(|line| SURVEY || !line.starts_with("survey "))
+}
+
 /// What `.help` says: a line for each family, its word first. A table: the
 /// words make one column and what they do another, so it is said in fixed
 /// width, as every list of Hydra's with columns is.
@@ -84,7 +96,7 @@ pub fn install(
 ) {
     let roster_name = format!("{}:{}", login.game_code, login.character);
     let (symbol, lich) = crate::pages::symbols(&crate::account::data_dir(), &roster_name);
-    let families: Vec<Handler> = vec![
+    let mut families: Vec<Handler> = vec![
         help(handle.clone()),
         version(handle.clone()),
         crate::history::family(handle.clone(), roster_name.clone()),
@@ -105,13 +117,15 @@ pub fn install(
         crate::every_command::family(handle.clone(), roster_name.clone()),
         crate::inventory_command::family(handle.clone()),
         crate::bestiary_command::family(handle.clone()),
-        crate::survey_command::family(handle.clone(), roster_name.clone()),
         crate::exp_command::family(handle.clone(), roster_name.clone()),
         crate::rewards_command::family(handle.clone(), roster_name.clone()),
         crate::sync::family(handle.clone(), crate::account::data_dir()),
         crate::cstats_command::family(handle.clone(), roster_name.clone()),
-        stop(handle.clone(), roster_name),
+        stop(handle.clone(), roster_name.clone()),
     ];
+    if SURVEY {
+        families.push(crate::survey_command::family(handle.clone(), roster_name));
+    }
     let runner: Runner = Arc::new(move |line: &str, origin: Origin| {
         families
             .iter()
@@ -127,8 +141,7 @@ pub fn install(
 /// Every command's first word, as `.help` lists them, with the words that
 /// stand in for one: what the window completes after the symbol.
 pub fn words() -> Vec<String> {
-    let mut words: Vec<String> = HELP
-        .iter()
+    let mut words: Vec<String> = help_lines()
         .skip(1)
         .filter_map(|line| line.split_whitespace().next())
         .map(str::to_owned)
@@ -150,7 +163,7 @@ fn help(handle: SessionHandle) -> Handler {
         if !(line.eq_ignore_ascii_case("help") || line == "?") {
             return None;
         }
-        let lines = HELP.iter().map(|&line| line.to_owned()).collect();
+        let lines = help_lines().map(str::to_owned).collect();
         handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
         Some(Claimed::Done)
     })

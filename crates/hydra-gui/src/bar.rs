@@ -332,6 +332,8 @@ pub struct Bar<'a> {
     outline_color: Option<Color32>,
     /// Its words' outline's width, in points.
     outline: u8,
+    /// Words at its right end, its others at its left: [`Self::end`].
+    end: Option<&'a str>,
 }
 
 /// The gap between a bar and text outside it.
@@ -376,7 +378,17 @@ impl<'a> Bar<'a> {
             text_color: None,
             outline_color: None,
             outline: Look::OUTLINE,
+            end: None,
         }
+    }
+
+    /// `end` written over its right end, in figures of one width so ends
+    /// line up down a list, and its other words over its left, cut short
+    /// with an ellipsis before they reach it: an effect's name and its time
+    /// left. An empty `end` still puts its words at the left.
+    pub fn end(mut self, end: &'a str) -> Self {
+        self.end = Some(end);
+        self
     }
 
     /// The fill's colour; the theme's selection colour otherwise.
@@ -585,6 +597,16 @@ impl<'a> Bar<'a> {
     /// The words, in order, joined by spaces; empty for none.
     #[must_use]
     pub fn words(&self) -> String {
+        let said = self.said();
+        match self.end.filter(|end| !end.is_empty()) {
+            Some(end) if said.is_empty() => end.to_owned(),
+            Some(end) => format!("{said} {end}"),
+            None => said,
+        }
+    }
+
+    /// Its words but its [`Self::end`]: what names it and what measures it.
+    fn said(&self) -> String {
         let (named, measured) = self.parts();
         [named, measured]
             .into_iter()
@@ -708,6 +730,9 @@ impl egui::Widget for Bar<'_> {
             let behind = self.behind(bar_rect, inner.right_bottom(), (trough, fill));
             self.write(painter, galley, at, (Some(behind), ground));
         }
+        if let Some(end) = self.end.filter(|_| self.place != Place::Hidden) {
+            self.ends(ui, bar_rect, end, (trough, fill, ground));
+        }
         response
     }
 }
@@ -719,6 +744,10 @@ impl Bar<'_> {
     /// Its words laid out: those beside it or over it, as its place says;
     /// and, for [`Place::Corner`], its measures apart, for its corner.
     fn texts(&self, ui: &egui::Ui) -> (Option<Arc<Galley>>, Option<Arc<Galley>>) {
+        // Words at its ends are laid out by `ends`, over it.
+        if self.end.is_some() {
+            return (None, None);
+        }
         let lay = |text: String| {
             (!text.is_empty()).then(|| {
                 ui.painter().layout_no_wrap(
@@ -736,6 +765,36 @@ impl Bar<'_> {
             }
             _ => (lay(self.words()), None),
         }
+    }
+
+    /// Its words over its left end, cut short with an ellipsis before they
+    /// reach `end`, and `end` over its right in figures of one width; each
+    /// readable on what lies behind it, the bar's `trough` or `fill`.
+    fn ends(
+        &self,
+        ui: &egui::Ui,
+        bar_rect: Rect,
+        end: &str,
+        (trough, fill, ground): (Color32, Color32, Color32),
+    ) {
+        let painter = ui.painter();
+        let body = egui::TextStyle::Body.resolve(ui.style());
+        let figures = egui::FontId::monospace(body.size);
+        let inner = bar_rect.shrink2(Vec2::new(CORNER_INSET, 0.0));
+        let end = painter.layout_no_wrap(end.to_owned(), figures, Color32::PLACEHOLDER);
+        let end_at = Align2::RIGHT_CENTER.align_size_within_rect(end.size(), inner);
+        let mut job =
+            egui::text::LayoutJob::simple_singleline(self.said(), body, Color32::PLACEHOLDER);
+        job.wrap = egui::text::TextWrapping::truncate_at_width(
+            (end_at.min.x - GAP - inner.min.x).max(0.0),
+        );
+        let named = painter.layout_job(job);
+        let named_at = Align2::LEFT_CENTER.align_size_within_rect(named.size(), inner);
+        let behind = |at: Rect| self.behind(bar_rect, at.center(), (trough, fill));
+        let over = behind(named_at);
+        self.write(painter, named, named_at.min, (Some(over), ground));
+        let over = behind(end_at);
+        self.write(painter, end, end_at.min, (Some(over), ground));
     }
 
     /// What lies behind the point `at` of the bar drawn in `bar_rect`: its

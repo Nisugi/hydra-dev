@@ -419,12 +419,14 @@ pub(super) fn draw(
         }
         Widget::Effects(category) => {
             let mut clicked = None;
+            let look = chosen.effects.clone().unwrap_or_default();
             scrolled(ui, &mut |ui| {
                 clicked = super::effects::list(
                     ui,
                     *category,
                     state,
                     (chosen.tracked.as_ref(), chosen.circles.as_ref()),
+                    &look,
                 );
             });
             return clicked;

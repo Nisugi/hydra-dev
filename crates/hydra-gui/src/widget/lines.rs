@@ -194,7 +194,8 @@ pub(super) fn story(
                     prompts.said();
                     true
                 }
-                // Switched off on the Window page, a picture takes no room.
+                // Switched off on Hydra's General page, a picture takes no
+                // room.
                 Shown::Picture(_) => pictures,
             };
             if !draws {

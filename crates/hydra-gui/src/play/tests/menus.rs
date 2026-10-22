@@ -24,8 +24,7 @@ fn with_baelor<'a>() -> Harness<'a, Scene> {
 }
 
 fn open_the_list(harness: &mut Harness<'_, Scene>) {
-    harness.get_by_label("Layout").click();
-    harness.run();
+    super::open_layout(harness);
     harness.get_by_label("Add a widget...").click();
     harness.run();
 }

@@ -48,6 +48,7 @@ impl TitleBarPage {
                 page.file, page.takes
             )),
         );
+        crate::form::section(ui, "Title bar");
         if let Some(own) = page.rows.iter().find(|row| row.key == titlebar::OWN) {
             let mut on = matches!(own.value, Value::On(true));
             if ui

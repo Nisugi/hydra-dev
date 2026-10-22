@@ -1,8 +1,8 @@
 # Examples
 
-Each starts from **Settings › Themes**. Tick **Wear while editing** to
+Each starts from **Editors › Themes**. Tick **Wear while editing** to
 see every window change as you go, and **Save** when it is right; then
-choose it on **Settings › Window › Theme**, or on one character's
+choose it on **Settings › Hydra › Hub › Theme**, or on one character's
 **Theme** page.
 
 ## A theme from one colour
@@ -19,7 +19,7 @@ three hues round the wheel, *analogous* for a calm one. Name it and save.
 **Start from** *Light*: a warm white ground and its blue seed, every
 colour generated to read on it. Change the **Seed** for another accent,
 or the **Background** for another ground. To wear it only by day, tick
-**Follow the computer's dark or light mode** on **Settings › Window** and
+**Follow the computer's dark or light mode** on **Settings › Hydra › Hub** and
 choose it as the **Light theme**.
 
 ![Light](../images/theme_light.png)

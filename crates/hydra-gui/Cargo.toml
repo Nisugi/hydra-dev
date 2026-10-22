@@ -103,6 +103,9 @@ speech = ["dep:tts"]
 # The Injuries widget's Infinite style. A build without it offers the other
 # two styles only.
 doll-infinite = ["dep:injury_doll"]
+# The room survey offered: its Menu entry and its window. A tool for
+# working on Hydra, off in a release; its code is built either way.
+survey = []
 
 [lints]
 workspace = true

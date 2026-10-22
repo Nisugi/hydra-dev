@@ -16,8 +16,8 @@ impl App {
     /// Wear the theme Hydra's own settings choose, once, and again after a
     /// change: the one chosen, or the light one while the computer is in
     /// light mode and the setting follows it; the editor's draft over
-    /// either while it is worn. A theme that cannot be worn is said on the
-    /// Window page, and Despana is worn.
+    /// either while it is worn. A theme that cannot be worn is said on
+    /// Hydra's Hub page, and Despana is worn.
     pub(super) fn wear_theme(&mut self, context: &egui::Context) {
         self.read_themes_again();
         // Fonts given last frame are egui's now: worn again, in them.
@@ -143,6 +143,17 @@ impl App {
         }
     }
 
+    /// The Editors window opened at the theme editor, its draft starting
+    /// from the theme named `name`, open as it was or not.
+    pub(super) fn edit_theme(&mut self, name: &str) {
+        self.editors.open(crate::editors_menu::Editor::Themes);
+        if self.font_names.is_none() {
+            self.font_names = Some(self.fonts.names());
+        }
+        self.themer.open();
+        self.themer.start_from(&self.themes, name);
+    }
+
     /// Do what the theme editor asked: a theme saved, its draft worn or
     /// put off, a Wrayth theme imported and opened in it.
     pub(super) fn theme_asked(&mut self, ask: Asked) {
@@ -198,7 +209,7 @@ impl App {
         self.themes.add(theme.clone());
         self.worn = None;
         format!(
-            "{} written. Choose it on Settings' Window page.",
+            "{} written. Choose it on Settings, Hydra's Hub page.",
             path.display()
         )
     }

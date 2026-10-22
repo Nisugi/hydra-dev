@@ -2,7 +2,7 @@
 //! decoded off the window's thread, and kept.
 //!
 //! What a `src` may lead to is [`hydra_ui::picture`]'s rule, with the
-//! pictures folder the Window page sets ([`set_rules`]). Then:
+//! pictures folder Hydra's General page sets ([`set_rules`]). Then:
 //!
 //! - An **https** picture is fetched within [`TIMEOUT`], following a
 //!   redirect only to another https address; a **data URI**'s is decoded
@@ -48,7 +48,7 @@ const KEPT: usize = 64;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Whether pictures are shown, and the folder a script's files may be read
-/// from: the Window page's, set each frame.
+/// from: Hydra's General page's, set each frame.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Rules {
     /// Pictures are shown.

@@ -46,6 +46,34 @@ pub struct Row {
     pub from: Option<String>,
 }
 
+impl Row {
+    /// A heading `label` over the rows after it.
+    #[must_use]
+    pub fn heading(label: &str) -> Self {
+        Self::titled(label, RowKind::Heading)
+    }
+
+    /// A heading `label` over the rows after it, up to the next heading,
+    /// folded shut until it is clicked.
+    #[must_use]
+    pub fn fold(label: &str) -> Self {
+        Self::titled(label, RowKind::Fold)
+    }
+
+    /// A row that is only its `label`, of `kind`.
+    fn titled(label: &str, kind: RowKind) -> Self {
+        Self {
+            key: String::new(),
+            label: label.to_owned(),
+            help: String::new(),
+            kind,
+            value: Value::Unset,
+            here: false,
+            from: None,
+        }
+    }
+}
+
 /// How a setting is edited.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
@@ -116,6 +144,10 @@ pub enum RowKind {
     /// in it, as a hotbar's button takes one. Its value is the icon as a
     /// hotbar file writes one, in JSON; none, unset.
     Icon,
+    /// How an icon is drawn over its picture: grey or not, and its border.
+    /// Its value is the whole icon, in JSON, as an [`RowKind::Icon`] row's
+    /// is; a change writes the whole icon.
+    IconLook,
     /// A condition, built as a highlight's *When* is: vitals, effects,
     /// indicators, hands, the stance, the room, flags and custom statuses
     /// (`crate::condition`). Its value is the condition in JSON; none,

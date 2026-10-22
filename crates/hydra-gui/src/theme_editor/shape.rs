@@ -1,6 +1,7 @@
-//! The editor's *Shape*: each kind of thing's corners, the edges, the
-//! density, the scrollbar, the shadows, the panes' gap and padding, the
-//! bars' thickness, the title bars' height and the buttons.
+//! The editor's *Shape*: each kind of thing's corners, the edges, the room
+//! inside a window's edge, the density, the scrollbar, the shadows, the
+//! panes' gap and padding, the bars' thickness, the title bars' height and
+//! the buttons.
 
 use hydra_ui::theme::{Buttons, Density, Shape, TabStyle, TitleAlign};
 
@@ -29,6 +30,11 @@ pub(super) fn show(ui: &mut egui::Ui, shape: &mut Shape) {
     ui.separator();
     ui.add(egui::Slider::new(&mut shape.stroke, 0.0..=8.0).text("Edges"))
         .on_hover_text("An edge's width, on controls and windows");
+    ui.add(egui::Slider::new(&mut shape.window_margin, 0..=32).text("Room inside a window's edge"))
+        .on_hover_text(
+            "Between every window's edge and its title and what it holds; 6 is the usual. \
+             A window wearing a frame keeps the frame's",
+        );
     ui.horizontal(|ui| {
         ui.label("Density");
         for density in Density::ALL {

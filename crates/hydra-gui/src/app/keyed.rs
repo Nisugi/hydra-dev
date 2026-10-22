@@ -312,9 +312,9 @@ impl App {
             .min()
     }
 
-    /// Whether the Keys page is waiting for a key to be pressed.
+    /// Whether the Keybinds page is waiting for a key to be pressed.
     fn page_waiting(&self) -> bool {
-        self.settings.waiting_for_key()
+        self.editors.waiting_for_key()
     }
 
     /// Tell the fork which keys to catch, when that has changed: the Keys

@@ -209,8 +209,8 @@ impl Drop for Worn {
 }
 
 /// `style`, from egui's own spacing, given `shape`: each kind's corners,
-/// the edges' width, the density, the scrollbar, the shadows, and how a
-/// button is drawn at rest.
+/// the edges' width, the room inside a window's edge, the density, the
+/// scrollbar, the shadows, and how a button is drawn at rest.
 pub(crate) fn shaped(style: &mut egui::Style, shape: &Shape) {
     let factor = shape.density.factor();
     let plain = egui::style::Spacing::default();
@@ -218,6 +218,8 @@ pub(crate) fn shaped(style: &mut egui::Style, shape: &Shape) {
     spacing.item_spacing = plain.item_spacing * factor;
     spacing.button_padding = plain.button_padding * factor;
     spacing.scroll.bar_width = shape.scrollbar;
+    spacing.window_margin =
+        egui::Margin::same(i8::try_from(shape.window_margin).unwrap_or(i8::MAX));
     let visuals = &mut style.visuals;
     let windows = CornerRadius::same(shape.corners.windows);
     visuals.window_corner_radius = windows;
@@ -364,8 +366,10 @@ mod tests {
             before.visuals.widgets.inactive.corner_radius
         );
         assert_eq!(style.spacing.item_spacing, before.spacing.item_spacing);
+        assert_eq!(style.spacing.window_margin, before.spacing.window_margin);
 
         let mut outfit = Outfit::default();
+        outfit.shape.window_margin = 0;
         outfit.shape.corners.panes = 0;
         outfit.shape.corners.windows = 12;
         outfit.shape.density = hydra_ui::theme::Density::Roomy;
@@ -375,6 +379,7 @@ mod tests {
         assert!(corner(&ctx).abs() < f32::EPSILON);
         let style = ctx.global_style();
         assert_eq!(style.visuals.window_corner_radius, CornerRadius::same(12));
+        assert_eq!(style.spacing.window_margin, egui::Margin::ZERO);
         assert_eq!(style.visuals.popup_shadow, egui::Shadow::NONE);
         assert_eq!(
             style.visuals.widgets.inactive.weak_bg_fill,

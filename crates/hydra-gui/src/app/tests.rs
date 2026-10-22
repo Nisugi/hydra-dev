@@ -461,9 +461,9 @@ fn a_key_bound_on_the_page_binds_and_moves_between_files() {
 fn the_page_waiting_takes_the_forks_key() {
     let data = data("waiting");
     let (mut app, seat, _lines, _runtime) = ashryn(&data);
-    app.settings.open_at(
+    app.editors.open_at(
         Some(format!("{}:{}", seat.game, seat.name)),
-        Some(crate::settings_menu::KEYS),
+        crate::editors_menu::Editor::Keybinds,
     );
     let mut harness = harness(app);
     // A frame for the menu's scrolled contents to settle.
@@ -500,9 +500,9 @@ fn the_page_waiting_takes_the_forks_key() {
 fn the_page_waiting_takes_a_key_with_its_modifier() {
     let data = data("modifier");
     let (mut app, seat, _lines, _runtime) = ashryn(&data);
-    app.settings.open_at(
+    app.editors.open_at(
         Some(format!("{}:{}", seat.game, seat.name)),
-        Some(crate::settings_menu::KEYS),
+        crate::editors_menu::Editor::Keybinds,
     );
     let mut harness = harness(app);
     // A frame for the menu's scrolled contents to settle.
@@ -621,6 +621,7 @@ fn a_letter_nothing_binds_is_still_typed() {
     );
 }
 
+mod editors;
 pub(crate) mod settings;
 
 /// `.keys import` of a player's Wrayth set: its keys into Ashryn's own
@@ -739,7 +740,7 @@ fn keys_import_brings_vellums_folder_into_each_characters_keys() {
     }
 }
 
-/// `.controller` opens the settings menu at the Controller page, the
+/// `.controller` opens the Editors window at the Controller page, the
 /// character's own or with `global` every character's; never the game's.
 #[test]
 fn controller_opens_its_settings_page() {
@@ -755,11 +756,13 @@ fn controller_opens_its_settings_page() {
     };
     ask(&mut app, ".controller");
     assert!(sent(&mut lines).is_empty(), "never the game's");
-    assert!(app.settings.open);
-    assert_eq!(app.settings.page(), Some(crate::settings_menu::CONTROLLER));
-    assert_eq!(app.settings.character(), Some("GS3:Ashryn"));
+    assert_eq!(
+        app.editors.showing(),
+        Some(crate::editors_menu::Editor::Controller)
+    );
+    assert_eq!(app.editors.character(), Some("GS3:Ashryn"));
     ask(&mut app, ".controller global");
-    assert_eq!(app.settings.character(), None);
+    assert_eq!(app.editors.character(), None);
     ask(&mut app, ".controller reload");
     assert!(sent(&mut lines).is_empty());
     let _ = std::fs::remove_dir_all(&data);

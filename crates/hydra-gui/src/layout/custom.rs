@@ -52,6 +52,10 @@ pub(crate) struct Cell {
     /// How its tabs are drawn; `None`, as the theme says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) look: Option<hydra_ui::theme::TabStyle>,
+    /// How tall each of its tabs is, in points; `None`, the theme's title
+    /// bars' height.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tab_height: Option<u8>,
 }
 
 /// Which side of a cell its tab strip runs along.
@@ -152,6 +156,7 @@ impl Custom {
                 showing,
                 bar: Bar::default(),
                 look: None,
+                tab_height: None,
             }],
         }
     }
@@ -200,6 +205,7 @@ impl Custom {
             showing,
             bar: Bar::default(),
             look: None,
+            tab_height: None,
         });
     }
 
@@ -294,6 +300,7 @@ impl Custom {
                     showing: 0,
                     bar: Bar::default(),
                     look: None,
+                    tab_height: None,
                 });
                 x += width;
             }
@@ -566,9 +573,9 @@ impl Layout {
         to.is_some_and(|to| cell.move_tab(at, to))
     }
 
-    /// Which side the strip of the cell holding tab `placed` runs along;
-    /// `None` for a widget in no cell.
-    pub(crate) fn tab_bar(&self, placed: u32) -> Option<Bar> {
+    /// The cell holding tab `placed`, in whichever custom window; `None`
+    /// for a widget in no cell.
+    fn cell_holding(&self, placed: u32) -> Option<&Cell> {
         self.holders
             .iter()
             .filter_map(|holder| match &holder.holds {
@@ -577,21 +584,36 @@ impl Layout {
             })
             .flat_map(|custom| custom.cells.iter())
             .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
-            .map(|cell| cell.bar)
+    }
+
+    /// Which side the strip of the cell holding tab `placed` runs along;
+    /// `None` for a widget in no cell.
+    pub(crate) fn tab_bar(&self, placed: u32) -> Option<Bar> {
+        self.cell_holding(placed).map(|cell| cell.bar)
     }
 
     /// How the tabs of the cell holding tab `placed` are drawn, when the
     /// cell says; `None` as the theme says, or for a widget in no cell.
     pub(crate) fn tab_look(&self, placed: u32) -> Option<hydra_ui::theme::TabStyle> {
-        self.holders
-            .iter()
-            .filter_map(|holder| match &holder.holds {
-                Holds::Custom(custom) => Some(custom),
-                Holds::One(_) => None,
-            })
-            .flat_map(|custom| custom.cells.iter())
-            .find(|cell| cell.tabs.iter().any(|tab| tab.id == placed))
-            .and_then(|cell| cell.look)
+        self.cell_holding(placed).and_then(|cell| cell.look)
+    }
+
+    /// How tall the tabs of the cell holding tab `placed` are, when the cell
+    /// says; `None` the theme's, or for a widget in no cell.
+    pub(crate) fn tab_height(&self, placed: u32) -> Option<u8> {
+        self.cell_holding(placed).and_then(|cell| cell.tab_height)
+    }
+
+    /// The tabs of the cell holding tab `placed` `height` tall, or the
+    /// theme's for none. Whether there was such a cell.
+    pub(crate) fn set_tab_height(&mut self, placed: u32, height: Option<u8>) -> bool {
+        match self.cell_of(placed) {
+            Some((cell, _)) => {
+                cell.tab_height = height;
+                true
+            }
+            None => false,
+        }
     }
 
     /// The tabs of the cell holding tab `placed` drawn as `look`, or as the

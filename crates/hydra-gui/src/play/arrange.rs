@@ -214,7 +214,10 @@ pub(crate) fn cells(
     let mut reorder = None;
     for (index, cell) in custom.cells.iter_mut().enumerate() {
         let rect = rects[index].translate(inside.min.to_vec2());
-        let strip = crate::theme::tab_height(ui.ctx(), crate::widget::LINE);
+        let strip = cell.tab_height.map_or_else(
+            || crate::theme::tab_height(ui.ctx(), crate::widget::LINE),
+            f32::from,
+        );
         let bar = cell.bar;
         let widths = crate::widget::tab::widths(&cell.tabs, tab_looks);
         let (tabs, body) = tabs_and_body(rect, &widths, strip, bar);
