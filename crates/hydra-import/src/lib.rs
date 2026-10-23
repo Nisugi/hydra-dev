@@ -296,6 +296,10 @@ pub async fn import_into(
         )
         .await
         .map_err(|e| e.to_string())?;
+        // On file before the session is noted as imported, and before the
+        // next session's span is checked against what is on file: noted
+        // first, a lost write could never be imported again.
+        writer.flush().await.map_err(|e| e.to_string())?;
         let path = session
             .parts
             .first()
