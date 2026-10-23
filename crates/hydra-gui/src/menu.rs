@@ -773,7 +773,21 @@ fn slider_row(
     let mut n = shown(value).parse::<f64>().unwrap_or(min).clamp(min, max);
     let slid = ui.add(egui::Slider::new(&mut n, min..=max).step_by(step));
     slid.widget_info(|| egui::WidgetInfo::slider(true, n, &row.label));
-    slid.changed().then(|| Wanted::Set(n.to_string()))
+    moved(&slid).then(|| Wanted::Set(n.to_string()))
+}
+
+/// Whether the player moved `slid`, a slider: dragged, clicked, or typed
+/// or stepped with keys while it has the focus. A slider also reports a
+/// change when it only snaps the value it was given to its step -- 19:07 to
+/// 19:00 -- every frame, which is no change of the player's, and would be
+/// sent in place of the one they made on another row.
+fn moved(slid: &egui::Response) -> bool {
+    slid.changed()
+        && (slid.dragged()
+            || slid.drag_stopped()
+            || slid.clicked()
+            || slid.has_focus()
+            || slid.lost_focus())
 }
 
 /// How wide a button of a row of them is at least, points: four to six
@@ -847,7 +861,7 @@ fn clock_row(ui: &mut egui::Ui, row: &Row, value: &Value) -> Option<Wanted> {
             .custom_parser(clock_read),
     );
     slid.widget_info(|| egui::WidgetInfo::slider(true, hours, &row.label));
-    slid.changed().then(|| Wanted::Set(hours.to_string()))
+    moved(&slid).then(|| Wanted::Set(hours.to_string()))
 }
 
 /// `hours` from midnight as a clock reads them: `14:15`.
@@ -1555,5 +1569,41 @@ mod heading_tests {
         harness.get_by_role_and_label(Role::Button, "Shut").click();
         harness.run();
         assert!(folded(&harness), "opened");
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use egui_kittest::Harness;
+    use hydra_ui::settings::{Row, RowKind, Value};
+
+    use super::clock_row;
+
+    /// A time off the slider's quarter hours -- the login reward's 19:07 --
+    /// is drawn at the nearest step and never sent until the player moves
+    /// it: a snap sent every frame took the place of a click on the row
+    /// above, so *Claim the login reward* would not stay on.
+    #[test]
+    fn a_time_off_the_step_is_not_sent_unmoved() {
+        let row = Row {
+            key: "time".to_owned(),
+            label: "Claim at".to_owned(),
+            help: String::new(),
+            kind: RowKind::TimeOfDay,
+            value: Value::Text((f64::from(19 * 60 + 7) / 60.0).to_string()),
+            here: false,
+            from: None,
+        };
+        let mut harness = Harness::builder().with_size((400.0, 80.0)).build_ui_state(
+            move |ui, sent: &mut usize| {
+                if clock_row(ui, &row, &row.value).is_some() {
+                    *sent += 1;
+                }
+            },
+            0,
+        );
+        harness.run();
+        harness.run();
+        assert_eq!(harness.state(), &0, "nothing sent while untouched");
     }
 }
