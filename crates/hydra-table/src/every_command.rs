@@ -24,7 +24,7 @@ use crate::commands::Handler;
 
 /// The shortest time between two sends: a slip of the fingers never floods
 /// the game.
-const FLOOR: u32 = 5;
+const FLOOR: u32 = 1;
 
 /// How long one send waits to be written.
 const DEADLINE: Duration = Duration::from_secs(10);
@@ -253,7 +253,7 @@ mod tests {
         assert!(matches!(asked("soon look"), Asked::Refused(_)));
         assert!(matches!(asked("30"), Asked::Refused(_)));
         assert!(
-            matches!(asked("2 look"), Asked::Refused(_)),
+            matches!(asked("0 look"), Asked::Refused(_)),
             "under the floor"
         );
         assert!(
