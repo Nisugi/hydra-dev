@@ -96,8 +96,9 @@ impl Settings {
     pub fn write(dir: &Path, settings: Option<&Self>) -> Result<(), String> {
         let path = dir.join(FILE);
         let done = match settings {
-            Some(settings) => std::fs::create_dir_all(dir)
-                .and_then(|()| std::fs::write(&path, settings.to_toml())),
+            Some(settings) => {
+                hydra_session::store::save_bytes(dir, &path, settings.to_toml().as_bytes())
+            }
             None => match std::fs::remove_file(&path) {
                 Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
                 _ => Ok(()),
