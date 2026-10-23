@@ -219,3 +219,44 @@ fn what_it_wears_and_its_prompt() {
 fn nothing_before_the_character_is_named() {
     assert_eq!(GameState::default().login(), "");
 }
+
+/// The bounty stream as the login burst gives it, its words and framing as
+/// the game sent them at login on 2026-10-22: told again, so a Lich that
+/// starts late reads the task as one there from the start does.
+#[test]
+fn the_bounty_as_the_game_said_it() {
+    let mut original = GameState::default();
+    read(
+        concat!(
+            include_str!("../../hydra-protocol/tests/fixtures/login_setup.xml"),
+            "<clearStream id='bounty'/><pushStream id='bounty'/>\n",
+            "You succeeded in your task and should report back to the tavernkeeper at Rawknuckle's Common House.\n",
+            "<popStream id='bounty'/>\n",
+            "<prompt time=\"1790000000\">&gt;</prompt>\n",
+        ),
+        &mut original,
+    );
+    assert!(
+        original.bounty.task().is_some(),
+        "the original read the task"
+    );
+    let login = original.login();
+    assert!(
+        login.contains(
+            "<pushStream id=\"bounty\"/>\nYou succeeded in your task and should report back to \
+             the tavernkeeper at Rawknuckle&apos;s Common House.\n<popStream id=\"bounty\"/>"
+        ),
+        "framed as the game frames it, its words on their own lines: {login}"
+    );
+    let mut told = GameState::default();
+    read(&login, &mut told);
+    assert_eq!(told.bounty.task(), original.bounty.task());
+    // Cleared and said again, only the new words are kept.
+    read(
+        "<clearStream id='bounty'/><pushStream id='bounty'/>\nYou are not currently assigned a task.\n<popStream id='bounty'/>\n",
+        &mut original,
+    );
+    let again = original.login();
+    assert!(again.contains("You are not currently assigned a task."));
+    assert!(!again.contains("You succeeded in your task"), "{again}");
+}

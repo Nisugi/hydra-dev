@@ -66,6 +66,10 @@ pub struct BountyStatus {
     /// `All done with that assignment?` line. A reader that watches it rise
     /// knows the next experience to arrive is the task's reward.
     pub finished: u32,
+    /// The bounty stream's lines since the game last cleared it, as it
+    /// said them: what a Lich that starts late is handed, since it reads
+    /// the task from the game's own words.
+    said: Vec<String>,
 }
 
 impl BountyStatus {
@@ -99,6 +103,22 @@ impl BountyStatus {
             return true;
         }
         false
+    }
+
+    /// The game cleared the bounty stream: what it says next is the task.
+    pub fn stream_cleared(&mut self) {
+        self.said.clear();
+    }
+
+    /// A line the game said on the bounty stream, kept as it said it.
+    pub fn stream_said(&mut self, line: &str) {
+        self.said.push(line.to_owned());
+    }
+
+    /// The bounty stream's lines since the game last cleared it.
+    #[must_use]
+    pub fn stream_lines(&self) -> &[String] {
+        &self.said
     }
 
     /// The current task. `None`: nobody has asked.

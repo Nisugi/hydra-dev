@@ -218,7 +218,9 @@ impl GameState {
             // The game says the task here as it changes, unasked: the words
             // BOUNTY would print.
             if text.stream == super::bounty::STREAM {
-                self.bounty.read_line(&line.plain());
+                let plain = line.plain();
+                self.bounty.stream_said(&plain);
+                self.bounty.read_line(&plain);
             }
             if !past {
                 self.list_line(&text.stream, &line);

@@ -351,6 +351,9 @@ impl GameState {
                 if id == known_spells::STREAM {
                     self.known_spells.begin();
                 }
+                if id == bounty::STREAM {
+                    self.bounty.stream_cleared();
+                }
             }
             Frame::UnknownTag { name, raw } => self.record_unknown_tag(name, raw),
             Frame::StreamPush { id } => self.stream_opened(id),

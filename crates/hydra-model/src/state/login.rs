@@ -72,6 +72,7 @@ impl GameState {
         self.tell_room(&mut login);
         self.tell_effects(&mut login, now);
         self.tell_worn(&mut login);
+        self.tell_bounty(&mut login);
         if let Some(now) = now {
             for (tag, ends) in [
                 ("roundTime", self.roundtime_ends),
@@ -314,6 +315,25 @@ impl GameState {
             ));
             login.push('\n');
         }
+    }
+
+    /// The bounty stream as the game last said it, framed as it frames it:
+    /// a Lich reads the task from these words. Nothing when it has not.
+    fn tell_bounty(&self, login: &mut String) {
+        let said = self.bounty.stream_lines();
+        if said.is_empty() {
+            return;
+        }
+        let stream = super::bounty::STREAM;
+        login.push_str(&empty("clearStream", &[("id", stream)]));
+        login.push_str(&empty("pushStream", &[("id", stream)]));
+        login.push('\n');
+        for line in said {
+            login.push_str(&escape(line));
+            login.push('\n');
+        }
+        login.push_str(&empty("popStream", &[("id", stream)]));
+        login.push('\n');
     }
 
     /// What the character wears, as the `inv` stream lists it.
