@@ -177,15 +177,55 @@ pub fn kind_of(bytes: &[u8]) -> Option<&'static str> {
 /// a link inside the folder leading out of it is not.
 #[must_use]
 pub fn within(path: &Path, folder: &Path) -> bool {
+    // A path on another machine is not looked up unless the folder is on
+    // that same share: looking it up would reach out to that machine, which
+    // on Windows offers it the player's sign-in.
+    if share(path).is_some_and(|its| share(folder).as_ref() != Some(&its)) {
+        return false;
+    }
     match (std::fs::canonicalize(path), std::fs::canonicalize(folder)) {
         (Ok(path), Ok(folder)) => path.starts_with(&folder) && path != folder,
         _ => false,
     }
 }
 
+/// The machine and share `path` is on, lowercased, when it names one:
+/// `\\host\share\...` or its `\\?\UNC\` form; `None` for a path on
+/// this machine.
+fn share(path: &Path) -> Option<String> {
+    use std::path::{Component, Prefix};
+    match path.components().next()? {
+        Component::Prefix(prefix) => match prefix.kind() {
+            Prefix::UNC(host, share) | Prefix::VerbatimUNC(host, share) => Some(format!(
+                "{}\\{}",
+                host.to_string_lossy().to_lowercase(),
+                share.to_string_lossy().to_lowercase()
+            )),
+            Prefix::DeviceNS(_) => Some(String::new()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file on another machine is not looked up for a folder on this one.
+    #[cfg(windows)]
+    #[test]
+    fn a_path_on_another_machine_is_not_within_a_local_folder() {
+        assert!(!within(
+            Path::new(r"\elsewhere\share\a.png"),
+            Path::new(r"C:\Pictures")
+        ));
+        assert_eq!(
+            share(Path::new(r"\Host\Share\a.png")),
+            share(Path::new(r"\host\share"))
+        );
+        assert_eq!(share(Path::new(r"C:\Pictures\a.png")), None);
+    }
 
     fn folder() -> PathBuf {
         if cfg!(windows) {
