@@ -178,8 +178,20 @@ async fn claim_all(
             }
             Err((why, refused)) => {
                 eprintln!("[rewards] {name}: {why}");
-                let wait = if refused { REFUSED_FOR } else { RETRY_AFTER };
-                waiting.insert(key(&character), Instant::now() + wait);
+                if refused {
+                    // The account's password, not the character's: every
+                    // character on it waits, or each would try it again in
+                    // turn and the account could be locked.
+                    let until = Instant::now() + REFUSED_FOR;
+                    for other in characters
+                        .iter()
+                        .filter(|c| c.account.eq_ignore_ascii_case(&character.account))
+                    {
+                        waiting.insert(key(other), until);
+                    }
+                } else {
+                    waiting.insert(key(&character), Instant::now() + RETRY_AFTER);
+                }
             }
         }
         tokio::time::sleep(GAP).await;
