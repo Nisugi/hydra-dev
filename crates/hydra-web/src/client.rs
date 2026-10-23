@@ -402,7 +402,12 @@ pub async fn run<S>(
         }
         return;
     }
-    let themes = hydra_ui::theme::Themes::load(&server.data.join("themes")).names();
+    // Read off the runtime's threads: a stalled disk holds this page alone.
+    let folder = server.data.join("themes");
+    let themes =
+        tokio::task::spawn_blocking(move || hydra_ui::theme::Themes::load(&folder).names())
+            .await
+            .unwrap_or_default();
     let mut page = Page {
         server,
         shown: None,

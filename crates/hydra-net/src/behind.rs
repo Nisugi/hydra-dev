@@ -99,10 +99,13 @@ impl Behind {
         let (jobs, todo) = mpsc::channel::<Job>();
         let on_thread = Arc::clone(&shared);
         let said = name.clone();
+        // Counted before the thread is made, not as it starts: an exit
+        // between the two would otherwise find nothing still writing.
+        let live = Live::new();
         let spawned = std::thread::Builder::new()
             .name("hydra-file".to_owned())
             .spawn(move || {
-                let _live = Live::new();
+                let _live = live;
                 let mut file = BufWriter::new(file);
                 for job in todo {
                     let wrote = match job {

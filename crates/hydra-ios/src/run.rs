@@ -183,6 +183,8 @@ fn run(port: u16, said: &mpsc::Sender<Started>, mut stopping: watch::Receiver<bo
         eprintln!("[hydra] stopping; quitting every character");
         table.stop_everything().await;
     });
+    // The settings the page changed and the batch has not yet written.
+    hydra_board::store::flush();
     // Shut down from its hub: no longer running. Stopped from the app,
     // the app has taken it already.
     let mut running = running();

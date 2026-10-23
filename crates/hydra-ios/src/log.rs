@@ -46,13 +46,24 @@ fn piped() -> std::io::Result<()> {
     // the lines to go on to.
     let before = unsafe { libc::dup(libc::STDERR_FILENO) };
     if before < 0 {
-        return Err(std::io::Error::last_os_error());
+        let why = std::io::Error::last_os_error();
+        // SAFETY: both ends are open and owned by nothing else.
+        unsafe {
+            libc::close(reading);
+            libc::close(writing);
+        }
+        return Err(why);
     }
     // SAFETY: both are open descriptors; standard error becomes the
-    // writing end, which is then closed under its first name.
+    // writing end, which is then closed under its first name. On a
+    // failure every descriptor made here is closed again.
     unsafe {
         if libc::dup2(writing, libc::STDERR_FILENO) < 0 {
-            return Err(std::io::Error::last_os_error());
+            let why = std::io::Error::last_os_error();
+            libc::close(reading);
+            libc::close(writing);
+            libc::close(before);
+            return Err(why);
         }
         libc::close(writing);
     }

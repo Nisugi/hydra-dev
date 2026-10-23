@@ -79,6 +79,10 @@ const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(30);
 /// hold what a stalled disk has yet to take.
 fn stop_everything(runtime: &tokio::runtime::Runtime, table: &Table) {
     runtime.block_on(table.stop_everything());
+    // The settings changed and not yet written, whatever changed them: the
+    // windows flush theirs as they close, but the page and the table save
+    // through the same batch, which a Hydra without windows would lose.
+    hydra_board::store::flush();
     if !hydra_net::behind::settle_all(FILES_SETTLE) {
         eprintln!("[hydra] some logs were still being written as Hydra stopped");
     }
