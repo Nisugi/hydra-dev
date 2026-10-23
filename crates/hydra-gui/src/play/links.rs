@@ -89,7 +89,12 @@ impl Play {
         let state = snapshot.map(|snapshot| &snapshot.state);
         match link {
             RunLink::Command { command } => self.out = Some(Asked::FromGame(command)),
-            RunLink::Url { href } => context.open_url(egui::OpenUrl::new_tab(href)),
+            // Whichever list it came from -- the story, the log read back, a
+            // note -- only a web address is opened.
+            RunLink::Url { href } if hydra_ui::is_web(&href) => {
+                context.open_url(egui::OpenUrl::new_tab(href));
+            }
+            RunLink::Url { .. } => {}
             RunLink::Object { exist, noun, coord } => {
                 if let Some(command) = coord
                     .as_deref()

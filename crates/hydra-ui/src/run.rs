@@ -81,13 +81,15 @@ impl RunLink {
                 noun: noun.clone(),
                 coord: link.coord.clone(),
             }),
-            LinkKind::Url { href } => Some(Self::Url { href: href.clone() }),
+            // A web address alone: anything else handed to the system's
+            // opener could open a file or a program on a click.
+            LinkKind::Url { href } if is_web(href) => Some(Self::Url { href: href.clone() }),
             LinkKind::Direct { .. } | LinkKind::DirectText => {
                 link.command().map(|command| Self::Command {
                     command: command.to_owned(),
                 })
             }
-            LinkKind::NotActionable => None,
+            LinkKind::Url { .. } | LinkKind::NotActionable => None,
         }
     }
 }
@@ -203,6 +205,17 @@ pub fn styled(runs: &[Run]) -> Vec<StyledRun> {
         .collect()
 }
 
+/// Whether `href` is a web address, `http` or `https`, whatever its case:
+/// the only kind a click hands to the system's opener.
+#[must_use]
+pub fn is_web(href: &str) -> bool {
+    let href = href.trim_start();
+    ["http://", "https://"].iter().any(|scheme| {
+        href.get(..scheme.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,6 +254,20 @@ mod tests {
                 href: "https://play.net".to_owned()
             })
         );
+        for href in ["file:///C:/Windows/notepad.exe", "C:/x.exe", "javascript:x"] {
+            let other = LinkKind::Url {
+                href: href.to_owned(),
+            };
+            assert_eq!(
+                RunLink::of(&link(other, "x")),
+                None,
+                "{href} is no web address"
+            );
+        }
+        let shouted = LinkKind::Url {
+            href: "HTTPS://play.net".to_owned(),
+        };
+        assert!(RunLink::of(&link(shouted, "play.net")).is_some());
         assert_eq!(RunLink::of(&link(LinkKind::NotActionable, "Maravel")), None);
         let kobold = LinkKind::Exist {
             id: "123".to_owned(),
