@@ -50,7 +50,7 @@ Once the last character has stopped and no window is open, Hydra waits a
 minute and then starts itself again in the background. That gives back the
 memory that playing and the windows took, which a program can only hand
 back by ending. You do not see it happen. The wait is **Start fresh after**,
-on Hydra's **General** page of Settings; 0 turns it off. An update Hydra has
+in seconds, on Hydra's **General** page of Settings; 0 turns it off. An update Hydra has
 downloaded takes over at this point too.
 
 ## Hydra's commands and the game's

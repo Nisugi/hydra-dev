@@ -89,3 +89,77 @@ fn the_list_is_by_kind_then_by_tens_and_a_group_is_fetched_as_it_opens() {
     );
     assert!(preview_asked("doll_grouped_2"));
 }
+
+/// What is installed is read with the kind its ledger says and its first
+/// picture; named under its kind without the kind it starts with.
+#[test]
+fn an_installed_pack_is_read_by_its_kind_and_named_under_it() {
+    use crate::frames::packs::{kept, kept_name};
+    let pool = std::env::temp_dir().join(format!("hydra-pack-kept-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&pool);
+    std::fs::create_dir_all(pool.join("packs")).expect("made");
+    std::fs::write(
+        pool.join("packs").join("installed.toml"),
+        "[pack.doll_amber]\nversion = \"2\"\nkind = \"dolls\"\n\
+         [pack.doll_amber.files]\n\"global/images/dolls/stealth_female_amber.png\" = \"x\"\n\
+         [pack.bodies_elf]\nversion = \"1\"\nkind = \"bodies\"\n",
+    )
+    .expect("written");
+    let read = kept(&pool);
+    assert_eq!(read.len(), 1, "a kind Hydra does not read is left out");
+    let amber = &read["doll_amber"];
+    assert_eq!(amber.kind, "dolls");
+    assert_eq!(
+        amber.picture.as_deref(),
+        Some(
+            pool.join("global/images/dolls/stealth_female_amber.png")
+                .as_path()
+        )
+    );
+    let _ = std::fs::remove_dir_all(&pool);
+
+    assert_eq!(kept_name("doll_amber", "dolls"), "Amber");
+    assert_eq!(kept_name("orb_fills_arcane", "orb_fills"), "Arcane");
+    assert_eq!(kept_name("compass_bardic_brass", "compass"), "Bardic brass");
+    assert_eq!(kept_name("frame_kits_craft", "frame_kits"), "Craft");
+    assert_eq!(kept_name("odd_one", "dolls"), "Odd one");
+}
+
+/// Before the catalogue is looked at, what is installed is a section for
+/// each kind, closed, with its count, a kind of more than ten in groups of
+/// ten; a pack is named under its kind, with Remove.
+#[test]
+fn what_is_installed_is_by_kind_then_by_tens() {
+    use super::installed_only;
+    use crate::frames::packs::Kept;
+    let pack = |kind: &str| Kept {
+        version: "2".to_owned(),
+        kind: kind.to_owned(),
+        picture: None,
+    };
+    let mut kept: BTreeMap<String, Kept> = (1..=12)
+        .map(|n| (format!("doll_kept_{n:02}"), pack("dolls")))
+        .collect();
+    kept.insert("compass_amber".to_owned(), pack("compass"));
+    let pool = std::env::temp_dir().join(format!("hydra-pack-installed-{}", std::process::id()));
+    let mut harness = Harness::builder()
+        .with_size((600.0, 900.0))
+        .build_ui(move |ui| installed_only(ui, &kept, &[], &pool));
+    harness.run();
+    for heading in ["Installed", "Dolls (12)", "Compasses (1)"] {
+        assert!(harness.query_by_label(heading).is_some(), "{heading}");
+    }
+    assert!(harness.query_by_label("Amber").is_none(), "closed");
+    harness.get_by_label("Compasses (1)").click();
+    harness.run();
+    assert!(
+        harness.query_by_label("Amber").is_some(),
+        "named under its kind"
+    );
+    assert!(harness.query_by_label("Remove").is_some());
+    harness.get_by_label("Dolls (12)").click();
+    harness.run();
+    for group in ["Sets 1–10", "Sets 11–12"] {
+        assert!(harness.query_by_label(group).is_some(), "{group}");
+    }
+}

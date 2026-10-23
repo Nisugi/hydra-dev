@@ -207,6 +207,19 @@ impl PlayerLog {
         });
     }
 
+    /// Record a command that goes to Hydra or to Lich, not the game, under
+    /// who sent it (`cmd/player`, `cmd/trigger`), now: among the commands
+    /// sent to the game, so a log shows what was asked of Hydra and Lich as
+    /// well as what went to the game.
+    pub fn typed(&self, line: &str, origin: crate::Origin) {
+        self.record(LogLine {
+            at: hydra_net::line_time(),
+            stream: super::command_tag(origin),
+            text: line.trim_end_matches(['\r', '\n']).to_owned(),
+            links: Vec::new(),
+        });
+    }
+
     /// How many lines this log has failed to record.
     ///
     /// **Non-zero means the archive has a hole**, and a frontend should say so.

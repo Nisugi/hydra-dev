@@ -158,8 +158,6 @@ struct Built {
     /// The commands it sends, as written, each a command; none while an
     /// imported one waits to be approved.
     send: Vec<String>,
-    /// The stream the line goes to, and whether it stays where it was.
-    redirect: Option<(String, bool)>,
     /// What must hold for it to act.
     when: Option<crate::condition::Condition>,
     /// It is a condition alone: no words, acting as `when` comes to hold.
@@ -232,9 +230,6 @@ pub struct Response {
     pub squelched: bool,
     /// Each highlight that found something and calls for attention.
     pub fired: Vec<Fired>,
-    /// The stream the line goes to, the first highlight's that says, and
-    /// whether it stays where it was too.
-    pub redirect: Option<(String, bool)>,
 }
 
 /// Every highlight of a file that is switched on, built once, in the one
@@ -517,7 +512,6 @@ impl Matcher {
         let mut squelched = false;
         let mut fired = Vec::new();
         let mut whole_lines = Vec::new();
-        let mut redirect = None;
         let mut edits: Vec<(Range<usize>, String)> = Vec::new();
         let hits = self.compiled.hits(&text);
         for &index in &self.mine {
@@ -540,9 +534,6 @@ impl Matcher {
                 continue;
             }
             squelched |= built.squelch;
-            if redirect.is_none() {
-                redirect.clone_from(&built.redirect);
-            }
             built.substitutions(&text, &mut edits);
             if built.line {
                 whole_lines.push(built);
@@ -600,7 +591,6 @@ impl Matcher {
             runs,
             squelched,
             fired,
-            redirect,
         }
     }
 }
@@ -723,19 +713,16 @@ impl Built {
     }
 }
 
-/// A condition alone's checks: no line to paint, hide, rewrite or move,
-/// and something to do.
+/// A condition alone's checks: no line to paint, hide or rewrite, and
+/// something to do.
 fn alone_does(rule: &Rule) -> Result<(), String> {
     if rule.squelch
         || rule.line
         || rule.color.is_some()
         || rule.background.is_some()
         || rule.substitute.is_some()
-        || rule.redirect.is_some()
     {
-        return Err(
-            "is a condition alone, with no line to colour, hide, rewrite or move".to_owned(),
-        );
+        return Err("is a condition alone, with no line to colour, hide or rewrite".to_owned());
     }
     let acts = rule.sound.is_some()
         || rule.speak.is_some()
@@ -905,6 +892,32 @@ fn plain_words(pattern: &str) -> Option<Vec<Word>> {
         .collect()
 }
 
+/// What `rule` looks for as one regular expression, capitals counting as
+/// it says: its words, each standing alone where it says, or its own
+/// pattern. `None` when it looks for nothing.
+pub(crate) fn pattern_of(rule: &Rule) -> Option<String> {
+    let body = match (&rule.text, &rule.regex) {
+        (Some(text), None) if !text.trim().is_empty() => {
+            let words = words_of(text, rule.whole_word);
+            if words.is_empty() {
+                return None;
+            }
+            words
+                .iter()
+                .map(Word::pattern)
+                .collect::<Vec<_>>()
+                .join("|")
+        }
+        (None, Some(pattern)) if !pattern.is_empty() => pattern.clone(),
+        _ => return None,
+    };
+    Some(if rule.case_sensitive {
+        body
+    } else {
+        format!("(?i){body}")
+    })
+}
+
 /// How `rule` finds what it looks for: its plain words, if it is only that
 /// and does nothing that needs a pattern's groups, left to its set's one
 /// search when `pool`; else a pattern of its own. Or why it cannot.
@@ -1054,10 +1067,6 @@ fn build(name: &str, rule: &Rule, pool: bool) -> Result<Built, String> {
         send,
         flag: mark(rule.flag.as_ref(), "flag")?,
         status: mark(rule.status.as_ref(), "status")?,
-        redirect: match rule.redirect.as_deref().map(str::trim) {
-            Some(stream) if !stream.is_empty() => Some((stream.to_owned(), rule.copy)),
-            _ => None,
-        },
         when: rule.when.clone(),
         alone,
         rearm,

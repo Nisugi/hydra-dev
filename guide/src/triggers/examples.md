@@ -72,13 +72,11 @@ rewritten](../images/trigger_shorten.png)
 
 ## Give a chat its own window
 
-**New** → *Anything*. Look for `[LNet]`, and under *Show it*, **Move to**
-a stream named `lnet`. Once a line has gone there, the play window's
-**Menu › Layout › Add a widget** offers an *Lnet* window, under *Other
-game windows*. Place it where you like.
-
-![LNet window: Try it says the line goes to the lnet
-stream](../images/trigger_move.png)
+That is a [stream rule](../streams.md), not a trigger: right-click an
+`[LNet]` line, choose **Send lines like this to...** and **A stream of
+your own...**, and name it `lnet`. Once the rule is saved, the play
+window's **Menu › Layout › Add a widget** offers an *lnet* window, under
+*Streams*.
 
 ## Answer the game
 

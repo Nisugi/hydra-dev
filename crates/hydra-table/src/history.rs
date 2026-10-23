@@ -363,7 +363,15 @@ fn run(
                 std::mem::swap(&mut from, &mut to);
             }
             let out = reader::export_path(root, character, (&from, &to));
-            let done = reader::export(root, character, (&from, &to), &streams, &out).map_err(io)?;
+            let done = reader::export(
+                root,
+                character,
+                (&from, &to),
+                (&streams, None),
+                reader::Parts::default(),
+                &out,
+            )
+            .map_err(io)?;
             Ok(vec![format!(
                 "History: {} lines from {} days{} written to {}",
                 done.lines,

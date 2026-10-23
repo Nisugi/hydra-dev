@@ -27,7 +27,7 @@ use hydra_board::targets::{NAMES, NameShown, PARTS, Part, StatusLook, TargetsLoo
 pub(crate) use hydra_board::targets::{Target, targets as targets_in};
 use hydra_model::{GameState, StatusName};
 use hydra_session::Snapshot;
-use hydra_ui::settings::{Row, RowKind, Value};
+use hydra_ui::settings::{Column, Row, RowKind, Value};
 use serde::{Deserialize, Serialize};
 
 use super::Clicked;
@@ -261,12 +261,12 @@ fn health_rows(look: &TargetsLook, default: &TargetsLook) -> Vec<Row> {
         Row {
             key: THRESHOLDS.to_owned(),
             label: "Bar colour by health".to_owned(),
-            help: "From each percent up, the bar in that row's colour, #rrggbb, until a \
-                   higher row's percent; below them all, the theme's health colour. With \
+            help: "From each percent up, the bar in that row's colour until a higher \
+                   row's percent; below them all, the theme's health colour. With \
                    no rows, the theme's: health above half, warning to a quarter, wound \
                    below. Put the percents your skills turn on at."
                 .to_owned(),
-            kind: RowKind::Table(vec!["From %".to_owned(), "Colour".to_owned()]),
+            kind: RowKind::Table(vec![Column::words("From %"), Column::colour("Colour")]),
             value: Value::Table(
                 look.thresholds
                     .iter()
@@ -331,13 +331,13 @@ pub(crate) fn targets_rows(look: Option<&RosterLook>) -> Vec<Row> {
         label: "Statuses".to_owned(),
         help: "Every status the game can say, the most important first: move one up or \
                down to rank it. What stands for it on the line: the game's word as it \
-               comes, or put anything in its place, STN or a glyph. Its colour, #rrggbb; \
-               empty, faint text."
+               comes, or put anything in its place, STN or a glyph. Its colour; none, \
+               faint text."
             .to_owned(),
         kind: RowKind::Table(vec![
-            "Status".to_owned(),
-            "Shown as".to_owned(),
-            "Colour".to_owned(),
+            Column::words("Status"),
+            Column::words("Shown as"),
+            Column::colour_or_none("Colour"),
         ]),
         value: Value::Table(
             look.listed()
@@ -564,13 +564,45 @@ fn statuses_job(ui: &egui::Ui, statuses: &[(String, Option<[u8; 3]>)]) -> Layout
 
 /// Whether the whole line, `words`, has room across `ui` without wrapping.
 fn fits(ui: &egui::Ui, words: &str) -> bool {
+    words_width(ui, words) <= ui.available_width()
+}
+
+/// How wide `words` are, unwrapped, in the body font.
+fn words_width(ui: &egui::Ui, words: &str) -> f32 {
     let font = egui::TextStyle::Body.resolve(ui.style());
-    let width = ui
-        .painter()
+    ui.painter()
         .layout_no_wrap(words.to_owned(), font, Color32::WHITE)
         .size()
-        .x;
-    width <= ui.available_width()
+        .x
+}
+
+/// How wide the parts the look puts after the statuses are on one row,
+/// each with the gap before it: the statuses are cut short of them, so
+/// they stay in sight. `name` is the name as shown.
+fn after_statuses(ui: &egui::Ui, target: &Target, look: &TargetsLook, name: &str) -> f32 {
+    let gap = ui.spacing().item_spacing.x;
+    look.order
+        .iter()
+        .skip_while(|part| **part != Part::Statuses)
+        .skip(1)
+        .map(|part| match part {
+            Part::Name => {
+                let mut words = vec![name.to_owned()];
+                if let Some(tag) = &target.tag {
+                    words.push(format!("({tag})"));
+                }
+                if look.book && target.codex.is_some() {
+                    words.push("\u{1f4d6}".to_owned());
+                }
+                words.iter().map(|word| words_width(ui, word) + gap).sum()
+            }
+            Part::Health => match (target.health, look.percent) {
+                (Some(percent), true) => words_width(ui, &format!("{percent}%")) + gap,
+                _ => 0.0,
+            },
+            Part::Statuses => 0.0,
+        })
+        .sum()
 }
 
 /// The whole line as words, to see whether the full name has room on it.
@@ -647,7 +679,21 @@ fn draw_target(
                 }
                 Part::Statuses => {
                     if !target.statuses.is_empty() {
-                        ui.label(statuses_job(ui, &target.statuses));
+                        let statuses = egui::Label::new(statuses_job(ui, &target.statuses));
+                        if chosen.wrap {
+                            ui.add(statuses);
+                        } else {
+                            // On one row, cut with an ellipsis short of the
+                            // parts after them, which stay in sight.
+                            let room = (ui.available_width()
+                                - after_statuses(ui, target, chosen, name))
+                            .max(0.0);
+                            ui.allocate_ui_with_layout(
+                                egui::vec2(room, ui.available_height()),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| ui.add(statuses.truncate()),
+                            );
+                        }
                     }
                 }
                 Part::Health => {
@@ -662,18 +708,20 @@ fn draw_target(
     let clicked = if chosen.wrap {
         ui.horizontal_wrapped(line).inner
     } else {
-        // One row, cut at the widget's edge: the statuses are in the order
-        // that matters, so what is cut is what matters least.
+        // One row, the widget's width and no more, whatever it holds: a long
+        // name or a long row of statuses is cut at the edge and never pushes
+        // the window wider. The statuses are in the order that matters, so
+        // what is cut is what matters least.
         let height = ui.text_style_height(&egui::TextStyle::Body);
-        ui.allocate_ui_with_layout(
-            egui::vec2(ui.available_width(), height),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_clip_rect(ui.max_rect().intersect(ui.clip_rect()));
-                line(ui)
-            },
-        )
-        .inner
+        let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), height));
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .id_salt(("target", target.id))
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        );
+        row.set_clip_rect(rect.intersect(ui.clip_rect()));
+        line(&mut row)
     };
     if let (Some(percent), true) = (target.health, chosen.bar) {
         #[expect(clippy::cast_precision_loss, reason = "a height in points, at most 40")]
@@ -931,5 +979,54 @@ mod tests {
         set(&mut look, "dim_dead", None).expect("back");
         assert!(look.dim_dead, "on unless chosen");
         assert!(set(&mut look, "thresholds", Some(r##"[["x","#000000"]]"##)).is_err());
+    }
+
+    /// On one row, a target's statuses are cut at the widget's edge, short
+    /// of its health after them, and a long name is cut there too: the row
+    /// never asks for more width than the widget has, so its window is not
+    /// pushed wider by what is never seen.
+    #[test]
+    fn a_long_row_of_statuses_is_cut_at_the_edge() {
+        use egui_kittest::Harness;
+        use egui_kittest::kittest::Queryable as _;
+        for name in ["a brawny gigas shield-maiden", "a kobold"] {
+            let target = hydra_board::targets::Target {
+                name: name.to_owned(),
+                id: 5,
+                noun: Some("shield-maiden".to_owned()),
+                tag: None,
+                current: false,
+                boss: false,
+                codex: None,
+                statuses: [
+                    "prone", "stunned", "webbed", "blinded", "sleeping", "calmed",
+                ]
+                .map(|status| (status.to_owned(), None))
+                .to_vec(),
+                health: Some(49),
+            };
+            let look = RosterLook::default();
+            assert!(!look.targets.wrap, "one row unless chosen");
+            // How wide the row asked to be, and where the widget ends.
+            let mut harness = Harness::builder().with_size((300.0, 120.0)).build_ui_state(
+                move |ui, (wide, edge): &mut (f32, f32)| {
+                    ui.set_max_width(160.0);
+                    *edge = ui.max_rect().right();
+                    let _ = draw_target(ui, &target, &look, true);
+                    *wide = ui.min_rect().width();
+                },
+                (0.0, 0.0),
+            );
+            harness.run();
+            let (wide, edge) = *harness.state();
+            assert!(wide <= 160.5, "{name}: {wide}");
+            if name == "a kobold" {
+                let health = harness.get_by_label("49%").rect().right();
+                assert!(
+                    health <= edge + 0.5,
+                    "the health in sight: {health} > {edge}"
+                );
+            }
+        }
     }
 }

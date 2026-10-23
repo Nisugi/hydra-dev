@@ -36,9 +36,7 @@ pub fn family(
         if !words.next()?.eq_ignore_ascii_case("lich") || origin != Origin::Player {
             return None;
         }
-        handle.say_unlogged(
-            Notice::line(NoticeKind::Info, "This build of Hydra runs no Lich.").answering(),
-        );
+        handle.say(Notice::line(NoticeKind::Info, "This build of Hydra runs no Lich.").answering());
         Some(Claimed::Done)
     })
 }

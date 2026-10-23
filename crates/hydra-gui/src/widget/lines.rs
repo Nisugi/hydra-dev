@@ -3,6 +3,9 @@
 //! seconds or not, on a 12- or 24-hour clock (`XX:XX`, `XX:XX:XX`,
 //! `XX:XX:XX AM/PM`); word wrap; and the story's prompts and what the player
 //! typed, each shown or not.
+//!
+//! A line of the game's right-clicked is kept for the window's menu
+//! ([`pointed`]), which offers to send the lines like it to another stream.
 
 use std::borrow::Cow;
 
@@ -107,8 +110,14 @@ impl Lines {
     }
 
     /// A line of the game's as this draws it: its runs, with the time `at`
-    /// where this puts it; the link clicked in it, if one was.
-    fn label(self, ui: &mut egui::Ui, at: Stamp, runs: &[StyledRun]) -> Option<Clicked> {
+    /// where this puts it; kept when it was right-clicked, unless it is
+    /// `sortable` by no rule; the link clicked in it, if one was.
+    fn label(
+        self,
+        ui: &mut egui::Ui,
+        at: Stamp,
+        (runs, sortable): (&[StyledRun], Sortable<'_>),
+    ) -> Option<Clicked> {
         let all = self.with_stamp(at, runs);
         let mut job = text::job(&all, ui.style(), &theme::palette(ui.ctx()));
         // A blank line the game sent is its formatting -- between the
@@ -126,9 +135,94 @@ impl Lines {
         }
         // Every line owns its row, words or none: a selection dragged past
         // a line's end takes it whole and goes on to the next.
-        ui.scope(|ui| text::linked_row(ui, job, &all).map(Clicked::from))
-            .inner
+        let row = ui.scope(|ui| text::linked_row(ui, job, &all).map(Clicked::from));
+        point(ui, row.response.rect, sortable, runs);
+        row.inner
     }
+}
+
+/// Whether a line drawn can be sent to another stream by a rule made from
+/// it, and what is known of the stream the game sent it to.
+#[derive(Clone, Copy)]
+enum Sortable<'a> {
+    /// A listing's, written whole each time the game sends it: no rule's.
+    No,
+    /// One of the story's own: the game sent it to the main stream.
+    Main,
+    /// One shown as this stream's: the game's, or one a rule put there.
+    Shown(&'a str),
+}
+
+/// A line of the game's right-clicked in a widget of lines, kept for its
+/// window's menu (*Send lines like this to*), with the pass it was clicked
+/// in.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Pointed {
+    pass: u64,
+    /// The stream it was shown as.
+    pub(crate) shown: String,
+    /// The stream the game sent it to, when that is known.
+    pub(crate) from: Option<String>,
+    /// The line.
+    pub(crate) runs: Vec<StyledRun>,
+}
+
+impl Pointed {
+    /// A rule sending the lines like it to `to`, to be looked over and
+    /// saved on the Streams page.
+    pub(crate) fn brought(&self, to: &str) -> crate::stream_editor::Brought {
+        crate::stream_editor::Brought::of(self.from.as_deref(), &self.runs, to)
+    }
+}
+
+/// Where the line right-clicked in a window's pass is kept.
+fn pointed_id(ctx: &egui::Context) -> Id {
+    Id::new(("line-pointed", ctx.viewport_id()))
+}
+
+/// `runs`, a line drawn over `rect`, kept as the one right-clicked when it
+/// was in this pass, on the layer the pointer is over, unless no rule can
+/// sort it.
+fn point(ui: &egui::Ui, rect: egui::Rect, sortable: Sortable<'_>, runs: &[StyledRun]) {
+    let main = hydra_session::player_log::MAIN;
+    let (shown, from) = match sortable {
+        Sortable::No => return,
+        Sortable::Main => (main, Some(main)),
+        Sortable::Shown(stream) => (stream, None),
+    };
+    let ctx = ui.ctx();
+    let clicked = ctx.input(|input| {
+        input
+            .pointer
+            .secondary_clicked()
+            .then(|| input.pointer.interact_pos())
+            .flatten()
+    });
+    let Some(at) = clicked else {
+        return;
+    };
+    if !rect.contains(at)
+        || !ui.clip_rect().contains(at)
+        || ctx.layer_id_at(at) != Some(ui.layer_id())
+    {
+        return;
+    }
+    let pointed = Pointed {
+        pass: ctx.cumulative_pass_nr(),
+        shown: shown.to_owned(),
+        from: from.map(str::to_owned),
+        runs: runs.to_vec(),
+    };
+    let id = pointed_id(ctx);
+    ctx.data_mut(|data| data.insert_temp(id, pointed));
+}
+
+/// The line of the game's right-clicked in this pass of the window, if one
+/// was: taken.
+pub(crate) fn pointed(ctx: &egui::Context) -> Option<Pointed> {
+    let id = pointed_id(ctx);
+    let pointed = ctx.data_mut(|data| data.remove_temp::<Pointed>(id))?;
+    (pointed.pass == ctx.cumulative_pass_nr()).then_some(pointed)
 }
 
 /// The story, a stream's lines left out while a widget of it is `open`
@@ -205,8 +299,14 @@ pub(super) fn story(
                 .as_ref()
                 .and_then(|_| said(shown, (open, hydra), options));
             let line = |ui: &mut egui::Ui| match shown {
-                Shown::Game(runs) | Shown::From(_, runs) => {
-                    clicked = clicked.take().or(options.label(ui, *at, runs));
+                Shown::Game(runs) => {
+                    clicked = clicked
+                        .take()
+                        .or(options.label(ui, *at, (runs, Sortable::Main)));
+                }
+                Shown::From(stream, runs) => {
+                    let sortable = Sortable::Shown(stream);
+                    clicked = clicked.take().or(options.label(ui, *at, (runs, sortable)));
                 }
                 Shown::Typed { prompt, line } => {
                     weak_row(ui, &options.stamped(*at, &format!("{prompt}{line}")));
@@ -451,7 +551,8 @@ pub(super) fn stream(
                         return;
                     };
                     for (at, runs) in &kept.lines {
-                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                        let line = (runs.as_slice(), Sortable::No);
+                        clicked = clicked.take().or(options.label(ui, *at, line));
                     }
                 });
             });
@@ -479,7 +580,8 @@ pub(super) fn stream(
                 for (index, (at, runs)) in kept.lines.iter().enumerate() {
                     tops.mark(ui);
                     let draw = |ui: &mut egui::Ui| {
-                        clicked = clicked.take().or(options.label(ui, *at, runs));
+                        let line = (runs.as_slice(), Sortable::Shown(stream));
+                        clicked = clicked.take().or(options.label(ui, *at, line));
                     };
                     if let Some(finder) = &mut finder {
                         finder.line(ui, (&plain(runs), tops.player()), draw);

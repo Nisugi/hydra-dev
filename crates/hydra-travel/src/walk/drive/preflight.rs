@@ -22,13 +22,9 @@ use cena_map::{RoomId, Target, Uid};
 use hydra_session::{Notice, NoticeKind};
 
 use super::super::Trip;
-use super::super::preflight::{silver_for, withdraw_command};
+use super::super::preflight::{WORKROOM, gigas_way, out_of_a_shop, silver_for, withdraw_command};
 use super::super::routines::day_pass;
 use super::{Driver, Ended, Setting};
-
-/// The Long Snow's encampment and Cairnfang Manor's attic: the two ends of
-/// the long way to the Hinterwilds.
-const HINTERWILDS_WAYS: [u32; 2] = [29860, 22154];
 
 impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Driver<'_, F, W> {
     /// Before the first plan. `goal` is where the trip is going.
@@ -38,6 +34,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         map: &cena_map::Map,
         setting: &Setting,
     ) -> Result<(), Ended> {
+        self.out_of_a_shop(trip, map).await?;
         let goal = trip.goal();
         // Asked once, and only while nobody has said: the model reads the
         // answer and keeps it, so a walk does not ask at every room.
@@ -127,13 +124,27 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         Ok(())
     }
 
-    /// To or from the Hinterwilds by gigas fragments: when the route passes
-    /// the long way's ends, the Travel page says so, and `wealth gigas` counts at least the fragments kept
-    /// back, walk to the teleporter instead -- Ta'Illistim's if the route
-    /// passes Seethe Naedal, the Abbey's otherwise -- and `go sliver`; or,
-    /// leaving, to Sparkfinger's workroom and `order 3`. Which side was
-    /// entered by is remembered (`hinterwilds_location`) while the walker is
-    /// there. The trip then plans from wherever that landed.
+    /// Out of a player's shop, which no map holds, when the walk sets out in
+    /// a room the map does not know ([`out_of_a_shop`]): then on the map.
+    async fn out_of_a_shop(&mut self, trip: &mut Trip, map: &cena_map::Map) -> Result<(), Ended> {
+        if self.locate(map).is_some() {
+            return Ok(());
+        }
+        let Some(commands) = out_of_a_shop(&self.state.room) else {
+            return Ok(());
+        };
+        for command in commands {
+            self.put(trip, &command).await?;
+        }
+        Ok(())
+    }
+
+    /// To or from the Hinterwilds by gigas fragments, where the route takes
+    /// the long way ([`gigas_way`]), the Travel page says so, and `wealth
+    /// gigas` counts at least the fragments kept back: the teleporter
+    /// walked to and used. Which side was entered by is remembered
+    /// (`hinterwilds_location`) while the walker is there. The trip then
+    /// plans from wherever that landed.
     async fn by_gigas(
         &mut self,
         trip: &mut Trip,
@@ -142,7 +153,6 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         here: RoomId,
         goal: RoomId,
     ) -> Result<(), Ended> {
-        const WORKROOM: i64 = 7_503_253;
         if !setting.settings.on("use_gigas_hwtravel") {
             return Ok(());
         }
@@ -150,16 +160,9 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         let Some(path) = trip.path_from(map, &walker, here, goal) else {
             return Ok(());
         };
-        if !path.iter().any(|room| HINTERWILDS_WAYS.contains(&room.0)) {
+        let Some(way) = gigas_way(map, &path, here, goal) else {
             return Ok(());
-        }
-        let wild = |room: RoomId| {
-            map.room(room).and_then(|room| room.location.as_deref()) == Some("the Hinterwilds")
         };
-        let (leaving, arriving) = (wild(here), wild(goal));
-        if leaving == arriving {
-            return Ok(());
-        }
         self.put(trip, "wealth gigas").await?;
         let fragments = self
             .state
@@ -176,21 +179,7 @@ impl<F: FnMut(&[u32]), W: FnMut(&std::collections::BTreeMap<String, String>)> Dr
         if fragments < least {
             return Ok(());
         }
-        let elven = path.iter().any(|room| {
-            map.room(*room).is_some_and(|room| {
-                room.title
-                    .first()
-                    .is_some_and(|title| title.contains("Seethe Naedal"))
-            })
-        });
-        let (uid, side, commands): (i64, _, &[&str]) = match (arriving, elven) {
-            (true, true) => (13_205_202, Some("EN"), &["go sliver", "go sliver"]),
-            (true, false) => (4_132_054, Some("IM"), &["go sliver", "go sliver"]),
-            (false, _) => (WORKROOM, None, &["order 3", "order confirm"]),
-        };
-        let Some(teleporter) = map.ids_for_uid(Uid(uid)).first().copied() else {
-            return Ok(());
-        };
+        let (teleporter, commands, side) = (way.teleporter, way.commands, way.side);
         if !self.walk_to(trip, map, setting, teleporter).await? {
             return Ok(());
         }

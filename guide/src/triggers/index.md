@@ -1,10 +1,11 @@
 # Triggers
 
 A trigger watches what the game says. When a line holds the words you
-gave it, it acts: it colours the words, hides the line, writes it another
-way or moves it to a window of its own; it plays a sound, shows a banner
-or a notification, speaks, rumbles the controller or places a picture;
-it starts a timer, sets a flag or a status, or sends commands to the game.
+gave it, it acts: it colours the words, hides the line or writes it
+another way; it plays a sound, shows a banner or a notification, speaks,
+rumbles the controller or places a picture; it starts a timer, sets a flag
+or a status, or sends commands to the game. A line is moved to a window of
+its own by a [stream rule](../streams.md).
 A trigger can watch your character instead of the text, and act when its
 health falls under half.
 

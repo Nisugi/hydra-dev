@@ -132,7 +132,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                 format!("Survey: I do not know survey {other}. survey help lists what it takes."),
             ),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }

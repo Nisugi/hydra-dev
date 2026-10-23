@@ -205,62 +205,90 @@ impl CardPart {
     ];
 }
 
-/// A category of the Add-a-widget list, in the list's order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// A widget's category: its heading in the Add-a-widget list, and its
+/// shelf in Settings' list of widgets, in the order both show them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Group {
-    /// The story and the streams read alongside it.
+    /// The story and the streams read beside it, Hydra's own among them.
     Streams,
+    /// The bars that fill: the vitals, the mind, the stance, the burden.
+    ProgressBars,
+    /// The clocks that run down: round time, cast time, stun, the pulse.
+    Countdowns,
     /// Spells and effects on the character, by kind.
     Effects,
-    /// Whole windows: the game's listing streams, containers, the compass,
-    /// the minimap, the quick bar.
-    Panels,
-    /// The room, whole or by its parts: its name, description, targets,
-    /// people, objects and exits.
-    Room,
-    /// Vitals, hands, clocks, the injuries: the character at a glance.
-    Character,
-    /// The rest of what the game says about the character and its world.
-    Info,
-    /// What Hydra adds: its messages, the hunt, the game state.
-    Hydra,
     /// The status indicators, one a widget.
     Indicators,
-    /// Any other window the game sends: a stream or dialog not named above.
-    Other,
+    /// What is held and readied: the hands, the spell, the aim.
+    Hands,
+    /// The room, whole or by its parts, and who is fighting in it.
+    Room,
+    /// Where the character is: the compass, the minimap, travel.
+    Map,
+    /// What the game says of the character: experience, its level, its
+    /// injuries.
+    Character,
+    /// The windows the game sends: its listings and its dialogs.
+    GamePanels,
+    /// What the player works with: bars of buttons, the command line,
+    /// containers, the spellbook, notes.
+    Tools,
+    /// What Hydra adds about itself: the game state, the lag.
+    Hydra,
     /// The hub card's own parts: the cards' editor's list alone.
     Card,
 }
 
 impl Group {
-    /// Every category, in the order the list shows them.
-    pub(crate) const ALL: [Group; 9] = [
+    /// Every category, in the order the lists show them.
+    pub(crate) const ALL: [Group; 12] = [
         Group::Streams,
+        Group::ProgressBars,
+        Group::Countdowns,
         Group::Effects,
-        Group::Panels,
-        Group::Room,
-        Group::Character,
-        Group::Info,
-        Group::Hydra,
         Group::Indicators,
-        Group::Other,
+        Group::Hands,
+        Group::Room,
+        Group::Map,
+        Group::Character,
+        Group::GamePanels,
+        Group::Tools,
+        Group::Hydra,
     ];
 
-    /// Its heading in the list.
+    /// Its heading in the lists.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Group::Streams => "Streams",
+            Group::ProgressBars => "Progress bars",
+            Group::Countdowns => "Countdowns",
             Group::Effects => "Effects",
-            Group::Panels => "Panels",
-            Group::Room => "Room",
-            Group::Character => "Character",
-            Group::Info => "Info",
-            Group::Hydra => "Hydra",
             Group::Indicators => "Indicators",
-            Group::Other => "Other game windows",
+            Group::Hands => "Hands",
+            Group::Room => "Room",
+            Group::Map => "Map",
+            Group::Character => "Character",
+            Group::GamePanels => "Game panels",
+            Group::Tools => "Tools",
+            Group::Hydra => "Hydra",
             Group::Card => "The card's own",
         }
     }
+}
+
+/// Which kinds are alike for a stack's sake (`Widget::kin`): text with
+/// text, lists and panels with each other, bars and clocks with each other,
+/// indicators together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Kin {
+    /// Read: the story, the streams, Hydra's own messages.
+    Text,
+    /// The status indicators.
+    Indicators,
+    /// Seen at a glance: bars, clocks, hands, the doll.
+    Glance,
+    /// Lists and panels.
+    Panels,
 }
 
 impl Widget {
@@ -347,6 +375,13 @@ impl Widget {
             self,
             Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip
         )
+    }
+
+    /// An effects window: one of the lists, Missing or the Timers panel,
+    /// each following what every effects window does where its own page
+    /// leaves it unset.
+    pub(crate) fn is_effects_window(&self) -> bool {
+        matches!(self, Widget::Effects(_) | Widget::Missing | Widget::Timers)
     }
 
     /// One of the room's parts, listed with the Room.
@@ -471,73 +506,71 @@ impl Widget {
         })
     }
 
-    /// Its category in the Add-a-widget list.
+    /// Its category: in the Add-a-widget list, and in Settings' list of
+    /// widgets.
     pub(crate) fn group(&self) -> Group {
         match self {
-            Widget::Story => Group::Streams,
-            Widget::Stream(id) if STREAMS.iter().any(|(known, _)| known == id) => Group::Streams,
+            // A stream is read, the story's kin, but for the game's listings.
             Widget::Stream(id) if PANEL_STREAMS.iter().any(|(known, _)| known == id) => {
-                Group::Panels
+                Group::GamePanels
+            }
+            Widget::Story | Widget::Hydra | Widget::Hunt | Widget::Stream(_) => Group::Streams,
+            Widget::Dialog(_) => Group::GamePanels,
+            Widget::Health
+            | Widget::Mana
+            | Widget::Stamina
+            | Widget::Spirit
+            | Widget::Vitals
+            | Widget::BloodPoints
+            | Widget::FieldExperience
+            | Widget::Mind
+            | Widget::NextLevel
+            | Widget::Encumbrance
+            | Widget::Stance => Group::ProgressBars,
+            Widget::Roundtime | Widget::CastTime | Widget::Stun | Widget::Pulse => {
+                Group::Countdowns
             }
             Widget::Effects(_) | Widget::Missing | Widget::Timers | Widget::Chip => Group::Effects,
-            Widget::Dialog(id) if INFO_DIALOGS.contains(&id.as_str()) => Group::Info,
-            Widget::Stream(_) | Widget::Dialog(_) => Group::Other,
-            Widget::Room => Group::Room,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
+            Widget::RightHand
+            | Widget::LeftHand
+            | Widget::Prepared
+            | Widget::Reserve
+            | Widget::Aim => Group::Hands,
             kind if kind.is_room_part() => Group::Room,
-            Widget::Containers
-            | Widget::Inventory
-            | Widget::Bestiary
-            | Widget::Trainer
-            | Widget::Compass
-            | Widget::Minimap
-            | Widget::Travel
-            | Widget::Notes
-            | Widget::Quick
-            | Widget::Hotbar
+            // (the room's parts, listed with the Room above; named here so
+            // every kind is)
+            Widget::Room
+            | Widget::Combat
             | Widget::RoomTitle
             | Widget::RoomDescription
             | Widget::Creatures
             | Widget::Npcs
             | Widget::Objects
             | Widget::Players
-            | Widget::Exits
-            | Widget::Spellbook => Group::Panels,
-            Widget::Health
-            | Widget::Mana
-            | Widget::Stamina
-            | Widget::Spirit
-            | Widget::Vitals
-            | Widget::Stance
-            | Widget::Encumbrance
-            | Widget::BloodPoints
-            | Widget::FieldExperience
-            | Widget::RightHand
-            | Widget::LeftHand
-            | Widget::Prepared
-            | Widget::Reserve
-            | Widget::Aim
-            | Widget::Roundtime
-            | Widget::CastTime
-            | Widget::Stun
-            | Widget::Pulse
-            | Widget::Injuries => Group::Character,
-            Widget::Resources
-            | Widget::Objectives
-            | Widget::WorldEvents
-            | Widget::EbonGateMerchants
-            | Widget::Society
-            | Widget::EncumbranceDetail
-            | Widget::Mind
-            | Widget::NextLevel
+            | Widget::Exits => Group::Room,
+            Widget::Compass | Widget::Minimap | Widget::Travel => Group::Map,
+            Widget::Injuries
+            | Widget::ExperienceTotals
             | Widget::Level
             | Widget::TrainingPoints
             | Widget::ConvertedTrainingPoints
-            | Widget::ExperienceTotals
-            | Widget::Combat => Group::Info,
-            Widget::Hydra | Widget::Hunt | Widget::GameState | Widget::Lag | Widget::Input => {
-                Group::Hydra
+            | Widget::EncumbranceDetail
+            | Widget::Society
+            | Widget::Resources => Group::Character,
+            Widget::Objectives | Widget::WorldEvents | Widget::EbonGateMerchants => {
+                Group::GamePanels
             }
-            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
+            Widget::Hotbar
+            | Widget::Quick
+            | Widget::Input
+            | Widget::Containers
+            | Widget::Inventory
+            | Widget::Spellbook
+            | Widget::Trainer
+            | Widget::Notes
+            | Widget::Bestiary => Group::Tools,
+            Widget::GameState | Widget::Lag => Group::Hydra,
             Widget::Card(_) | Widget::Field(_) => Group::Card,
         }
     }
@@ -545,17 +578,16 @@ impl Widget {
     /// Whether it may be a tab of a stack: the story, the streams and
     /// Hydra's own messages, which are read; nothing else stacks.
     pub(crate) fn stacks(&self) -> bool {
-        self.tab_group() == Group::Streams
+        self.kin() == Kin::Text
     }
 
-    /// Which kinds are alike for a stack's sake: text with text, lists and
-    /// panels with each other, bars and clocks with each other, indicators
-    /// together. Only the streams stack ([`Self::stacks`]). Coarser than the
-    /// list's categories, and unchanged by their reorder.
-    pub(crate) fn tab_group(&self) -> Group {
+    /// Which kinds are alike for a stack's sake. Only the read ones stack
+    /// ([`Self::stacks`]). Coarser than the categories, and unchanged by
+    /// them.
+    pub(crate) fn kin(&self) -> Kin {
         match self {
-            Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Group::Streams,
-            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Group::Indicators,
+            Widget::Story | Widget::Stream(_) | Widget::Hydra | Widget::Hunt => Kin::Text,
+            Widget::Indicator(_) | Widget::Statuses | Widget::CustomIndicator => Kin::Indicators,
             Widget::Health
             | Widget::Mana
             | Widget::Stamina
@@ -581,8 +613,8 @@ impl Widget {
             | Widget::Combat
             | Widget::Reserve
             | Widget::Pulse
-            | Widget::Lag => Group::Character,
-            _ => Group::Info,
+            | Widget::Lag => Kin::Glance,
+            _ => Kin::Panels,
         }
     }
 
@@ -816,9 +848,6 @@ pub(crate) const PANEL_STREAMS: [(&str, &str); 5] = [
     ("inv", "Worn items"),
     ("reserve", "Reserved items"),
 ];
-
-/// Game dialogs listed under Info, beside Hydra's own.
-const INFO_DIALOGS: [&str; 3] = ["combat", "BetrayerPanel", "befriend"];
 
 /// Game dialogs the list never offers: Hydra's own widgets show them better.
 const HIDDEN_DIALOGS: [&str; 8] = [

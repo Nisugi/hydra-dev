@@ -1,9 +1,9 @@
 //! The Editors window: every editor Hydra has, each a page of one window of
-//! its own -- Keybinds, Macros, Hotbars, Themes, Triggers, Controller,
-//! Packs, Icons and Cards -- picked down its side.
+//! its own -- Keybinds, Macros, Hotbars, Themes, Triggers, Streams,
+//! Controller, Packs, Icons and Cards -- picked down its side.
 //!
 //! Settings chooses how things behave; an editor makes things: keys, bars,
-//! macros, themes, triggers, cards. Keybinds, Macros, Hotbars and the
+//! macros, themes, triggers, stream rules, cards. Keybinds, Macros, Hotbars and the
 //! Controller are kept for every character and for each one over that, so
 //! those pages work *for* the character the window's picker names, or for
 //! every character; the rest are Hydra's, whoever is picked. The window
@@ -34,6 +34,8 @@ pub(crate) enum Editor {
     Themes,
     /// What the game says, coloured, hidden or answered.
     Triggers,
+    /// Which stream a line goes to: the stream rules.
+    Streams,
     /// The game controller's buttons.
     Controller,
     /// Pictures to fetch from the studio's catalogue.
@@ -46,12 +48,13 @@ pub(crate) enum Editor {
 
 impl Editor {
     /// Every editor, in the side list's order.
-    pub(crate) const ALL: [Editor; 9] = [
+    pub(crate) const ALL: [Editor; 10] = [
         Editor::Keybinds,
         Editor::Macros,
         Editor::Hotbars,
         Editor::Themes,
         Editor::Triggers,
+        Editor::Streams,
         Editor::Controller,
         Editor::Packs,
         Editor::Icons,
@@ -66,6 +69,7 @@ impl Editor {
             Editor::Hotbars => "Hotbars",
             Editor::Themes => "Themes",
             Editor::Triggers => "Triggers",
+            Editor::Streams => "Streams",
             Editor::Controller => "Controller",
             Editor::Packs => "Packs",
             Editor::Icons => "Icons",
@@ -83,6 +87,9 @@ impl Editor {
             Editor::Triggers => {
                 "What the game says, coloured, hidden or answered: a sound, a banner, a timer, \
                  a command sent"
+            }
+            Editor::Streams => {
+                "Which stream a line goes to: a line the game misfiles, and streams of your own"
             }
             Editor::Controller => "The game controller's buttons, and what each one does",
             Editor::Packs => "Pictures to fetch: frames, the Injuries doll, compasses",

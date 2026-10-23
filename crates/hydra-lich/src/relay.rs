@@ -78,9 +78,11 @@ pub const CONNECT_DEADLINE: Duration = Duration::from_mins(1);
 /// go. Lich says it as it connects.
 const KEY_DEADLINE: Duration = Duration::from_secs(5);
 
-/// How long Lich has to exit once its standard input closes before it is
-/// killed. It usually takes under a second.
-const STOP_DEADLINE: Duration = Duration::from_secs(5);
+/// How long a player's Lich has to exit once its standard input closes
+/// before it is killed: as long as Lich gives its own shutdown -- its
+/// scripts' last steps, its settings saved, its database closed -- before
+/// it forces itself out. It usually takes a second or two.
+pub const STOP_DEADLINE: Duration = Duration::from_mins(1);
 
 /// How many of Lich's last lines of standard error are kept to say why it
 /// ended.
@@ -117,6 +119,9 @@ pub struct Launch {
     /// Lich's environment beyond Hydra's (less any password,
     /// [`crate::child`]): a test keeps Lich off the network.
     pub env: Vec<(OsString, OsString)>,
+    /// How long it has to exit once its standard input closes before it is
+    /// killed: [`STOP_DEADLINE`] for a player's Lich.
+    pub stop_within: Duration,
 }
 
 /// How a relay ended.
@@ -288,26 +293,26 @@ async fn relay(
         .write_all(format!("{key}\n{VERSION}\n").as_bytes())
         .await
     {
-        finish(child, stdin).await;
+        finish((child, launch.stop_within), stdin).await;
         return Ended::Failed(why.to_string());
     }
 
     let taken = tokio::select! {
         taken = accept_keyed(&listener, &key) => taken,
         () = tokio::time::sleep(CONNECT_DEADLINE) => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::NeverConnected { errors: errors.tail().await };
         }
         status = child.wait() => return exited(status, &mut errors).await,
         () = stop.cancelled() => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::Stopped;
         }
     };
     let (reader, writer) = match taken {
         Ok(taken) => taken,
         Err(why) => {
-            finish(child, stdin).await;
+            finish((child, launch.stop_within), stdin).await;
             return Ended::Failed(why.to_string());
         }
     };
@@ -328,11 +333,11 @@ async fn relay(
             chunk = wire.next() => {
                 let Some(chunk) = chunk else {
                     let ended = if wire.fell_behind() { Ended::FellBehind } else { Ended::SessionGone };
-                    break let_go(child, &quit, ended).await;
+                    break let_go((child, launch.stop_within), &quit, ended).await;
                 };
                 // Closed: a Lich that hung up is going, and its exit says why.
                 if let Err(TrySendError::Full(_)) = game.try_send(chunk) {
-                    break let_go(child, &quit, Ended::FellBehind).await;
+                    break let_go((child, launch.stop_within), &quit, Ended::FellBehind).await;
                 }
             }
             line = lines.recv(), if lines_open => match line {
@@ -351,7 +356,7 @@ async fn relay(
                 None => typing_open = false,
             },
             status = child.wait() => break exited(status, &mut errors).await,
-            () = stop.cancelled() => break let_go(child, &quit, Ended::Stopped).await,
+            () = stop.cancelled() => break let_go((child, launch.stop_within), &quit, Ended::Stopped).await,
         }
     };
     quit.cancel();
@@ -410,9 +415,13 @@ where
 /// Stop a Lich the relay had connected: its feeds end, which closes its
 /// standard input, and it is killed if it has not exited within
 /// [`STOP_DEADLINE`]. Says `ended`.
-async fn let_go(child: Child, quit: &CancellationToken, ended: Ended) -> Ended {
+async fn let_go(
+    (child, within): (Child, Duration),
+    quit: &CancellationToken,
+    ended: Ended,
+) -> Ended {
     quit.cancel();
-    reap(child).await;
+    reap(child, within).await;
     ended
 }
 
@@ -581,9 +590,9 @@ async fn exited(status: std::io::Result<ExitStatus>, errors: &mut Errors) -> End
 
 /// Stop Lich: close its standard input, and kill it if it has not exited
 /// within [`STOP_DEADLINE`].
-async fn finish(child: Child, stdin: ChildStdin) {
+async fn finish((child, within): (Child, Duration), stdin: ChildStdin) {
     drop(stdin);
-    reap(child).await;
+    reap(child, within).await;
 }
 
 /// Wait [`STOP_DEADLINE`] for Lich to exit, its standard input closed, and
@@ -591,13 +600,10 @@ async fn finish(child: Child, stdin: ChildStdin) {
 /// a killed Ruby that had stopped reading was seen to take more than ten
 /// seconds to be reported gone, and a stop that waits on it for ever is the
 /// wedge [`feed`] exists to prevent.
-async fn reap(mut child: Child) {
-    if tokio::time::timeout(STOP_DEADLINE, child.wait())
-        .await
-        .is_err()
-    {
+async fn reap(mut child: Child, within: Duration) {
+    if tokio::time::timeout(within, child.wait()).await.is_err() {
         let _ = child.start_kill();
-        let _ = tokio::time::timeout(STOP_DEADLINE, child.wait()).await;
+        let _ = tokio::time::timeout(within, child.wait()).await;
     }
 }
 

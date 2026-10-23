@@ -629,6 +629,23 @@ fn the_list_offers_a_stream_the_character_received() {
     assert!(harness.query_by_label("[Mentor] welcome").is_some());
 }
 
+/// The list offers the streams the stream rules make, before a line has
+/// come to one.
+#[test]
+fn the_list_offers_a_stream_the_rules_make() {
+    let mut harness = with_baelor();
+    harness.state_mut().streams = vec!["guild".to_owned()];
+    harness.run();
+    open_the_list(&mut harness);
+    search(&mut harness, "guild");
+    harness.get_by_role_and_label(Role::Button, "Guild").click();
+    harness.run();
+    assert!(matches!(
+        holds(&harness, "Guild"),
+        Some(Holds::One(placed)) if placed.widget == Widget::Stream("guild".to_owned())
+    ));
+}
+
 /// A stream's menu has no Advanced entry: a stream is its character's
 /// story, and never follows another.
 #[test]
@@ -660,6 +677,13 @@ fn a_value_of_the_game_state_is_picked_from_the_list() {
         .data_mut(|data| data.insert_temp(filter, "id:".to_owned()));
     harness.run();
     harness.run();
+    // (below the categories: scrolled to first)
+    harness
+        .query_all_by_label_contains("room › id =")
+        .next()
+        .expect("the room's id, found by the filter")
+        .scroll_to_me();
+    harness.run();
     let found = harness
         .query_all_by_label_contains("room › id =")
         .next()
@@ -679,5 +703,106 @@ fn a_value_of_the_game_state_is_picked_from_the_list() {
     assert!(
         placed.contains(&Widget::Field(vec!["room".to_owned(), "id".to_owned()])),
         "{placed:?}"
+    );
+}
+
+/// The rule a play window asked to bring to the Streams page, if it asked.
+fn brought(harness: &Harness<'_, Scene>) -> Option<crate::stream_editor::Brought> {
+    harness.state().asked.iter().find_map(|asked| match asked {
+        Asked::StreamRule(brought) => Some((**brought).clone()),
+        _ => None,
+    })
+}
+
+/// A right-click on a line of the story offers to send the lines like it
+/// to another stream, the player's own among them: picked, the rule made
+/// from it -- the name the game linked and the number loosened, from main
+/// -- is asked to be brought to the Streams page. A right-click on no line
+/// offers none.
+#[test]
+fn a_story_line_right_clicked_is_sent_to_another_stream() {
+    let mut harness = with_baelor();
+    harness.state_mut().streams = vec!["noise".to_owned()];
+    crate::fixture::heard(
+        &mut harness.state_mut().story,
+        "A <a exist=\"1\" noun=\"warg\">grey warg</a> howls 3 times.\n",
+    );
+    harness.run();
+    harness.get_by_label("Injuries").click_secondary();
+    harness.run();
+    assert!(harness.query_by_label("Remove").is_some(), "a menu");
+    assert!(
+        harness
+            .query_by_label("Send lines like this to...")
+            .is_none(),
+        "on no line"
+    );
+    harness
+        .get_by_label("A grey warg howls 3 times.")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Send lines like this to...").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "noise")
+            .is_some(),
+        "the player's own"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Ambients")
+        .click();
+    harness.run();
+    let brought = brought(&harness).expect("a rule brought");
+    assert_eq!(brought.line, "A grey warg howls 3 times.");
+    assert_eq!(
+        brought.rule.regex.as_deref(),
+        Some(r"^.+? howls [\d,]+ times\.$")
+    );
+    assert_eq!(
+        (brought.rule.from.as_deref(), brought.rule.to.as_str()),
+        (Some("main"), "ambients")
+    );
+    assert!(
+        harness.query_by_label("Send lines like this to:").is_none(),
+        "the menu closed"
+    );
+}
+
+/// A line of a stream's widget may be one a rule put there: the rule made
+/// from it takes the lines like it from any stream, and is not offered the
+/// stream it is shown in.
+#[test]
+fn a_streams_line_right_clicked_is_taken_from_any_stream() {
+    let mut harness = with_baelor();
+    if let Some(layout) = harness.state_mut().play.layout.as_mut() {
+        layout.add_widget(Widget::Stream("thoughts".to_owned()), None);
+    }
+    crate::fixture::said(
+        &mut harness.state_mut().story,
+        "thoughts",
+        "[General] anyone hunting?",
+    );
+    harness.run();
+    harness
+        .get_by_label("[General] anyone hunting?")
+        .click_secondary();
+    harness.run();
+    harness.get_by_label("Send lines like this to...").click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "Thoughts")
+            .is_none(),
+        "its own"
+    );
+    harness
+        .get_by_role_and_label(Role::Button, "Speech")
+        .click();
+    harness.run();
+    let brought = brought(&harness).expect("a rule brought");
+    assert_eq!(
+        (brought.rule.from, brought.rule.to.as_str()),
+        (None, "speech")
     );
 }

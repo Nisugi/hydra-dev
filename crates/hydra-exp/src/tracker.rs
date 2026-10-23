@@ -318,7 +318,7 @@ mod tests {
             .iter()
             .map(|r| match r {
                 Row::Pulse(p) => p.exp_gained,
-                Row::Snapshot(_) => panic!("no snapshot here"),
+                _ => panic!("only pulses here"),
             })
             .collect();
         assert_eq!(gains, [60, 60]);

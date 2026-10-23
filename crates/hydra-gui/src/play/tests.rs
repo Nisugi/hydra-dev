@@ -18,6 +18,8 @@ pub(crate) struct Scene {
     presets: crate::layout::Library,
     /// The character's trainer, when the scene has one.
     trainer: Option<crate::trainer::TrainerView>,
+    /// The streams the stream rules make.
+    pub(crate) streams: Vec<String>,
     asked: Vec<Asked>,
 }
 
@@ -32,6 +34,7 @@ impl Scene {
             others: Vec::new(),
             presets: crate::layout::Library::default(),
             trainer: None,
+            streams: Vec::new(),
             asked: Vec::new(),
         }
     }
@@ -55,6 +58,7 @@ impl Scene {
             tags: None,
             symbol: Some('.'),
             commands: &[],
+            streams: &self.streams,
         };
         if let Some(asked) = self.play.show(ui, &view) {
             self.asked.push(asked);
@@ -965,7 +969,7 @@ fn an_effect_lists_rows_are_its_own_and_kept() {
         .get(&placed)
         .cloned()
         .expect("kept");
-    assert!(rows.numbers);
+    assert_eq!(rows.numbers, Some(true));
     assert_eq!(rows.gap, Some(2));
     let mut change = |key: &str, to: Option<&str>| {
         harness

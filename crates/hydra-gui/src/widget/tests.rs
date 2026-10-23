@@ -47,6 +47,29 @@ fn every_kind_is_listed_once_under_a_name_of_its_own() {
     assert_eq!(names.len(), all.len());
 }
 
+/// Every kind the list offers stands in one of its categories: a stream
+/// read under Streams, the game's listings under Game panels, the pulse
+/// with the clocks, who is fighting with the room.
+#[test]
+fn every_kind_stands_in_a_category() {
+    for kind in Widget::all() {
+        assert!(Group::ALL.contains(&kind.group()), "{kind:?}");
+    }
+    let stream = |id: &str| Widget::Stream(id.to_owned());
+    assert_eq!(stream("lnet").group(), Group::Streams, "a trigger's stream");
+    assert_eq!(stream("thoughts").group(), Group::Streams);
+    assert_eq!(stream("bounty").group(), Group::GamePanels);
+    assert_eq!(
+        Widget::Dialog("befriend".to_owned()).group(),
+        Group::GamePanels
+    );
+    assert_eq!(Widget::Pulse.group(), Group::Countdowns);
+    assert_eq!(Widget::Combat.group(), Group::Room);
+    assert_eq!(Widget::Hydra.group(), Group::Streams);
+    assert!(Widget::Hydra.stacks() && stream("lnet").stacks());
+    assert!(!Widget::Health.stacks());
+}
+
 #[test]
 fn each_widget_draws_what_it_shows() {
     let mut ashryn = snapshot();

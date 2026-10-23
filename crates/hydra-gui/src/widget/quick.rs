@@ -289,7 +289,7 @@ fn own_links(ui: &mut egui::Ui, look: &QuickLook, page: &str) -> Option<Clicked>
 
 /// The widget's settings page: the player's links, a row each.
 pub(crate) fn rows(look: Option<&QuickLook>) -> Vec<hydra_ui::settings::Row> {
-    use hydra_ui::settings::{Row, RowKind, Value};
+    use hydra_ui::settings::{Column, Row, RowKind, Value};
     let links = look.map(|look| look.links.clone()).unwrap_or_default();
     vec![Row {
         key: LINKS.to_owned(),
@@ -298,11 +298,7 @@ pub(crate) fn rows(look: Option<&QuickLook>) -> Vec<hydra_ui::settings::Row> {
                every link that names it; it is offered in the bar's menu \
                after the game's own."
             .to_owned(),
-        kind: RowKind::Table(vec![
-            "Page".to_owned(),
-            "Name".to_owned(),
-            "Command".to_owned(),
-        ]),
+        kind: RowKind::Table(Column::all_words(&["Page", "Name", "Command"])),
         value: Value::Table(links.iter().map(|cells| cells.to_vec()).collect()),
         here: false,
         from: None,

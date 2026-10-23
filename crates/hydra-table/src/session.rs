@@ -23,6 +23,7 @@ pub fn supervised_with(
     login: &Login,
     password: String,
     crit: Option<Arc<hydra_model::crit::CritTables>>,
+    rules: &hydra_session::stream_rules::StreamRules,
 ) -> Result<SupervisedSession<LiveConnector>, String> {
     let data = account::data_dir();
     std::fs::create_dir_all(&data).map_err(|e| format!("{}: {e}", data.display()))?;
@@ -57,6 +58,7 @@ pub fn supervised_with(
     if let Some(crit) = crit {
         session = session.with_crit_tables(crit);
     }
+    session = session.with_stream_rules(rules.clone());
     if hydra_board::keeps_player_log(&data) {
         let roster_name = format!("{}:{}", login.game_code, login.character);
         let settings = crate::pages::log_settings(&data, &roster_name);
@@ -65,7 +67,9 @@ pub fn supervised_with(
                 &format!("{}:{}", login.game_code, login.character),
                 &settings,
             ),
-            Capture::default().with(&settings),
+            // Every feed a player reads: what is shown is the log
+            // window's choice alone.
+            Capture::default(),
         );
     }
     Ok(session)
@@ -98,7 +102,26 @@ fn player_log(character: &str, settings: &LogSettings) -> PlayerLog {
         eprintln!("[hydra] {character}: {said}");
         log.notice(&said);
     }
-    tokio::spawn(writer::PlayerWriter::new(&root, character).run(sink));
+    // The log is written on a thread of its own, never on the threads the
+    // characters play on: a stalled disk holds the log, not the game.
+    // Counted until it ends, so Hydra waits for it before it exits.
+    let writer = writer::PlayerWriter::new(&root, character);
+    let live = hydra_net::behind::Live::new();
+    let spawned = std::thread::Builder::new()
+        .name("hydra-player-log".to_owned())
+        .spawn(move || {
+            let _live = live;
+            match tokio::runtime::Builder::new_current_thread()
+                .enable_time()
+                .build()
+            {
+                Ok(runtime) => runtime.block_on(writer.run(sink)),
+                Err(why) => eprintln!("[hydra] the player log has no thread to run on: {why}"),
+            }
+        });
+    if let Err(why) = spawned {
+        eprintln!("[hydra] {character}: the player log has no thread: {why}");
+    }
     let character = character.to_owned();
     let (choice, keep_days) = (
         settings.archive.unwrap_or_default(),

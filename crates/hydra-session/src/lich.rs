@@ -294,7 +294,7 @@ impl Slot {
 
     /// Hand a typed line to the Lich attached: `None` with none attached,
     /// and `Some(false)` when it has too many waiting.
-    fn hand(&self, line: &str) -> Option<bool> {
+    pub(crate) fn hand(&self, line: &str) -> Option<bool> {
         self.tap
             .iter()
             .chain(&self.pending)

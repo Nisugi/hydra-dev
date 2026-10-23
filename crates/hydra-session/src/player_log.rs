@@ -10,7 +10,7 @@
 //! <log_dir>/player/<character>/<character>_2026-10-02.log
 //! [06:47:12.481][main] You see a rock.
 //! [06:47:13.002][main/combat] You swing a steel broadsword at a kobold!
-//! [06:47:13.110][cmd] look
+//! [06:47:13.110][cmd/player] look
 //! ```
 //!
 //! - [`channel`]: the record and the bounded channel. **The actor never
@@ -38,13 +38,43 @@ pub use channel::{Arrival, CAPACITY, LogLine, LogSink, PlayerLog};
 pub use feed::{Capture, Feed};
 pub use links::{Does, LogLink};
 
-/// Streams that carry state rather than history: off by default, and written
-/// only when they change: the streams the game clears and rewrites whole,
-/// found by a survey of 24 logs across 6 characters.
+/// Streams that carry state rather than history, which the player log
+/// leaves out: the streams the game clears and rewrites whole, found by a
+/// survey of 24 logs across 6 characters, which the connection's recording
+/// keeps. A capture that asks for one ([`Capture::set`]) writes it only
+/// when it changes.
 pub const READOUTS: [&str; 6] = ["room", "inv", "bounty", "society", "charprofile", "Spells"];
 
-/// The tag sent commands are logged under.
+/// The tag sent commands are logged under, each with its sender after it:
+/// `cmd/player`, `cmd/lich`, `cmd/travel`, `cmd/trigger`, `cmd/survey`. A
+/// log written before senders were kept says `cmd` alone.
 pub const COMMANDS: &str = "cmd";
+
+/// The tag a command from `origin` is logged under: [`COMMANDS`] and its
+/// sender.
+#[must_use]
+pub fn command_tag(origin: crate::Origin) -> String {
+    format!("{COMMANDS}/{}", origin.sender())
+}
+
+/// Who sent the command a line logged under `tag` holds: `player`, `lich`,
+/// and so on; `None` for a line that is no command, or a command logged
+/// before senders were kept.
+#[must_use]
+pub fn sender(tag: &str) -> Option<&str> {
+    tag.strip_prefix(COMMANDS)?.strip_prefix('/')
+}
+
+/// The class of a line logged under `tag`: its tag's last part, what
+/// Hydra's definitions made of it, so `main/combat` is `combat` and `main`
+/// is `main`; a command is [`COMMANDS`] whoever sent it.
+#[must_use]
+pub fn class(tag: &str) -> &str {
+    if sender(tag).is_some() {
+        return COMMANDS;
+    }
+    tag.rsplit('/').next().unwrap_or(tag)
+}
 
 /// The tag Hydra's own lines are logged under.
 pub const NOTICES: &str = "hydra";

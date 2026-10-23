@@ -32,9 +32,11 @@ shaking off a stun, searching, descriptions, ambience. For an attack or a
 trigger it also names which one -- the attack, or the effect (`bind`, `web`,
 `silence`) the creature is about to land. The story uses it to mark a
 creature's death, spell prep, special and recovery for the theme to colour
-(`hydra-ui/src/creature_line.rs`); the rest of what it tells -- arrivals,
-flees, which attack, which special -- waits to be wired into the chunk
-reader, so the model knows what a creature is doing and about to do.
+(`hydra-ui/src/creature_line.rs`), and a stream rule to take a creature's
+messages of the kinds it names (`hydra-session/src/stream_rules.rs`); the
+rest of what it tells -- arrivals, flees, which attack, which special --
+waits to be wired into the chunk reader, so the model knows what a
+creature is doing and about to do.
 
 ### Spellsong (`hydra-model/src/state/character/spellsong.rs`)
 
@@ -237,7 +239,8 @@ thread that made it, not yet run. The doll would then be the most held of
 all, about 380 MB drawn plus what its loaders keep.
 
 Built: Hydra starts fresh. Once nothing has played and no window has been
-open for a minute (the Window page's *Start fresh after*, 0 never), after
+open for a minute (*Start fresh after* on Hydra's General page, in
+seconds, 0 never), after
 a character has played or the windows have been open, it starts the next
 Hydra in the background, resting, and leaves; the next waits for its lock
 and the web page's port. Everything goes, the doll's library and the
@@ -628,6 +631,22 @@ what the review said, to be confirmed first:
   `[names.status_you]`, the Pins' *Each flare by name*), in the window and
   on the page; the editor's list is the combat tables' names, so a flare
   the tables gain is listed with the build that has it.
+- **The log viewer and the stream rules** (`hydra-gui/src/logs/`,
+  `hydra-session/src/stream_rules.rs`, `hydra-gui/src/stream_editor.rs`,
+  the story's `sorted`, `hydra-board/src/stream_rules.rs`): commands logged
+  by sender, the viewer's filters, Find, search by day and class, the
+  lines around a result, today followed live, Go to and copying lines; the
+  rules sorting each line in the session, the log written `main/ambients`,
+  the windows told; the Streams page, *Send lines like this to* in the
+  play window and the log, past days sorted again as read, and a trigger's
+  redirect made a stream rule. Tested, not yet on a screen. To see live:
+  the built-in Combat rule's window through a hunt, and the login lines no
+  longer `combat`; a moved line leaving the story once its stream's window
+  is open; in Lich's view, sorts waiting for Lich's copy (at most 32), as
+  the marks do; a rule made from a right-click catching the next line like
+  it. A line a highlight hid or rewrote is not found by the rules' word and
+  stays where it was. A trigger made a stream rule loses its characters and
+  its condition: the rules are every character's.
 
 ## The swims of Sailor's Grief
 

@@ -63,9 +63,9 @@ fn an_editor_is_a_page_of_the_editors_window() {
     let _ = std::fs::remove_dir_all(&data);
 }
 
-/// A page taller than the window scrolls: eighty packs installed, the
-/// Packs page's last row starts below the window and a turn of the wheel
-/// over the page brings it up.
+/// A page taller than the window scrolls: eighty dolls installed, every
+/// group of them opened, the Packs page's last row starts below the window
+/// and a turn of the wheel over the page brings it up.
 #[test]
 fn a_tall_editor_page_scrolls() {
     let data = data("editors-packs-scroll");
@@ -83,7 +83,15 @@ fn a_tall_editor_page_scrolls() {
     let mut harness = harness(app);
     harness.state_mut().editors.open(Editor::Packs);
     harness.run();
-    let before = harness.get_by_label("Doll 079").rect();
+    harness.get_by_label("Dolls (80)").click();
+    harness.run();
+    // (the last group first, so each one above stays where it was)
+    for at in (0..8).rev() {
+        let group = format!("Sets {}–{}", at * 10 + 1, at * 10 + 10);
+        harness.get_by_label(&group).click();
+        harness.run();
+    }
+    let before = harness.get_by_label("079").rect();
     assert!(before.min.y > 900.0, "below the window: {before:?}");
     let over = harness.get_by_label("Look for packs").rect().center() + egui::vec2(0.0, 120.0);
     harness.hover_at(over);
@@ -94,7 +102,7 @@ fn a_tall_editor_page_scrolls() {
         modifiers: egui::Modifiers::NONE,
     });
     harness.run_steps(60);
-    let after = harness.get_by_label("Doll 079").rect();
+    let after = harness.get_by_label("079").rect();
     assert!(after.max.y < 900.0, "scrolled into the window: {after:?}");
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);
@@ -300,6 +308,43 @@ fn the_keybinds_page_reads_the_keys_again() {
         harness
             .query_by_label("The keybinds files are read again.")
             .is_some()
+    );
+    drop(harness);
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A rule made from a line opens the Editors window at the Streams page,
+/// new in the form and tried on its line; saved, it is first among the
+/// rules every session sorts by at once, and the file has it.
+#[test]
+fn a_rule_brought_from_a_line_is_saved_on_the_streams_page() {
+    let data = data("editors-streams");
+    let (app, _seat, _lines, _runtime) = ashryn(&data);
+    let mut harness = harness(app);
+    let runs = [hydra_ui::StyledRun::plain("A warg howls.")];
+    let brought = crate::stream_editor::Brought::of(Some("main"), &runs, "ambients");
+    harness.state_mut().bring_rule(brought.clone());
+    harness.run();
+    assert_eq!(harness.state().editors.showing(), Some(Editor::Streams));
+    assert!(
+        harness
+            .query_by_label("Its words find this line.")
+            .is_some()
+    );
+    harness.get_by_label("Save").click();
+    harness.run();
+    let rules = harness.state().sessions.stream_rules().current();
+    assert_eq!(
+        rules.rules().rules.first(),
+        Some(&brought.rule),
+        "tried first"
+    );
+    assert_eq!(rules.streams(), ["ambients", "combat"]);
+    crate::store::flush();
+    let written = hydra_session::stream_rules::Rules::load(&data).expect("written");
+    assert_eq!(
+        written.rules,
+        [brought.rule, hydra_session::stream_rules::Rule::fighting()]
     );
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);

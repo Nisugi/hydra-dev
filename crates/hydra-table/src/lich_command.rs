@@ -185,7 +185,7 @@ impl Lichs {
             None => Ok(status(handle, seat)),
             Some("help") => {
                 let lines = HELP.iter().map(|&line| line.to_owned()).collect();
-                handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+                handle.say(Notice::table(NoticeKind::Info, lines).answering());
                 return;
             }
             Some("on") => keep_switch(seat, |switch| switch.on = true).map(|()| {
@@ -395,6 +395,7 @@ fn launch(dir: &Path) -> Result<Launch, String> {
         lich,
         args: Vec::new(),
         env: Vec::new(),
+        stop_within: hydra_lich::STOP_DEADLINE,
     })
 }
 

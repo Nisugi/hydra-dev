@@ -170,6 +170,9 @@ fn standin(ruby: PathBuf) -> Launch {
         lich: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/standin_lich.rb"),
         args: Vec::new(),
         env: Vec::new(),
+        // The stand-in that stalls is killed soon after: no test waits out a
+        // player's Lich's full minute.
+        stop_within: Duration::from_secs(5),
     }
 }
 
@@ -406,6 +409,7 @@ async fn the_real_lich() {
             ("https_proxy".into(), refuse.clone()),
             ("http_proxy".into(), refuse),
         ],
+        stop_within: hydra_lich::STOP_DEADLINE,
     })
     .await
     .expect("logged in");
@@ -486,6 +490,7 @@ async fn real_lich_late(lich: &Path, tag: &str) -> Option<Character> {
             ("https_proxy".into(), refuse.clone()),
             ("http_proxy".into(), refuse),
         ],
+        stop_within: hydra_lich::STOP_DEADLINE,
     })
     .await?;
     assert_eq!(

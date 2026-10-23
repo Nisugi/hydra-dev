@@ -25,6 +25,21 @@ pub enum Origin {
     Survey,
 }
 
+impl Origin {
+    /// Its word as a sender, in the player log's tag for the commands it
+    /// sends (`crate::player_log::command_tag`).
+    #[must_use]
+    pub const fn sender(self) -> &'static str {
+        match self {
+            Origin::Player => "player",
+            Origin::Lich => "lich",
+            Origin::Travel => "travel",
+            Origin::Trigger => "trigger",
+            Origin::Survey => "survey",
+        }
+    }
+}
+
 /// How a command's round trip ended.
 ///
 /// A round trip owns what the game sends from the moment its line is
@@ -138,9 +153,9 @@ pub struct SessionHandle {
     generation: GenerationCell,
     /// Who runs the lines marked as Hydra's, once the binary has said.
     desk: crate::claimant::Slot,
-    /// The session's player log, when it keeps one: what Hydra says is
-    /// written there too.
-    log: std::sync::Arc<std::sync::OnceLock<crate::PlayerLog>>,
+    /// The session's player log, when it keeps one, and what it writes:
+    /// what Hydra says is written there too.
+    log: std::sync::Arc<std::sync::OnceLock<(crate::PlayerLog, crate::player_log::Capture)>>,
     /// The player's Lich, while one is attached (`lich`).
     pub(crate) lich: crate::lich::Shared,
     /// The character's aliases, once the binary has said where they are.
@@ -415,14 +430,27 @@ impl SessionHandle {
         line.trim_start().starts_with(self.lich_symbol())
     }
 
-    /// The session keeps `log`: what Hydra says goes there too.
-    pub(crate) fn keep_log(&self, log: crate::PlayerLog) {
-        let _ = self.log.set(log);
+    /// A command for Hydra or for Lich, which goes to neither the game nor
+    /// the game's commands' log, logged as `origin` sent it. What is sent
+    /// on to the game is logged as it reaches the game, so nothing is
+    /// logged twice. Not when the commands' feed is off.
+    fn log_typed(&self, line: &str, origin: Origin) {
+        if let Some((log, capture)) = self.log.get()
+            && capture.wants(&crate::player_log::command_tag(origin))
+        {
+            log.typed(line, origin);
+        }
+    }
+
+    /// The session keeps `log`, writing what `capture` wants: what Hydra
+    /// says goes there too.
+    pub(crate) fn keep_log(&self, log: crate::PlayerLog, capture: &crate::player_log::Capture) {
+        let _ = self.log.set((log, capture.clone()));
     }
 
     /// Say something to the player, and write it in the player log.
     pub fn say(&self, notice: crate::Notice) {
-        if let Some(log) = self.log.get()
+        if let Some((log, _)) = self.log.get()
             && notice.kind != crate::NoticeKind::Debug
         {
             for line in notice.lines() {
@@ -442,7 +470,7 @@ impl SessionHandle {
     /// Put the player log on disk as of now, before reading it. `false` when
     /// the session keeps none, or its writer did not answer in time.
     pub async fn flush_player_log(&self) -> bool {
-        match self.log.get().cloned() {
+        match self.log.get().map(|(log, _)| log.clone()) {
             Some(log) => log.flush().await,
             None => false,
         }
@@ -465,6 +493,7 @@ impl SessionHandle {
         }
         if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
+            self.log_typed(line, origin);
             return self.hand_to_lich(line);
         }
         self.to_the_game(line, origin, deadline).await
@@ -482,12 +511,12 @@ impl SessionHandle {
         };
         let expanded = aliases.expand(line);
         if let Some(problem) = aliases.problem() {
-            self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, problem).answering());
+            self.say(crate::Notice::line(crate::NoticeKind::Error, problem).answering());
         }
         match expanded {
             None => self.send_as_typed(line).await,
             Some(Err(why)) => {
-                self.say_unlogged(crate::Notice::line(crate::NoticeKind::Error, why).answering());
+                self.say(crate::Notice::line(crate::NoticeKind::Error, why).answering());
                 Outcome::Claimed
             }
             Some(Ok(expanded)) => self.run_alias(expanded).await,
@@ -498,7 +527,7 @@ impl SessionHandle {
     /// on a task of its own, which [`Self::clear_queue`] stops.
     async fn run_alias(&self, expanded: crate::alias::Expanded) -> Outcome {
         if let Some(rest) = &expanded.dropped {
-            self.say_unlogged(
+            self.say(
                 crate::Notice::line(
                     crate::NoticeKind::Info,
                     format!(
@@ -627,7 +656,7 @@ impl SessionHandle {
 
     /// Why a chain stopped, said in the story.
     fn chain_stopped(&self, why: &str) {
-        self.say_unlogged(
+        self.say(
             crate::Notice::line(crate::NoticeKind::Warn, format!("Not run: {why}")).answering(),
         );
     }
@@ -679,6 +708,7 @@ impl SessionHandle {
         }
         if self.lichs(line) {
             let _ = self.events.send(Event::Claimed(line.to_owned()));
+            self.log_typed(line, Origin::Player);
             return self.hand_to_lich(line);
         }
         if let Some(taker) = self.taker.get()
@@ -733,8 +763,10 @@ impl SessionHandle {
     /// knows it. `None`: it is not Hydra's.
     pub(crate) fn claim(&self, line: &str, origin: Origin) -> Option<crate::claimant::Claimed> {
         let desk = self.desk.get().filter(|desk| desk.marks(line))?;
-        // Echoed before it runs: its answer comes after it in the story.
+        // Echoed before it runs: its answer comes after it in the story,
+        // and in the player log, where the player typed it.
         let _ = self.events.send(Event::Claimed(line.to_owned()));
+        self.log_typed(line, origin);
         let claimed = desk
             .claim(line, origin)
             .unwrap_or(crate::claimant::Claimed::Unknown);
@@ -791,6 +823,10 @@ impl SessionHandle {
 
     /// Send `quit` and wait, up to `timeout`, for the game to close the
     /// connection. The session ends either way, and does not reconnect.
+    ///
+    /// With the player's Lich reading what is typed, the quit is handed to
+    /// it, to stop its scripts and save before it passes the quit on; it has
+    /// [`crate::actor::LICH_QUIT`] to, and `timeout` starts once it has.
     pub async fn quit(&self, timeout: Duration) -> Farewell {
         let (reply, answer) = oneshot::channel();
         if self
@@ -801,8 +837,10 @@ impl SessionHandle {
         {
             return Farewell::Unsent;
         }
-        // A little longer than the session's own wait, so its answer wins.
-        match tokio::time::timeout(timeout + Duration::from_secs(1), answer).await {
+        // A little longer than the session's own wait, Lich's turn included,
+        // so its answer wins.
+        let waited = timeout + crate::actor::LICH_QUIT + Duration::from_secs(1);
+        match tokio::time::timeout(waited, answer).await {
             Ok(Ok(farewell)) => farewell,
             Ok(Err(_)) | Err(_) => Farewell::Unsent,
         }

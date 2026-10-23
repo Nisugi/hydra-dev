@@ -16,11 +16,9 @@ What happens to the line itself.
 - **Write instead**: what the trigger found is written as these words.
   The rest of the line stays. `$1`, `$2` put in what a pattern's groups
   caught: `$2 to $1: "$3"` turns a long line of speech into a short one.
-- **Move to**: the line goes to a stream of that name instead of the
-  story. Once a line has gone there, the play window's **Menu › Layout ›
-  Add a widget** offers a window for that stream, under *Other game
-  windows*. Tick **and keep it here** to copy the line rather than move
-  it.
+- **Move to**: a line goes to another window by a
+  [stream rule](../streams.md), not a trigger; the link opens the Streams
+  page.
 
 ## Tell me
 

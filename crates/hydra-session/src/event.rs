@@ -47,6 +47,9 @@ pub enum Event {
     /// reader found to be a flare, a status landing on the character or a
     /// killing blow, each with its text, for a frontend to colour.
     Marked(Vec<hydra_model::state::combat::LineMark>),
+    /// The lines of the chunk the last prompt closed that the stream rules
+    /// sorted, each with where it goes (`crate::stream_rules`).
+    Sorted(Vec<crate::stream_rules::SortedLine>),
     /// What the combat reader made of the chunk the last prompt closed:
     /// its attacks and the facts beside them, for a recorder.
     Combat(Facts),

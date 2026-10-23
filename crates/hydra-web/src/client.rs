@@ -822,7 +822,7 @@ impl Page {
             In::Link { link } => self.link(link),
             In::Choose { command } => self.game_said(&command),
             asked @ (In::Characters { .. } | In::Login { .. }) => self.logging_in(asked).await,
-            In::Launch { name } => self.request(HubRequest::Add(name)).await,
+            In::Launch { name } => self.request(HubRequest::AddHeadless(name)).await,
             In::LaunchTeam { name } => self.request(HubRequest::LaunchTeam(name)).await,
             In::Reconnect { id } => self.request(HubRequest::Reconnect(id)).await,
             In::Remove { id } => self.request(HubRequest::Remove(id)).await,
@@ -914,7 +914,7 @@ impl Page {
             id,
             name: seat.name.clone(),
             game: seat.game.clone(),
-            streams: wire::streams(),
+            streams: wire::streams(&self.server.sessions.stream_rules().current().streams()),
             story_lines: scrollback.story(),
             stream_lines: scrollback.streams(),
         });

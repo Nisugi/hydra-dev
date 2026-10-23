@@ -65,12 +65,12 @@ pub const RECORD_ENV: &str = "HYDRA_RECORD";
 /// The port the web page is served on unless chosen.
 pub const WEB_PORT: u16 = 8040;
 
-/// How many minutes Hydra rests with nothing playing and no window open,
-/// after something has, before it starts fresh, unless chosen.
-pub const FRESH_AFTER: u32 = 1;
+/// How many seconds Hydra rests with nothing playing and no window open,
+/// after something has, before it starts fresh, unless chosen: a minute.
+pub const FRESH_AFTER: u32 = 60;
 
-/// The most minutes the setting takes: a day.
-const FRESH_MOST: u32 = 24 * 60;
+/// The most seconds the setting takes: a day.
+const FRESH_MOST: u32 = 24 * 60 * 60;
 
 /// The least zoom: everything at half size.
 pub const ZOOM_LEAST: f32 = 0.5;
@@ -101,8 +101,12 @@ struct File {
     zoom: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     volume: Option<u8>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// The wait before starting fresh as a file kept it in minutes, read
+    /// into `fresh_seconds` and never written again.
+    #[serde(default, skip_serializing)]
     fresh_after: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    fresh_seconds: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     check_updates: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -239,16 +243,19 @@ impl Own {
     }
 
     /// How long Hydra rests with nothing playing and no window open, after
-    /// something has, before it starts fresh: [`FRESH_AFTER`] minutes unless
+    /// something has, before it starts fresh: [`FRESH_AFTER`] seconds unless
     /// chosen; `None`, never.
     #[must_use]
     pub fn fresh_after(&self) -> Option<std::time::Duration> {
-        let minutes = self.fresh_minutes();
-        (minutes > 0).then(|| std::time::Duration::from_secs(u64::from(minutes) * 60))
+        let seconds = self.fresh_seconds();
+        (seconds > 0).then(|| std::time::Duration::from_secs(u64::from(seconds)))
     }
 
-    fn fresh_minutes(&self) -> u32 {
-        self.file.fresh_after.unwrap_or(FRESH_AFTER).min(FRESH_MOST)
+    fn fresh_seconds(&self) -> u32 {
+        self.file
+            .fresh_seconds
+            .unwrap_or(FRESH_AFTER)
+            .min(FRESH_MOST)
     }
 
     /// Whether Hydra looks for a newer release: on unless switched off.
@@ -690,7 +697,7 @@ impl Own {
             key: "fresh_after".to_owned(),
             label: "Start fresh after".to_owned(),
             help: format!(
-                "Minutes after the last character stops, with no window open, \
+                "Seconds after the last character stops, with no window open, \
                  before Hydra starts itself again in the background, giving back \
                  all the memory its play held. {FRESH_AFTER} unless chosen; 0 never."
             ),
@@ -698,8 +705,8 @@ impl Own {
                 min: 0,
                 max: FRESH_MOST,
             },
-            value: Value::Text(self.fresh_minutes().to_string()),
-            here: self.file.fresh_after.is_some(),
+            value: Value::Text(self.fresh_seconds().to_string()),
+            here: self.file.fresh_seconds.is_some(),
             from: None,
         }
     }
@@ -756,26 +763,31 @@ impl Own {
     /// The minutes before starting fresh as the page writes them, or back
     /// to their own. What was done.
     fn set_fresh_named(&mut self, named: Option<&str>) -> Result<String, String> {
-        let minutes = match named {
+        let seconds = match named {
             None => None,
             Some(typed) => Some(
                 typed
                     .parse::<u32>()
                     .ok()
-                    .filter(|minutes| *minutes <= FRESH_MOST)
+                    .filter(|seconds| *seconds <= FRESH_MOST)
                     .ok_or_else(|| {
-                        format!("Starting fresh is after 0 to {FRESH_MOST} minutes, not {typed}.")
+                        format!("Starting fresh is after 0 to {FRESH_MOST} seconds, not {typed}.")
                     })?,
             ),
         };
         let mut file = self.file.clone();
-        file.fresh_after = minutes.filter(|minutes| *minutes != FRESH_AFTER);
+        file.fresh_seconds = seconds.filter(|seconds| *seconds != FRESH_AFTER);
         self.keep(file)?;
-        Ok(match self.fresh_minutes() {
-            0 => "Hydra never starts fresh on its own.".to_owned(),
-            1 => "Hydra starts fresh a minute after the last character stops.".to_owned(),
-            n => format!("Hydra starts fresh {n} minutes after the last character stops."),
-        })
+        let after = match self.fresh_seconds() {
+            0 => return Ok("Hydra never starts fresh on its own.".to_owned()),
+            60 => "a minute".to_owned(),
+            n if n % 60 == 0 => format!("{} minutes", n / 60),
+            1 => "a second".to_owned(),
+            n => format!("{n} seconds"),
+        };
+        Ok(format!(
+            "Hydra starts fresh {after} after the last character stops."
+        ))
     }
 
     /// The volume as the page writes it, or back to its own. What was done.
@@ -955,7 +967,15 @@ const RECORD_BY_DEFAULT: bool = cfg!(debug_assertions);
 fn read(data: &Path) -> (File, Option<String>) {
     match std::fs::read_to_string(data.join(FILE)) {
         Ok(text) => match toml::from_str::<File>(&text) {
-            Ok(file) => (file, None),
+            // A wait kept in minutes, before it was in seconds, kept as
+            // seconds from now.
+            Ok(mut file) => {
+                let minutes = file.fresh_after.take();
+                file.fresh_seconds = file
+                    .fresh_seconds
+                    .or_else(|| minutes.map(|minutes| minutes.saturating_mul(60)));
+                (file, None)
+            }
             Err(why) => (File::default(), Some(format!("it does not read: {why}"))),
         },
         Err(why) if why.kind() == std::io::ErrorKind::NotFound => (File::default(), None),
@@ -1158,8 +1178,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
     }
 
-    /// A minute unless chosen, 0 never, the file holding nothing of it at a
-    /// minute.
+    /// A minute unless chosen, in seconds, 0 never, the file holding
+    /// nothing of it at a minute; a wait kept in minutes before is read as
+    /// those minutes.
     #[test]
     fn starting_fresh_is_after_a_minute_unless_chosen() {
         use std::time::Duration;
@@ -1167,12 +1188,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&data);
         let mut own = Own::load(&data);
         assert_eq!(own.fresh_after(), Some(Duration::from_mins(1)));
-        assert!(own.change("fresh_after", Some("10")).is_ok());
-        assert_eq!(starts_fresh_after(&data), Some(Duration::from_mins(10)));
+        assert!(own.change("fresh_after", Some("90")).is_ok());
+        assert_eq!(starts_fresh_after(&data), Some(Duration::from_secs(90)));
         assert!(own.change("fresh_after", Some("0")).is_ok());
         assert_eq!(starts_fresh_after(&data), None, "0 is never");
         assert!(own.change("fresh_after", Some("soon")).is_err());
-        assert!(own.change("fresh_after", Some("1")).is_ok());
+        std::fs::write(data.join(FILE), "fresh_after = 10\n").expect("written");
+        assert_eq!(
+            starts_fresh_after(&data),
+            Some(Duration::from_mins(10)),
+            "minutes, as it was kept"
+        );
+        let mut own = Own::load(&data);
+        assert!(own.change("fresh_after", Some("60")).is_ok());
         assert_eq!(
             std::fs::read_to_string(data.join(FILE)).ok().as_deref(),
             Some(""),

@@ -70,6 +70,20 @@ const GAME_THREADS: usize = 2;
 /// character has stopped, before Hydra goes on without it.
 const GAME_STOPS: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// How long Hydra waits, as it stops, for the logs and recordings still
+/// being written: a stalled disk may hold them a while.
+const FILES_SETTLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Every character quit, through its Lich where one runs, and every log and
+/// recording still being written written, before Hydra goes: their threads
+/// hold what a stalled disk has yet to take.
+fn stop_everything(runtime: &tokio::runtime::Runtime, table: &Table) {
+    runtime.block_on(table.stop_everything());
+    if !hydra_net::behind::settle_all(FILES_SETTLE) {
+        eprintln!("[hydra] some logs were still being written as Hydra stopped");
+    }
+}
+
 /// The runtime the characters' sessions run on, apart from the windows',
 /// the page's and the rest of Hydra's: their game text is read on its
 /// threads alone, two (one on a machine of one core), however many
@@ -217,7 +231,7 @@ pub(crate) fn run(
     } else {
         eprintln!("[hydra] shutting down; quitting every character");
     }
-    runtime.block_on(table.stop_everything());
+    stop_everything(runtime, &table);
     game.shutdown_timeout(GAME_STOPS);
     #[cfg(windows)]
     if let Some(tray) = tray {

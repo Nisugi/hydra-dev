@@ -99,7 +99,7 @@ impl Opened {
 }
 
 /// The settings menu opened from Ashryn's play window: its character's
-/// pages, with the Vitals window's page unfolded.
+/// pages, with *Widgets* unfolded down to the Vitals window's pages.
 pub(crate) fn opened_on_ashryns_pages() -> Opened {
     let data = data("settings-character");
     let (mut app, seat, lines, runtime) = ashryn(&data);
@@ -110,10 +110,14 @@ pub(crate) fn opened_on_ashryns_pages() -> Opened {
     let mut harness = harness(app);
     harness.run();
     harness.run();
-    // A widget's page, its window being open: under its window's name,
-    // folded until the name is clicked. The play window names its Vitals
-    // window too: the menu's heading is the one that folds, so every one
-    // is clicked.
+    // A widget's page, its window being open: under *Widgets*, its
+    // category and its window's name, each folded until it is clicked. The
+    // play window names its Vitals window too: the menu's heading is the
+    // one that folds, so every one is clicked.
+    for heading in ["Widgets", "Progress bars"] {
+        harness.get_by_label(heading).click();
+        harness.run();
+    }
     for heading in harness.get_all_by_label("Vitals") {
         heading.click();
     }
@@ -177,8 +181,8 @@ fn a_characters_pages_are_the_binarys_and_its_widgets() {
         harness.query_by_label("Keys").is_none(),
         "the keys are the Editors window's, and off a new bar"
     );
-    // A widget's page, its window being open: under its window's name,
-    // folded until the name is clicked.
+    // A widget's page, its window being open: under *Widgets*, its
+    // category and its window's name, folded until each is clicked.
     assert!(harness.query_by_label("Health").is_none(), "folded");
     drop(harness);
     let _ = std::fs::remove_dir_all(&data);
@@ -196,6 +200,10 @@ fn a_characters_pages_are_the_binarys_and_its_widgets() {
     assert!(
         opened.harness.query_by_label("Health").is_some(),
         "a widget's page, under its window"
+    );
+    assert!(
+        opened.harness.query_all_by_label("Window").count() >= 2,
+        "the Vitals window's own page, beside the character's Window"
     );
     opened.tidy();
 }

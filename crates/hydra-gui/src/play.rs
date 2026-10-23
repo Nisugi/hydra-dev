@@ -43,7 +43,7 @@ use hydra_ui::{History, Story};
 use crate::layout::{Drawers, Layout, Zones};
 use crate::widget::Widget;
 use holders::Engaged;
-pub(crate) use options::{DRAWERS_PAGE, PREFIX as WIDGET_PAGE, Pictures, thresholds};
+pub(crate) use options::{DRAWERS_PAGE, PREFIX as WIDGET_PAGE, Pictures, Shelved, thresholds};
 
 pub(crate) use hydra_ui::game_line;
 
@@ -105,6 +105,9 @@ pub(crate) enum Asked {
     Command(String),
     /// Do this with the character's skill trainer.
     Trainer(crate::trainer::Ask),
+    /// Bring this rule, made from a line, to the Streams page to be looked
+    /// over and saved: *Send lines like this to*.
+    StreamRule(Box<crate::stream_editor::Brought>),
 }
 
 /// What a play window shows this frame.
@@ -141,6 +144,9 @@ pub(crate) struct PlayView<'a> {
     pub(crate) symbol: Option<char>,
     /// Its commands' first words, which Tab completes after the symbol.
     pub(crate) commands: &'a [String],
+    /// The streams the stream rules make, offered for a window beside the
+    /// game's and those it has heard.
+    pub(crate) streams: &'a [String],
 }
 
 /// A play window's own state, which outlives a frame.
@@ -499,7 +505,9 @@ impl Play {
         changed |= self.arrange(ui, view);
         self.find_bar(ui.ctx(), area);
         self.trainer_popup(ui.ctx(), area, view.trainer);
-        let received: Vec<Widget> = (view.story.streams.ids())
+        let heard: Vec<&str> = view.story.streams.ids().collect();
+        let made = (view.streams.iter().map(String::as_str)).filter(|id| !heard.contains(id));
+        let received: Vec<Widget> = (heard.iter().copied().chain(made))
             .map(|id| Widget::Stream(id.to_owned()))
             .chain(view.snapshot.into_iter().flat_map(|snapshot| {
                 (snapshot.state.dialogs.iter()).map(|(id, _)| Widget::Dialog(id.to_owned()))
@@ -513,7 +521,7 @@ impl Play {
             view.presets,
             &received,
         );
-        changed |= self.right_click(ui.ctx(), area, view.others, &received);
+        changed |= self.right_click(ui.ctx(), area, (view.others, &received, view.streams));
         self.object_menu(ui.ctx(), view);
         self.calibrator(ui.ctx());
         crate::carry::show(ui.ctx(), session);
@@ -752,6 +760,12 @@ impl Play {
             });
         let mut arranging = self.arranging;
         let mut locked = self.layout.as_ref().is_some_and(|layout| layout.locked);
+        let set_guides = self
+            .layout
+            .as_ref()
+            .map(crate::layout::Layout::guides)
+            .unwrap_or_default();
+        let mut guides = set_guides;
         let mut drawers = self
             .layout
             .as_ref()
@@ -768,7 +782,7 @@ impl Play {
                     view,
                     &title,
                     &mut drawers,
-                    (&mut arranging, &mut locked),
+                    (&mut arranging, &mut locked, &mut guides),
                     unsaved.as_deref(),
                 )
             })
@@ -781,6 +795,12 @@ impl Play {
             && layout.locked != locked
         {
             layout.locked = locked;
+            self.save();
+        }
+        if let Some(layout) = &mut self.layout
+            && guides != set_guides
+        {
+            layout.set_guides(guides);
             self.save();
         }
         self.top_done(top, drawers)

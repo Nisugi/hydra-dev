@@ -190,7 +190,7 @@ impl App {
                 let sheet = (!sheet.is_empty()).then_some((sheet, adding.cell));
                 let copied = self
                     .hotbars_of(edited)
-                    .copy_in(std::path::Path::new(adding.file.trim()), sheet);
+                    .copy_in(crate::form::typed_path(&adding.file), sheet);
                 match copied {
                     Ok(done) => {
                         self.hotbar_editor.copied();

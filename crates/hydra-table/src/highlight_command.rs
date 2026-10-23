@@ -89,7 +89,7 @@ pub(crate) fn family(handle: SessionHandle) -> crate::commands::Handler {
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Triggers: {why}")),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }

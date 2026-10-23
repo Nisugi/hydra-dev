@@ -85,8 +85,39 @@ impl Streams {
         }
     }
 
+    /// The newest line of stream `id` that says `text`.
+    #[must_use]
+    pub fn last(&self, id: &str, text: &str) -> Option<&Vec<StyledRun>> {
+        let text = text.trim();
+        self.by_id
+            .get(id)?
+            .lines
+            .iter()
+            .rev()
+            .map(|(_, line)| line)
+            .find(|line| says(line, text))
+    }
+
+    /// The newest line of stream `id` that says `text`, taken out of it: a
+    /// line the stream rules moved to another stream.
+    pub fn take_last(&mut self, id: &str, text: &str) -> Option<Vec<StyledRun>> {
+        let text = text.trim();
+        let kept = self.by_id.get_mut(id)?;
+        let at = kept.lines.iter().rposition(|(_, line)| says(line, text))?;
+        kept.lines.remove(at).map(|(_, line)| line)
+    }
+
     /// Every stream heard, by id.
     pub fn ids(&self) -> impl Iterator<Item = &str> {
         self.by_id.keys().map(String::as_str)
     }
+}
+
+/// Whether `line` says `text`, trimmed: its runs' text, trimmed.
+fn says(line: &[StyledRun], text: &str) -> bool {
+    line.iter()
+        .map(|run| run.text.as_str())
+        .collect::<String>()
+        .trim()
+        == text
 }

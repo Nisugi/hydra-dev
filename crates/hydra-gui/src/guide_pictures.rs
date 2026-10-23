@@ -345,17 +345,6 @@ fn doing_examples() -> Vec<Example> {
             SPEAKING,
         ),
         (
-            "trigger_move",
-            "LNet window",
-            Rule {
-                category: "Tidy".to_owned(),
-                text: Some("[LNet]".to_owned()),
-                redirect: Some("lnet".to_owned()),
-                ..Rule::default()
-            },
-            LNET,
-        ),
-        (
             "trigger_send",
             "Cast when ready",
             Rule {
@@ -421,6 +410,43 @@ fn trigger_examples_as_drawn() {
         harness.fit_contents();
         guide_picture(&mut harness, picture);
     }
+}
+
+/// The Streams page: a rule sending `[LNet]` lines to a window of their own,
+/// made from one of them, chosen in the list over the rule built in, its
+/// line tried on it.
+#[test]
+#[ignore = "draws a guide picture, only where HYDRA_GUIDE_IMAGES says"]
+fn streams_page() {
+    use hydra_session::stream_rules::{Rule, Rules};
+    let lnet = Rule {
+        name: "LNet window".to_owned(),
+        text: Some("[LNet]".to_owned()),
+        regex: None,
+        ..Rule::like(None, LNET, &[], "lnet")
+    };
+    let rules = Rules {
+        rules: vec![lnet.clone(), Rule::fighting()],
+    };
+    let mut editor = crate::stream_editor::Editor::default();
+    editor.brought(crate::stream_editor::Brought {
+        rule: lnet,
+        line: LNET.to_owned(),
+    });
+    let mut harness = Harness::builder()
+        .with_size((1000.0, 640.0))
+        .build_ui_state(
+            |ui, editor: &mut crate::stream_editor::Editor| {
+                let _ = editor.show(ui, &rules);
+            },
+            editor,
+        );
+    harness.run();
+    harness.get_by_label("LNet window").click();
+    harness.run();
+    harness.remove_cursor();
+    harness.run();
+    guide_picture(&mut harness, "streams_lnet");
 }
 
 /// The trigger editor over the chapter's examples: the list by category,

@@ -156,7 +156,7 @@ pub(crate) fn height_row(height: Option<u8>) -> Row {
         key: HEIGHT.to_owned(),
         label: "Tab height".to_owned(),
         help: format!(
-            "How tall each tab is, for every tab in the cell, in points, {} to {}; unset, the              theme's title bars' height. Text taller than its tab is drawn smaller to fit.",
+            "How tall each tab is, for every tab in the cell, in points, {} to {}; unset, the theme's title bars' height. Text taller than its tab is drawn smaller to fit.",
             HEIGHTS.0, HEIGHTS.1
         ),
         kind: RowKind::Whole {

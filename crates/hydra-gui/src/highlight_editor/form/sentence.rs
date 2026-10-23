@@ -96,11 +96,6 @@ impl Draft {
                 self.substitute
             ));
         }
-        let redirect = self.redirect.trim();
-        if !redirect.is_empty() {
-            let verb = if self.copy { "copies" } else { "moves" };
-            does.push(format!("{verb} the line to the {redirect} stream"));
-        }
         let sound = self.sound.trim();
         if !sound.is_empty() {
             does.push(if self.volume == 100 {

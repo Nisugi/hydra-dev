@@ -139,6 +139,12 @@ pub async fn run(target: Target) -> Result<(), String> {
 pub fn supervised(target: Target) -> Result<(Login, SupervisedSession<LiveConnector>), String> {
     let login = target.resolve()?;
     let password = account::password(&login.account).map_err(|e| e.to_string())?;
-    let session = crate::session::supervised_with(&login, password, crate::session::crit_tables())?;
+    // The stream rules in the data folder, read once.
+    let rules = hydra_session::stream_rules::StreamRules::default();
+    if let Some(why) = hydra_board::stream_rules::load(&account::data_dir(), &rules) {
+        eprintln!("{why}");
+    }
+    let session =
+        crate::session::supervised_with(&login, password, crate::session::crit_tables(), &rules)?;
     Ok((login, session))
 }

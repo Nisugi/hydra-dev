@@ -46,6 +46,12 @@ pub(crate) fn found(context: &egui::Context, id: Id) -> Option<usize> {
     context.data(|data| data.get_temp(id.with(FOUND)))
 }
 
+/// Whether `text`, a line's, holds `query`, in lower case: what Find looks
+/// for, whatever its case.
+pub(crate) fn holds(query: &str, text: &str) -> bool {
+    text.to_lowercase().contains(query)
+}
+
 /// A widget's lines looked through this frame, as they are drawn.
 pub(super) struct Seek {
     /// What is looked for, in lower case.
@@ -98,7 +104,7 @@ impl Seek {
 
     /// Whether `text`, a line's, holds what is looked for.
     pub(super) fn holds(query: &str, text: &str) -> bool {
-        text.to_lowercase().contains(query)
+        holds(query, text)
     }
 
     /// A pane begins: its lines are counted afresh, each pane drawing all.

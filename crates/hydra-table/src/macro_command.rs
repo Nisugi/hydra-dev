@@ -147,7 +147,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
             Ok(lines) => Notice::table(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, why),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }

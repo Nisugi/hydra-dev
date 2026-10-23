@@ -179,11 +179,11 @@ pub(crate) fn family(handle: SessionHandle, character: String) -> Handler {
         let character = character.clone();
         crate::commands::spawn(async move {
             let say = |kind, lines: Vec<String>| {
-                handle.say_unlogged(Notice::prose(kind, lines).answering());
+                handle.say(Notice::prose(kind, lines).answering());
             };
             // The usage and the listing have columns.
             let table = |lines: Vec<String>| {
-                handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+                handle.say(Notice::table(NoticeKind::Info, lines).answering());
             };
             let Some(snapshot) = handle.snapshot().await else {
                 return;

@@ -164,7 +164,7 @@ fn help(handle: SessionHandle) -> Handler {
             return None;
         }
         let lines = help_lines().map(str::to_owned).collect();
-        handle.say_unlogged(Notice::table(NoticeKind::Info, lines).answering());
+        handle.say(Notice::table(NoticeKind::Info, lines).answering());
         Some(Claimed::Done)
     })
 }
@@ -187,7 +187,7 @@ fn version(handle: SessionHandle) -> Handler {
         if !(line.eq_ignore_ascii_case("version") || line.eq_ignore_ascii_case("ver")) {
             return None;
         }
-        handle.say_unlogged(Notice::line(NoticeKind::Info, version_said()).answering());
+        handle.say(Notice::line(NoticeKind::Info, version_said()).answering());
         Some(Claimed::Done)
     })
 }

@@ -276,7 +276,7 @@ pub(super) fn folder_ui(ui: &mut egui::Ui, folder: &Folder, adding: &mut Adding)
     let mut asked = None;
     ui.vertical(|ui| {
         ui.label(
-            "Pictures for hotbar buttons and indicators. A sheet is one picture cut into              square cells, each an icon; any other PNG here is an icon whole.",
+            "Pictures for hotbar buttons and indicators. A sheet is one picture cut into square cells, each an icon; any other PNG here is an icon whole.",
         );
         ui.weak(format!(
             "Kept in {}: icons.toml names the sheets.",

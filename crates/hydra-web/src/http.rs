@@ -79,6 +79,11 @@ const FILES: &[(&str, &str, &str)] = &[
         include_str!("../assets/tasks.js"),
     ),
     (
+        "/notes.js",
+        "text/javascript; charset=utf-8",
+        include_str!("../assets/notes.js"),
+    ),
+    (
         "/trainer.js",
         "text/javascript; charset=utf-8",
         include_str!("../assets/trainer.js"),
@@ -312,6 +317,30 @@ mod tests {
                 body.starts_with(&[0x89, b'P', b'N', b'G']),
                 "{path} is a PNG"
             );
+        }
+    }
+
+    /// Every module a served script imports is served: one missing leaves the
+    /// page blank.
+    #[test]
+    fn every_imported_module_is_served() {
+        let script = |at: &str| {
+            std::path::Path::new(at)
+                .extension()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("js"))
+        };
+        for (path, _, body) in FILES.iter().filter(|(at, _, _)| script(at)) {
+            for line in body.lines() {
+                let Some(from) = line.split("from \"./").nth(1) else {
+                    continue;
+                };
+                let module = from.split('"').next().unwrap_or_default();
+                let wanted = format!("/{module}");
+                assert!(
+                    FILES.iter().any(|(at, _, _)| *at == wanted),
+                    "{path} imports {wanted}, which is not served"
+                );
+            }
         }
     }
 

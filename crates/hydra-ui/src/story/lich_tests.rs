@@ -379,6 +379,45 @@ fn lichs_copy_takes_the_marks_that_came_before_it() {
     assert!(story.awaited.is_empty());
 }
 
+/// In Lich's view the stream rules' word comes before Lich's copy of the
+/// chunk: each line waits, and is put in its stream as Lich shows it.
+#[test]
+fn lichs_copy_takes_the_stream_rules_word_that_came_before_it() {
+    use hydra_session::stream_rules::SortedLine;
+    let mut story = Story::default();
+    story.hear(&Event::LichBegun { login: false });
+    game(&mut story, &format!("A warg howls.\nThe room.\n{PROMPT}"));
+    story.hear(&Event::Sorted(vec![SortedLine {
+        stream: "main".to_owned(),
+        text: "A warg howls.".to_owned(),
+        to: "ambients".to_owned(),
+        copy: false,
+    }]));
+    assert!(story.streams.get("ambients").is_none(), "not shown yet");
+    lich(
+        &mut story,
+        &format!("A warg howls.\nThe room.\n{PROMPT}"),
+        Mark::Game,
+    );
+    let moved: Vec<(String, String)> = story
+        .lines
+        .iter()
+        .filter_map(|(_, shown)| match shown {
+            Shown::From(stream, runs) => Some((
+                stream.clone(),
+                runs.iter().map(|run| run.text.as_str()).collect(),
+            )),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(moved, [("ambients".to_owned(), "A warg howls.".to_owned())]);
+    assert_eq!(
+        story.streams.get("ambients").map(|kept| kept.lines.len()),
+        Some(1)
+    );
+    assert!(shown(&story).contains(&"The room.".to_owned()));
+}
+
 const FLARE: &str = "** Your bow flares with acid! **";
 const STUN: &str = "You are stunned for 5 rounds!";
 const FALLS: &str = "The kobold falls to the ground and dies.";

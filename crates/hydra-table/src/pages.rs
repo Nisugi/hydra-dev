@@ -2,7 +2,7 @@
 //! (`hydra_session::settings_store`): *General*, the command symbol,
 //! whether creatures' tags are shown (`.targetid`) and how container looks
 //! are sorted;
-//! *Player log*, which feeds are written and how old days are kept; and
+//! *Player log*, how old days are kept (every feed is written); and
 //! *Theme*, the theme its window wears and its own accent; and *Travel*,
 //! travel's settings (`hydra_travel::settings`).
 //!
@@ -16,12 +16,12 @@ use std::path::Path;
 use hydra_model::targetid::Shown;
 use hydra_session::claimant;
 use hydra_session::player_log::archive::{self, Archive};
-use hydra_session::player_log::feed::{Capture, LogSettings, SECTION as LOG_SECTION};
-use hydra_session::player_log::{COMMANDS, MAIN, NOTICES, READOUTS, retention, writer};
+use hydra_session::player_log::feed::{LogSettings, SECTION as LOG_SECTION};
+use hydra_session::player_log::{retention, writer};
 use hydra_session::settings_store::{self, SettingsFile};
 use hydra_travel::settings::{self as travel, KeyKind, TravelSettings};
 use hydra_ui::history::Kept;
-use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::settings::{Change, Column, Page, Row, RowKind, Value};
 use hydra_ui::sorter::Sorting;
 use hydra_ui::story::Scrollback;
 use hydra_ui::theme::{Chosen, Themes};
@@ -54,15 +54,6 @@ const MACROS_TABLE: &str = "macros";
 const ARCHIVE: &str = "archive";
 /// The *Player log* page's key for how many days are kept.
 const KEEP: &str = "keep_days";
-
-/// The text feeds the *Player log* page names, with what each is; the
-/// readouts follow them.
-const TEXT_FEEDS: &[(&str, &str)] = &[
-    (MAIN, "the story"),
-    (COMMANDS, "what was sent"),
-    (NOTICES, "Hydra's own messages"),
-    ("thoughts", "thoughts"),
-];
 
 /// The instance and name a roster name (`GAME:Name`) means.
 ///
@@ -334,12 +325,9 @@ fn macros_rows(file: &hydra_ui::macros::MacroFile) -> Vec<Row> {
                line. Its condition is built in the window's macro editor. Every character's \
                macros are in macros.toml in the data folder."
             .to_owned(),
-        kind: RowKind::Table(
-            ["Name", "Commands", "Key", "Set", "Alias"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
+        kind: RowKind::Table(Column::all_words(&[
+            "Name", "Commands", "Key", "Set", "Alias",
+        ])),
         value: Value::Table(
             file.macros
                 .iter()
@@ -733,29 +721,6 @@ fn heading(label: &str) -> Row {
     }
 }
 
-/// A logged feed as a player calls it: the window it fills, where one does.
-fn feed_name(feed: &str) -> String {
-    match feed {
-        MAIN => "The story".to_owned(),
-        COMMANDS => "Commands typed".to_owned(),
-        NOTICES => "Hydra's own lines".to_owned(),
-        "thoughts" => "Thoughts".to_owned(),
-        "room" => "The room".to_owned(),
-        "inv" => "Inventory".to_owned(),
-        "bounty" => "Bounty".to_owned(),
-        "society" => "Society".to_owned(),
-        "charprofile" => "Character profile".to_owned(),
-        "Spells" => "Spells".to_owned(),
-        other => {
-            let mut word = other.to_owned();
-            if let Some(first) = word.get_mut(0..1) {
-                first.make_ascii_uppercase();
-            }
-            word
-        }
-    }
-}
-
 /// The General page's rows for the scrollback: how many lines the story
 /// keeps, and how many each stream does.
 fn scrollback_rows(scrollback: &Scrollback) -> [Row; 2] {
@@ -943,44 +908,9 @@ fn log_rows(log: &LogSettings, character: &str) -> Vec<Row> {
         here: log.archive.is_some(),
         from: None,
     };
-    let default = Capture::default();
-    let readouts = READOUTS.iter().map(|feed| {
-        (
-            *feed,
-            "a readout the game rewrites whole, written when it changes",
-        )
-    });
-    let named = log
-        .feeds
-        .keys()
-        .filter(|feed| {
-            TEXT_FEEDS.iter().all(|(known, _)| known != feed) && !READOUTS.contains(&feed.as_str())
-        })
-        .map(|feed| (feed.as_str(), "a stream the file names"));
-    [
-        heading("Keeping logs"),
-        archive,
-        keep,
-        heading("What is logged"),
-    ]
-    .into_iter()
-    .chain(
-        TEXT_FEEDS
-            .iter()
-            .copied()
-            .chain(readouts)
-            .chain(named)
-            .map(|(feed, what)| {
-                toggle(
-                    feed,
-                    &feed_name(feed),
-                    &format!("Write {what} to the player log, under the tag {feed}."),
-                    log.feeds.get(feed).copied(),
-                    default.wants(feed),
-                )
-            }),
-    )
-    .collect()
+    // No choice of what is written: every feed a player reads is, and the
+    // log window chooses what is shown.
+    vec![heading("Keeping logs"), archive, keep]
 }
 
 /// The *Theme* page's rows: the theme, Hydra's own unless chosen, and the
@@ -1368,18 +1298,7 @@ fn log_change(log: &mut LogSettings, key: &str, to: Option<&str>) -> Result<Stri
                 days => format!("Logs are kept {days} days, from the next login."),
             }
         }
-        feed => {
-            let on = switch(feed, to)?;
-            match on {
-                Some(on) => log.feeds.insert(feed.to_owned(), on),
-                None => log.feeds.remove(feed),
-            };
-            let written = on.unwrap_or_else(|| Capture::default().wants(feed));
-            format!(
-                "{feed} is {}written to the player log, from the next login.",
-                if written { "" } else { "not " }
-            )
-        }
+        other => return Err(format!("The Player log page has no setting {other}.")),
     })
 }
 
@@ -1513,7 +1432,7 @@ mod tests {
         );
         let pages = pages(&dir, "GS3:Ashryn").expect("pages");
         let shown = row(&pages, MACROS, MACROS_TABLE).expect("row");
-        assert!(matches!(&shown.kind, RowKind::Table(heads) if heads[1] == "Commands"));
+        assert!(matches!(&shown.kind, RowKind::Table(columns) if columns[1].heading == "Commands"));
         // Commands that read wrong are refused; a set past 9 is refused.
         let refused = apply(
             &dir,
@@ -1755,25 +1674,42 @@ mod tests {
     #[test]
     fn the_player_logs_choices_are_kept() {
         let dir = scratch("log");
-        apply(&dir, &change(LOG, "room", Some("on")));
-        apply(&dir, &change(LOG, "thoughts", Some("off")));
         apply(&dir, &change(LOG, KEEP, Some("30")));
         apply(&dir, &change(LOG, ARCHIVE, Some("weekly")));
         let log = log_settings(&dir, "GS3:Ashryn");
         assert_eq!(log.keep_days, Some(30));
         assert_eq!(log.archive, Some(Archive::Weekly));
-        let capture = Capture::default().with(&log);
-        assert!(capture.wants("room") && !capture.wants("thoughts") && capture.wants(MAIN));
         assert!(
             apply(&dir, &change(LOG, KEEP, Some("soon")))
                 .said
                 .contains("not a whole")
         );
-        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
-        assert_eq!(
-            row(&pages, LOG, "room").map(|row| &row.value),
-            Some(&Value::On(true))
+        // What is written is no choice: every feed is.
+        assert!(
+            apply(&dir, &change(LOG, "thoughts", Some("off")))
+                .said
+                .contains("no setting thoughts")
         );
+        let pages = pages(&dir, "GS3:Ashryn").expect("pages");
+        assert!(row(&pages, LOG, "thoughts").is_none());
+        assert!(row(&pages, LOG, KEEP).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A settings file that still names feeds, as players once chose them,
+    /// is read without them, and its other choices kept.
+    #[test]
+    fn a_file_that_names_feeds_is_read_without_them() {
+        let dir = scratch("log-feeds");
+        let (instance, name) = who("GS3:Ashryn").expect("a roster name");
+        let mut file = settings_store::load(&dir, instance, name).expect("the file");
+        file.set_section(
+            LOG_SECTION,
+            &serde_json::json!({ "feeds": { "thoughts": false, "room": true }, "keep_days": 30 }),
+        )
+        .expect("a section");
+        settings_store::save(&dir, &file).expect("saved");
+        assert_eq!(log_settings(&dir, "GS3:Ashryn").keep_days, Some(30));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -107,6 +107,7 @@ impl App {
             said: glance.said.as_deref(),
             own: &gathered.own,
             widgets: &gathered.widgets,
+            shelves: &gathered.shelves,
             values: &values,
             fonts,
             icons: &gathered.icons,
@@ -171,9 +172,13 @@ impl App {
                 character.play.widget_pages_at(&pictures, now)
             })
             .unwrap_or_default();
+        let shelves = shown
+            .map(|character| character.play.widget_shelves())
+            .unwrap_or_default();
         Gathered {
             own,
             widgets,
+            shelves,
             tried: Tried::of(shown.map(|character| &*character.seat)),
             icons,
         }
@@ -388,6 +393,8 @@ struct Gathered {
     own: Vec<hydra_ui::settings::Page>,
     /// The shown character's widget pages, while its window is open.
     widgets: Vec<hydra_ui::settings::Page>,
+    /// Where each stands in the list.
+    shelves: Vec<crate::play::Shelved>,
     /// Its state, as a condition's row tries it.
     tried: Tried,
     /// The icons folder an icon's row offers.

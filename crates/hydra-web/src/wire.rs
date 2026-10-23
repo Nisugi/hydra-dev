@@ -1688,14 +1688,22 @@ pub struct StreamOut {
     pub name: String,
 }
 
-/// Every stream read alongside the story, for the page.
+/// Every stream read alongside the story, for the page, and `own`, those
+/// the stream rules make, after them.
 #[must_use]
-pub fn streams() -> Vec<StreamOut> {
-    hydra_ui::story::STREAMS
+pub fn streams(own: &[String]) -> Vec<StreamOut> {
+    let game = hydra_ui::story::STREAMS
         .iter()
-        .map(|(id, name)| StreamOut {
-            id: (*id).to_owned(),
-            name: (*name).to_owned(),
+        .map(|(id, name)| ((*id).to_owned(), (*name).to_owned()));
+    let own = own
+        .iter()
+        .filter(|id| {
+            !hydra_ui::story::STREAMS
+                .iter()
+                .any(|(known, _)| known == id)
         })
+        .map(|id| (id.clone(), id.clone()));
+    game.chain(own)
+        .map(|(id, name)| StreamOut { id, name })
         .collect()
 }

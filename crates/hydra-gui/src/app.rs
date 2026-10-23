@@ -136,6 +136,8 @@ pub(crate) struct App {
     own: crate::own::Own,
     /// Each character's log window, by session, once opened.
     logs: BTreeMap<u32, crate::logs::Logs>,
+    /// What the log windows show, kept: each opens on it.
+    log_view: crate::logs::Remembered,
     /// The settings menu: Hydra's own pages, and each character's.
     settings: crate::settings_menu::SettingsMenu,
     /// The Editors window: every editor, the keys and the controller among
@@ -183,8 +185,14 @@ pub(crate) struct App {
     theme_files: Vec<(PathBuf, Option<std::time::SystemTime>)>,
     /// The highlights file as last read.
     highlights: crate::highlights::Watched,
+    /// The stream rules' file, read again when it changes.
+    stream_rules: hydra_board::stream_rules::Watched,
+    /// The highlights' redirects, made stream rules as they come.
+    folding: hydra_board::stream_rules::Folding,
     /// The highlights editor.
     highlighter: crate::highlight_editor::Editor,
+    /// The stream rules' editor, on the Streams page.
+    stream_editor: crate::stream_editor::Editor,
     /// The hotbar editor (`.hotbars`).
     hotbar_editor: crate::hotbar_editor::Editor,
     /// The macro editor, on the Macros page.
@@ -258,6 +266,7 @@ impl App {
             numlock: None,
             own: crate::own::Own::load(data),
             logs: BTreeMap::new(),
+            log_view: crate::logs::Remembered::load(data),
             settings: crate::settings_menu::SettingsMenu::default(),
             editors: crate::editors_menu::EditorsMenu::default(),
             pairing: pair::Pairing::default(),
@@ -276,7 +285,10 @@ impl App {
             looks: looks::Looks::default(),
             theme_files: Vec::new(),
             highlights: crate::highlights::Watched::default(),
+            stream_rules: hydra_board::stream_rules::Watched::default(),
+            folding: hydra_board::stream_rules::Folding::default(),
             highlighter: crate::highlight_editor::Editor::default(),
+            stream_editor: crate::stream_editor::Editor::default(),
             explorer: crate::explorer::Explorer::default(),
             reports: crate::reports::Reports::default(),
             surveyor: crate::surveyor::Surveyor::default(),
@@ -501,6 +513,7 @@ impl App {
                 }
             }
             Asked::Character(n) => self.bring(context, seats, n),
+            Asked::StreamRule(brought) => self.bring_rule(*brought),
             Asked::Settings(page) => {
                 let whose = format!("{}:{}", seat.game, seat.name);
                 self.settings.open_at(Some(whose), page.as_deref());
@@ -762,6 +775,9 @@ impl App {
                 (seat.id, outfit)
             })
             .collect();
+        // The streams the stream rules make, offered for a window beside the
+        // game's.
+        let streams = self.sessions.stream_rules().current().streams();
         let tags: BTreeMap<u32, hydra_model::targetid::Style> = self
             .characters
             .values()
@@ -910,6 +926,7 @@ impl App {
                     tags: tags.get(&seat.id).copied(),
                     symbol: seat.symbol(),
                     commands: &commands,
+                    streams: &streams,
                 };
                 // The theme's frame, when it names one: the content keeps
                 // inside it, and it is painted over the panel after.
@@ -1047,6 +1064,32 @@ fn close_all(context: &egui::Context) {
 }
 
 impl App {
+    /// The highlights and the stream rules read again when their files
+    /// changed, what cannot be used told on the hub.
+    fn read_again(&mut self, context: &egui::Context) {
+        let repaint = crate::repaint(context);
+        if let Some(said) =
+            self.highlights
+                .read_again(&self.data, &self.sessions.highlights(), Some(&repaint))
+        {
+            self.hub.tell(said);
+        }
+        if let Some(said) =
+            self.stream_rules
+                .read_again(&self.data, &self.sessions.stream_rules(), Some(&repaint))
+        {
+            self.stream_editor.said(said.clone());
+            self.hub.tell(said);
+        }
+        // A trigger that moves its line, from an older file or an import,
+        // is made a stream rule.
+        let (highlights, rules) = (self.sessions.highlights(), self.sessions.stream_rules());
+        if let Some(said) = self.folding.fold(&self.data, &highlights, &rules) {
+            self.stream_editor.said(said.clone());
+            self.hub.tell(said);
+        }
+    }
+
     /// The hub, and each play window over it, with the keys pressed in them
     /// done: all of a frame but the fork's keys, which come through eframe.
     fn draw(&mut self, ui: &mut egui::Ui) {
@@ -1074,13 +1117,7 @@ impl App {
         if (context.zoom_factor() - self.own.zoom()).abs() > 0.001 {
             context.set_zoom_factor(self.own.zoom());
         }
-        if let Some(said) = self.highlights.read_again(
-            &self.data,
-            &self.sessions.highlights(),
-            Some(&crate::repaint(&context)),
-        ) {
-            self.hub.tell(said);
-        }
+        self.read_again(&context);
         for why in crate::store::untold() {
             self.hub.tell(why);
         }
@@ -1094,11 +1131,17 @@ impl App {
         // The merged lines are held while the hub alone is drawn: each feed
         // takes the same lock to offer its lines, and would wait out every
         // other window's drawing were it held for the frame.
+        // The streams of the player's own, offered on the Chat card and
+        // merged while it shows them.
+        self.hub
+            .chat
+            .offer_streams(self.sessions.stream_rules().current().streams());
         let asked = {
             let merged = self.sessions.merged();
-            let merged = merged
+            let mut merged = merged
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            merged.merge_also(self.hub.chat.streams());
             let view = HubView {
                 seats: &glance.seats,
                 offered: &glance.offered,

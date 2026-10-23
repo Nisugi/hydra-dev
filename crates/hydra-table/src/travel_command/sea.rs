@@ -75,18 +75,17 @@ fn way(
     }
 }
 
-/// What finds the way by sea for a walk with none by land, as the
-/// character is now: asked with where it is, what it asked for, and what to
-/// say when the sea is no way either.
-pub(super) async fn asker(
+/// What the way by sea is found with, as the character is now: the ocean,
+/// whether its own ship may be taken, and its state -- SHIP INFO asked
+/// first when the ship may be taken and nothing has said where it lies,
+/// since that decides the port sailed from.
+async fn at_sea(
     handle: &SessionHandle,
     dir: &Path,
     roster_name: &str,
-) -> impl Fn(&Here, &str, String) -> Result<super::Way, super::Said> + Send + 'static {
+) -> (Option<&'static Ocean>, bool, Option<GameState>) {
     let ocean = hydra_map::ocean().as_ref().ok();
     let own_ship = crate::pages::travel_settings(dir, roster_name).on(OWN_SHIP);
-    // Where the ship lies decides the port sailed from, so SHIP INFO is
-    // asked before the plan when nothing has said yet.
     if own_ship
         && handle
             .snapshot()
@@ -103,6 +102,18 @@ pub(super) async fn asker(
         .await;
     }
     let state = handle.snapshot().await.map(|snapshot| snapshot.state);
+    (ocean, own_ship, state)
+}
+
+/// What finds the way by sea for a walk with none by land, as the
+/// character is now: asked with where it is, what it asked for, and what to
+/// say when the sea is no way either.
+pub(super) async fn asker(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+) -> impl Fn(&Here, &str, String) -> Result<super::Way, super::Said> + Send + 'static {
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
     move |here: &Here, what: &str, none: String| {
         let (what, sure) = match what.strip_suffix(" --no-confirm") {
             Some(what) => (what, true),
@@ -113,6 +124,122 @@ pub(super) async fn asker(
             .and_then(|(ocean, state)| passage(here, ocean, state, what));
         way(passage, (own_ship, sure), none)
     }
+}
+
+/// What `.route2` says of a journey by sea, for a place with no way there
+/// by land, as `.go2` would make it: the walk to the ship, the voyage, and
+/// the walk on.
+pub(super) struct BySea {
+    /// The journey, a line a part.
+    pub(super) lines: Vec<String>,
+    /// The walk to the ship: where it ends, and its steps; none when no way
+    /// to it is known.
+    pub(super) walk: Option<(RoomId, Vec<route::Leg>)>,
+}
+
+/// What tells `.route2` of the way by sea for a place with none by land,
+/// as the character is now: asked with where it is and what it asked for;
+/// `None` when the sea is no way there either.
+pub(super) async fn teller(
+    handle: &SessionHandle,
+    dir: &Path,
+    roster_name: &str,
+) -> impl Fn(&Here, &str) -> Option<BySea> + Send + 'static {
+    let (ocean, own_ship, state) = at_sea(handle, dir, roster_name).await;
+    move |here: &Here, what: &str| {
+        let (ocean, state) = ocean.zip(state.as_ref())?;
+        let passage = passage(here, ocean, state, what)?;
+        Some(told(here, ocean, &passage, own_ship))
+    }
+}
+
+/// `passage` as `.route2` says it, from `here`, `own_ship` whether the
+/// Travel page lets `.go2` take the character's ship.
+fn told(here: &Here, ocean: &'static Ocean, passage: &Passage, own_ship: bool) -> BySea {
+    let walked = |legs: &[route::Leg]| {
+        let seconds = legs.last().map_or(0.0, |leg| leg.so_far);
+        format!(
+            "{} step{}, about {seconds:.0} seconds",
+            legs.len(),
+            if legs.len() == 1 { "" } else { "s" }
+        )
+    };
+    let Some((from, to)) = &passage.sail else {
+        return BySea {
+            lines: vec![format!(
+                "No way by land to {}: .go2 swims there.",
+                passage.named
+            )],
+            walk: None,
+        };
+    };
+    if !own_ship {
+        return BySea {
+            lines: vec![format!(
+                "No way by land to {}. Your own ship could take you, from {} to {}: turn on                  \"Use your own ship\" on the Travel page.",
+                passage.named, from.name, to.name
+            )],
+            walk: None,
+        };
+    }
+    let mut lines = vec![format!(
+        "No way by land to {}: .go2 takes your ship.",
+        passage.named
+    )];
+    let walk = from
+        .handler
+        .and_then(|uid| room_of(&here.map, uid))
+        .and_then(|handler| {
+            let legs = route::itinerary(&here.map, &here.walker, here.room, handler)?;
+            Some((handler, legs))
+        });
+    lines.push(match &walk {
+        Some((_, legs)) => format!("1. To {}'s dock handler: {}.", from.name, walked(legs)),
+        None => format!(
+            "1. To {}'s dock handler: no way there is known from here.",
+            from.name
+        ),
+    });
+    lines.push(match ocean.course(from.uid, to.uid) {
+        Some(course) => format!(
+            "2. Sail from {} to {}: {} rooms of sea.",
+            from.name,
+            to.name,
+            course.rooms.len()
+        ),
+        None => format!("2. Sail from {} to {}.", from.name, to.name),
+    });
+    if to.port {
+        let on = ocean
+            .ports()
+            .iter()
+            .find(|port| port.uid == to.uid)
+            .and_then(|port| a_pier(&here.map, ocean, port))
+            .and_then(|pier| {
+                let Meant::Room(goal) = route::destination(
+                    &here.map,
+                    &here.walker,
+                    pier,
+                    &passage.what,
+                    &here.notes.targets,
+                ) else {
+                    return None;
+                };
+                route::itinerary(&here.map, &here.walker, pier, goal)
+            });
+        lines.push(match on {
+            Some(legs) => format!(
+                "3. From {}'s pier to {}: {}.",
+                to.name,
+                passage.named,
+                walked(&legs)
+            ),
+            None => format!("3. From {}'s pier to {}.", to.name, passage.named),
+        });
+    } else {
+        lines.push("3. The anchor dropped there.".to_owned());
+    }
+    BySea { lines, walk }
 }
 
 /// How far `room` is from `port` by ship, in words.

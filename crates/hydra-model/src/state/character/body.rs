@@ -116,9 +116,21 @@ pub(super) fn apply_image(character: &mut super::Character, part: &str, name: &s
     }
     let rank = |prefix: &str| -> Option<u8> { name.strip_prefix(prefix)?.parse().ok() };
     if part == "nsys" {
-        let nerve = if name == part { Some(0) } else { rank("Nsys") };
+        // The nerves' image says one rank, wound or scar as the window's
+        // mode has it. Under Scars it says nothing of the wound: a script
+        // that switches the window to Scars and back every move would
+        // otherwise heal the nerves and hurt them again each time. Under
+        // Wounds a whole image says nothing of a scar.
+        let nerve = match character.injury_mode {
+            Some(InjuryMode::Scars) => None,
+            Some(InjuryMode::Wounds) if name == part => None,
+            _ if name == part => Some(0),
+            _ => rank("Nsys"),
+        };
         if let Some(nerve) = nerve {
             character.apply_nerve_rank(nerve);
+        }
+        if name == part || name.starts_with("Nsys") {
             return;
         }
     }

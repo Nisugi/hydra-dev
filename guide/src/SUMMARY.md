@@ -19,6 +19,7 @@
   - [Finding the line](triggers/finding.md)
   - [What a trigger does](triggers/doing.md)
   - [Examples](triggers/examples.md)
+- [Streams](streams.md)
 - [Themes](themes/index.md)
   - [Making the colours](themes/colours.md)
   - [Pins](themes/pins.md)

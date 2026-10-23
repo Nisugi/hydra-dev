@@ -49,6 +49,7 @@ mod reports;
 mod settings_menu;
 mod snap;
 mod story_picture;
+mod stream_editor;
 mod surveyor;
 mod teams;
 mod text;

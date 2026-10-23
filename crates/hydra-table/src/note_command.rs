@@ -233,7 +233,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
         let asked = match parse(rest) {
             Ok(asked) => asked,
             Err(why) => {
-                handle.say_unlogged(Notice::line(NoticeKind::Error, why).answering());
+                handle.say(Notice::line(NoticeKind::Error, why).answering());
                 return Some(Claimed::Done);
             }
         };
@@ -262,14 +262,14 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                         whence,
                     )
                 });
-                handle.say_unlogged(notice_of(said.map(|lines| (lines, false))).answering());
+                handle.say(notice_of(said.map(|lines| (lines, false))).answering());
             });
             return Some(Claimed::Done);
         }
         let said = crate::pages::who(&roster_name).and_then(|(instance, name)| {
             answer(&crate::account::data_dir(), (instance, name), &asked)
         });
-        handle.say_unlogged(notice_of(said).answering());
+        handle.say(notice_of(said).answering());
         Some(Claimed::Done)
     })
 }

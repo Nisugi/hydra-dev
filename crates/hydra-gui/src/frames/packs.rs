@@ -181,16 +181,69 @@ fn plain_id(id: &str) -> bool {
 /// Every pack of a kind Hydra reads that the pool's ledger says is
 /// installed, by id, with its version.
 pub(crate) fn installed(pool: &Path) -> BTreeMap<String, String> {
+    kept(pool)
+        .into_iter()
+        .map(|(id, pack)| (id, pack.version))
+        .collect()
+}
+
+/// A pack installed, as the pool's ledger has it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Kept {
+    /// Its version, as written.
+    pub(crate) version: String,
+    /// What it holds: one of [`KINDS`].
+    pub(crate) kind: String,
+    /// Its first picture in the pool, to stand for it where no preview is
+    /// kept.
+    pub(crate) picture: Option<std::path::PathBuf>,
+}
+
+/// Every pack of a kind Hydra reads that the pool's ledger says is
+/// installed, by id: its version, its kind, its first picture.
+pub(crate) fn kept(pool: &Path) -> BTreeMap<String, Kept> {
     gs_base::packs::ledger(pool)
         .map(|ledger| {
             ledger
                 .pack
                 .into_iter()
                 .filter(|(_, pack)| KINDS.contains(&pack.kind.as_str()))
-                .map(|(id, pack)| (id, pack.version))
+                .map(|(id, pack)| {
+                    let picture = pack
+                        .files
+                        .keys()
+                        .find(|file| file.to_ascii_lowercase().ends_with(".png"))
+                        .map(|file| pool.join(file));
+                    let kept = Kept {
+                        version: pack.version,
+                        kind: pack.kind,
+                        picture,
+                    };
+                    (id, kept)
+                })
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// What a pack installed is called under its kind's heading: its id
+/// without the kind it starts with and without its underscores, the
+/// first letter a capital. `doll_amber` of the dolls is *Amber*;
+/// `orb_fills_arcane` of the orb fills, *Arcane*.
+pub(crate) fn kept_name(id: &str, kind: &str) -> String {
+    let rest = [kind, kind.trim_end_matches('s')]
+        .iter()
+        .find_map(|start| {
+            id.strip_prefix(start)
+                .and_then(|rest| rest.strip_prefix('_'))
+                .filter(|rest| !rest.is_empty())
+        })
+        .unwrap_or(id);
+    let mut name = rest.replace('_', " ");
+    if let Some(first) = name.get_mut(0..1) {
+        first.make_ascii_uppercase();
+    }
+    name
 }
 
 /// Where the catalogue stands.

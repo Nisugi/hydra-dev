@@ -5,8 +5,9 @@
 //! The menu around the pages: the pages down the side -- Hydra's own,
 //! *General* and *Hub*, always; under them the character the picker names,
 //! its pages from the binary and its play window's own, *Drawers* and
-//! *Window*; then the widgets' own pages, under *Widgets* and each custom
-//! window's name. The page drawing is [`crate::menu::Menu`]'s.
+//! *Window*; then, under *Widgets*, the widgets' own pages by category, a
+//! custom window's under its name with its own *Window* page first
+//! (`crate::play::Shelved`). The page drawing is [`crate::menu::Menu`]'s.
 //!
 //! Settings chooses how things behave; the editors, which make things, are
 //! a window of their own (`crate::editors_menu`), and the windows of their
@@ -98,6 +99,8 @@ pub(crate) struct MenuView<'a> {
     pub(crate) own: &'a [Page],
     /// The widgets' own pages, when the character shown has a play window.
     pub(crate) widgets: &'a [Page],
+    /// Where each of them stands in the list.
+    pub(crate) shelves: &'a [crate::play::Shelved],
     /// The fonts a font's row offers.
     pub(crate) fonts: &'a crate::fonts::Names,
     /// The icons an icon's row offers: the shown character's icons folder.
@@ -292,15 +295,11 @@ impl SettingsMenu {
     /// `character` shown, its *General* page, or nothing while `theirs`, its
     /// pages, are still being read; else Hydra's first.
     fn choose_page(&mut self, groups: &[Group], character: bool, theirs: &[Page]) {
-        let listed = |id: &str| {
-            groups
-                .iter()
-                .any(|group| group.pages.iter().any(|(page, _)| page == id))
-        };
+        let pages = || groups.iter().flat_map(Group::every);
+        let listed = |id: &str| pages().any(|(page, _)| page == id);
         if self.page.as_deref().is_some_and(listed) {
             return;
         }
-        let pages = || groups.iter().flat_map(|group| group.pages.iter());
         let started = self.page.as_deref().and_then(|start| {
             pages()
                 .find(|(page, _)| page.starts_with(start))
@@ -363,21 +362,28 @@ impl SettingsMenu {
                 ui.vertical(|ui| {
                     ui.set_width(170.0);
                     for group in groups {
-                        let open = group.open
-                            || group
-                                .pages
-                                .iter()
-                                .any(|(id, _)| showing.as_deref() == Some(id.as_str()));
-                        egui::CollapsingHeader::new(&group.name)
-                            .id_salt(("settings-group", &group.name))
-                            .default_open(open)
-                            .show(ui, |ui| {
-                                for (id, title) in &group.pages {
-                                    self.entry(ui, id, title, showing.as_deref());
-                                }
-                            });
+                        self.group(ui, group, &group.name, showing.as_deref());
                     }
                 });
+            });
+    }
+
+    /// `group`, its pages and then the groups under it, open at first when
+    /// it says or when the page `showing` is in it; `path` its headings
+    /// down to it, which name its fold.
+    fn group(&mut self, ui: &mut egui::Ui, group: &Group, path: &str, showing: Option<&str>) {
+        let open = group.open || group.every().any(|(id, _)| showing == Some(id.as_str()));
+        egui::CollapsingHeader::new(&group.name)
+            .id_salt(("settings-group", path))
+            .default_open(open)
+            .show(ui, |ui| {
+                for (id, title) in &group.pages {
+                    self.entry(ui, id, title, showing);
+                }
+                for under in &group.groups {
+                    let path = format!("{path} › {}", under.name);
+                    self.group(ui, under, &path, showing);
+                }
             });
     }
 
@@ -415,7 +421,46 @@ fn widget_asked(page: &Page, change: Change) -> MenuAsked {
 struct Group {
     name: String,
     pages: Vec<(String, String)>,
+    /// The headings under it, after its pages.
+    groups: Vec<Group>,
     open: bool,
+}
+
+impl Group {
+    /// A heading `name` over `pages`, open at first when `open`.
+    fn of(name: &str, pages: Vec<(String, String)>, open: bool) -> Self {
+        Self {
+            name: name.to_owned(),
+            pages,
+            groups: Vec::new(),
+            open,
+        }
+    }
+
+    /// Every page under it, its own and its headings' in turn.
+    fn every(&self) -> Box<dyn Iterator<Item = &(String, String)> + '_> {
+        Box::new(
+            self.pages
+                .iter()
+                .chain(self.groups.iter().flat_map(Group::every)),
+        )
+    }
+
+    /// The heading `path` names under it, made folded where it is not.
+    fn under(&mut self, path: &[String]) -> &mut Group {
+        let Some((first, rest)) = path.split_first() else {
+            return self;
+        };
+        let at = self
+            .groups
+            .iter()
+            .position(|group| group.name == *first)
+            .unwrap_or_else(|| {
+                self.groups.push(Group::of(first, Vec::new(), false));
+                self.groups.len() - 1
+            });
+        self.groups[at].under(rest)
+    }
 }
 
 /// The id the binary gives a character's macros page, which the macro
@@ -466,16 +511,16 @@ fn called(roster: &[RosterCard], name: Option<&str>) -> String {
 
 /// The contents' groups: Hydra's own pages, open; then, with a `character`
 /// shown, its own, open -- `theirs`, the binary's, but the macros, and its
-/// play window's own, *Drawers* and *Window*, by title -- then each custom
-/// window's widgets under the window's name, read off a widget page's
-/// title, `Health (Vitals)`, and widgets standing alone under *Widgets*.
+/// play window's own, *Drawers* and *Window*, by title -- then *Widgets*,
+/// folded: each widget's page where the play window shelves it, under its
+/// category and its custom window's name.
 fn groups(view: &MenuView<'_>, character: Option<&str>, theirs: &[Page]) -> Vec<Group> {
     let titled = |page: &Page| (page.id.clone(), page.title.clone());
-    let mut groups = vec![Group {
-        name: "Hydra".to_owned(),
-        pages: view.own.iter().map(titled).collect(),
-        open: true,
-    }];
+    let mut groups = vec![Group::of(
+        "Hydra",
+        view.own.iter().map(titled).collect(),
+        true,
+    )];
     let Some(character) = character else {
         return groups;
     };
@@ -489,40 +534,26 @@ fn groups(view: &MenuView<'_>, character: Option<&str>, theirs: &[Page]) -> Vec<
         .map(titled)
         .collect();
     own.sort_by_key(|(_, title)| title.to_lowercase());
-    groups.push(Group {
-        name: called(view.roster, Some(character)),
-        pages: own,
-        open: true,
-    });
-    let mut alone = Vec::new();
-    let mut windows: Vec<Group> = Vec::new();
-    for page in view.widgets.iter().filter(|page| !window(page)) {
-        let (id, title) = titled(page);
-        if let Some((name, holder)) = title
-            .rsplit_once(" (")
-            .and_then(|(name, rest)| rest.strip_suffix(')').map(|holder| (name, holder)))
-        {
-            let holder = holder.to_owned();
-            match windows.iter_mut().find(|group| group.name == holder) {
-                Some(group) => group.pages.push((id, name.to_owned())),
-                None => windows.push(Group {
-                    name: holder,
-                    pages: vec![(id, name.to_owned())],
-                    open: false,
-                }),
-            }
-        } else {
-            alone.push((id, title));
+    groups.push(Group::of(&called(view.roster, Some(character)), own, true));
+    // The widgets' pages, each where the play window shelves it; one it
+    // does not, under *Widgets* itself.
+    let mut widgets = Group::of("Widgets", Vec::new(), false);
+    for shelved in view.shelves {
+        if view.widgets.iter().any(|page| page.id == shelved.page) {
+            widgets
+                .under(&shelved.path)
+                .pages
+                .push((shelved.page.clone(), shelved.title.clone()));
         }
     }
-    if !alone.is_empty() {
-        groups.push(Group {
-            name: "Widgets".to_owned(),
-            pages: alone,
-            open: false,
-        });
+    for page in view.widgets.iter().filter(|page| !window(page)) {
+        if !view.shelves.iter().any(|shelved| shelved.page == page.id) {
+            widgets.pages.push(titled(page));
+        }
     }
-    groups.extend(windows);
+    if widgets.every().next().is_some() {
+        groups.push(widgets);
+    }
     groups
 }
 

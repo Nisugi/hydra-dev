@@ -1,8 +1,8 @@
 //! The Editors window, and what the window does with what it asks: each
-//! editor drawn on its page -- Triggers, Themes, Hotbars, Macros, Cards,
-//! Packs and Icons -- and the Keybinds and Controller pages, whose changes
-//! are made through the keys' and the controller's files. Those kept for a
-//! character work for the one the window's picker names.
+//! editor drawn on its page -- Triggers, Streams, Themes, Hotbars, Macros,
+//! Cards, Packs and Icons -- and the Keybinds and Controller pages, whose
+//! changes are made through the keys' and the controller's files. Those
+//! kept for a character work for the one the window's picker names.
 
 use std::sync::Arc;
 
@@ -40,6 +40,8 @@ impl App {
         let (bars, hotbar_seat, folder, macro_names) =
             self.hotbar_bars(context, hotbar_edited.as_ref());
         let (macro_defs, macro_seat) = self.macro_defs(context, macro_edited.as_ref());
+        let stream_rules =
+            (showing == Some(Editor::Streams)).then(|| self.sessions.stream_rules().current());
         let keyed = self.editors_keys();
         // The hotbar editor's character, copied: no story is held while the
         // window is drawn, since a page clicked to is drawn in the same
@@ -91,6 +93,12 @@ impl App {
         let menu = &mut self.editors;
         let mut editors = Editors {
             triggers: &mut self.highlighter,
+            streams: (
+                &mut self.stream_editor,
+                stream_rules
+                    .as_deref()
+                    .map(hydra_session::stream_rules::Compiled::rules),
+            ),
             themes: (&mut self.themer, &self.themes),
             hotbars: &mut self.hotbar_editor,
             macros: &mut self.macro_editor,
@@ -157,6 +165,9 @@ impl App {
         }
         for ask in editors.triggers {
             self.highlight_asked(ask);
+        }
+        for ask in editors.streams {
+            self.stream_asked(&ask);
         }
         for ask in editors.themes {
             self.theme_asked(ask);
@@ -267,6 +278,32 @@ impl App {
         self.cards.editor.open = showing == Some(Editor::Cards);
     }
 
+    /// Do what the Streams page asked, and tell it what was done: at once
+    /// to the rules every session sorts by, and to their file with the next
+    /// batch of saves.
+    fn stream_asked(&mut self, ask: &crate::stream_editor::Asked) {
+        let made = ask.clone();
+        let done = hydra_board::stream_rules::change(
+            &self.data,
+            &self.sessions.stream_rules(),
+            move |rules| made.made(rules),
+        );
+        match done {
+            Ok(said) => {
+                self.stream_editor.done(ask);
+                self.stream_editor.said(said);
+            }
+            Err(why) => self.stream_editor.said(why),
+        }
+    }
+
+    /// A rule made from a line, brought to the Streams page to be looked
+    /// over and saved, the Editors window opened at it.
+    pub(super) fn bring_rule(&mut self, brought: crate::stream_editor::Brought) {
+        self.stream_editor.brought(brought);
+        self.editors.open(Editor::Streams);
+    }
+
     /// The game and name of the character the Editors window works for;
     /// `None` while it works for every character.
     pub(super) fn editors_whose(&self) -> Option<(String, String)> {
@@ -307,6 +344,7 @@ struct Keyed {
 #[derive(Default)]
 struct EditorsAsked {
     triggers: Vec<crate::highlight_editor::Asked>,
+    streams: Vec<crate::stream_editor::Asked>,
     themes: Vec<crate::theme_editor::Asked>,
     hotbars: Vec<crate::hotbar_editor::Asked>,
     macros: Vec<crate::macro_editor::Asked>,
@@ -315,6 +353,11 @@ struct EditorsAsked {
 /// The editors the window draws on their pages, and what each draws from.
 struct Editors<'a, 'w> {
     triggers: &'a mut crate::highlight_editor::Editor,
+    /// The stream rules' editor, and the rules while its page shows.
+    streams: (
+        &'a mut crate::stream_editor::Editor,
+        Option<&'a hydra_session::stream_rules::Rules>,
+    ),
     themes: (
         &'a mut crate::theme_editor::Editor,
         &'a hydra_ui::theme::Themes,
@@ -341,6 +384,11 @@ impl Editors<'_, '_> {
             Editor::Triggers => {
                 if let Some(file) = self.trigger_file {
                     self.asked.triggers.extend(self.triggers.show(ui, file));
+                }
+            }
+            Editor::Streams => {
+                if let (editor, Some(rules)) = (&mut *self.streams.0, self.streams.1) {
+                    self.asked.streams.extend(editor.show(ui, rules));
                 }
             }
             Editor::Themes => {

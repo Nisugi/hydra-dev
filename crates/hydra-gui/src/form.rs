@@ -43,3 +43,20 @@ pub(crate) fn hint(ui: &mut egui::Ui, text: impl Into<String>) -> Response {
 pub(crate) fn column(ui: &mut egui::Ui, text: &str) {
     ui.label(RichText::new(text).small().weak());
 }
+
+/// A path as a field holds it, typed or pasted: the spaces round it and
+/// the quotes the computer's *Copy as path* puts round it taken off.
+pub(crate) fn typed_path(typed: &str) -> &std::path::Path {
+    std::path::Path::new(typed.trim().trim_matches('"').trim())
+}
+
+#[cfg(test)]
+mod tests {
+    /// A path pasted in its quotes reads as the path itself.
+    #[test]
+    fn a_path_reads_without_its_quotes() {
+        let path = std::path::Path::new(r"E:\misc\icons\bg_icons.png");
+        assert_eq!(super::typed_path(r#" "E:\misc\icons\bg_icons.png" "#), path);
+        assert_eq!(super::typed_path(r"E:\misc\icons\bg_icons.png"), path);
+    }
+}

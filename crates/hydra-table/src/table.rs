@@ -125,11 +125,17 @@ impl Table {
     }
 
     fn with_host(sessions: Sessions, runtime: tokio::runtime::Handle, host: Host) -> Arc<Self> {
+        let dir = account::data_dir();
+        // The stream rules before any character starts: a window reads
+        // their file again as it changes.
+        if let Some(why) = hydra_board::stream_rules::load(&dir, &sessions.stream_rules()) {
+            eprintln!("{why}");
+        }
         Arc::new(Self {
             host: tokio::sync::Mutex::new(host),
             sessions,
             runtime,
-            dir: account::data_dir(),
+            dir,
             started: Mutex::default(),
             crit: OnceLock::new(),
             closing: AtomicBool::new(false),
@@ -178,6 +184,19 @@ impl Table {
         keep: bool,
         team: Option<Joined>,
     ) -> Result<SessionId, String> {
+        self.start_seated(login, password, keep, team, true).await
+    }
+
+    /// [`Table::start`], its play window kept only when `windowed`: a
+    /// character started for the web page has none until its card opens one.
+    async fn start_seated(
+        self: &Arc<Self>,
+        login: Login,
+        password: String,
+        keep: bool,
+        team: Option<Joined>,
+        windowed: bool,
+    ) -> Result<SessionId, String> {
         let character = login.character.clone();
         if self.closing.load(Ordering::SeqCst) {
             return Err(format!("{character} not started: Hydra is shutting down."));
@@ -203,7 +222,12 @@ impl Table {
             .get_or_init(|| hydra_mem::part(hydra_mem::Part::Combat, crate::session::crit_tables))
             .clone();
         let session = hydra_mem::part(hydra_mem::Part::Session, || {
-            crate::session::supervised_with(&login, password.clone(), crit)
+            crate::session::supervised_with(
+                &login,
+                password.clone(),
+                crit,
+                &self.sessions.stream_rules(),
+            )
         })?;
         let handle = session.handle();
         crate::commands::install(&handle, &login, self.running(), &self.lichs);
@@ -246,6 +270,9 @@ impl Table {
             if team.mode != TeamMode::Gui {
                 seat.keep_window(false);
             }
+        }
+        if !windowed {
+            seat.keep_window(false);
         }
         self.sessions.attach(seat);
         self.started
@@ -304,7 +331,8 @@ impl Table {
     /// The hub asked for something; say what came of it.
     pub async fn answer(self: &Arc<Self>, request: HubRequest) -> String {
         let said = match request {
-            HubRequest::Add(name) => self.add(&name).await,
+            HubRequest::Add(name) => self.add(&name, true).await,
+            HubRequest::AddHeadless(name) => self.add(&name, false).await,
             HubRequest::Login(login) => {
                 let typed = Login {
                     character: login.character.trim().to_owned(),
@@ -412,13 +440,19 @@ impl Table {
     /// Start the roster character `name` means, with its kept password,
     /// and open its play window: with the windows closed they open, the hub
     /// left hidden. One already playing has its window shown instead.
-    async fn add(self: &Arc<Self>, name: &str) -> String {
+    /// Without `windowed` (a start from the phone, where nobody is at the
+    /// computer) it is started with no window, and one already playing is
+    /// left as it is; its card opens a window all the same.
+    async fn add(self: &Arc<Self>, name: &str, windowed: bool) -> String {
         let entry = match roster::find(&self.dir, name) {
             Ok(Some(entry)) => entry,
             Ok(None) => return format!("{name} is not on the roster."),
             Err(e) => return e.to_string(),
         };
         if let Some(seat) = self.seated(&entry.game_code, &entry.character) {
+            if !windowed {
+                return format!("{} is playing.", entry.character);
+            }
             self.show(&seat);
             return format!("Showing {}.", entry.character);
         }
@@ -434,9 +468,14 @@ impl Table {
             game_code: entry.game_code,
         };
         let character = login.character.clone();
-        match self.start(login, password, false, None).await {
+        match self
+            .start_seated(login, password, false, None, windowed)
+            .await
+        {
             Ok(id) => {
-                self.sessions.open_windows(Open::Seat(id.0));
+                if windowed {
+                    self.sessions.open_windows(Open::Seat(id.0));
+                }
                 format!("Starting {character}.")
             }
             Err(e) => e,
@@ -581,13 +620,15 @@ impl Table {
         let hosted = self.host.lock().await.take(id)?;
         self.sessions.detach(id.0);
         let character = hosted.who.character.clone();
-        self.lichs
-            .close(&format!("{}:{character}", hosted.who.game))
-            .await;
+        let game = hosted.who.game.clone();
+        // The session quits first, through its Lich when one runs, so Lich
+        // stops its scripts and saves before the game closes; then its Lich
+        // is let go.
         match hosted.stop().await.map(|end| end.stopped_because) {
             Some(because) => eprintln!("[{character}] stopped: {because:?}"),
             None => eprintln!("[{character}] stopped"),
         }
+        self.lichs.close(&format!("{game}:{character}")).await;
         self.started
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

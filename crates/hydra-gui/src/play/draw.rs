@@ -36,6 +36,8 @@ pub(super) struct Drawing<'a> {
     pub(super) indicator_style: Option<&'a String>,
     /// What every indicator follows (`Layout::every_indicator`).
     pub(super) every_indicator: &'a crate::widget::EveryIndicator,
+    /// What every effects window follows (`Layout::every_effects`).
+    pub(super) every_effects: &'a crate::widget::effects::EveryEffects,
     /// Each Injuries widget's picture, by id (`Layout::dolls`).
     pub(super) dolls: &'a BTreeMap<u32, crate::widget::doll::DollLook>,
     /// Each Aim widget's look, by id (`Layout::aims`).
@@ -59,8 +61,8 @@ pub(super) struct Drawing<'a> {
     pub(super) hotbars: &'a crate::hotbars::Hotbars,
     /// Each Timers panel's lists, by id (`Layout::timers`).
     pub(super) timers: &'a BTreeMap<u32, crate::widget::effects::TimersLook>,
-    /// Each effect list's rows, by id (`Layout::effects`).
-    pub(super) effects: &'a BTreeMap<u32, crate::widget::effects::EffectRows>,
+    /// Each effect list's own rows, by id (`Layout::effects`).
+    pub(super) effects: &'a BTreeMap<u32, crate::widget::effects::OwnRows>,
     pub(super) chips: &'a BTreeMap<u32, hydra_board::chips::Chip>,
     /// Each minimap's zooms and maps next door, by id (`Layout::minimaps`).
     pub(super) minimaps: &'a BTreeMap<u32, crate::widget::minimap::MinimapLook>,
@@ -107,6 +109,21 @@ pub(super) struct Drawing<'a> {
 }
 
 impl Drawing<'_> {
+    /// How effect list or Timers panel `widget`, placed as `placed`, draws
+    /// its rows: its own choices over every effects window's.
+    fn rows_of(
+        &self,
+        placed: u32,
+        widget: &crate::widget::Widget,
+    ) -> Option<crate::widget::effects::EffectRows> {
+        let own = match widget {
+            crate::widget::Widget::Effects(_) => self.effects.get(&placed).cloned(),
+            crate::widget::Widget::Timers => self.timers.get(&placed).map(|look| look.rows.clone()),
+            _ => return None,
+        };
+        Some(own.unwrap_or_default().over(&self.every_effects.rows))
+    }
+
     /// What the player chose for the widget placed as `placed` on its own
     /// page.
     fn chosen(&self, placed: &Placed) -> crate::widget::Chosen {
@@ -145,7 +162,7 @@ impl Drawing<'_> {
                     .unwrap_or_else(crate::widget::circles::palette)
             }),
             timers: self.timers.get(&placed).cloned(),
-            effects: self.effects.get(&placed).cloned(),
+            effects: self.rows_of(placed, widget),
             chip: self.chips.get(&placed).cloned(),
             minimap: self.minimaps.get(&placed).copied(),
             indicator: match widget {
@@ -251,7 +268,7 @@ pub(super) fn top(
     view: &PlayView<'_>,
     title: &TitleBar,
     drawers: &mut crate::layout::Drawers,
-    (arranging, locked): (&mut bool, &mut bool),
+    (arranging, locked, guides): (&mut bool, &mut bool, &mut crate::layout::Guides),
     unsaved: Option<&str>,
 ) -> Option<Top> {
     let mut asked = None;
@@ -267,7 +284,7 @@ pub(super) fn top(
     let middle = ui.max_rect().center().x;
     ui.horizontal(|ui| {
         for item in title.on(Side::Left) {
-            let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
+            let pressed = bar_item(ui, view, item, drawers, (arranging, locked, guides));
             asked = asked.or(pressed);
         }
         let left_end = ui.cursor().min.x;
@@ -276,7 +293,7 @@ pub(super) fn top(
                 window_buttons(ui);
             }
             for item in title.on(Side::Right).iter().rev() {
-                let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
+                let pressed = bar_item(ui, view, item, drawers, (arranging, locked, guides));
                 asked = asked.or(pressed);
             }
             if let Some(why) = unsaved {
@@ -296,7 +313,8 @@ pub(super) fn top(
                 let row = ui.max_rect().y_range();
                 let placed = centre_at(ui, middle, (left_end, right_start), row, |ui| {
                     for item in center {
-                        let pressed = bar_item(ui, view, item, drawers, (arranging, locked));
+                        let pressed =
+                            bar_item(ui, view, item, drawers, (arranging, locked, guides));
                         asked = asked.or(pressed);
                     }
                 });
@@ -442,7 +460,7 @@ fn bar_item(
     view: &PlayView<'_>,
     item: &Item,
     drawers: &mut crate::layout::Drawers,
-    (arranging, locked): (&mut bool, &mut bool),
+    (arranging, locked, guides): (&mut bool, &mut bool, &mut crate::layout::Guides),
 ) -> Option<Top> {
     if word(ui, view, item) {
         return None;
@@ -463,6 +481,7 @@ fn bar_item(
             let place = crate::main_menu::Place::Play {
                 arranging: &mut *arranging,
                 locked: &mut *locked,
+                guides: &mut *guides,
             };
             asked = crate::main_menu::show(ui, place).map(|choice| match choice {
                 crate::main_menu::Choice::Layout(ask) => layout_top(ask),
@@ -494,16 +513,14 @@ fn bar_item(
             });
         }
         Item::Layout => {
-            asked = ui
-                .menu_button("Layout", |ui| {
-                    crate::main_menu::layout_entries(ui, arranging, locked)
-                })
-                .inner
-                .flatten()
-                .map(layout_top);
+            asked = crate::main_menu::menu_button(ui, "Layout", |ui| {
+                crate::main_menu::layout_entries(ui, (arranging, locked), guides)
+            })
+            .flatten()
+            .map(layout_top);
         }
         Item::Drawers => {
-            ui.menu_button("Drawers", |ui| {
+            crate::main_menu::menu_button(ui, "Drawers", |ui| {
                 if super::drawers::menu(ui, drawers) {
                     asked = Some(Top::Drawers);
                 }
@@ -903,10 +920,14 @@ pub(super) fn padded(rect: egui::Rect, padding: f32) -> egui::Rect {
 }
 
 /// `placed` drawn, as [`shown`] says: in its face, when its kind or it has
-/// one of its own.
+/// one of its own; an effects window's own over every effects window's.
 fn drawn(ui: &mut egui::Ui, placed: &Placed, drawing: &mut Drawing<'_>) {
     let key = placed.widget.type_key();
-    if let Some(face) = theme::face(ui.ctx(), &key, drawing.faces.get(&placed.id)) {
+    let own = drawing.faces.get(&placed.id);
+    let every = &drawing.every_effects.face;
+    let followed = (placed.widget.is_effects_window() && !every.is_empty())
+        .then(|| own.map_or_else(|| every.clone(), |own| every.under(own)));
+    if let Some(face) = theme::face(ui.ctx(), &key, followed.as_ref().or(own)) {
         let families = crate::fonts::loaded(ui.ctx());
         ui.scope(|ui| {
             theme::faced(ui.style_mut(), &face, &families);

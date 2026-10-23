@@ -226,9 +226,6 @@ pub(crate) struct Draft {
     rearm: f64,
     /// What the words found are written as instead.
     substitute: String,
-    /// The stream the line goes to, and whether it stays too.
-    redirect: String,
-    copy: bool,
     flag: MarkDraft,
     status: MarkDraft,
     /// The game commands it sends, one a line.
@@ -298,8 +295,6 @@ impl Draft {
             when: rule.when.clone(),
             rearm: rule.rearm.unwrap_or(REARM),
             substitute: rule.substitute.clone().unwrap_or_default(),
-            redirect: rule.redirect.clone().unwrap_or_default(),
-            copy: rule.copy,
             flag: MarkDraft::of(rule.flag.as_ref()),
             status: MarkDraft::of(rule.status.as_ref()),
             send: rule
@@ -360,8 +355,9 @@ impl Draft {
             when: self.when.clone(),
             rearm: ((self.rearm - REARM).abs() > f64::EPSILON).then_some(self.rearm),
             substitute: (!self.substitute.is_empty()).then(|| self.substitute.clone()),
-            redirect: written(&self.redirect),
-            copy: self.copy && !self.redirect.trim().is_empty(),
+            // A line is moved by a stream rule alone.
+            redirect: None,
+            copy: false,
             flag: self.flag.mark(),
             status: self.status.mark(),
             send: self.sends(),
@@ -542,9 +538,6 @@ impl Draft {
                     !self.substitute.is_empty(),
                     format!("written as {}", clipped(&self.substitute, 30)),
                 );
-                let redirect = self.redirect.trim();
-                let kept = if self.copy { ", kept here too" } else { "" };
-                put(!redirect.is_empty(), format!("moved to {redirect}{kept}"));
             }
             Section::Tell => {
                 let sound = self.sound.trim();
@@ -713,18 +706,19 @@ impl Draft {
                 .hint_text("nothing; or words: $1 a group"),
         );
         ui.end_row();
+        // A line goes to another window by a stream rule, so the log and
+        // every window agree where it went.
         ui.label("Move to");
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.redirect)
-                    .hint_text("a stream's name")
-                    .desired_width(140.0),
+        if ui
+            .link("another window: a stream rule, on the Streams page")
+            .on_hover_text(
+                "A stream rule sends the lines it finds to a stream of their own; a right-click \
+                 on a line makes one",
             )
-            .on_hover_text("The line goes to that stream's windows: add a Stream widget of it");
-            if !self.redirect.trim().is_empty() {
-                ui.checkbox(&mut self.copy, "and keep it here");
-            }
-        });
+            .clicked()
+        {
+            crate::editors_menu::ask_editor(ui.ctx(), crate::editors_menu::Editor::Streams);
+        }
         ui.end_row();
     }
 
@@ -994,13 +988,6 @@ fn done(response: &hydra_ui::highlight::Response) -> Vec<String> {
         for command in &fired.send {
             said.push(format!("Sends: {command}"));
         }
-    }
-    if let Some((stream, copy)) = &response.redirect {
-        said.push(if *copy {
-            format!("The line goes to the {stream} stream too.")
-        } else {
-            format!("The line goes to the {stream} stream instead.")
-        });
     }
     said
 }

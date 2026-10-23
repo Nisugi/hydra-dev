@@ -10,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use hydra_ui::settings::{Change, Page, Row, RowKind, Value};
+use hydra_ui::settings::{Cell, Change, Column, Page, Row, RowKind, Value};
 
 /// What a row asks for.
 enum Wanted {
@@ -345,7 +345,7 @@ impl Menu {
                 });
             }
             (RowKind::Color, value) => {
-                let mut rgb = rgb(&shown(value)).unwrap_or([0x80, 0x80, 0x80]);
+                let mut rgb = rgb(&shown(value)).unwrap_or(GREY);
                 let picked = ui.color_edit_button_srgb(&mut rgb);
                 picked.widget_info(|| {
                     egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, &row.label)
@@ -383,8 +383,8 @@ impl Menu {
                 };
                 ui.label(words).on_hover_text(&row.help);
             }
-            (RowKind::Table(headings), value) => {
-                wanted = self.table(ui, &(page.id.clone(), row.key.clone()), headings, value);
+            (RowKind::Table(columns), value) => {
+                wanted = self.table(ui, &(page.id.clone(), row.key.clone()), columns, value);
             }
             (kind, value) => {
                 let shown = shown(value);
@@ -444,15 +444,17 @@ impl Menu {
         wanted
     }
 
-    /// A table's rows to edit, a field to a cell, with buttons to move a row
-    /// up or down, one to take it out and one to add a row. The rows to send
-    /// when a cell is left changed or a row moved or taken out; a row with
-    /// nothing in it is not sent.
+    /// A table's rows to edit, each cell as its column holds it (words
+    /// typed, a colour picked, one of a list chosen), with buttons to move a
+    /// row up or down, one to take it out and one to add a row. The rows to
+    /// send when a cell is changed (words when left) or a row moved or taken
+    /// out; a row with nothing in it but what a new row starts with is not
+    /// sent.
     fn table(
         &mut self,
         ui: &mut egui::Ui,
         key: &(String, String),
-        headings: &[String],
+        columns: &[Column],
         value: &Value,
     ) -> Option<Wanted> {
         let rows = match value {
@@ -479,27 +481,22 @@ impl Menu {
         let mut gone = None;
         let mut moved = None;
         let count = draft.len();
+        let widths = widths(ui, columns);
         ui.vertical(|ui| {
             egui::Grid::new(("settings-table", &key.0, &key.1))
                 .striped(true)
                 .show(ui, |ui| {
-                    for heading in headings {
-                        ui.strong(heading);
+                    for column in columns {
+                        ui.strong(&column.heading);
                     }
                     ui.end_row();
                     for (at, cells) in draft.iter_mut().enumerate() {
-                        cells.resize(headings.len(), String::new());
-                        for (column, cell) in cells.iter_mut().enumerate() {
-                            let width = if column + 1 == headings.len() {
-                                180.0
-                            } else {
-                                100.0
-                            };
-                            let size = egui::vec2(width, ui.spacing().interact_size.y);
-                            let field = ui.add_sized(size, egui::TextEdit::singleline(cell));
-                            if field.lost_focus() {
-                                edited = true;
-                            }
+                        cells.resize(columns.len(), String::new());
+                        for (column_at, (column, cell)) in
+                            columns.iter().zip(cells.iter_mut()).enumerate()
+                        {
+                            let id = egui::Id::new((&key.0, &key.1, at, column_at));
+                            edited |= table_cell(ui, id, column, cell, widths[column_at]);
                         }
                         if ui
                             .add_enabled(at > 0, egui::Button::new("\u{25b4}").small())
@@ -526,7 +523,7 @@ impl Menu {
                     }
                 });
             if ui.small_button("Add").clicked() {
-                draft.push(vec![String::new(); headings.len()]);
+                draft.push(columns.iter().map(Column::blank).collect());
             }
         });
         if let Some((from, to)) = moved {
@@ -539,7 +536,12 @@ impl Menu {
         }
         let filled: Vec<Vec<String>> = draft
             .iter()
-            .filter(|cells| cells.iter().any(|cell| !cell.trim().is_empty()))
+            .filter(|cells| {
+                cells.iter().zip(columns).any(|(cell, column)| {
+                    let cell = cell.trim();
+                    !cell.is_empty() && cell != column.blank()
+                })
+            })
             .map(|cells| cells.iter().map(|cell| cell.trim().to_owned()).collect())
             .collect();
         let last = edit.sent.as_ref().unwrap_or(&edit.read);
@@ -550,6 +552,135 @@ impl Menu {
         serde_json::to_string(&filled).ok().map(Wanted::Set)
     }
 }
+
+/// Each of `columns`' cells' width, in points: words a field's, the last
+/// column's wider; a list's, its longest choice's and the arrow's; a
+/// colour's, its own.
+fn widths(ui: &egui::Ui, columns: &[Column]) -> Vec<f32> {
+    columns
+        .iter()
+        .enumerate()
+        .map(|(at, column)| match &column.cell {
+            Cell::Words if at + 1 == columns.len() => 180.0,
+            Cell::Words => 100.0,
+            Cell::Colour { .. } => 0.0,
+            Cell::Choice(choices) => {
+                let widest = choices
+                    .iter()
+                    .map(|(_, called)| {
+                        egui::WidgetText::from(called.as_str())
+                            .into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Extend),
+                                f32::INFINITY,
+                                egui::TextStyle::Button,
+                            )
+                            .size()
+                            .x
+                    })
+                    .fold(60.0_f32, f32::max);
+                widest + ui.spacing().icon_width + ui.spacing().button_padding.x * 3.0
+            }
+        })
+        .collect()
+}
+
+/// A table's `cell` under `column`, `width` points wide where its kind
+/// takes one: words in a field, a colour by its swatch, one of a list
+/// from it. Whether it changed: words when the field is left.
+fn table_cell(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    column: &Column,
+    cell: &mut String,
+    width: f32,
+) -> bool {
+    match &column.cell {
+        Cell::Words => {
+            let size = egui::vec2(width, ui.spacing().interact_size.y);
+            ui.add_sized(size, egui::TextEdit::singleline(cell))
+                .lost_focus()
+        }
+        Cell::Colour { none } => colour_cell(ui, cell, *none, &column.heading),
+        Cell::Choice(choices) => {
+            let before = cell.clone();
+            let shown = choices
+                .iter()
+                .find(|(value, _)| value == cell.trim())
+                .map_or_else(
+                    || {
+                        if cell.trim().is_empty() {
+                            "pick one".to_owned()
+                        } else {
+                            cell.clone()
+                        }
+                    },
+                    |(_, called)| called.clone(),
+                );
+            egui::ComboBox::from_id_salt(id)
+                .selected_text(shown.clone())
+                .width(width)
+                .show_ui(ui, |ui| {
+                    for (value, called) in choices {
+                        ui.selectable_value(cell, value.clone(), called);
+                    }
+                })
+                .response
+                .widget_info(|| {
+                    let mut info = egui::WidgetInfo::labeled(
+                        egui::WidgetType::ComboBox,
+                        true,
+                        &column.heading,
+                    );
+                    info.current_text_value = Some(shown.clone());
+                    info
+                });
+            *cell != before
+        }
+    }
+}
+
+/// A table's colour `cell` by its swatch, which opens the colour picker;
+/// with `none`, a cell may be left without one, and says so. Whether it
+/// changed.
+fn colour_cell(ui: &mut egui::Ui, cell: &mut String, none: bool, heading: &str) -> bool {
+    let mut changed = false;
+    ui.horizontal(|ui| {
+        if none && cell.trim().is_empty() {
+            if ui
+                .small_button("none")
+                .on_hover_text("No colour of its own: click to give it one")
+                .clicked()
+            {
+                *cell = hex(GREY);
+                changed = true;
+            }
+            return;
+        }
+        let mut picked = rgb(cell).unwrap_or(GREY);
+        let swatch = ui.color_edit_button_srgb(&mut picked);
+        swatch.widget_info(|| {
+            egui::WidgetInfo::labeled(egui::WidgetType::ColorButton, true, heading)
+        });
+        if swatch.changed() {
+            *cell = hex(picked);
+            changed = true;
+        }
+        if none
+            && ui
+                .small_button("\u{2715}")
+                .on_hover_text("No colour of its own")
+                .clicked()
+        {
+            cell.clear();
+            changed = true;
+        }
+    });
+    changed
+}
+
+/// The grey a colour starts from when there is none to show.
+const GREY: [u8; 3] = [0x80, 0x80, 0x80];
 
 /// A value as a field shows it: a list's items joined by commas.
 fn shown(value: &Value) -> String {
@@ -1171,7 +1302,7 @@ mod table_tests {
     use egui::accesskit::Role;
     use egui_kittest::Harness;
     use egui_kittest::kittest::Queryable;
-    use hydra_ui::settings::Value;
+    use hydra_ui::settings::{Column, Value};
 
     use super::{Menu, Wanted};
 
@@ -1183,12 +1314,16 @@ mod table_tests {
     }
 
     fn harness(value: Value) -> Harness<'static, Table> {
-        let headings = ["Page", "Name", "Command"].map(str::to_owned).to_vec();
+        harness_of(Column::all_words(&["Page", "Name", "Command"]), value)
+    }
+
+    /// A table of `columns` holding `value`.
+    fn harness_of(columns: Vec<Column>, value: Value) -> Harness<'static, Table> {
         Harness::builder().with_size((700.0, 300.0)).build_ui_state(
             move |ui, table: &mut Table| {
                 let key = ("widget:1".to_owned(), "links".to_owned());
                 let value = table.value.clone();
-                if let Some(Wanted::Set(to)) = table.menu.table(ui, &key, &headings, &value) {
+                if let Some(Wanted::Set(to)) = table.menu.table(ui, &key, &columns, &value) {
                     table.asked = Some(to);
                 }
             },
@@ -1248,6 +1383,51 @@ mod table_tests {
             .click();
         harness.run();
         assert_eq!(harness.state().asked.as_deref(), Some("[]"));
+    }
+
+    /// A list's cell is picked from its choices and shows what a player
+    /// calls the one picked; a colour's cell is its swatch, no field to
+    /// type in. A row added starts grey and is not sent until its choice is
+    /// picked.
+    #[test]
+    fn a_cell_is_picked_as_its_column_holds() {
+        let columns = vec![
+            Column::choice(
+                "Circle",
+                vec![
+                    ("1".to_owned(), "Minor Spirit (100s)".to_owned()),
+                    ("9".to_owned(), "Wizard (900s)".to_owned()),
+                ],
+            ),
+            Column::colour("Colour"),
+        ];
+        let wizard = vec!["9".to_owned(), "#d07040".to_owned()];
+        let mut harness = harness_of(columns, Value::Table(vec![wizard]));
+        harness.run();
+        assert_eq!(harness.query_all_by_role(Role::TextInput).count(), 0);
+        assert_eq!(harness.query_all_by_role(Role::ColorWell).count(), 1);
+        let shown: Vec<Option<String>> = harness
+            .query_all_by_role(Role::ComboBox)
+            .map(|combo| combo.value())
+            .collect();
+        assert_eq!(shown, [Some("Wizard (900s)".to_owned())]);
+
+        harness.get_by_label("Add").click();
+        harness.run();
+        assert_eq!(harness.query_all_by_role(Role::ColorWell).count(), 2);
+        assert_eq!(harness.state().asked, None, "nothing but grey: not sent");
+        harness
+            .query_all_by_role(Role::ComboBox)
+            .nth(1)
+            .expect("the new row's")
+            .click();
+        harness.run();
+        harness.get_by_label("Minor Spirit (100s)").click();
+        harness.run();
+        assert_eq!(
+            harness.state().asked.as_deref(),
+            Some(r##"[["9","#d07040"],["1","#808080"]]"##)
+        );
     }
 }
 

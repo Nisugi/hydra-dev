@@ -13,7 +13,9 @@
 //! it, or add a tab beside it of a kind of its own group (a stream beside a
 //! stream); rename, save as a preset or remove a custom window; and one
 //! **Advanced** entry, closed,
-//! for the character the widget follows. Neither menu offers a story to
+//! for the character the widget follows. On a line of the game's, it first
+//! offers to send the lines like it to another stream: a stream rule made
+//! from it, brought to the Streams page to be looked over and saved. Neither menu offers a story to
 //! another character: no window mixes two characters' story.
 
 use std::collections::HashSet;
@@ -49,6 +51,10 @@ pub(super) struct Menu {
     saving: Option<String>,
     /// The kinds a tab could be added of, listed.
     tabbing: bool,
+    /// The line of the game's it was opened on, if it was.
+    line: Option<crate::widget::lines::Pointed>,
+    /// The streams the line could be sent to, listed.
+    sending: bool,
 }
 
 /// What a menu was asked to do.
@@ -62,12 +68,17 @@ enum Act {
     Save(String),
     /// The widget's own settings page.
     Settings(u32),
+    /// The custom window's own settings page.
+    WindowSettings,
     /// A tab of this kind beside the widget.
     AddTab(u32, Widget),
     /// The widget's tab moved along its strip.
     MoveTab(u32, crate::layout::Shift),
     /// The calibrator, on this Injuries widget's picture (`calibrator.rs`).
     Calibrate(u32, String),
+    /// A rule sending the lines like the one it was opened on to this
+    /// stream; one of the player's own to name, for none.
+    SendLike(String),
 }
 
 impl Play {
@@ -180,14 +191,14 @@ impl Play {
     }
 
     /// A right-click on a window or a widget in one, at the play `area`,
-    /// opens its menu; the menu, while open, over everything. Whether it
+    /// opens its menu; the menu, while open, over everything. `own` are the
+    /// streams of the player's own a line could be sent to. Whether it
     /// changed the layout.
     pub(super) fn right_click(
         &mut self,
         context: &egui::Context,
         area: Rect,
-        others: &[Character],
-        received: &[Widget],
+        (others, received, own): (&[Character], &[Widget], &[String]),
     ) -> bool {
         let (secondary, pressed, pointer, escape) = context.input(|input| {
             (
@@ -211,6 +222,8 @@ impl Play {
                 renaming: None,
                 saving: None,
                 tabbing: false,
+                line: crate::widget::lines::pointed(context),
+                sending: false,
             });
         }
         let (Some(menu), Some(layout)) = (self.menu.as_mut(), self.layout.as_ref()) else {
@@ -223,7 +236,7 @@ impl Play {
             .show(context, |ui| {
                 egui::Frame::menu(ui.style()).show(ui, |ui| {
                     ui.set_min_width(170.0);
-                    act = items(ui, menu, layout, (others, received));
+                    act = items(ui, menu, layout, (others, received, own));
                 });
             });
         let outside = pressed && pointer.is_some_and(|at| !shown.response.rect.contains(at));
@@ -234,7 +247,12 @@ impl Play {
             return false;
         };
         let holder = menu.holder;
+        let line = menu.line.take();
         self.menu = None;
+        if let (Act::SendLike(to), Some(line)) = (&act, line) {
+            self.out = Some(Asked::StreamRule(Box::new(line.brought(to))));
+            return false;
+        }
         let Some(layout) = self.layout.as_mut() else {
             return false;
         };
@@ -248,6 +266,12 @@ impl Play {
             self.out = Some(super::Asked::Settings(Some(super::options::page_id(
                 placed,
             ))));
+            return false;
+        }
+        if let Act::WindowSettings = act {
+            self.out = Some(super::Asked::Settings(Some(
+                super::options::window_page_id(holder),
+            )));
             return false;
         }
         if let Act::Calibrate(placed, picture) = act {
@@ -269,7 +293,11 @@ impl Play {
             Act::MoveTab(placed, shift) => {
                 let _ = layout.move_tab(placed, shift);
             }
-            Act::Save(_) | Act::Settings(_) | Act::Calibrate(..) => {}
+            Act::Save(_)
+            | Act::Settings(_)
+            | Act::WindowSettings
+            | Act::Calibrate(..)
+            | Act::SendLike(_) => {}
         }
         true
     }
@@ -436,15 +464,15 @@ fn items(
     ui: &mut egui::Ui,
     menu: &mut Menu,
     layout: &Layout,
-    (others, received): (&[Character], &[Widget]),
+    (others, received, own): (&[Character], &[Widget], &[String]),
 ) -> Option<Act> {
-    let mut act = None;
     let holder = layout.holder(menu.holder)?;
+    let mut act = line_items(ui, menu, own);
     let widget = menu
         .placed
         .and_then(|placed| widget_in(layout, menu.holder, placed));
     if let (Some(placed), Some(widget)) = (menu.placed, widget) {
-        act = widget_items(ui, menu, layout, (placed, widget), received);
+        act = act.or(widget_items(ui, menu, layout, (placed, widget), received));
     }
     ui.separator();
     if ui
@@ -473,6 +501,15 @@ fn items(
                     menu.saving = None;
                 }
             }
+        }
+        if ui
+            .button("Window settings...")
+            .on_hover_text(
+                "This window's own settings: its name, its title, how solid it is, its layer",
+            )
+            .clicked()
+        {
+            act = Some(Act::WindowSettings);
         }
         match &mut menu.saving {
             Some(name) => {
@@ -515,6 +552,27 @@ fn items(
                 }
             });
     }
+    act
+}
+
+/// The items for the line of the game's the menu was opened on, if it was:
+/// *Send lines like this to*, then the streams, `own` among them.
+fn line_items(ui: &mut egui::Ui, menu: &mut Menu, own: &[String]) -> Option<Act> {
+    let line = menu.line.as_ref()?;
+    let mut act = None;
+    if menu.sending {
+        ui.label("Send lines like this to:");
+        act = crate::stream_editor::send_to(ui, Some(&line.shown), own).map(Act::SendLike);
+    } else if ui
+        .button("Send lines like this to...")
+        .on_hover_text(
+            "A stream rule made from this line, its names and numbers loosened, to look over              and save on the Streams page",
+        )
+        .clicked()
+    {
+        menu.sending = true;
+    }
+    ui.separator();
     act
 }
 
@@ -628,8 +686,8 @@ fn kinds(received: &[Widget]) -> Vec<Widget> {
     every
 }
 
-/// The kinds a tab beside widget `placed` could be: of its own tab group
-/// (`Widget::tab_group`), the
+/// The kinds a tab beside widget `placed` could be: of its own kin
+/// (`Widget::kin`), the
 /// story only for the window's own character, and none already beside it.
 pub(super) fn tab_kinds(
     layout: &Layout,

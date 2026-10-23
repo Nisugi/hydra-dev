@@ -170,6 +170,8 @@ pub struct SupervisedSession<C: Connector> {
     sink: Option<SessionSink>,
     /// The player log, and what it captures: each connection feeds it.
     player_log: Option<(crate::PlayerLog, crate::player_log::Capture)>,
+    /// What sorts the lines the player log writes.
+    stream_rules: crate::stream_rules::StreamRules,
     /// The data folder the character's learning is kept in.
     store: Option<std::path::PathBuf>,
     /// Whether a connection has read the stored facts: once a session.
@@ -196,6 +198,7 @@ impl<C: Connector> SupervisedSession<C> {
             recorder: Recorder::new(),
             sink: None,
             player_log: None,
+            stream_rules: crate::stream_rules::StreamRules::default(),
             store: None,
             facts_read: false,
             commands,
@@ -222,8 +225,16 @@ impl<C: Connector> SupervisedSession<C> {
         log: crate::PlayerLog,
         capture: crate::player_log::Capture,
     ) -> Self {
-        self.handle.keep_log(log.clone());
+        self.handle.keep_log(log.clone(), &capture);
         self.player_log = Some((log, capture));
+        self
+    }
+
+    /// Sort the lines the player log writes by `rules`, set as they change
+    /// ([`crate::stream_rules`]), across every connection.
+    #[must_use]
+    pub fn with_stream_rules(mut self, rules: crate::stream_rules::StreamRules) -> Self {
+        self.stream_rules = rules;
         self
     }
 
@@ -321,6 +332,7 @@ impl<C: Connector> SupervisedSession<C> {
                     .map(|(_, capture)| capture.clone())
                     .unwrap_or_default(),
             )
+            .with_stream_rules(self.stream_rules.clone())
             .with_store(self.store.clone(), self.facts_read)
             .with_lich(self.handle.lich.clone());
             let connected_at = tokio::time::Instant::now();
@@ -466,8 +478,17 @@ impl<C: Connector> SupervisedSession<C> {
         if let Some((log, _)) = &self.player_log {
             log.notice("The session has ended.");
         }
-        if let Some(sink) = self.sink.as_mut() {
-            let _ = sink.flush();
+        // The recording finished on a thread of its own: a stalled disk holds
+        // it, not the threads the other characters play on. Counted until it
+        // has, so Hydra waits for it before it exits.
+        if let Some(sink) = self.sink.take() {
+            let live = hydra_net::behind::Live::new();
+            let _ = std::thread::Builder::new()
+                .name("hydra-recording".to_owned())
+                .spawn(move || {
+                    let _live = live;
+                    drop(sink);
+                });
         }
         SupervisedEnd {
             stopped_because,

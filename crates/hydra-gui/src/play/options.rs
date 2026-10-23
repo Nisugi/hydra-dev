@@ -26,12 +26,23 @@ use hydra_ui::story::Hours;
 
 mod bar;
 mod doll;
+mod shelves;
 mod window;
 
 pub(crate) use window::DRAWERS_PAGE;
 
 /// What a widget page's id begins with; the widget's id follows.
 pub(crate) const PREFIX: &str = "widget:";
+
+/// The start of a custom window's own page's id, before the window's id.
+pub(crate) const WINDOW_PREFIX: &str = "widget:window:";
+
+/// The id of custom window `holder`'s own page.
+pub(crate) fn window_page_id(holder: u32) -> String {
+    format!("{WINDOW_PREFIX}{holder}")
+}
+
+pub(crate) use shelves::Shelved;
 
 /// The page id of widget `placed`.
 pub(crate) fn page_id(placed: u32) -> String {
@@ -49,20 +60,37 @@ const FONT: &str = "font";
 /// See [`FONT`].
 const TEXT_SIZE: &str = "text_size";
 
+/// The page's keys for every effects window's font and size.
+const EVERY_FONT: &str = "every_effects_font";
+/// See [`EVERY_FONT`].
+const EVERY_TEXT_SIZE: &str = "every_effects_text_size";
+
 /// A widget's own font and size, as its page shows them: none, the theme's
-/// for its kind.
-fn face_rows(face: Option<&hydra_ui::theme::Face>) -> Vec<Row> {
+/// for its kind; an effects window's, with `every` what every effects
+/// window wears, none of its own is every one's.
+fn face_rows(
+    face: Option<&hydra_ui::theme::Face>,
+    every: Option<&hydra_ui::theme::Face>,
+) -> Vec<Row> {
+    let from = |own: bool, theirs: bool| {
+        (!own && theirs).then(|| crate::widget::effects::FROM_EVERY.to_owned())
+    };
+    let font = face.and_then(|face| face.font.clone());
+    let size = face.and_then(|face| face.size);
+    let every_font = every.and_then(|every| every.font.clone());
+    let every_size = every.and_then(|every| every.size);
     vec![
         Row {
             key: FONT.to_owned(),
             label: "Font".to_owned(),
             help: "This widget's own font, from the fonts folder or the computer's; none, its kind's in the theme.".to_owned(),
             kind: RowKind::Font,
-            value: face
-                .and_then(|face| face.font.clone())
+            value: font
+                .clone()
+                .or_else(|| every_font.clone())
                 .map_or(Value::Unset, Value::Text),
-            here: face.is_some_and(|face| face.font.is_some()),
-            from: None,
+            here: font.is_some(),
+            from: from(font.is_some(), every_font.is_some()),
         },
         Row {
             key: TEXT_SIZE.to_owned(),
@@ -72,13 +100,46 @@ fn face_rows(face: Option<&hydra_ui::theme::Face>) -> Vec<Row> {
                 min: 0.0,
                 max: 48.0,
             },
-            value: face
-                .and_then(|face| face.size)
+            value: size
+                .or(every_size)
                 .map_or(Value::Unset, |size| Value::Text(format!("{size}"))),
-            here: face.is_some_and(|face| face.size.is_some()),
-            from: None,
+            here: size.is_some(),
+            from: from(size.is_some(), every_size.is_some()),
         },
     ]
+}
+
+/// The *Every effects window* rows on an effects window's page, the
+/// character's: how every one draws its rows and its text, the effects it
+/// tracks, and the spell circles' colours, folded.
+fn every_effects_rows(
+    layout: &crate::layout::Layout,
+    tracked: &crate::tracked::TrackedEffects,
+) -> Vec<Row> {
+    let every = &layout.every_effects;
+    let mut rows = vec![heading("Every effects window")];
+    rows.extend(crate::widget::effects::every_rows(&every.rows));
+    rows.extend(
+        face_rows(Some(&every.face), None)
+            .into_iter()
+            .map(|mut row| {
+                let key = if row.key == FONT {
+                    EVERY_FONT
+                } else {
+                    EVERY_TEXT_SIZE
+                };
+                key.clone_into(&mut row.key);
+                row.help = format!(
+                    "Every effects window's {}, unless its own page says; none, the theme's.",
+                    row.label.to_lowercase()
+                );
+                row
+            }),
+    );
+    rows.push(crate::tracked::table(tracked));
+    rows.push(Row::fold("Spell circle colours"));
+    rows.push(crate::widget::circles::row(layout.circles.as_ref()));
+    rows
 }
 
 /// `face` with the page's `key` set `to`, as the page writes it, or back to
@@ -440,6 +501,15 @@ impl Play {
         self.widget_pages_at(pictures, None)
     }
 
+    /// Where each of [`Play::widget_pages`] stands in Settings' list of
+    /// widgets.
+    pub(crate) fn widget_shelves(&self) -> Vec<Shelved> {
+        self.layout
+            .as_ref()
+            .map(shelves::shelves)
+            .unwrap_or_default()
+    }
+
     /// [`Play::widget_pages`], `now` the game's clock (unix seconds) where it
     /// is known: the time of day a page shows as the game's own.
     pub(crate) fn widget_pages_at(&self, pictures: &Pictures, now: Option<u32>) -> Vec<Page> {
@@ -453,45 +523,49 @@ impl Play {
         let mut pages = Vec::new();
         for holder in &layout.holders {
             let window = holder.holds.title();
+            // A custom window's own page, before its widgets': its window's
+            // settings are its own, not theirs.
+            if let Some(title) = window {
+                pages.push(custom_window_page(holder, title, &file));
+            }
             for one in holder.holds.placed() {
                 let mut rows = self.own_rows(layout, one, pictures, now);
                 let indicator =
                     matches!(one.widget, Widget::Indicator(_) | Widget::CustomIndicator);
-                // (the Injuries page's text and window under a heading of
-                // their own, over its statuses' buttons)
-                if one.widget == Widget::Injuries {
-                    rows.push(heading("Text and window"));
+                let effects = one.widget.is_effects_window();
+                // (the Injuries page's text under a heading of its own, over
+                // its statuses' buttons; an effects window's under its bars)
+                if one.widget == Widget::Injuries || effects {
+                    rows.push(heading("Text"));
                 }
                 // An indicator's text is its pill's alone.
                 if indicator {
                     rows.push(heading("Pill text"));
                 }
-                rows.extend(face_rows(layout.faces.get(&one.id)));
+                let every_face = effects.then_some(&layout.every_effects.face);
+                rows.extend(face_rows(layout.faces.get(&one.id), every_face));
                 // Its tab's own, for what can be a tab of a stack.
-                if one.widget.tab_group() == crate::widget::Group::Streams {
+                if one.widget.stacks() {
                     rows.extend(crate::widget::tab::rows(layout.tabs.get(&one.id)));
                     rows.push(crate::widget::tab::bar_row(layout.tab_bar(one.id)));
                     rows.push(crate::widget::tab::look_row(layout.tab_look(one.id)));
                     rows.push(crate::widget::tab::height_row(layout.tab_height(one.id)));
                 }
-                // An indicator's window, set once and seldom again, folded
-                // away under its own rows.
-                if indicator {
+                // A standalone window's, set once and seldom again, folded
+                // away under its widget's rows.
+                if window.is_none() {
                     rows.push(Row::fold("Window"));
+                    rows.extend(window_rows(holder));
                 }
-                rows.push(title_row(holder.untitled));
-                rows.extend(title_look_rows(holder));
-                rows.push(background_row(holder.background));
-                rows.push(layer_row(holder.layer()));
-                // Last, what is the character's, not this indicator's.
+                // Last, what is the character's, not this widget's.
                 if indicator {
                     rows.extend(every_indicator_rows(layout, &one.widget, pictures));
                 }
+                if effects {
+                    rows.extend(every_effects_rows(layout, &self.tracked));
+                }
                 // A custom indicator's page is called by its own name.
-                let name = layout.customs.get(&one.id).map_or_else(
-                    || one.widget.name(),
-                    |custom| std::borrow::Cow::Borrowed(custom.name()),
-                );
+                let name = shelves::called(layout, one);
                 pages.push(Page {
                     id: page_id(one.id),
                     title: window
@@ -503,11 +577,9 @@ impl Play {
                 });
             }
         }
-        // The window's own pages, after its widgets': its title bar and its
-        // arranging, and its drawers.
-        let mut window = layout.title.page(file.clone());
-        window.rows.extend(window::arranging_rows(layout.guides()));
-        pages.push(window);
+        // The window's own pages, after its widgets': its title bar, and its
+        // drawers.
+        pages.push(layout.title.page(file.clone()));
         pages.push(window::drawers_page(&layout.drawers, file));
         pages
     }
@@ -544,25 +616,15 @@ impl Play {
             (Widget::RightHand | Widget::LeftHand | Widget::Prepared | Widget::Reserve, None) => {
                 crate::widget::labels::rows(&one.widget, layout.labels.get(&one.id))
             }
-            (Widget::Timers, None) => {
-                let mut rows = crate::widget::effects::timers_rows(layout.timers.get(&one.id));
-                rows.push(crate::tracked::table(&self.tracked));
-                rows.push(crate::widget::circles::row(layout.circles.as_ref()));
-                rows
-            }
+            (Widget::Timers, None) => crate::widget::effects::timers_rows(
+                layout.timers.get(&one.id),
+                &layout.every_effects.rows,
+            ),
             (Widget::Chip, None) => crate::widget::chip::rows(layout.chips.get(&one.id)),
-            (Widget::Effects(_), None) => {
-                let mut rows = crate::widget::effects::rows_rows(layout.effects.get(&one.id));
-                rows.push(crate::tracked::table(&self.tracked));
-                rows.push(crate::widget::circles::row(layout.circles.as_ref()));
-                rows
-            }
-            (Widget::Missing, None) => {
-                vec![
-                    crate::tracked::table(&self.tracked),
-                    crate::widget::circles::row(layout.circles.as_ref()),
-                ]
-            }
+            (Widget::Effects(_), None) => crate::widget::effects::rows_rows(
+                layout.effects.get(&one.id),
+                &layout.every_effects.rows,
+            ),
             (Widget::Quick, None) => crate::widget::quick::rows(layout.quicks.get(&one.id)),
             (Widget::Hotbar, None) => {
                 crate::widget::hotbar::rows(layout.hotbars.get(&one.id), &self.hotbars.names())
@@ -640,10 +702,10 @@ impl Play {
         dolls.len()
     }
 
-    /// The title of the window widget `placed` is in shown, or hidden for
-    /// `to` off; its strip taken off or given back when next drawn, so what
-    /// it holds stays where it was (`holders.rs`).
-    fn title_change(&mut self, placed: u32, to: Option<&str>) -> Result<String, String> {
+    /// The title of window `holder` shown, or hidden for `to` off; its
+    /// strip taken off or given back when next drawn, so what it holds
+    /// stays where it was (`holders.rs`).
+    fn title_change(&mut self, holder: u32, to: Option<&str>) -> Result<String, String> {
         let shown = match to {
             None => true,
             Some(to) => on_off(to)?,
@@ -651,13 +713,8 @@ impl Play {
         let holder = self
             .layout
             .as_mut()
-            .and_then(|layout| {
-                layout
-                    .holders
-                    .iter_mut()
-                    .find(|holder| holder.holds.placed().any(|one| one.id == placed))
-            })
-            .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+            .and_then(|layout| layout.holders.iter_mut().find(|found| found.id == holder))
+            .ok_or_else(|| "That window is no longer there.".to_owned())?;
         let was = holder.shows_title(false);
         holder.untitled = !shown;
         if holder.shows_title(false) != was {
@@ -673,6 +730,36 @@ impl Play {
         })
     }
 
+    /// `key` set to `to` on custom window `holder`'s own page: its name, its
+    /// title shown or hidden, its title's colour and size, how solid it is,
+    /// its layer. What was done.
+    fn custom_window_change(
+        &mut self,
+        holder: u32,
+        key: &str,
+        to: Option<&str>,
+    ) -> Result<String, String> {
+        if key == TITLED {
+            return self.title_change(holder, to);
+        }
+        let layout = self
+            .layout
+            .as_mut()
+            .ok_or_else(|| "The window has no layout yet.".to_owned())?;
+        let said = if key == WINDOW_NAME {
+            let name = to
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .ok_or_else(|| "A window needs a name.".to_owned())?;
+            layout.rename(holder, name);
+            format!("The window is called {name}.")
+        } else {
+            holder_change(layout, holder, key, to)?
+        };
+        self.save();
+        Ok(said)
+    }
+
     /// `key` set to `to` on one of the play window's own pages -- *Window*,
     /// its title bar and its arranging, or *Drawers* -- or back to its
     /// own, and the layout kept. What was done.
@@ -683,11 +770,6 @@ impl Play {
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
         let said = if page == DRAWERS_PAGE {
             window::drawers_set(&mut layout.drawers, key, to)?
-        } else if window::is_arranging(key) {
-            let mut guides = layout.guides();
-            let said = window::arranging_set(&mut guides, key, to)?;
-            layout.set_guides(guides);
-            said
         } else {
             layout.title.set(key, to)?
         };
@@ -703,6 +785,12 @@ impl Play {
     ) -> Result<String, String> {
         if page == super::titlebar::PAGE || page == DRAWERS_PAGE {
             return self.window_change(page, key, to);
+        }
+        if let Some(holder) = page.strip_prefix(WINDOW_PREFIX) {
+            let holder = holder
+                .parse::<u32>()
+                .map_err(|_| format!("There is no {page} page."))?;
+            return self.custom_window_change(holder, key, to);
         }
         let placed = page
             .strip_prefix(PREFIX)
@@ -721,29 +809,11 @@ impl Play {
             .layout
             .as_mut()
             .ok_or_else(|| "The window has no layout yet.".to_owned())?;
-        // The character's too: what every indicator follows.
-        if crate::widget::status::is_every(key) {
-            crate::widget::status::every_set(&mut layout.every_indicator, key, to)?;
+        // The character's too, not the widget's.
+        if let Some(said) = character_change(layout, key, to) {
+            let said = said?;
             self.save();
-            return Ok("Every indicator: changed.".to_owned());
-        }
-        // The character's too: the style every indicator wears.
-        if key == INDICATOR_STYLE {
-            layout.indicator_style = to
-                .map(str::trim)
-                .filter(|style| !style.is_empty())
-                .map(str::to_owned);
-            self.save();
-            return Ok("Indicator style: changed, for every indicator.".to_owned());
-        }
-        // The character's too: the circles' colours every effect list wears.
-        if key == crate::widget::circles::TABLE {
-            layout.circles = match to {
-                Some(written) => Some(crate::widget::circles::read(written)?),
-                None => None,
-            };
-            self.save();
-            return Ok("Spell circle colours: changed.".to_owned());
+            return Ok(said);
         }
         let widget = layout
             .placed()
@@ -751,13 +821,19 @@ impl Play {
             .find(|one| one.id == placed)
             .map(|one| one.widget.clone())
             .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        let holder = layout
+            .holders
+            .iter()
+            .find(|holder| holder.holds.placed().any(|one| one.id == placed))
+            .map(|holder| holder.id)
+            .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
         if [BACKGROUND, LAYER, TITLE_COLOR, TITLE_SIZE].contains(&key) {
-            let said = window_change(layout, placed, key, to)?;
+            let said = holder_change(layout, holder, key, to)?;
             self.save();
             return Ok(said);
         }
         if key == TITLED {
-            return self.title_change(placed, to);
+            return self.title_change(holder, to);
         }
         // The cell's, not the tab's: every tab of the cell shares its strip.
         if [
@@ -920,7 +996,7 @@ fn layout_change(
         Widget::Effects(_) => keep(
             &mut layout.effects,
             placed,
-            &crate::widget::effects::EffectRows::default(),
+            &crate::widget::effects::OwnRows::default(),
             |look| crate::widget::effects::rows_set(look, key, to),
         )?,
         Widget::Chip => keep(
@@ -990,24 +1066,62 @@ fn keep<T: Clone + PartialEq>(
 /// The key of a widget page's row for its window's title.
 const TITLED: &str = "titled";
 
-/// The window that holds the widget `placed`, its row `key` set `to`, a
-/// percent for its background, on or off for on top, a colour or a size
-/// for its title: what was done.
+/// `key` set to `to` when it is one of the character's own rows on a
+/// widget's page -- what every effects window or every indicator follows,
+/// the style every indicator wears, the circles' colours every effect list
+/// wears: what was done; none when it is not one.
+fn character_change(
+    layout: &mut crate::layout::Layout,
+    key: &str,
+    to: Option<&str>,
+) -> Option<Result<String, String>> {
+    let done = |said: &str| Ok(said.to_owned());
+    Some(if crate::widget::effects::is_every(key) {
+        crate::widget::effects::every_set(&mut layout.every_effects.rows, key, to)
+            .and_then(|()| done("Every effects window: changed."))
+    } else if key == EVERY_FONT || key == EVERY_TEXT_SIZE {
+        let face_key = if key == EVERY_FONT { FONT } else { TEXT_SIZE };
+        face_set(&mut layout.every_effects.face, face_key, to)
+            .and_then(|()| done("Every effects window: changed."))
+    } else if crate::widget::status::is_every(key) {
+        crate::widget::status::every_set(&mut layout.every_indicator, key, to)
+            .and_then(|()| done("Every indicator: changed."))
+    } else if key == INDICATOR_STYLE {
+        layout.indicator_style = to
+            .map(str::trim)
+            .filter(|style| !style.is_empty())
+            .map(str::to_owned);
+        done("Indicator style: changed, for every indicator.")
+    } else if key == crate::widget::circles::TABLE {
+        match to.map(crate::widget::circles::read).transpose() {
+            Ok(circles) => {
+                layout.circles = circles;
+                done("Spell circle colours: changed.")
+            }
+            Err(why) => Err(why),
+        }
+    } else {
+        return None;
+    })
+}
+
+/// Window `holder`, its row `key` set `to`: a percent for its background,
+/// a layer, a colour or a size for its title. What was done.
 ///
 /// # Errors
 ///
-/// The widget is no longer in the window, or `to` does not read.
-fn window_change(
+/// The window is no longer there, or `to` does not read.
+fn holder_change(
     layout: &mut crate::layout::Layout,
-    placed: u32,
+    holder: u32,
     key: &str,
     to: Option<&str>,
 ) -> Result<String, String> {
     let holder = layout
         .holders
         .iter_mut()
-        .find(|holder| holder.holds.placed().any(|one| one.id == placed))
-        .ok_or_else(|| "That widget is no longer in the window.".to_owned())?;
+        .find(|found| found.id == holder)
+        .ok_or_else(|| "That window is no longer there.".to_owned())?;
     if key == TITLE_COLOR || key == TITLE_SIZE {
         return title_look_change(holder, key, to);
     }
@@ -1216,6 +1330,54 @@ fn layer_row(layer: u8) -> Row {
         value: Value::Text(layer.to_string()),
         here: layer > 0,
         from: None,
+    }
+}
+
+/// The rows of how window `holder` is drawn: its title shown, its title's
+/// colour and size, how solid it is, its layer.
+fn window_rows(holder: &crate::layout::Holder) -> Vec<Row> {
+    let mut rows = vec![title_row(holder.untitled)];
+    rows.extend(title_look_rows(holder));
+    rows.push(background_row(holder.background));
+    rows.push(layer_row(holder.layer()));
+    rows
+}
+
+/// The key of a custom window's page row for its name.
+const WINDOW_NAME: &str = "window_name";
+
+/// Custom window `holder`'s own page, called `title`: its name, and how
+/// its window is drawn. Its widgets' pages leave these to it.
+fn custom_window_page(holder: &crate::layout::Holder, title: &str, file: &str) -> Page {
+    let mut rows = vec![Row {
+        key: WINDOW_NAME.to_owned(),
+        label: "Name".to_owned(),
+        help: "The window's name: on its title, and in this list.".to_owned(),
+        kind: RowKind::Text,
+        value: Value::Text(title.to_owned()),
+        here: false,
+        from: None,
+    }];
+    rows.extend(window_rows(holder));
+    // Said of the window itself, not of a widget's window.
+    for row in &mut rows {
+        let label = match row.key.as_str() {
+            TITLED => "Show its title",
+            TITLE_COLOR => "Title colour",
+            TITLE_SIZE => "Title size",
+            BACKGROUND => "Background",
+            LAYER => "Layer",
+            _ => continue,
+        };
+        label.clone_into(&mut row.label);
+    }
+    Page {
+        id: window_page_id(holder.id),
+        title: title.to_owned(),
+        file: file.to_owned(),
+        takes: "at once".to_owned(),
+        problem: None,
+        rows,
     }
 }
 

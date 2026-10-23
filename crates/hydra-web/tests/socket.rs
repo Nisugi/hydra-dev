@@ -228,7 +228,7 @@ async fn a_launch_is_asked_as_the_hub_asks_it() {
     next(&mut socket, "welcome").await;
     say(&mut socket, json!({"t": "launch", "name": "Other"})).await;
     let said = next(&mut socket, "said").await;
-    assert_eq!(said["text"], "Asked: Add(\"Other\")");
+    assert_eq!(said["text"], "Asked: AddHeadless(\"Other\")");
     say(&mut socket, json!({"t": "launch_team", "name": "Hunt"})).await;
     let said = next(&mut socket, "said").await;
     assert_eq!(said["text"], "Asked: LaunchTeam(\"Hunt\")");

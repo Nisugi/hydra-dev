@@ -43,7 +43,7 @@ pub(crate) enum LayoutAsk {
     NewCustom,
     /// The layout laid out afresh.
     Afresh,
-    /// Settings at the window's own page: its title bar and its arranging.
+    /// Settings at the window's title bar's page.
     Settings,
 }
 
@@ -52,21 +52,41 @@ pub(crate) enum Place<'a> {
     /// The hub's header: *Performance*, `perf` whether it is on.
     Hub { perf: bool },
     /// A play window's title bar: its *Layout* entries, Arrange and Lock
-    /// switching `arranging` and `locked` at once.
+    /// switching `arranging` and `locked` at once, and the arranging
+    /// `guides` set there.
     Play {
         arranging: &'a mut bool,
         locked: &'a mut bool,
+        guides: &'a mut crate::layout::Guides,
     },
 }
 
 /// What *Pair* is for, as its hover says.
 const PAIR: &str = "The web page's address, and a code a phone scans to open it";
 
+/// A menu's button named `name`, its menu drawn by `inside` while open:
+/// a switch flipped in it leaves it open, and an entry that opens something
+/// closes it itself (`Ui::close`); a click outside it, or Escape, closes it
+/// too. Its lists open as it does. What `inside` gave, while open.
+pub(crate) fn menu_button<R>(
+    ui: &mut egui::Ui,
+    name: &str,
+    inside: impl FnOnce(&mut egui::Ui) -> R,
+) -> Option<R> {
+    let config = egui::containers::menu::MenuConfig::new()
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+    egui::containers::menu::MenuButton::new(name)
+        .config(config)
+        .ui(ui, inside)
+        .1
+        .map(|shown| shown.inner)
+}
+
 /// The Menu's button at `place`, its entries in the order read when opened,
 /// and what one chosen asked.
 pub(crate) fn show(ui: &mut egui::Ui, place: Place<'_>) -> Option<Choice> {
     let mut asked = None;
-    ui.menu_button("Menu", |ui| {
+    menu_button(ui, "Menu", |ui| {
         ui.menu_button("Editors", |ui| {
             for editor in Editor::ALL {
                 let choice = Choice::Editor(editor);
@@ -74,9 +94,13 @@ pub(crate) fn show(ui: &mut egui::Ui, place: Place<'_>) -> Option<Choice> {
             }
         });
         match place {
-            Place::Play { arranging, locked } => {
+            Place::Play {
+                arranging,
+                locked,
+                guides,
+            } => {
                 ui.menu_button("Layout", |ui| {
-                    if let Some(ask) = layout_entries(ui, arranging, locked) {
+                    if let Some(ask) = layout_entries(ui, (arranging, locked), guides) {
                         asked = Some(Choice::Layout(ask));
                     }
                 });
@@ -96,7 +120,6 @@ pub(crate) fn show(ui: &mut egui::Ui, place: Place<'_>) -> Option<Choice> {
                     .changed()
                 {
                     asked = Some(Choice::Performance(on));
-                    ui.close();
                 }
             }
         }
@@ -146,11 +169,12 @@ fn entry(
 
 /// A play window's *Layout* entries, in a menu: a widget or a custom window
 /// added, the layout laid out afresh, Arrange and Lock switched at once,
-/// and the window's own page in Settings. What one asked of the window.
+/// the arranging `guides` set, and the title bar's page in Settings. What
+/// one asked of the window.
 pub(crate) fn layout_entries(
     ui: &mut egui::Ui,
-    arranging: &mut bool,
-    locked: &mut bool,
+    (arranging, locked): (&mut bool, &mut bool),
+    guides: &mut crate::layout::Guides,
 ) -> Option<LayoutAsk> {
     let mut asked = None;
     let mut ask = |ui: &mut egui::Ui, (name, hover): (&str, &str), what: LayoutAsk| {
@@ -181,13 +205,65 @@ pub(crate) fn layout_entries(
     });
     ui.checkbox(locked, "Lock")
         .on_hover_text("Keep every window where it is: none is dragged or resized");
+    guide_sliders(ui, guides);
     ui.separator();
     let settings = (
-        "Layout settings...",
-        "Settings at this window's own page: its title bar, the grid, its lines and the veil",
+        "Title bar settings...",
+        "Settings at this window's title bar: what each side of it shows",
     );
     ask(ui, settings, LayoutAsk::Settings);
     asked
+}
+
+/// The arranging `guides`, each on a slider, set as it moves, with a mark
+/// to put it back where it is not Hydra's own: the grid's pitch, how
+/// strongly its lines show, the veil over a custom window's cells.
+fn guide_sliders(ui: &mut egui::Ui, guides: &mut crate::layout::Guides) {
+    let plain = crate::layout::Guides::default();
+    let sliders = [
+        (
+            "Grid",
+            "What the windows' edges snap to, in points; 0 for none. Shift while dragging \
+             snaps to nothing.",
+            &mut guides.grid,
+            plain.grid,
+            64.0,
+        ),
+        (
+            "Grid lines",
+            "How strongly the grid shows while something is dragged, in percent.",
+            &mut guides.lines,
+            plain.lines,
+            100.0,
+        ),
+        (
+            "Veil",
+            "How much the wash over a custom window's cells hides while arranging, in \
+             percent; 0 to see what they hold.",
+            &mut guides.veil,
+            plain.veil,
+            100.0,
+        ),
+    ];
+    for (name, hover, now, was, most) in sliders {
+        ui.horizontal(|ui| {
+            ui.add(
+                egui::Slider::new(now, 0.0..=most)
+                    .step_by(1.0)
+                    .fixed_decimals(0)
+                    .text(name),
+            )
+            .on_hover_text(hover);
+            if (*now - was).abs() > f32::EPSILON
+                && ui
+                    .small_button("\u{21ba}")
+                    .on_hover_text("Back to Hydra's own")
+                    .clicked()
+            {
+                *now = was;
+            }
+        });
+    }
 }
 
 #[cfg(test)]

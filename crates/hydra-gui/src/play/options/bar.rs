@@ -1,6 +1,6 @@
 //! A bar widget's page: its rows and a change to its look.
 
-use hydra_ui::settings::{Row, RowKind, Value};
+use hydra_ui::settings::{Column, Row, RowKind, Value};
 
 use super::{FILLS, PLACES, Pictures, art_choice, choice, on_off, rim_or_vessel_choice};
 use crate::bar::Track;
@@ -144,10 +144,10 @@ fn thresholds_row(now: &Look, default: &Look) -> Row {
     Row {
         key: THRESHOLDS.to_owned(),
         label: "Colour by how full".to_owned(),
-        help: "From each percent up, the bar fills in that row's colour, #rrggbb, until a \
-               higher row's percent; below them all, its Colour. As many rows as you like."
+        help: "From each percent up, the bar fills in that row's colour until a higher \
+               row's percent; below them all, its Colour. As many rows as you like."
             .to_owned(),
-        kind: RowKind::Table(vec!["From %".to_owned(), "Colour".to_owned()]),
+        kind: RowKind::Table(vec![Column::words("From %"), Column::colour("Colour")]),
         value: Value::Table(
             now.thresholds
                 .iter()

@@ -146,7 +146,7 @@ enum Halt {
 
 /// Say `text` on `handle`.
 fn say(handle: &SessionHandle, kind: NoticeKind, text: impl Into<String>) {
-    handle.say_unlogged(Notice::line(kind, text).answering());
+    handle.say(Notice::line(kind, text).answering());
 }
 
 /// Cast `request` on `handle` by `settings`, until done or `stop`.

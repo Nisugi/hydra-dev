@@ -137,11 +137,11 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
             return None;
         }
         let say = |kind, text: String| {
-            handle.say_unlogged(Notice::line(kind, text).answering());
+            handle.say(Notice::line(kind, text).answering());
         };
         match asked(rest) {
             Asked::Shown => say(NoticeKind::Info, shown(&roster_name)),
-            Asked::Help => handle.say_unlogged(
+            Asked::Help => handle.say(
                 Notice::table(
                     NoticeKind::Info,
                     HELP.iter().map(|&line| line.to_owned()).collect(),

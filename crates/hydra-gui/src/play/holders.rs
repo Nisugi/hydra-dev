@@ -235,6 +235,7 @@ impl Play {
             circles: layout.circles.as_ref(),
             indicator_style: layout.indicator_style.as_ref(),
             every_indicator: &layout.every_indicator,
+            every_effects: &layout.every_effects,
             aims: &layout.aims,
             remembered_aim: self.remembered.aim.as_deref(),
             labels: &layout.labels,

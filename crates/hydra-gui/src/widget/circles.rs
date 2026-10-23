@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use hydra_model::spells;
-use hydra_ui::settings::{Row, RowKind, Value};
+use hydra_ui::settings::{Column, Row, RowKind, Value};
 
 /// The circles' colours, by circle number.
 pub(crate) type Circles = BTreeMap<u16, [u8; 3]>;
@@ -56,28 +56,45 @@ pub(crate) fn color(circles: &Circles, effect: &str) -> Option<[u8; 3]> {
     circles.get(&spell.circle()).copied()
 }
 
-/// The table row: each circle by name and its colour.
+/// What a player calls circle `circle`: its name, and the hundreds its
+/// spells are numbered in: `Minor Spirit (100s)`, `Council of Light
+/// (9900s)`.
+pub(crate) fn called(circle: u16) -> String {
+    let hundreds = u32::from(circle) * 100;
+    spells::circle_name(circle).map_or_else(
+        || format!("{hundreds}s"),
+        |name| format!("{name} ({hundreds}s)"),
+    )
+}
+
+/// Every circle the spell table names, for the table's Circle column: each
+/// its number and what a player calls it.
+fn choices() -> Vec<(String, String)> {
+    (1..=99)
+        .filter(|circle| spells::circle_name(*circle).is_some())
+        .map(|circle| (circle.to_string(), called(circle)))
+        .collect()
+}
+
+/// The table row: each circle, picked from those there are, and its
+/// colour.
 pub(crate) fn row(circles: Option<&Circles>) -> Row {
     let palette = palette();
     let now = circles.unwrap_or(&palette);
     Row {
         key: TABLE.to_owned(),
-        label: "Spell circle colours".to_owned(),
-        help: "A bar in its spell's circle's colour, #rrggbb, when the effect is a spell \
-               of a circle listed; the circle by name or number. Shared by every effect \
-               list. A tracked effect's own colour comes first; a circle not listed \
-               leaves the list's colour."
+        label: "By circle".to_owned(),
+        help: "A bar in its spell's circle's colour, when the effect is a spell of a \
+               circle listed. Shared by every effects window. A tracked effect's own \
+               colour comes first; a circle not listed leaves the list's colour."
             .to_owned(),
-        kind: RowKind::Table(vec!["Circle".to_owned(), "Colour".to_owned()]),
+        kind: RowKind::Table(vec![
+            Column::choice("Circle", choices()),
+            Column::colour("Colour"),
+        ]),
         value: Value::Table(
             now.iter()
-                .map(|(circle, color)| {
-                    vec![
-                        spells::circle_name(*circle)
-                            .map_or_else(|| circle.to_string(), str::to_owned),
-                        crate::menu::hex(*color),
-                    ]
-                })
+                .map(|(circle, color)| vec![circle.to_string(), crate::menu::hex(*color)])
                 .collect(),
         ),
         here: circles.is_some(),
@@ -142,7 +159,23 @@ mod tests {
         assert!(read_err("[[\"Wizard\",\"red\"]]").contains("#rrggbb"));
         let row = row(None);
         assert!(!row.here);
-        assert!(matches!(&row.value, Value::Table(rows) if rows.iter().any(|r| r[0] == "Wizard")));
+        assert!(matches!(&row.value, Value::Table(rows) if rows.iter().any(|r| r[0] == "9")));
+    }
+
+    /// A circle is offered by its name and the hundreds its spells are
+    /// numbered in, the societies' among them.
+    #[test]
+    fn a_circle_is_called_by_its_hundreds() {
+        assert_eq!(called(1), "Minor Spirit (100s)");
+        assert_eq!(called(16), "Paladin (1600s)");
+        assert_eq!(called(99), "Council of Light (9900s)");
+        let offered = choices();
+        assert!(offered.contains(&("9".to_owned(), "Wizard (900s)".to_owned())));
+        assert!(offered.contains(&("97".to_owned(), "Guardians of Sunfist (9700s)".to_owned())));
+        assert!(
+            offered.iter().all(|(number, _)| number != "13"),
+            "no name, not offered"
+        );
     }
 
     fn read_err(written: &str) -> String {

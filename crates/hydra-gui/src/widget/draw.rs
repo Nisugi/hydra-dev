@@ -445,12 +445,13 @@ pub(super) fn draw(
         Widget::Timers => {
             let mut clicked = None;
             let look = chosen.timers.clone().unwrap_or_default();
+            let rows = chosen.effects.clone().unwrap_or_default();
             scrolled(ui, &mut |ui| {
                 clicked = super::effects::timers(
                     ui,
                     state,
                     (chosen.tracked.as_ref(), chosen.circles.as_ref()),
-                    &look,
+                    (&look, &rows),
                 );
             });
             return clicked;

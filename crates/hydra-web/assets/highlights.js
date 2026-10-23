@@ -20,8 +20,6 @@ const NEW = {
   line: false,
   squelch: false,
   substitute: "",
-  redirect: "",
-  copy: false,
   sound: "",
   alert: null,
   notify: null,
@@ -281,8 +279,6 @@ export class HighlightEditor {
     $("hl-line").checked = form.line;
     $("hl-squelch").checked = form.squelch;
     $("hl-substitute").value = form.substitute;
-    $("hl-redirect").value = form.redirect;
-    $("hl-copy").checked = form.copy;
     for (const [key, box, input] of [
       ["alert", "hl-alert-on", "hl-alert"],
       ["notify", "hl-notify-on", "hl-notify"],
@@ -394,8 +390,6 @@ export class HighlightEditor {
       line: $("hl-line").checked,
       squelch: $("hl-squelch").checked,
       substitute: $("hl-substitute").value,
-      redirect: $("hl-redirect").value.trim(),
-      copy: $("hl-copy").checked,
       sound: $("hl-sound").value,
       alert: given("hl-alert-on", "hl-alert"),
       notify: given("hl-notify-on", "hl-notify"),

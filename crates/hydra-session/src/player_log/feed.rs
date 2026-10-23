@@ -1,43 +1,49 @@
 //! One connection's feed into the player log: what is captured, and what a
 //! line is tagged once its chunk is understood.
 //!
-//! A goal of the log is a combat feed separable from the main feed: with
-//! enough definitions, a blob is classified as combat when it contains one of
-//! them.
+//! A line is tagged where the game sent it, and after that where the stream
+//! rules put it ([`crate::stream_rules`]): the built-in rule puts each main
+//! line of a chunk with fighting in it in `combat`, so the combat feed reads
+//! apart from the rest.
 //!
 //! # A line's class is not known when the line ends
 //!
 //! The blob is the model's prompt-to-prompt chunk, and the combat tracker
 //! classifies it when the prompt closes it. So the feed **holds a chunk's
 //! lines and writes them at the prompt**, when the actor can say whether the
-//! chunk produced combat facts. Everything is held, not only the main
-//! window's lines, so the file stays in the order things happened; each line
-//! keeps the stamp of the moment it arrived.
+//! chunk had fighting in it and which lines the reader marked. Everything is
+//! held, not only the main window's lines, so the file stays in the order
+//! things happened; each line keeps the stamp of the moment it arrived.
 //!
 //! # The tag: `source/class`
 //!
 //! A line from a combat chunk is tagged `main/combat`. **The class never
 //! replaces the source**: `main` is where the game sent it, `combat` is what
-//! our definitions made of it. A chunk the definitions miss stays `main`.
+//! the rules made of it. A line no rule matches stays `main`. A command, a
+//! readout, is never sorted.
 //!
-//! # Capture is configurable because a feed costs disk
+//! # Every feed a player reads is written
 //!
-//! [`Capture`] decides what is WRITTEN; filtering what is SHOWN is the
-//! reader's. Every feed is available. The readouts -- streams the game clears
-//! and rewrites whole -- default to off, and when on are written **only when
-//! they change**. A character's choice of feeds is its settings file's
-//! ([`LogSettings`]), from the settings menu's *Player log* page.
+//! [`Capture`] decides what is WRITTEN; what is SHOWN is the reader's
+//! choice alone. A player has no choice of what is written: a feed left out
+//! is a hole no reader can fill, and the feeds cost little beside the story.
+//! The readouts -- streams the game clears and rewrites whole -- are left
+//! out, the connection's recording keeping them; a capture that asks for
+//! one writes it **only when it changes**.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use hydra_protocol::frame::Frame;
 
+use hydra_model::state::combat::LineMark;
+
 use super::links::{self, Does, LogLink};
 use super::{COMMANDS, LogLine, MAIN, PlayerLog, READOUTS};
+use crate::stream_rules::{Line, SortedLine, StreamRules};
 
-/// The class given to every main-window line of a chunk that produced combat
-/// facts.
-pub const COMBAT: &str = "combat";
+/// The class the built-in stream rule gives every main-window line of a
+/// chunk with fighting in it.
+pub const COMBAT: &str = crate::stream_rules::COMBAT;
 
 /// A chunk is written unclassified once it holds this many lines: the login
 /// burst and a long `look` in a crowded room run far past anything a combat
@@ -87,18 +93,22 @@ impl Capture {
     /// Whether a feed is written.
     #[must_use]
     pub fn wants(&self, feed: &str) -> bool {
+        // A command under its sender is the commands' feed.
+        let feed = if super::sender(feed).is_some() {
+            COMMANDS
+        } else {
+            feed
+        };
         !self.off.contains(feed)
     }
 }
 
 /// The player log's section of a character's settings
-/// ([`crate::settings_store`]): which feeds are written, how closed days are
-/// kept, and for how long.
+/// ([`crate::settings_store`]): how closed days are kept, and for how long.
+/// A file that still names feeds to write or not, as players once chose,
+/// is read without them: every feed is written.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct LogSettings {
-    /// Feed tag to on or off, over each feed's default.
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub feeds: std::collections::BTreeMap<String, bool>,
     /// How closed days are kept; monthly when the file does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<super::archive::Archive>,
@@ -109,17 +119,6 @@ pub struct LogSettings {
 
 /// The name of [`LogSettings`]' section.
 pub const SECTION: &str = "player_log";
-
-impl Capture {
-    /// This capture with a character's choices laid over it.
-    #[must_use]
-    pub fn with(self, settings: &LogSettings) -> Self {
-        settings
-            .feeds
-            .iter()
-            .fold(self, |capture, (feed, on)| capture.set(feed, *on))
-    }
-}
 
 /// The tag a stream's lines are logged under: the main window's id on the
 /// wire is the empty string, which is no use to someone grepping a file.
@@ -138,11 +137,17 @@ struct Held {
 }
 
 /// One connection's feed: owned by the actor, which hands it each frame,
-/// each command sent, and each prompt's verdict.
+/// each command sent, and each prompt's verdict. It sorts each chunk's lines
+/// by the stream rules whether or not it writes them, for the windows.
 #[derive(Debug)]
 pub struct Feed {
-    log: PlayerLog,
+    /// Where its lines are written; `None`, nowhere.
+    log: Option<PlayerLog>,
     capture: Capture,
+    /// What sorts its lines.
+    rules: StreamRules,
+    /// The lines the rules sorted since last taken.
+    sorted: Vec<SortedLine>,
     /// Each stream's line under way, as text, and its links.
     unfinished: BTreeMap<String, (String, Vec<LogLink>)>,
     held: Vec<Held>,
@@ -151,16 +156,35 @@ pub struct Feed {
 }
 
 impl Feed {
-    /// A feed writing to `log` what `capture` wants, with nothing held.
+    /// A feed writing to `log` what `capture` wants, its lines sorted by
+    /// `rules`, with nothing held; with no log, sorting alone.
     #[must_use]
-    pub fn new(log: PlayerLog, capture: Capture) -> Self {
+    pub fn new(log: Option<PlayerLog>, capture: Capture, rules: StreamRules) -> Self {
         Self {
             log,
             capture,
+            rules,
+            sorted: Vec::new(),
             unfinished: BTreeMap::new(),
             held: Vec::new(),
             written: BTreeMap::new(),
         }
+    }
+
+    /// Sort its lines by `rules` from now on.
+    pub(crate) fn set_rules(&mut self, rules: StreamRules) {
+        self.rules = rules;
+    }
+
+    /// Write to `log` what `capture` wants from now on; `None`, nowhere.
+    pub(crate) fn write_to(&mut self, log: Option<PlayerLog>, capture: Capture) {
+        self.log = log;
+        self.capture = capture;
+    }
+
+    /// The lines the rules sorted since last asked, in order.
+    pub fn take_sorted(&mut self) -> Vec<SortedLine> {
+        std::mem::take(&mut self.sorted)
     }
 
     /// One frame the game sent: its text gathered into lines, each held
@@ -203,11 +227,11 @@ impl Feed {
         }
     }
 
-    /// One command, as it went to the game.
-    pub fn command(&mut self, line: &str) {
+    /// One command, as it went to the game, under who sent it.
+    pub fn command(&mut self, line: &str, origin: crate::Origin) {
         let text = line.trim_end_matches(['\r', '\n']);
         if !text.is_empty() {
-            self.hold(COMMANDS, text, Vec::new());
+            self.hold(&super::command_tag(origin), text, Vec::new());
         }
     }
 
@@ -219,29 +243,65 @@ impl Feed {
             links,
         });
         if self.held.len() >= MAX_HELD {
-            self.close(false);
+            self.close(false, &[]);
         }
     }
 
-    /// The prompt closed the chunk: write what was held. `combat` is whether
-    /// the chunk produced combat facts; only the main window's lines take the
-    /// class -- a thought that arrived mid-swing is someone else's words.
-    pub fn close(&mut self, combat: bool) {
-        let held: Vec<Held> = std::mem::take(&mut self.held)
-            .into_iter()
-            .filter(|line| self.capture.wants(&line.feed))
-            .collect();
-        let unchanged = self.unchanged_readouts(&held);
+    /// The prompt closed the chunk: write what was held, each line sorted by
+    /// the stream rules. `fighting` is whether the chunk had fighting in it
+    /// ([`crate::stream_rules::fought`]), and `marks` the lines the combat
+    /// reader marked, by their text.
+    pub fn close(&mut self, fighting: bool, marks: &[LineMark]) {
+        let held = std::mem::take(&mut self.held);
+        let rules = self.rules.current();
+        // Each line sorted, written or not: the windows are told.
+        let mut kept = Vec::with_capacity(held.len());
         for line in held {
+            // A command is sorted by who sent it, a readout is no line.
+            let sortable =
+                !line.feed.starts_with(COMMANDS) && !READOUTS.contains(&line.feed.as_str());
+            let marked = || {
+                let text = line.text.trim();
+                marks.iter().any(|mark| mark.text.trim() == text)
+            };
+            let sorted = sortable
+                .then(|| {
+                    rules.sort(&Line {
+                        stream: &line.feed,
+                        text: &line.text,
+                        links: &line.links,
+                        fighting,
+                        marked: marked(),
+                    })
+                })
+                .flatten()
+                .filter(|sorted| sorted.to != line.feed);
+            if let Some(sorted) = sorted {
+                self.sorted.push(SortedLine {
+                    stream: line.feed.clone(),
+                    text: line.text.clone(),
+                    to: sorted.to.to_owned(),
+                    copy: sorted.copy,
+                });
+            }
+            if self.log.is_some() && self.capture.wants(&line.feed) {
+                kept.push((line, sorted.map(|sorted| sorted.to.to_owned())));
+            }
+        }
+        let Some(log) = self.log.clone() else {
+            return;
+        };
+        let held: Vec<&Held> = kept.iter().map(|(line, _)| line).collect();
+        let unchanged = self.unchanged_readouts(&held);
+        for (line, to) in kept {
             if unchanged.contains(&line.feed) {
                 continue;
             }
-            let stream = if combat && line.feed == MAIN {
-                format!("{}/{COMBAT}", line.feed)
-            } else {
-                line.feed
+            let stream = match to {
+                Some(to) => format!("{}/{to}", line.feed),
+                None => line.feed,
             };
-            self.log.record(LogLine {
+            log.record(LogLine {
                 at: line.at,
                 stream,
                 text: line.text,
@@ -254,7 +314,7 @@ impl Feed {
     /// A readout arrives whole, with no prompt inside it, so a chunk's lines
     /// for one readout ARE its snapshot. Remembers the new snapshot for the
     /// ones that did change.
-    fn unchanged_readouts(&mut self, held: &[Held]) -> BTreeSet<String> {
+    fn unchanged_readouts(&mut self, held: &[&Held]) -> BTreeSet<String> {
         let mut snapshots: BTreeMap<&str, Vec<String>> = BTreeMap::new();
         for line in held {
             if READOUTS.contains(&line.feed.as_str()) {
@@ -280,6 +340,6 @@ impl Drop for Feed {
     /// A connection that ends mid-chunk still logs what it saw: the last lines
     /// before a drop are the ones a reader goes looking for.
     fn drop(&mut self) {
-        self.close(false);
+        self.close(false, &[]);
     }
 }

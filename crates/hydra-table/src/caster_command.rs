@@ -109,7 +109,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> crate::comma
             Ok(lines) => Notice::prose(NoticeKind::Info, lines),
             Err(why) => Notice::line(NoticeKind::Error, format!("Caster: {why}")),
         };
-        handle.say_unlogged(notice.answering());
+        handle.say(notice.answering());
         Some(Claimed::Done)
     })
 }

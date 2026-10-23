@@ -34,7 +34,7 @@ pub(crate) fn family(handle: SessionHandle, roster_name: String) -> Handler {
                 Ok(lines) => Notice::linked(NoticeKind::Info, hydra_combat_log::linked(&lines)),
                 Err(why) => Notice::line(NoticeKind::Error, format!("Combat: {why}")),
             };
-            handle.say_unlogged(notice.answering());
+            handle.say(notice.answering());
         });
         Some(Claimed::Done)
     })
@@ -48,7 +48,7 @@ pub(crate) fn start_recording(handle: &SessionHandle, who: hydra_ledger::Who) {
     };
     let teller = handle.clone();
     let tell: hydra_combat_log::Teller = Arc::new(move |hunt| {
-        teller.say_unlogged(Notice::linked(
+        teller.say(Notice::linked(
             NoticeKind::Info,
             vec![vec![
                 Span::plain(format!("Hunt #{hunt} over. ")),
@@ -57,7 +57,7 @@ pub(crate) fn start_recording(handle: &SessionHandle, who: hydra_ledger::Who) {
         ));
     });
     if let Err(e) = hydra_combat_log::start(handle, ledger, who, tell) {
-        handle.say_unlogged(Notice::line(
+        handle.say(Notice::line(
             NoticeKind::Warn,
             format!("Combat is not being recorded: {e}"),
         ));

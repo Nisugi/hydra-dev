@@ -7,6 +7,8 @@
 //! that many, *Sets 1–10*, *Sets 11–20*, in the catalogue's order, so a set
 //! published later joins the end and no group's sets shift. A group's
 //! previews are fetched as it is first opened, not the whole catalogue's.
+//! What is installed shows the same way before the catalogue is looked at,
+//! each pack by its kept preview or its first picture.
 
 use std::collections::BTreeMap;
 
@@ -59,8 +61,9 @@ pub(crate) fn show(ui: &mut egui::Ui) {
             offered = kinds(ui, catalogue, (&fetches, &have), &pool, &repaint);
         }
     }
-    // What is installed and not offered any more.
-    installed_only(ui, &have, &offered, &pool);
+    // What is installed and not offered any more, or all of it before the
+    // catalogue is looked at.
+    installed_only(ui, &packs::kept(&pool), &offered, &pool);
 }
 
 /// The catalogue's packs of Hydra's kinds, a section for each kind and,
@@ -173,13 +176,21 @@ fn row(
 /// How tall a preview is drawn in the list.
 const PREVIEW_TALL: f32 = 60.0;
 
-/// `pack`'s preview, once fetched: drawn [`PREVIEW_TALL`] in the row, no
-/// wider than half the row, so a gauge pack's contact sheet (every piece
-/// in seven colours, over a thousand pixels wide) stays a glance; clicked,
-/// it opens full size in a window of its own, and closes on another click
-/// or its close button.
+/// `pack`'s preview, once fetched ([`picture`]).
 fn preview(ui: &mut egui::Ui, pack: &packs::Offered, pool: &std::path::Path) {
-    let path = packs::preview_path(pool, &pack.id);
+    picture(
+        ui,
+        (&pack.id, pack.shown()),
+        &packs::preview_path(pool, &pack.id),
+    );
+}
+
+/// Pack `id`'s picture at `path`, called `title`, where there is one:
+/// drawn [`PREVIEW_TALL`] in the row, no wider than half the row, so a
+/// gauge pack's contact sheet (every piece in seven colours, over a
+/// thousand pixels wide) stays a glance; clicked, it opens full size in a
+/// window of its own, and closes on another click or its close button.
+fn picture(ui: &mut egui::Ui, (id, title): (&str, &str), path: &std::path::Path) {
     if !path.is_file() {
         return;
     }
@@ -192,7 +203,7 @@ fn preview(ui: &mut egui::Ui, pack: &packs::Offered, pool: &std::path::Path) {
     let scale =
         (PREVIEW_TALL / natural.y.max(1.0)).min(ui.available_width() * 0.5 / natural.x.max(1.0));
     let small = natural * scale;
-    let open_key = egui::Id::new(("pack-preview-open", &pack.id));
+    let open_key = egui::Id::new(("pack-preview-open", id));
     let mut open = ui.data(|data| data.get_temp(open_key)).unwrap_or(false);
     if ui
         .add(egui::Button::image((texture.id(), small)).frame(false))
@@ -203,7 +214,7 @@ fn preview(ui: &mut egui::Ui, pack: &packs::Offered, pool: &std::path::Path) {
     }
     if open {
         let shown = natural.min(ui.ctx().content_rect().size() * 0.9);
-        egui::Window::new(pack.shown())
+        egui::Window::new(title)
             .id(open_key.with("window"))
             .open(&mut open)
             .default_size(shown)
@@ -216,64 +227,78 @@ fn preview(ui: &mut egui::Ui, pack: &packs::Offered, pool: &std::path::Path) {
     ui.data_mut(|data| data.insert_temp(open_key, open));
 }
 
-/// The packs installed that the catalogue no longer offers, or offered
-/// before it was looked at, each with Remove.
-fn installed_only(
+/// The packs installed that the catalogue does not offer, or every one
+/// before it is looked at: a section for each kind, by the kind its ledger
+/// says, closed, with its count; a kind of more than [`GROUP`] in groups of
+/// that many. Each pack with its kept preview, or its first picture where
+/// none is kept, its name under its kind, its version and Remove.
+pub(super) fn installed_only(
     ui: &mut egui::Ui,
-    have: &std::collections::BTreeMap<String, String>,
+    kept: &BTreeMap<String, packs::Kept>,
     offered: &[&str],
     pool: &std::path::Path,
 ) {
-    // Under their kinds, each named without its kind and its underscores:
-    // `frame_kits_fire_and_bone` is *Fire and bone* under *Frame kits*.
-    let mut kinds: Vec<&str> = packs::KINDS.to_vec();
-    kinds.sort_by_key(|kind| std::cmp::Reverse(kind.len()));
-    let kind_of = |id: &str| {
-        kinds.iter().copied().find(|kind| {
-            id.strip_prefix(kind)
-                .is_some_and(|rest| rest.starts_with('_'))
-        })
-    };
-    let mut shown: Vec<(&str, &String, &String)> = have
+    let shown: Vec<(&String, &packs::Kept)> = kept
         .iter()
         .filter(|(id, _)| !offered.contains(&id.as_str()))
-        .map(|(id, version)| (kind_of(id).unwrap_or(""), id, version))
         .collect();
-    shown.sort_by_key(|(kind, id, _)| {
-        (
-            packs::KINDS.iter().position(|known| known == kind),
-            (*id).clone(),
-        )
-    });
-    let mut last = None;
-    for (kind, id, version) in shown {
-        if last != Some(kind) {
-            if kind.is_empty() {
-                crate::form::section(ui, "Other packs");
-            } else {
-                crate::form::section(ui, &packs::kind_title(kind));
-            }
-            last = Some(kind);
+    if shown.is_empty() {
+        return;
+    }
+    crate::form::section(
+        ui,
+        if offered.is_empty() {
+            "Installed"
+        } else {
+            "Installed, no longer offered"
+        },
+    );
+    let rows = |ui: &mut egui::Ui, group: &[&(&String, &packs::Kept)]| {
+        for (id, pack) in group {
+            ui.horizontal(|ui| kept_row(ui, (id, pack), pool));
         }
-        let name = id
-            .strip_prefix(kind)
-            .map_or(id.as_str(), |rest| rest.trim_start_matches('_'));
-        let mut name = name.replace('_', " ");
-        if let Some(first) = name.get_mut(0..1) {
-            first.make_ascii_uppercase();
+    };
+    for kind in packs::KINDS {
+        let of_kind: Vec<&(&String, &packs::Kept)> =
+            shown.iter().filter(|(_, pack)| pack.kind == kind).collect();
+        if of_kind.is_empty() {
+            continue;
         }
-        ui.horizontal(|ui| {
-            ui.label(name).on_hover_text(id);
-            crate::form::hint(ui, format!("{version} · installed"));
-            if ui
-                .small_button("Remove")
-                .on_hover_text("Take the pack out of the data folder")
-                .clicked()
-            {
-                let said = packs::remove(pool, id).unwrap_or_else(|why| why);
-                crate::form::hint(ui, said);
-            }
-        });
+        let title = format!("{} ({})", packs::kind_title(kind), of_kind.len());
+        egui::CollapsingHeader::new(title)
+            .id_salt(("packs-installed", kind))
+            .show(ui, |ui| {
+                if of_kind.len() <= GROUP {
+                    rows(ui, &of_kind);
+                    return;
+                }
+                for (at, group) in of_kind.chunks(GROUP).enumerate() {
+                    egui::CollapsingHeader::new(group_title(at, group.len()))
+                        .id_salt(("packs-installed-group", kind, at))
+                        .show(ui, |ui| rows(ui, group));
+                }
+            });
+    }
+}
+
+/// One installed pack's row: its picture, its name under its kind, its
+/// version, and Remove.
+fn kept_row(ui: &mut egui::Ui, (id, pack): (&str, &packs::Kept), pool: &std::path::Path) {
+    let name = packs::kept_name(id, &pack.kind);
+    let preview = packs::preview_path(pool, id);
+    match &pack.picture {
+        Some(own) if !preview.is_file() => picture(ui, (id, &name), own),
+        _ => picture(ui, (id, &name), &preview),
+    }
+    ui.label(&name).on_hover_text(id);
+    crate::form::hint(ui, format!("{} · installed", pack.version));
+    if ui
+        .small_button("Remove")
+        .on_hover_text("Take the pack out of the data folder")
+        .clicked()
+    {
+        let said = packs::remove(pool, id).unwrap_or_else(|why| why);
+        crate::form::hint(ui, said);
     }
 }
 

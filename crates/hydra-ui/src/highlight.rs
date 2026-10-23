@@ -29,6 +29,14 @@
 //! characters = ["GS3:Ashryn"]   # whose; none, everyone's
 //! ```
 //!
+//! # Moving a line
+//!
+//! A line is sent to another stream by the stream rules
+//! (`hydra_session::stream_rules`), never by a highlight. A highlight's
+//! `redirect`, from a file written before or an import, is made a stream
+//! rule when Hydra reads the file ([`HighlightFile::redirects`]) and taken
+//! off the highlight.
+//!
 //! # Where it is applied
 //!
 //! Once, as each line of the game's is finished in a character's story

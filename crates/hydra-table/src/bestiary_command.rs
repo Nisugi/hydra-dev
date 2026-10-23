@@ -31,7 +31,7 @@ pub(crate) fn family(handle: SessionHandle) -> Handler {
                     answered(asked, uid, profession)
                 }
             };
-            handle.say_unlogged(notice.answering());
+            handle.say(notice.answering());
         });
         Some(Claimed::Done)
     })

@@ -75,6 +75,9 @@ pub(crate) struct Chat {
     saves: crate::store::Later,
     /// The nickname being typed for each character, by key.
     typing: std::collections::BTreeMap<String, String>,
+    /// The streams of the player's own the stream rules make, offered beside
+    /// the game's.
+    offered: Vec<String>,
 }
 
 impl Chat {
@@ -93,6 +96,24 @@ impl Chat {
             file: Some(file),
             ..Self::default()
         }
+    }
+
+    /// Offer `streams`, those the stream rules make, beside the game's: the
+    /// player's own among them.
+    pub(crate) fn offer_streams(&mut self, streams: Vec<String>) {
+        self.offered = streams
+            .into_iter()
+            .filter(|id| {
+                !hydra_ui::story::STREAMS
+                    .iter()
+                    .any(|(known, _)| known == id)
+            })
+            .collect();
+    }
+
+    /// The streams it shows: what the merge must take.
+    pub(crate) fn streams(&self) -> &[String] {
+        &self.kept.streams
     }
 
     fn save(&mut self) {
@@ -207,7 +228,8 @@ impl Chat {
     /// nickname and whether it is left out.
     fn menu(&mut self, ui: &mut egui::Ui, view: &HubView<'_>, asked: &mut Option<HubAction>) {
         ui.strong("Streams");
-        for (id, name) in hydra_ui::story::STREAMS {
+        let own = self.offered.iter().map(|id| (id.as_str(), id.as_str()));
+        for (id, name) in hydra_ui::story::STREAMS.into_iter().chain(own) {
             let mut on = self.kept.streams.iter().any(|kept| kept == id);
             if ui.checkbox(&mut on, name).changed() {
                 self.kept.streams.retain(|kept| kept != id);

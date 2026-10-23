@@ -2,9 +2,10 @@
 //! and the page's changes made as the window's editor makes them, at once
 //! to every story and to the file with the next batch of saves.
 //!
-//! The page edits all of a highlight: its words, looks, hiding, redirect,
-//! sound, banner and notification, and its trigger parts -- what it sends,
-//! the condition it acts under, its timer, flag and status, and the rest.
+//! The page edits all of a highlight: its words, looks, hiding, sound,
+//! banner and notification, and its trigger parts -- what it sends, the
+//! condition it acts under, its timer, flag and status, and the rest. A line
+//! is moved to another stream by a stream rule, never a highlight.
 //! A send written on the page is the one approved, as the player wrote it.
 
 use std::path::Path;
@@ -44,10 +45,6 @@ pub struct Form {
     pub squelch: bool,
     /// What is written instead of what it found; empty, nothing.
     pub substitute: String,
-    /// The stream the line goes to; empty, none.
-    pub redirect: String,
-    /// The line redirected is kept where it was as well.
-    pub copy: bool,
     /// A sound's file name; empty, none.
     pub sound: String,
     /// A banner: `None`, none; empty, the line; else its own words.
@@ -161,8 +158,6 @@ impl Form {
             line: rule.line,
             squelch: rule.squelch,
             substitute: rule.substitute.clone().unwrap_or_default(),
-            redirect: rule.redirect.clone().unwrap_or_default(),
-            copy: rule.copy,
             sound: rule.sound.clone().unwrap_or_default(),
             alert: said(rule.alert.as_ref()),
             notify: said(rule.notify.as_ref()),
@@ -216,8 +211,6 @@ impl Form {
         rule.line = self.line;
         rule.squelch = self.squelch;
         rule.substitute = (!self.substitute.is_empty()).then(|| self.substitute.clone());
-        rule.redirect = given(&self.redirect);
-        rule.copy = self.copy;
         rule.sound = given(&self.sound);
         rule.alert = say(self.alert.as_deref());
         rule.notify = say(self.notify.as_deref());

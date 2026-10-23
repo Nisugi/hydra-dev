@@ -69,8 +69,6 @@ fn the_form_holds_every_part_of_a_highlight() {
             condition: Box::new(hydra_ui::condition::Condition::RtActive),
         }),
         substitute: Some("[$1 attacks]".to_owned()),
-        redirect: Some("combat".to_owned()),
-        copy: true,
         flag: Some(Mark::Full {
             name: "fighting".to_owned(),
             seconds: Some(30),

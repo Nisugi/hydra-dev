@@ -21,6 +21,7 @@ mod saves;
 pub mod settings_store;
 pub mod steps;
 pub mod store;
+pub mod stream_rules;
 pub mod supervisor;
 
 pub use actor::{EndReason, Session, SessionActor, SessionEnd};

@@ -44,6 +44,8 @@ pub struct Sessions {
     board: Arc<Mutex<Board>>,
     wake: Wake,
     highlights: Highlights,
+    /// The stream rules every character's session sorts its lines by.
+    stream_rules: hydra_session::stream_rules::StreamRules,
     /// The shared streams merged across every character, for the hub's
     /// Chat card: each seat's feed offers what it hears.
     merged: Merged,
@@ -177,6 +179,7 @@ impl Sessions {
             board: Arc::default(),
             wake,
             highlights: Highlights::default(),
+            stream_rules: hydra_session::stream_rules::StreamRules::default(),
             merged: Merged::default(),
             web: watch::Sender::new(None),
             closing: watch::Sender::new(false),
@@ -194,6 +197,13 @@ impl Sessions {
     #[must_use]
     pub fn highlights(&self) -> Highlights {
         self.highlights.clone()
+    }
+
+    /// The stream rules every character's session sorts its lines by: the
+    /// same rules, set by whoever reads their file.
+    #[must_use]
+    pub fn stream_rules(&self) -> hydra_session::stream_rules::StreamRules {
+        self.stream_rules.clone()
     }
 
     /// The window to wake, for a seat's feed.

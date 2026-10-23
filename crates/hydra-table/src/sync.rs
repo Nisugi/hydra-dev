@@ -121,7 +121,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
         }
         let rest = rest.trim().to_owned();
         if rest.eq_ignore_ascii_case("help") {
-            handle.say_unlogged(
+            handle.say(
                 Notice::table(
                     NoticeKind::Info,
                     HELP.iter().map(|l| (*l).to_owned()).collect(),
@@ -135,7 +135,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
         } else if let Some(group) = group_named(&rest) {
             vec![group]
         } else {
-            handle.say_unlogged(
+            handle.say(
                 Notice::line(
                     NoticeKind::Error,
                     format!("`{rest}` is not a group; sync help lists them."),
@@ -158,7 +158,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
                 && let Err(why) = std::fs::remove_file(&path)
                 && why.kind() != std::io::ErrorKind::NotFound
             {
-                handle.say_unlogged(
+                handle.say(
                     Notice::line(
                         NoticeKind::Error,
                         format!("{} not dropped: {why}", path.display()),
@@ -168,7 +168,7 @@ pub(crate) fn family(handle: SessionHandle, dir: PathBuf) -> Handler {
                 return;
             }
             let lines = commands(&groups);
-            handle.say_unlogged(
+            handle.say(
                 Notice::line(NoticeKind::Info, format!("Syncing: {}.", lines.join(", ")))
                     .answering(),
             );

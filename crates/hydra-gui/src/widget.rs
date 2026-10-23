@@ -31,7 +31,7 @@ pub(crate) mod infinite;
 mod inventory;
 mod kind;
 pub(crate) mod labels;
-mod lines;
+pub(crate) mod lines;
 mod listed;
 mod lists;
 mod merchants;
@@ -272,8 +272,9 @@ pub(crate) struct Chosen {
     pub(crate) circles: Option<circles::Circles>,
     /// The Timers panel's lists and how it merges them.
     pub(crate) timers: Option<effects::TimersLook>,
-    /// An effect list's rows: spells by number or name, the bars' height
-    /// and gap.
+    /// An effect list's or the Timers panel's rows as drawn: spells by
+    /// number or name, the bars' height and gap; its own over every effects
+    /// window's.
     pub(crate) effects: Option<effects::EffectRows>,
     /// A Chip widget's chip.
     pub(crate) chip: Option<hydra_board::chips::Chip>,

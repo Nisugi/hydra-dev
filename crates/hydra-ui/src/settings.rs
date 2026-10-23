@@ -74,6 +74,84 @@ impl Row {
     }
 }
 
+/// A table's column: its heading, and what its cells hold.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    /// Its heading.
+    pub heading: String,
+    /// What each of its cells holds, and so how one is edited.
+    pub cell: Cell,
+}
+
+/// What a table's cell holds, and so how it is edited.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    /// Words, typed.
+    Words,
+    /// A colour, written `#rrggbb`, picked; `none` when the cell may be
+    /// left without one, written empty.
+    Colour {
+        /// It may be left without a colour.
+        none: bool,
+    },
+    /// One of these, each its value and what a player calls it.
+    Choice(Vec<(String, String)>),
+}
+
+impl Column {
+    /// A column of words headed `heading`.
+    #[must_use]
+    pub fn words(heading: &str) -> Self {
+        Self::of(heading, Cell::Words)
+    }
+
+    /// A column of colours headed `heading`, each cell holding one.
+    #[must_use]
+    pub fn colour(heading: &str) -> Self {
+        Self::of(heading, Cell::Colour { none: false })
+    }
+
+    /// A column of colours headed `heading`, a cell holding one or none.
+    #[must_use]
+    pub fn colour_or_none(heading: &str) -> Self {
+        Self::of(heading, Cell::Colour { none: true })
+    }
+
+    /// A column headed `heading`, each cell one of `choices`: each its
+    /// value and what a player calls it.
+    #[must_use]
+    pub fn choice(heading: &str, choices: Vec<(String, String)>) -> Self {
+        Self::of(heading, Cell::Choice(choices))
+    }
+
+    /// Columns of words, one under each of `headings`.
+    #[must_use]
+    pub fn all_words(headings: &[&str]) -> Vec<Self> {
+        headings
+            .iter()
+            .map(|heading| Self::words(heading))
+            .collect()
+    }
+
+    /// A column headed `heading` of `cell`.
+    fn of(heading: &str, cell: Cell) -> Self {
+        Self {
+            heading: heading.to_owned(),
+            cell,
+        }
+    }
+
+    /// What a new row's cell in this column holds: a colour every cell
+    /// must have, a grey to start from; else nothing.
+    #[must_use]
+    pub fn blank(&self) -> String {
+        match self.cell {
+            Cell::Colour { none: false } => "#808080".to_owned(),
+            Cell::Words | Cell::Colour { none: true } | Cell::Choice(_) => String::new(),
+        }
+    }
+}
+
 /// How a setting is edited.
 #[derive(Clone, Debug, PartialEq)]
 pub enum RowKind {
@@ -120,10 +198,11 @@ pub enum RowKind {
     /// A font, chosen from those there are: a font file's stem or an
     /// installed font's family, as a theme names one.
     Font,
-    /// A table of rows, each a cell under each of these headings: a quick
-    /// bar's own links, page, name and command. Edited row by row; the change
-    /// is written as a JSON array of rows, each an array of its cells.
-    Table(Vec<String>),
+    /// A table of rows, each a cell under each of these columns: a quick
+    /// bar's own links, page, name and command. Edited row by row, each cell
+    /// as its column holds it; the change is written as a JSON array of
+    /// rows, each an array of its cells.
+    Table(Vec<Column>),
     /// A time of day on a slider, hours from midnight (0 to 24, a quarter
     /// hour a step), shown as a clock reads it (`14:15`).
     TimeOfDay,

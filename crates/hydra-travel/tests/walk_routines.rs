@@ -47,8 +47,18 @@ async fn set_out_on(
     goal: u32,
     notes: TravelNotes,
 ) -> (JoinHandle<Walked>, TranscriptHandle, CancellationToken) {
+    set_out_from(&arrival(1001), map, goal, notes).await
+}
+
+/// [`set_out_on`], the walker standing where `start` tells the game it is.
+async fn set_out_from(
+    start: &[u8],
+    map: Map,
+    goal: u32,
+    notes: TravelNotes,
+) -> (JoinHandle<Walked>, TranscriptHandle, CancellationToken) {
     let (source, transcript) = AnsweringSource::logged_in(PROMPT);
-    transcript.say(&arrival(1001));
+    transcript.say(start);
     let session = Session::new(source);
     let handle = session.handle();
     let session_cancel = session.cancel_token();
@@ -564,6 +574,41 @@ async fn a_body_on_the_road_stops_a_trip_that_was_asked_to() {
     }
 }
 
+/// A walk that sets out in a player's shop, which no map holds, steps out
+/// of it first, and then walks: by `out` where the shop has one, and by its
+/// first exit and then `out` where it has not.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn a_walk_from_a_players_shop_steps_out_first() {
+    let shop = |exits: &str| {
+        format!(
+            "<nav rm='631005'/>\n<streamWindow id='room' title='Room' \
+             subtitle=\" - [Lirdena's Outfitting]\"/>\n<compass>{exits}</compass>\n\
+             <prompt time=\"2\">&gt;</prompt>\n"
+        )
+        .into_bytes()
+    };
+    for (exits, sent) in [
+        ("<dir value=\"out\"/>", vec!["out", "north", "north"]),
+        ("<dir value=\"w\"/>", vec!["w", "out", "north", "north"]),
+    ] {
+        let (walk, transcript, session) = set_out_from(
+            &shop(exits),
+            map_of(ROAD).unwrap(),
+            3,
+            TravelNotes::default(),
+        )
+        .await;
+        transcript.answer("w", &shop("<dir value=\"out\"/>"));
+        transcript.answer("out", &arrival(1001));
+        transcript.answer("north", &arrival(1002));
+        transcript.answer("north", &arrival(1003));
+        let travelled = walk.await.expect("the walk must not panic");
+        assert_eq!(travelled.ended, Ended::Arrived);
+        assert_eq!(transcript.lines(), sent);
+        session.cancel();
+    }
+}
+
 /// The `delay` setting is waited after each move.
 #[tokio::test(flavor = "current_thread", start_paused = true)]
 async fn delay_is_waited_in_every_room_walked_into() {
@@ -636,6 +681,59 @@ async fn the_hinterwilds_are_reached_by_fragments_when_there_are_enough() {
     let travelled = walk.await.expect("the walk must not panic");
     assert_eq!(travelled.ended, Ended::Arrived);
     assert_eq!(transcript.lines(), ["wealth gigas", "north"]);
+    session.cancel();
+}
+
+/// Out of the Hinterwilds from outside them: Mist Harbor's bank (1), back
+/// by the scarab to Cold River (29869), and the long way out by the
+/// encampment (29860) to Solhaven (50). The workroom (29876) is a step from
+/// Cold River; its `order 3` lands at the Abbey (31064), a step from
+/// Solhaven.
+const THROUGH_THE_HINTERWILDS: &str = r#"[
+  {"id":1,"uid":[1001],"location":"the Isle of Four Winds","exits":[
+     {"to":29869,"kind":"cardinal","cmd":"west","cost":1}]},
+  {"id":29869,"uid":[7503202],"location":"the Hinterwilds","exits":[
+     {"to":29860,"kind":"cardinal","cmd":"north","cost":5},
+     {"to":29876,"kind":"cardinal","cmd":"south","cost":1}]},
+  {"id":29860,"uid":[7503001],"location":"the Hinterwilds","exits":[
+     {"to":50,"kind":"cardinal","cmd":"northeast","cost":500}]},
+  {"id":29876,"uid":[7503253],"location":"the Hinterwilds","exits":[
+     {"to":29869,"kind":"cardinal","cmd":"out","cost":1}]},
+  {"id":31064,"uid":[4132054],"location":"the Abbey","title":["[Abbey, Teleportation Chamber]"],"exits":[
+     {"to":50,"kind":"cardinal","cmd":"east","cost":1}]},
+  {"id":50,"uid":[5050],"location":"the free port of Solhaven"}
+]"#;
+
+/// A walk that sets out outside the Hinterwilds and leaves them the long way
+/// leaves by the workroom: the fragments are counted wherever it starts,
+/// and `order 3` is ordered in the workroom.
+#[tokio::test(flavor = "current_thread", start_paused = true)]
+async fn the_hinterwilds_are_left_by_fragments_from_outside_them_too() {
+    let (walk, transcript, session) = set_out_on(
+        map_of(THROUGH_THE_HINTERWILDS).unwrap(),
+        50,
+        with(&["use_gigas_hwtravel"]),
+    )
+    .await;
+    transcript.answer("wealth gigas", &fragments(6));
+    transcript.answer("west", &arrival(7_503_202));
+    transcript.answer("south", &arrival(7_503_253));
+    transcript.answer("order 3", b"<prompt time=\"2\">&gt;</prompt>\n");
+    transcript.answer("order confirm", &arrival(4_132_054));
+    transcript.answer("east", &arrival(5050));
+    let travelled = walk.await.expect("the walk must not panic");
+    assert_eq!(travelled.ended, Ended::Arrived);
+    assert_eq!(
+        transcript.lines(),
+        [
+            "wealth gigas",
+            "west",
+            "south",
+            "order 3",
+            "order confirm",
+            "east"
+        ]
+    );
     session.cancel();
 }
 

@@ -639,37 +639,25 @@ fn a_substitute_writes_the_words_found() {
     assert_eq!(response.runs[0].color.as_deref(), Some("#ff0000"));
 }
 
-/// A redirect names its stream, the first highlight's that says; with
-/// copy, the line stays too.
+/// A redirect left on a highlight does nothing to the line: the stream
+/// rules move lines, and the highlight's is made one of theirs as the file
+/// is read.
 #[test]
-fn a_redirect_names_its_stream() {
-    let rules = file(vec![
-        (
-            "a loot",
-            Rule {
-                redirect: Some("loot".to_owned()),
-                copy: true,
-                ..rule("silver")
-            },
-        ),
-        (
-            "b also",
-            Rule {
-                redirect: Some("other".to_owned()),
-                ..rule("coins")
-            },
-        ),
-    ]);
+fn a_redirect_does_nothing_to_the_line() {
+    let rules = file(vec![(
+        "loot",
+        Rule {
+            redirect: Some("loot".to_owned()),
+            copy: true,
+            ..rule("silver")
+        },
+    )]);
     let (matcher, problems) = Matcher::new(&rules, "GS3:Ashryn");
     assert!(problems.is_empty(), "{problems:?}");
-    let response = matcher.respond(&[StyledRun::plain("You gather 50 silver coins.")]);
-    assert_eq!(response.redirect, Some(("loot".to_owned(), true)));
-    assert_eq!(
-        matcher
-            .respond(&[StyledRun::plain("Nothing here.")])
-            .redirect,
-        None
-    );
+    let line = [StyledRun::plain("You gather 50 silver coins.")];
+    let response = matcher.respond(&line);
+    assert_eq!(response.runs, line);
+    assert!(!response.squelched);
 }
 
 /// A flag or status with no name is refused; a condition alone may only
@@ -951,7 +939,6 @@ fn parting_highlights() -> HighlightFile {
         Rule {
             regex: Some(r"\[LNet\]".to_owned()),
             line: true,
-            redirect: Some("lnet".to_owned()),
             ..paint("#00ffff")
         },
     );

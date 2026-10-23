@@ -163,6 +163,13 @@ pub(crate) struct Layout {
         skip_serializing_if = "crate::widget::EveryIndicator::is_plain"
     )]
     pub(crate) every_indicator: crate::widget::EveryIndicator,
+    /// What every effects window follows where its own page leaves it
+    /// unset: how its rows are drawn, and its text's font and size.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::widget::effects::EveryEffects::is_plain"
+    )]
+    pub(crate) every_effects: crate::widget::effects::EveryEffects,
     /// How large its play window draws everything, this character's own;
     /// none, Hydra's zoom. Read by `Play::zoom`, held in Hydra's bounds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -199,10 +206,10 @@ pub(crate) struct Layout {
     /// Each Timers panel's lists, by id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) timers: BTreeMap<u32, crate::widget::effects::TimersLook>,
-    /// Each effect list's rows -- spells by number or name, the bars'
-    /// height and gap -- by id.
+    /// Each effect list's own rows -- spells by number or name, the bars'
+    /// height and gap -- by id, over every effects window's.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(crate) effects: BTreeMap<u32, crate::widget::effects::EffectRows>,
+    pub(crate) effects: BTreeMap<u32, crate::widget::effects::OwnRows>,
     /// Each Chip widget's chip, by id: what it gathers and how it looks.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) chips: BTreeMap<u32, hydra_board::chips::Chip>,
@@ -398,6 +405,7 @@ impl Layout {
             circles: None,
             indicator_style: None,
             every_indicator: crate::widget::EveryIndicator::default(),
+            every_effects: crate::widget::effects::EveryEffects::default(),
             zoom: None,
             aims: BTreeMap::new(),
             labels: BTreeMap::new(),

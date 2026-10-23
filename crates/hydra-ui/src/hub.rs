@@ -19,6 +19,9 @@ use std::sync::Arc;
 pub enum HubRequest {
     /// Start this character: one the hub offered as available.
     Add(String),
+    /// Start this character with no play window, as a start from the phone
+    /// does: nobody is at the computer. A card opens a window later.
+    AddHeadless(String),
     /// Quit this session and take it off the table.
     Remove(u32),
     /// Log this stopped session's character back in.

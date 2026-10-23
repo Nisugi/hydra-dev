@@ -784,7 +784,7 @@ fn hydra_is_a_tab_beside_a_stream() {
     let beside = crate::play::menu::tab_kinds(layout(&harness), window, (thoughts, &stream), &[]);
     assert!(beside.contains(&Widget::Hydra), "{beside:?}");
     assert!(!beside.contains(&Widget::Health), "{beside:?}");
-    assert_eq!(Widget::Hydra.tab_group(), stream.tab_group());
+    assert_eq!(Widget::Hydra.kin(), stream.kin());
 }
 
 /// The tab keys turn the stack of the window in use, round, and the one

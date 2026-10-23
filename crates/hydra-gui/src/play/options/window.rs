@@ -1,98 +1,19 @@
-//! The play window's own pages, besides its widgets': *Drawers* -- each
-//! drawer open or shut, how it shares the play area, its size and how much
-//! of the main area a clip drawer hides -- and the arranging rows of the
-//! *Window* page, under its title bar's: the grid's pitch, its lines'
-//! strength and the veil over a custom window's cells.
+//! The play window's own *Drawers* page, besides its widgets': each drawer
+//! open or shut, how it shares the play area, its size and how much of the
+//! main area a clip drawer hides. The arranging guides -- the grid, its
+//! lines, the veil -- are set in the Menu's *Layout* list
+//! (`crate::main_menu`).
 
 use hydra_ui::settings::{Page, Row, RowKind, Value};
 
-use crate::layout::{CLEAR, Drawer, Drawers, Guides, Mode, THINNEST, Zone};
+use crate::layout::{CLEAR, Drawer, Drawers, Mode, THINNEST, Zone};
 
 /// The *Drawers* page's id: a page of the play window's, as its widgets'
 /// are.
 pub(crate) const DRAWERS_PAGE: &str = "widget:drawers";
 
-/// The arranging rows' keys.
-const GRID: &str = "grid";
-const LINES: &str = "grid_lines";
-const VEIL: &str = "veil";
-
 /// The most a drawer may be, across or down, in points.
 const WIDEST: f32 = 2000.0;
-
-/// The *Window* page's arranging rows, under a heading of their own.
-pub(super) fn arranging_rows(guides: Guides) -> Vec<Row> {
-    let plain = Guides::default();
-    let slider = |key: &str, label: &str, help: &str, (now, was): (f32, f32), most: f64| Row {
-        key: key.to_owned(),
-        label: label.to_owned(),
-        help: help.to_owned(),
-        kind: RowKind::Slider {
-            min: 0.0,
-            max: most,
-            step: 1.0,
-        },
-        value: Value::Text(format!("{now}")),
-        here: (now - was).abs() > f32::EPSILON,
-        from: None,
-    };
-    vec![
-        Row::heading("Arranging"),
-        slider(
-            GRID,
-            "Grid",
-            "What the windows' edges snap to, in points; 0 for none. Shift while \
-             dragging snaps to nothing.",
-            (guides.grid, plain.grid),
-            64.0,
-        ),
-        slider(
-            LINES,
-            "Grid lines",
-            "How strongly the grid shows while something is dragged, in percent.",
-            (guides.lines, plain.lines),
-            100.0,
-        ),
-        slider(
-            VEIL,
-            "Veil",
-            "How much the wash over a custom window's cells hides while arranging, in \
-             percent; 0 to see what they hold.",
-            (guides.veil, plain.veil),
-            100.0,
-        ),
-    ]
-}
-
-/// Whether `key` is one of the arranging rows'.
-pub(super) fn is_arranging(key: &str) -> bool {
-    [GRID, LINES, VEIL].contains(&key)
-}
-
-/// The arranging row `key` set to `to` in `guides`, or back to its own.
-/// What was done.
-///
-/// # Errors
-///
-/// The key is not an arranging row's, or `to` is no number in its bounds.
-pub(super) fn arranging_set(
-    guides: &mut Guides,
-    key: &str,
-    to: Option<&str>,
-) -> Result<String, String> {
-    let plain = Guides::default();
-    let (now, was, most, said) = match key {
-        GRID => (&mut guides.grid, plain.grid, 64.0, "The grid"),
-        LINES => (&mut guides.lines, plain.lines, 100.0, "The grid lines"),
-        VEIL => (&mut guides.veil, plain.veil, 100.0, "The veil"),
-        other => return Err(format!("The window has no setting {other}.")),
-    };
-    *now = match to {
-        None => was,
-        Some(written) => number(written, most)?,
-    };
-    Ok(format!("{said} is {} now.", *now))
-}
 
 /// The *Drawers* page: each drawer under its name.
 pub(super) fn drawers_page(drawers: &Drawers, file: String) -> Page {
@@ -300,26 +221,6 @@ fn number(written: &str, most: f64) -> Result<f32, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The arranging rows are the guides', set within their bounds and put
-    /// back; one that differs is set here.
-    #[test]
-    fn the_arranging_rows_set_the_guides() {
-        let mut guides = Guides::default();
-        assert!(arranging_rows(guides).iter().all(|row| !row.here));
-        arranging_set(&mut guides, GRID, Some("16")).expect("a pitch");
-        arranging_set(&mut guides, VEIL, Some("30")).expect("a veil");
-        assert!((guides.grid - 16.0).abs() < f32::EPSILON);
-        assert!((guides.veil - 30.0).abs() < f32::EPSILON);
-        let rows = arranging_rows(guides);
-        assert_eq!(rows[0].kind, RowKind::Heading, "under a heading");
-        assert!(rows.iter().any(|row| row.key == GRID && row.here));
-        assert!(arranging_set(&mut guides, GRID, Some("65")).is_err());
-        assert!(arranging_set(&mut guides, "pitch", Some("4")).is_err());
-        arranging_set(&mut guides, GRID, None).expect("put back");
-        assert!((guides.grid - Guides::default().grid).abs() < f32::EPSILON);
-        assert!(is_arranging(LINES) && !is_arranging("left"));
-    }
 
     /// Each drawer is under its name, opened, pushing or clipping, sized,
     /// and while it clips, as solid as its page says; put back, as it was.

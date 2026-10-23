@@ -226,6 +226,173 @@ fn a_stream_is_matched_by_either_half_of_its_tag() {
     assert!(!Streams::classes(["main"]).admits("main/combat"));
     assert!(Streams::classes(["main"]).admits("main"));
     assert!(Streams::classes(["combat"]).admits("main/combat"));
+    // A command is of the commands' class whoever sent it, one logged
+    // before senders were kept too.
+    for tag in ["cmd", "cmd/player", "cmd/lich"] {
+        assert!(Streams::classes(["cmd"]).admits(tag), "{tag}");
+    }
+    assert!(!Streams::classes(["lich"]).admits("cmd/lich"));
+}
+
+/// The commands of the senders left out are not kept, whatever else is;
+/// a command logged before senders were kept has none to leave out.
+#[test]
+fn the_commands_of_a_sender_left_out_are_not_kept() {
+    let streams = Streams::all().without_senders(["lich"]);
+    assert!(!streams.admits("cmd/lich"));
+    assert!(streams.admits("cmd/player"));
+    assert!(streams.admits("cmd"));
+    assert!(streams.admits("main"));
+    let commands = Streams::classes(["cmd"]).without_senders(["travel", "Lich"]);
+    assert!(!commands.admits("cmd/lich"), "case does not matter");
+    assert!(!commands.admits("cmd/travel"));
+    assert!(commands.admits("cmd/player"));
+    assert!(!commands.admits("main"));
+}
+
+/// A search of a range of days leaves the days outside it, and goes on a
+/// page at a time: each the next lines found, newest first, until none is
+/// left.
+#[test]
+fn a_search_of_days_goes_a_page_at_a_time() {
+    let root = temp_dir("search-days");
+    day(
+        &root,
+        "2026-09-25",
+        &["[06:00:00.000][main] outside: an archon"],
+    )
+    .expect("write");
+    let many: Vec<String> = (0..reader::MAX_HITS + 5)
+        .map(|n| format!("[06:00:00.000][main] archon {n}"))
+        .collect();
+    let many: Vec<&str> = many.iter().map(String::as_str).collect();
+    day(&root, "2026-09-26", &many).expect("write");
+    day(
+        &root,
+        "2026-09-27",
+        &[
+            "[06:00:00.000][main] an archon arrives",
+            "[06:00:01.000][main] a rock",
+        ],
+    )
+    .expect("write");
+    let pattern = Pattern::literal("ARCHON").expect("a pattern");
+    let range = ("2026-09-26", "2026-09-27");
+    let first = reader::search_days(
+        &root,
+        "Nisugi",
+        (&pattern, &Streams::all()),
+        range,
+        None,
+        None,
+    )
+    .expect("a page");
+    assert_eq!(first.entries.len(), reader::MAX_HITS);
+    assert_eq!(first.entries[0].text, "an archon arrives", "newest first");
+    assert_eq!(
+        first.entries[1].text,
+        format!("archon {}", reader::MAX_HITS + 4)
+    );
+    let resume = first.resume.expect("more");
+    let next = reader::search_days(
+        &root,
+        "Nisugi",
+        (&pattern, &Streams::all()),
+        range,
+        Some(&resume),
+        None,
+    )
+    .expect("a page");
+    let texts: Vec<&str> = next.entries.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "archon 5", "archon 4", "archon 3", "archon 2", "archon 1", "archon 0"
+        ],
+        "the rest, none twice, none from outside the days"
+    );
+    assert_eq!(next.resume, None);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// A day read and then read on from where it stopped gives only the lines
+/// written since, whole: a line still being written waits for its newline.
+#[test]
+fn a_day_read_on_gives_only_the_lines_written_since() {
+    use std::io::Write as _;
+    let root = temp_dir("read-on");
+    day(&root, "2026-09-26", &["[06:00:00.000][main] one"]).expect("write");
+    let (first, tail) =
+        reader::read_day_from(&root, "Nisugi", "2026-09-26", None).expect("the day");
+    assert_eq!(texts(&first), ["one"]);
+    let (none, same) =
+        reader::read_day_from(&root, "Nisugi", "2026-09-26", Some(&tail)).expect("on");
+    assert!(none.is_empty(), "nothing written since");
+    assert_eq!(same, tail);
+    let path = writer::day_path(&root, "Nisugi", "2026-09-26");
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .expect("open");
+    file.write_all(b"[06:00:01.000][main] two\n[06:00:02.000][main] thr")
+        .expect("append");
+    let (next, tail) =
+        reader::read_day_from(&root, "Nisugi", "2026-09-26", Some(&same)).expect("on");
+    assert_eq!(texts(&next), ["two"], "the half-written line waits");
+    file.write_all(b"ee\n").expect("append");
+    let (last, _) = reader::read_day_from(&root, "Nisugi", "2026-09-26", Some(&tail)).expect("on");
+    assert_eq!(texts(&last), ["three"]);
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// The lines around one, as they were written: as many before and after
+/// as asked, fewer at the day's ends, and where it is among them.
+#[test]
+fn the_lines_around_one_are_read() {
+    let root = temp_dir("around");
+    let lines: Vec<String> = (0..20)
+        .map(|n| format!("[06:00:{n:02}.000][main] line {n}"))
+        .collect();
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+    day(&root, "2026-09-26", &lines).expect("write");
+    let all = reader::read_day(&root, "Nisugi", "2026-09-26").expect("the day");
+    let one = |n: usize| {
+        (
+            all[n].at.as_str(),
+            all[n].stream.as_str(),
+            all[n].text.as_str(),
+        )
+    };
+    let (got, at) = reader::around(&root, "Nisugi", "2026-09-26", one(10), (3, None))
+        .expect("read")
+        .expect("found");
+    assert_eq!(
+        texts(&got),
+        [
+            "line 7", "line 8", "line 9", "line 10", "line 11", "line 12", "line 13"
+        ]
+    );
+    assert_eq!(at, 3);
+    let (got, at) = reader::around(&root, "Nisugi", "2026-09-26", one(1), (3, None))
+        .expect("read")
+        .expect("found");
+    assert_eq!(
+        texts(&got),
+        ["line 0", "line 1", "line 2", "line 3", "line 4"]
+    );
+    assert_eq!(at, 1, "fewer before at the day's start");
+    assert_eq!(
+        reader::around(
+            &root,
+            "Nisugi",
+            "2026-09-26",
+            ("00:00:00.000", "main", "gone"),
+            (3, None)
+        )
+        .expect("read"),
+        None
+    );
+    let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
@@ -319,4 +486,59 @@ async fn a_flush_with_no_writer_says_so_rather_than_waiting_for_ever() {
     let (log, sink) = PlayerLog::new();
     drop(sink);
     assert!(!log.flush().await);
+}
+
+/// A line written with no class, before a rule that takes it was made, is
+/// read back in the stream the rules give it now: in a day, in a search by
+/// class, and around a result. A line written with a class, a command, and
+/// one the rules take only in a fight are left as written; so is the file.
+#[test]
+fn a_past_line_is_read_back_as_the_rules_sort_it_now() {
+    use hydra_session::stream_rules::{Compiled, Rule, Rules};
+    let root = temp_dir("sorted-again");
+    let written = [
+        "[06:00:00.000][main] A warg howls.",
+        "[06:00:01.000][main/combat] A warg howls at you!",
+        "[06:00:02.000][cmd/player] howl",
+        "[06:00:03.000][main] You swing at a warg.",
+    ];
+    day(&root, "2026-09-26", &written).expect("write");
+    let howls = Rule {
+        text: Some("howl".to_owned()),
+        regex: None,
+        ..Rule::like(Some("main"), "", &[], "ambients")
+    };
+    let (rules, problems) = Compiled::new(&Rules {
+        rules: vec![Rule::fighting(), howls],
+    });
+    assert!(problems.is_empty(), "{problems:?}");
+    let mut lines = reader::read_day(&root, "Nisugi", "2026-09-26").expect("the day");
+    reader::sort_again(&mut lines, &rules);
+    let tags: Vec<&str> = lines.iter().map(|e| e.stream.as_str()).collect();
+    assert_eq!(tags, ["main/ambients", "main/combat", "cmd/player", "main"]);
+    let pattern = Pattern::literal("warg").expect("a pattern");
+    let found = reader::search_days(
+        &root,
+        "Nisugi",
+        (&pattern, &Streams::classes(["ambients"])),
+        ("2026-09-26", "2026-09-26"),
+        None,
+        Some(&rules),
+    )
+    .expect("a page");
+    assert_eq!(texts(&found.entries), ["A warg howls."]);
+    let (around, at) = reader::around(
+        &root,
+        "Nisugi",
+        "2026-09-26",
+        ("06:00:00.000", "main/ambients", "A warg howls."),
+        (1, Some(&rules)),
+    )
+    .expect("read")
+    .expect("found by the class it is read back in");
+    assert_eq!((around.len(), at), (2, 0));
+    let file =
+        fs::read_to_string(writer::day_path(&root, "Nisugi", "2026-09-26")).expect("the file");
+    assert!(file.contains("[main] A warg howls."), "the file as written");
+    let _ = fs::remove_dir_all(&root);
 }

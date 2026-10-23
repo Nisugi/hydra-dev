@@ -15,8 +15,9 @@
 //!   shown, since "you" on a shared card names nobody. Own speech (`You
 //!   say`) stays its own line.
 //!
-//! Every stream read alongside the story ([`crate::story::STREAMS`]) merges;
-//! which of them a card shows is the card's. Pure: the caller supplies the
+//! Every stream read alongside the story ([`crate::story::STREAMS`]) merges,
+//! and those of the player's own the stream rules make that a card shows
+//! ([`MergedHistory::merge_also`]); which of them a card shows is the card's. Pure: the caller supplies the
 //! clock, so the window is testable.
 
 use std::collections::VecDeque;
@@ -60,6 +61,8 @@ struct Recent {
 pub struct Merger {
     next: u64,
     recent: VecDeque<Recent>,
+    /// Streams merged beside [`STREAMS`]: the player's own a card shows.
+    also: Vec<String>,
 }
 
 impl Merger {
@@ -74,7 +77,8 @@ impl Merger {
         stream: &str,
         runs: &[StyledRun],
     ) -> Option<MergedLine> {
-        if !STREAMS.iter().any(|(id, _)| *id == stream) {
+        if !STREAMS.iter().any(|(id, _)| *id == stream) && !self.also.iter().any(|id| id == stream)
+        {
             return None;
         }
         while self
@@ -183,6 +187,15 @@ impl MergedHistory {
     pub fn lines(&self) -> impl Iterator<Item = &MergedLine> {
         self.lines.iter()
     }
+
+    /// Merge `streams` too, from now: the player's own a card shows. A
+    /// stream the stream rules make is merged only while one does, so one
+    /// as busy as `combat` crowds out no one's words.
+    pub fn merge_also(&mut self, streams: &[String]) {
+        if self.merger.also != streams {
+            self.merger.also = streams.to_vec();
+        }
+    }
 }
 
 #[cfg(test)]
@@ -197,6 +210,19 @@ mod tests {
     }
 
     const NISUGI: (u32, &str, &str) = (0, "GS3:Nisugi", "Nisugi");
+
+    /// A stream of the player's own merges only while a card shows it: one
+    /// as busy as combat is not kept for no one.
+    #[test]
+    fn a_stream_of_the_players_own_merges_while_a_card_shows_it() {
+        let mut history = MergedHistory::default();
+        let now = Instant::now();
+        let line = [("guild".to_owned(), said("[Guild] hi"))];
+        assert!(!history.offer(now, NISUGI, &line), "no card shows it");
+        history.merge_also(&["guild".to_owned()]);
+        assert!(history.offer(now, NISUGI, &line));
+        assert_eq!(history.lines().count(), 1);
+    }
     const NERTEN: (u32, &str, &str) = (1, "GS3:Nerten", "Nerten");
 
     #[test]

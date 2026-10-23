@@ -48,8 +48,10 @@ everything with the other closed.
   fetch: frames, the Injuries doll, compasses. From a play window, an
   editor works for its character.
 - **Layout**, on a play window: add a widget or a custom window, lay the
-  windows out afresh, switch **Arrange** and **Lock**, and **Layout
-  settings**, Settings at the window's own page.
+  windows out afresh, switch **Arrange** and **Lock**, set the **Grid**
+  windows snap to, how strongly its **Grid lines** show and the **Veil**
+  over a custom window's cells while arranging, and **Title bar
+  settings**, Settings at the window's title bar.
 - **Logs**, on a play window: what its character has read.
 - **Explorer**: the Map Explorer, the whole map and where every character
   stands, and the bestiary.
